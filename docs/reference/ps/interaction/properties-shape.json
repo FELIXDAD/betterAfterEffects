@@ -1,0 +1,1426 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "实测普通、菜单、拉宽和最窄。未测多选、数值极限和焦点。首次打开时界面未完全刷新，普通宽度记录取拉动边框再复原后的稳定画面。更低位置的折叠组未测。",
+  "cases": [
+    {
+      "id": "PS-PROPSHAPE-001",
+      "covers": [
+        "ps:panel/static.properties"
+      ],
+      "start": "1280 × 900 px 的 RGB 测试文档",
+      "action": "脚本创建形状并选中",
+      "result": "面板组 485 × 551 物理像素，折算 [323.33, 367.33] px。宽 640、高 360、X 200、Y 120 像素，角度 0.00°。变换和外观展开。填色中心 #3669AD。描边为无，宽度框仍为 1 像素。",
+      "screenshot": "properties-shape.png"
+    },
+    {
+      "id": "PS-PROPSHAPE-002",
+      "covers": [
+        "ps:panel/static.properties"
+      ],
+      "start": "面板展开",
+      "action": "点距顶 22、距右边 18 物理像素处的菜单，观察后按 Esc",
+      "result": "弹层 [119.33, 73.33] px。创建形状时显示灰显且未勾。分隔线后为关闭和关闭选项卡组。",
+      "screenshot": "properties-shape-menu.png"
+    },
+    {
+      "id": "PS-PROPSHAPE-003",
+      "covers": [
+        "ps:panel/static.properties"
+      ],
+      "start": "面板菜单已关闭",
+      "action": "向左拖左边框 292 物理像素",
+      "result": "面板组 780 × 551 物理像素，折算 [520.0, 367.33] px。变换和外观的输入框位置未改变。",
+      "screenshot": "properties-shape-wide.png"
+    },
+    {
+      "id": "PS-PROPSHAPE-004",
+      "covers": [
+        "ps:panel/static.properties"
+      ],
+      "start": "拉宽状态",
+      "action": "向右拖左边框 678 物理像素",
+      "result": "面板组 395 × 551 物理像素，折算 [263.33, 367.33] px。变换和外观的输入框位置未改变。",
+      "screenshot": "properties-shape-min.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        485,
+        551
+      ],
+      "size": [
+        323.33,
+        367.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            307.33,
+            351.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "拐角",
+          "rect": [
+            152.67,
+            312.67,
+            40.67,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "端点",
+          "rect": [
+            106.67,
+            312.67,
+            40.67,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "描边对齐",
+          "rect": [
+            60.67,
+            312.67,
+            40.67,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "描边宽度 1 像素",
+          "rect": [
+            62.67,
+            289.33,
+            58.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "描边",
+          "rect": [
+            8.67,
+            262.0,
+            46.67,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "填色",
+          "rect": [
+            38.67,
+            234.67,
+            29.33,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "旋转角度 0.00°",
+          "rect": [
+            62.67,
+            162.0,
+            38.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "Y 120 像素",
+          "rect": [
+            145.33,
+            130.67,
+            50.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "Y",
+          "rect": [
+            127.33,
+            130.67,
+            10.67,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "X 200 像素",
+          "rect": [
+            145.33,
+            102.0,
+            50.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "X",
+          "rect": [
+            127.33,
+            102.0,
+            10.67,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "高度 360 像素",
+          "rect": [
+            63.33,
+            130.67,
+            50.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "H",
+          "rect": [
+            44.0,
+            130.67,
+            12.0,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "宽度 640 像素",
+          "rect": [
+            63.33,
+            102.0,
+            50.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "W",
+          "rect": [
+            41.33,
+            102.0,
+            14.67,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            306.0,
+            64.0,
+            16.0,
+            276.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "形状属性",
+          "rect": [
+            62.67,
+            40.0,
+            69.33,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#262626",
+        "#474747",
+        "#212121",
+        "#1F1F1F",
+        "#E1E1E1"
+      ],
+      "ink": [
+        {
+          "label": "类型图标",
+          "rect": [
+            11.33,
+            34.67,
+            23.33,
+            23.33
+          ]
+        },
+        {
+          "label": "蒙版",
+          "rect": [
+            38.0,
+            40.0,
+            17.33,
+            13.33
+          ]
+        },
+        {
+          "label": "变换标题",
+          "rect": [
+            8.0,
+            72.67,
+            40.0,
+            11.33
+          ]
+        },
+        {
+          "label": "复位变换",
+          "rect": [
+            184.0,
+            70.67,
+            13.33,
+            12.0
+          ]
+        },
+        {
+          "label": "宽高链接",
+          "rect": [
+            9.33,
+            110.67,
+            25.33,
+            25.33
+          ]
+        },
+        {
+          "label": "旋转控件",
+          "rect": [
+            40.67,
+            159.33,
+            78.67,
+            18.67
+          ]
+        },
+        {
+          "label": "水平翻转",
+          "rect": [
+            150.0,
+            162.0,
+            15.33,
+            13.33
+          ]
+        },
+        {
+          "label": "垂直翻转",
+          "rect": [
+            179.33,
+            160.67,
+            13.33,
+            15.33
+          ]
+        },
+        {
+          "label": "外观标题",
+          "rect": [
+            8.0,
+            202.67,
+            40.0,
+            11.33
+          ]
+        },
+        {
+          "label": "填色",
+          "rect": [
+            72.0,
+            231.33,
+            30.0,
+            20.0
+          ]
+        },
+        {
+          "label": "描边",
+          "rect": [
+            59.33,
+            258.67,
+            30.0,
+            20.0
+          ]
+        },
+        {
+          "label": "线型",
+          "rect": [
+            146.67,
+            288.0,
+            60.67,
+            18.0
+          ]
+        }
+      ],
+      "screenshot": "properties-shape.png",
+      "fields": [
+        {
+          "label": "宽度",
+          "display": "640 像素"
+        },
+        {
+          "label": "X",
+          "display": "200 像素"
+        },
+        {
+          "label": "高度",
+          "display": "360 像素"
+        },
+        {
+          "label": "Y",
+          "display": "120 像素"
+        },
+        {
+          "label": "旋转角度",
+          "display": "0.00°"
+        },
+        {
+          "label": "描边宽度",
+          "display": "1 像素"
+        }
+      ],
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 182878
+        },
+        {
+          "color": "#292929",
+          "pixels": 21046
+        },
+        {
+          "color": "#474747",
+          "pixels": 3628
+        },
+        {
+          "color": "#1F1F1F",
+          "pixels": 1872
+        },
+        {
+          "color": "#262626",
+          "pixels": 1787
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 1146
+        },
+        {
+          "color": "#FFFFFF",
+          "pixels": 821
+        },
+        {
+          "color": "#3669AD",
+          "pixels": 814
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        780,
+        551
+      ],
+      "size": [
+        520.0,
+        367.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            504.0,
+            351.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "拐角",
+          "rect": [
+            152.67,
+            312.67,
+            40.67,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "端点",
+          "rect": [
+            106.67,
+            312.67,
+            40.67,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "描边对齐",
+          "rect": [
+            60.67,
+            312.67,
+            40.67,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "描边宽度 1 像素",
+          "rect": [
+            62.67,
+            289.33,
+            58.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "描边",
+          "rect": [
+            8.67,
+            262.0,
+            46.67,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "填色",
+          "rect": [
+            38.67,
+            234.67,
+            29.33,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "旋转角度 0.00°",
+          "rect": [
+            62.67,
+            162.0,
+            38.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "Y 120 像素",
+          "rect": [
+            145.33,
+            130.67,
+            50.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "Y",
+          "rect": [
+            127.33,
+            130.67,
+            10.67,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "X 200 像素",
+          "rect": [
+            145.33,
+            102.0,
+            50.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "X",
+          "rect": [
+            127.33,
+            102.0,
+            10.67,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "高度 360 像素",
+          "rect": [
+            63.33,
+            130.67,
+            50.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "H",
+          "rect": [
+            44.0,
+            130.67,
+            12.0,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "宽度 640 像素",
+          "rect": [
+            63.33,
+            102.0,
+            50.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "W",
+          "rect": [
+            41.33,
+            102.0,
+            14.67,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            502.67,
+            64.0,
+            16.0,
+            276.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "形状属性",
+          "rect": [
+            62.67,
+            40.0,
+            69.33,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#292929",
+        "#474747",
+        "#212121",
+        "#1F1F1F",
+        "#E1E1E1"
+      ],
+      "ink": [
+        {
+          "label": "类型图标",
+          "rect": [
+            11.33,
+            34.67,
+            23.33,
+            23.33
+          ]
+        },
+        {
+          "label": "蒙版",
+          "rect": [
+            38.0,
+            40.0,
+            17.33,
+            13.33
+          ]
+        },
+        {
+          "label": "变换标题",
+          "rect": [
+            8.0,
+            72.67,
+            40.0,
+            11.33
+          ]
+        },
+        {
+          "label": "复位变换",
+          "rect": [
+            184.0,
+            70.67,
+            13.33,
+            12.0
+          ]
+        },
+        {
+          "label": "宽高链接",
+          "rect": [
+            9.33,
+            110.67,
+            25.33,
+            25.33
+          ]
+        },
+        {
+          "label": "旋转控件",
+          "rect": [
+            40.67,
+            159.33,
+            78.67,
+            18.67
+          ]
+        },
+        {
+          "label": "水平翻转",
+          "rect": [
+            150.0,
+            162.0,
+            15.33,
+            13.33
+          ]
+        },
+        {
+          "label": "垂直翻转",
+          "rect": [
+            179.33,
+            160.67,
+            13.33,
+            15.33
+          ]
+        },
+        {
+          "label": "外观标题",
+          "rect": [
+            8.0,
+            202.67,
+            40.0,
+            11.33
+          ]
+        },
+        {
+          "label": "填色",
+          "rect": [
+            72.0,
+            231.33,
+            30.0,
+            20.0
+          ]
+        },
+        {
+          "label": "描边",
+          "rect": [
+            59.33,
+            258.67,
+            30.0,
+            20.0
+          ]
+        },
+        {
+          "label": "线型",
+          "rect": [
+            146.67,
+            288.0,
+            60.67,
+            18.0
+          ]
+        }
+      ],
+      "screenshot": "properties-shape-wide.png",
+      "fields": [
+        {
+          "label": "宽度",
+          "display": "640 像素"
+        },
+        {
+          "label": "X",
+          "display": "200 像素"
+        },
+        {
+          "label": "高度",
+          "display": "360 像素"
+        },
+        {
+          "label": "Y",
+          "display": "120 像素"
+        },
+        {
+          "label": "旋转角度",
+          "display": "0.00°"
+        },
+        {
+          "label": "描边宽度",
+          "display": "1 像素"
+        }
+      ],
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 326246
+        },
+        {
+          "color": "#292929",
+          "pixels": 21046
+        },
+        {
+          "color": "#474747",
+          "pixels": 3628
+        },
+        {
+          "color": "#262626",
+          "pixels": 2969
+        },
+        {
+          "color": "#1F1F1F",
+          "pixels": 1872
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 1146
+        },
+        {
+          "color": "#FFFFFF",
+          "pixels": 821
+        },
+        {
+          "color": "#3669AD",
+          "pixels": 814
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        395,
+        551
+      ],
+      "size": [
+        263.33,
+        367.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            247.33,
+            351.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "拐角",
+          "rect": [
+            152.67,
+            312.67,
+            40.67,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "端点",
+          "rect": [
+            106.67,
+            312.67,
+            40.67,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "描边对齐",
+          "rect": [
+            60.67,
+            312.67,
+            40.67,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "描边宽度 1 像素",
+          "rect": [
+            62.67,
+            289.33,
+            58.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "描边",
+          "rect": [
+            8.67,
+            262.0,
+            46.67,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "填色",
+          "rect": [
+            38.67,
+            234.67,
+            29.33,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "旋转角度 0.00°",
+          "rect": [
+            62.67,
+            162.0,
+            38.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "Y 120 像素",
+          "rect": [
+            145.33,
+            130.67,
+            50.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "Y",
+          "rect": [
+            127.33,
+            130.67,
+            10.67,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "X 200 像素",
+          "rect": [
+            145.33,
+            102.0,
+            50.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "X",
+          "rect": [
+            127.33,
+            102.0,
+            10.67,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "高度 360 像素",
+          "rect": [
+            63.33,
+            130.67,
+            50.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "H",
+          "rect": [
+            44.0,
+            130.67,
+            12.0,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "宽度 640 像素",
+          "rect": [
+            63.33,
+            102.0,
+            50.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "W",
+          "rect": [
+            41.33,
+            102.0,
+            14.67,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            246.0,
+            64.0,
+            16.0,
+            276.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "形状属性",
+          "rect": [
+            62.67,
+            40.0,
+            69.33,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#262626",
+        "#474747",
+        "#212121",
+        "#1F1F1F",
+        "#E1E1E1"
+      ],
+      "ink": [
+        {
+          "label": "类型图标",
+          "rect": [
+            11.33,
+            34.67,
+            23.33,
+            23.33
+          ]
+        },
+        {
+          "label": "蒙版",
+          "rect": [
+            38.0,
+            40.0,
+            17.33,
+            13.33
+          ]
+        },
+        {
+          "label": "变换标题",
+          "rect": [
+            8.0,
+            72.67,
+            40.0,
+            11.33
+          ]
+        },
+        {
+          "label": "复位变换",
+          "rect": [
+            184.0,
+            70.67,
+            13.33,
+            12.0
+          ]
+        },
+        {
+          "label": "宽高链接",
+          "rect": [
+            9.33,
+            110.67,
+            25.33,
+            25.33
+          ]
+        },
+        {
+          "label": "旋转控件",
+          "rect": [
+            40.67,
+            159.33,
+            78.67,
+            18.67
+          ]
+        },
+        {
+          "label": "水平翻转",
+          "rect": [
+            150.0,
+            162.0,
+            15.33,
+            13.33
+          ]
+        },
+        {
+          "label": "垂直翻转",
+          "rect": [
+            179.33,
+            160.67,
+            13.33,
+            15.33
+          ]
+        },
+        {
+          "label": "外观标题",
+          "rect": [
+            8.0,
+            202.67,
+            40.0,
+            11.33
+          ]
+        },
+        {
+          "label": "填色",
+          "rect": [
+            72.0,
+            231.33,
+            30.0,
+            20.0
+          ]
+        },
+        {
+          "label": "描边",
+          "rect": [
+            59.33,
+            258.67,
+            30.0,
+            20.0
+          ]
+        },
+        {
+          "label": "线型",
+          "rect": [
+            146.67,
+            288.0,
+            60.67,
+            18.0
+          ]
+        }
+      ],
+      "screenshot": "properties-shape-min.png",
+      "fields": [
+        {
+          "label": "宽度",
+          "display": "640 像素"
+        },
+        {
+          "label": "X",
+          "display": "200 像素"
+        },
+        {
+          "label": "高度",
+          "display": "360 像素"
+        },
+        {
+          "label": "Y",
+          "display": "120 像素"
+        },
+        {
+          "label": "旋转角度",
+          "display": "0.00°"
+        },
+        {
+          "label": "描边宽度",
+          "display": "1 像素"
+        }
+      ],
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 139138
+        },
+        {
+          "color": "#292929",
+          "pixels": 21046
+        },
+        {
+          "color": "#474747",
+          "pixels": 3628
+        },
+        {
+          "color": "#1F1F1F",
+          "pixels": 1872
+        },
+        {
+          "color": "#262626",
+          "pixels": 1427
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 1146
+        },
+        {
+          "color": "#FFFFFF",
+          "pixels": 821
+        },
+        {
+          "color": "#3669AD",
+          "pixels": 814
+        }
+      ]
+    }
+  ],
+  "menu": [
+    "创建形状时显示",
+    null,
+    "关闭",
+    "关闭选项卡组"
+  ],
+  "dpi": 144
+}

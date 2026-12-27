@@ -1,0 +1,215 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-LAYERFROMBACKGROUND-001",
+      "covers": [
+        "ps:menu/layer-1942"
+      ],
+      "start": "RGB 8 位，单个锁定的背景图层",
+      "action": "图层 → 新建 → 背景图层",
+      "result": "窗口 855 × 250 物理像素，折算 570.0 × 166.67 px。打开新建图层。名称预填图层 0，文字全选。颜色 None，模式正常，不透明度 100%。剪贴蒙版未勾且变灰。",
+      "screenshot": "layer-from-background.png"
+    },
+    {
+      "id": "PS-LAYERFROMBACKGROUND-002",
+      "covers": [
+        "ps:menu/layer-1942"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        855,
+        250
+      ],
+      "size": [
+        570.0,
+        166.67
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "不透明度 100%",
+          "rect": [
+            307.33,
+            120.0,
+            30.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "名称",
+          "rect": [
+            76.67,
+            55.33,
+            163.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#0F64D2",
+        "#5A5A5A",
+        "#B7B7B7",
+        "#3F3F3F"
+      ],
+      "ink": [
+        {
+          "label": "名称标签",
+          "rect": [
+            28.67,
+            59.33,
+            29.33,
+            8.0
+          ]
+        },
+        {
+          "label": "名称框",
+          "rect": [
+            66.0,
+            48.67,
+            184.67,
+            26.67
+          ]
+        },
+        {
+          "label": "颜色标签",
+          "rect": [
+            262.0,
+            58.67,
+            26.67,
+            8.67
+          ]
+        },
+        {
+          "label": "颜色框",
+          "rect": [
+            298.0,
+            50.0,
+            160.67,
+            24.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            470.0,
+            50.0,
+            72.67,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            470.67,
+            86.0,
+            71.33,
+            24.0
+          ]
+        },
+        {
+          "label": "剪贴选项",
+          "rect": [
+            67.33,
+            84.67,
+            228.67,
+            14.0
+          ]
+        },
+        {
+          "label": "混合模式",
+          "rect": [
+            67.33,
+            114.67,
+            160.0,
+            24.67
+          ]
+        },
+        {
+          "label": "不透明度框",
+          "rect": [
+            298.0,
+            114.67,
+            69.33,
+            24.67
+          ]
+        }
+      ],
+      "screenshot": "layer-from-background.png",
+      "fields": [
+        {
+          "label": "名称",
+          "display": null
+        },
+        {
+          "label": "不透明度",
+          "display": "100%"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 133699
+        },
+        {
+          "color": "#292929",
+          "pixels": 9634
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 1219
+        },
+        {
+          "color": "#5A5A5A",
+          "pixels": 1062
+        },
+        {
+          "color": "#3F3F3F",
+          "pixels": 1052
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 731
+        },
+        {
+          "color": "#214B82",
+          "pixels": 583
+        },
+        {
+          "color": "#1C467D",
+          "pixels": 583
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,372 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "普通宽度，测双选同尺寸同位置图层。比较基准见 [单选状态](properties-pixel.md)。双选的其他宽度、不同值和锁定状态没测。",
+  "cases": [
+    {
+      "id": "PS-PROPMULTI-001",
+      "covers": [
+        "ps:panel/static.properties"
+      ],
+      "start": "普通像素层及同位置的副本，单选，下方另有背景层",
+      "action": "用动作管理器将副本加入当前选择，核对已选图层数量为 2",
+      "result": "六个对齐图标由暗转亮。面板标题仍为像素图层，宽 1280、高 900、X 和 Y 均为 0 像素，角度 0.00°。",
+      "screenshot": "properties-multi.png"
+    }
+  ],
+  "dpi": 144,
+  "layout": [
+    {
+      "sizePx": [
+        485,
+        551
+      ],
+      "size": [
+        323.33,
+        367.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            307.33,
+            351.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "对齐",
+          "rect": [
+            8.67,
+            228.0,
+            33.33,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "旋转角度 0.00°",
+          "rect": [
+            62.67,
+            162.0,
+            38.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "Y 0 像素",
+          "rect": [
+            143.33,
+            130.67,
+            52.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "Y",
+          "rect": [
+            125.33,
+            130.67,
+            10.67,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "X 0 像素",
+          "rect": [
+            143.33,
+            102.0,
+            52.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "X",
+          "rect": [
+            125.33,
+            102.0,
+            10.67,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "高度 900 像素",
+          "rect": [
+            63.33,
+            130.67,
+            52.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "H",
+          "rect": [
+            44.0,
+            130.67,
+            12.0,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "宽度 1280 像素",
+          "rect": [
+            63.33,
+            102.0,
+            52.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "W",
+          "rect": [
+            41.33,
+            102.0,
+            14.67,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            306.0,
+            64.0,
+            16.0,
+            276.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "像素图层",
+          "rect": [
+            38.67,
+            40.0,
+            69.33,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#292929",
+        "#474747",
+        "#212121",
+        "#1F1F1F",
+        "#E1E1E1"
+      ],
+      "ink": [
+        {
+          "label": "左对齐",
+          "rect": [
+            14.67,
+            255.33,
+            13.33,
+            15.33
+          ]
+        },
+        {
+          "label": "水平居中",
+          "rect": [
+            44.67,
+            255.33,
+            10.67,
+            15.33
+          ]
+        },
+        {
+          "label": "右对齐",
+          "rect": [
+            72.67,
+            255.33,
+            13.33,
+            15.33
+          ]
+        },
+        {
+          "label": "顶对齐",
+          "rect": [
+            118.67,
+            256.67,
+            14.0,
+            13.33
+          ]
+        },
+        {
+          "label": "垂直居中",
+          "rect": [
+            147.33,
+            258.0,
+            14.0,
+            10.67
+          ]
+        },
+        {
+          "label": "底对齐",
+          "rect": [
+            176.67,
+            256.0,
+            14.0,
+            13.33
+          ]
+        },
+        {
+          "label": "更多",
+          "rect": [
+            180.67,
+            292.0,
+            13.33,
+            3.33
+          ]
+        }
+      ],
+      "screenshot": "properties-multi.png",
+      "fields": [
+        {
+          "label": "宽度",
+          "display": "1280 像素"
+        },
+        {
+          "label": "X",
+          "display": "0 像素"
+        },
+        {
+          "label": "高度",
+          "display": "900 像素"
+        },
+        {
+          "label": "Y",
+          "display": "0 像素"
+        },
+        {
+          "label": "旋转角度",
+          "display": "0.00°"
+        }
+      ],
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 193801
+        },
+        {
+          "color": "#292929",
+          "pixels": 13074
+        },
+        {
+          "color": "#474747",
+          "pixels": 2859
+        },
+        {
+          "color": "#262626",
+          "pixels": 2683
+        },
+        {
+          "color": "#1F1F1F",
+          "pixels": 1745
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 1280
+        },
+        {
+          "color": "#D6D6D6",
+          "pixels": 1033
+        },
+        {
+          "color": "#ADADAD",
+          "pixels": 194
+        }
+      ],
+      "differencePx": [
+        22,
+        383,
+        264,
+        23
+      ]
+    }
+  ]
+}

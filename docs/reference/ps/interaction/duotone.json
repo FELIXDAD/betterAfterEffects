@@ -1,0 +1,446 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-DUOTONE-001",
+      "covers": [
+        "ps:menu/image-1008"
+      ],
+      "start": "灰度 8 位，单个背景图层",
+      "action": "图像 → 模式 → 双色调",
+      "result": "窗口 764 × 547 物理像素，折算 509.33 × 364.67 px。标题为双色调选项，预设自定，类型单色调。油墨 1 的曲线是斜线，色块黑色，名称黑色全选。油墨 2 至 4 和压印颜色均变灰，预览勾选。",
+      "screenshot": "duotone.png"
+    },
+    {
+      "id": "PS-DUOTONE-002",
+      "covers": [
+        "ps:menu/image-1008"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        764,
+        547
+      ],
+      "size": [
+        509.33,
+        364.67
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "预设",
+          "rect": [
+            17.33,
+            44.67,
+            53.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "预设",
+          "rect": [
+            78.67,
+            41.33,
+            286.67,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "类型",
+          "rect": [
+            17.33,
+            84.67,
+            60.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "类型",
+          "rect": [
+            81.33,
+            82.0,
+            69.33,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "油墨 1",
+          "rect": [
+            30.67,
+            124.67,
+            46.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "油墨1",
+          "rect": [
+            190.67,
+            124.0,
+            204.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "油墨 2",
+          "rect": [
+            30.67,
+            175.33,
+            46.67,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "油墨2",
+          "rect": [
+            190.67,
+            175.33,
+            204.0,
+            14.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "油墨 3",
+          "rect": [
+            30.67,
+            226.67,
+            46.67,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "油墨3",
+          "rect": [
+            190.67,
+            226.0,
+            204.0,
+            14.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "油墨 4",
+          "rect": [
+            30.67,
+            277.33,
+            46.67,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "油墨4",
+          "rect": [
+            190.67,
+            277.33,
+            204.0,
+            14.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            412.67,
+            40.0,
+            80.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            412.67,
+            74.0,
+            80.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            412.67,
+            115.33,
+            80.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "压印颜色...",
+          "rect": [
+            17.33,
+            321.33,
+            118.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#F3F3F3",
+        "#474747",
+        "#000000",
+        "#3E3E3E",
+        "#3C3C3C"
+      ],
+      "ink": [
+        {
+          "label": "设置",
+          "rect": [
+            378.67,
+            47.33,
+            15.33,
+            10.0
+          ]
+        },
+        {
+          "label": "底部预览带",
+          "rect": [
+            143.33,
+            326.67,
+            258.0,
+            15.33
+          ]
+        },
+        {
+          "label": "油墨1曲线",
+          "rect": [
+            86.0,
+            110.67,
+            42.67,
+            42.67
+          ]
+        },
+        {
+          "label": "油墨1色块",
+          "rect": [
+            136.67,
+            110.67,
+            42.67,
+            42.67
+          ]
+        },
+        {
+          "label": "油墨2曲线",
+          "rect": [
+            86.0,
+            161.33,
+            42.67,
+            42.67
+          ]
+        },
+        {
+          "label": "油墨2色块",
+          "rect": [
+            136.67,
+            161.33,
+            42.67,
+            42.67
+          ]
+        },
+        {
+          "label": "油墨3曲线",
+          "rect": [
+            86.0,
+            212.67,
+            42.67,
+            42.67
+          ]
+        },
+        {
+          "label": "油墨3色块",
+          "rect": [
+            136.67,
+            212.67,
+            42.67,
+            42.67
+          ]
+        },
+        {
+          "label": "油墨4曲线",
+          "rect": [
+            86.0,
+            263.33,
+            42.67,
+            42.67
+          ]
+        },
+        {
+          "label": "油墨4色块",
+          "rect": [
+            136.67,
+            263.33,
+            42.67,
+            42.67
+          ]
+        }
+      ],
+      "screenshot": "duotone.png",
+      "fields": [
+        {
+          "label": "油墨1",
+          "display": null
+        },
+        {
+          "label": "油墨2",
+          "display": null
+        },
+        {
+          "label": "油墨3",
+          "display": null
+        },
+        {
+          "label": "油墨4",
+          "display": null
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 256507
+        },
+        {
+          "color": "#292929",
+          "pixels": 55745
+        },
+        {
+          "color": "#474747",
+          "pixels": 15431
+        },
+        {
+          "color": "#000000",
+          "pixels": 3867
+        },
+        {
+          "color": "#3E3E3E",
+          "pixels": 2088
+        },
+        {
+          "color": "#262626",
+          "pixels": 1050
+        },
+        {
+          "color": "#181818",
+          "pixels": 1008
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 693
+        }
+      ]
+    }
+  ]
+}

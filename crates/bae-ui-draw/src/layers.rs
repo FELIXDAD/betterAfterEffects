@@ -417,6 +417,18 @@ fn add(
     }
 }
 
+/// The name of an object, or what it is.
+pub fn name_of(stage: &Stage, art: &PrimPath) -> String {
+    let Some(view) = stage.prim(art) else {
+        return String::new();
+    };
+    let own = view
+        .value("name")
+        .and_then(Value::as_str)
+        .filter(|n| !n.is_empty());
+    own.unwrap_or_else(|| what(&view)).to_owned()
+}
+
 /// What is said of an object that BAI shows in another way than Illustrator, or only shows.
 fn lacks(view: &bae_model::PrimView<'_>) -> Option<String> {
     let mut not_drawn = Vec::new();

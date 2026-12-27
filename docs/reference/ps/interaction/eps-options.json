@@ -1,0 +1,258 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-EPSOPTIONS-001",
+      "covers": [
+        "ps:menu/file-33"
+      ],
+      "start": "RGB 8 位 1280 × 900 px，普通像素层在背景上，未存储的新文档",
+      "action": "文件 → 存储副本，保存类型选 Photoshop EPS，填入未占用的临时名称，点保存",
+      "result": "窗口 544 × 487 物理像素，折算 362.67 × 324.67 px。预览选 TIFF，每像素 8 位，蓝色焦点框。编码为 ASCII85。半调网屏、传递函数、PostScript 色彩管理、矢量数据和图像插值方法都未勾，矢量数据灰显。",
+      "screenshot": "eps-options.png"
+    },
+    {
+      "id": "PS-EPSOPTIONS-002",
+      "covers": [
+        "ps:menu/file-33"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        544,
+        487
+      ],
+      "size": [
+        362.67,
+        324.67
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "预览",
+          "rect": [
+            17.33,
+            42.67,
+            60.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "预览",
+          "rect": [
+            81.33,
+            40.0,
+            119.33,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "编码",
+          "rect": [
+            17.33,
+            71.33,
+            60.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "编码",
+          "rect": [
+            81.33,
+            68.0,
+            119.33,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "包含半调网屏",
+          "rect": [
+            17.33,
+            96.67,
+            184.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "包含传递函数",
+          "rect": [
+            17.33,
+            123.33,
+            184.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "PostScript 色彩管理",
+          "rect": [
+            17.33,
+            149.33,
+            184.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "包含矢量数据",
+          "rect": [
+            17.33,
+            176.0,
+            184.0,
+            18.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "图像插值方法",
+          "rect": [
+            17.33,
+            202.67,
+            184.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            292.0,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            292.0,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#E1E1E1",
+        "#171717",
+        "#161616",
+        "#3C3C3C"
+      ],
+      "ink": [],
+      "screenshot": "eps-options.png",
+      "fields": [],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 196900
+        },
+        {
+          "color": "#292929",
+          "pixels": 8451
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 1596
+        },
+        {
+          "color": "#2D2D2D",
+          "pixels": 870
+        },
+        {
+          "color": "#2F2F2F",
+          "pixels": 397
+        },
+        {
+          "color": "#955732",
+          "pixels": 289
+        },
+        {
+          "color": "#5795C9",
+          "pixels": 288
+        },
+        {
+          "color": "#AF7832",
+          "pixels": 281
+        }
+      ]
+    }
+  ]
+}

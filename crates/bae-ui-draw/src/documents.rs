@@ -57,6 +57,11 @@ pub fn is_missing(window: &str, control: &str) -> bool {
             "update",
         ],
         "ai.layer_options" => &["color_name", "color"],
+        "ai.ask.rectangle" | "ai.ask.rounded_rectangle" | "ai.ask.ellipse" => &["link"],
+        "ai.ask.line" => &["fill"],
+        // (All of it.)
+        "ai.tool.flare" | "ai.ask.arc" | "ai.ask.spiral" => return true,
+        "ai.ask.rectangular_grid" | "ai.ask.polar_grid" => return true,
         _ => &[],
     };
     missing.contains(&control)

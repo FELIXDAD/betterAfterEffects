@@ -1,0 +1,125 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "title": "路径上的对象工具选项（Objects on Path）",
+  "coverage": {
+    "total": 3,
+    "observed": 3,
+    "remaining": "已测角度。切换九点框、保存后的行为另测。"
+  },
+  "setup": [
+    "- 实机在单画板 RGB 文档中双击。高级工具栏双列停靠在左边。先切到目标工具，确认高亮，再在同一按钮连续单击两次，间隔约 70 ms。模态选项用 Esc 退出。",
+    "- 以下位置和大小都是系统显示缩放 100% 的 px，用 150% 实测值除以 1.5。双击点相对应用窗口左上角。对话框内部坐标相对系统窗口外接框，含透明边缘。画布显示 47.06%，只影响画布。",
+    "- 记录的是这次打开时的初值，保留本机原有设置。工具关闭后没有提交参数。清单提供工具 ID 和槽位，开窗结果来自实机。"
+  ],
+  "cases": [
+    {
+      "id": "AI-DBL-090",
+      "covers": [
+        "ai:tool/Adobe Constraints Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "路径上的对象",
+      "slot": "28",
+      "before": "未选对象",
+      "action": "在高级工具栏双击路径上的对象工具 (25.33, 414.67)",
+      "result": "路径上的对象工具选项，九点框居中、角度 0°。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        414.67
+      ],
+      "statusBar": "tool-constraints-before.png",
+      "dialogTitle": "路径上的对象工具选项",
+      "evidence": [
+        "tool-constraints.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-PATHOBJECT-001",
+      "tool": "路径上的对象",
+      "dialog": "路径上的对象工具选项",
+      "field": "角度",
+      "covers": [
+        "ai:tool/Adobe Constraints Tool"
+      ],
+      "before": "角度 为 0°",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "360°",
+      "status": "实测",
+      "input": "99999",
+      "initial": "0°"
+    },
+    {
+      "id": "AI-PATHOBJECT-002",
+      "tool": "路径上的对象",
+      "dialog": "路径上的对象工具选项",
+      "field": "角度",
+      "covers": [
+        "ai:tool/Adobe Constraints Tool"
+      ],
+      "before": "角度 为 360°",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "-360°",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "0°"
+    }
+  ],
+  "layouts": [
+    {
+      "tool": "路径上的对象",
+      "dialog": "路径上的对象工具选项",
+      "size": [
+        356.0,
+        171.33
+      ],
+      "screenshot": "tool-constraints.png",
+      "nativeEditBoxes": [
+        [
+          144.67,
+          52.0,
+          33.33,
+          16.0
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ],
+      "editorFaces": [
+        "宋体"
+      ],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#46A0F5",
+        "#262626",
+        "#CDCDCD",
+        "#2A2A2A"
+      ],
+      "hasResizeStyle": false,
+      "hasMinimizeStyle": false,
+      "hasMaximizeStyle": false
+    }
+  ],
+  "sections": [
+    {
+      "heading": "窗口和初值",
+      "body": [
+        "入口清单 ID 为 Adobe Constraints Tool。工具栏状态和实际标题都使用路径上的对象。标题栏高约 30，底色 #F3F3F3，正文 #323232。",
+        "中转点标签起点约 (28,55.33)，右侧九点框 (82,50.67,19.33,19.33) 中心点填实。回转箭头中心约 (130,60.67)。角度框约 (142.67,50.67,56,20)，带下拉箭头。初值 0°，输入超界后限制在 −360° 至 360°。",
+        "重置、取消、保存三按钮顶约 91.33，左约 27.33、140.67、237.33，各约 92 × 26。右端保存蓝底。下方反馈链接从 (29.33,131.33) 开始，未触发。"
+      ]
+    }
+  ]
+}

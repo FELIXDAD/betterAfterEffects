@@ -1,0 +1,2390 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "11 种工具，24 个数值框，24 次读到范围提示。文档见[选项栏](options.md)的同尺寸 RGB 8 位样本。本轮选中有蓝色矩形的像素层 A，无选区。点入对应输入框，Ctrl+A 全选。每项确认后重新输入原数值或核对已相同的值。未重置工具。前值是这次实机显示，未核实出厂默认值。\n\n范围直接读越界提示。上下限保留提示的小数位。标“整数”表示弹窗明确要求整数。上限后的显示取确认后的输入框。没有逐个试下限、小数步长、换单位或混合单位。英文名为对照译名，未切换英文界面。",
+  "cases": [
+    {
+      "id": "PS-LIMITERASE-001",
+      "covers": [
+        "ps:tool/eraserTool",
+        "ps:panel/static.options"
+      ],
+      "start": "橡皮擦工具，不透明度为 100%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "Eraser",
+      "fieldEn": "Opacity",
+      "label": "不透明度",
+      "before": "100%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "100%",
+      "afterView": {
+        "screenshot": "limit-eraserTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/eraserTool",
+        "label": "不透明度",
+        "unit": "%",
+        "minimum": 1,
+        "maximum": 100,
+        "display": [
+          "1",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-eraserTool-1.png"
+    },
+    {
+      "id": "PS-LIMITERASE-002",
+      "covers": [
+        "ps:tool/eraserTool",
+        "ps:panel/static.options"
+      ],
+      "start": "橡皮擦工具，流量为 100%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "Eraser",
+      "fieldEn": "Flow",
+      "label": "流量",
+      "before": "100%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "100%",
+      "afterView": {
+        "screenshot": "limit-eraserTool-2-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/eraserTool",
+        "label": "流量",
+        "unit": "%",
+        "minimum": 1,
+        "maximum": 100,
+        "display": [
+          "1",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-eraserTool-2.png"
+    },
+    {
+      "id": "PS-LIMITERASE-003",
+      "covers": [
+        "ps:tool/eraserTool",
+        "ps:panel/static.options"
+      ],
+      "start": "橡皮擦工具，平滑为 0%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "Eraser",
+      "fieldEn": "Smoothing",
+      "label": "平滑",
+      "before": "0%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "0%",
+      "afterView": {
+        "screenshot": "limit-eraserTool-3-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/eraserTool",
+        "label": "平滑",
+        "unit": "%",
+        "minimum": 0,
+        "maximum": 100,
+        "display": [
+          "0",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-eraserTool-3.png"
+    },
+    {
+      "id": "PS-LIMITERASE-004",
+      "covers": [
+        "ps:tool/eraserTool",
+        "ps:panel/static.options"
+      ],
+      "start": "橡皮擦工具，角度为 0°",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 -180–180 °，整数。按 Enter 确认后显示 180°。",
+      "toolEn": "Eraser",
+      "fieldEn": "Angle",
+      "label": "角度",
+      "before": "0°",
+      "typed": "9999999",
+      "after": "180°",
+      "restored": "0°",
+      "afterView": {
+        "screenshot": "limit-eraserTool-4-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/eraserTool",
+        "label": "角度",
+        "unit": "°",
+        "minimum": -180,
+        "maximum": 180,
+        "display": [
+          "-180",
+          "180"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-eraserTool-4.png"
+    },
+    {
+      "id": "PS-LIMITERASE-005",
+      "covers": [
+        "ps:tool/backgroundEraserTool",
+        "ps:panel/static.options"
+      ],
+      "start": "背景橡皮擦工具，容差为 50%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "Background Eraser",
+      "fieldEn": "Tolerance",
+      "label": "容差",
+      "before": "50%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "50%",
+      "afterView": {
+        "screenshot": "limit-backgroundEraserTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/backgroundEraserTool",
+        "label": "容差",
+        "unit": "%",
+        "minimum": 1,
+        "maximum": 100,
+        "display": [
+          "1",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-backgroundEraserTool-1.png"
+    },
+    {
+      "id": "PS-LIMITERASE-006",
+      "covers": [
+        "ps:tool/backgroundEraserTool",
+        "ps:panel/static.options"
+      ],
+      "start": "背景橡皮擦工具，角度为 0°",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 -180–180 °，整数。按 Enter 确认后显示 180°。",
+      "toolEn": "Background Eraser",
+      "fieldEn": "Angle",
+      "label": "角度",
+      "before": "0°",
+      "typed": "9999999",
+      "after": "180°",
+      "restored": "0°",
+      "afterView": {
+        "screenshot": "limit-backgroundEraserTool-2-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/backgroundEraserTool",
+        "label": "角度",
+        "unit": "°",
+        "minimum": -180,
+        "maximum": 180,
+        "display": [
+          "-180",
+          "180"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-backgroundEraserTool-2.png"
+    },
+    {
+      "id": "PS-LIMITERASE-007",
+      "covers": [
+        "ps:tool/magicEraserTool",
+        "ps:panel/static.options"
+      ],
+      "start": "魔术橡皮擦工具，容差为 32",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0–255，整数。按 Enter 确认后显示 255。",
+      "toolEn": "Magic Eraser",
+      "fieldEn": "Tolerance",
+      "label": "容差",
+      "before": "32",
+      "typed": "9999999",
+      "after": "255",
+      "restored": "32",
+      "afterView": {
+        "screenshot": "limit-magicEraserTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/magicEraserTool",
+        "label": "容差",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 255,
+        "display": [
+          "0",
+          "255"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-magicEraserTool-1.png"
+    },
+    {
+      "id": "PS-LIMITERASE-008",
+      "covers": [
+        "ps:tool/magicEraserTool",
+        "ps:panel/static.options"
+      ],
+      "start": "魔术橡皮擦工具，不透明度为 100%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "Magic Eraser",
+      "fieldEn": "Opacity",
+      "label": "不透明度",
+      "before": "100%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "100%",
+      "afterView": {
+        "screenshot": "limit-magicEraserTool-2-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/magicEraserTool",
+        "label": "不透明度",
+        "unit": "%",
+        "minimum": 1,
+        "maximum": 100,
+        "display": [
+          "1",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-magicEraserTool-2.png"
+    },
+    {
+      "id": "PS-LIMITERASE-009",
+      "covers": [
+        "ps:tool/bucketTool",
+        "ps:panel/static.options"
+      ],
+      "start": "油漆桶工具，不透明度为 100%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "Paint Bucket",
+      "fieldEn": "Opacity",
+      "label": "不透明度",
+      "before": "100%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "100%",
+      "afterView": {
+        "screenshot": "limit-bucketTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/bucketTool",
+        "label": "不透明度",
+        "unit": "%",
+        "minimum": 1,
+        "maximum": 100,
+        "display": [
+          "1",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-bucketTool-1.png"
+    },
+    {
+      "id": "PS-LIMITERASE-010",
+      "covers": [
+        "ps:tool/bucketTool",
+        "ps:panel/static.options"
+      ],
+      "start": "油漆桶工具，容差为 32",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0–255，整数。按 Enter 确认后显示 255。",
+      "toolEn": "Paint Bucket",
+      "fieldEn": "Tolerance",
+      "label": "容差",
+      "before": "32",
+      "typed": "9999999",
+      "after": "255",
+      "restored": "32",
+      "afterView": {
+        "screenshot": "limit-bucketTool-2-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/bucketTool",
+        "label": "容差",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 255,
+        "display": [
+          "0",
+          "255"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-bucketTool-2.png"
+    },
+    {
+      "id": "PS-LIMITERASE-011",
+      "covers": [
+        "ps:tool/blurTool",
+        "ps:panel/static.options"
+      ],
+      "start": "模糊工具，强度为 50%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "Blur",
+      "fieldEn": "Strength",
+      "label": "强度",
+      "before": "50%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "50%",
+      "afterView": {
+        "screenshot": "limit-blurTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/blurTool",
+        "label": "强度",
+        "unit": "%",
+        "minimum": 1,
+        "maximum": 100,
+        "display": [
+          "1",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-blurTool-1.png"
+    },
+    {
+      "id": "PS-LIMITERASE-012",
+      "covers": [
+        "ps:tool/blurTool",
+        "ps:panel/static.options"
+      ],
+      "start": "模糊工具，角度为 0°",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 -180–180 °，整数。按 Enter 确认后显示 180°。",
+      "toolEn": "Blur",
+      "fieldEn": "Angle",
+      "label": "角度",
+      "before": "0°",
+      "typed": "9999999",
+      "after": "180°",
+      "restored": "0°",
+      "afterView": {
+        "screenshot": "limit-blurTool-2-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/blurTool",
+        "label": "角度",
+        "unit": "°",
+        "minimum": -180,
+        "maximum": 180,
+        "display": [
+          "-180",
+          "180"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-blurTool-2.png"
+    },
+    {
+      "id": "PS-LIMITERASE-013",
+      "covers": [
+        "ps:tool/sharpenTool",
+        "ps:panel/static.options"
+      ],
+      "start": "锐化工具，强度为 50%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "Sharpen",
+      "fieldEn": "Strength",
+      "label": "强度",
+      "before": "50%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "50%",
+      "afterView": {
+        "screenshot": "limit-sharpenTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/sharpenTool",
+        "label": "强度",
+        "unit": "%",
+        "minimum": 1,
+        "maximum": 100,
+        "display": [
+          "1",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-sharpenTool-1.png"
+    },
+    {
+      "id": "PS-LIMITERASE-014",
+      "covers": [
+        "ps:tool/sharpenTool",
+        "ps:panel/static.options"
+      ],
+      "start": "锐化工具，角度为 0°",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 -180–180 °，整数。按 Enter 确认后显示 180°。",
+      "toolEn": "Sharpen",
+      "fieldEn": "Angle",
+      "label": "角度",
+      "before": "0°",
+      "typed": "9999999",
+      "after": "180°",
+      "restored": "0°",
+      "afterView": {
+        "screenshot": "limit-sharpenTool-2-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/sharpenTool",
+        "label": "角度",
+        "unit": "°",
+        "minimum": -180,
+        "maximum": 180,
+        "display": [
+          "-180",
+          "180"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-sharpenTool-2.png"
+    },
+    {
+      "id": "PS-LIMITERASE-015",
+      "covers": [
+        "ps:tool/smudgeTool",
+        "ps:panel/static.options"
+      ],
+      "start": "涂抹工具，强度为 50%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "Smudge",
+      "fieldEn": "Strength",
+      "label": "强度",
+      "before": "50%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "50%",
+      "afterView": {
+        "screenshot": "limit-smudgeTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/smudgeTool",
+        "label": "强度",
+        "unit": "%",
+        "minimum": 1,
+        "maximum": 100,
+        "display": [
+          "1",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-smudgeTool-1.png"
+    },
+    {
+      "id": "PS-LIMITERASE-016",
+      "covers": [
+        "ps:tool/smudgeTool",
+        "ps:panel/static.options"
+      ],
+      "start": "涂抹工具，角度为 0°",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 -180–180 °，整数。按 Enter 确认后显示 180°。",
+      "toolEn": "Smudge",
+      "fieldEn": "Angle",
+      "label": "角度",
+      "before": "0°",
+      "typed": "9999999",
+      "after": "180°",
+      "restored": "0°",
+      "afterView": {
+        "screenshot": "limit-smudgeTool-2-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/smudgeTool",
+        "label": "角度",
+        "unit": "°",
+        "minimum": -180,
+        "maximum": 180,
+        "display": [
+          "-180",
+          "180"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-smudgeTool-2.png"
+    },
+    {
+      "id": "PS-LIMITERASE-017",
+      "covers": [
+        "ps:tool/adjustmentBrushTool",
+        "ps:panel/static.options"
+      ],
+      "start": "调整画笔工具，不透明度为 100%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "Adjustment Brush",
+      "fieldEn": "Opacity",
+      "label": "不透明度",
+      "before": "100%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "100%",
+      "afterView": {
+        "screenshot": "limit-adjustmentBrushTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/adjustmentBrushTool",
+        "label": "不透明度",
+        "unit": "%",
+        "minimum": 1,
+        "maximum": 100,
+        "display": [
+          "1",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-adjustmentBrushTool-1.png"
+    },
+    {
+      "id": "PS-LIMITERASE-018",
+      "covers": [
+        "ps:tool/adjustmentBrushTool",
+        "ps:panel/static.options"
+      ],
+      "start": "调整画笔工具，流量为 100%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "Adjustment Brush",
+      "fieldEn": "Flow",
+      "label": "流量",
+      "before": "100%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "100%",
+      "afterView": {
+        "screenshot": "limit-adjustmentBrushTool-2-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/adjustmentBrushTool",
+        "label": "流量",
+        "unit": "%",
+        "minimum": 1,
+        "maximum": 100,
+        "display": [
+          "1",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-adjustmentBrushTool-2.png"
+    },
+    {
+      "id": "PS-LIMITERASE-019",
+      "covers": [
+        "ps:tool/dodgeTool",
+        "ps:panel/static.options"
+      ],
+      "start": "减淡工具，曝光度为 50%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "Dodge",
+      "fieldEn": "Exposure",
+      "label": "曝光度",
+      "before": "50%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "50%",
+      "afterView": {
+        "screenshot": "limit-dodgeTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/dodgeTool",
+        "label": "曝光度",
+        "unit": "%",
+        "minimum": 1,
+        "maximum": 100,
+        "display": [
+          "1",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-dodgeTool-1.png"
+    },
+    {
+      "id": "PS-LIMITERASE-020",
+      "covers": [
+        "ps:tool/dodgeTool",
+        "ps:panel/static.options"
+      ],
+      "start": "减淡工具，角度为 0°",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 -180–180 °，整数。按 Enter 确认后显示 180°。",
+      "toolEn": "Dodge",
+      "fieldEn": "Angle",
+      "label": "角度",
+      "before": "0°",
+      "typed": "9999999",
+      "after": "180°",
+      "restored": "0°",
+      "afterView": {
+        "screenshot": "limit-dodgeTool-2-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/dodgeTool",
+        "label": "角度",
+        "unit": "°",
+        "minimum": -180,
+        "maximum": 180,
+        "display": [
+          "-180",
+          "180"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-dodgeTool-2.png"
+    },
+    {
+      "id": "PS-LIMITERASE-021",
+      "covers": [
+        "ps:tool/burnInTool",
+        "ps:panel/static.options"
+      ],
+      "start": "加深工具，曝光度为 50%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "Burn",
+      "fieldEn": "Exposure",
+      "label": "曝光度",
+      "before": "50%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "50%",
+      "afterView": {
+        "screenshot": "limit-burnInTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/burnInTool",
+        "label": "曝光度",
+        "unit": "%",
+        "minimum": 1,
+        "maximum": 100,
+        "display": [
+          "1",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-burnInTool-1.png"
+    },
+    {
+      "id": "PS-LIMITERASE-022",
+      "covers": [
+        "ps:tool/burnInTool",
+        "ps:panel/static.options"
+      ],
+      "start": "加深工具，角度为 0°",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 -180–180 °，整数。按 Enter 确认后显示 180°。",
+      "toolEn": "Burn",
+      "fieldEn": "Angle",
+      "label": "角度",
+      "before": "0°",
+      "typed": "9999999",
+      "after": "180°",
+      "restored": "0°",
+      "afterView": {
+        "screenshot": "limit-burnInTool-2-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/burnInTool",
+        "label": "角度",
+        "unit": "°",
+        "minimum": -180,
+        "maximum": 180,
+        "display": [
+          "-180",
+          "180"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-burnInTool-2.png"
+    },
+    {
+      "id": "PS-LIMITERASE-023",
+      "covers": [
+        "ps:tool/saturationTool",
+        "ps:panel/static.options"
+      ],
+      "start": "海绵工具，流量为 50%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "Sponge",
+      "fieldEn": "Flow",
+      "label": "流量",
+      "before": "50%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "50%",
+      "afterView": {
+        "screenshot": "limit-saturationTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/saturationTool",
+        "label": "流量",
+        "unit": "%",
+        "minimum": 1,
+        "maximum": 100,
+        "display": [
+          "1",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-saturationTool-1.png"
+    },
+    {
+      "id": "PS-LIMITERASE-024",
+      "covers": [
+        "ps:tool/saturationTool",
+        "ps:panel/static.options"
+      ],
+      "start": "海绵工具，角度为 0°",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 -180–180 °，整数。按 Enter 确认后显示 180°。",
+      "toolEn": "Sponge",
+      "fieldEn": "Angle",
+      "label": "角度",
+      "before": "0°",
+      "typed": "9999999",
+      "after": "180°",
+      "restored": "0°",
+      "afterView": {
+        "screenshot": "limit-saturationTool-2-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/saturationTool",
+        "label": "角度",
+        "unit": "°",
+        "minimum": -180,
+        "maximum": 180,
+        "display": [
+          "-180",
+          "180"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-saturationTool-2.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#FEFEFE",
+        "#B9B9B9",
+        "#3B3B3B",
+        "#BCBCBC"
+      ],
+      "screenshot": "limit-eraserTool-1.png",
+      "case": "PS-LIMITERASE-001"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "screenshot": "limit-eraserTool-2.png",
+      "case": "PS-LIMITERASE-002"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#CDCDCD",
+        "#B9B9B9",
+        "#3C3C3C",
+        "#C0C0C0"
+      ],
+      "screenshot": "limit-eraserTool-3.png",
+      "case": "PS-LIMITERASE-003"
+    },
+    {
+      "sizePx": [
+        533,
+        191
+      ],
+      "size": [
+        355.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            274.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#E8E8E8",
+        "#EDEDED",
+        "#3A3A3A",
+        "#3C3C3C"
+      ],
+      "screenshot": "limit-eraserTool-4.png",
+      "case": "PS-LIMITERASE-004"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "screenshot": "limit-backgroundEraserTool-1.png",
+      "case": "PS-LIMITERASE-005"
+    },
+    {
+      "sizePx": [
+        533,
+        191
+      ],
+      "size": [
+        355.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            274.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#EFEFEF",
+        "#F9F9F9",
+        "#B7B7B7"
+      ],
+      "screenshot": "limit-backgroundEraserTool-2.png",
+      "case": "PS-LIMITERASE-006"
+    },
+    {
+      "sizePx": [
+        512,
+        191
+      ],
+      "size": [
+        341.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            260.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            132.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#F2F2F2",
+        "#B6B6B6",
+        "#B9B9B9"
+      ],
+      "screenshot": "limit-magicEraserTool-1.png",
+      "case": "PS-LIMITERASE-007"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#989898",
+        "#B9B9B9",
+        "#292929",
+        "#BABABA"
+      ],
+      "screenshot": "limit-magicEraserTool-2.png",
+      "case": "PS-LIMITERASE-008"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#6D6D6D",
+        "#B9B9B9",
+        "#BBBBBB",
+        "#B6B6B6"
+      ],
+      "screenshot": "limit-bucketTool-1.png",
+      "case": "PS-LIMITERASE-009"
+    },
+    {
+      "sizePx": [
+        512,
+        191
+      ],
+      "size": [
+        341.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            260.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            132.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "screenshot": "limit-bucketTool-2.png",
+      "case": "PS-LIMITERASE-010"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#D4D4D4",
+        "#363636",
+        "#B9B9B9",
+        "#3C3C3C"
+      ],
+      "screenshot": "limit-blurTool-1.png",
+      "case": "PS-LIMITERASE-011"
+    },
+    {
+      "sizePx": [
+        533,
+        191
+      ],
+      "size": [
+        355.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            274.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#EDEDED",
+        "#3B3B3B",
+        "#F5F5F5",
+        "#3C3C3C"
+      ],
+      "screenshot": "limit-blurTool-2.png",
+      "case": "PS-LIMITERASE-012"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#F2F2F2",
+        "#B6B6B6",
+        "#B9B9B9"
+      ],
+      "screenshot": "limit-sharpenTool-1.png",
+      "case": "PS-LIMITERASE-013"
+    },
+    {
+      "sizePx": [
+        533,
+        191
+      ],
+      "size": [
+        355.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            274.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#FEFEFE",
+        "#222222",
+        "#B9B9B9",
+        "#BEBEBE"
+      ],
+      "screenshot": "limit-sharpenTool-2.png",
+      "case": "PS-LIMITERASE-014"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#ABABAB",
+        "#2D2D2D",
+        "#B9B9B9",
+        "#B6B6B6"
+      ],
+      "screenshot": "limit-smudgeTool-1.png",
+      "case": "PS-LIMITERASE-015"
+    },
+    {
+      "sizePx": [
+        533,
+        191
+      ],
+      "size": [
+        355.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            274.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F4F4F4",
+        "#FDFDFD",
+        "#E7E7E7",
+        "#171717",
+        "#C6C6C6",
+        "#FEFEFE"
+      ],
+      "screenshot": "limit-smudgeTool-2.png",
+      "case": "PS-LIMITERASE-016"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#CDCDCD",
+        "#B9B9B9",
+        "#C0C0C0",
+        "#3C3C3C"
+      ],
+      "screenshot": "limit-adjustmentBrushTool-1.png",
+      "case": "PS-LIMITERASE-017"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "screenshot": "limit-adjustmentBrushTool-2.png",
+      "case": "PS-LIMITERASE-018"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#E9E9E9",
+        "#3A3A3A",
+        "#3C3C3C",
+        "#B9B9B9"
+      ],
+      "screenshot": "limit-dodgeTool-1.png",
+      "case": "PS-LIMITERASE-019"
+    },
+    {
+      "sizePx": [
+        533,
+        191
+      ],
+      "size": [
+        355.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            274.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#FEFEFE",
+        "#B9B9B9",
+        "#BCBCBC"
+      ],
+      "screenshot": "limit-dodgeTool-2.png",
+      "case": "PS-LIMITERASE-020"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#EFEFEF",
+        "#F8F8F8",
+        "#B9B9B9"
+      ],
+      "screenshot": "limit-burnInTool-1.png",
+      "case": "PS-LIMITERASE-021"
+    },
+    {
+      "sizePx": [
+        533,
+        191
+      ],
+      "size": [
+        355.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            274.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#D4D4D4",
+        "#363636",
+        "#B9B9B9",
+        "#3C3C3C"
+      ],
+      "screenshot": "limit-burnInTool-2.png",
+      "case": "PS-LIMITERASE-022"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#F2F2F2",
+        "#B6B6B6",
+        "#B9B9B9"
+      ],
+      "screenshot": "limit-saturationTool-1.png",
+      "case": "PS-LIMITERASE-023"
+    },
+    {
+      "sizePx": [
+        533,
+        191
+      ],
+      "size": [
+        355.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            274.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "screenshot": "limit-saturationTool-2.png",
+      "case": "PS-LIMITERASE-024"
+    }
+  ]
+}

@@ -1365,6 +1365,7 @@ dependencies = [
  "flate2",
  "parking_lot",
  "png",
+ "serde",
  "serde_json",
  "tracing",
  "vello",

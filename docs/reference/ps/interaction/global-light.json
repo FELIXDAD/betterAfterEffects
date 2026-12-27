@@ -1,0 +1,255 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-GLOBALLIGHT-001",
+      "covers": [
+        "ps:menu/layer-1307"
+      ],
+      "start": "1280 × 900 px，RGB 8 位。白底图层复制成普通像素层，矩形选区左上 (120, 120)、右下 (700, 460)",
+      "action": "图层 → 图层样式 → 全局光",
+      "result": "窗口 412 × 217 物理像素，折算 274.67 × 144.67 px。角度显示 90 度且文字选中，高度显示 30 度。方向盘位于两行之间。未提交。",
+      "screenshot": "global-light.png"
+    },
+    {
+      "id": "PS-GLOBALLIGHT-002",
+      "covers": [
+        "ps:menu/layer-1307"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        412,
+        217
+      ],
+      "size": [
+        274.67,
+        144.67
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "角度",
+          "rect": [
+            17.33,
+            40.67,
+            36.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "高度",
+          "rect": [
+            17.33,
+            100.67,
+            36.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "角度 90",
+          "rect": [
+            100.67,
+            44.0,
+            36.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "度",
+          "rect": [
+            142.67,
+            44.0,
+            18.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "高度 30",
+          "rect": [
+            100.67,
+            104.67,
+            36.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "度",
+          "rect": [
+            142.67,
+            104.67,
+            18.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            176.0,
+            40.0,
+            80.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            176.0,
+            74.0,
+            80.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            176.0,
+            108.67,
+            80.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#3C3C3C",
+        "#171717",
+        "#161616",
+        "#D9D9D9"
+      ],
+      "ink": [
+        {
+          "label": "方向盘",
+          "rect": [
+            58.0,
+            68.0,
+            36.0,
+            32.0
+          ]
+        }
+      ],
+      "screenshot": "global-light.png",
+      "fields": [
+        {
+          "label": "角度",
+          "display": "90"
+        },
+        {
+          "label": "高度",
+          "display": "30"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 53983
+        },
+        {
+          "color": "#292929",
+          "pixels": 3093
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 268
+        },
+        {
+          "color": "#ADADAD",
+          "pixels": 224
+        },
+        {
+          "color": "#474747",
+          "pixels": 195
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 189
+        },
+        {
+          "color": "#6289AD",
+          "pixels": 59
+        },
+        {
+          "color": "#4B769C",
+          "pixels": 44
+        }
+      ]
+    }
+  ]
+}

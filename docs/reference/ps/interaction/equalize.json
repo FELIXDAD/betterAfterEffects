@@ -1,0 +1,292 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "两层 RGB 8 位测试副本。第一次截图时界面尚未绘制完整，系统已能读到控件位置。比对请用 equalize-ready.png。闭合后换另一份副本重新打开。无系统调宽边框，未测输入极限和提交后的效果。",
+  "cases": [
+    {
+      "id": "PS-EQUALIZE-001",
+      "covers": [
+        "ps:menu/image-1702",
+        "ps:filter/image-1702"
+      ],
+      "start": "在普通像素层从 (200,150) 到 (810,520) 建立矩形选区",
+      "action": "图像 → 调整 → 色调均化，等 0.9 秒",
+      "result": "选中第二项，以选区统计值处理整图。仅处理选区未选。右列按钮在首张未显示完整。",
+      "screenshot": "equalize.png"
+    },
+    {
+      "id": "PS-EQUALIZE-002",
+      "covers": [
+        "ps:menu/image-1702",
+        "ps:filter/image-1702"
+      ],
+      "start": "未改初值",
+      "action": "按 Esc",
+      "result": "回到测试文档。"
+    },
+    {
+      "id": "PS-EQUALIZE-003",
+      "covers": [
+        "ps:menu/image-1702",
+        "ps:filter/image-1702"
+      ],
+      "start": "框选 (220,180) 至 (760,560)",
+      "action": "图像 → 调整 → 色调均化，等 3.3 秒",
+      "result": "右列确认、取消按钮均清晰。选中第二项，以选区统计值处理整图。随后按 Esc 关闭。",
+      "screenshot": "equalize-ready.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        553,
+        201
+      ],
+      "size": [
+        368.67,
+        134.0
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "仅所选区域",
+          "rect": [
+            27.33,
+            62.0,
+            246.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "基于选区处理整图",
+          "rect": [
+            27.33,
+            88.0,
+            246.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            298.0,
+            46.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            298.0,
+            80.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#3C3C3C",
+        "#262626",
+        "#E1E1E1",
+        "#171717",
+        "#161616"
+      ],
+      "ink": [],
+      "screenshot": "equalize.png",
+      "fields": [],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 67088
+        },
+        {
+          "color": "#262626",
+          "pixels": 935
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 777
+        },
+        {
+          "color": "#955732",
+          "pixels": 300
+        },
+        {
+          "color": "#323257",
+          "pixels": 288
+        },
+        {
+          "color": "#323278",
+          "pixels": 258
+        },
+        {
+          "color": "#AF7832",
+          "pixels": 202
+        },
+        {
+          "color": "#CCCCCC",
+          "pixels": 201
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        553,
+        200
+      ],
+      "size": [
+        368.67,
+        133.33
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "仅所选区域",
+          "rect": [
+            27.33,
+            62.0,
+            246.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "基于选区处理整图",
+          "rect": [
+            27.33,
+            88.0,
+            246.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            298.0,
+            46.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            298.0,
+            80.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#3C3C3C",
+        "#262626",
+        "#E1E1E1",
+        "#171717",
+        "#161616"
+      ],
+      "ink": [],
+      "screenshot": "equalize-ready.png",
+      "fields": [],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 65109
+        },
+        {
+          "color": "#262626",
+          "pixels": 935
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 895
+        },
+        {
+          "color": "#955732",
+          "pixels": 329
+        },
+        {
+          "color": "#323257",
+          "pixels": 320
+        },
+        {
+          "color": "#323278",
+          "pixels": 287
+        },
+        {
+          "color": "#AF7832",
+          "pixels": 235
+        },
+        {
+          "color": "#3278AF",
+          "pixels": 226
+        }
+      ]
+    }
+  ]
+}

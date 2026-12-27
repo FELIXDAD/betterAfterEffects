@@ -1,0 +1,509 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "基本功能副本，右侧图标栏弹出面板。从窗口菜单调出后向左展开。顶部是标签、收回箭头、分隔线和菜单。自绘控件的精确字高、独立浮窗尺寸和焦点操作尚未测。",
+  "cases": [
+    {
+      "id": "PS-STYLES-001",
+      "covers": [
+        "ps:panel/static.styles",
+        "ps:menu/window-3187"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板",
+      "action": "打开样式",
+      "result": "351 × 407 物理像素。折算 234.0 × 271.33 px。搜索框下方保留最近使用区，列表显示四个文件夹。底部是建组、新建和删除。",
+      "screenshot": "styles.png"
+    },
+    {
+      "id": "PS-STYLES-002",
+      "covers": [
+        "ps:panel/static.styles",
+        "ps:menu/window-3187"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板",
+      "action": "向右拖左边缘到最窄，使面板组宽度达到 351 物理像素",
+      "result": "351 × 407 物理像素。折算 234.0 × 271.33 px。",
+      "screenshot": "styles-min.png"
+    },
+    {
+      "id": "PS-STYLES-003",
+      "covers": [
+        "ps:panel/static.styles",
+        "ps:menu/window-3187"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板",
+      "action": "向左拖左边缘拉宽，使面板组宽度达到 783 物理像素",
+      "result": "783 × 407 物理像素。折算 522.0 × 271.33 px。",
+      "screenshot": "styles-wide.png"
+    },
+    {
+      "id": "PS-STYLES-004",
+      "covers": [
+        "ps:panel/static.styles",
+        "ps:menu/window-3187"
+      ],
+      "start": "前述文档，样式在前",
+      "action": "单击组右边缘向左 12 px、顶边向下 14.67 px 处",
+      "result": "显示 17 项。弹层折算 143.33 × 399.33 px。按 Esc 收起。",
+      "screenshot": "styles-menu.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        351,
+        407
+      ],
+      "size": [
+        234.0,
+        271.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            218.0,
+            255.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            216.67,
+            96.0,
+            16.0,
+            148.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Edit",
+          "label": "搜索样式",
+          "rect": [
+            24.67,
+            42.0,
+            198.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#262626",
+        "#323232",
+        "#2B2B2B",
+        "#292929",
+        "#212121",
+        "#D4D4D4",
+        "#474747"
+      ],
+      "rules": [
+        {
+          "top": 94.67,
+          "thickness": 0.67,
+          "color": "#262626"
+        },
+        {
+          "top": 244.0,
+          "thickness": 2.0,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "styles.png",
+      "originPx": [
+        2944,
+        529
+      ],
+      "body": [
+        0.67,
+        30.0,
+        232.0,
+        240.0
+      ],
+      "footerInk": [
+        {
+          "label": "组",
+          "rect": [
+            134.67,
+            252.0,
+            12.0,
+            10.67
+          ]
+        },
+        {
+          "label": "新建",
+          "rect": [
+            164.67,
+            251.33,
+            10.67,
+            12.0
+          ]
+        },
+        {
+          "label": "删除",
+          "rect": [
+            193.33,
+            251.33,
+            10.67,
+            12.0
+          ]
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        351,
+        407
+      ],
+      "size": [
+        234.0,
+        271.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            218.0,
+            255.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            216.67,
+            96.0,
+            16.0,
+            148.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Edit",
+          "label": "搜索样式",
+          "rect": [
+            24.67,
+            42.0,
+            198.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#262626",
+        "#323232",
+        "#2B2B2B",
+        "#292929",
+        "#212121",
+        "#D4D4D4",
+        "#474747"
+      ],
+      "rules": [
+        {
+          "top": 94.67,
+          "thickness": 0.67,
+          "color": "#262626"
+        },
+        {
+          "top": 244.0,
+          "thickness": 2.0,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "styles-min.png",
+      "originPx": [
+        2944,
+        529
+      ],
+      "body": [
+        0.67,
+        30.0,
+        232.0,
+        240.0
+      ],
+      "footerInk": [
+        {
+          "label": "组",
+          "rect": [
+            134.67,
+            252.0,
+            12.0,
+            10.67
+          ]
+        },
+        {
+          "label": "新建",
+          "rect": [
+            164.67,
+            251.33,
+            10.67,
+            12.0
+          ]
+        },
+        {
+          "label": "删除",
+          "rect": [
+            193.33,
+            251.33,
+            10.67,
+            12.0
+          ]
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        783,
+        407
+      ],
+      "size": [
+        522.0,
+        271.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            506.0,
+            255.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            504.67,
+            96.0,
+            16.0,
+            148.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Edit",
+          "label": "搜索样式",
+          "rect": [
+            24.67,
+            42.0,
+            486.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#262626",
+        "#323232",
+        "#2B2B2B",
+        "#292929",
+        "#212121",
+        "#474747",
+        "#D4D4D4"
+      ],
+      "rules": [
+        {
+          "top": 94.67,
+          "thickness": 0.67,
+          "color": "#262626"
+        },
+        {
+          "top": 244.0,
+          "thickness": 2.0,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "styles-wide.png",
+      "originPx": [
+        2512,
+        529
+      ],
+      "body": [
+        0.67,
+        30.0,
+        520.0,
+        240.0
+      ],
+      "footerInk": [
+        {
+          "label": "组",
+          "rect": [
+            422.67,
+            252.0,
+            12.0,
+            10.67
+          ]
+        },
+        {
+          "label": "新建",
+          "rect": [
+            452.67,
+            251.33,
+            10.67,
+            12.0
+          ]
+        },
+        {
+          "label": "删除",
+          "rect": [
+            481.33,
+            251.33,
+            10.67,
+            12.0
+          ]
+        }
+      ]
+    }
+  ],
+  "menuGroups": [
+    [
+      {
+        "label": "新建样式预设",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "新建样式组",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "重命名样式",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "删除样式",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "仅文本",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "小缩览图",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "大缩览图",
+        "enabled": true,
+        "checked": true,
+        "submenu": false
+      },
+      {
+        "label": "小列表",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "大列表",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "显示搜索栏",
+        "enabled": true,
+        "checked": true,
+        "submenu": false
+      },
+      {
+        "label": "显示最近使用的项目",
+        "enabled": true,
+        "checked": true,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "追加默认样式",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "导入样式",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "导出所选样式",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "旧版样式及其他",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "关闭",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "关闭选项卡组",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ]
+  ]
+}

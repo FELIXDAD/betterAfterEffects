@@ -1,0 +1,188 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-TRAP-001",
+      "covers": [
+        "ps:menu/image-1093"
+      ],
+      "start": "CMYK 8 位，单个背景层",
+      "action": "图像 → 陷印",
+      "result": "窗口 512 × 176 物理像素，折算 341.33 × 117.33 px。初始宽度 1，陷印单位像素。确定、取消在右侧上下排列。",
+      "screenshot": "trap.png"
+    },
+    {
+      "id": "PS-TRAP-002",
+      "covers": [
+        "ps:menu/image-1093"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        512,
+        176
+      ],
+      "size": [
+        341.33,
+        117.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "宽度",
+          "rect": [
+            17.33,
+            44.0,
+            65.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "宽度 1",
+          "rect": [
+            89.33,
+            44.0,
+            36.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "陷印单位",
+          "rect": [
+            136.67,
+            44.0,
+            58.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "陷印单位",
+          "rect": [
+            198.67,
+            40.67,
+            56.0,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            270.67,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            270.67,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#3C3C3C",
+        "#171717",
+        "#161616",
+        "#B9B9B9"
+      ],
+      "ink": [],
+      "screenshot": "trap.png",
+      "fields": [
+        {
+          "label": "宽度",
+          "display": "1"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 47818
+        },
+        {
+          "color": "#292929",
+          "pixels": 3658
+        },
+        {
+          "color": "#474747",
+          "pixels": 289
+        },
+        {
+          "color": "#ADADAD",
+          "pixels": 214
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 209
+        },
+        {
+          "color": "#313131",
+          "pixels": 111
+        },
+        {
+          "color": "#3F3F3F",
+          "pixels": 103
+        },
+        {
+          "color": "#2F2F2F",
+          "pixels": 103
+        }
+      ]
+    }
+  ]
+}

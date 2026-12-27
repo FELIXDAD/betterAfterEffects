@@ -1,0 +1,460 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-PREFERENCESGENERAL-001",
+      "covers": [
+        "ps:menu/edit-2311"
+      ],
+      "start": "打开 RGB 8 位测试图，直接从编辑菜单进入当前页。仅查看",
+      "action": "编辑 → 首选项 → 常规",
+      "result": "窗口 1512 × 968 物理像素，折算 1008.0 × 645.33 px。自动显示主屏幕、导出剪贴板、置入时改大小和建智能对象已勾。旧版新建文档和旧版自由变换均关。",
+      "screenshot": "preferences-general.png"
+    },
+    {
+      "id": "PS-PREFERENCESGENERAL-002",
+      "covers": [
+        "ps:menu/edit-2311"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        1512,
+        968
+      ],
+      "size": [
+        1008.0,
+        645.33
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "搜索",
+          "rect": [
+            692.0,
+            5.33,
+            268.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "拾色器",
+          "rect": [
+            224.0,
+            42.67,
+            74.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "Adobe",
+          "rect": [
+            302.0,
+            40.0,
+            219.33,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "HUD 拾色器",
+          "rect": [
+            194.0,
+            71.33,
+            103.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "色相条（小）",
+          "rect": [
+            302.0,
+            68.0,
+            219.33,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "图像插值",
+          "rect": [
+            213.33,
+            99.33,
+            84.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "两次立方（自动）",
+          "rect": [
+            302.0,
+            96.67,
+            219.33,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "自动更新文档",
+          "rect": [
+            204.0,
+            147.33,
+            244.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "自动显示主屏幕",
+          "rect": [
+            204.0,
+            173.33,
+            123.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": true
+        },
+        {
+          "kind": "Button",
+          "label": "旧版新建文档",
+          "rect": [
+            204.0,
+            200.0,
+            198.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "置入时跳过变换",
+          "rect": [
+            204.0,
+            226.67,
+            148.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "使用旧版自由变换",
+          "rect": [
+            204.0,
+            253.33,
+            137.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "完成后用声音提示",
+          "rect": [
+            456.0,
+            147.33,
+            163.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "导出剪贴板",
+          "rect": [
+            456.0,
+            173.33,
+            121.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": true
+        },
+        {
+          "kind": "Button",
+          "label": "置入时调整尺寸",
+          "rect": [
+            456.0,
+            200.0,
+            190.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": true
+        },
+        {
+          "kind": "Button",
+          "label": "置入时创建智能对象",
+          "rect": [
+            456.0,
+            226.67,
+            214.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": true
+        },
+        {
+          "kind": "Button",
+          "label": "涂抹时新建图层",
+          "rect": [
+            456.0,
+            253.33,
+            150.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "复位所有警告对话框",
+          "rect": [
+            378.67,
+            289.33,
+            176.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "在退出时重置首选项",
+          "rect": [
+            564.0,
+            289.33,
+            148.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            904.67,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            904.67,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "上一个",
+          "rect": [
+            904.67,
+            108.67,
+            91.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "下一个",
+          "rect": [
+            904.67,
+            143.33,
+            92.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#4A4A4A",
+        "#E1E1E1",
+        "#262626",
+        "#3C3C3C",
+        "#3B3B3B"
+      ],
+      "ink": [],
+      "screenshot": "preferences-general.png",
+      "fields": [
+        {
+          "label": "搜索",
+          "display": null
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 1250945
+        },
+        {
+          "color": "#292929",
+          "pixels": 37871
+        },
+        {
+          "color": "#4A4A4A",
+          "pixels": 6768
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 6215
+        },
+        {
+          "color": "#262626",
+          "pixels": 3902
+        },
+        {
+          "color": "#2D2D2D",
+          "pixels": 1308
+        },
+        {
+          "color": "#783232",
+          "pixels": 1200
+        },
+        {
+          "color": "#323257",
+          "pixels": 1176
+        }
+      ]
+    }
+  ]
+}

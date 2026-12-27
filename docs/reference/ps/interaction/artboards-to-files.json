@@ -1,0 +1,259 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-ARTBOARDSTOFILES-001",
+      "covers": [
+        "ps:menu/file-d745"
+      ],
+      "start": "RGB 8 位，选中脚本创建的单个 1280 × 900 像素白色背景画板",
+      "action": "文件 → 导出 → 画板至文件",
+      "result": "窗口 642 × 913 物理像素，折算 428.0 × 608.67 px。包括重叠区域选中，仅限画板内容未选。导出选定的画板和包括背景均已勾。文件类型为 PSD，导出选项未勾，格式下面大块空白。最右下的按钮是运行，其左为取消。",
+      "screenshot": "artboards-to-files.png"
+    },
+    {
+      "id": "PS-ARTBOARDSTOFILES-002",
+      "covers": [
+        "ps:menu/file-d745"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        642,
+        913
+      ],
+      "size": [
+        428.0,
+        608.67
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "目标",
+          "rect": [
+            24.67,
+            73.33,
+            278.67,
+            20.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "文件名前缀",
+          "rect": [
+            24.67,
+            134.0,
+            380.0,
+            21.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "包括重叠区域",
+          "rect": [
+            22.67,
+            167.33,
+            112.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "仅限画板内容",
+          "rect": [
+            22.67,
+            193.33,
+            114.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "导出选定的画板",
+          "rect": [
+            22.67,
+            219.33,
+            126.67,
+            16.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "在导出中包括背景",
+          "rect": [
+            22.67,
+            246.0,
+            122.67,
+            17.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "导出选项",
+          "rect": [
+            202.67,
+            275.33,
+            78.67,
+            16.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#F3F3F3",
+        "#474747",
+        "#282828",
+        "#171717",
+        "#3C3C3C"
+      ],
+      "ink": [
+        {
+          "label": "浏览",
+          "rect": [
+            315.33,
+            71.33,
+            90.67,
+            24.67
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            272.0,
+            562.67,
+            55.33,
+            24.0
+          ]
+        },
+        {
+          "label": "运行",
+          "rect": [
+            346.67,
+            562.67,
+            55.33,
+            24.0
+          ]
+        },
+        {
+          "label": "文件类型标签",
+          "rect": [
+            22.67,
+            278.67,
+            51.33,
+            11.33
+          ]
+        },
+        {
+          "label": "文件类型下拉",
+          "rect": [
+            93.33,
+            274.0,
+            99.33,
+            21.33
+          ]
+        }
+      ],
+      "screenshot": "artboards-to-files.png",
+      "fields": [
+        {
+          "label": "目标",
+          "display": null
+        },
+        {
+          "label": "文件名前缀",
+          "display": null
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 464865
+        },
+        {
+          "color": "#292929",
+          "pixels": 39926
+        },
+        {
+          "color": "#474747",
+          "pixels": 2517
+        },
+        {
+          "color": "#282828",
+          "pixels": 1600
+        },
+        {
+          "color": "#CCCCCC",
+          "pixels": 654
+        },
+        {
+          "color": "#727272",
+          "pixels": 612
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 519
+        },
+        {
+          "color": "#3E3E3E",
+          "pixels": 365
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1004 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "6 种工具，10 个数值框，10 次读到范围提示。文档见[选项栏](options.md)的同尺寸 RGB 8 位样本。本轮选中有蓝色矩形的像素层 A，无选区。点入对应输入框，Ctrl+A 全选。每项确认后重新输入原数值或核对已相同的值。未重置工具。前值是这次实机显示，未核实出厂默认值。\n\n范围直接读越界提示。上下限保留提示的小数位。标“整数”表示弹窗明确要求整数。上限后的显示取确认后的输入框。没有逐个试下限、小数步长、换单位或混合单位。英文名为对照译名，未切换英文界面。\n\n计数工具在没有计数点时也会记历史。标记大小从 2 到 10 再回到 2，历史新增两次“设置计数标记大小”。标签大小从 8 到 72 再回到 8，另增两次“设置计数字体大小”。已将测试文档回到操作前的历史状态。",
+  "cases": [
+    {
+      "id": "PS-LIMITRETOUCH-001",
+      "covers": [
+        "ps:tool/countTool",
+        "ps:panel/static.options"
+      ],
+      "start": "计数工具，标记大小为 2",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1–10，整数。按 Enter 确认后显示 10。",
+      "toolEn": "Count",
+      "fieldEn": "Marker Size",
+      "label": "标记大小",
+      "before": "2",
+      "typed": "9999999",
+      "after": "10",
+      "restored": "2",
+      "afterView": {
+        "screenshot": "limit-countTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/countTool",
+        "label": "标记大小",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 10,
+        "display": [
+          "1",
+          "10"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-countTool-1.png"
+    },
+    {
+      "id": "PS-LIMITRETOUCH-002",
+      "covers": [
+        "ps:tool/countTool",
+        "ps:panel/static.options"
+      ],
+      "start": "计数工具，标签大小为 8",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 8–72，整数。按 Enter 确认后显示 72。",
+      "toolEn": "Count",
+      "fieldEn": "Label Size",
+      "label": "标签大小",
+      "before": "8",
+      "typed": "9999999",
+      "after": "72",
+      "restored": "8",
+      "afterView": {
+        "screenshot": "limit-countTool-2-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/countTool",
+        "label": "标签大小",
+        "unit": null,
+        "minimum": 8,
+        "maximum": 72,
+        "display": [
+          "8",
+          "72"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-countTool-2.png"
+    },
+    {
+      "id": "PS-LIMITRETOUCH-003",
+      "covers": [
+        "ps:tool/spotHealingBrushTool",
+        "ps:panel/static.options"
+      ],
+      "start": "污点修复画笔工具，角度为 0°",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 -180–180 °，整数。按 Enter 确认后显示 180°。",
+      "toolEn": "Spot Healing Brush",
+      "fieldEn": "Angle",
+      "label": "角度",
+      "before": "0°",
+      "typed": "9999999",
+      "after": "180°",
+      "restored": "0°",
+      "afterView": {
+        "screenshot": "limit-spotHealingBrushTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/spotHealingBrushTool",
+        "label": "角度",
+        "unit": "°",
+        "minimum": -180,
+        "maximum": 180,
+        "display": [
+          "-180",
+          "180"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-spotHealingBrushTool-1.png"
+    },
+    {
+      "id": "PS-LIMITRETOUCH-004",
+      "covers": [
+        "ps:tool/magicStampTool",
+        "ps:panel/static.options"
+      ],
+      "start": "修复画笔工具，角度为 0°",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 -180–180 °，整数。按 Enter 确认后显示 180°。",
+      "toolEn": "Healing Brush",
+      "fieldEn": "Angle",
+      "label": "角度",
+      "before": "0°",
+      "typed": "9999999",
+      "after": "180°",
+      "restored": "0°",
+      "afterView": {
+        "screenshot": "limit-magicStampTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/magicStampTool",
+        "label": "角度",
+        "unit": "°",
+        "minimum": -180,
+        "maximum": 180,
+        "display": [
+          "-180",
+          "180"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-magicStampTool-1.png"
+    },
+    {
+      "id": "PS-LIMITRETOUCH-005",
+      "covers": [
+        "ps:tool/magicStampTool",
+        "ps:panel/static.options"
+      ],
+      "start": "修复画笔工具，扩散为 5",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1–7，整数。按 Enter 确认后显示 7。",
+      "toolEn": "Healing Brush",
+      "fieldEn": "Diffusion",
+      "label": "扩散",
+      "before": "5",
+      "typed": "9999999",
+      "after": "7",
+      "restored": "5",
+      "afterView": {
+        "screenshot": "limit-magicStampTool-2-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/magicStampTool",
+        "label": "扩散",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 7,
+        "display": [
+          "1",
+          "7"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-magicStampTool-2.png"
+    },
+    {
+      "id": "PS-LIMITRETOUCH-006",
+      "covers": [
+        "ps:tool/patchSelection",
+        "ps:panel/static.options"
+      ],
+      "start": "修补工具，扩散为 5",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1–7，整数。按 Enter 确认后显示 7。",
+      "toolEn": "Patch",
+      "fieldEn": "Diffusion",
+      "label": "扩散",
+      "before": "5",
+      "typed": "9999999",
+      "after": "7",
+      "restored": "5",
+      "afterView": {
+        "screenshot": "limit-patchSelection-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/patchSelection",
+        "label": "扩散",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 7,
+        "display": [
+          "1",
+          "7"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-patchSelection-1.png"
+    },
+    {
+      "id": "PS-LIMITRETOUCH-007",
+      "covers": [
+        "ps:tool/recomposeSelection",
+        "ps:panel/static.options"
+      ],
+      "start": "内容感知移动工具，结构为 4",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1–7，整数。按 Enter 确认后显示 7。",
+      "toolEn": "Content-Aware Move",
+      "fieldEn": "Structure",
+      "label": "结构",
+      "before": "4",
+      "typed": "9999999",
+      "after": "7",
+      "restored": "4",
+      "afterView": {
+        "screenshot": "limit-recomposeSelection-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/recomposeSelection",
+        "label": "结构",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 7,
+        "display": [
+          "1",
+          "7"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-recomposeSelection-1.png"
+    },
+    {
+      "id": "PS-LIMITRETOUCH-008",
+      "covers": [
+        "ps:tool/recomposeSelection",
+        "ps:panel/static.options"
+      ],
+      "start": "内容感知移动工具，颜色为 0",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0–10，整数。按 Enter 确认后显示 10。",
+      "toolEn": "Content-Aware Move",
+      "fieldEn": "Color",
+      "label": "颜色",
+      "before": "0",
+      "typed": "9999999",
+      "after": "10",
+      "restored": "0",
+      "afterView": {
+        "screenshot": "limit-recomposeSelection-2-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/recomposeSelection",
+        "label": "颜色",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 10,
+        "display": [
+          "0",
+          "10"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-recomposeSelection-2.png"
+    },
+    {
+      "id": "PS-LIMITRETOUCH-009",
+      "covers": [
+        "ps:tool/redEyeTool",
+        "ps:panel/static.options"
+      ],
+      "start": "红眼工具，瞳孔大小为 50%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "Red Eye",
+      "fieldEn": "Pupil Size",
+      "label": "瞳孔大小",
+      "before": "50%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "50%",
+      "afterView": {
+        "screenshot": "limit-redEyeTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/redEyeTool",
+        "label": "瞳孔大小",
+        "unit": "%",
+        "minimum": 1,
+        "maximum": 100,
+        "display": [
+          "1",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-redEyeTool-1.png"
+    },
+    {
+      "id": "PS-LIMITRETOUCH-010",
+      "covers": [
+        "ps:tool/redEyeTool",
+        "ps:panel/static.options"
+      ],
+      "start": "红眼工具，变暗量为 50%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "Red Eye",
+      "fieldEn": "Darken Amount",
+      "label": "变暗量",
+      "before": "50%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "50%",
+      "afterView": {
+        "screenshot": "limit-redEyeTool-2-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/redEyeTool",
+        "label": "变暗量",
+        "unit": "%",
+        "minimum": 1,
+        "maximum": 100,
+        "display": [
+          "1",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-redEyeTool-2.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        502,
+        191
+      ],
+      "size": [
+        334.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            252.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            129.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "screenshot": "limit-countTool-1.png",
+      "case": "PS-LIMITRETOUCH-001"
+    },
+    {
+      "sizePx": [
+        502,
+        191
+      ],
+      "size": [
+        334.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            252.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            129.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#181818",
+        "#B9B9B9",
+        "#BDBDBD",
+        "#4B4B4B"
+      ],
+      "screenshot": "limit-countTool-2.png",
+      "case": "PS-LIMITRETOUCH-002"
+    },
+    {
+      "sizePx": [
+        533,
+        191
+      ],
+      "size": [
+        355.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            274.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#CDCDCD",
+        "#C1C1C1",
+        "#B9B9B9",
+        "#3C3C3C"
+      ],
+      "screenshot": "limit-spotHealingBrushTool-1.png",
+      "case": "PS-LIMITRETOUCH-003"
+    },
+    {
+      "sizePx": [
+        533,
+        191
+      ],
+      "size": [
+        355.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            274.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#F6F6F6",
+        "#AEAEAE",
+        "#2E2E2E",
+        "#B9B9B9"
+      ],
+      "screenshot": "limit-magicStampTool-1.png",
+      "case": "PS-LIMITRETOUCH-004"
+    },
+    {
+      "sizePx": [
+        491,
+        191
+      ],
+      "size": [
+        327.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            246.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            125.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#B9B9B9",
+        "#939393",
+        "#BABABA",
+        "#3C3C3C"
+      ],
+      "screenshot": "limit-magicStampTool-2.png",
+      "case": "PS-LIMITRETOUCH-005"
+    },
+    {
+      "sizePx": [
+        491,
+        191
+      ],
+      "size": [
+        327.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            246.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            125.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#E8E8E8",
+        "#3A3A3A",
+        "#B8B8B8",
+        "#B9B9B9"
+      ],
+      "screenshot": "limit-patchSelection-1.png",
+      "case": "PS-LIMITRETOUCH-006"
+    },
+    {
+      "sizePx": [
+        491,
+        191
+      ],
+      "size": [
+        327.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            246.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            125.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#ECECEC",
+        "#3B3B3B",
+        "#F4F4F4",
+        "#B9B9B9"
+      ],
+      "screenshot": "limit-recomposeSelection-1.png",
+      "case": "PS-LIMITRETOUCH-007"
+    },
+    {
+      "sizePx": [
+        502,
+        191
+      ],
+      "size": [
+        334.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            252.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            129.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "screenshot": "limit-recomposeSelection-2.png",
+      "case": "PS-LIMITRETOUCH-008"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "screenshot": "limit-redEyeTool-1.png",
+      "case": "PS-LIMITRETOUCH-009"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "screenshot": "limit-redEyeTool-2.png",
+      "case": "PS-LIMITRETOUCH-010"
+    }
+  ]
+}

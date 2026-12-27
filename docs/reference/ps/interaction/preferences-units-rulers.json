@@ -1,0 +1,453 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-PREFERENCESUNITSRULERS-001",
+      "covers": [
+        "ps:menu/edit-2314"
+      ],
+      "start": "打开 RGB 8 位测试图，直接从编辑菜单进入当前页。仅查看",
+      "action": "编辑 → 首选项 → 单位与标尺",
+      "result": "窗口 1512 × 968 物理像素，折算 1008.0 × 645.33 px。标尺为像素，文字为点。列宽 180 点，装订线 12 点。打印 300、屏幕 72 像素/英寸。选择 PostScript 每英寸 72 点。",
+      "screenshot": "preferences-units-rulers.png"
+    },
+    {
+      "id": "PS-PREFERENCESUNITSRULERS-002",
+      "covers": [
+        "ps:menu/edit-2314"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        1512,
+        968
+      ],
+      "size": [
+        1008.0,
+        645.33
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "搜索",
+          "rect": [
+            692.0,
+            5.33,
+            268.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "标尺",
+          "rect": [
+            234.67,
+            64.67,
+            36.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "像素",
+          "rect": [
+            275.33,
+            62.0,
+            68.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "文字",
+          "rect": [
+            210.67,
+            93.33,
+            60.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "点",
+          "rect": [
+            275.33,
+            90.0,
+            68.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "宽度",
+          "rect": [
+            214.0,
+            154.67,
+            56.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "列宽 180",
+          "rect": [
+            278.0,
+            154.67,
+            50.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "点",
+          "rect": [
+            335.33,
+            152.0,
+            56.0,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "装订线",
+          "rect": [
+            204.0,
+            186.0,
+            66.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "装订线 12",
+          "rect": [
+            278.0,
+            185.33,
+            50.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "点",
+          "rect": [
+            335.33,
+            182.67,
+            56.0,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "打印分辨率",
+          "rect": [
+            532.67,
+            66.0,
+            91.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "打印分辨率 300",
+          "rect": [
+            630.67,
+            66.0,
+            50.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "像素/英寸",
+          "rect": [
+            688.0,
+            62.67,
+            88.0,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "屏幕分辨率",
+          "rect": [
+            530.0,
+            96.67,
+            93.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "屏幕分辨率 72",
+          "rect": [
+            630.67,
+            96.67,
+            50.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "像素/英寸",
+          "rect": [
+            688.0,
+            94.0,
+            88.0,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "PostScript",
+          "rect": [
+            530.0,
+            158.0,
+            183.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": true
+        },
+        {
+          "kind": "Button",
+          "label": "传统",
+          "rect": [
+            530.0,
+            184.0,
+            174.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            904.67,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            904.67,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "上一个",
+          "rect": [
+            904.67,
+            108.67,
+            91.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "下一个",
+          "rect": [
+            904.67,
+            143.33,
+            92.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#262626",
+        "#4A4A4A",
+        "#3C3C3C",
+        "#E1E1E1",
+        "#474747"
+      ],
+      "ink": [],
+      "screenshot": "preferences-units-rulers.png",
+      "fields": [
+        {
+          "label": "搜索",
+          "display": null
+        },
+        {
+          "label": "打印分辨率",
+          "display": "300"
+        },
+        {
+          "label": "屏幕分辨率",
+          "display": "72"
+        },
+        {
+          "label": "列宽",
+          "display": "180"
+        },
+        {
+          "label": "装订线",
+          "display": "12"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 1277779
+        },
+        {
+          "color": "#292929",
+          "pixels": 24267
+        },
+        {
+          "color": "#4A4A4A",
+          "pixels": 6498
+        },
+        {
+          "color": "#262626",
+          "pixels": 6003
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 3528
+        },
+        {
+          "color": "#474747",
+          "pixels": 1655
+        },
+        {
+          "color": "#313131",
+          "pixels": 806
+        },
+        {
+          "color": "#3F3F3F",
+          "pixels": 753
+        }
+      ]
+    }
+  ]
+}

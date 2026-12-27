@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "panel": "动作集选项",
+  "english": "Set Options",
+  "method": "坐标和尺寸均为系统缩放 100% 的 px，由实测物理像素除以 1.5，保留至多两位小数。矩形为左、上、宽、高。以各截图左上角为原点。画布缩放不影响界面读数。",
+  "status": "实测首次显示和取消。没有提交修改，输入上限、确认后的结果和撤销均未测。",
+  "states": {
+    "normal": {
+      "screenshot": "action-set-options.png",
+      "contentAreas": [],
+      "editorFaces": [
+        "宋体"
+      ],
+      "size": [298.67, 179.33],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#FCFCFC",
+        "#CDCDCD",
+        "#0078D4",
+        "#282828"
+      ],
+      "edges": [
+        [52.0, "#464646"],
+        [72.0, "#464646"],
+        [72.67, "#3C3C3C"]
+      ],
+      "textHeights": [
+        13.33
+      ],
+      "editBoxes": [
+        [85.33, 54.0, 188.0, 16.0]
+      ],
+      "visibleGroups": [
+        [23.33, 57.33, 26.0, 12.0],
+        [54.67, 57.33, 15.33, 12.0],
+        [74.0, 61.33, 2.0, 6.67],
+        [81.33, 52.0, 195.33, 21.33],
+        [87.33, 116.0, 92.0, 26.0],
+        [184.0, 116.0, 92.67, 26.0]
+      ],
+      "label": "首次打开",
+      "controls": [
+        {
+          "name": "名称 / Name",
+          "rect": [81.33, 52.0, 195.33, 21.33],
+          "value": "当前集名，全选"
+        },
+        {
+          "name": "确定 / OK",
+          "rect": [87.33, 116.0, 92.0, 26.0],
+          "value": "粗边"
+        },
+        {
+          "name": "取消 / Cancel",
+          "rect": [184.0, 116.0, 92.67, 26.0],
+          "value": "细边"
+        }
+      ]
+    }
+  },
+  "parent": "actions.md",
+  "menuItem": "动作集选项",
+  "cases": [
+    {
+      "id": "AI-ACTIONSETOPTIONS-001",
+      "covers": [
+        "ai:panel/Adobe Action Palette",
+        "ai:menu/Adobe Action Palette"
+      ],
+      "before": "RGB 单画板 1200 × 720 pt，47.06%，未选图稿，选中内置动作集",
+      "action": "单击动作面板菜单 ▸ 动作集选项...",
+      "result": "标题变为动作集选项。只显示名称框，已有动作集名称全选。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-ACTIONSETOPTIONS-002",
+      "covers": [
+        "ai:panel/Adobe Action Palette",
+        "ai:menu/Adobe Action Palette"
+      ],
+      "before": "对话框打开，未改值",
+      "action": "按 Esc",
+      "result": "窗口关闭，仍在原文档。",
+      "status": "实测"
+    }
+  ]
+}
