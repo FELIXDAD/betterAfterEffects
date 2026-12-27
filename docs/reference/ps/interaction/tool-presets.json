@@ -84,7 +84,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "ScrollBar",
@@ -95,7 +96,8 @@
             16.0,
             94.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Vertical Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -133,7 +135,9 @@
             138.0,
             10.0,
             10.0
-          ]
+          ],
+          "checked": true,
+          "en": "Checkbox"
         },
         {
           "label": "仅限当前工具",
@@ -142,7 +146,8 @@
             136.67,
             64.0,
             10.67
-          ]
+          ],
+          "en": "Current Tool Only"
         },
         {
           "label": "新建",
@@ -151,7 +156,8 @@
             135.33,
             11.33,
             12.0
-          ]
+          ],
+          "en": "New"
         },
         {
           "label": "删除",
@@ -160,9 +166,64 @@
             135.33,
             10.67,
             12.0
+          ],
+          "en": "Delete"
+        }
+      ],
+      "ink": [
+        {
+          "label": "工具预设文字",
+          "en": "Tool Presets Tab",
+          "rect": [
+            10.0,
+            8.0,
+            44.67,
+            10.0
+          ],
+          "selected": true
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            165.33,
+            11.33,
+            9.33,
+            7.33
+          ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            184.0,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            195.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "空列表提示",
+          "en": "Empty List Message",
+          "rect": [
+            14.67,
+            44.67,
+            160.0,
+            11.33
           ]
         }
-      ]
+      ],
+      "containers": []
     },
     {
       "sizePx": [
@@ -183,7 +244,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "ScrollBar",
@@ -194,7 +256,8 @@
             16.0,
             94.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Vertical Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -232,7 +295,9 @@
             138.0,
             10.0,
             10.0
-          ]
+          ],
+          "checked": true,
+          "en": "Checkbox"
         },
         {
           "label": "仅限当前工具",
@@ -241,7 +306,8 @@
             136.67,
             64.0,
             10.67
-          ]
+          ],
+          "en": "Current Tool Only"
         },
         {
           "label": "新建",
@@ -250,7 +316,8 @@
             135.33,
             11.33,
             12.0
-          ]
+          ],
+          "en": "New"
         },
         {
           "label": "删除",
@@ -259,9 +326,64 @@
             135.33,
             10.67,
             12.0
+          ],
+          "en": "Delete"
+        }
+      ],
+      "ink": [
+        {
+          "label": "工具预设文字",
+          "en": "Tool Presets Tab",
+          "rect": [
+            10.0,
+            8.0,
+            44.67,
+            10.0
+          ],
+          "selected": true
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            165.33,
+            11.33,
+            9.33,
+            7.33
+          ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            184.0,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            195.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "空列表提示",
+          "en": "Empty List Message",
+          "rect": [
+            14.67,
+            44.67,
+            160.0,
+            11.33
           ]
         }
-      ]
+      ],
+      "containers": []
     },
     {
       "sizePx": [
@@ -282,7 +404,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "ScrollBar",
@@ -293,7 +416,8 @@
             16.0,
             94.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Vertical Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -331,7 +455,9 @@
             138.0,
             10.0,
             10.0
-          ]
+          ],
+          "checked": true,
+          "en": "Checkbox"
         },
         {
           "label": "仅限当前工具",
@@ -340,7 +466,8 @@
             136.67,
             64.0,
             10.67
-          ]
+          ],
+          "en": "Current Tool Only"
         },
         {
           "label": "新建",
@@ -349,7 +476,8 @@
             135.33,
             11.33,
             12.0
-          ]
+          ],
+          "en": "New"
         },
         {
           "label": "删除",
@@ -358,9 +486,64 @@
             135.33,
             10.67,
             12.0
+          ],
+          "en": "Delete"
+        }
+      ],
+      "ink": [
+        {
+          "label": "工具预设文字",
+          "en": "Tool Presets Tab",
+          "rect": [
+            10.0,
+            8.0,
+            44.67,
+            10.0
+          ],
+          "selected": true
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            476.0,
+            11.33,
+            9.33,
+            7.33
+          ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            494.67,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            505.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "空列表提示",
+          "en": "Empty List Message",
+          "rect": [
+            169.33,
+            44.67,
+            160.0,
+            11.33
           ]
         }
-      ]
+      ],
+      "containers": []
     },
     {
       "sizePx": [
