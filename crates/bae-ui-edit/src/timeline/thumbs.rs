@@ -23,6 +23,7 @@ pub(super) fn draw(
     shown: &Shown<'_>,
 ) {
     let (scale, area) = (&shown.scale, shown.scale.area);
+    let frame = shown.timeline.sequence.frame_rate.frame_duration();
     for row in shown.rows.seen() {
         let rect = row.rect;
         let high = rect.height() - TOP - BOTTOM;
@@ -41,7 +42,7 @@ pub(super) fn draw(
                 continue;
             }
             let Some(source) = &clip.source else { continue };
-            let t = clip.place.clip_time(clip.place.start());
+            let t = clip.shows(clip.place.start(), frame);
             let of = pictures.of(p.ctx(), (stage, resources), source, t);
             let Some(picture) = of else { continue };
             let size = picture.size_vec2();

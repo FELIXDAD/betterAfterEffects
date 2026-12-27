@@ -71,6 +71,9 @@ pub(crate) const CLIP_SET: &str = "edit.clip_set";
 const REVEAL: &str = "edit.reveal";
 const NUDGE: &str = "edit.nudge";
 const NEST: &str = "edit.nest";
+const HOLD: &str = "edit.hold_frame";
+/// How long a segment is that goes in.
+const HELD: Time = Time(2 * Time::FLICKS_PER_SECOND);
 
 /// What [`CLIP_SET`] gives an attribute: one of its words, or a number.
 pub(crate) fn set_to(params: &Value) -> bae_model::Value {
@@ -652,9 +655,10 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             if let Some(item) = &clip.source {
                 let mut source = source.lock();
                 source.show(item);
-                let (from, to) = clip.place.source_range(frame.unwrap_or_default());
+                let frame = frame.unwrap_or_default();
+                let (from, to) = clip.place.source_range(frame);
                 source.mark((Some(from), Some(to)));
-                source.look_at(clip.place.clip_time(now));
+                source.look_at(clip.shows(now, frame));
                 cx.open_panel("edit_source");
             }
         }
@@ -739,6 +743,41 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
         GROUP => {
             let on = params.get("on").and_then(Value::as_bool).unwrap_or(true);
             cx.invoke_with("clip.group", json!({"clips": chosen, "on": on}));
+        }
+        HOLD => {
+            // Of what is selected, else on the tracks that are targeted, as in Add Edit. Which it
+            // is in Premiere, and what becomes of the sound, was not measured.
+            let at = session.playhead();
+            let Some(t) = session.timeline() else {
+                return true;
+            };
+            let here = |(track, clip): &(usize, &Clip)| {
+                let info = &t.tracks[*track].info;
+                info.kind == TrackKind::Video && !info.locked && clip.place.contains(at)
+            };
+            let own: Vec<_> = match chosen.is_empty() {
+                true => session
+                    .aimed(false)
+                    .into_iter()
+                    .flatten()
+                    .filter(here)
+                    .collect(),
+                false => chosen
+                    .iter()
+                    .filter_map(|c| t.clip(c))
+                    .filter(here)
+                    .collect(),
+            };
+            if own.is_empty() {
+                cx.notice("There is no picture at the playhead to hold.");
+                return true;
+            }
+            let own: Vec<_> = own.into_iter().map(|(_, c)| &c.path).collect();
+            let mut own = json!({"clips": own, "at": at});
+            if params.get("insert").and_then(Value::as_bool) == Some(true) {
+                own["insert"] = json!(HELD);
+            }
+            cx.invoke_with("clip.hold_frame", own);
         }
         NEST if chosen.is_empty() => cx.notice("No clip is selected."),
         NEST => {

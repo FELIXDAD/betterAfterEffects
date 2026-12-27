@@ -2,6 +2,7 @@
 //! the one command OK runs. What a dialog has and nobody has made yet is grey ([`missing`]).
 
 pub(crate) mod attributes;
+mod hold;
 
 use std::sync::{Mutex, PoisonError};
 
@@ -28,6 +29,7 @@ pub(crate) const MARKER: &str = "pr.marker";
 
 // Covers in part: `pr:menu/file.new.sequence`: its size, its rate and how many tracks only
 // Covers in part: `pr:menu/clip.speed-duration`: no pitch, no interpolation, always linked
+// Covers in part: `pr:menu/clip.video-options.frame-hold-options`: no filters; what it says of a clip that holds a frame already was not measured
 // Covers in part: `pr:menu/clip.audio-options.audio-gain`: not the two that have to listen first
 // Covers in part: `pr:menu/sequence.sequence-settings`: size, rate, pixels and sample rate only
 // Covers in part: `pr:menu/sequence.add-tracks`, `pr:menu/sequence.delete-tracks`: no kinds of tracks
@@ -54,6 +56,7 @@ fn missing(window: &str) -> &'static [&'static str] {
         "pr.start_time" => &["default", "from_clip"],
         "pr.marker" => &["parameters", "add_parameter", "remove_parameter"],
         "pr.fit" => &["always"],
+        "pr.frame_hold" => &["filters"],
         "pr.mismatch" => &["*"],
         attributes::PASTE | attributes::REMOVE => {
             &["vector_motion", "masks", "sound_types", "sound_list"]
@@ -82,6 +85,8 @@ struct About {
     marker: Option<PrimPath>,
     /// Where what is placed ends.
     end: Option<Time>,
+    /// Which frame is held is said without a time.
+    no_time: bool,
     /// What of clips is pasted or removed.
     attributes: attributes::About,
 }
@@ -95,6 +100,7 @@ impl Default for About {
             mixed: Vec::new(),
             marker: None,
             end: None,
+            no_time: false,
             attributes: attributes::About::default(),
         }
     }
@@ -321,7 +327,11 @@ impl DialogSide for Dialogs {
     }
 
     fn is_off(&self, window: &Window, control: &Part) -> bool {
-        is_of_attributes(window) && self.about().attributes.is_off(window.id, control.id)
+        let about = self.about();
+        match window.id {
+            hold::HOLD => control.id == "frame" && about.no_time,
+            _ => is_of_attributes(window) && about.attributes.is_off(window.id, control.id),
+        }
     }
 
     fn opens(&self, cx: &PanelContext<'_>, window: &Window, values: &mut Values) {
@@ -369,6 +379,10 @@ impl DialogSide for Dialogs {
                 about.attributes = attributes::About::of(cx.stage, &session, window.id);
                 about.attributes.opens(window.id, values);
             }
+            hold::HOLD => {
+                about.mixed = hold::opens(cx.stage, &session, values);
+                about.no_time = hold::has_no_time(values);
+            }
             "pr.nest" => _ = values.insert("name", numbered("Nested Sequence")),
             "pr.new_sequence" => {
                 values.insert("name", numbered("Sequence"));
@@ -414,7 +428,12 @@ impl DialogSide for Dialogs {
         about.first.clone_from(values);
     }
 
-    fn changed(&self, _: &PanelContext<'_>, window: &Window, control: &Part, values: &mut Values) {
+    fn changed(&self, cx: &PanelContext<'_>, window: &Window, control: &Part, values: &mut Values) {
+        if (window.id, control.id) == (hold::HOLD, "where") {
+            hold::changed(cx.stage, &self.program.lock(), values);
+            self.about().no_time = hold::has_no_time(values);
+            return;
+        }
         let mut about = self.about();
         if is_of_attributes(window) {
             return about.attributes.changed(control.id, values);
@@ -521,6 +540,7 @@ impl DialogSide for Dialogs {
                 "frame_rate": rate_of(said.text("rate"))?,
                 "video_tracks": said.0["video_tracks"], "audio_tracks": said.0["audio_tracks"],
             })),
+            hold::HOLD => does(hold::edits(cx.stage, &session, &said)?),
             "pr.gain" => {
                 let t = session.timeline()?.clone();
                 let sound = |c: &PrimPath| {

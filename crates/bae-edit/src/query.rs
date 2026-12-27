@@ -87,6 +87,8 @@ pub struct Clip {
     pub label: usize,
     /// Time Remapping is on: the source's time is not the clip's.
     pub remapped: bool,
+    /// Its picture stands still.
+    pub hold: Option<Hold>,
     pub transition_in: Option<Transition>,
     pub transition_out: Option<Transition>,
     /// Its place among the track's children: where two overlap the later one
@@ -94,7 +96,34 @@ pub struct Clip {
     pub order: usize,
 }
 
+/// The one frame a clip shows all along.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hold {
+    /// The first it has, wherever it is trimmed to.
+    In,
+    /// The last.
+    Out,
+    /// That of the source at a time.
+    At(Time),
+}
+
 impl Clip {
+    /// The time of the source that is held; `frame`: how long one of the sequence is.
+    pub fn held(&self, frame: Time) -> Option<Time> {
+        let place = &self.place;
+        Some(match self.hold? {
+            Hold::In => place.clip_time(place.start()),
+            Hold::Out => place.clip_time(place.end() - frame),
+            Hold::At(t) => t,
+        })
+    }
+
+    /// The time of the source its picture is of at `t` in the sequence.
+    pub fn shows(&self, t: Time, frame: Time) -> Time {
+        let own = || self.place.clip_time(t);
+        self.held(frame).unwrap_or_else(own)
+    }
+
     /// One that was just put there.
     pub fn new(path: PrimPath, source: PrimPath, place: Place) -> Self {
         Clip {
@@ -107,6 +136,7 @@ impl Clip {
             group: None,
             label: 0,
             remapped: false,
+            hold: None,
             transition_in: None,
             transition_out: None,
             order: 0,
@@ -342,6 +372,12 @@ pub fn clip(stage: &Stage, path: &PrimPath, order: usize) -> Option<Clip> {
             .unwrap_or(0.0)
             .max(0.0) as usize,
         remapped: flag(&view, "time:remap_enabled"),
+        hold: match text(&view, "frame_hold").as_deref() {
+            Some("in") => Some(Hold::In),
+            Some("out") => Some(Hold::Out),
+            Some("time") => Some(Hold::At(at("frame_hold:time"))),
+            _ => None,
+        },
         transition_in: (!plain).then(|| transition(TRANSITION_IN)).flatten(),
         transition_out: (!plain).then(|| transition(TRANSITION_OUT)).flatten(),
         order,

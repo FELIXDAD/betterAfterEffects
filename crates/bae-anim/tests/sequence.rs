@@ -348,3 +348,45 @@ fn an_item_by_itself() {
     // It is over after ten seconds.
     assert!(!at(&stage, "/film", 10.5).layers.iter().any(|l| l.visible));
 }
+
+/// One frame all along: the first, the last or any other. What is on top of it goes on.
+#[test]
+fn a_frame_is_held() {
+    let mut stage = project();
+    let word = |v: &str| ("frame_hold", Value::Enum(v.into()));
+    edit(&mut stage, |tx| {
+        let first = [
+            word("in"),
+            ("frame_interp", Value::Enum("frame_blend".into())),
+        ];
+        clip(tx, "/cut/v1/first", "/film", [0.0, 2.0, 1.0], &first);
+        clip(tx, "/cut/v1/last", "/film", [2.0, 4.0, 1.0], &[word("out")]);
+        for (name, from, at) in [("some", 4.0, 5.0), ("over", 6.0, 20.0)] {
+            let path = format!("/cut/v1/{name}");
+            let own = [word("time"), ("frame_hold:time", Value::Time(s(at)))];
+            clip(tx, &path, "/film", [from, from + 2.0, 0.0], &own);
+        }
+        let keys = [(1.0, 0.0), (3.0, 100.0)];
+        let keys = keys.map(|(t, v)| (s(t), Keyframe::linear(Value::Float(v))));
+        let op = Op::SetAttr {
+            path: p("/cut/v1/first"),
+            attr: "transform:opacity".into(),
+            spec: Some(AttrSpec {
+                keyframes: keys.into_iter().collect(),
+                ..AttrSpec::default()
+            }),
+        };
+        tx.apply(op).unwrap();
+    });
+    // (The film has 24 frames a second and the sequence 25: the last is at 2.96 s.)
+    for (from, shows) in [(0.0, 24), (2.0, 71), (4.0, 120), (6.0, 239)] {
+        for later in [0.0, 0.52, 1.96] {
+            let comp = at(&stage, "/cut", from + later);
+            assert_eq!(names(&comp).len(), 1, "{from} {later}");
+            assert_eq!(frame(&comp.layers[0]), shows, "{from} {later}");
+            assert!(comp.layers[0].frame_blend_span.is_none());
+        }
+    }
+    let opacity = at(&stage, "/cut", 1.0).layers[0].opacity;
+    assert!((opacity - 0.5).abs() < 1e-9, "{opacity}");
+}

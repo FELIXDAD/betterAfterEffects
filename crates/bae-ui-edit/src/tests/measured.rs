@@ -886,3 +886,59 @@ fn how_a_cut_is_trimmed() {
     b.click(at("V1", 3.78));
     assert_eq!(b.session.lock().trims, Some(s(3.8)));
 }
+
+/// From the playhead on the picture stands still and its sound goes on; or it does for two
+/// seconds in between. The window says which frame it is (how it opens is PR-FRAME-HOLD-101;
+/// what it does was not measured).
+#[test]
+fn a_frame_is_held() {
+    let mut b = four();
+    let held = |b: &Bench, kind| -> Vec<Option<f64>> {
+        let t = b.timeline();
+        let frame = t.sequence.frame_rate.frame_duration();
+        let all = t.clips().filter(|(i, _)| t.tracks[*i].info.kind == kind);
+        let shows = all.map(|(_, c)| Some((c.held(frame)?.as_seconds() * 100.0).round() / 100.0));
+        shows.collect()
+    };
+    b.look_at(2.6);
+    b.action("edit.hold_frame", Value::Null);
+    b.frame(Vec::new());
+    let there = [
+        "V1 0-2@4 2-2.6@4 2.6-4@4.6 4-6@4 6-8@4",
+        "A1 0-2@4 2-4@4 4-6@4 6-8@4",
+    ];
+    assert_eq!(b.picture(), there);
+    assert_eq!(held(&b, V), [None, None, Some(4.6), None, None]);
+    b.undo();
+    assert_eq!(b.picture(), four().picture());
+    b.action("edit.hold_frame", json!({"insert": true}));
+    b.frame(Vec::new());
+    let there = [
+        "V1 0-2@4 2-2.6@4 2.6-4.6@4.6 4.6-6@4.6 6-8@4 8-10@4",
+        "A1 0-2@4 2-2.6@4 4.6-6@4.6 6-8@4 8-10@4",
+    ];
+    assert_eq!(b.picture(), there);
+    assert_eq!(held(&b, V)[2..4], [Some(4.6), None]);
+    b.undo();
+
+    let text = |t: &str| Said::Text(t.into());
+    assert_eq!(b.dialog("pr.frame_hold", &[]), None);
+    b.click(at("V1", 2.5));
+    b.look_at(2.6);
+    for (says, is) in [
+        (vec![], Some(4.6)),
+        (vec![("where", text("in"))], Some(4.0)),
+        (vec![("where", text("out"))], Some(5.96)),
+        (vec![("where", text("playhead"))], Some(4.6)),
+        (vec![("frame", text("00:00:05:05"))], Some(5.2)),
+        (
+            vec![("where", text("sequence")), ("frame", text("00:00:03:00"))],
+            Some(5.0),
+        ),
+        (vec![("on", Said::On(false))], None),
+    ] {
+        b.dialog("pr.frame_hold", &says).unwrap();
+        assert_eq!(held(&b, V), [None, is, None, None], "{says:?}");
+    }
+    assert_eq!(held(&b, A), [None; 4]);
+}

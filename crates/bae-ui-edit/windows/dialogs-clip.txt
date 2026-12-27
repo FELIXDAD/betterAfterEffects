@@ -203,7 +203,7 @@ dialog pr.field_options "Field Options" "场选项" wide=280
       - deinterlace "Always Deinterlace" "始终去隔行"
       - flicker "Flicker Removal" "消除闪烁"
 
-dialog pr.frame_hold "Frame Hold Options" "帧定格选项" wide=262
+dialog pr.frame_hold "Frame Hold Options" "帧定格选项" runs=attr.set_many wide=262
   row
     check on "Hold On:" "定格位置:" is=on
     choice where "Hold On" "定格位置" bare wide=160 when=on

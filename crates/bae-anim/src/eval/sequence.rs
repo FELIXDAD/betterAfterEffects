@@ -5,7 +5,7 @@
 //! When a clip shows what is worked out in `bae-edit` alone; here a clip's
 //! keys, effects and masks are evaluated at the time that says.
 
-use bae_edit::query::Clip;
+use bae_edit::query::{Clip, SequenceInfo};
 use bae_edit::{Timeline, source_frame};
 use bae_model::{FrameRate, LayerKind, PrimPath, PrimType, Stage, Time, Value};
 use rustc_hash::FxHashMap;
@@ -94,7 +94,7 @@ impl Evaluator {
             let known = clips.get(&clip.path).cloned();
             layers.push(known.unwrap_or_else(|| {
                 let layer = Arc::new(with_overrides(&self.overrides, || {
-                    compile_clip(stage, clip, size, s.pixel_aspect)
+                    compile_clip(stage, clip, s)
                 }));
                 clips.insert(clip.path.clone(), layer.clone());
                 layer
@@ -146,14 +146,18 @@ impl Evaluator {
         }
         let clips = out.layers.iter_mut().zip(&shown).zip(held);
         for ((layer, (clip, _)), held) in clips {
-            let blends = layer.frame_blend_span.is_some();
-            if blends {
+            // (One frame has nothing to be mixed with.)
+            let blends = layer.frame_blend_span.is_some() && clip.hold.is_none();
+            if !blends {
+                layer.frame_blend_span = None;
+            } else {
                 let span = one.0 as f64 * clip.place.speed / 100.0;
                 layer.frame_blend_span = Some(Time(span.round() as i64));
             }
             // (Backwards and slower the last frame can come to a part of one
             // before the first.)
             let before = if clip.place.reverse { one } else { Time::ZERO };
+            let held = held || clip.hold.is_some();
             if !on_its_frame(stage, &mut layer.source, before, held, blends) {
                 (layer.active, layer.visible) = (false, false);
             }
@@ -261,8 +265,9 @@ fn on_its_frame(
 }
 
 /// A clip as a layer: it has a layer's names for what they have in common.
-fn compile_clip(stage: &Stage, clip: &Clip, frame: (u32, u32), aspect: f64) -> CompiledLayer {
+fn compile_clip(stage: &Stage, clip: &Clip, s: &SequenceInfo) -> CompiledLayer {
     let of = &PrimType::CLIP;
+    let (frame, aspect) = ((s.size[0], s.size[1]), s.pixel_aspect);
     let view = stage
         .prim(&clip.path)
         .expect("the timeline has just read it");
@@ -301,6 +306,10 @@ fn compile_clip(stage: &Stage, clip: &Clip, frame: (u32, u32), aspect: f64) -> C
     }
     let remap = clip.remapped.then(|| spec_of(v, "time:remap")).flatten();
     layer.time_remap = remap.and_then(|s| Prop::from_spec(&s, v, "time:remap"));
+    // (Its keys and effects go on.)
+    if let Some(at) = clip.held(s.frame_rate.frame_duration()) {
+        layer.time_remap = Some(Prop::Static(Value::Time(at)));
+    }
     layer.source_end = None;
     layer.audio_levels = None;
     // Premiere's Opacity, and the masks in it, come after the effects.

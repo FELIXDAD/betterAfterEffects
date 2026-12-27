@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use bae_model::{Change, PrimPath, Stage, Time, TimeRange};
 
-use crate::query::{self, Clip, SequenceInfo, TrackInfo, TrackKind, Transition};
+use crate::query::{self, Clip, Hold, SequenceInfo, TrackInfo, TrackKind, Transition};
 
 #[derive(Clone, Debug)]
 pub struct Timeline {
@@ -366,6 +366,9 @@ impl Timeline {
             && a.clip_time(a.end()) == b.clip_time(b.start())
             && !before.remapped
             && !after.remapped
+            // (Of one that holds its first or its last frame each half has another.)
+            && before.hold == after.hold
+            && !matches!(before.hold, Some(Hold::In | Hold::Out))
     }
 
     /// What shows and what sounds at `t`: without what is turned off.

@@ -53,6 +53,8 @@ pub fn register_commands(r: &mut CommandRegistry) -> Result<(), CommandError> {
     r.register(NestClips)?;
     // Covers in part: `pr:PR-TL-026`: the command only, no tool yet
     r.register(Razor)?;
+    // Covers in part: `pr:menu/clip.video-options.add-frame-hold`, `pr:menu/clip.video-options.insert-frame-hold-segment`: what becomes of the sound was not measured
+    r.register(HoldFrame)?;
     // Covers in part: `pr:PR-TL-011`, `pr:PR-TL-016`: the command only
     r.register(DeleteClips)?;
     r.register(CloseGap)?;
@@ -867,6 +869,42 @@ impl Command for Razor {
             draft.razor(p.tracks.as_deref(), p.at, p.linked)
         })?;
         Ok(Cuts { cuts })
+    }
+}
+
+pub struct HoldFrame;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct HoldParams {
+    /// Those of them with a picture at `at`.
+    pub clips: Vec<PrimPath>,
+    pub at: Time,
+    /// A piece so long goes in there and what follows moves on; when left out the clip is cut and
+    /// its later part held.
+    pub insert: Option<Time>,
+    #[serde(default = "yes")]
+    pub sync_lock: bool,
+}
+
+impl Command for HoldFrame {
+    type Params = HoldParams;
+    type Output = Edited;
+    const ID: &'static str = "clip.hold_frame";
+    const TITLE: &'static str = "Add Frame Hold";
+    const DESCRIPTION: &'static str = "Let the picture of clips stand still from a time on, or for a while in between (Insert Frame Hold Segment). Their sounds go on. `frame_hold` of a clip says which frame it holds.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: HoldParams) -> Result<Edited, CommandError> {
+        let held = edit(tx, &first(&p.clips)?.clone(), |draft| {
+            draft.hold_frame(&p.clips, p.at, p.insert, p.sync_lock)
+        })?;
+        for (clip, shows) in &held {
+            set(tx, clip, "frame_hold", Value::Enum("time".to_owned()))?;
+            set(tx, clip, "frame_hold:time", Value::Time(*shows))?;
+        }
+        Ok(Edited {
+            clips: held.into_iter().map(|(clip, _)| clip).collect(),
+            by: None,
+        })
     }
 }
 
