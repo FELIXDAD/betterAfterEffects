@@ -30,6 +30,7 @@ mod state;
 mod swatches;
 #[cfg(test)]
 mod testing;
+mod tidy;
 mod tools;
 mod type_panels;
 mod windows;
@@ -239,9 +240,10 @@ impl ActionHandler for Views {
             if let (Some(drawing), Some(saving)) = (drawing, saving) {
                 save::ask(&saving, cx, &drawing);
             }
-        } else if clip::act(&action.id, cx) {
-            // (Done.)
-        } else if export::act(&action.id, &action.params, cx) || edits::act(&action.id, cx) {
+        } else if clip::act(&action.id, cx)
+            || export::act(&action.id, &action.params, cx)
+            || edits::act(&action.id, cx)
+        {
             // (Done.)
         } else if action.id == paint::PAINT {
             let id = action.params.get("id").and_then(|id| id.as_str());

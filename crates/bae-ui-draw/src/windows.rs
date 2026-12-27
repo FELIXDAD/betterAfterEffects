@@ -163,6 +163,7 @@ impl DialogSide for Dialogs {
         documents::opens(cx, window, values);
         swatches::opens(cx, window, values);
         crate::export::opens(cx, window, values);
+        crate::tidy::opens(cx, window, values);
     }
 
     fn own(
@@ -177,6 +178,7 @@ impl DialogSide for Dialogs {
 
     fn changed(&self, _: &PanelContext<'_>, _: &Window, control: &Part, values: &mut Values) {
         documents::changed(control, values);
+        crate::tidy::changed(control.id, values);
     }
 
     fn runs(
@@ -199,9 +201,21 @@ impl DialogSide for Dialogs {
             let shape = crate::canvas::shapes::asked(cx, window.id, &values)?;
             return Some(Invocation::with_params(command, shape));
         }
-        let state = state::of(cx.resources);
-        let mut state = state.lock();
-        let selection = state.selection(cx.stage);
+        let shared = state::of(cx.resources);
+        let mut state = shared.lock();
+        // (While the outcome is shown they may be gone.)
+        if !cx.stage.has_preview() {
+            state.asked_about = state.selection(cx.stage);
+        }
+        let selection = state.asked_about.clone();
+        drop(state);
+        if let Some(mut does) = crate::tidy::runs(cx, command, &values) {
+            if does.params.get("drawing").is_none() {
+                does.params["objects"] = json!(selection);
+            }
+            return (does.params.get("drawing").is_some() || !selection.is_empty()).then_some(does);
+        }
+        let mut state = shared.lock();
         let mut does = match transform(window.id, &values) {
             Some(mut params) => {
                 if let Some(about) = state.about {
@@ -228,6 +242,7 @@ impl DialogSide for Dialogs {
         if does.id == "art.transform" {
             state::of(cx.resources).lock().did(&does.params);
         }
+        crate::tidy::ran(cx, does);
         if does.id == "art.create" {
             let state = state::of(cx.resources);
             crate::canvas::shapes::select_new(cx, &mut state.lock(), &does.params);

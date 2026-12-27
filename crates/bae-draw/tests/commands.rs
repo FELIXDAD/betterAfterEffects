@@ -2248,3 +2248,115 @@ fn letters_become_paths() {
             .is_err()
     );
 }
+
+/// Single anchors, paths nobody sees and empty texts go, and a group that has nothing else.
+#[test]
+fn what_nobody_sees_is_cleaned_up() {
+    let mut me = Person::new("me");
+    let made = me.run("drawing.create", json!({}));
+    let painted = json!({"fill:kind": kind("color"), "fill:color": color(1.0)});
+    let flag = json!({"type": "bool", "value": true});
+    let with = |name: &str, set: Json| {
+        let mut new = rectangle(name, [0.0; 2], [9.0; 2]);
+        new["set"] = set;
+        new
+    };
+    let point = |name: &str| {
+        let mut one = open_path(name, &[&[5.0, 5.0]]);
+        one["set"] = painted.clone();
+        one
+    };
+    let text = |name: &str, what: &str| {
+        let source = TextDocument::new(what, "ArialMT", 12.0);
+        json!({"kind": "text", "name": name, "at": [0.0, 0.0], "source": source})
+    };
+    let group =
+        |name: &str, objects: Vec<Json>| json!({"kind": "group", "name": name, "objects": objects});
+    let objects = json!([
+        with("seen", painted.clone()),
+        with("unpainted", json!({})),
+        with("guide", json!({"guide": flag})),
+        with("locked", json!({"locked": flag})),
+        point("point"),
+        text("says", "A"),
+        text("empty", ""),
+        group(
+            "goes",
+            vec![point("p"), group("deep", vec![with("u", json!({}))])]
+        ),
+        group(
+            "stays",
+            vec![with("clip", json!({"clips": flag})), with("u2", json!({}))]
+        ),
+    ]);
+    me.run(
+        "art.create",
+        json!({"within": made["layer"], "objects": objects}),
+    );
+    let names = |me: &Person| {
+        let mut open = vec![p(&made["layer"])];
+        let mut out = Vec::new();
+        while let Some(path) = open.pop() {
+            let mut inside = query::artwork(&me.stage, &path);
+            let name = |path: &PrimPath| {
+                let view = me.stage.prim(path).unwrap();
+                view.value("name").unwrap().as_str().unwrap().to_owned()
+            };
+            out.extend(inside.iter().map(name));
+            inside.reverse();
+            open.append(&mut inside);
+        }
+        out.join(" ")
+    };
+    let all = names(&me);
+    let some = json!({"drawing": made["path"], "points": false, "texts": false});
+    me.run("art.clean_up", some);
+    assert_eq!(
+        names(&me),
+        "seen guide locked point says empty goes stays p clip"
+    );
+    me.undo();
+    assert_eq!(names(&me), all);
+    let gone = me.run("art.clean_up", json!({"drawing": made["path"]}));
+    assert_eq!(names(&me), "seen guide locked says stays clip");
+    assert_eq!(gone["paths"].as_array().unwrap().len(), 5);
+}
+
+#[test]
+fn a_path_becomes_a_grid() {
+    let mut me = Person::new("me");
+    let (_, layer, [a, b, c]) = abc(&mut me);
+    let red =
+        json!({"objects": [a], "set": {"fill:kind": kind("color"), "fill:color": color(1.0)}});
+    me.run("art.set_look", red);
+    // a and b together: 90 to 220 across, 90 to 110 down.
+    let params = json!({"objects": [b, a], "rows": 2, "columns": 3, "gutters": [4.0, 5.0],
+        "guides": [0.0, 0.0, 500.0, 400.0]});
+    let made = me.run("art.split_grid", params);
+    let cells: Vec<PrimPath> = made["paths"].as_array().unwrap().iter().map(p).collect();
+    assert_eq!(cells.len(), 6);
+    let area = |path: &PrimPath| {
+        let within = place::in_drawing(&me.stage, &path.parent().unwrap());
+        let r = place::bounds(&me.stage, path, within).unwrap();
+        [r.x0, r.y0, r.x1, r.y1].map(|v| (v * 1e6).round() / 1e6)
+    };
+    assert_eq!(area(&cells[0]), [90.0, 90.0, 130.0, 98.0]);
+    assert_eq!(area(&cells[5]), [180.0, 102.0, 220.0, 110.0]);
+    for cell in &cells {
+        let view = me.stage.prim(cell).unwrap();
+        assert_eq!(view.value("fill:kind").unwrap().as_str(), Some("color"));
+    }
+    // Six guides down and four across, under the cells and above what was below them.
+    let all = query::artwork(&me.stage, &p(&layer));
+    assert_eq!(all.len(), 6 + 10 + 1);
+    assert_eq!(all[..6], cells);
+    assert_eq!(all[16], p(&c));
+    assert_eq!(area(&all[6]), [90.0, 0.0, 90.0, 400.0]);
+    assert_eq!(area(&all[15]), [0.0, 110.0, 500.0, 110.0]);
+    assert_eq!(me.value(&json!(all[6]), "guide"), Some(Value::Bool(true)));
+    me.undo();
+    assert_eq!(query::artwork(&me.stage, &p(&layer)).len(), 3);
+    // No room for the gutters.
+    let narrow = json!({"objects": [a], "rows": 1, "columns": 9, "gutters": [0.0, 5.0]});
+    assert!(me.tries("art.split_grid", narrow).is_err());
+}

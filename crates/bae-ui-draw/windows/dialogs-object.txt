@@ -234,7 +234,7 @@ dialog ai.simplify "Simplify" "简化" runs=path.simplify preview
 dialog ai.smooth "Smooth" "平滑" runs=path.smooth preview
   number amount "Smooth:" "平滑：" 0..100 in=percent slider is=50
 
-dialog ai.split_grid "Split Into Grid" "分割为网格" runs=path.split_grid preview
+dialog ai.split_grid "Split Into Grid" "分割为网格" runs=art.split_grid preview
   row
     group "Rows" "行"
       number rows "Number:" "数量：" 1..1000 is=1

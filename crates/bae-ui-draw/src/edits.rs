@@ -629,7 +629,7 @@ mod tests {
         }
     }
 
-    fn choose(desk: &mut Desk, of: &[usize]) {
+    fn choose(desk: &Desk, of: &[usize]) {
         let all = of.iter().map(|i| desk.objects[*i].clone()).collect();
         desk.state.lock().select(all);
     }
@@ -681,7 +681,7 @@ mod tests {
         art.push(rectangle([300.0, 0.0, 20.0, 20.0], &[]));
         let mut desk = Desk::new(art);
         let all: Vec<usize> = (0..9).collect();
-        choose(&mut desk, &all);
+        choose(&desk, &all);
         desk.go(|cx| act("draw.blend_depth", cx));
         for (i, is) in FILLS.iter().enumerate() {
             assert_eq!(fill(&desk, i), *is, "{i}");
@@ -693,7 +693,7 @@ mod tests {
         desk.undo();
         assert_eq!(fill(&desk, 5), [120.0; 3]);
         // Two are not enough.
-        choose(&mut desk, &[0, 7, 8]);
+        choose(&desk, &[0, 7, 8]);
         desk.go(|cx| act("draw.blend_down", cx));
         assert_eq!(fill(&desk, 0), first[0]);
     }
@@ -735,7 +735,7 @@ mod tests {
 
         let area = [0.0, 0.0, 10.0, 10.0];
         let mut desk = Desk::new(vec![filled(area, [255.0, 0.0, 0.0])]);
-        choose(&mut desk, &[0]);
+        choose(&desk, &[0]);
         desk.go(|cx| act("draw.invert_colors", cx));
         assert_eq!(fill(&desk, 0), [0.0, 255.0, 255.0]);
         desk.go(|cx| act("draw.to_gray", cx));
@@ -791,7 +791,7 @@ mod tests {
             filled([0.0, 0.0, 10.0, 10.0], black),
             filled([100.0, 0.0, 10.0, 10.0], black),
         ]);
-        choose(&mut desk, &[0]);
+        choose(&desk, &[0]);
         desk.go(|cx| act(AGAIN, cx));
         assert_eq!(corner(&desk, &desk.objects[0]), [0.0, 0.0]);
         desk.state
@@ -801,7 +801,7 @@ mod tests {
         desk.go(|cx| act(AGAIN, cx));
         assert_eq!(corner(&desk, &desk.objects[0]), [40.0, 10.0]);
         // Of another one, and with copies: the new one is selected and goes on.
-        choose(&mut desk, &[1]);
+        choose(&desk, &[1]);
         let copies = json!({"objects": ["x"], "prims": ["y"], "move": [20.0, 0.0], "copy": true});
         desk.state.lock().did(&copies);
         desk.go(|cx| act(AGAIN, cx));
@@ -824,7 +824,7 @@ mod tests {
             filled([110.0, 110.0, 50.0, 50.0], black),
             filled([100.0, 100.0, 50.0, 50.0], black),
         ]);
-        choose(&mut desk, &[2]);
+        choose(&desk, &[2]);
         desk.go(|cx| act("draw.lock_above", cx));
         let is = |desk: &Desk, attr: &str| -> Vec<Option<bool>> {
             let all = desk.objects.iter();
@@ -890,7 +890,7 @@ mod tests {
             let all = all.filter_map(|b| query::artboard_info(&desk.stage, &b));
             all.map(|b| (b.origin, b.size)).collect()
         };
-        choose(&mut desk, &[0, 1]);
+        choose(&desk, &[0, 1]);
         // (Strokes count.)
         desk.go(|cx| act("draw.artboard_fit_selection", cx));
         assert_eq!(boards(&desk), [([95.0, 95.0], [125.0, 125.0])]);
@@ -903,7 +903,7 @@ mod tests {
         desk.go(|cx| cx.invoke_with("artboard.update", size));
         desk.go(|cx| act("draw.artboard_turn", cx));
         assert_eq!(boards(&desk), [([100.0, -100.0], [400.0, 600.0])]);
-        choose(&mut desk, &[2]);
+        choose(&desk, &[2]);
         desk.go(|cx| act("draw.artboard_convert", cx));
         assert_eq!(boards(&desk)[1], ([700.0, 100.0], [50.0, 80.0]));
         assert!(!desk.stage.has_prim(&desk.objects[2]));
@@ -934,7 +934,7 @@ mod tests {
             text([10.0, 90.0], "THREE"),
             filled([0.0, 0.0, 10.0, 10.0], black),
         ]);
-        choose(&mut desk, &[0, 1, 2]);
+        choose(&desk, &[0, 1, 2]);
         let all = |desk: &Desk| {
             [0, 1].map(|i| {
                 let doc = text_of(&desk.stage, &desk.objects[i]).unwrap();

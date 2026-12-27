@@ -20,6 +20,7 @@ mod paths;
 mod points;
 mod swatch;
 mod text;
+mod tidy;
 
 use std::sync::Arc;
 
@@ -76,6 +77,8 @@ pub fn register_commands(to: &mut CommandRegistry) -> Result<(), CommandError> {
     to.register(points::DeletePoints)?;
     to.register(points::CutPath)?;
     to.register(guides::ClearGuides)?;
+    to.register(tidy::CleanUp)?;
+    to.register(tidy::SplitGrid)?;
     to.register(text::SetArtText)?;
     to.register(text::SetArtTextStyle)?;
     to.register(outlines::CreateOutlines)?;

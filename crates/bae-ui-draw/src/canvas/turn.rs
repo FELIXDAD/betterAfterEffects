@@ -116,11 +116,9 @@ impl Turns {
             command["about"] = json!([about.x, about.y]);
             let dragged = &mut self.dragged;
             dragged.step(ui, cx, units, state, &selection, command, keys.alt, down);
-        } else if !down {
-            if let Some(command) = self.click(cx, selection, to, keys, tool, about) {
-                state.did(&command);
-                cx.invoke_with("art.transform", command);
-            }
+        } else if !down && let Some(command) = self.click(cx, selection, to, keys, tool, about) {
+            state.did(&command);
+            cx.invoke_with("art.transform", command);
         }
     }
 
