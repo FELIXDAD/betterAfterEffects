@@ -150,8 +150,11 @@ pub(crate) fn menu_with(
         chosen: None,
     };
     let most = ui.ctx().content_rect().height() - 24.0;
+    // (All of it, however little room there is below the pointer: the menu goes up as far as it
+    // must. Only what is higher than the window scrolls.)
     egui::ScrollArea::vertical()
         .max_height(most)
+        .min_scrolled_height(most)
         .show(ui, |ui| table::menu(ui, cx, window, &mut lines));
     lines.chosen
 }
