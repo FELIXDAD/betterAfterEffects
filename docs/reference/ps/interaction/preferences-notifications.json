@@ -6,7 +6,7 @@
     "locale": "zh_CN",
     "date": "2026-12-27"
   },
-  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。英文为对照译名。初始读数对应本次截图。横线表示无独立读数或没看清。",
   "cases": [
     {
       "id": "PS-PREFERENCESNOTIFICATIONS-001",
@@ -53,7 +53,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Search"
         },
         {
           "kind": "Static",
@@ -69,7 +70,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Notification Settings"
         },
         {
           "kind": "Static",
@@ -85,7 +87,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "System Alerts"
         },
         {
           "kind": "Static",
@@ -101,7 +104,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Alerts Note"
         },
         {
           "kind": "Button",
@@ -118,7 +122,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Tooltips"
         },
         {
           "kind": "Static",
@@ -134,7 +139,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Tooltip Note"
         },
         {
           "kind": "Button",
@@ -151,7 +157,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Enable Quiet Mode"
         },
         {
           "kind": "Button",
@@ -168,7 +175,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Rich Tooltips"
         },
         {
           "kind": "Static",
@@ -184,7 +192,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Rich Tooltip Note"
         },
         {
           "kind": "Button",
@@ -201,7 +210,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "New Features"
         },
         {
           "kind": "Static",
@@ -217,7 +227,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "New Features Note"
         },
         {
           "kind": "Button",
@@ -234,7 +245,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Feature Onboarding"
         },
         {
           "kind": "Static",
@@ -250,7 +262,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Onboarding Note"
         },
         {
           "kind": "Button",
@@ -266,7 +279,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -282,7 +296,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -298,7 +313,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Previous"
         },
         {
           "kind": "Button",
@@ -314,7 +330,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Next"
         }
       ],
       "frequentColors": [
@@ -331,7 +348,8 @@
       "fields": [
         {
           "label": "搜索",
-          "display": null
+          "display": null,
+          "en": "Search"
         }
       ],
       "styleResizable": false,
