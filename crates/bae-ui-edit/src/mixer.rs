@@ -5,6 +5,11 @@
 
 use bae_anim::Evaluator;
 use bae_edit::query::TrackKind;
+use std::collections::HashMap;
+
+use bae_anim::Evaluator;
+use bae_edit::query::TrackKind;
+use bae_media::mix::{Held, Knob};
 use bae_model::{PrimPath, Stage, Time, Value as Of};
 use bae_ui::theme::{self, color as colors};
 use bae_ui::{PanelContext, tr, widgets};
@@ -13,11 +18,14 @@ use egui::{Align2, Color32, CursorIcon, Painter, Pos2, Rect, Sense, Stroke, Ui, 
 use serde_json::json;
 
 use crate::actions;
+use crate::meters::Levels;
 use crate::session::SharedEdit;
 use crate::timecode::timecode;
 
 const LEVEL: &str = "audio:level";
 const PAN: &str = "audio:pan";
+/// How far down the meters beside the faders go, in dB (not measured).
+const METER: f32 = 60.0;
 /// Below 0 dB a fader goes as levels do between keyframes ([`bae_edit::level`]).
 const DECIBELS: f64 = 44.666;
 
@@ -81,11 +89,49 @@ struct Held {
     value: f64,
 }
 
+/// A knob or a fader that is held, from when it is pressed until it is let go. Whose it is stays
+/// what it was then, though the playhead goes on to the next clip.
+#[derive(Clone, Debug, PartialEq)]
+struct Hand {
+    /// The track whose strip it is on.
+    strip: Option<PrimPath>,
+    /// The track or the clip, and the time in it.
+    of: (PrimPath, Time),
+    attr: &'static str,
+    /// `None`: it was not moved yet.
+    value: Option<f64>,
+}
+
+impl Hand {
+    /// What is written once it is let go.
+    fn edit(&self) -> Option<serde_json::Value> {
+        let (path, time) = &self.of;
+        let value = Of::Float(self.value?);
+        Some(json!({"path": path, "attr": self.attr, "time": time, "value": value}))
+    }
+
+    /// What is heard until then.
+    fn held(&self) -> Option<Held> {
+        let knob = match self.attr {
+            LEVEL => Knob::Level,
+            _ => Knob::Balance,
+        };
+        Some(Held {
+            of: self.of.0.clone(),
+            knob,
+            value: self.value?,
+        })
+    }
+}
+
 pub(crate) struct Mixer {
     session: SharedEdit,
     kind: Kind,
     eval: Evaluator,
     held: Option<Held>,
+    hand: Option<Hand>,
+    /// How loud each track is, and the mix (`None`).
+    levels: HashMap<Option<PrimPath>, Levels>,
 }
 
 /// A track with sound, as its strip shows it.
@@ -114,6 +160,8 @@ impl Mixer {
             kind,
             eval: Evaluator::new(),
             held: None,
+            hand: None,
+            levels: HashMap::new(),
         }
     }
 
@@ -166,6 +214,18 @@ impl Mixer {
         let held = self.held.as_ref().filter(|h| h.of == *of && h.attr == attr);
         if let Some(held) = held {
             return held.value;
+    /// Whose the knobs of a strip are: while one is held, what it was when it was pressed.
+    fn of(&self, strip: &Strip) -> Option<(PrimPath, Time)> {
+        let hand = self.hand.as_ref().filter(|h| h.strip == strip.track);
+        hand.map(|h| h.of.clone()).or_else(|| strip.of.clone())
+    }
+
+    /// A level or a balance at its time.
+    fn value(&mut self, stage: &Stage, (of, t): &(PrimPath, Time), attr: &'static str) -> f64 {
+        let hand = self.hand.as_ref();
+        let hand = hand.filter(|h| h.of.0 == *of && h.attr == attr);
+        if let Some(value) = hand.and_then(|h| h.value) {
+            return value;
         }
         if attr == LEVEL
             && let Some(level) = stage
@@ -183,6 +243,12 @@ impl Mixer {
         &mut self,
         cx: &mut PanelContext<'_>,
         r: &egui::Response,
+    /// Follows the pointer: `to` is what is meant while it is held, and heard at once; written
+    /// once it is let go.
+    fn hold(
+        &mut self,
+        r: &egui::Response,
+        strip: &Strip,
         of: &(PrimPath, Time),
         attr: &'static str,
         to: Option<f64>,
@@ -198,6 +264,32 @@ impl Mixer {
         if done && let Some(held) = self.held.take() {
             let value = Of::Float(held.value);
             let edit = json!({"path": held.of, "attr": attr, "time": of.1, "value": value});
+        if self.hand.is_none() && (r.drag_started() || to.is_some()) {
+            self.hand = Some(Hand {
+                strip: strip.track.clone(),
+                of: of.clone(),
+                attr,
+                value: None,
+            });
+        }
+        let Some(hand) = self.hand.as_mut().filter(|h| h.attr == attr) else {
+            return;
+        };
+        if to.is_some() {
+            hand.value = to;
+            if let Some(held) = hand.held() {
+                self.session.lock().transport.hold(held);
+            }
+        }
+    }
+
+    /// Once no button is down any more (the strip may be out of sight by then).
+    fn let_go(&mut self, cx: &PanelContext<'_>) {
+        let Some(hand) = self.hand.take() else {
+            return;
+        };
+        self.session.lock().transport.let_go();
+        if let Some(edit) = hand.edit() {
             cx.invoke_with("attr.set_many", json!({ "edits": [edit] }));
         }
     }
@@ -208,12 +300,15 @@ impl Mixer {
         let rect = Rect::from_center_size(at, vec2(wide, wide));
         let id = ui.id().with((&strip.track, "pan"));
         let sense = match strip.of {
+        let of = self.of(strip);
+        let sense = match of {
             Some(_) => Sense::click_and_drag(),
             None => Sense::hover(),
         };
         let r = ui.interact(rect, id, sense);
         let mut pan = 0.0;
         if let Some(of) = &strip.of {
+        if let Some(of) = &of {
             pan = self.value(cx.stage, of, PAN);
             let by = r.drag_delta();
             let to = match (bae_ui::clicks::double_clicked(&r), by.x - by.y) {
@@ -225,6 +320,9 @@ impl Mixer {
             self.hold(cx, &r, of, PAN, to);
         }
         let (line, text) = match strip.of {
+            self.hold(&r, strip, of, PAN, to);
+        }
+        let (line, text) = match of {
             Some(_) => (colors::ICON, colors::TEXT),
             None => (colors::TEXT_DISABLED, colors::TEXT_DISABLED),
         };
@@ -303,6 +401,7 @@ impl Mixer {
 
     /// The level, beside the bars of a meter.
     fn fader(&mut self, ui: &Ui, cx: &mut PanelContext<'_>, along: Rect, strip: &Strip) {
+    fn fader(&mut self, ui: &Ui, cx: &PanelContext<'_>, along: Rect, strip: &Strip) {
         let p = ui.painter();
         let handle = match self.kind {
             Kind::Tracks => vec2(12.67, 30.67),
@@ -319,6 +418,14 @@ impl Mixer {
         ticks(p, self.kind, meter.right() + 3.0, &y);
         let below = pos2(x + 4.0, along.bottom() + 16.0);
         let Some(of) = &strip.of else {
+        match self.levels.get(&strip.track) {
+            Some(levels) => levels.beside(p, meter, METER),
+            None => _ = p.rect_filled(meter, 0.0, Color32::BLACK),
+        }
+        p.vline(x, along.y_range(), Stroke::new(2.0, colors::SEPARATOR));
+        ticks(p, self.kind, meter.right() + 3.0, &y);
+        let below = pos2(x + 4.0, along.bottom() + 16.0);
+        let Some(of) = &self.of(strip) else {
             return;
         };
         let mut level = self.value(cx.stage, of, LEVEL);
@@ -340,6 +447,7 @@ impl Mixer {
         };
         level = to.unwrap_or(level);
         self.hold(cx, &r, of, LEVEL, to);
+        self.hold(&r, strip, of, LEVEL, to);
         let p = ui.painter();
         let color = match r.hovered() || r.dragged() {
             true => colors::TEXT_STRONG,
@@ -489,6 +597,19 @@ impl Side for Mixer {
         if all.is_empty() {
             return false;
         }
+        let (now, gone) = ui.input(|i| (i.time, i.stable_dt.min(0.1)));
+        let mut moves = self.session.lock().plays().is_some();
+        for strip in &all {
+            let session = self.session.lock();
+            let peaks = session.transport.peaks_of(strip.track.as_ref());
+            drop(session);
+            let levels = self.levels.entry(strip.track.clone()).or_default();
+            levels.follow(peaks, now, gone, false);
+            moves |= levels.moves();
+        }
+        if moves {
+            ui.ctx().request_repaint();
+        }
         let wide = self.kind.wide();
         // (The row with the buttons is below.)
         let below = if self.kind == Kind::Tracks { 34.0 } else { 4.0 };
@@ -502,6 +623,9 @@ impl Side for Mixer {
                 self.strip(ui, cx, area, strip);
             }
         });
+        if !ui.input(|i| i.pointer.any_down()) {
+            self.let_go(cx);
+        }
         true
     }
 }
@@ -509,6 +633,53 @@ impl Side for Mixer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The playhead goes from one clip into the next while a fader is held: it stays the first
+    /// one's, at the time it was pressed.
+    #[test]
+    fn a_hand_stays_on_its_clip() {
+        let path = |p: &str| PrimPath::new(p).unwrap();
+        let mut mixer = Mixer::new(SharedEdit::default(), Kind::Clips);
+        let strip = |clip: Option<(&str, f64)>| Strip {
+            number: "A1".into(),
+            name: "Audio 1".into(),
+            track: Some(path("/cut/a1")),
+            of: clip.map(|(c, t)| (path(c), Time::from_seconds(t))),
+            muted: false,
+            solo: false,
+        };
+        let first = strip(Some(("/cut/a1/first", 3.0)));
+        mixer.hand = Some(Hand {
+            strip: first.track.clone(),
+            of: first.of.clone().unwrap(),
+            attr: LEVEL,
+            value: Some(-6.0),
+        });
+        let stage = Stage::new();
+        for later in [strip(Some(("/cut/a1/second", 0.5))), strip(None)] {
+            let of = mixer.of(&later).unwrap();
+            assert_eq!(of, first.of.clone().unwrap());
+            assert_eq!(mixer.value(&stage, &of, LEVEL), -6.0);
+        }
+        let hand = mixer.hand.clone().unwrap();
+        let edit = hand.edit().unwrap();
+        assert_eq!(edit["path"], json!(path("/cut/a1/first")));
+        assert_eq!(edit["time"], json!(Time::from_seconds(3.0)));
+        let held = hand.held().unwrap();
+        assert_eq!((held.of, held.value), (path("/cut/a1/first"), -6.0));
+        // Pressed and not moved, nothing is written.
+        assert_eq!(
+            Hand {
+                value: None,
+                ..hand
+            }
+            .edit(),
+            None
+        );
+        assert!(mixer.of(&strip(None)).is_some());
+        mixer.hand = None;
+        assert!(mixer.of(&strip(None)).is_none());
+    }
 
     #[test]
     fn a_fader_is_where_its_level_is() {
