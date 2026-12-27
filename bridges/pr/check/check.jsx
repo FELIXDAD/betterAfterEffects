@@ -396,6 +396,15 @@
             out.gone = new File(a).remove();
             return out;
         },
+        // One with sound: at 3 s, where both kinds of tracks have clips. Which track each half is on,
+        // and what else is on that one: nothing of it may be cut.
+        panel_sound: function () {
+            var s = show("Main"), before = sequence(s), out;
+            out = {placed: bae.place({file: onDisk(ROOT + "/files/live/sound.mov"), name: "Sound", at: String(3 * TICKS), duration: String(4 * TICKS), sound: true})};
+            out.before = before.audio;
+            out.after = sequence(s).audio;
+            return out;
+        },
         // Clips with a trim, an effect and a scale keep them through a change.
         panel_describe: function () { return sequence(show("Main")).video.pop(); },
         panel_take: function () {
@@ -451,7 +460,7 @@
                 describe_check: "open_base", save_check: "open_base", open_check: "save_check",
                 movie_check: "open_check", sound_check: "open_check", frames_check: "open_check",
                 describe_comp: "open_comp", frames_comp: "open_comp", movie_comp: "open_comp", save_comp: "open_comp", panel_place: "open_comp",
-                panel_swap: "panel_place", panel_describe: "panel_place", panel_take: "open_comp",
+                panel_swap: "panel_place", panel_sound: "open_comp", panel_describe: "panel_place", panel_take: "open_comp",
                 describe_xml: "import_xml", frames_xml: "import_xml", sound_xml: "import_xml", movie_xml: "import_xml",
                 describe_otio: "import_otio", frames_otio: "import_otio", movie_otio: "import_otio",
                 describe_base_xml: "import_base_xml", frames_base_xml: "import_base_xml", describe_ae: "open_ae"

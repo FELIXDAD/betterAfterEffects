@@ -981,6 +981,7 @@ dependencies = [
 name = "bae-interop-edit"
 version = "0.2.5"
 dependencies = [
+ "bae-cep",
  "bae-edit",
  "bae-interop-ae",
  "bae-model",
