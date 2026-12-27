@@ -211,3 +211,42 @@ fn changed_and_taken_off() {
     assert!(try_run(&mut stage, "transition.add", add(&[(1, "in")], json!({}))).is_err());
     assert!(try_run(&mut stage, "transition.set", json!({"transition": "/film"})).is_err());
 }
+
+/// Both ends go, and as far as both have room: PR-TIMELINE-056, 057 and 063 to 065.
+#[test]
+fn an_end_is_pulled() {
+    let frames = |n: i64| Time(s(1.0).0 / 25 * n);
+    let grow = |stage: &mut Stage, i: usize, by: i64| {
+        let transition = format!("{}/transition_in", clip(&format!("v1/v1_{i}")));
+        let params = json!({"transition": transition, "grow": frames(by)});
+        run(stage, "transition.set", params);
+        there(stage, i, true).unwrap()
+    };
+    let mut stage = film(&[(0.0, 3.0), (3.0, 6.0)]);
+    run(
+        &mut stage,
+        "transition.add",
+        add(&[(1, "in")], json!({"when_short": "repeat"})),
+    );
+    assert_eq!(grow(&mut stage, 1, -5), (7, 8, true));
+    assert_eq!(grow(&mut stage, 1, 10), (17, 18, true));
+    // Two on a clip of twenty frames: the later one leaves a frame between them.
+    for (pulled, comes) in [(1, (13, 14, true)), (2, (7, 14, true))] {
+        let mut stage = film(&[(0.0, 3.0), (3.0, 3.8), (3.8, 7.0)]);
+        for i in [1, 2] {
+            run(&mut stage, "transition.add", add(&[(i, "in")], json!({})));
+        }
+        assert_eq!(there(&stage, 1, true), Some((12, 13, true)));
+        assert_eq!(there(&stage, 2, true), Some((6, 13, true)));
+        assert_eq!(grow(&mut stage, pulled, 8), comes);
+    }
+    // At the end of a clip alone there is one end, and a frame stays.
+    let mut stage = film(&[(0.0, 3.0)]);
+    run(&mut stage, "transition.add", add(&[(0, "out")], json!({})));
+    let transition = format!("{}/transition_out", clip("v1/v1_0"));
+    for (by, long) in [(-5, 20), (100, 75), (-100, 1)] {
+        let params = json!({"transition": transition, "grow": frames(by)});
+        run(&mut stage, "transition.set", params);
+        assert_eq!(there(&stage, 0, false), Some((long, 0, false)));
+    }
+}

@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::draft::{Draft, Edge, Refused, refuse};
 use crate::edits::{Fit, Guest, Move, Put, Retime, STILL, Trim, Way, part_of, three_points};
+use crate::groups::{GroupClips, regroup};
 use crate::paste::PasteClips;
 use crate::place::nearest_frame;
 use crate::query::{self, TrackKind};
@@ -56,6 +57,8 @@ pub fn register_commands(r: &mut CommandRegistry) -> Result<(), CommandError> {
     r.register(CloseGap)?;
     // Covers in part: `pr:PR-TL-034`: the command only, no Linked Selection switch
     r.register(LinkClips)?;
+    // Covers in part: `pr:menu/clip.group`, `pr:menu/clip.ungroup`: a group in a group is not one of its own
+    r.register(GroupClips)?;
     r.register(ResolveOverlaps)?;
     r.register(PasteClips)?;
     // Covers in part: `pr:PR-FX-016`, `pr:PR-FX-019`: the command only, nobody is asked
@@ -683,6 +686,9 @@ impl Command for MoveClips {
         };
         let first = first(&p.clips)?.clone();
         let (clips, by) = edit(tx, &first, |draft| draft.move_clips(&goes))?;
+        if p.copy {
+            regroup(tx, &clips)?;
+        }
         Ok(Edited {
             clips,
             by: Some(by),

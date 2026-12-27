@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::commands::{Edited, add_tracks, edit};
 use crate::draft::{Draft, Refused, refuse};
 use crate::edits::Way;
+use crate::groups::regroup;
 use crate::place::Place;
 use crate::query::{self, Clip, TRANSITION_IN, TRANSITION_OUT, TrackKind, Transition};
 use crate::timeline::Timeline;
@@ -277,6 +278,7 @@ impl Command for PasteClips {
                 })?;
             }
         }
+        regroup(tx, &clips)?;
         Ok(Edited { clips, by: None })
     }
 }
