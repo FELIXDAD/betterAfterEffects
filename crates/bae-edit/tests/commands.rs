@@ -1044,3 +1044,49 @@ fn copied_clips_are_pasted() {
     assert_eq!(videos[2].clips()[0].place.start(), s(0.0));
     assert_eq!(videos[0].clips()[0].place.start(), s(4.0));
 }
+
+/// PR-TIMELINE-163 to 176: the picture has a longer gap than the sound; closed goes what both have.
+#[test]
+fn gaps_are_closed() {
+    let mut stage = project();
+    edit(&mut stage, |tx| {
+        for (track, clips) in [
+            ("v1", [(0.0, 8.0), (24.0, 32.0)]),
+            ("a1", [(0.0, 16.0), (24.0, 32.0)]),
+        ] {
+            for (i, (from, to)) in clips.iter().enumerate() {
+                place(tx, &format!("{track}/{track}_{i}"), *from, *to);
+            }
+        }
+    });
+    let starts = |stage: &Stage| -> Vec<f64> {
+        let t = read(stage);
+        t.clips()
+            .map(|(_, c)| c.place.start().as_seconds())
+            .collect()
+    };
+    let t = read(&stage);
+    let common: Vec<_> = t
+        .gaps(|_| true)
+        .into_iter()
+        .map(|g| (g.start, g.end))
+        .collect();
+    assert_eq!(common, [(s(16.0), s(24.0))]);
+    let v1 = t
+        .tracks
+        .iter()
+        .position(|t| t.info.path.name() == "v1")
+        .unwrap();
+    assert_eq!(t.gap_at(v1, s(20.0)).map(|g| g.start), Some(s(8.0)));
+    assert!(t.gap_at(v1, s(40.0)).is_none());
+    let one = |at: f64| json!({"sequence": SEQUENCE, "track": t.tracks[v1].info.path, "at": s(at)});
+    let author = AuthorId::new("user:test").unwrap();
+    for params in [json!({ "sequence": SEQUENCE }), one(20.0)] {
+        run(&mut stage, "gap.close", params);
+        assert_eq!(starts(&stage), [0.0, 16.0, 0.0, 16.0]);
+        assert!(stage.undo(&author).is_some());
+    }
+    assert!(stage.redo(&author).is_some());
+    // The gap that is left is none for the sound under it.
+    assert!(try_run(&mut stage, "gap.close", one(9.0)).is_err());
+}

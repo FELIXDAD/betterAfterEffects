@@ -37,6 +37,12 @@ pub(crate) fn draw(p: &Painter, cell: Rect, face: Face, color: Color32) {
                 Mark::None => {}
             }
         }
+        Face::Halves => {
+            let whole = Rect::from_center_size(c, vec2(15.0, 11.0));
+            let full = whole.with_max_x(c.x);
+            p.rect_filled(full, 1.0, color);
+            p.rect_stroke(whole, 1.0, line, egui::StrokeKind::Inside);
+        }
         Face::Sync => {
             // Two tracks that hold on to each other.
             for up in [-3.5, 3.5] {

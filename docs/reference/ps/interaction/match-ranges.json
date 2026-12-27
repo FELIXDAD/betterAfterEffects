@@ -1,0 +1,1306 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "15 个输入框，15 个读到范围。RGB 8 位，1280 × 900 px，普通像素层 A 有蓝色矩形，无选区。用菜单命令打开窗口，对应字段依次测试。点输入框，按 Ctrl+A 全选，输入后用 Tab 移走焦点。每项读回并核对原值。整窗用 Esc 取消。未提交到图层。\n\n“提示”表示从越界警告直接读取两端。“双向输入”表示分别输入大正数和大负数，记录移走焦点后自动改写的值。仅测试当前选项组合与单位。初始显示值可能受本次打开状态影响。单位未标明的保留空值。\n\n匹配颜色未选来源文档。替换颜色保持初始的选区预览。黑白的六个颜色分量在未勾色调的状态测试，色相和饱和度只在勾选色调后测试。",
+  "cases": [
+    {
+      "id": "PS-MATCHRANGE-001",
+      "covers": [
+        "ps:filter/image-1822",
+        "ps:menu/image-1822"
+      ],
+      "start": "匹配颜色，明亮度为 100",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 1 至 200，Enter 确认后显示 200。",
+      "field": "明亮度",
+      "before": "100",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "200",
+      "restored": "100",
+      "screenshot": "range-match-color-1-post.png",
+      "prompt": {
+        "screenshot": "range-match-color-1.png",
+        "rangeText": [
+          "1",
+          "200"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/image-1822",
+        "label": "明亮度",
+        "minimum": 1,
+        "maximum": 200,
+        "unit": null,
+        "method": "提示",
+        "tests": [
+          "PS-MATCHRANGE-001"
+        ]
+      }
+    },
+    {
+      "id": "PS-MATCHRANGE-002",
+      "covers": [
+        "ps:filter/image-1822",
+        "ps:menu/image-1822"
+      ],
+      "start": "匹配颜色，颜色强度为 100",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 1 至 200，Enter 确认后显示 200。",
+      "field": "颜色强度",
+      "before": "100",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "200",
+      "restored": "100",
+      "screenshot": "range-match-color-2-post.png",
+      "prompt": {
+        "screenshot": "range-match-color-2.png",
+        "rangeText": [
+          "1",
+          "200"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/image-1822",
+        "label": "颜色强度",
+        "minimum": 1,
+        "maximum": 200,
+        "unit": null,
+        "method": "提示",
+        "tests": [
+          "PS-MATCHRANGE-002"
+        ]
+      }
+    },
+    {
+      "id": "PS-MATCHRANGE-003",
+      "covers": [
+        "ps:filter/image-1822",
+        "ps:menu/image-1822"
+      ],
+      "start": "匹配颜色，渐隐为 0",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 100，Enter 确认后显示 100。",
+      "field": "渐隐",
+      "before": "0",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100",
+      "restored": "0",
+      "screenshot": "range-match-color-3-post.png",
+      "prompt": {
+        "screenshot": "range-match-color-3.png",
+        "rangeText": [
+          "0",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/image-1822",
+        "label": "渐隐",
+        "minimum": 0,
+        "maximum": 100,
+        "unit": null,
+        "method": "提示",
+        "tests": [
+          "PS-MATCHRANGE-003"
+        ]
+      }
+    },
+    {
+      "id": "PS-MATCHRANGE-004",
+      "covers": [
+        "ps:filter/image-1806",
+        "ps:menu/image-1806"
+      ],
+      "start": "替换颜色，颜色容差为 40",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 200，Enter 确认后显示 200。",
+      "field": "颜色容差",
+      "before": "40",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "200",
+      "restored": "40",
+      "screenshot": "range-replace-color-1-post.png",
+      "prompt": {
+        "screenshot": "range-replace-color-1.png",
+        "rangeText": [
+          "0",
+          "200"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/image-1806",
+        "label": "颜色容差",
+        "minimum": 0,
+        "maximum": 200,
+        "unit": null,
+        "method": "提示",
+        "tests": [
+          "PS-MATCHRANGE-004"
+        ]
+      }
+    },
+    {
+      "id": "PS-MATCHRANGE-005",
+      "covers": [
+        "ps:filter/image-1806",
+        "ps:menu/image-1806"
+      ],
+      "start": "替换颜色，色相为 0",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 -180 至 180，Enter 确认后显示 +180。",
+      "field": "色相",
+      "before": "0",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "+180",
+      "restored": "0",
+      "screenshot": "range-replace-color-2-post.png",
+      "prompt": {
+        "screenshot": "range-replace-color-2.png",
+        "rangeText": [
+          "-180",
+          "180"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/image-1806",
+        "label": "色相",
+        "minimum": -180,
+        "maximum": 180,
+        "unit": null,
+        "method": "提示",
+        "tests": [
+          "PS-MATCHRANGE-005"
+        ]
+      }
+    },
+    {
+      "id": "PS-MATCHRANGE-006",
+      "covers": [
+        "ps:filter/image-1806",
+        "ps:menu/image-1806"
+      ],
+      "start": "替换颜色，饱和度为 0",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 -100 至 100，Enter 确认后显示 +100。",
+      "field": "饱和度",
+      "before": "0",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "+100",
+      "restored": "0",
+      "screenshot": "range-replace-color-3-post.png",
+      "prompt": {
+        "screenshot": "range-replace-color-3.png",
+        "rangeText": [
+          "-100",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/image-1806",
+        "label": "饱和度",
+        "minimum": -100,
+        "maximum": 100,
+        "unit": null,
+        "method": "提示",
+        "tests": [
+          "PS-MATCHRANGE-006"
+        ]
+      }
+    },
+    {
+      "id": "PS-MATCHRANGE-007",
+      "covers": [
+        "ps:filter/image-1806",
+        "ps:menu/image-1806"
+      ],
+      "start": "替换颜色，明度为 0",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 -100 至 100，Enter 确认后显示 +100。",
+      "field": "明度",
+      "before": "0",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "+100",
+      "restored": "0",
+      "screenshot": "range-replace-color-4-post.png",
+      "prompt": {
+        "screenshot": "range-replace-color-4.png",
+        "rangeText": [
+          "-100",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/image-1806",
+        "label": "明度",
+        "minimum": -100,
+        "maximum": 100,
+        "unit": null,
+        "method": "提示",
+        "tests": [
+          "PS-MATCHRANGE-007"
+        ]
+      }
+    },
+    {
+      "id": "PS-MATCHRANGE-008",
+      "covers": [
+        "ps:filter/image-1824",
+        "ps:menu/image-1824"
+      ],
+      "start": "黑白，红为 40%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 300%。",
+      "field": "红",
+      "before": "40%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "300%",
+      "restored": "40%",
+      "screenshot": "range-black-white-1-post.png",
+      "filterRange": {
+        "filterId": "ps:filter/image-1824",
+        "label": "红",
+        "minimum": -200,
+        "maximum": 300,
+        "unit": "%",
+        "method": "双向输入",
+        "tests": [
+          "PS-MATCHRANGE-008",
+          "PS-MATCHRANGE-009"
+        ]
+      }
+    },
+    {
+      "id": "PS-MATCHRANGE-009",
+      "covers": [
+        "ps:filter/image-1824",
+        "ps:menu/image-1824"
+      ],
+      "start": "黑白，红为 40%",
+      "action": "框内全选，键入 -9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 -200%。",
+      "field": "红",
+      "before": "40%",
+      "keys": "-9999",
+      "echo": "-9999",
+      "after": "-200%",
+      "restored": "40%",
+      "screenshot": "range-black-white-1-min-post.png"
+    },
+    {
+      "id": "PS-MATCHRANGE-010",
+      "covers": [
+        "ps:filter/image-1824",
+        "ps:menu/image-1824"
+      ],
+      "start": "黑白，黄为 60%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 300%。",
+      "field": "黄",
+      "before": "60%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "300%",
+      "restored": "60%",
+      "screenshot": "range-black-white-2-post.png",
+      "filterRange": {
+        "filterId": "ps:filter/image-1824",
+        "label": "黄",
+        "minimum": -200,
+        "maximum": 300,
+        "unit": "%",
+        "method": "双向输入",
+        "tests": [
+          "PS-MATCHRANGE-010",
+          "PS-MATCHRANGE-011"
+        ]
+      }
+    },
+    {
+      "id": "PS-MATCHRANGE-011",
+      "covers": [
+        "ps:filter/image-1824",
+        "ps:menu/image-1824"
+      ],
+      "start": "黑白，黄为 60%",
+      "action": "框内全选，键入 -9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 -200%。",
+      "field": "黄",
+      "before": "60%",
+      "keys": "-9999",
+      "echo": "-9999",
+      "after": "-200%",
+      "restored": "60%",
+      "screenshot": "range-black-white-2-min-post.png"
+    },
+    {
+      "id": "PS-MATCHRANGE-012",
+      "covers": [
+        "ps:filter/image-1824",
+        "ps:menu/image-1824"
+      ],
+      "start": "黑白，绿为 40%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 300%。",
+      "field": "绿",
+      "before": "40%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "300%",
+      "restored": "40%",
+      "screenshot": "range-black-white-3-post.png",
+      "filterRange": {
+        "filterId": "ps:filter/image-1824",
+        "label": "绿",
+        "minimum": -200,
+        "maximum": 300,
+        "unit": "%",
+        "method": "双向输入",
+        "tests": [
+          "PS-MATCHRANGE-012",
+          "PS-MATCHRANGE-013"
+        ]
+      }
+    },
+    {
+      "id": "PS-MATCHRANGE-013",
+      "covers": [
+        "ps:filter/image-1824",
+        "ps:menu/image-1824"
+      ],
+      "start": "黑白，绿为 40%",
+      "action": "框内全选，键入 -9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 -200%。",
+      "field": "绿",
+      "before": "40%",
+      "keys": "-9999",
+      "echo": "-9999",
+      "after": "-200%",
+      "restored": "40%",
+      "screenshot": "range-black-white-3-min-post.png"
+    },
+    {
+      "id": "PS-MATCHRANGE-014",
+      "covers": [
+        "ps:filter/image-1824",
+        "ps:menu/image-1824"
+      ],
+      "start": "黑白，青为 60%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 300%。",
+      "field": "青",
+      "before": "60%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "300%",
+      "restored": "60%",
+      "screenshot": "range-black-white-4-post.png",
+      "filterRange": {
+        "filterId": "ps:filter/image-1824",
+        "label": "青",
+        "minimum": -200,
+        "maximum": 300,
+        "unit": "%",
+        "method": "双向输入",
+        "tests": [
+          "PS-MATCHRANGE-014",
+          "PS-MATCHRANGE-015"
+        ]
+      }
+    },
+    {
+      "id": "PS-MATCHRANGE-015",
+      "covers": [
+        "ps:filter/image-1824",
+        "ps:menu/image-1824"
+      ],
+      "start": "黑白，青为 60%",
+      "action": "框内全选，键入 -9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 -200%。",
+      "field": "青",
+      "before": "60%",
+      "keys": "-9999",
+      "echo": "-9999",
+      "after": "-200%",
+      "restored": "60%",
+      "screenshot": "range-black-white-4-min-post.png"
+    },
+    {
+      "id": "PS-MATCHRANGE-016",
+      "covers": [
+        "ps:filter/image-1824",
+        "ps:menu/image-1824"
+      ],
+      "start": "黑白，蓝为 20%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 300%。",
+      "field": "蓝",
+      "before": "20%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "300%",
+      "restored": "20%",
+      "screenshot": "range-black-white-5-post.png",
+      "filterRange": {
+        "filterId": "ps:filter/image-1824",
+        "label": "蓝",
+        "minimum": -200,
+        "maximum": 300,
+        "unit": "%",
+        "method": "双向输入",
+        "tests": [
+          "PS-MATCHRANGE-016",
+          "PS-MATCHRANGE-017"
+        ]
+      }
+    },
+    {
+      "id": "PS-MATCHRANGE-017",
+      "covers": [
+        "ps:filter/image-1824",
+        "ps:menu/image-1824"
+      ],
+      "start": "黑白，蓝为 20%",
+      "action": "框内全选，键入 -9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 -200%。",
+      "field": "蓝",
+      "before": "20%",
+      "keys": "-9999",
+      "echo": "-9999",
+      "after": "-200%",
+      "restored": "20%",
+      "screenshot": "range-black-white-5-min-post.png"
+    },
+    {
+      "id": "PS-MATCHRANGE-018",
+      "covers": [
+        "ps:filter/image-1824",
+        "ps:menu/image-1824"
+      ],
+      "start": "黑白，洋红为 80%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 300%。",
+      "field": "洋红",
+      "before": "80%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "300%",
+      "restored": "80%",
+      "screenshot": "range-black-white-6-post.png",
+      "filterRange": {
+        "filterId": "ps:filter/image-1824",
+        "label": "洋红",
+        "minimum": -200,
+        "maximum": 300,
+        "unit": "%",
+        "method": "双向输入",
+        "tests": [
+          "PS-MATCHRANGE-018",
+          "PS-MATCHRANGE-019"
+        ]
+      }
+    },
+    {
+      "id": "PS-MATCHRANGE-019",
+      "covers": [
+        "ps:filter/image-1824",
+        "ps:menu/image-1824"
+      ],
+      "start": "黑白，洋红为 80%",
+      "action": "框内全选，键入 -9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 -200%。",
+      "field": "洋红",
+      "before": "80%",
+      "keys": "-9999",
+      "echo": "-9999",
+      "after": "-200%",
+      "restored": "80%",
+      "screenshot": "range-black-white-6-min-post.png"
+    },
+    {
+      "id": "PS-MATCHRANGE-020",
+      "covers": [
+        "ps:filter/image-1824",
+        "ps:menu/image-1824"
+      ],
+      "start": "黑白，色相为 42°",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 359°。",
+      "field": "色相",
+      "before": "42°",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "359°",
+      "restored": "42°",
+      "screenshot": "range-black-white-7-post.png",
+      "filterRange": {
+        "filterId": "ps:filter/image-1824",
+        "label": "色相",
+        "minimum": 0,
+        "maximum": 359,
+        "unit": "°",
+        "method": "双向输入",
+        "tests": [
+          "PS-MATCHRANGE-020",
+          "PS-MATCHRANGE-021"
+        ]
+      }
+    },
+    {
+      "id": "PS-MATCHRANGE-021",
+      "covers": [
+        "ps:filter/image-1824",
+        "ps:menu/image-1824"
+      ],
+      "start": "黑白，色相为 42°",
+      "action": "框内全选，键入 -9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 0°。",
+      "field": "色相",
+      "before": "42°",
+      "keys": "-9999",
+      "echo": "-9999",
+      "after": "0°",
+      "restored": "42°",
+      "screenshot": "range-black-white-7-min-post.png"
+    },
+    {
+      "id": "PS-MATCHRANGE-022",
+      "covers": [
+        "ps:filter/image-1824",
+        "ps:menu/image-1824"
+      ],
+      "start": "黑白，饱和度为 20%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 100%。",
+      "field": "饱和度",
+      "before": "20%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100%",
+      "restored": "20%",
+      "screenshot": "range-black-white-8-post.png",
+      "filterRange": {
+        "filterId": "ps:filter/image-1824",
+        "label": "饱和度",
+        "minimum": 0,
+        "maximum": 100,
+        "unit": "%",
+        "method": "双向输入",
+        "tests": [
+          "PS-MATCHRANGE-022",
+          "PS-MATCHRANGE-023"
+        ]
+      }
+    },
+    {
+      "id": "PS-MATCHRANGE-023",
+      "covers": [
+        "ps:filter/image-1824",
+        "ps:menu/image-1824"
+      ],
+      "start": "黑白，饱和度为 20%",
+      "action": "框内全选，键入 -9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 0%。",
+      "field": "饱和度",
+      "before": "20%",
+      "keys": "-9999",
+      "echo": "-9999",
+      "after": "0%",
+      "restored": "20%",
+      "screenshot": "range-black-white-8-min-post.png"
+    },
+    {
+      "id": "PS-MATCHRANGE-024",
+      "covers": [
+        "ps:filter/image-1824",
+        "ps:menu/image-1824"
+      ],
+      "start": "黑白窗口，色调未勾选",
+      "action": "单击窗口内 (33.33, 428) 的色调框",
+      "result": "色相和饱和度同时转亮，初始为 42° 和 20%。样本中心颜色 #E0D3B4。八个输入框位置不变。",
+      "screenshot": "black-white-tint-ready.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        512,
+        191
+      ],
+      "size": [
+        341.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            260.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            132.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#252525",
+        "#4A4A4A",
+        "#232323"
+      ],
+      "case": "PS-MATCHRANGE-001",
+      "screenshot": "range-match-color-1.png"
+    },
+    {
+      "sizePx": [
+        512,
+        191
+      ],
+      "size": [
+        341.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            260.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            132.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#252525",
+        "#232323",
+        "#2B2B2B"
+      ],
+      "case": "PS-MATCHRANGE-002",
+      "screenshot": "range-match-color-2.png"
+    },
+    {
+      "sizePx": [
+        512,
+        191
+      ],
+      "size": [
+        341.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            260.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            132.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#252525",
+        "#4A4A4A",
+        "#232323"
+      ],
+      "case": "PS-MATCHRANGE-003",
+      "screenshot": "range-match-color-3.png"
+    },
+    {
+      "sizePx": [
+        512,
+        191
+      ],
+      "size": [
+        341.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            260.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            132.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#000000",
+        "#FDFDFD",
+        "#2F2F2F",
+        "#242424",
+        "#4A4A4A"
+      ],
+      "case": "PS-MATCHRANGE-004",
+      "screenshot": "range-replace-color-1.png"
+    },
+    {
+      "sizePx": [
+        539,
+        191
+      ],
+      "size": [
+        359.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            278.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            141.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#000000",
+        "#FDFDFD",
+        "#242424",
+        "#2F2F2F",
+        "#252525"
+      ],
+      "case": "PS-MATCHRANGE-005",
+      "screenshot": "range-replace-color-2.png"
+    },
+    {
+      "sizePx": [
+        539,
+        191
+      ],
+      "size": [
+        359.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            278.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            141.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#000000",
+        "#FDFDFD",
+        "#242424",
+        "#2F2F2F",
+        "#232323"
+      ],
+      "case": "PS-MATCHRANGE-006",
+      "screenshot": "range-replace-color-3.png"
+    },
+    {
+      "sizePx": [
+        539,
+        191
+      ],
+      "size": [
+        359.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            278.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            141.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#000000",
+        "#FDFDFD",
+        "#2F2F2F",
+        "#242424",
+        "#4A4A4A"
+      ],
+      "case": "PS-MATCHRANGE-007",
+      "screenshot": "range-replace-color-4.png"
+    },
+    {
+      "sizePx": [
+        601,
+        866
+      ],
+      "size": [
+        400.67,
+        577.33
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "饱和度 20%",
+          "rect": [
+            225.33,
+            512.0,
+            34.0,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "色相 42°",
+          "rect": [
+            225.33,
+            457.33,
+            34.0,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "洋红 80%",
+          "rect": [
+            225.33,
+            366.0,
+            34.0,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "蓝 20%",
+          "rect": [
+            225.33,
+            311.33,
+            34.0,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "青 60%",
+          "rect": [
+            225.33,
+            256.0,
+            34.0,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "绿 40%",
+          "rect": [
+            225.33,
+            201.33,
+            34.0,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "黄 60%",
+          "rect": [
+            225.33,
+            146.0,
+            34.0,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "红 40%",
+          "rect": [
+            225.33,
+            91.33,
+            34.0,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#E0D3B4",
+        "#E1E1E1",
+        "#3C3C3C",
+        "#575757"
+      ],
+      "screenshot": "black-white-tint-ready.png",
+      "swatch": "#E0D3B4",
+      "ink": [
+        {
+          "label": "色调勾选框",
+          "rect": [
+            24.0,
+            418.67,
+            18.67,
+            18.67
+          ]
+        },
+        {
+          "label": "色调标签",
+          "rect": [
+            48.67,
+            422.0,
+            42.0,
+            13.33
+          ]
+        },
+        {
+          "label": "颜色样本",
+          "rect": [
+            103.33,
+            416.0,
+            48.0,
+            24.0
+          ]
+        },
+        {
+          "label": "色相标签",
+          "rect": [
+            28.0,
+            458.0,
+            43.33,
+            13.33
+          ]
+        },
+        {
+          "label": "饱和度标签",
+          "rect": [
+            28.0,
+            514.0,
+            54.67,
+            12.67
+          ]
+        }
+      ],
+      "case": "PS-MATCHRANGE-024"
+    }
+  ]
+}

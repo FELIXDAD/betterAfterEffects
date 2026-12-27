@@ -1,0 +1,1116 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "亮度/对比度调整图层，RGB 8 位，无选区。测三档宽度和菜单。没有改变蒙版。未测矢量蒙版与多选。",
+  "cases": [
+    {
+      "id": "PS-PROPMASK-001",
+      "covers": [
+        "ps:panel/static.properties",
+        "ps:menu/layer-6306"
+      ],
+      "start": "新建亮度/对比度调整图层，保留初值",
+      "action": "点属性面板左上角起 (70, 70) 物理像素处的蒙版按钮",
+      "result": "面板组 485 × 551 物理像素，折算 [323.33, 367.33] px。蒙版页激活。全白图层蒙版，密度 100%，羽化 0.0 像素。选择并遮住、颜色范围、反相上下排列。底部应用图标灰显。",
+      "screenshot": "properties-mask.png"
+    },
+    {
+      "id": "PS-PROPMASK-002",
+      "covers": [
+        "ps:panel/static.properties",
+        "ps:menu/layer-6306"
+      ],
+      "start": "选中图层蒙版",
+      "action": "在距右边 18、距顶 22 物理像素处打开菜单，查看后按 Esc",
+      "result": "弹层 [131.33, 142.67] px。六项均可用，均未打勾。Esc 收起。",
+      "screenshot": "properties-mask-menu.png"
+    },
+    {
+      "id": "PS-PROPMASK-003",
+      "covers": [
+        "ps:panel/static.properties",
+        "ps:menu/layer-6306"
+      ],
+      "start": "面板菜单已收起",
+      "action": "左边框向左拖 292 物理像素",
+      "result": "面板组 780 × 551 物理像素，折算 [520.0, 367.33] px。下方三按钮跟随右边界平移，密度与羽化的滑轨向右延长。",
+      "screenshot": "properties-mask-wide.png"
+    },
+    {
+      "id": "PS-PROPMASK-004",
+      "covers": [
+        "ps:panel/static.properties",
+        "ps:menu/layer-6306"
+      ],
+      "start": "面板已拉宽",
+      "action": "左边框向右拖 678 物理像素",
+      "result": "面板组 395 × 551 物理像素，折算 [263.33, 367.33] px。仍为两行滑轨，三个调整按钮未换列。",
+      "screenshot": "properties-mask-min.png"
+    }
+  ],
+  "dpi": 144,
+  "layout": [
+    {
+      "sizePx": [
+        485,
+        551
+      ],
+      "size": [
+        323.33,
+        367.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            307.33,
+            351.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "反相",
+          "rect": [
+            182.67,
+            313.33,
+            116.67,
+            24.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "颜色范围...",
+          "rect": [
+            182.67,
+            280.0,
+            116.67,
+            24.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "选择并遮住...",
+          "rect": [
+            182.67,
+            246.67,
+            116.67,
+            24.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "调整",
+          "rect": [
+            7.33,
+            246.67,
+            33.33,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "羽化 0.0 像素",
+          "rect": [
+            242.0,
+            194.67,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "羽化",
+          "rect": [
+            12.67,
+            195.33,
+            33.33,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "密度 100%",
+          "rect": [
+            242.0,
+            138.67,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "密度",
+          "rect": [
+            12.67,
+            139.33,
+            33.33,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "图层蒙版",
+          "rect": [
+            43.33,
+            80.0,
+            84.0,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            306.0,
+            64.0,
+            16.0,
+            276.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "蒙版",
+          "rect": [
+            62.67,
+            40.0,
+            44.0,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#262626",
+        "#474747",
+        "#575757",
+        "#212121",
+        "#FFFFFF"
+      ],
+      "ink": [
+        {
+          "label": "返回调整",
+          "rect": [
+            14.0,
+            37.33,
+            18.0,
+            18.0
+          ]
+        },
+        {
+          "label": "蒙版标签",
+          "rect": [
+            35.33,
+            34.67,
+            23.33,
+            23.33
+          ]
+        },
+        {
+          "label": "白色蒙版缩略图",
+          "rect": [
+            8.0,
+            74.67,
+            31.33,
+            24.0
+          ]
+        },
+        {
+          "label": "图层蒙版按钮",
+          "rect": [
+            252.67,
+            75.33,
+            23.33,
+            23.33
+          ]
+        },
+        {
+          "label": "矢量蒙版按钮",
+          "rect": [
+            282.0,
+            80.0,
+            14.0,
+            14.0
+          ]
+        },
+        {
+          "label": "密度滑轨和手柄",
+          "rect": [
+            15.33,
+            158.0,
+            281.33,
+            10.0
+          ]
+        },
+        {
+          "label": "羽化滑轨和手柄",
+          "rect": [
+            9.33,
+            214.0,
+            282.0,
+            10.0
+          ]
+        },
+        {
+          "label": "载入选区",
+          "rect": [
+            195.33,
+            348.0,
+            10.67,
+            10.67
+          ]
+        },
+        {
+          "label": "应用",
+          "rect": [
+            222.0,
+            348.0,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "可见性",
+          "rect": [
+            244.0,
+            342.67,
+            28.67,
+            16.67
+          ]
+        },
+        {
+          "label": "删除",
+          "rect": [
+            281.33,
+            346.67,
+            12.0,
+            12.67
+          ]
+        }
+      ],
+      "screenshot": "properties-mask.png",
+      "fields": [
+        {
+          "label": "密度",
+          "display": "100%"
+        },
+        {
+          "label": "羽化",
+          "display": "0.0 像素"
+        }
+      ],
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 179789
+        },
+        {
+          "color": "#292929",
+          "pixels": 20044
+        },
+        {
+          "color": "#575757",
+          "pixels": 4102
+        },
+        {
+          "color": "#474747",
+          "pixels": 3157
+        },
+        {
+          "color": "#262626",
+          "pixels": 2619
+        },
+        {
+          "color": "#FFFFFF",
+          "pixels": 1386
+        },
+        {
+          "color": "#1F1F1F",
+          "pixels": 1207
+        },
+        {
+          "color": "#424242",
+          "pixels": 775
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        780,
+        551
+      ],
+      "size": [
+        520.0,
+        367.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            504.0,
+            351.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "反相",
+          "rect": [
+            379.33,
+            313.33,
+            116.67,
+            24.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "颜色范围...",
+          "rect": [
+            379.33,
+            280.0,
+            116.67,
+            24.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "选择并遮住...",
+          "rect": [
+            379.33,
+            246.67,
+            116.67,
+            24.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "调整",
+          "rect": [
+            7.33,
+            246.67,
+            33.33,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "羽化 0.0 像素",
+          "rect": [
+            438.67,
+            194.67,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "羽化",
+          "rect": [
+            12.67,
+            195.33,
+            33.33,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "密度 100%",
+          "rect": [
+            438.67,
+            138.67,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "密度",
+          "rect": [
+            12.67,
+            139.33,
+            33.33,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "图层蒙版",
+          "rect": [
+            43.33,
+            80.0,
+            84.0,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            502.67,
+            64.0,
+            16.0,
+            276.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "蒙版",
+          "rect": [
+            62.67,
+            40.0,
+            44.0,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#292929",
+        "#474747",
+        "#575757",
+        "#212121",
+        "#FFFFFF"
+      ],
+      "ink": [
+        {
+          "label": "返回调整",
+          "rect": [
+            14.0,
+            37.33,
+            18.0,
+            18.0
+          ]
+        },
+        {
+          "label": "蒙版标签",
+          "rect": [
+            35.33,
+            34.67,
+            23.33,
+            23.33
+          ]
+        },
+        {
+          "label": "白色蒙版缩略图",
+          "rect": [
+            8.0,
+            74.67,
+            31.33,
+            24.0
+          ]
+        },
+        {
+          "label": "图层蒙版按钮",
+          "rect": [
+            449.33,
+            75.33,
+            23.33,
+            23.33
+          ]
+        },
+        {
+          "label": "矢量蒙版按钮",
+          "rect": [
+            478.67,
+            80.0,
+            14.0,
+            14.0
+          ]
+        },
+        {
+          "label": "密度滑轨和手柄",
+          "rect": [
+            15.33,
+            158.0,
+            478.67,
+            10.0
+          ]
+        },
+        {
+          "label": "羽化滑轨和手柄",
+          "rect": [
+            9.33,
+            214.0,
+            478.67,
+            10.0
+          ]
+        },
+        {
+          "label": "载入选区",
+          "rect": [
+            392.0,
+            348.0,
+            10.67,
+            10.67
+          ]
+        },
+        {
+          "label": "应用",
+          "rect": [
+            418.67,
+            348.0,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "可见性",
+          "rect": [
+            440.67,
+            342.67,
+            28.67,
+            16.67
+          ]
+        },
+        {
+          "label": "删除",
+          "rect": [
+            478.0,
+            346.67,
+            12.0,
+            12.67
+          ]
+        }
+      ],
+      "screenshot": "properties-mask-wide.png",
+      "fields": [
+        {
+          "label": "密度",
+          "display": "100%"
+        },
+        {
+          "label": "羽化",
+          "display": "0.0 像素"
+        }
+      ],
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 319612
+        },
+        {
+          "color": "#292929",
+          "pixels": 20044
+        },
+        {
+          "color": "#575757",
+          "pixels": 7054
+        },
+        {
+          "color": "#262626",
+          "pixels": 4389
+        },
+        {
+          "color": "#474747",
+          "pixels": 3156
+        },
+        {
+          "color": "#FFFFFF",
+          "pixels": 1386
+        },
+        {
+          "color": "#1F1F1F",
+          "pixels": 1207
+        },
+        {
+          "color": "#424242",
+          "pixels": 776
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        395,
+        551
+      ],
+      "size": [
+        263.33,
+        367.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            247.33,
+            351.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "反相",
+          "rect": [
+            122.67,
+            313.33,
+            116.67,
+            24.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "颜色范围...",
+          "rect": [
+            122.67,
+            280.0,
+            116.67,
+            24.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "选择并遮住...",
+          "rect": [
+            122.67,
+            246.67,
+            116.67,
+            24.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "调整",
+          "rect": [
+            7.33,
+            246.67,
+            33.33,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "羽化 0.0 像素",
+          "rect": [
+            182.0,
+            194.67,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "羽化",
+          "rect": [
+            12.67,
+            195.33,
+            33.33,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "密度 100%",
+          "rect": [
+            182.0,
+            138.67,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "密度",
+          "rect": [
+            12.67,
+            139.33,
+            33.33,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "图层蒙版",
+          "rect": [
+            43.33,
+            80.0,
+            84.0,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            246.0,
+            64.0,
+            16.0,
+            276.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "蒙版",
+          "rect": [
+            62.67,
+            40.0,
+            44.0,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#262626",
+        "#474747",
+        "#575757",
+        "#212121",
+        "#FFFFFF"
+      ],
+      "ink": [
+        {
+          "label": "返回调整",
+          "rect": [
+            14.0,
+            37.33,
+            18.0,
+            18.0
+          ]
+        },
+        {
+          "label": "蒙版标签",
+          "rect": [
+            35.33,
+            34.67,
+            23.33,
+            23.33
+          ]
+        },
+        {
+          "label": "白色蒙版缩略图",
+          "rect": [
+            8.0,
+            74.67,
+            31.33,
+            24.0
+          ]
+        },
+        {
+          "label": "图层蒙版按钮",
+          "rect": [
+            192.67,
+            75.33,
+            23.33,
+            23.33
+          ]
+        },
+        {
+          "label": "矢量蒙版按钮",
+          "rect": [
+            222.0,
+            80.0,
+            14.0,
+            14.0
+          ]
+        },
+        {
+          "label": "密度滑轨和手柄",
+          "rect": [
+            15.33,
+            158.0,
+            221.33,
+            10.0
+          ]
+        },
+        {
+          "label": "羽化滑轨和手柄",
+          "rect": [
+            9.33,
+            214.0,
+            222.0,
+            10.0
+          ]
+        },
+        {
+          "label": "载入选区",
+          "rect": [
+            135.33,
+            348.0,
+            10.67,
+            10.67
+          ]
+        },
+        {
+          "label": "应用",
+          "rect": [
+            162.0,
+            348.0,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "可见性",
+          "rect": [
+            184.0,
+            342.67,
+            28.67,
+            16.67
+          ]
+        },
+        {
+          "label": "删除",
+          "rect": [
+            221.33,
+            346.67,
+            12.0,
+            12.67
+          ]
+        }
+      ],
+      "screenshot": "properties-mask-min.png",
+      "fields": [
+        {
+          "label": "密度",
+          "display": "100%"
+        },
+        {
+          "label": "羽化",
+          "display": "0.0 像素"
+        }
+      ],
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 137129
+        },
+        {
+          "color": "#292929",
+          "pixels": 20044
+        },
+        {
+          "color": "#575757",
+          "pixels": 3202
+        },
+        {
+          "color": "#474747",
+          "pixels": 3157
+        },
+        {
+          "color": "#262626",
+          "pixels": 2079
+        },
+        {
+          "color": "#FFFFFF",
+          "pixels": 1386
+        },
+        {
+          "color": "#1F1F1F",
+          "pixels": 1207
+        },
+        {
+          "color": "#424242",
+          "pixels": 775
+        }
+      ]
+    }
+  ],
+  "menu": [
+    "蒙版选项…",
+    null,
+    "添加蒙版到选区",
+    "从选区中减去蒙版",
+    "蒙版与选区交叉",
+    null,
+    "关闭",
+    "关闭选项卡组"
+  ]
+}

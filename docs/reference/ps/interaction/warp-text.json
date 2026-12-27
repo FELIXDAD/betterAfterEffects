@@ -1,0 +1,416 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-WARPTEXT-001",
+      "covers": [
+        "ps:menu/type-2218"
+      ],
+      "start": "RGB 8 位，选中脚本新建的 48 点横排点文字图层",
+      "action": "文字 → 文字变形",
+      "result": "窗口 539 × 415 物理像素，折算 359.33 × 276.67 px。菜单为文字变形，窗口标题为变形文字。样式无。水平方向选中，水平、垂直均禁用。弯曲、水平扭曲、垂直扭曲的百分比框为空，三条滑轨灰显，无手柄。",
+      "screenshot": "warp-text.png"
+    },
+    {
+      "id": "PS-WARPTEXT-002",
+      "covers": [
+        "ps:menu/type-2218"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        539,
+        415
+      ],
+      "size": [
+        359.33,
+        276.67
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "样式",
+          "rect": [
+            37.33,
+            42.0,
+            60.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "样式",
+          "rect": [
+            101.33,
+            40.0,
+            122.67,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "水平",
+          "rect": [
+            57.33,
+            80.0,
+            84.0,
+            18.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "垂直",
+          "rect": [
+            150.0,
+            80.0,
+            83.33,
+            18.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "弯曲",
+          "rect": [
+            32.0,
+            116.67,
+            52.67,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": null,
+          "rect": [
+            85.33,
+            116.67,
+            114.67,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "弯曲",
+          "rect": [
+            203.33,
+            116.67,
+            36.0,
+            14.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "%",
+          "rect": [
+            247.33,
+            116.67,
+            16.67,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "水平扭曲",
+          "rect": [
+            32.0,
+            164.0,
+            81.33,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": null,
+          "rect": [
+            114.0,
+            164.0,
+            86.0,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "水平扭曲",
+          "rect": [
+            203.33,
+            163.33,
+            36.0,
+            14.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "%",
+          "rect": [
+            247.33,
+            164.0,
+            16.67,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "垂直扭曲",
+          "rect": [
+            32.0,
+            210.67,
+            80.0,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": null,
+          "rect": [
+            112.0,
+            210.67,
+            87.33,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "垂直扭曲",
+          "rect": [
+            203.33,
+            210.67,
+            36.0,
+            14.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "%",
+          "rect": [
+            247.33,
+            210.67,
+            16.67,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            289.33,
+            50.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            289.33,
+            84.67,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#575757",
+        "#171717",
+        "#3C3C3C",
+        "#161616"
+      ],
+      "ink": [
+        {
+          "label": "弯曲滑轨",
+          "rect": [
+            35.33,
+            146.67,
+            204.0,
+            3.33
+          ]
+        },
+        {
+          "label": "水平扭曲滑轨",
+          "rect": [
+            35.33,
+            182.0,
+            206.67,
+            14.67
+          ]
+        },
+        {
+          "label": "垂直扭曲滑轨",
+          "rect": [
+            35.33,
+            240.67,
+            204.0,
+            3.33
+          ]
+        }
+      ],
+      "screenshot": "warp-text.png",
+      "fields": [
+        {
+          "label": "弯曲",
+          "display": null
+        },
+        {
+          "label": "水平扭曲",
+          "display": null
+        },
+        {
+          "label": "垂直扭曲",
+          "display": null
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 156034
+        },
+        {
+          "color": "#292929",
+          "pixels": 10301
+        },
+        {
+          "color": "#575757",
+          "pixels": 4595
+        },
+        {
+          "color": "#262626",
+          "pixels": 1086
+        },
+        {
+          "color": "#737373",
+          "pixels": 802
+        },
+        {
+          "color": "#3E3E3E",
+          "pixels": 576
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 256
+        },
+        {
+          "color": "#707070",
+          "pixels": 250
+        }
+      ]
+    }
+  ]
+}

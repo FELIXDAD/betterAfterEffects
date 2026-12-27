@@ -1,0 +1,168 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-DEFRINGE-001",
+      "covers": [
+        "ps:menu/layer-1037"
+      ],
+      "start": "两层测试文档，RGB 8 位，1280 × 900 px，选中背景的像素副本，无选区",
+      "action": "图层 → 修边 → 去边",
+      "result": "窗口 465 × 206 物理像素，折算 310.0 × 137.33 px。从图层的修边子菜单进入。菜单项是去边，这次标题显示边界选区。宽度为 1 像素，应用画布边界的效果未勾。选择菜单的同名窗口本次显示 4 像素。",
+      "screenshot": "defringe.png"
+    },
+    {
+      "id": "PS-DEFRINGE-002",
+      "covers": [
+        "ps:menu/layer-1037"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        465,
+        206
+      ],
+      "size": [
+        310.0,
+        137.33
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "宽度 1",
+          "rect": [
+            73.33,
+            55.33,
+            18.0,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#E1E1E1",
+        "#B6B6B6",
+        "#B7B7B7",
+        "#B8B8B8"
+      ],
+      "ink": [
+        {
+          "label": "宽度标签",
+          "rect": [
+            28.67,
+            56.67,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "宽度框",
+          "rect": [
+            64.0,
+            50.0,
+            36.67,
+            24.0
+          ]
+        },
+        {
+          "label": "像素",
+          "rect": [
+            106.0,
+            56.67,
+            26.67,
+            12.0
+          ]
+        },
+        {
+          "label": "应用画布边界的效果",
+          "rect": [
+            27.33,
+            92.0,
+            142.0,
+            12.67
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            189.33,
+            50.0,
+            93.33,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            189.33,
+            86.0,
+            92.67,
+            24.0
+          ]
+        }
+      ],
+      "screenshot": "defringe.png",
+      "fields": [
+        {
+          "label": "宽度",
+          "display": "1"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 56548
+        },
+        {
+          "color": "#292929",
+          "pixels": 1579
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 666
+        },
+        {
+          "color": "#505050",
+          "pixels": 224
+        },
+        {
+          "color": "#5D5D5D",
+          "pixels": 222
+        },
+        {
+          "color": "#B6B6B6",
+          "pixels": 221
+        },
+        {
+          "color": "#3B3B3B",
+          "pixels": 221
+        },
+        {
+          "color": "#5795C9",
+          "pixels": 195
+        }
+      ]
+    }
+  ]
+}

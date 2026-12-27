@@ -8,6 +8,7 @@ use bae_ui::PanelContext;
 use serde_json::json;
 
 use crate::state;
+use crate::tools::Tool;
 
 pub struct Item {
     /// A line of the menus (`windows/menus.txt`), which has its name and key.
@@ -94,6 +95,12 @@ pub fn act(id: &str, cx: &mut PanelContext<'_>) -> bool {
             if !found.is_empty() {
                 state.select(found.clone());
                 run("art.update", json!({"objects": found, attr: !value}));
+            }
+        }
+        "draw.clear" if state.tool == Tool::Artboard => {
+            let board = state.board(stage);
+            if board.is_some() && query::artboards(stage, &drawing).len() > 1 {
+                run("artboard.delete", json!({"artboards": [board]}));
             }
         }
         _ if selection.is_empty() => {}

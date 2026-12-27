@@ -160,6 +160,7 @@ impl MonitorPanel {
             project: project.and_then(|p| p.get()),
             path: &s.path,
             step: self.below.step(),
+            held: session.held_back(cx.stage),
             at: session.playhead(),
             frame: s.frame_rate.frame_duration(),
             speed: session.plays().unwrap_or(0.0),

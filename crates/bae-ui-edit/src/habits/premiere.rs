@@ -6,6 +6,7 @@ use egui::{Color32, Key};
 
 use bae_ui::icons::Icon;
 use bae_ui_panels::columns::Column;
+use bae_ui_panels::project::Look;
 
 use super::{Button, Colors, Ends, Face, Habits, Held, Hold, Layout, Mark, Monitors};
 use crate::session::Tool;
@@ -83,6 +84,7 @@ pub static PREMIERE: Habits = Habits {
         ("edit.select_all", "Select All"),
         ("edit.deselect_all", "Deselect All"),
         ("edit.select_at_playhead", "Select Clip at Playhead"),
+        ("edit.select_label_group", "Select Label Group"),
         ("edit.cut", "Cut"),
         ("edit.copy", "Copy"),
         ("edit.paste", "Paste"),
@@ -91,8 +93,236 @@ pub static PREMIERE: Habits = Habits {
         ("edit.ripple_delete", "Ripple Delete"),
         ("edit.add_edit", "Add Edit"),
         ("edit.link", "Link"),
+        ("edit.linked", "Linked Selection"),
+        ("edit.clip_set", "Clip Settings"),
+        ("edit.reveal", "Reveal in Project"),
         ("edit.nudge", "Nudge Clip Selection"),
         ("edit.nest", "Nest..."),
+        ("edit.go_to_gap", "Go to Gap"),
+        ("edit.close_gap", "Close Gap"),
+    ],
+    // Covers in part: `pr:menu/file.new.project`, `pr:menu/file.open-project`, `pr:menu/file.close`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/file.close-project`, `pr:menu/file.save`, `pr:menu/file.save-as`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/file.save-a-copy`, `pr:menu/file.revert`, `pr:menu/file.import`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/file.exit`, `pr:menu/edit.undo`, `pr:menu/edit.redo`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/edit.cut`, `pr:menu/edit.copy`, `pr:menu/edit.paste`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/edit.paste-insert`, `pr:menu/edit.clear`, `pr:menu/edit.ripple-delete`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/edit.select-all`, `pr:menu/edit.deselect-all`, `pr:menu/edit.keyboard-shortcuts`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/edit.label.select-label-group`, `pr:menu/edit.label.violet`, `pr:menu/edit.label.iris`, `pr:menu/edit.label.caribbean`, `pr:menu/edit.label.lavender`, `pr:menu/edit.label.cerulean`: the colors are not measured
+    // Covers in part: `pr:menu/edit.label.forest`, `pr:menu/edit.label.rose`, `pr:menu/edit.label.mango`, `pr:menu/edit.label.purple`, `pr:menu/edit.label.blue`, `pr:menu/edit.label.teal`: the colors are not measured
+    // Covers in part: `pr:menu/edit.label.magenta`, `pr:menu/edit.label.tan`, `pr:menu/edit.label.green`, `pr:menu/edit.label.brown`, `pr:menu/edit.label.yellow`: the colors are not measured
+    // Covers in part: `pr:menu/clip.video-options.time-interpolation.frame-sampling`, `pr:menu/clip.video-options.time-interpolation.frame-blending`, `pr:menu/clip.video-options.time-interpolation.optical-flow`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/clip.insert`, `pr:menu/clip.overwrite`, `pr:menu/clip.enable`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/clip.link`, `pr:menu/clip.nest`, `pr:menu/sequence.add-edit`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/sequence.add-edit-to-all-tracks`, `pr:menu/sequence.apply-video-transition`, `pr:menu/sequence.apply-audio-transition`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/sequence.apply-default-transitions-to-selection`, `pr:menu/sequence.zoom-in`, `pr:menu/sequence.zoom-out`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/sequence.snap-in-timeline`, `pr:menu/sequence.linked-selection`, `pr:menu/markers.mark-in`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/markers.mark-out`, `pr:menu/markers.go-to-in`, `pr:menu/markers.go-to-out`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/markers.clear-in`, `pr:menu/markers.clear-out`, `pr:menu/markers.clear-in-and-out`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/markers.add-marker`, `pr:menu/markers.go-to-next-marker`, `pr:menu/markers.go-to-previous-marker`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/markers.clear-selected-marker`, `pr:menu/markers.clear-markers`, `pr:menu/window.workspaces.reset-to-saved-layout`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/window.workspaces.save-changes-to-this-workspace`, `pr:menu/window.workspaces.save-as-new-workspace`, `pr:menu/window.workspaces.edit-workspaces`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/window.maximize-frame`, `pr:menu/window.markers`, `pr:menu/window.effects`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/window.effect-controls`, `pr:menu/window.projects`, `pr:menu/window.info`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/window.history`, `pr:menu/window.tools`, `pr:menu/window.timecode`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/window.timelines`, `pr:menu/window.source-monitor`, `pr:menu/window.program-monitor`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/window.audio-meters`, `pr:menu/help.premiere-help`, `pr:menu/help.about-premiere`: not tried beside Premiere yet
+    lines: &[
+        ("edit_cut", ("edit.cut", "")),
+        ("edit_copy", ("edit.copy", "")),
+        ("edit_paste", ("edit.paste", "")),
+        ("edit_paste_insert", ("edit.paste", r#"{"insert":true}"#)),
+        ("edit_clear", ("edit.clear", "")),
+        ("edit_ripple_delete", ("edit.ripple_delete", "")),
+        ("edit_select_all", ("edit.select_all", "")),
+        ("edit_deselect_all", ("edit.deselect_all", "")),
+        ("file_import", ("edit.import", "")),
+        ("clip_insert", ("edit.insert", "")),
+        ("clip_overwrite", ("edit.overwrite", "")),
+        ("clip_enable", ("edit.enable", "")),
+        ("clip_link", ("edit.link", r#"{"on":true}"#)),
+        // (The menu bar has one line for both.)
+        ("clip_link_or_not", ("edit.link", "")),
+        ("clip_unlink", ("edit.link", r#"{"on":false}"#)),
+        ("clip_nest", ("edit.nest", "")),
+        ("sequence_close_gap", ("edit.close_gap", "")),
+        (
+            "sequence_go_to_gap_next_in_sequence",
+            ("edit.go_to_gap", r#"{"to":"next"}"#),
+        ),
+        (
+            "sequence_go_to_gap_previous_in_sequence",
+            ("edit.go_to_gap", r#"{"to":"previous"}"#),
+        ),
+        (
+            "sequence_go_to_gap_next_in_track",
+            ("edit.go_to_gap", r#"{"to":"next","track":true}"#),
+        ),
+        (
+            "sequence_go_to_gap_previous_in_track",
+            ("edit.go_to_gap", r#"{"to":"previous","track":true}"#),
+        ),
+        (
+            "edit_label_select_label_group",
+            ("edit.select_label_group", ""),
+        ),
+        (
+            "edit_label_violet",
+            ("edit.clip_set", r#"{"attr":"label","to":1}"#),
+        ),
+        (
+            "edit_label_iris",
+            ("edit.clip_set", r#"{"attr":"label","to":2}"#),
+        ),
+        (
+            "edit_label_caribbean",
+            ("edit.clip_set", r#"{"attr":"label","to":3}"#),
+        ),
+        (
+            "edit_label_lavender",
+            ("edit.clip_set", r#"{"attr":"label","to":4}"#),
+        ),
+        (
+            "edit_label_cerulean",
+            ("edit.clip_set", r#"{"attr":"label","to":5}"#),
+        ),
+        (
+            "edit_label_forest",
+            ("edit.clip_set", r#"{"attr":"label","to":6}"#),
+        ),
+        (
+            "edit_label_rose",
+            ("edit.clip_set", r#"{"attr":"label","to":7}"#),
+        ),
+        (
+            "edit_label_mango",
+            ("edit.clip_set", r#"{"attr":"label","to":8}"#),
+        ),
+        (
+            "edit_label_purple",
+            ("edit.clip_set", r#"{"attr":"label","to":9}"#),
+        ),
+        (
+            "edit_label_blue",
+            ("edit.clip_set", r#"{"attr":"label","to":10}"#),
+        ),
+        (
+            "edit_label_teal",
+            ("edit.clip_set", r#"{"attr":"label","to":11}"#),
+        ),
+        (
+            "edit_label_magenta",
+            ("edit.clip_set", r#"{"attr":"label","to":12}"#),
+        ),
+        (
+            "edit_label_tan",
+            ("edit.clip_set", r#"{"attr":"label","to":13}"#),
+        ),
+        (
+            "edit_label_green",
+            ("edit.clip_set", r#"{"attr":"label","to":14}"#),
+        ),
+        (
+            "edit_label_brown",
+            ("edit.clip_set", r#"{"attr":"label","to":15}"#),
+        ),
+        (
+            "edit_label_yellow",
+            ("edit.clip_set", r#"{"attr":"label","to":16}"#),
+        ),
+        (
+            "clip_video_options_time_interpolation_frame_sampling",
+            (
+                "edit.clip_set",
+                r#"{"attr":"frame_interp","to":"frame_sampling"}"#,
+            ),
+        ),
+        (
+            "clip_video_options_time_interpolation_frame_blending",
+            (
+                "edit.clip_set",
+                r#"{"attr":"frame_interp","to":"frame_blend"}"#,
+            ),
+        ),
+        (
+            "clip_video_options_time_interpolation_optical_flow",
+            (
+                "edit.clip_set",
+                r#"{"attr":"frame_interp","to":"optical_flow"}"#,
+            ),
+        ),
+        ("reveal", ("edit.reveal", "")),
+        ("sequence_add_edit", ("edit.add_edit", "")),
+        (
+            "sequence_add_edit_to_all_tracks",
+            ("edit.add_edit", r#"{"all":true}"#),
+        ),
+        (
+            "sequence_apply_video_transition",
+            ("edit.transition", r#"{"of":"video"}"#),
+        ),
+        (
+            "sequence_apply_audio_transition",
+            ("edit.transition", r#"{"of":"audio"}"#),
+        ),
+        (
+            "sequence_apply_default_transitions_to_selection",
+            ("edit.transition", ""),
+        ),
+        ("sequence_zoom_in", ("edit.zoom_in", "")),
+        ("sequence_zoom_out", ("edit.zoom_out", "")),
+        ("sequence_snap_in_timeline", ("edit.snap", "")),
+        ("sequence_linked_selection", ("edit.linked", "")),
+        ("markers_mark_in", ("edit.mark", r#"{"what":"in"}"#)),
+        ("markers_mark_out", ("edit.mark", r#"{"what":"out"}"#)),
+        ("markers_go_to_in", ("edit.go", r#"{"to":"in"}"#)),
+        ("markers_go_to_out", ("edit.go", r#"{"to":"out"}"#)),
+        ("markers_clear_in", ("edit.clear_marks", r#"{"what":"in"}"#)),
+        (
+            "markers_clear_out",
+            ("edit.clear_marks", r#"{"what":"out"}"#),
+        ),
+        ("markers_clear_in_and_out", ("edit.clear_marks", "")),
+        ("markers_add_marker", ("edit.marker", r#"{"what":"add"}"#)),
+        (
+            "markers_go_to_next_marker",
+            ("edit.marker", r#"{"what":"next"}"#),
+        ),
+        (
+            "markers_go_to_previous_marker",
+            ("edit.marker", r#"{"what":"previous"}"#),
+        ),
+        (
+            "markers_clear_selected_marker",
+            ("edit.marker", r#"{"what":"clear"}"#),
+        ),
+        (
+            "markers_clear_markers",
+            ("edit.marker", r#"{"what":"clear_all"}"#),
+        ),
+        ("head_rename", ("timeline.head", r#"{"what":"rename"}"#)),
+        ("head_add", ("timeline.head", r#"{"what":"add"}"#)),
+        ("head_delete", ("timeline.head", r#"{"what":"delete"}"#)),
+        ("head_enabled", ("timeline.head", r#"{"what":"enabled"}"#)),
+        ("head_muted", ("timeline.head", r#"{"what":"muted"}"#)),
+        ("head_solo", ("timeline.head", r#"{"what":"solo"}"#)),
+        ("patch_all", ("edit.patch", "")),
+        ("target_all", ("edit.target", "")),
+        (
+            "show_video_names",
+            ("timeline.show", r#"{"what":"video_names"}"#),
+        ),
+        ("show_waves", ("timeline.show", r#"{"what":"waves"}"#)),
+        (
+            "show_audio_names",
+            ("timeline.show", r#"{"what":"audio_names"}"#),
+        ),
+        (
+            "show_clip_markers",
+            ("timeline.show", r#"{"what":"clip_markers"}"#),
+        ),
+        ("tracks_smallest", ("edit.track_height", r#"{"by":-1}"#)),
+        ("tracks_largest", ("edit.track_height", r#"{"by":1}"#)),
     ],
     variants: &[
         (("edit.paste", r#"{"insert":true}"#), "Paste Insert"),
@@ -242,6 +472,8 @@ pub static PREMIERE: Habits = Habits {
         ("Cmd+-", ("edit.track_height", r#"{"of":"video","by":-1}"#)),
         ("Alt+=", ("edit.track_height", r#"{"of":"audio","by":1}"#)),
         ("Alt+-", ("edit.track_height", r#"{"of":"audio","by":-1}"#)),
+        ("Shift+;", ("edit.go_to_gap", r#"{"to":"next"}"#)),
+        ("Cmd+Shift+;", ("edit.go_to_gap", r#"{"to":"previous"}"#)),
         ("Shift+=", ("edit.track_height", r#"{"by":1}"#)),
         ("Shift+-", ("edit.track_height", r#"{"by":-1}"#)),
         ("Cmd+I", ("edit.import", "")),
@@ -543,7 +775,7 @@ pub static PREMIERE: Habits = Habits {
         Button {
             id: "compare",
             title: "Comparison View",
-            face: Face::Icon(Icon::MatteBoundary),
+            face: Face::Halves,
             does: None,
             of: Monitors::Program,
         },
@@ -602,7 +834,6 @@ pub static PREMIERE: Habits = Habits {
     editor: ((9, 5), (8, 4)),
     columns: &[
         Column::new("Name", 180.0, true, true),
-        Column::new("Label", 23.0, true, false),
         Column::new("Frame Rate", 74.0, true, false),
         Column::new("Media Start", 90.0, true, false),
         Column::new("Media End", 90.0, true, false),
@@ -614,9 +845,35 @@ pub static PREMIERE: Habits = Habits {
         Column::new("File Path", 200.0, false, false),
         Column::new("Comment", 110.0, false, false),
     ],
+    list: Look {
+        row: 24.0,
+        labels_by_name: true,
+        beside: 130.0,
+    },
     colors: Colors {
-        picture: 8,
-        sound: 14,
+        // (As they come with it. What was measured there had been changed: not compared yet.)
+        labels: [
+            Color32::from_rgb(0xa6, 0x90, 0xe0), // Violet
+            Color32::from_rgb(0x72, 0x9a, 0xcc), // Iris
+            Color32::from_rgb(0x29, 0xd6, 0x98), // Caribbean
+            Color32::from_rgb(0xe3, 0x84, 0xe3), // Lavender
+            Color32::from_rgb(0x2f, 0xbf, 0xde), // Cerulean
+            Color32::from_rgb(0x51, 0xb8, 0x58), // Forest
+            Color32::from_rgb(0xf7, 0x6f, 0xa4), // Rose
+            Color32::from_rgb(0xed, 0xa6, 0x3b), // Mango
+            Color32::from_rgb(0x97, 0x00, 0x97), // Purple
+            Color32::from_rgb(0x3c, 0x3c, 0xff), // Blue
+            Color32::from_rgb(0x00, 0x80, 0x80), // Teal
+            Color32::from_rgb(0xe7, 0x32, 0xe7), // Magenta
+            Color32::from_rgb(0xce, 0xc1, 0x95), // Tan
+            Color32::from_rgb(0x1d, 0x70, 0x21), // Green
+            Color32::from_rgb(0x8b, 0x45, 0x13), // Brown
+            Color32::from_rgb(0xe2, 0xe2, 0x64), // Yellow
+        ],
+        picture: 1,
+        sound: 3,
+        imported: [4, 2, 3, 2],
+        folder: 8,
         transition: Color32::from_rgb(0xc6, 0xae, 0x8a),
         on: Color32::from_rgb(0x00, 0x5c, 0xc8),
         mute: Color32::from_rgb(0x4c, 0xb0, 0x5a),
@@ -624,6 +881,35 @@ pub static PREMIERE: Habits = Habits {
         end: Color32::from_rgb(0xf0, 0x3c, 0x3c),
         ripple: Color32::from_rgb(0xf2, 0xc2, 0x2e),
     },
+    blends: &[
+        ("normal", "Normal"),
+        ("dissolve", "Dissolve"),
+        ("darken", "Darken"),
+        ("multiply", "Multiply"),
+        ("color_burn", "Color Burn"),
+        ("linear_burn", "Linear Burn"),
+        ("darker_color", "Darker Color"),
+        ("lighten", "Lighten"),
+        ("screen", "Screen"),
+        ("color_dodge", "Color Dodge"),
+        ("linear_dodge", "Linear Dodge (Add)"),
+        ("lighter_color", "Lighter Color"),
+        ("overlay", "Overlay"),
+        ("soft_light", "Soft Light"),
+        ("hard_light", "Hard Light"),
+        ("vivid_light", "Vivid Light"),
+        ("linear_light", "Linear Light"),
+        ("pin_light", "Pin Light"),
+        ("hard_mix", "Hard Mix"),
+        ("difference", "Difference"),
+        ("exclusion", "Exclusion"),
+        ("subtract", "Subtract"),
+        ("divide", "Divide"),
+        ("hue", "Hue"),
+        ("saturation", "Saturation"),
+        ("color", "Color"),
+        ("luminosity", "Luminosity"),
+    ],
     fades: ["AE_Impact_Dissolve", "Constant Power"],
     markers: [
         (Color32::from_rgb(0x71, 0x86, 0x37), "Green"),
@@ -837,6 +1123,7 @@ const ZH: &[(&str, &str)] = &[
     ("File Path", "文件路径"),
     ("Comment", "注释"),
     ("New Bin", "新建素材箱"),
+    ("Bin", "素材箱"),
     ("New Sequence", "新建序列"),
     ("New Sequence From Clip", "从剪辑新建序列"),
     ("Open in Timeline", "在时间轴内打开"),
@@ -844,6 +1131,14 @@ const ZH: &[(&str, &str)] = &[
     ("Rename", "重命名"),
     ("List View", "列表视图"),
     ("Icon View", "图标视图"),
+    ("Project: {}", "项目: {}"),
+    ("{} items", "{} 项"),
+    ("{} of {} items selected", "已选择 {} 项，共 {} 项"),
+    ("Freeform View", "自由变换视图"),
+    ("The project can be changed", "项目可写"),
+    ("Size of the pictures", "缩览图大小"),
+    ("Sort Icons", "排序图标"),
+    ("Automate to Sequence", "自动匹配序列"),
     ("Insert", "插入"),
     ("Overwrite", "覆盖"),
     ("Go to In", "转到入点"),
@@ -870,6 +1165,51 @@ const ZH: &[(&str, &str)] = &[
     ("Deselect All", "取消全选"),
     ("Select Clip at Playhead", "选择播放指示器处的片段"),
     ("Clear", "清除"),
+    ("Motion", "运动"),
+    ("Scale Height", "缩放高度"),
+    ("Scale Width", "缩放宽度"),
+    ("Uniform Scale", "等比缩放"),
+    ("Anti-flicker Filter", "防闪烁滤镜"),
+    ("Crop Left", "裁剪左侧"),
+    ("Crop Top", "裁剪顶部"),
+    ("Crop Right", "裁剪右侧"),
+    ("Crop Bottom", "裁剪底部"),
+    ("Blend Mode", "混合模式"),
+    ("Time Remapping", "时间重映射"),
+    ("Speed", "速度"),
+    ("Level", "级别"),
+    ("Channel Volume", "通道音量"),
+    ("Left", "左侧"),
+    ("Right", "右侧"),
+    ("Panner", "声像器"),
+    ("Balance", "平衡"),
+    ("Normal", "正常"),
+    ("Dissolve", "溶解"),
+    ("Darken", "变暗"),
+    ("Multiply", "相乘"),
+    ("Color Burn", "颜色加深"),
+    ("Linear Burn", "线性加深"),
+    ("Darker Color", "深色"),
+    ("Lighten", "变亮"),
+    ("Screen", "滤色"),
+    ("Color Dodge", "颜色减淡"),
+    ("Linear Dodge (Add)", "线性减淡（添加）"),
+    ("Lighter Color", "浅色"),
+    ("Overlay", "叠加"),
+    ("Soft Light", "柔光"),
+    ("Hard Light", "强光"),
+    ("Vivid Light", "亮光"),
+    ("Linear Light", "线性光"),
+    ("Pin Light", "点光"),
+    ("Hard Mix", "强混合"),
+    ("Difference", "差值"),
+    ("Exclusion", "排除"),
+    ("Subtract", "相减"),
+    ("Divide", "相除"),
+    ("Hue", "色相"),
+    ("Saturation", "饱和度"),
+    ("Color", "颜色"),
+    ("Luminosity", "发光度"),
     ("Cut", "剪切"),
     ("Copy", "复制"),
     ("Paste", "粘贴"),

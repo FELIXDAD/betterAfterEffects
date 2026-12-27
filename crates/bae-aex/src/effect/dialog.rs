@@ -13,6 +13,9 @@ use std::sync::atomic::Ordering;
 pub const ACTION: &str = "motion.effect.aex_dialog";
 use bae_model::effect::{AEX_CONTROLS_ATTR as UI, STATE_ATTR};
 
+/// What an effect is on.
+const HOLDERS: [&PrimType; 2] = [&PrimType::LAYER, &PrimType::CLIP];
+
 /// UI actions carry a button's disk id, not its transient parameter index.
 #[derive(serde::Serialize, serde::Deserialize, Debug)]
 pub struct Request {
@@ -75,7 +78,8 @@ impl Changes {
             return Some(write);
         }
         let current = stage.prim(&self.effect)?;
-        if !current.is_a(&PrimType::EFFECT) || !stage.prim(&self.layer)?.is_a(&PrimType::LAYER) {
+        let layer = stage.prim(&self.layer)?;
+        if !current.is_a(&PrimType::EFFECT) || !HOLDERS.iter().any(|kind| layer.is_a(kind)) {
             return None;
         }
         let edit = |attr: &str, value: Value| json!({"path":self.effect,"attr":attr,"time":self.time,"value":value});
@@ -469,13 +473,17 @@ pub fn run(
         mut action,
         step: _,
     } = request;
-    let ancestor = |kind: &PrimType| {
-        effect
-            .ancestors()
-            .find(|p| stage.prim(p).is_some_and(|v| v.is_a(kind)))
+    let ancestor = |kinds: [&PrimType; 2]| {
+        let is = |p: &PrimPath| {
+            stage
+                .prim(p)
+                .is_some_and(|v| kinds.iter().any(|k| v.is_a(k)))
+        };
+        effect.ancestors().find(is)
     };
-    let comp = ancestor(&PrimType::COMP).ok_or("missing composition")?;
-    let layer = ancestor(&PrimType::LAYER).ok_or("missing effect layer")?;
+    // (A clip is a layer to a plug-in, its sequence the comp.)
+    let comp = ancestor([&PrimType::COMP, &PrimType::SEQUENCE]).ok_or("missing composition")?;
+    let layer = ancestor(HOLDERS).ok_or("missing effect layer")?;
     let mut eval = AnimEvaluator::new(base);
     let scene = eval
         .evaluate(stage, &comp, time)
@@ -712,12 +720,17 @@ mod tests {
     }
 
     fn opened() -> (Stage, CommandRegistry, AuthorId, Changes) {
+        opened_on("Layer")
+    }
+
+    /// An effect of `/a`, which is a `holder`, changed in its plug-in's window.
+    fn opened_on(holder: &str) -> (Stage, CommandRegistry, AuthorId, Changes) {
         let mut stage = Stage::new();
         let mut commands = CommandRegistry::with_builtins();
         bae_motion::register_commands(&mut commands);
         let user = AuthorId::new("user:editor").unwrap();
         for (path, ty) in [
-            ("/a", "Layer"),
+            ("/a", holder),
             ("/b", "Layer"),
             ("/a/effects", "Folder"),
             ("/a/effects/glow", "Effect"),
@@ -1008,6 +1021,16 @@ mod tests {
         assert_eq!(set("still", &[11, 12], true), [Changed(11)]);
         assert_eq!(set("still", &[11, 12], false), []);
         assert_eq!(set("other", &[11, 12], true), []);
+    }
+
+    /// The effect of a clip in a sequence is written like a layer's; of anything else
+    /// it is not one any more.
+    #[test]
+    fn a_clips_effect_takes_what_its_window_changed() {
+        let (stage, .., changes) = opened_on("Clip");
+        assert_eq!(changes.prepare(&stage).unwrap().edits.len(), 1);
+        let (stage, .., changes) = opened_on("Folder");
+        assert!(changes.prepare(&stage).is_none());
     }
 
     #[test]

@@ -1,15 +1,25 @@
 //! The canvas: artboards and artwork of the open drawing, that can be moved about and zoomed.
 
-mod select;
+mod boards;
+mod direct;
+mod eyedropper;
+#[cfg(test)]
+mod hand;
+mod pen;
+pub mod select;
+pub mod shapes;
 mod sources;
 #[cfg(test)]
 mod tests;
 mod tiles;
+mod turn;
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::i18n::tr;
 use bae_draw::query::{self, ArtboardInfo};
+use bae_draw::units::Units;
 use bae_gpu::GpuContext;
 use bae_gpu::viewport::ViewportTextureRegistry;
 use bae_model::{PrimPath, Stage};
@@ -20,11 +30,15 @@ use bae_ui_panels::view::{self, Look, Screen, rulers};
 use egui::{Color32, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
 use serde_json::json;
 
-use crate::i18n::tr;
 use crate::state::{self, SharedDraw};
 use crate::tools::Tool;
+use boards::Boards;
+use direct::Direct;
+use pen::Pen;
 use select::Select;
+use shapes::Shapes;
 use tiles::{Tiles, View};
+use turn::Turns;
 
 /// Of the panel's own actions.
 pub mod ids {
@@ -34,6 +48,7 @@ pub mod ids {
     pub const FIT_ALL: &str = "draw.fit_all";
     pub const ACTUAL_SIZE: &str = "draw.actual_size";
     pub const RULERS: &str = "draw.rulers";
+    pub const CLEAR: &str = "draw.clear";
 }
 
 /// Around the artboards.
@@ -45,6 +60,11 @@ pub struct Canvas {
     looks: HashMap<PrimPath, Look>,
     tiles: Option<Tiles>,
     select: Select,
+    shapes: Shapes,
+    direct: Direct,
+    pen: Pen,
+    turns: Turns,
+    boards: Boards,
     /// Where the canvas was, for what menus and keys do.
     area: Rect,
 }
@@ -54,11 +74,20 @@ impl Canvas {
         let rulers = spawn.state.and_then(|s| s.get("rulers")?.as_bool());
         let state = state::of(spawn.resources);
         state.lock().rulers = rulers.unwrap_or(false);
+        Self::with(state)
+    }
+
+    fn with(state: SharedDraw) -> Self {
         Canvas {
             state,
             looks: HashMap::new(),
             tiles: None,
             select: Select::default(),
+            shapes: Shapes::default(),
+            direct: Direct::default(),
+            pen: Pen::default(),
+            turns: Turns::default(),
+            boards: Boards::default(),
             area: Rect::NOTHING,
         }
     }
@@ -144,9 +173,14 @@ impl Canvas {
                     .image(texture, whole, uv, Color32::WHITE);
             }
         }
-        if self.state.lock().rulers {
+        let (rulers, active) = {
+            let mut state = self.state.lock();
+            (state.rulers, state.board(cx.stage))
+        };
+        if rulers {
             let units = query::units(cx.stage, drawing);
-            let zero = boards.first().map_or([0.0; 2], |b| b.origin);
+            let zero = boards.iter().find(|b| Some(&b.path) == active.as_ref());
+            let zero = zero.map_or([0.0; 2], |b| b.origin);
             rulers::paint(ui, area, &units, look.zoom, |x, y| {
                 on_screen((x + zero[0]) * scale, (y + zero[1]) * scale)
             });
@@ -165,7 +199,11 @@ impl Canvas {
                 let mut state = self.state.lock();
                 state.rulers = !state.rulers;
             }
-            ids::FIT_ARTBOARD => look = fit(boards(stage, drawing).first(), area.size()),
+            ids::FIT_ARTBOARD => {
+                let board = self.state.lock().board(stage);
+                let board = board.and_then(|b| query::artboard_info(stage, &b));
+                look = fit(board.as_ref(), area.size());
+            }
             _ => {
                 let all = boards(stage, drawing).into_iter().map(|b| around(&b));
                 let all = all.reduce(|a, b| {
@@ -185,6 +223,85 @@ impl Canvas {
         self.looks.insert(drawing.clone(), look);
     }
 
+    /// What the tool in use does with the pointer and the keys. `free`: the pointer is not taken.
+    fn work(
+        &mut self,
+        ui: &Ui,
+        cx: &mut PanelContext<'_>,
+        response: &egui::Response,
+        screen: Screen,
+        units: &Units,
+        free: bool,
+    ) {
+        let shared = self.state.clone();
+        let mut state = shared.lock();
+        let state = &mut *state;
+        shapes::follow_paint(state, cx.stage);
+        let tool = state.tool;
+        if tool != Tool::Pen {
+            self.pen.stop();
+        }
+        let direct = tool == Tool::DirectSelection;
+        if !self.shapes.is_busy()
+            && let Some(by) = nudge(ui, cx)
+        {
+            let selection = state.selection(cx.stage);
+            if direct {
+                self.direct.nudge(cx, by);
+            } else if !selection.is_empty() {
+                cx.invoke_with("art.transform", json!({"objects": selection, "move": by}));
+            }
+        }
+        // (Ctrl or Command: the one of the two selection tools that is not in use.)
+        let inside = (tool == Tool::GroupSelection) != ui.input(|i| i.modifiers.command);
+        let stage = cx.stage;
+        match tool {
+            Tool::DirectSelection if free || self.direct.is_busy() => {
+                (self.direct).pointer(ui, cx, response, screen, units, state);
+            }
+            Tool::Pen if free || self.pen.is_busy() => {
+                (self.pen).pointer(ui, cx, response, screen, units, state);
+            }
+            Tool::Selection | Tool::GroupSelection if free || self.select.is_busy() => {
+                (self.select).pointer(ui, cx, response, screen, units, state, inside);
+            }
+            Tool::Eyedropper if free => {
+                eyedropper::pointer(ui, cx, response, screen, units, state);
+            }
+            Tool::Artboard if free || self.boards.is_busy() => {
+                (self.boards).pointer(ui, cx, response, screen, state);
+            }
+            tool if tool.turns() && (free || self.turns.is_busy()) => {
+                (self.turns).pointer(ui, cx, response, screen, units, state, tool);
+            }
+            tool if tool.draws() && (free || self.shapes.is_busy()) => {
+                (self.shapes).pointer(ui, cx, response, screen, tool, state);
+            }
+            _ => {}
+        }
+        let painter = ui.painter().with_clip_rect(self.area);
+        let pointer = ui.input(|i| i.pointer.interact_pos());
+        match tool {
+            Tool::DirectSelection => self.direct.paint(&painter, stage, screen, pointer),
+            Tool::Pen => {
+                let over = pointer.filter(|_| response.contains_pointer());
+                self.pen.paint(&painter, stage, screen, over);
+            }
+            Tool::Artboard => (self.boards).paint(&painter, stage, screen, state, pointer),
+            _ => {
+                let boxed = tool != Tool::GroupSelection && !tool.turns();
+                (self.select).paint(&painter, stage, screen, state, pointer, boxed);
+                if tool.turns() {
+                    self.turns.paint(&painter, stage, screen, state);
+                }
+            }
+        }
+        state.anchors = match direct {
+            true => self.direct.some(stage),
+            false => Vec::new(),
+        };
+    }
+
     fn empty(&self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
         let area = ui.available_rect_before_wrap();
         ui.painter().rect_filled(area, 0.0, color::PANEL);
@@ -198,29 +315,21 @@ impl Canvas {
 }
 
 /// The arrow keys: a point, with Shift ten.
-fn nudge(ui: &Ui, cx: &mut PanelContext<'_>, state: &mut state::DrawState) {
+fn nudge(ui: &Ui, cx: &PanelContext<'_>) -> Option<[f64; 2]> {
     let ways = [
         (egui::Key::ArrowLeft, [-1.0, 0.0]),
         (egui::Key::ArrowRight, [1.0, 0.0]),
         (egui::Key::ArrowUp, [0.0, -1.0]),
         (egui::Key::ArrowDown, [0.0, 1.0]),
     ];
-    let pressed = ways
-        .into_iter()
-        .find(|(key, _)| bae_ui::panel_key_pressed(ui, *key));
-    let Some((_, way)) = pressed.filter(|_| cx.focused) else {
-        return;
+    let mut ways = ways.into_iter();
+    let (_, way) = ways.find(|(key, _)| bae_ui::panel_key_pressed(ui, *key))?;
+    let far = if ui.input(|i| i.modifiers.shift) {
+        10.0
+    } else {
+        1.0
     };
-    let selection = state.selection(cx.stage);
-    if !selection.is_empty() {
-        let far = if ui.input(|i| i.modifiers.shift) {
-            10.0
-        } else {
-            1.0
-        };
-        let by = way.map(|v: f64| v * far);
-        cx.invoke_with("art.transform", json!({"objects": selection, "move": by}));
-    }
+    cx.focused.then(|| way.map(|v: f64| v * far))
 }
 
 fn boards(stage: &Stage, drawing: &PrimPath) -> Vec<ArtboardInfo> {
@@ -308,35 +417,41 @@ impl Panel for Canvas {
         ui.painter().rect_filled(whole, 0.0, PASTEBOARD);
         let response = ui.interact(self.area, ui.id().with("canvas"), Sense::click_and_drag());
         let response = response.labeled(egui::WidgetType::Other, tr("Canvas"));
+        let (asked, tool) = {
+            let mut state = self.state.lock();
+            // (Another project has others.)
+            self.looks.clone_from(&state.looks);
+            (state.asked(), state.tool)
+        };
         self.look(cx.stage, &drawing);
-        let asked = self.state.lock().asked();
         for action in asked {
-            self.act(&action, cx.stage, &drawing);
+            match action.as_str() {
+                ids::CLEAR => _ = self.direct.delete(cx),
+                action => self.act(action, cx.stage, &drawing),
+            }
         }
-        let mut look = self.look(cx.stage, &drawing);
-        let tool = self.state.lock().tool;
         let tools = view::Tools {
             hand: tool == Tool::Hand,
             zoom: tool == Tool::Zoom,
-            busy: false,
+            // (A shape that is being drawn goes with the pointer.)
+            busy: self.shapes.is_busy(),
         };
+        let mut look = self.look(cx.stage, &drawing);
         let taken = view::navigate(ui, &response, self.area, &mut look, tools, view::DRAWING);
         self.looks.insert(drawing.clone(), look);
         self.paint(ui, cx, &drawing);
-        let (Some(screen), Some(tiles)) = (self.screen(ui, &drawing), &self.tiles) else {
+        let screen = self.screen(ui, &drawing);
+        {
+            let mut state = self.state.lock();
+            state.looks.clone_from(&self.looks);
+            let pointer = response.hover_pos();
+            state.pointer = pointer.zip(screen).map(|(p, screen)| screen.point_at(p));
+        }
+        let (Some(screen), Some(tiles)) = (screen, &self.tiles) else {
             return;
         };
         let units = tiles.units();
-        let mut state = self.state.lock();
-        nudge(ui, cx, &mut state);
-        if !taken || self.select.is_busy() {
-            self.select
-                .pointer(ui, cx, &response, screen, &units, &mut state);
-        }
-        let painter = ui.painter().with_clip_rect(self.area);
-        let pointer = ui.input(|i| i.pointer.interact_pos());
-        self.select
-            .paint(&painter, cx.stage, screen, &mut state, pointer);
+        self.work(ui, cx, &response, screen, &units, !taken);
     }
 
     fn save_state(&self) -> Option<serde_json::Value> {

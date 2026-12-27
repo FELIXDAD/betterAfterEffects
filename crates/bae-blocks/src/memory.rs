@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 
 use bae_model::BlockName;
-use rustc_hash::FxHashMap as HashMap;
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 use crate::record::Record;
 
@@ -26,6 +26,8 @@ pub struct Memory {
     /// memory can take milliseconds.
     pub gone: Vec<Arc<Record>>,
     pub limit: u64,
+    /// So many of the bytes wait to be written.
+    pub waiting: u64,
     clock: u64,
     /// Those that may go, as they are on a disk: the one used longest ago first.
     old: BTreeMap<u64, BlockName>,
@@ -38,12 +40,19 @@ pub struct Memory {
     pub writing: bool,
     pub closed: bool,
     pub trouble: Option<String>,
+    /// The next ones go into a new file.
+    pub next_file: bool,
     /// What somebody waits for that is nowhere yet.
     pub wanted: HashMap<BlockName, Vec<Ready>>,
     pub looking: bool,
     /// Where the project is, and how often that was said: each time its file may be another.
     pub project: Option<Arc<Path>>,
     pub said: u64,
+    /// The project said that they are in it, once, and they were not put again since: when it says
+    /// so no more, nor does its history, nobody needs them.
+    pub said_by_edits: HashSet<BlockName>,
+    /// Those go from the scratch just now: what is put again meanwhile is written again.
+    pub going: HashSet<BlockName>,
     /// Made for a save that is not over.
     pub for_save: Vec<PathBuf>,
 }
@@ -81,6 +90,7 @@ pub struct TeamQueue {
     pub id: u64,
     pub queue: Queue,
     pub writing: bool,
+    pub thread: Option<JoinHandle<()>>,
     /// The last try failed: the share went away.
     pub failing: bool,
 }
@@ -139,8 +149,14 @@ impl Memory {
 
     /// Keeps it; `waits`: it is to be written.
     pub fn keep(&mut self, name: BlockName, record: Arc<Record>, waits: bool) {
+        if waits {
+            self.said_by_edits.remove(&name);
+        }
         if self.has(name) {
             self.gone.push(record);
+            if self.going.contains(&name) {
+                self.wait(name);
+            }
             return;
         }
         let size = record.size() as u64;
@@ -155,7 +171,10 @@ impl Memory {
         };
         self.blocks.insert(name, kept);
         match waits {
-            true => self.queue.push(name),
+            true => {
+                self.waiting += size;
+                self.queue.push(name);
+            }
             false => drop(self.old.insert(used, name)),
         }
     }
@@ -164,14 +183,19 @@ impl Memory {
     pub fn wait(&mut self, name: BlockName) {
         if let Some(kept) = self.blocks.get_mut(&name).filter(|k| !k.waits) {
             kept.waits = true;
+            self.waiting += kept.record.size() as u64;
             self.old.remove(&kept.used);
             self.queue.push(name);
         }
     }
 
     pub fn written(&mut self, name: BlockName) {
-        if let Some(kept) = self.blocks.get_mut(&name).filter(|k| k.waits) {
+        if self.going.contains(&name) {
+            // (Where it was found it is not for long.)
+            self.queue.push(name);
+        } else if let Some(kept) = self.blocks.get_mut(&name).filter(|k| k.waits) {
             kept.waits = false;
+            self.waiting -= kept.record.size() as u64;
             self.old.insert(kept.used, name);
         }
     }
@@ -192,6 +216,7 @@ impl Memory {
     pub fn clear(&mut self) {
         self.old.clear();
         self.bytes = 0;
+        self.waiting = 0;
         let all = std::mem::take(&mut self.blocks).into_values();
         self.gone.extend(all.map(|kept| kept.record));
     }

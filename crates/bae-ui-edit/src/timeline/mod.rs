@@ -21,7 +21,7 @@ use bae_ui::theme::color as colors;
 use bae_ui::{Panel, PanelContext, TabInfo, tr};
 use bae_ui_panels::rail::{Seen, rail};
 use egui::{CursorIcon, Key, PointerButton, Pos2, Rect, Sense, Ui, pos2, vec2};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::actions;
 use crate::effects::Lists;
@@ -29,6 +29,7 @@ use crate::habits::Hold;
 use crate::markers;
 use crate::monitor::PartDrag;
 use crate::session::{EditSession, Points, SharedEdit, Tool, View};
+use crate::windows::{self, State};
 use drag::{Drag, Grip, Held};
 use heads::HEADS;
 use scale::{Row, Rows, Scale};
@@ -58,6 +59,8 @@ pub(crate) struct TimelinePanel {
     /// A track whose name is written, that name, and whether it has not begun yet.
     naming: Option<(PrimPath, String, bool)>,
     marks: Option<markers::Dragged>,
+    /// The menu of what was clicked with the other button.
+    context: Option<&'static str>,
     /// What there is to be dragged onto clips.
     lists: Option<Lists>,
 }
@@ -71,6 +74,14 @@ struct Settling {
     frame: u64,
 }
 
+/// The gap under the pointer: its track, and a time in it. (Behind the last clip there is none:
+/// PR-TIMELINE-024.)
+fn gap(t: &Timeline, row: Option<&Row>, at: Time) -> Option<(PrimPath, Time)> {
+    let track = row?.track;
+    let gap = t.gap_at(track, at)?;
+    Some((t.tracks[track].info.path.clone(), gap.start))
+}
+
 impl TimelinePanel {
     pub fn new(session: SharedEdit) -> Self {
         TimelinePanel {
@@ -81,6 +92,7 @@ impl TimelinePanel {
             guests: None,
             naming: None,
             marks: None,
+            context: None,
             lists: None,
         }
     }
@@ -176,7 +188,7 @@ impl Panel for TimelinePanel {
             return;
         };
         let left = whole.with_max_x(whole.left() + HEADS);
-        if self.tools(ui, &mut session, &t, left.with_max_y(whole.top() + TOP)) {
+        if self.tools(ui, cx, &mut session, &t, left.with_max_y(whole.top() + TOP)) {
             markers::run(&mut session, "add", cx);
         }
         self.body(ui, cx, &mut session, t, whole);
@@ -266,6 +278,9 @@ impl TimelinePanel {
             shows,
             session,
         };
+        if let Some((track, gap)) = session.gap() {
+            look.gap(&ui.painter_at(tracks), &rows, track, gap);
+        }
         look.tracks(&ui.painter_at(tracks), shown, &rows);
         if shows.waves {
             let of = (cx.stage, cx.resources);
@@ -293,7 +308,10 @@ impl TimelinePanel {
         }
         look.playhead(ui, ruler, tracks, playhead);
 
-        self.pointer(ui, session, &t, &scale, (ruler, tracks), &rows);
+        let on_ruler = ui.interact(ruler, ui.id().with("ruler"), Sense::click_and_drag());
+        let on_tracks = ui.interact(tracks, ui.id().with("tracks"), Sense::click_and_drag());
+        self.menus(ui, cx, session, &t, (&on_ruler, &on_tracks));
+        self.pointer(ui, session, &t, &scale, (&on_ruler, &on_tracks), &rows);
         let own = markers::Ruler {
             area: ruler,
             bottom: ruler.bottom() - 10.0,
@@ -471,11 +489,9 @@ impl TimelinePanel {
         session: &mut EditSession,
         t: &Timeline,
         scale: &Scale,
-        (ruler, tracks): (Rect, Rect),
+        (on_ruler, on_tracks): (&egui::Response, &egui::Response),
         rows: &Rows,
     ) {
-        let on_ruler = ui.interact(ruler, ui.id().with("ruler"), Sense::drag());
-        let on_tracks = ui.interact(tracks, ui.id().with("tracks"), Sense::click_and_drag());
         let pressed = ui.input(|i| i.pointer.button_pressed(PointerButton::Primary));
         let at = ui.input(|i| i.pointer.interact_pos());
         if on_ruler.is_pointer_button_down_on() && pressed {
@@ -485,7 +501,7 @@ impl TimelinePanel {
         let Some(at) = at.filter(|_| on_tracks.contains_pointer()) else {
             return;
         };
-        if bae_ui::clicks::double_clicked(&on_tracks)
+        if bae_ui::clicks::double_clicked(on_tracks)
             && let Some(source) = &session.source
             && let Some(row) = rows.at(at.y)
             && let Some(track) = t.tracks.get(row.track)
@@ -527,6 +543,43 @@ impl TimelinePanel {
             (Some(h), _) if h.points.is_some() => CursorIcon::ResizeHorizontal,
             _ => CursorIcon::Default,
         });
+        if ui.input(|i| i.pointer.button_pressed(PointerButton::Secondary)) {
+            // What the menu is about is selected.
+            self.context = match (fade, hit) {
+                (Some(fade), _) => {
+                    session.pick_fade(Some(fade));
+                    Some("fade")
+                }
+                (
+                    _,
+                    Some(Hit {
+                        points: Some(points),
+                        ..
+                    }),
+                ) => {
+                    session.pick_fade(None);
+                    session.points = Some(match session.linked {
+                        true => ends::with_links(t, &points),
+                        false => points,
+                    });
+                    Some("point")
+                }
+                (_, Some(h)) => {
+                    if !session.selected.contains(&h.clip) {
+                        session.select(&h.clip, false, own.alone.on(keys));
+                    }
+                    Some("clip")
+                }
+                _ => {
+                    let gap = gap(t, rows.at(at.y), scale.time(at.x));
+                    gap.map(|(track, at)| {
+                        session.pick_gap(track, at);
+                        "gap"
+                    })
+                }
+            };
+            return;
+        }
         let half = usize::from(at.y > rows.halves[0].bottom());
         let pan = Drag::Pan {
             from: scale.from,
@@ -610,11 +663,73 @@ impl TimelinePanel {
                 session.points = None;
                 if !more {
                     session.pick_fade(None);
+                    if let Some((track, at)) = gap(t, rows.at(at.y), scale.time(at.x)) {
+                        session.pick_gap(track, at);
+                    }
                 }
                 Some(Drag::Frame { before, more })
             }
         };
         self.grip = drag.map(|d| Grip::new(d, at, t));
+    }
+
+    /// The menus of the ruler and of what is on the tracks.
+    fn menus(
+        &self,
+        ui: &Ui,
+        cx: &mut PanelContext<'_>,
+        session: &EditSession,
+        t: &Timeline,
+        (ruler, tracks): (&egui::Response, &egui::Response),
+    ) {
+        let stage = cx.stage;
+        let own = session.selected.iter().filter_map(|c| Some(t.clip(c)?.1));
+        let own: Vec<&Clip> = own.collect();
+        let linked = own.iter().any(|c| t.linked(&c.path).len() > 1);
+        let state = |id: &str, what: &Value| {
+            let word = |key: &str| what[key].as_str().unwrap_or_default();
+            let mut state = State::default();
+            match id {
+                "edit.ripple_delete" if let Some((track, gap)) = session.gap() => {
+                    let mut draft = bae_edit::Draft::new(stage, t);
+                    state.off = draft.close_gap(track, gap.start, true).is_err();
+                }
+                "edit.enable" => state.on = own.iter().all(|c| c.enabled),
+                "edit.link" => {
+                    state.off = match what["on"].as_bool() {
+                        Some(true) => linked || own.len() < 2,
+                        _ => !linked,
+                    }
+                }
+                "edit.clip_set" if what["to"].is_number() => {
+                    let to = what["to"].as_u64();
+                    let is = |c: &&Clip| Some(bae_edit::query::label(stage, c) as u64) == to;
+                    state.on = own.iter().all(is);
+                }
+                "edit.clip_set" => {
+                    let is = |c: &&Clip| {
+                        let view = stage.prim(&c.path);
+                        let now = view.as_ref().and_then(|v| v.value(word("attr"))?.as_str());
+                        // (Nobody said anything: it is the first of them.)
+                        now.unwrap_or("frame_sampling") == word("to")
+                    };
+                    state.on = own.iter().all(is);
+                }
+                _ => {}
+            }
+            state
+        };
+        let habits = session.habits;
+        let mut menu = |r: &egui::Response, name: &str| {
+            let shown = egui::Popup::context_menu(r)
+                .show(|ui| windows::menu(ui, cx, (habits, name), &state));
+            shown.and_then(|r| r.inner)
+        };
+        let done = menu(ruler, "ruler");
+        let done = done.or_else(|| self.context.and_then(|name| menu(tracks, name)));
+        if let Some(done) = done {
+            actions::later(ui.ctx(), &done.id, done.params);
+        }
     }
 
     /// Cuts the clip under the pointer, with Shift every track.

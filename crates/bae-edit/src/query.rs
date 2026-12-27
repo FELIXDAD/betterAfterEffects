@@ -83,6 +83,8 @@ pub struct Clip {
     pub enabled: bool,
     pub link: Option<String>,
     pub group: Option<String>,
+    /// 0: its source's ([`label`]).
+    pub label: usize,
     /// Time Remapping is on: the source's time is not the clip's.
     pub remapped: bool,
     pub transition_in: Option<Transition>,
@@ -103,6 +105,7 @@ impl Clip {
             enabled: true,
             link: None,
             group: None,
+            label: 0,
             remapped: false,
             transition_in: None,
             transition_out: None,
@@ -141,6 +144,18 @@ pub struct Source {
     pub frame_rate: Option<FrameRate>,
     pub picture: bool,
     pub sound: bool,
+}
+
+/// The label of a clip: its own, else its source's. 0: none.
+pub fn label(stage: &Stage, clip: &Clip) -> usize {
+    let of_source = || {
+        let view = stage.prim(clip.source.as_ref()?)?;
+        view.static_value("label")?.as_f64()
+    };
+    match clip.label {
+        0 => of_source().unwrap_or(0.0).max(0.0) as usize,
+        own => own,
+    }
 }
 
 /// `attr` of a prim, or what the schema says it is without a value.
@@ -321,6 +336,11 @@ pub fn clip(stage: &Stage, path: &PrimPath, order: usize) -> Option<Clip> {
         enabled: flag(&view, "enabled"),
         link: text(&view, "link"),
         group: text(&view, "group"),
+        label: view
+            .value("label")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0)
+            .max(0.0) as usize,
         remapped: flag(&view, "time:remap_enabled"),
         transition_in: (!plain).then(|| transition(TRANSITION_IN)).flatten(),
         transition_out: (!plain).then(|| transition(TRANSITION_OUT)).flatten(),

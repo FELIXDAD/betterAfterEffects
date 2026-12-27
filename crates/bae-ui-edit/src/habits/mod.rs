@@ -11,6 +11,7 @@ use bae_ui::dock::Node;
 use bae_ui::icons::Icon;
 use bae_ui::{Binding, Keymap, WorkspacePreset};
 use bae_ui_panels::columns::Column;
+use bae_ui_panels::project::Look;
 use egui::{Color32, Key, Modifiers};
 use serde_json::Value;
 
@@ -35,6 +36,9 @@ pub struct Habits {
     pub variants: &'static [(Doing, &'static str)],
     pub keys: &'static [(&'static str, Doing)],
     pub zh: &'static [(&'static str, &'static str)],
+    /// What the lines of the menus do, by their names in `windows/*.txt`; `timeline.…` is only of
+    /// that panel.
+    pub lines: &'static [(&'static str, Doing)],
     /// The buttons under the monitors: all there are, in the order of the Button Editor.
     pub buttons: &'static [Button],
     /// Which of them are there, by their ids, from left to right (empty: a space); for the
@@ -44,7 +48,10 @@ pub struct Habits {
     pub editor: ((usize, usize), (usize, usize)),
     /// Of the Project panel.
     pub columns: &'static [Column],
+    pub list: Look,
     pub colors: Colors,
+    /// The blend modes of a clip: how the project says them and what they are called.
+    pub blends: &'static [(&'static str, &'static str)],
     /// The default transitions, of pictures and of sounds, until the user has others.
     pub fades: [&'static str; 2],
     /// The colours of markers and what they are called, by their number.
@@ -104,6 +111,8 @@ pub enum Face {
         out: bool,
         closes: bool,
     },
+    /// Two pictures beside each other, one of them full.
+    Halves,
     /// Tracks that stay together.
     Sync,
     Microphone,
@@ -126,11 +135,17 @@ pub enum Layout {
     Column(&'static [(f32, Layout)]),
 }
 
-/// Of the timeline. Clips have the numbers of labels.
+/// Of the timeline.
 #[derive(Debug)]
 pub struct Colors {
+    /// The colours of the labels, from 1.
+    pub labels: [Color32; 16],
+    /// The labels of pictures and of sounds whose source has none.
     pub picture: usize,
     pub sound: usize,
+    /// Of what is imported: stills, films, sounds and 3D models; and of a new folder.
+    pub imported: [i64; 4],
+    pub folder: usize,
     pub transition: Color32,
     /// Tracks that are a target or that a source goes to; one that is muted, and one alone.
     pub on: Color32,
@@ -139,6 +154,15 @@ pub struct Colors {
     /// Ends that are selected; where the rest moves along.
     pub end: Color32,
     pub ripple: Color32,
+}
+
+impl Colors {
+    /// `label`, and the usual grey for none.
+    pub fn label(&self, label: usize) -> Color32 {
+        let own = label.checked_sub(1).and_then(|n| self.labels.get(n));
+        own.copied()
+            .unwrap_or_else(|| bae_ui::theme::label_color(0))
+    }
 }
 
 /// Where the ends of clips are taken hold of, in points from a cut.
@@ -199,6 +223,12 @@ pub(crate) fn params(json: &str) -> Value {
 }
 
 impl Habits {
+    /// What the line `id` of a menu does. `None`: it is not made yet.
+    pub(crate) fn line(&self, id: &str) -> Option<Doing> {
+        let known = self.lines.iter().find(|(line, _)| *line == id);
+        known.map(|(_, doing)| *doing)
+    }
+
     pub fn tool(&self, tool: Tool) -> &'static str {
         let known = self.tools.iter().find(|(t, _)| *t == tool);
         known.map_or("", |(_, name)| name)
@@ -238,6 +268,11 @@ impl Habits {
                 params => key.params(params),
             }
         }));
+        // (What is still to be made has its key already, and the menus show it.)
+        let own = crate::windows::bindings(self);
+        let free = |own: &Binding| !keys.iter().any(|k: &Binding| k.chord == own.chord);
+        let own: Vec<_> = own.into_iter().filter(free).collect();
+        keys.extend(own);
         Keymap::new(self.keymap.1, keys)
     }
 }

@@ -548,6 +548,15 @@ struct PlaceChange {
 }
 
 impl TilesChange {
+    /// The blocks it takes away and those it brings.
+    pub fn blocks(&self) -> impl Iterator<Item = BlockName> {
+        let all = self.0.iter().flat_map(|c| c.was.iter().chain(&c.is));
+        all.filter_map(|content| match content {
+            Content::Block(name) => Some(*name),
+            Content::Nothing | Content::Beneath => None,
+        })
+    }
+
     /// `None`: one began anew, and the other is to be put back as it was.
     pub fn between(from: &Tiles, to: &Tiles) -> Option<Self> {
         if from.began != to.began || from.format != to.format {

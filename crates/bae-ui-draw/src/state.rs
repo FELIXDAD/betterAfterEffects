@@ -1,29 +1,65 @@
 //! What BAI has open and selected: the panels share it. Not in the project; commands are told
 //! what they are about.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use bae_app::Resources;
 use bae_draw::query;
-use bae_model::{PrimPath, Stage};
+use bae_model::{PrimPath, Stage, Value};
+use bae_ui_panels::view::Look;
+use bae_vector::kurbo::Point;
 use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
 
 use crate::tools::Tool;
 
 /// An app resource.
 pub type SharedDraw = Arc<Mutex<DrawState>>;
 
-#[derive(Debug, Default)]
+/// What a project keeps of it.
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Kept {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    active: Option<PrimPath>,
+    /// (Not those that are open: a drawing somebody else makes is to be seen.)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    closed: Vec<PrimPath>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    looks: BTreeMap<PrimPath, Look>,
+}
+
+#[derive(Debug)]
 pub struct DrawState {
     /// What the pointer does on the canvas.
     pub tool: Tool,
     pub rulers: bool,
+    /// The point of what is selected that its place is about: 0 to 1 across and down.
+    pub reference: [f64; 2],
+    /// Only these anchors of the selected paths are selected: of which contour, which.
+    pub anchors: Vec<(PrimPath, usize, usize)>,
+    /// Fill and stroke of what is drawn next: attributes and their values.
+    pub paint: BTreeMap<String, Value>,
+    /// The object it is of.
+    pub paint_of: Option<PrimPath>,
+    /// Where a tool was clicked that asks for a size.
+    pub clicked: Point,
+    /// The point a dialog is about that a tool opened with a click there.
+    pub about: Option<[f64; 2]>,
     drawing: Option<PrimPath>,
     /// Those whose tabs were closed.
     closed: Vec<PrimPath>,
+    /// Those with a tab, when it was last looked for them.
+    tabs: Vec<PrimPath>,
+    /// What of each is seen.
+    pub looks: HashMap<PrimPath, Look>,
+    /// Where the pointer is over the drawing.
+    pub pointer: Option<Point>,
     /// Where new artwork goes.
     layer: Option<PrimPath>,
+    /// The artboard that was chosen last.
+    board: Option<PrimPath>,
     /// Objects, in no order.
     selection: Vec<PrimPath>,
     /// What is to be selected once the project is another than at this revision: the names of
@@ -31,6 +67,44 @@ pub struct DrawState {
     later: Option<(u64, Vec<String>)>,
     /// What menus and keys asked of the canvas, until it is drawn.
     asked: Vec<String>,
+}
+
+/// White, with a black line of a point.
+fn first_paint() -> BTreeMap<String, Value> {
+    let color = |v: f64| Value::Color([v, v, v, 1.0]);
+    let paint = [
+        ("fill:kind", Value::Enum("color".into())),
+        ("fill:color", color(1.0)),
+        ("stroke:kind", Value::Enum("color".into())),
+        ("stroke:color", color(0.0)),
+        ("stroke:width", Value::Float(1.0)),
+    ];
+    paint.map(|(attr, value)| (attr.to_owned(), value)).into()
+}
+
+impl Default for DrawState {
+    fn default() -> Self {
+        DrawState {
+            tool: Tool::default(),
+            rulers: false,
+            reference: [0.5; 2],
+            anchors: Vec::new(),
+            paint: first_paint(),
+            paint_of: None,
+            clicked: Point::ZERO,
+            about: None,
+            drawing: None,
+            closed: Vec::new(),
+            tabs: Vec::new(),
+            looks: HashMap::new(),
+            pointer: None,
+            layer: None,
+            board: None,
+            selection: Vec::new(),
+            later: None,
+            asked: Vec::new(),
+        }
+    }
 }
 
 pub fn of(resources: &Resources) -> SharedDraw {
@@ -57,6 +131,7 @@ impl DrawState {
             }
             self.drawing = open.first().cloned();
         }
+        self.tabs = open;
         self.drawing.clone()
     }
 
@@ -90,10 +165,16 @@ impl DrawState {
         self.layer.clone()
     }
 
-    /// The active artboard: the first, until there is a tool to choose one.
+    /// The active artboard: the one chosen, else the first.
     pub fn board(&mut self, stage: &Stage) -> Option<PrimPath> {
         let drawing = self.drawing(stage)?;
-        query::artboards(stage, &drawing).into_iter().next()
+        let all = query::artboards(stage, &drawing);
+        let chosen = self.board.as_ref().filter(|b| all.contains(b));
+        chosen.or(all.first()).cloned()
+    }
+
+    pub fn choose_board(&mut self, board: PrimPath) {
+        self.board = Some(board);
     }
 
     /// What is selected and still there, wherever it went.
@@ -119,6 +200,42 @@ impl DrawState {
             }
         }
         self.selection.clone()
+    }
+
+    /// The drawing in front and what is selected in it, as they were when a panel last looked.
+    pub fn now(&self) -> (Option<&PrimPath>, &[PrimPath]) {
+        (self.drawing.as_ref(), &self.selection)
+    }
+
+    pub fn tabs(&self) -> &[PrimPath] {
+        &self.tabs
+    }
+
+    /// Another project: nothing of the old one stays but the tools.
+    pub fn begin(&mut self, stage: &Stage, kept: serde_json::Value) {
+        let kept: Kept = serde_json::from_value(kept).unwrap_or_default();
+        *self = DrawState {
+            tool: self.tool,
+            rulers: self.rulers,
+            reference: self.reference,
+            paint: std::mem::take(&mut self.paint),
+            drawing: kept.active,
+            closed: kept.closed,
+            looks: kept.looks.into_iter().collect(),
+            ..DrawState::default()
+        };
+        self.drawing(stage);
+    }
+
+    /// What [`DrawState::begin`] takes.
+    pub fn kept(&self) -> serde_json::Value {
+        let there = |(path, look): (&PrimPath, &Look)| (path.clone(), *look);
+        let kept = Kept {
+            active: self.drawing.clone(),
+            closed: self.closed.clone(),
+            looks: self.looks.iter().map(there).collect(),
+        };
+        serde_json::to_value(kept).unwrap_or_default()
     }
 
     pub fn select(&mut self, objects: Vec<PrimPath>) {

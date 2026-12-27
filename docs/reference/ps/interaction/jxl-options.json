@@ -1,0 +1,321 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-JXLOPTIONS-001",
+      "covers": [
+        "ps:menu/file-33"
+      ],
+      "start": "RGB 8 位 1280 × 900 px，普通像素层在背景上，未存储的新文档",
+      "action": "文件 → 存储副本，保存类型选 JPEG XL，填入未占用的临时名称，点保存",
+      "result": "窗口 475 × 577 物理像素，折算 316.67 × 384.67 px。选有损，质量 75，高。元数据三项全勾。速度选中等。与 AVIF 相比少了颜色保真度组，窗口同宽，高度少 59.33 px。",
+      "screenshot": "jxl-options.png"
+    },
+    {
+      "id": "PS-JXLOPTIONS-002",
+      "covers": [
+        "ps:menu/file-33"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        475,
+        577
+      ],
+      "size": [
+        316.67,
+        384.67
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "无损",
+          "rect": [
+            32.0,
+            62.67,
+            82.0,
+            18.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "有损",
+          "rect": [
+            32.0,
+            86.0,
+            80.67,
+            18.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "质量",
+          "rect": [
+            32.0,
+            116.67,
+            50.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "质量 75",
+          "rect": [
+            93.33,
+            116.67,
+            30.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "质量档位",
+          "rect": [
+            134.0,
+            114.0,
+            150.0,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "小文件",
+          "rect": [
+            32.0,
+            144.0,
+            42.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "大文件",
+          "rect": [
+            241.33,
+            144.0,
+            42.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "包括 XMP 元数据",
+          "rect": [
+            32.0,
+            216.0,
+            156.67,
+            18.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "包括 EXIF 元数据",
+          "rect": [
+            32.0,
+            238.67,
+            158.67,
+            18.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "Photoshop 附加功能",
+          "rect": [
+            32.0,
+            262.0,
+            204.0,
+            18.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "速度",
+          "rect": [
+            22.0,
+            304.0,
+            36.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "速度",
+          "rect": [
+            67.33,
+            300.67,
+            226.67,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            118.0,
+            336.0,
+            84.0,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            210.0,
+            336.0,
+            84.0,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#262626",
+        "#E1E1E1",
+        "#575757",
+        "#171717"
+      ],
+      "ink": [
+        {
+          "label": "滑轨与手柄",
+          "rect": [
+            40.0,
+            167.33,
+            236.0,
+            10.0
+          ]
+        }
+      ],
+      "screenshot": "jxl-options.png",
+      "fields": [
+        {
+          "label": "质量",
+          "display": "75"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 194220
+        },
+        {
+          "color": "#292929",
+          "pixels": 14840
+        },
+        {
+          "color": "#262626",
+          "pixels": 2161
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 2009
+        },
+        {
+          "color": "#575757",
+          "pixels": 1729
+        },
+        {
+          "color": "#CCCCCC",
+          "pixels": 834
+        },
+        {
+          "color": "#474747",
+          "pixels": 765
+        },
+        {
+          "color": "#313131",
+          "pixels": 638
+        }
+      ]
+    }
+  ]
+}

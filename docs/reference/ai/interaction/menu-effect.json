@@ -1,0 +1,3372 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "panel": "效果菜单",
+  "english": "Effect Menu",
+  "englishSource": "英文对照译名，未切换语言实测",
+  "status": "20 条实测，涉及 19 / 19 个菜单节点。已展开清单内本分支的全部菜单层级。本页记录展开和各行状态，未逐项执行菜单命令。",
+  "unopened": [],
+  "setup": "本地未保存的 1200 × 720 pt RGB 文档，画布 47.06%。测试层上有矩形、嵌套组和锁定或隐藏的路径。两矩形分别为红色 160 × 100 pt 和蓝色 100 × 140 pt，均无描边。",
+  "method": "坐标和尺寸均为系统缩放 100% 的 px，由实测物理像素除以 1.5，保留至多两位小数。矩形为左、上、宽、高。以各截图左上角为原点。画布缩放不影响界面读数。菜单起点为相对主窗口的坐标。",
+  "style": "系统菜单字体 Microsoft YaHei UI，Windows 在 144 dpi 下返回高度 18 物理 px，折合 12 px，字重 400。底色 #F9F9F9，主字 #000000，灰字 #9F9F9F，分隔线 #D7D7D7，外边 #E5E5E5。",
+  "shortcuts": "表中的快捷键只读自实机菜单，未在本轮按键。† 表示这台电脑上被别的程序占用，没有真按过。",
+  "states": {
+    "menu-effect": {
+      "screenshot": "menu-effect.png",
+      "label": "效果",
+      "origin": [358.0, 26.67],
+      "size": [304.0, 609.33],
+      "rows": [
+        {
+          "label": "应用上一个效果",
+          "english": "Apply Last Effect",
+          "role": "item",
+          "id": "ai:menu/Adobe Apply Last Effect",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "Shift+Ctrl+E",
+          "occupied": false,
+          "rect": [2.0, 2.0, 300.0, 23.33],
+          "visible": [
+            [37.33, 7.33, 84.0, 12.0],
+            [210.0, 8.67, 69.33, 9.33]
+          ]
+        },
+        {
+          "label": "上一个效果",
+          "english": "Last Effect",
+          "role": "item",
+          "id": "ai:menu/Adobe Last Effect",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "Alt+Shift+Ctrl+E",
+          "occupied": false,
+          "rect": [2.0, 25.33, 300.0, 23.33],
+          "visible": [
+            [37.33, 30.67, 60.0, 12.0],
+            [184.0, 32.0, 95.33, 9.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 48.67, 300.0, 7.33],
+          "visible": [
+            [8.67, 52.0, 286.67, 0.67]
+          ]
+        },
+        {
+          "label": "文档栅格效果设置...",
+          "english": "Document Raster Effects Settings...",
+          "role": "item",
+          "id": "ai:menu/Live Rasterize Effect Setting",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "E",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 56.0, 300.0, 23.33],
+          "visible": [
+            [37.33, 61.33, 118.67, 12.67]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 79.33, 300.0, 7.33],
+          "visible": [
+            [8.67, 82.67, 286.67, 0.67]
+          ]
+        },
+        {
+          "label": "Illustrator 效果",
+          "english": "Illustrator Effects",
+          "role": "item",
+          "id": "ai:menu/#-2147483614",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 86.67, 300.0, 23.33],
+          "visible": [
+            [38.67, 92.0, 81.33, 12.0]
+          ]
+        },
+        {
+          "label": "3D 和材质",
+          "english": "3D and Materials",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "3",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 110.0, 300.0, 23.33],
+          "visible": [
+            [38.0, 115.33, 70.0, 12.67],
+            [284.67, 117.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "SVG 滤镜",
+          "english": "SVG Filters",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "G",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 133.33, 300.0, 23.33],
+          "visible": [
+            [37.33, 139.33, 66.67, 12.0],
+            [284.67, 140.67, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "变形",
+          "english": "Warp",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "W",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 156.67, 300.0, 23.33],
+          "visible": [
+            [37.33, 162.67, 43.33, 12.0],
+            [284.67, 164.0, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "扭曲和变换",
+          "english": "Distort & Transform",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "D",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 180.0, 300.0, 23.33],
+          "visible": [
+            [37.33, 186.0, 76.67, 12.0],
+            [284.67, 187.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "栅格化...",
+          "english": "Rasterize...",
+          "role": "item",
+          "id": "ai:menu/Live Rasterize",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "R",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 203.33, 300.0, 23.33],
+          "visible": [
+            [37.33, 209.33, 60.0, 12.0]
+          ]
+        },
+        {
+          "label": "裁剪标记",
+          "english": "Crop Marks",
+          "role": "item",
+          "id": "ai:menu/Live Trim Marks",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "O",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 226.67, 300.0, 23.33],
+          "visible": [
+            [37.33, 232.67, 65.33, 12.0]
+          ]
+        },
+        {
+          "label": "路径",
+          "english": "Path",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "P",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 250.0, 300.0, 23.33],
+          "visible": [
+            [37.33, 256.0, 38.67, 12.0],
+            [284.67, 257.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "路径查找器",
+          "english": "Pathfinder",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "F",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 273.33, 300.0, 23.33],
+          "visible": [
+            [37.33, 278.67, 74.0, 12.67],
+            [284.67, 280.67, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "转换为形状",
+          "english": "Convert to Shape",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "V",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 296.67, 300.0, 23.33],
+          "visible": [
+            [37.33, 302.67, 75.33, 12.0],
+            [284.67, 304.0, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "风格化",
+          "english": "Stylize",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "S",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 320.0, 300.0, 23.33],
+          "visible": [
+            [37.33, 326.0, 50.0, 12.0],
+            [284.67, 327.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 343.33, 300.0, 7.33],
+          "visible": [
+            [8.67, 346.67, 286.67, 0.67]
+          ]
+        },
+        {
+          "label": "Photoshop 效果",
+          "english": "Photoshop Effects",
+          "role": "item",
+          "id": "ai:menu/#-2147483626",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 350.67, 300.0, 23.33],
+          "visible": [
+            [38.67, 356.0, 88.0, 13.33]
+          ]
+        },
+        {
+          "label": "效果画廊...",
+          "english": "Effect Gallery...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_GEfc",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 374.0, 300.0, 23.33],
+          "visible": [
+            [37.33, 379.33, 56.0, 12.0]
+          ]
+        },
+        {
+          "label": "像素化",
+          "english": "Pixelate",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 397.33, 300.0, 23.33],
+          "visible": [
+            [37.33, 402.67, 36.0, 12.0],
+            [284.67, 404.67, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "扭曲",
+          "english": "Distort",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 420.67, 300.0, 23.33],
+          "visible": [
+            [37.33, 426.67, 23.33, 11.33],
+            [284.67, 428.0, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "模糊",
+          "english": "Blur",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 444.0, 300.0, 23.33],
+          "visible": [
+            [37.33, 450.0, 24.0, 11.33],
+            [284.67, 451.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "画笔描边",
+          "english": "Brush Strokes",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 467.33, 300.0, 23.33],
+          "visible": [
+            [37.33, 472.67, 48.0, 12.0],
+            [284.67, 474.67, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "素描",
+          "english": "Sketch",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 490.67, 300.0, 23.33],
+          "visible": [
+            [37.33, 496.0, 24.0, 12.0],
+            [284.67, 498.0, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "纹理",
+          "english": "Texture",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 514.0, 300.0, 23.33],
+          "visible": [
+            [37.33, 519.33, 24.0, 11.33],
+            [284.67, 521.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "艺术效果",
+          "english": "Artistic",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 537.33, 300.0, 23.33],
+          "visible": [
+            [37.33, 542.67, 48.0, 12.0],
+            [284.67, 544.67, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "视频",
+          "english": "Video",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 560.67, 300.0, 23.33],
+          "visible": [
+            [37.33, 566.67, 24.0, 12.0],
+            [284.67, 568.0, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "风格化",
+          "english": "Stylize",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 584.0, 300.0, 23.33],
+          "visible": [
+            [37.33, 590.0, 36.0, 11.33],
+            [284.67, 591.33, 4.0, 8.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-effect"
+    },
+    "menu-effect-01": {
+      "screenshot": "menu-effect-01.png",
+      "label": "效果 ▸ 3D 和材质",
+      "origin": [658.0, 134.67],
+      "size": [157.33, 144.0],
+      "rows": [
+        {
+          "label": "凸出和斜角...",
+          "english": "Extrude & Bevel...",
+          "role": "item",
+          "id": "ai:menu/Live Adobe Geometry3D Extrude",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 153.33, 23.33],
+          "visible": [
+            [38.0, 8.0, 67.33, 12.0]
+          ]
+        },
+        {
+          "label": "绕转...",
+          "english": "Revolve...",
+          "role": "item",
+          "id": "ai:menu/Live Adobe Geometry3D Revolve",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 153.33, 23.33],
+          "visible": [
+            [37.33, 30.67, 32.0, 12.0]
+          ]
+        },
+        {
+          "label": "膨胀...",
+          "english": "Inflate...",
+          "role": "item",
+          "id": "ai:menu/Live Adobe Geometry3D Inflate",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 153.33, 23.33],
+          "visible": [
+            [37.33, 54.67, 32.0, 11.33]
+          ]
+        },
+        {
+          "label": "旋转...",
+          "english": "Rotate...",
+          "role": "item",
+          "id": "ai:menu/Live Adobe Geometry3D Rotate",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 72.0, 153.33, 23.33],
+          "visible": [
+            [37.33, 78.0, 32.0, 11.33]
+          ]
+        },
+        {
+          "label": "材质...",
+          "english": "Materials...",
+          "role": "item",
+          "id": "ai:menu/Live Adobe Geometry3D Materials",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 95.33, 153.33, 23.33],
+          "visible": [
+            [37.33, 100.67, 32.0, 12.0]
+          ]
+        },
+        {
+          "label": "3D（经典）",
+          "english": "3D (Classic)",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 118.67, 153.33, 23.33],
+          "visible": [
+            [38.0, 124.67, 56.67, 12.0],
+            [138.0, 126.0, 4.0, 8.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-effect-01"
+    },
+    "menu-effect-01-01": {
+      "screenshot": "menu-effect-01-01.png",
+      "label": "效果 ▸ 3D 和材质 ▸ 3D（经典）",
+      "origin": [811.33, 251.33],
+      "size": [220.0, 74.0],
+      "rows": [
+        {
+          "label": "凸出和斜角（经典）...",
+          "english": "Extrude & Bevel (Classic)...",
+          "role": "item",
+          "id": "ai:menu/Live 3DExtrude",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "E",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 216.0, 23.33],
+          "visible": [
+            [38.0, 8.0, 130.0, 12.0]
+          ]
+        },
+        {
+          "label": "绕转（经典）...",
+          "english": "Revolve (Classic)...",
+          "role": "item",
+          "id": "ai:menu/Live 3DRevolve",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "R",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 216.0, 23.33],
+          "visible": [
+            [37.33, 30.67, 96.0, 12.67]
+          ]
+        },
+        {
+          "label": "旋转（经典）...",
+          "english": "Rotate (Classic)...",
+          "role": "item",
+          "id": "ai:menu/Live 3DRotate",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "O",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 216.0, 23.33],
+          "visible": [
+            [37.33, 54.67, 98.0, 12.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-effect-01-01"
+    },
+    "menu-effect-02": {
+      "screenshot": "menu-effect-02.png",
+      "label": "效果 ▸ SVG 滤镜",
+      "origin": [658.0, 158.0],
+      "size": [192.0, 478.0],
+      "rows": [
+        {
+          "label": "应用 SVG 滤镜...",
+          "english": "Apply SVG Filter...",
+          "role": "item",
+          "id": "ai:menu/Live SVG Filters",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "A",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 188.0, 23.33],
+          "visible": [
+            [37.33, 7.33, 102.67, 12.67]
+          ]
+        },
+        {
+          "label": "导入 SVG 滤镜...",
+          "english": "Import SVG Filter...",
+          "role": "item",
+          "id": "ai:menu/SVG Filter Import",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "I",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 188.0, 23.33],
+          "visible": [
+            [37.33, 31.33, 97.33, 12.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 48.67, 188.0, 7.33],
+          "visible": [
+            [8.67, 52.0, 174.67, 0.67]
+          ]
+        },
+        {
+          "label": "文档滤镜 1",
+          "english": "Document filter 1",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 56.0, 188.0, 23.33],
+          "visible": [
+            [37.33, 62.67, 62.0, 12.67]
+          ]
+        },
+        {
+          "label": "文档滤镜 2",
+          "english": "Document filter 2",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 79.33, 188.0, 23.33],
+          "visible": [
+            [37.33, 86.0, 64.0, 12.67]
+          ]
+        },
+        {
+          "label": "文档滤镜 3",
+          "english": "Document filter 3",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 102.67, 188.0, 23.33],
+          "visible": [
+            [37.33, 108.0, 76.0, 14.0]
+          ]
+        },
+        {
+          "label": "文档滤镜 4",
+          "english": "Document filter 4",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 126.0, 188.0, 23.33],
+          "visible": [
+            [37.33, 131.33, 78.0, 14.0]
+          ]
+        },
+        {
+          "label": "文档滤镜 5",
+          "english": "Document filter 5",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 149.33, 188.0, 23.33],
+          "visible": [
+            [37.33, 155.33, 76.0, 13.33]
+          ]
+        },
+        {
+          "label": "文档滤镜 6",
+          "english": "Document filter 6",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 172.67, 188.0, 23.33],
+          "visible": [
+            [37.33, 178.0, 52.0, 14.0]
+          ]
+        },
+        {
+          "label": "文档滤镜 7",
+          "english": "Document filter 7",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 196.0, 188.0, 23.33],
+          "visible": [
+            [37.33, 201.33, 54.0, 14.0]
+          ]
+        },
+        {
+          "label": "文档滤镜 8",
+          "english": "Document filter 8",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 219.33, 188.0, 23.33],
+          "visible": [
+            [37.33, 224.67, 41.33, 14.0]
+          ]
+        },
+        {
+          "label": "文档滤镜 9",
+          "english": "Document filter 9",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 242.67, 188.0, 23.33],
+          "visible": [
+            [37.33, 248.67, 41.33, 13.33]
+          ]
+        },
+        {
+          "label": "文档滤镜 10",
+          "english": "Document filter 10",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 266.0, 188.0, 23.33],
+          "visible": [
+            [37.33, 272.0, 53.33, 13.33]
+          ]
+        },
+        {
+          "label": "文档滤镜 11",
+          "english": "Document filter 11",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 289.33, 188.0, 23.33],
+          "visible": [
+            [37.33, 295.33, 53.33, 13.33]
+          ]
+        },
+        {
+          "label": "文档滤镜 12",
+          "english": "Document filter 12",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 312.67, 188.0, 23.33],
+          "visible": [
+            [37.33, 318.67, 53.33, 13.33]
+          ]
+        },
+        {
+          "label": "文档滤镜 13",
+          "english": "Document filter 13",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 336.0, 188.0, 23.33],
+          "visible": [
+            [37.33, 342.0, 54.0, 13.33]
+          ]
+        },
+        {
+          "label": "文档滤镜 14",
+          "english": "Document filter 14",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 359.33, 188.0, 23.33],
+          "visible": [
+            [37.33, 365.33, 53.33, 13.33]
+          ]
+        },
+        {
+          "label": "文档滤镜 15",
+          "english": "Document filter 15",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 382.67, 188.0, 23.33],
+          "visible": [
+            [37.33, 388.67, 54.0, 13.33]
+          ]
+        },
+        {
+          "label": "文档滤镜 16",
+          "english": "Document filter 16",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 406.0, 188.0, 23.33],
+          "visible": [
+            [37.33, 411.33, 41.33, 14.0]
+          ]
+        },
+        {
+          "label": "文档滤镜 17",
+          "english": "Document filter 17",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 429.33, 188.0, 23.33],
+          "visible": [
+            [37.33, 435.33, 78.0, 13.33]
+          ]
+        },
+        {
+          "label": "文档滤镜 18",
+          "english": "Document filter 18",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 452.67, 188.0, 23.33],
+          "visible": [
+            [37.33, 458.67, 78.0, 13.33]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-effect-02"
+    },
+    "menu-effect-03": {
+      "screenshot": "menu-effect-03.png",
+      "label": "效果 ▸ 变形",
+      "origin": [658.0, 181.33],
+      "size": [150.0, 354.0],
+      "rows": [
+        {
+          "label": "弧形...",
+          "english": "Arc...",
+          "role": "item",
+          "id": "ai:menu/Live Deform Arc",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "A",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 146.0, 23.33],
+          "visible": [
+            [37.33, 8.0, 48.67, 12.0]
+          ]
+        },
+        {
+          "label": "下弧形...",
+          "english": "Arc Lower...",
+          "role": "item",
+          "id": "ai:menu/Live Deform Arc Lower",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "L",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 146.0, 23.33],
+          "visible": [
+            [37.33, 31.33, 58.0, 12.0]
+          ]
+        },
+        {
+          "label": "上弧形...",
+          "english": "Arc Upper...",
+          "role": "item",
+          "id": "ai:menu/Live Deform Arc Upper",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "U",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 146.0, 23.33],
+          "visible": [
+            [37.33, 54.67, 60.67, 12.0]
+          ]
+        },
+        {
+          "label": "拱形...",
+          "english": "Arch...",
+          "role": "item",
+          "id": "ai:menu/Live Deform Arch",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "H",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 72.0, 146.0, 23.33],
+          "visible": [
+            [37.33, 78.0, 49.33, 12.0]
+          ]
+        },
+        {
+          "label": "凸出...",
+          "english": "Bulge...",
+          "role": "item",
+          "id": "ai:menu/Live Deform Bulge",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "B",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 95.33, 146.0, 23.33],
+          "visible": [
+            [38.0, 101.33, 46.67, 12.0]
+          ]
+        },
+        {
+          "label": "凹壳...",
+          "english": "Shell Lower...",
+          "role": "item",
+          "id": "ai:menu/Live Deform Shell Lower",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "O",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 118.67, 146.0, 23.33],
+          "visible": [
+            [38.0, 124.67, 49.33, 12.0]
+          ]
+        },
+        {
+          "label": "凸壳...",
+          "english": "Shell Upper...",
+          "role": "item",
+          "id": "ai:menu/Live Deform Shell Upper",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "P",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 142.0, 146.0, 23.33],
+          "visible": [
+            [38.0, 148.0, 46.67, 12.0]
+          ]
+        },
+        {
+          "label": "旗形...",
+          "english": "Flag...",
+          "role": "item",
+          "id": "ai:menu/Live Deform Flag",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "G",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 165.33, 146.0, 23.33],
+          "visible": [
+            [37.33, 171.33, 48.67, 12.0]
+          ]
+        },
+        {
+          "label": "波形...",
+          "english": "Wave...",
+          "role": "item",
+          "id": "ai:menu/Live Deform Wave",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "W",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 188.67, 146.0, 23.33],
+          "visible": [
+            [37.33, 194.67, 52.0, 12.0]
+          ]
+        },
+        {
+          "label": "鱼形...",
+          "english": "Fish...",
+          "role": "item",
+          "id": "ai:menu/Live Deform Fish",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "F",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 212.0, 146.0, 23.33],
+          "visible": [
+            [37.33, 217.33, 46.67, 12.67]
+          ]
+        },
+        {
+          "label": "上升...",
+          "english": "Rise...",
+          "role": "item",
+          "id": "ai:menu/Live Deform Rise",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "R",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 235.33, 146.0, 23.33],
+          "visible": [
+            [37.33, 241.33, 48.0, 12.0]
+          ]
+        },
+        {
+          "label": "鱼眼...",
+          "english": "Fisheye...",
+          "role": "item",
+          "id": "ai:menu/Live Deform Fisheye",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "Y",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 258.67, 146.0, 23.33],
+          "visible": [
+            [37.33, 264.0, 47.33, 12.67]
+          ]
+        },
+        {
+          "label": "膨胀...",
+          "english": "Inflate...",
+          "role": "item",
+          "id": "ai:menu/Live Deform Inflate",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "I",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 282.0, 146.0, 23.33],
+          "visible": [
+            [37.33, 288.0, 43.33, 12.0]
+          ]
+        },
+        {
+          "label": "挤压...",
+          "english": "Squeeze...",
+          "role": "item",
+          "id": "ai:menu/Live Deform Squeeze",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "S",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 305.33, 146.0, 23.33],
+          "visible": [
+            [37.33, 311.33, 46.67, 12.0]
+          ]
+        },
+        {
+          "label": "扭转...",
+          "english": "Twist...",
+          "role": "item",
+          "id": "ai:menu/Live Deform Twist",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "T",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 328.67, 146.0, 23.33],
+          "visible": [
+            [37.33, 334.67, 46.67, 12.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-effect-03"
+    },
+    "menu-effect-04": {
+      "screenshot": "menu-effect-04.png",
+      "label": "效果 ▸ 扭曲和变换",
+      "origin": [658.0, 204.67],
+      "size": [172.67, 167.33],
+      "rows": [
+        {
+          "label": "变换...",
+          "english": "Transform...",
+          "role": "item",
+          "id": "ai:menu/Live Transform",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "T",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 168.67, 23.33],
+          "visible": [
+            [37.33, 8.0, 46.67, 12.0]
+          ]
+        },
+        {
+          "label": "扭拧...",
+          "english": "Tweak...",
+          "role": "item",
+          "id": "ai:menu/Live Scribble and Tweak",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "K",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 168.67, 23.33],
+          "visible": [
+            [37.33, 31.33, 47.33, 12.0]
+          ]
+        },
+        {
+          "label": "扭转...",
+          "english": "Twist...",
+          "role": "item",
+          "id": "ai:menu/Live Twist",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "W",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 168.67, 23.33],
+          "visible": [
+            [37.33, 54.67, 52.0, 12.0]
+          ]
+        },
+        {
+          "label": "收缩和膨胀...",
+          "english": "Pucker & Bloat...",
+          "role": "item",
+          "id": "ai:menu/Live Pucker & Bloat",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "P",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 72.0, 168.67, 23.33],
+          "visible": [
+            [37.33, 77.33, 83.33, 12.67]
+          ]
+        },
+        {
+          "label": "波纹效果...",
+          "english": "Zig Zag...",
+          "role": "item",
+          "id": "ai:menu/Live Zig Zag",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "Z",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 95.33, 168.67, 23.33],
+          "visible": [
+            [37.33, 100.67, 71.33, 12.67]
+          ]
+        },
+        {
+          "label": "粗糙化...",
+          "english": "Roughen...",
+          "role": "item",
+          "id": "ai:menu/Live Roughen",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "R",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 118.67, 168.67, 23.33],
+          "visible": [
+            [37.33, 124.67, 60.0, 12.0]
+          ]
+        },
+        {
+          "label": "自由扭曲...",
+          "english": "Free Distort...",
+          "role": "item",
+          "id": "ai:menu/Live Free Distort",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "F",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 142.0, 168.67, 23.33],
+          "visible": [
+            [38.67, 147.33, 69.33, 12.67]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-effect-04"
+    },
+    "menu-effect-05": {
+      "screenshot": "menu-effect-05.png",
+      "label": "效果 ▸ 路径",
+      "origin": [658.0, 274.67],
+      "size": [167.33, 74.0],
+      "rows": [
+        {
+          "label": "偏移路径...",
+          "english": "Offset Path...",
+          "role": "item",
+          "id": "ai:menu/Live Offset Path",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "P",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 163.33, 23.33],
+          "visible": [
+            [37.33, 8.0, 71.33, 12.0]
+          ]
+        },
+        {
+          "label": "轮廓化对象",
+          "english": "Outline Object",
+          "role": "item",
+          "id": "ai:menu/Live Outline Object",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "O",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 163.33, 23.33],
+          "visible": [
+            [37.33, 31.33, 77.33, 12.0]
+          ]
+        },
+        {
+          "label": "轮廓化描边",
+          "english": "Outline Stroke",
+          "role": "item",
+          "id": "ai:menu/Live Outline Stroke",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "S",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 163.33, 23.33],
+          "visible": [
+            [37.33, 54.67, 74.0, 12.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-effect-05"
+    },
+    "menu-effect-06": {
+      "screenshot": "menu-effect-06.png",
+      "label": "效果 ▸ 路径查找器",
+      "origin": [658.0, 298.0],
+      "size": [176.67, 307.33],
+      "rows": [
+        {
+          "label": "相加",
+          "english": "Add",
+          "role": "item",
+          "id": "ai:menu/Live Pathfinder Add",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "A",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 172.67, 23.33],
+          "visible": [
+            [37.33, 8.0, 40.0, 12.0]
+          ]
+        },
+        {
+          "label": "交集",
+          "english": "Intersect",
+          "role": "item",
+          "id": "ai:menu/Live Pathfinder Intersect",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "I",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 172.67, 23.33],
+          "visible": [
+            [37.33, 31.33, 34.67, 12.0]
+          ]
+        },
+        {
+          "label": "差集",
+          "english": "Exclude",
+          "role": "item",
+          "id": "ai:menu/Live Pathfinder Exclude",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "E",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 172.67, 23.33],
+          "visible": [
+            [37.33, 54.67, 38.0, 12.0]
+          ]
+        },
+        {
+          "label": "相减",
+          "english": "Subtract",
+          "role": "item",
+          "id": "ai:menu/Live Pathfinder Subtract",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "U",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 72.0, 172.67, 23.33],
+          "visible": [
+            [37.33, 78.0, 40.0, 12.0]
+          ]
+        },
+        {
+          "label": "减去后方对象",
+          "english": "Minus Back",
+          "role": "item",
+          "id": "ai:menu/Live Pathfinder Minus Back",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "B",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 95.33, 172.67, 23.33],
+          "visible": [
+            [37.33, 100.67, 86.67, 12.67]
+          ]
+        },
+        {
+          "label": "分割",
+          "english": "Divide",
+          "role": "item",
+          "id": "ai:menu/Live Pathfinder Divide",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "D",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 118.67, 172.67, 23.33],
+          "visible": [
+            [37.33, 124.67, 40.67, 12.0]
+          ]
+        },
+        {
+          "label": "修边",
+          "english": "Trim",
+          "role": "item",
+          "id": "ai:menu/Live Pathfinder Trim",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "T",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 142.0, 172.67, 23.33],
+          "visible": [
+            [37.33, 148.0, 38.0, 12.0]
+          ]
+        },
+        {
+          "label": "合并",
+          "english": "Merge",
+          "role": "item",
+          "id": "ai:menu/Live Pathfinder Merge",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "M",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 165.33, 172.67, 23.33],
+          "visible": [
+            [37.33, 171.33, 43.33, 12.0]
+          ]
+        },
+        {
+          "label": "裁剪",
+          "english": "Crop",
+          "role": "item",
+          "id": "ai:menu/Live Pathfinder Crop",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "C",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 188.67, 172.67, 23.33],
+          "visible": [
+            [37.33, 194.67, 39.33, 12.0]
+          ]
+        },
+        {
+          "label": "轮廓",
+          "english": "Outline",
+          "role": "item",
+          "id": "ai:menu/Live Pathfinder Outline",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "O",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 212.0, 172.67, 23.33],
+          "visible": [
+            [37.33, 218.0, 41.33, 12.0]
+          ]
+        },
+        {
+          "label": "实色混合",
+          "english": "Hard Mix",
+          "role": "item",
+          "id": "ai:menu/Live Pathfinder Hard Mix",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "H",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 235.33, 172.67, 23.33],
+          "visible": [
+            [37.33, 240.67, 64.67, 12.67]
+          ]
+        },
+        {
+          "label": "透明混合...",
+          "english": "Soft Mix...",
+          "role": "item",
+          "id": "ai:menu/Live Pathfinder Soft Mix",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "S",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 258.67, 172.67, 23.33],
+          "visible": [
+            [37.33, 264.67, 70.67, 12.0]
+          ]
+        },
+        {
+          "label": "陷印...",
+          "english": "Trap...",
+          "role": "item",
+          "id": "ai:menu/Live Pathfinder Trap",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "P",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 282.0, 172.67, 23.33],
+          "visible": [
+            [38.0, 288.0, 46.67, 12.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-effect-06"
+    },
+    "menu-effect-07": {
+      "screenshot": "menu-effect-07.png",
+      "label": "效果 ▸ 转换为形状",
+      "origin": [658.0, 321.33],
+      "size": [162.67, 74.0],
+      "rows": [
+        {
+          "label": "矩形...",
+          "english": "Rectangle...",
+          "role": "item",
+          "id": "ai:menu/Live Rectangle",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "R",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 158.67, 23.33],
+          "visible": [
+            [37.33, 8.0, 48.0, 12.0]
+          ]
+        },
+        {
+          "label": "圆角矩形...",
+          "english": "Rounded Rectangle...",
+          "role": "item",
+          "id": "ai:menu/Live Rounded Rectangle",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "D",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 158.67, 23.33],
+          "visible": [
+            [38.0, 31.33, 72.67, 12.0]
+          ]
+        },
+        {
+          "label": "椭圆...",
+          "english": "Ellipse...",
+          "role": "item",
+          "id": "ai:menu/Live Ellipse",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "E",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 158.67, 23.33],
+          "visible": [
+            [37.33, 54.67, 46.67, 12.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-effect-07"
+    },
+    "menu-effect-08": {
+      "screenshot": "menu-effect-08.png",
+      "label": "效果 ▸ 风格化",
+      "origin": [658.0, 344.67],
+      "size": [151.33, 144.0],
+      "rows": [
+        {
+          "label": "内发光...",
+          "english": "Inner Glow...",
+          "role": "item",
+          "id": "ai:menu/Live Inner Glow",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "I",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 147.33, 23.33],
+          "visible": [
+            [38.0, 8.0, 54.67, 12.0]
+          ]
+        },
+        {
+          "label": "圆角...",
+          "english": "Round Corners...",
+          "role": "item",
+          "id": "ai:menu/Live Adobe Round Corners",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "R",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 147.33, 23.33],
+          "visible": [
+            [38.0, 31.33, 47.33, 12.0]
+          ]
+        },
+        {
+          "label": "外发光...",
+          "english": "Outer Glow...",
+          "role": "item",
+          "id": "ai:menu/Live Outer Glow",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "O",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 147.33, 23.33],
+          "visible": [
+            [37.33, 54.67, 62.0, 12.0]
+          ]
+        },
+        {
+          "label": "投影...",
+          "english": "Drop Shadow...",
+          "role": "item",
+          "id": "ai:menu/Live Adobe Drop Shadow",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "D",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 72.0, 147.33, 23.33],
+          "visible": [
+            [37.33, 78.0, 49.33, 12.0]
+          ]
+        },
+        {
+          "label": "涂抹...",
+          "english": "Scribble...",
+          "role": "item",
+          "id": "ai:menu/Live Scribble Fill",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "B",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 95.33, 147.33, 23.33],
+          "visible": [
+            [37.33, 101.33, 47.33, 12.0]
+          ]
+        },
+        {
+          "label": "羽化...",
+          "english": "Feather...",
+          "role": "item",
+          "id": "ai:menu/Live Feather",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "F",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 118.67, 147.33, 23.33],
+          "visible": [
+            [37.33, 124.67, 46.67, 12.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-effect-08"
+    },
+    "menu-effect-09": {
+      "screenshot": "menu-effect-09.png",
+      "label": "效果 ▸ 像素化",
+      "origin": [658.0, 422.0],
+      "size": [145.33, 97.33],
+      "rows": [
+        {
+          "label": "彩色半调...",
+          "english": "Color Halftone...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_ClrH",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 141.33, 23.33],
+          "visible": [
+            [37.33, 7.33, 56.0, 12.0]
+          ]
+        },
+        {
+          "label": "晶格化...",
+          "english": "Crystallize...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_Crst",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 141.33, 23.33],
+          "visible": [
+            [38.0, 31.33, 43.33, 11.33]
+          ]
+        },
+        {
+          "label": "点状化...",
+          "english": "Pointillize...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_Pntl",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 141.33, 23.33],
+          "visible": [
+            [37.33, 54.67, 44.0, 11.33]
+          ]
+        },
+        {
+          "label": "铜版雕刻...",
+          "english": "Mezzotint...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_Mztn",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 72.0, 141.33, 23.33],
+          "visible": [
+            [37.33, 78.0, 56.0, 11.33]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-effect-09"
+    },
+    "menu-effect-10": {
+      "screenshot": "menu-effect-10.png",
+      "label": "效果 ▸ 扭曲",
+      "origin": [658.0, 445.33],
+      "size": [145.33, 74.0],
+      "rows": [
+        {
+          "label": "扩散亮光...",
+          "english": "Diffuse Glow...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_DfsG",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 141.33, 23.33],
+          "visible": [
+            [37.33, 8.0, 56.0, 11.33]
+          ]
+        },
+        {
+          "label": "海洋波纹...",
+          "english": "Ocean Ripple...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_OcnR",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 141.33, 23.33],
+          "visible": [
+            [37.33, 30.67, 56.0, 12.67]
+          ]
+        },
+        {
+          "label": "玻璃...",
+          "english": "Glass...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_Gls ",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 141.33, 23.33],
+          "visible": [
+            [37.33, 54.0, 32.0, 12.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-effect-10"
+    },
+    "menu-effect-11": {
+      "screenshot": "menu-effect-11.png",
+      "label": "效果 ▸ 模糊",
+      "origin": [658.0, 468.67],
+      "size": [145.33, 74.0],
+      "rows": [
+        {
+          "label": "径向模糊...",
+          "english": "Radial Blur...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_RdlB",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 141.33, 23.33],
+          "visible": [
+            [37.33, 8.0, 56.0, 11.33]
+          ]
+        },
+        {
+          "label": "特殊模糊...",
+          "english": "Smart Blur...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_SmrB",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 141.33, 23.33],
+          "visible": [
+            [37.33, 31.33, 56.0, 11.33]
+          ]
+        },
+        {
+          "label": "高斯模糊...",
+          "english": "Gaussian Blur...",
+          "role": "item",
+          "id": "ai:menu/Live Adobe PSL Gaussian Blur",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 141.33, 23.33],
+          "visible": [
+            [37.33, 54.67, 56.0, 11.33]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-effect-11"
+    },
+    "menu-effect-12": {
+      "screenshot": "menu-effect-12.png",
+      "label": "效果 ▸ 画笔描边",
+      "origin": [658.0, 492.0],
+      "size": [157.33, 190.67],
+      "rows": [
+        {
+          "label": "喷溅...",
+          "english": "Spatter...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_Spt ",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 153.33, 23.33],
+          "visible": [
+            [37.33, 8.0, 32.0, 11.33]
+          ]
+        },
+        {
+          "label": "喷色描边...",
+          "english": "Sprayed Strokes...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_SprS",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 153.33, 23.33],
+          "visible": [
+            [37.33, 30.67, 56.0, 12.0]
+          ]
+        },
+        {
+          "label": "墨水轮廓...",
+          "english": "Ink Outlines...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_InkO",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 153.33, 23.33],
+          "visible": [
+            [37.33, 54.67, 56.0, 12.0]
+          ]
+        },
+        {
+          "label": "强化的边缘...",
+          "english": "Accented Edges...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_AccE",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 72.0, 153.33, 23.33],
+          "visible": [
+            [37.33, 78.0, 68.0, 11.33]
+          ]
+        },
+        {
+          "label": "成角的线条...",
+          "english": "Angled Strokes...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_AngS",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 95.33, 153.33, 23.33],
+          "visible": [
+            [37.33, 100.67, 68.0, 12.67]
+          ]
+        },
+        {
+          "label": "深色线条...",
+          "english": "Dark Strokes...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_DrkS",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 118.67, 153.33, 23.33],
+          "visible": [
+            [37.33, 124.0, 56.0, 12.0]
+          ]
+        },
+        {
+          "label": "烟灰墨...",
+          "english": "Sumi-e...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_Smie",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 142.0, 153.33, 23.33],
+          "visible": [
+            [37.33, 148.0, 44.0, 11.33]
+          ]
+        },
+        {
+          "label": "阴影线...",
+          "english": "Crosshatch...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_Crsh",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 165.33, 153.33, 23.33],
+          "visible": [
+            [38.0, 171.33, 43.33, 11.33]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-effect-12"
+    },
+    "menu-effect-13": {
+      "screenshot": "menu-effect-13.png",
+      "label": "效果 ▸ 素描",
+      "origin": [658.0, 515.33],
+      "size": [157.33, 330.67],
+      "rows": [
+        {
+          "label": "便条纸...",
+          "english": "Note Paper...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_NtPr",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 153.33, 23.33],
+          "visible": [
+            [37.33, 7.33, 44.0, 12.0]
+          ]
+        },
+        {
+          "label": "半调图案...",
+          "english": "Halftone Pattern...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_HlfS",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 153.33, 23.33],
+          "visible": [
+            [37.33, 31.33, 56.0, 11.33]
+          ]
+        },
+        {
+          "label": "图章...",
+          "english": "Stamp...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_Stmp",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 153.33, 23.33],
+          "visible": [
+            [38.0, 54.0, 31.33, 12.67]
+          ]
+        },
+        {
+          "label": "基底凸现...",
+          "english": "Bas Relief...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_BsRl",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 72.0, 153.33, 23.33],
+          "visible": [
+            [37.33, 78.0, 56.0, 11.33]
+          ]
+        },
+        {
+          "label": "影印...",
+          "english": "Photocopy...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_Phtc",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 95.33, 153.33, 23.33],
+          "visible": [
+            [37.33, 101.33, 32.0, 10.67]
+          ]
+        },
+        {
+          "label": "撕边...",
+          "english": "Torn Edges...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_TrnE",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 118.67, 153.33, 23.33],
+          "visible": [
+            [37.33, 124.0, 32.0, 12.0]
+          ]
+        },
+        {
+          "label": "水彩画纸...",
+          "english": "Water Paper...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_WtrP",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 142.0, 153.33, 23.33],
+          "visible": [
+            [37.33, 148.0, 56.0, 11.33]
+          ]
+        },
+        {
+          "label": "炭笔...",
+          "english": "Charcoal...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_Chrc",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 165.33, 153.33, 23.33],
+          "visible": [
+            [37.33, 170.67, 32.0, 12.0]
+          ]
+        },
+        {
+          "label": "炭精笔...",
+          "english": "Conté Crayon...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_CntC",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 188.67, 153.33, 23.33],
+          "visible": [
+            [37.33, 194.0, 44.0, 12.0]
+          ]
+        },
+        {
+          "label": "石膏效果...",
+          "english": "Plaster...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_Plst",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 212.0, 153.33, 23.33],
+          "visible": [
+            [37.33, 217.33, 56.0, 12.67]
+          ]
+        },
+        {
+          "label": "粉笔和炭笔...",
+          "english": "Chalk & Charcoal...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_ChlC",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 235.33, 153.33, 23.33],
+          "visible": [
+            [37.33, 240.67, 68.0, 12.0]
+          ]
+        },
+        {
+          "label": "绘图笔...",
+          "english": "Graphic Pen...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_GraP",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 258.67, 153.33, 23.33],
+          "visible": [
+            [37.33, 264.0, 44.0, 12.67]
+          ]
+        },
+        {
+          "label": "网状...",
+          "english": "Reticulation...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_Rtcl",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 282.0, 153.33, 23.33],
+          "visible": [
+            [38.0, 288.0, 31.33, 11.33]
+          ]
+        },
+        {
+          "label": "铬黄...",
+          "english": "Chrome...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_Chrm",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 305.33, 153.33, 23.33],
+          "visible": [
+            [37.33, 311.33, 32.0, 11.33]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-effect-13"
+    },
+    "menu-effect-14": {
+      "screenshot": "menu-effect-14.png",
+      "label": "效果 ▸ 纹理",
+      "origin": [658.0, 538.67],
+      "size": [157.33, 144.0],
+      "rows": [
+        {
+          "label": "拼缀图...",
+          "english": "Patchwork...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_Ptch",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 153.33, 23.33],
+          "visible": [
+            [37.33, 8.0, 44.0, 11.33]
+          ]
+        },
+        {
+          "label": "染色玻璃...",
+          "english": "Stained Glass...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_StnG",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 153.33, 23.33],
+          "visible": [
+            [37.33, 30.67, 56.0, 12.67]
+          ]
+        },
+        {
+          "label": "纹理化...",
+          "english": "Texturizer...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_Txtz",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 153.33, 23.33],
+          "visible": [
+            [37.33, 54.0, 44.0, 12.0]
+          ]
+        },
+        {
+          "label": "颗粒...",
+          "english": "Grain...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_Grn ",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 72.0, 153.33, 23.33],
+          "visible": [
+            [37.33, 78.0, 32.0, 11.33]
+          ]
+        },
+        {
+          "label": "马赛克拼贴...",
+          "english": "Mosaic Tiles...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_MscT",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 95.33, 153.33, 23.33],
+          "visible": [
+            [37.33, 101.33, 68.0, 11.33]
+          ]
+        },
+        {
+          "label": "龟裂缝...",
+          "english": "Craquelure...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_Crql",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 118.67, 153.33, 23.33],
+          "visible": [
+            [37.33, 124.0, 44.0, 12.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-effect-14"
+    },
+    "menu-effect-15": {
+      "screenshot": "menu-effect-15.png",
+      "label": "效果 ▸ 艺术效果",
+      "origin": [658.0, 562.0],
+      "size": [145.33, 354.0],
+      "rows": [
+        {
+          "label": "塑料包装...",
+          "english": "Plastic Wrap...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_PlsW",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 141.33, 23.33],
+          "visible": [
+            [37.33, 8.0, 56.0, 11.33]
+          ]
+        },
+        {
+          "label": "壁画...",
+          "english": "Fresco...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_Frsc",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 141.33, 23.33],
+          "visible": [
+            [37.33, 31.33, 32.0, 11.33]
+          ]
+        },
+        {
+          "label": "干画笔...",
+          "english": "Dry Brush...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_DryB",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 141.33, 23.33],
+          "visible": [
+            [37.33, 54.0, 44.0, 12.0]
+          ]
+        },
+        {
+          "label": "底纹效果...",
+          "english": "Underpainting...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_Undr",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 72.0, 141.33, 23.33],
+          "visible": [
+            [37.33, 77.33, 56.0, 12.0]
+          ]
+        },
+        {
+          "label": "彩色铅笔...",
+          "english": "Colored Pencil...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_ClrP",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 95.33, 141.33, 23.33],
+          "visible": [
+            [37.33, 100.67, 56.0, 12.0]
+          ]
+        },
+        {
+          "label": "木刻...",
+          "english": "Cutout...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_Ct  ",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 118.67, 141.33, 23.33],
+          "visible": [
+            [37.33, 124.67, 32.0, 11.33]
+          ]
+        },
+        {
+          "label": "水彩...",
+          "english": "Watercolor...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_Wtrc",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 142.0, 141.33, 23.33],
+          "visible": [
+            [37.33, 148.0, 32.0, 10.67]
+          ]
+        },
+        {
+          "label": "海报边缘...",
+          "english": "Poster Edges...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_PstE",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 165.33, 141.33, 23.33],
+          "visible": [
+            [37.33, 171.33, 56.0, 11.33]
+          ]
+        },
+        {
+          "label": "海绵...",
+          "english": "Sponge...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_Spng",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 188.67, 141.33, 23.33],
+          "visible": [
+            [37.33, 194.67, 32.0, 11.33]
+          ]
+        },
+        {
+          "label": "涂抹棒...",
+          "english": "Smudge Stick...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_SmdS",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 212.0, 141.33, 23.33],
+          "visible": [
+            [37.33, 218.0, 44.0, 11.33]
+          ]
+        },
+        {
+          "label": "粗糙蜡笔...",
+          "english": "Rough Pastels...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_RghP",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 235.33, 141.33, 23.33],
+          "visible": [
+            [37.33, 240.67, 56.0, 12.67]
+          ]
+        },
+        {
+          "label": "绘画涂抹...",
+          "english": "Paint Daubs...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_PntD",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 258.67, 141.33, 23.33],
+          "visible": [
+            [37.33, 264.67, 56.0, 12.0]
+          ]
+        },
+        {
+          "label": "胶片颗粒...",
+          "english": "Film Grain...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_FlmG",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 282.0, 141.33, 23.33],
+          "visible": [
+            [37.33, 288.0, 56.0, 11.33]
+          ]
+        },
+        {
+          "label": "调色刀...",
+          "english": "Palette Knife...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_PltK",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 305.33, 141.33, 23.33],
+          "visible": [
+            [37.33, 310.67, 44.0, 12.0]
+          ]
+        },
+        {
+          "label": "霓虹灯光...",
+          "english": "Neon Glow...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_NGlw",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 328.67, 141.33, 23.33],
+          "visible": [
+            [37.33, 334.0, 56.0, 12.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-effect-15"
+    },
+    "menu-effect-16": {
+      "screenshot": "menu-effect-16.png",
+      "label": "效果 ▸ 视频",
+      "origin": [658.0, 585.33],
+      "size": [148.0, 50.67],
+      "rows": [
+        {
+          "label": "NTSC 颜色",
+          "english": "NTSC Colors",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_NTSC",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 144.0, 23.33],
+          "visible": [
+            [38.0, 7.33, 58.0, 12.0]
+          ]
+        },
+        {
+          "label": "逐行...",
+          "english": "De-Interlace...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_Dntr",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 144.0, 23.33],
+          "visible": [
+            [37.33, 31.33, 32.0, 11.33]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-effect-16"
+    },
+    "menu-effect-17": {
+      "screenshot": "menu-effect-17.png",
+      "label": "效果 ▸ 风格化",
+      "origin": [658.0, 608.67],
+      "size": [145.33, 27.33],
+      "rows": [
+        {
+          "label": "照亮边缘...",
+          "english": "Glowing Edges...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_GlwE",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 141.33, 23.33],
+          "visible": [
+            [37.33, 8.0, 56.0, 11.33]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-effect-17"
+    },
+    "menu-effect-ab": {
+      "screenshot": "menu-effect-ab.png",
+      "label": "效果",
+      "origin": [358.0, 26.67],
+      "size": [304.0, 609.33],
+      "rows": [
+        {
+          "label": "应用上一个效果",
+          "english": "Apply Last Effect",
+          "role": "item",
+          "id": "ai:menu/Adobe Apply Last Effect",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "Shift+Ctrl+E",
+          "occupied": false,
+          "rect": [2.0, 2.0, 300.0, 23.33],
+          "visible": [
+            [37.33, 7.33, 84.0, 12.0],
+            [210.0, 8.67, 69.33, 9.33]
+          ]
+        },
+        {
+          "label": "上一个效果",
+          "english": "Last Effect",
+          "role": "item",
+          "id": "ai:menu/Adobe Last Effect",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "Alt+Shift+Ctrl+E",
+          "occupied": false,
+          "rect": [2.0, 25.33, 300.0, 23.33],
+          "visible": [
+            [37.33, 30.67, 60.0, 12.0],
+            [184.0, 32.0, 95.33, 9.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 48.67, 300.0, 7.33],
+          "visible": [
+            [8.67, 52.0, 286.67, 0.67]
+          ]
+        },
+        {
+          "label": "文档栅格效果设置...",
+          "english": "Document Raster Effects Settings...",
+          "role": "item",
+          "id": "ai:menu/Live Rasterize Effect Setting",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "E",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 56.0, 300.0, 23.33],
+          "visible": [
+            [37.33, 61.33, 118.67, 12.67]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 79.33, 300.0, 7.33],
+          "visible": [
+            [8.67, 82.67, 286.67, 0.67]
+          ]
+        },
+        {
+          "label": "Illustrator 效果",
+          "english": "Illustrator Effects",
+          "role": "item",
+          "id": "ai:menu/#-2147483614",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 86.67, 300.0, 23.33],
+          "visible": [
+            [38.67, 92.0, 81.33, 12.0]
+          ]
+        },
+        {
+          "label": "3D 和材质",
+          "english": "3D and Materials",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "3",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 110.0, 300.0, 23.33],
+          "visible": [
+            [38.0, 115.33, 70.0, 12.67],
+            [284.67, 117.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "SVG 滤镜",
+          "english": "SVG Filters",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "G",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 133.33, 300.0, 23.33],
+          "visible": [
+            [37.33, 139.33, 66.67, 12.0],
+            [284.67, 140.67, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "变形",
+          "english": "Warp",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "W",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 156.67, 300.0, 23.33],
+          "visible": [
+            [37.33, 162.67, 43.33, 12.0],
+            [284.67, 164.0, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "扭曲和变换",
+          "english": "Distort & Transform",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "D",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 180.0, 300.0, 23.33],
+          "visible": [
+            [37.33, 186.0, 76.67, 12.0],
+            [284.67, 187.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "栅格化...",
+          "english": "Rasterize...",
+          "role": "item",
+          "id": "ai:menu/Live Rasterize",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "R",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 203.33, 300.0, 23.33],
+          "visible": [
+            [37.33, 209.33, 60.0, 12.0]
+          ]
+        },
+        {
+          "label": "裁剪标记",
+          "english": "Crop Marks",
+          "role": "item",
+          "id": "ai:menu/Live Trim Marks",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "O",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 226.67, 300.0, 23.33],
+          "visible": [
+            [37.33, 232.67, 65.33, 12.0]
+          ]
+        },
+        {
+          "label": "路径",
+          "english": "Path",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "P",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 250.0, 300.0, 23.33],
+          "visible": [
+            [37.33, 256.0, 38.67, 12.0],
+            [284.67, 257.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "路径查找器",
+          "english": "Pathfinder",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "F",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 273.33, 300.0, 23.33],
+          "visible": [
+            [37.33, 278.67, 74.0, 12.67],
+            [284.67, 280.67, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "转换为形状",
+          "english": "Convert to Shape",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "V",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 296.67, 300.0, 23.33],
+          "visible": [
+            [37.33, 302.67, 75.33, 12.0],
+            [284.67, 304.0, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "风格化",
+          "english": "Stylize",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "S",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 320.0, 300.0, 23.33],
+          "visible": [
+            [37.33, 326.0, 50.0, 12.0],
+            [284.67, 327.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 343.33, 300.0, 7.33],
+          "visible": [
+            [8.67, 346.67, 286.67, 0.67]
+          ]
+        },
+        {
+          "label": "Photoshop 效果",
+          "english": "Photoshop Effects",
+          "role": "item",
+          "id": "ai:menu/#-2147483626",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 350.67, 300.0, 23.33],
+          "visible": [
+            [38.67, 356.0, 88.0, 13.33]
+          ]
+        },
+        {
+          "label": "效果画廊...",
+          "english": "Effect Gallery...",
+          "role": "item",
+          "id": "ai:menu/Live PSAdapter_plugin_GEfc",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 374.0, 300.0, 23.33],
+          "visible": [
+            [37.33, 379.33, 56.0, 12.0]
+          ]
+        },
+        {
+          "label": "像素化",
+          "english": "Pixelate",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 397.33, 300.0, 23.33],
+          "visible": [
+            [37.33, 402.67, 36.0, 12.0],
+            [284.67, 404.67, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "扭曲",
+          "english": "Distort",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 420.67, 300.0, 23.33],
+          "visible": [
+            [37.33, 426.67, 23.33, 11.33],
+            [284.67, 428.0, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "模糊",
+          "english": "Blur",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 444.0, 300.0, 23.33],
+          "visible": [
+            [37.33, 450.0, 24.0, 11.33],
+            [284.67, 451.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "画笔描边",
+          "english": "Brush Strokes",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 467.33, 300.0, 23.33],
+          "visible": [
+            [37.33, 472.67, 48.0, 12.0],
+            [284.67, 474.67, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "素描",
+          "english": "Sketch",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 490.67, 300.0, 23.33],
+          "visible": [
+            [37.33, 496.0, 24.0, 12.0],
+            [284.67, 498.0, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "纹理",
+          "english": "Texture",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 514.0, 300.0, 23.33],
+          "visible": [
+            [37.33, 519.33, 24.0, 11.33],
+            [284.67, 521.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "艺术效果",
+          "english": "Artistic",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 537.33, 300.0, 23.33],
+          "visible": [
+            [37.33, 542.67, 48.0, 12.0],
+            [284.67, 544.67, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "视频",
+          "english": "Video",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 560.67, 300.0, 23.33],
+          "visible": [
+            [37.33, 566.67, 24.0, 12.0],
+            [284.67, 568.0, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "风格化",
+          "english": "Stylize",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 584.0, 300.0, 23.33],
+          "visible": [
+            [37.33, 590.0, 36.0, 11.33],
+            [284.67, 591.33, 4.0, 8.0]
+          ]
+        }
+      ],
+      "selection": "已选两个矩形",
+      "menu": "menu-effect"
+    }
+  },
+  "cases": [
+    {
+      "id": "AI-MENUEFFECT-001",
+      "covers": [
+        "ai:menu/Adobe Apply Last Effect",
+        "ai:menu/Adobe Last Effect",
+        "ai:menu/Live Rasterize Effect Setting",
+        "ai:menu/#-2147483614",
+        "ai:menu/Live Rasterize",
+        "ai:menu/Live Trim Marks",
+        "ai:menu/#-2147483626",
+        "ai:menu/Live PSAdapter_plugin_GEfc"
+      ],
+      "before": "未选图稿",
+      "action": "单击菜单栏 效果 (384, 16.67)",
+      "result": "外框 304 × 609.33。共 25 行，灰显 4 行。",
+      "state": "menu-effect",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUEFFECT-002",
+      "covers": [
+        "ai:menu/Live Adobe Geometry3D Extrude",
+        "ai:menu/Live Adobe Geometry3D Revolve",
+        "ai:menu/Live Adobe Geometry3D Inflate",
+        "ai:menu/Live Adobe Geometry3D Rotate",
+        "ai:menu/Live Adobe Geometry3D Materials"
+      ],
+      "before": "未选图稿，效果 已打开",
+      "action": "在父菜单内移到 3D 和材质 (290, 121.33)，悬停约 0.56 秒后检查",
+      "result": "外框 157.33 × 144。共 6 行，灰显 0 行。",
+      "state": "menu-effect-01",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUEFFECT-003",
+      "covers": [
+        "ai:menu/Live 3DExtrude",
+        "ai:menu/Live 3DRevolve",
+        "ai:menu/Live 3DRotate"
+      ],
+      "before": "未选图稿，效果 ▸ 3D 和材质 已打开",
+      "action": "在父菜单内移到 3D（经典） (143.33, 130)，悬停约 0.56 秒后检查",
+      "result": "外框 220 × 74。共 3 行，灰显 0 行。",
+      "state": "menu-effect-01-01",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUEFFECT-004",
+      "covers": [
+        "ai:menu/Live SVG Filters",
+        "ai:menu/SVG Filter Import"
+      ],
+      "before": "未选图稿，效果 已打开",
+      "action": "在父菜单内移到 SVG 滤镜 (290, 144.67)，悬停约 0.56 秒后检查",
+      "result": "外框 192 × 478。共 20 行，灰显 0 行。",
+      "state": "menu-effect-02",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUEFFECT-005",
+      "covers": [
+        "ai:menu/Live Deform Arc",
+        "ai:menu/Live Deform Arc Lower",
+        "ai:menu/Live Deform Arc Upper",
+        "ai:menu/Live Deform Arch",
+        "ai:menu/Live Deform Bulge",
+        "ai:menu/Live Deform Shell Lower",
+        "ai:menu/Live Deform Shell Upper",
+        "ai:menu/Live Deform Flag",
+        "ai:menu/Live Deform Wave",
+        "ai:menu/Live Deform Fish",
+        "ai:menu/Live Deform Rise",
+        "ai:menu/Live Deform Fisheye",
+        "ai:menu/Live Deform Inflate",
+        "ai:menu/Live Deform Squeeze",
+        "ai:menu/Live Deform Twist"
+      ],
+      "before": "未选图稿，效果 已打开",
+      "action": "在父菜单内移到 变形 (290, 168)，悬停约 0.56 秒后检查",
+      "result": "外框 150 × 354。共 15 行，灰显 0 行。",
+      "state": "menu-effect-03",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUEFFECT-006",
+      "covers": [
+        "ai:menu/Live Transform",
+        "ai:menu/Live Scribble and Tweak",
+        "ai:menu/Live Twist",
+        "ai:menu/Live Pucker & Bloat",
+        "ai:menu/Live Zig Zag",
+        "ai:menu/Live Roughen",
+        "ai:menu/Live Free Distort"
+      ],
+      "before": "未选图稿，效果 已打开",
+      "action": "在父菜单内移到 扭曲和变换 (290, 191.33)，悬停约 0.56 秒后检查",
+      "result": "外框 172.67 × 167.33。共 7 行，灰显 0 行。",
+      "state": "menu-effect-04",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUEFFECT-007",
+      "covers": [
+        "ai:menu/Live Offset Path",
+        "ai:menu/Live Outline Object",
+        "ai:menu/Live Outline Stroke"
+      ],
+      "before": "未选图稿，效果 已打开",
+      "action": "在父菜单内移到 路径 (290, 261.33)，悬停约 0.56 秒后检查",
+      "result": "外框 167.33 × 74。共 3 行，灰显 0 行。",
+      "state": "menu-effect-05",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUEFFECT-008",
+      "covers": [
+        "ai:menu/Live Pathfinder Add",
+        "ai:menu/Live Pathfinder Intersect",
+        "ai:menu/Live Pathfinder Exclude",
+        "ai:menu/Live Pathfinder Subtract",
+        "ai:menu/Live Pathfinder Minus Back",
+        "ai:menu/Live Pathfinder Divide",
+        "ai:menu/Live Pathfinder Trim",
+        "ai:menu/Live Pathfinder Merge",
+        "ai:menu/Live Pathfinder Crop",
+        "ai:menu/Live Pathfinder Outline",
+        "ai:menu/Live Pathfinder Hard Mix",
+        "ai:menu/Live Pathfinder Soft Mix",
+        "ai:menu/Live Pathfinder Trap"
+      ],
+      "before": "未选图稿，效果 已打开",
+      "action": "在父菜单内移到 路径查找器 (290, 284.67)，悬停约 0.56 秒后检查",
+      "result": "外框 176.67 × 307.33。共 13 行，灰显 0 行。",
+      "state": "menu-effect-06",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUEFFECT-009",
+      "covers": [
+        "ai:menu/Live Rectangle",
+        "ai:menu/Live Rounded Rectangle",
+        "ai:menu/Live Ellipse"
+      ],
+      "before": "未选图稿，效果 已打开",
+      "action": "在父菜单内移到 转换为形状 (290, 308)，悬停约 0.56 秒后检查",
+      "result": "外框 162.67 × 74。共 3 行，灰显 0 行。",
+      "state": "menu-effect-07",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUEFFECT-010",
+      "covers": [
+        "ai:menu/Live Inner Glow",
+        "ai:menu/Live Adobe Round Corners",
+        "ai:menu/Live Outer Glow",
+        "ai:menu/Live Adobe Drop Shadow",
+        "ai:menu/Live Scribble Fill",
+        "ai:menu/Live Feather"
+      ],
+      "before": "未选图稿，效果 已打开",
+      "action": "在父菜单内移到 风格化 (290, 331.33)，悬停约 0.56 秒后检查",
+      "result": "外框 151.33 × 144。共 6 行，灰显 0 行。",
+      "state": "menu-effect-08",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUEFFECT-011",
+      "covers": [
+        "ai:menu/Live PSAdapter_plugin_ClrH",
+        "ai:menu/Live PSAdapter_plugin_Crst",
+        "ai:menu/Live PSAdapter_plugin_Pntl",
+        "ai:menu/Live PSAdapter_plugin_Mztn"
+      ],
+      "before": "未选图稿，效果 已打开",
+      "action": "在父菜单内移到 像素化 (290, 408.67)，悬停约 0.56 秒后检查",
+      "result": "外框 145.33 × 97.33。共 4 行，灰显 0 行。",
+      "state": "menu-effect-09",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUEFFECT-012",
+      "covers": [
+        "ai:menu/Live PSAdapter_plugin_DfsG",
+        "ai:menu/Live PSAdapter_plugin_OcnR",
+        "ai:menu/Live PSAdapter_plugin_Gls "
+      ],
+      "before": "未选图稿，效果 已打开",
+      "action": "在父菜单内移到 扭曲 (290, 432)，悬停约 0.56 秒后检查",
+      "result": "外框 145.33 × 74。共 3 行，灰显 0 行。",
+      "state": "menu-effect-10",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUEFFECT-013",
+      "covers": [
+        "ai:menu/Live PSAdapter_plugin_RdlB",
+        "ai:menu/Live PSAdapter_plugin_SmrB",
+        "ai:menu/Live Adobe PSL Gaussian Blur"
+      ],
+      "before": "未选图稿，效果 已打开",
+      "action": "在父菜单内移到 模糊 (290, 455.33)，悬停约 0.56 秒后检查",
+      "result": "外框 145.33 × 74。共 3 行，灰显 0 行。",
+      "state": "menu-effect-11",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUEFFECT-014",
+      "covers": [
+        "ai:menu/Live PSAdapter_plugin_Spt ",
+        "ai:menu/Live PSAdapter_plugin_SprS",
+        "ai:menu/Live PSAdapter_plugin_InkO",
+        "ai:menu/Live PSAdapter_plugin_AccE",
+        "ai:menu/Live PSAdapter_plugin_AngS",
+        "ai:menu/Live PSAdapter_plugin_DrkS",
+        "ai:menu/Live PSAdapter_plugin_Smie",
+        "ai:menu/Live PSAdapter_plugin_Crsh"
+      ],
+      "before": "未选图稿，效果 已打开",
+      "action": "在父菜单内移到 画笔描边 (290, 478.67)，悬停约 0.56 秒后检查",
+      "result": "外框 157.33 × 190.67。共 8 行，灰显 0 行。",
+      "state": "menu-effect-12",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUEFFECT-015",
+      "covers": [
+        "ai:menu/Live PSAdapter_plugin_NtPr",
+        "ai:menu/Live PSAdapter_plugin_HlfS",
+        "ai:menu/Live PSAdapter_plugin_Stmp",
+        "ai:menu/Live PSAdapter_plugin_BsRl",
+        "ai:menu/Live PSAdapter_plugin_Phtc",
+        "ai:menu/Live PSAdapter_plugin_TrnE",
+        "ai:menu/Live PSAdapter_plugin_WtrP",
+        "ai:menu/Live PSAdapter_plugin_Chrc",
+        "ai:menu/Live PSAdapter_plugin_CntC",
+        "ai:menu/Live PSAdapter_plugin_Plst",
+        "ai:menu/Live PSAdapter_plugin_ChlC",
+        "ai:menu/Live PSAdapter_plugin_GraP",
+        "ai:menu/Live PSAdapter_plugin_Rtcl",
+        "ai:menu/Live PSAdapter_plugin_Chrm"
+      ],
+      "before": "未选图稿，效果 已打开",
+      "action": "在父菜单内移到 素描 (290, 502)，悬停约 0.56 秒后检查",
+      "result": "外框 157.33 × 330.67。共 14 行，灰显 0 行。",
+      "state": "menu-effect-13",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUEFFECT-016",
+      "covers": [
+        "ai:menu/Live PSAdapter_plugin_Ptch",
+        "ai:menu/Live PSAdapter_plugin_StnG",
+        "ai:menu/Live PSAdapter_plugin_Txtz",
+        "ai:menu/Live PSAdapter_plugin_Grn ",
+        "ai:menu/Live PSAdapter_plugin_MscT",
+        "ai:menu/Live PSAdapter_plugin_Crql"
+      ],
+      "before": "未选图稿，效果 已打开",
+      "action": "在父菜单内移到 纹理 (290, 525.33)，悬停约 0.56 秒后检查",
+      "result": "外框 157.33 × 144。共 6 行，灰显 0 行。",
+      "state": "menu-effect-14",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUEFFECT-017",
+      "covers": [
+        "ai:menu/Live PSAdapter_plugin_PlsW",
+        "ai:menu/Live PSAdapter_plugin_Frsc",
+        "ai:menu/Live PSAdapter_plugin_DryB",
+        "ai:menu/Live PSAdapter_plugin_Undr",
+        "ai:menu/Live PSAdapter_plugin_ClrP",
+        "ai:menu/Live PSAdapter_plugin_Ct  ",
+        "ai:menu/Live PSAdapter_plugin_Wtrc",
+        "ai:menu/Live PSAdapter_plugin_PstE",
+        "ai:menu/Live PSAdapter_plugin_Spng",
+        "ai:menu/Live PSAdapter_plugin_SmdS",
+        "ai:menu/Live PSAdapter_plugin_RghP",
+        "ai:menu/Live PSAdapter_plugin_PntD",
+        "ai:menu/Live PSAdapter_plugin_FlmG",
+        "ai:menu/Live PSAdapter_plugin_PltK",
+        "ai:menu/Live PSAdapter_plugin_NGlw"
+      ],
+      "before": "未选图稿，效果 已打开",
+      "action": "在父菜单内移到 艺术效果 (290, 548.67)，悬停约 0.56 秒后检查",
+      "result": "外框 145.33 × 354。共 15 行，灰显 0 行。",
+      "state": "menu-effect-15",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUEFFECT-018",
+      "covers": [
+        "ai:menu/Live PSAdapter_plugin_NTSC",
+        "ai:menu/Live PSAdapter_plugin_Dntr"
+      ],
+      "before": "未选图稿，效果 已打开",
+      "action": "在父菜单内移到 视频 (290, 572)，悬停约 0.56 秒后检查",
+      "result": "外框 148 × 50.67。共 2 行，灰显 0 行。",
+      "state": "menu-effect-16",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUEFFECT-019",
+      "covers": [
+        "ai:menu/Live PSAdapter_plugin_GlwE"
+      ],
+      "before": "未选图稿，效果 已打开",
+      "action": "在父菜单内移到 风格化 (290, 595.33)，悬停约 0.56 秒后检查",
+      "result": "外框 145.33 × 27.33。共 1 行，灰显 0 行。",
+      "state": "menu-effect-17",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUEFFECT-020",
+      "covers": [
+        "ai:menu/Adobe Apply Last Effect",
+        "ai:menu/Adobe Last Effect",
+        "ai:menu/Live Rasterize Effect Setting",
+        "ai:menu/#-2147483614",
+        "ai:menu/Live Rasterize",
+        "ai:menu/Live Trim Marks",
+        "ai:menu/#-2147483626",
+        "ai:menu/Live PSAdapter_plugin_GEfc"
+      ],
+      "before": "已选两个矩形",
+      "action": "单击菜单栏 效果 (384, 16.67)",
+      "result": "外框 304 × 609.33。共 25 行，灰显 4 行。勾选、灰显和名称均未见变化。",
+      "state": "menu-effect-ab",
+      "status": "实测"
+    }
+  ]
+}

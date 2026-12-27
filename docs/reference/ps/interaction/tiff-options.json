@@ -1,0 +1,438 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-TIFFOPTIONS-001",
+      "covers": [
+        "ps:menu/file-33"
+      ],
+      "start": "RGB 8 位 1280 × 900 px，普通像素层在背景上，未存储的新文档",
+      "action": "文件 → 存储副本，保存类型选 TIFF，填入未占用的临时名称，点保存",
+      "result": "窗口 883 × 523 物理像素，折算 588.67 × 348.67 px。左列图像压缩选无，另有 LZW、ZIP、JPEG。品质框空，下拉显示最大值，滑轨和两框均灰显。金字塔和 BigTIFF 未勾，透明度灰显。右列像素顺序选隔行 RGBRGB，字节顺序选 IBM PC，图层压缩选 RLE。",
+      "screenshot": "tiff-options.png"
+    },
+    {
+      "id": "PS-TIFFOPTIONS-002",
+      "covers": [
+        "ps:menu/file-33"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        883,
+        523
+      ],
+      "size": [
+        588.67,
+        348.67
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "无",
+          "rect": [
+            27.33,
+            62.0,
+            70.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "LZW",
+          "rect": [
+            27.33,
+            88.0,
+            78.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "ZIP",
+          "rect": [
+            27.33,
+            114.67,
+            74.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "JPEG",
+          "rect": [
+            27.33,
+            141.33,
+            80.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "品质",
+          "rect": [
+            42.0,
+            174.0,
+            54.67,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "品质",
+          "rect": [
+            108.0,
+            173.33,
+            22.0,
+            14.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "品质档位",
+          "rect": [
+            140.67,
+            170.67,
+            68.67,
+            21.33
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Static",
+          "label": "小文件",
+          "rect": [
+            42.0,
+            200.67,
+            42.0,
+            12.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "大文件",
+          "rect": [
+            206.67,
+            200.67,
+            42.0,
+            12.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "存储图像金字塔",
+          "rect": [
+            25.33,
+            260.0,
+            157.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "存储透明度",
+          "rect": [
+            25.33,
+            286.67,
+            157.33,
+            18.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "使用 BigTIFF 格式",
+          "rect": [
+            25.33,
+            312.67,
+            157.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "隔行 (RGBRGB)",
+          "rect": [
+            292.0,
+            62.0,
+            142.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "每通道 (RRGGBB)",
+          "rect": [
+            292.0,
+            88.0,
+            157.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "IBM PC",
+          "rect": [
+            292.0,
+            146.67,
+            92.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "Macintosh",
+          "rect": [
+            292.0,
+            173.33,
+            112.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "RLE",
+          "rect": [
+            292.0,
+            231.33,
+            201.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "ZIP",
+          "rect": [
+            292.0,
+            258.0,
+            198.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "扔掉图层并存储拷贝",
+          "rect": [
+            292.0,
+            284.67,
+            153.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            518.67,
+            46.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            518.67,
+            80.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#E1E1E1",
+        "#292929",
+        "#262626",
+        "#3C3C3C",
+        "#2D2D2D"
+      ],
+      "ink": [
+        {
+          "label": "品质滑轨",
+          "rect": [
+            50.0,
+            224.67,
+            190.67,
+            3.33
+          ]
+        }
+      ],
+      "screenshot": "tiff-options.png",
+      "fields": [
+        {
+          "label": "品质",
+          "display": null
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 360154
+        },
+        {
+          "color": "#292929",
+          "pixels": 3739
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 3635
+        },
+        {
+          "color": "#262626",
+          "pixels": 3632
+        },
+        {
+          "color": "#2D2D2D",
+          "pixels": 1814
+        },
+        {
+          "color": "#575757",
+          "pixels": 1452
+        },
+        {
+          "color": "#AF7832",
+          "pixels": 821
+        },
+        {
+          "color": "#CCCCCC",
+          "pixels": 804
+        }
+      ]
+    }
+  ]
+}

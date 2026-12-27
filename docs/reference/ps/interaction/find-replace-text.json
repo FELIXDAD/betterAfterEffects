@@ -1,0 +1,325 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-FINDREPLACETEXT-001",
+      "covers": [
+        "ps:menu/edit-3393"
+      ],
+      "start": "RGB 8 位，选中脚本新建的 48 点横排点文字图层",
+      "action": "编辑 → 查找和替换文本",
+      "result": "窗口 688 × 343 物理像素，折算 458.67 × 228.67 px。查找和替换两个文本框都为空，上框有蓝色焦点边。搜索所有图层、向前、忽略重音已勾。区分大小写和全字匹配未勾。右边只有完成可用，查找下一个、更改、更改全部、更改/查找均禁用。",
+      "screenshot": "find-replace-text.png"
+    },
+    {
+      "id": "PS-FINDREPLACETEXT-002",
+      "covers": [
+        "ps:menu/edit-3393"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        688,
+        343
+      ],
+      "size": [
+        458.67,
+        228.67
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "查找内容",
+          "rect": [
+            17.33,
+            40.0,
+            79.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "查找内容",
+          "rect": [
+            20.0,
+            58.0,
+            278.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "更改为",
+          "rect": [
+            17.33,
+            85.33,
+            66.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "更改为",
+          "rect": [
+            20.0,
+            103.33,
+            278.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "搜索所有图层",
+          "rect": [
+            22.0,
+            137.33,
+            134.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "向前",
+          "rect": [
+            22.0,
+            160.0,
+            82.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "区分大小写",
+          "rect": [
+            175.33,
+            137.33,
+            120.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "全字匹配",
+          "rect": [
+            175.33,
+            160.0,
+            111.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "忽略重音",
+          "rect": [
+            175.33,
+            182.67,
+            108.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "完成",
+          "rect": [
+            320.67,
+            40.0,
+            116.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "查找下一个",
+          "rect": [
+            320.67,
+            81.33,
+            116.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "更改",
+          "rect": [
+            320.67,
+            115.33,
+            116.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "更改全部",
+          "rect": [
+            320.67,
+            150.0,
+            116.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "更改/查找",
+          "rect": [
+            320.67,
+            184.67,
+            116.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#3C3C3C",
+        "#383838",
+        "#E1E1E1",
+        "#171717"
+      ],
+      "ink": [],
+      "screenshot": "find-replace-text.png",
+      "fields": [
+        {
+          "label": "查找内容",
+          "display": null
+        },
+        {
+          "label": "更改为",
+          "display": null
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 142607
+        },
+        {
+          "color": "#292929",
+          "pixels": 26288
+        },
+        {
+          "color": "#383838",
+          "pixels": 1126
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 1025
+        },
+        {
+          "color": "#474747",
+          "pixels": 917
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 917
+        },
+        {
+          "color": "#3B3B3B",
+          "pixels": 732
+        },
+        {
+          "color": "#CCCCCC",
+          "pixels": 633
+        }
+      ]
+    }
+  ]
+}

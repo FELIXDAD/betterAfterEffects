@@ -24,6 +24,7 @@ mod draw;
 mod drawing;
 mod list;
 mod menus;
+pub mod once;
 mod panel;
 pub mod pictures;
 mod read;

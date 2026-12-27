@@ -53,6 +53,7 @@ pub fn filled(
     let count = usize::from(format.side) * usize::from(format.side);
     let record = Record::new(format, pixel.repeat(count));
     let record = record.ok_or_else(|| fail("the color does not fit the document"))?;
+    blocks.room().map_err(fail)?;
     let name = blocks.put(record);
     let [across, down] = size.map(|v| v.div_ceil(u32::from(format.side)) as i32);
     let mut tiles = Tiles::new(format);

@@ -1,0 +1,1925 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "panel": "高级工具栏分组菜单",
+  "english": "Advanced Toolbar Flyouts",
+  "method": "坐标和尺寸均为系统缩放 100% 的 px，由实测物理像素除以 1.5，保留至多两位小数。矩形为左、上、宽、高。以各截图左上角为原点。画布缩放不影响界面读数。",
+  "status": "已测双列高级工具栏的 19 个分组菜单，共 78 个可见项。未量长按时间、移出、拆分后的宽高及按键行为。",
+  "states": {
+    "slot-1": {
+      "screenshot": "slot-1.png",
+      "contentAreas": [],
+      "editorFaces": [],
+      "size": [172.67, 48.67],
+      "colors": [
+        "#323232",
+        "#3E3E3E",
+        "#2A2A2A",
+        "#B6B6B6",
+        "#363636",
+        "#8E8E8E"
+      ],
+      "edges": [],
+      "textHeights": [],
+      "editBoxes": [],
+      "visibleGroups": [
+        [8.0, 10.0, 6.0, 6.0],
+        [26.0, 4.0, 12.0, 17.33],
+        [46.0, 6.0, 78.0, 12.0],
+        [136.67, 6.0, 14.67, 12.0],
+        [166.0, 22.0, 2.67, 4.0],
+        [26.0, 28.0, 15.33, 17.33],
+        [46.0, 30.0, 78.0, 12.0]
+      ],
+      "label": "直接选择组",
+      "button": [55.33, 78.67],
+      "origin": [70.67, 66.67],
+      "rows": [
+        {
+          "toolId": "ai:tool/Adobe Direct Select Tool",
+          "catalogSlot": "1",
+          "index": 1,
+          "label": "直接选择工具",
+          "english": "Direct Selection Tool",
+          "shortcut": "A",
+          "marker": [8.0, 10.0, 6.0, 6.0],
+          "icon": [26.0, 4.0, 12.0, 17.33],
+          "text": [46.0, 6.0, 78.0, 12.0],
+          "shortcutText": [136.67, 6.0, 14.67, 12.0]
+        },
+        {
+          "toolId": "ai:tool/Adobe Direct Object Select Tool",
+          "catalogSlot": "1.1",
+          "index": 2,
+          "label": "编组选择工具",
+          "english": "Group Selection Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [26.0, 28.0, 15.33, 17.33],
+          "text": [46.0, 30.0, 78.0, 12.0],
+          "shortcutText": null
+        }
+      ],
+      "sideArrow": [166.0, 22.0, 2.67, 4.0]
+    },
+    "slot-4": {
+      "screenshot": "slot-4.png",
+      "contentAreas": [],
+      "editorFaces": [],
+      "size": [186.0, 96.67],
+      "colors": [
+        "#323232",
+        "#2A2A2A",
+        "#3E3E3E",
+        "#B6B6B6",
+        "#363636",
+        "#8E8E8E"
+      ],
+      "edges": [],
+      "textHeights": [],
+      "editBoxes": [],
+      "visibleGroups": [
+        [8.0, 10.0, 6.0, 6.0],
+        [22.67, 4.67, 16.0, 16.0],
+        [46.0, 6.0, 52.0, 12.0],
+        [150.0, 6.0, 14.67, 12.0],
+        [20.0, 28.0, 20.67, 16.67],
+        [46.0, 30.0, 78.0, 12.0],
+        [150.0, 30.0, 15.33, 12.0],
+        [179.33, 46.0, 2.67, 4.0],
+        [20.0, 52.67, 20.67, 16.0],
+        [46.0, 54.0, 78.0, 12.0],
+        [150.0, 54.0, 15.33, 12.0],
+        [26.0, 76.0, 12.0, 16.67],
+        [46.0, 78.0, 52.0, 12.0],
+        [111.33, 78.0, 54.0, 12.0]
+      ],
+      "label": "钢笔组",
+      "button": [25.33, 126.67],
+      "origin": [40.67, 114.67],
+      "rows": [
+        {
+          "toolId": "ai:tool/Adobe Pen Tool",
+          "catalogSlot": "4",
+          "index": 1,
+          "label": "钢笔工具",
+          "english": "Pen Tool",
+          "shortcut": "P",
+          "marker": [8.0, 10.0, 6.0, 6.0],
+          "icon": [22.67, 4.67, 16.0, 16.0],
+          "text": [46.0, 6.0, 52.0, 12.0],
+          "shortcutText": [150.0, 6.0, 14.67, 12.0]
+        },
+        {
+          "toolId": "ai:tool/Adobe Add Anchor Point Tool",
+          "catalogSlot": "4.1",
+          "index": 2,
+          "label": "添加锚点工具",
+          "english": "Add Anchor Point Tool",
+          "shortcut": "+",
+          "marker": null,
+          "icon": [20.0, 28.0, 20.67, 16.67],
+          "text": [46.0, 30.0, 78.0, 12.0],
+          "shortcutText": [150.0, 30.0, 15.33, 12.0]
+        },
+        {
+          "toolId": "ai:tool/Adobe Delete Anchor Point Tool",
+          "catalogSlot": "4.2",
+          "index": 3,
+          "label": "删除锚点工具",
+          "english": "Delete Anchor Point Tool",
+          "shortcut": "-",
+          "marker": null,
+          "icon": [20.0, 52.67, 20.67, 16.0],
+          "text": [46.0, 54.0, 78.0, 12.0],
+          "shortcutText": [150.0, 54.0, 15.33, 12.0]
+        },
+        {
+          "toolId": "ai:tool/Adobe Anchor Point Tool",
+          "catalogSlot": "4.3",
+          "index": 4,
+          "label": "锚点工具",
+          "english": "Anchor Point Tool",
+          "shortcut": "Shift+C",
+          "marker": null,
+          "icon": [26.0, 76.0, 12.0, 16.67],
+          "text": [46.0, 78.0, 52.0, 12.0],
+          "shortcutText": [111.33, 78.0, 54.0, 12.0]
+        }
+      ],
+      "sideArrow": [179.33, 46.0, 2.67, 4.0]
+    },
+    "slot-6": {
+      "screenshot": "slot-6.png",
+      "contentAreas": [],
+      "editorFaces": [],
+      "size": [212.0, 168.67],
+      "colors": [
+        "#323232",
+        "#2A2A2A",
+        "#3E3E3E",
+        "#B6B6B6",
+        "#8E8E8E",
+        "#363636"
+      ],
+      "edges": [],
+      "textHeights": [],
+      "editBoxes": [],
+      "visibleGroups": [
+        [8.0, 10.0, 6.0, 6.0],
+        [24.0, 5.33, 14.0, 14.0],
+        [46.0, 6.0, 52.0, 12.0],
+        [176.0, 6.0, 14.67, 12.0],
+        [21.33, 28.0, 19.33, 16.67],
+        [47.33, 30.0, 76.67, 12.0],
+        [22.0, 52.0, 18.67, 16.67],
+        [46.0, 54.0, 78.0, 12.0],
+        [21.33, 77.33, 18.0, 14.0],
+        [46.0, 78.0, 78.0, 12.0],
+        [205.33, 82.0, 2.67, 4.0],
+        [21.33, 100.0, 19.33, 16.67],
+        [46.0, 102.67, 104.0, 12.0],
+        [22.0, 124.0, 16.0, 16.67],
+        [46.0, 126.67, 104.0, 12.0],
+        [22.67, 148.0, 16.67, 16.67],
+        [46.0, 150.67, 78.0, 12.0],
+        [137.33, 150.67, 54.0, 12.0]
+      ],
+      "label": "文字组",
+      "button": [25.33, 150.67],
+      "origin": [40.67, 138.67],
+      "rows": [
+        {
+          "toolId": "ai:tool/Adobe Type Tool",
+          "catalogSlot": "6",
+          "index": 1,
+          "label": "文字工具",
+          "english": "Type Tool",
+          "shortcut": "T",
+          "marker": [8.0, 10.0, 6.0, 6.0],
+          "icon": [24.0, 5.33, 14.0, 14.0],
+          "text": [46.0, 6.0, 52.0, 12.0],
+          "shortcutText": [176.0, 6.0, 14.67, 12.0]
+        },
+        {
+          "toolId": "ai:tool/Adobe Area Type Tool",
+          "catalogSlot": "6.1",
+          "index": 2,
+          "label": "区域文字工具",
+          "english": "Area Type Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [21.33, 28.0, 19.33, 16.67],
+          "text": [47.33, 30.0, 76.67, 12.0],
+          "shortcutText": null
+        },
+        {
+          "toolId": "ai:tool/Adobe Path Type Tool",
+          "catalogSlot": "6.2",
+          "index": 3,
+          "label": "路径文字工具",
+          "english": "Type on a Path Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [22.0, 52.0, 18.67, 16.67],
+          "text": [46.0, 54.0, 78.0, 12.0],
+          "shortcutText": null
+        },
+        {
+          "toolId": "ai:tool/Adobe Vertical Type Tool",
+          "catalogSlot": "6.3",
+          "index": 4,
+          "label": "直排文字工具",
+          "english": "Vertical Type Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [21.33, 77.33, 18.0, 14.0],
+          "text": [46.0, 78.0, 78.0, 12.0],
+          "shortcutText": null
+        },
+        {
+          "toolId": "ai:tool/Adobe Vertical Area Type Tool",
+          "catalogSlot": "6.4",
+          "index": 5,
+          "label": "直排区域文字工具",
+          "english": "Vertical Area Type Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [21.33, 100.0, 19.33, 16.67],
+          "text": [46.0, 102.67, 104.0, 12.0],
+          "shortcutText": null
+        },
+        {
+          "toolId": "ai:tool/Adobe Vertical Path Type Tool",
+          "catalogSlot": "6.5",
+          "index": 6,
+          "label": "直排路径文字工具",
+          "english": "Vertical Type on a Path Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [22.0, 124.0, 16.0, 16.67],
+          "text": [46.0, 126.67, 104.0, 12.0],
+          "shortcutText": null
+        },
+        {
+          "toolId": "ai:tool/Adobe Touch Type Tool",
+          "catalogSlot": "6.6",
+          "index": 7,
+          "label": "修饰文字工具",
+          "english": "Touch Type Tool",
+          "shortcut": "Shift+T",
+          "marker": null,
+          "icon": [22.67, 148.0, 16.67, 16.67],
+          "text": [46.0, 150.67, 78.0, 12.0],
+          "shortcutText": [137.33, 150.67, 54.0, 12.0]
+        }
+      ],
+      "sideArrow": [205.33, 82.0, 2.67, 4.0]
+    },
+    "slot-7": {
+      "screenshot": "slot-7.png",
+      "contentAreas": [],
+      "editorFaces": [],
+      "size": [166.0, 120.67],
+      "colors": [
+        "#323232",
+        "#2A2A2A",
+        "#3E3E3E",
+        "#B6B6B6",
+        "#8E8E8E",
+        "#747474"
+      ],
+      "edges": [],
+      "textHeights": [],
+      "editBoxes": [],
+      "visibleGroups": [
+        [8.0, 10.0, 6.0, 6.0],
+        [23.33, 4.67, 15.33, 15.33],
+        [46.0, 6.0, 64.67, 12.0],
+        [130.0, 6.0, 14.67, 12.0],
+        [24.0, 29.33, 14.0, 14.0],
+        [46.0, 30.0, 52.0, 12.0],
+        [22.67, 53.33, 16.67, 14.0],
+        [46.0, 54.0, 65.33, 12.0],
+        [159.33, 58.0, 2.67, 4.0],
+        [22.67, 77.33, 16.67, 13.33],
+        [46.0, 78.0, 78.0, 12.0],
+        [22.67, 100.0, 16.67, 16.67],
+        [46.0, 102.67, 91.33, 12.0]
+      ],
+      "label": "直线段组",
+      "button": [55.33, 150.67],
+      "origin": [70.67, 138.67],
+      "rows": [
+        {
+          "toolId": "ai:tool/Adobe Line Tool",
+          "catalogSlot": "7",
+          "index": 1,
+          "label": "直线段工具",
+          "english": "Line Segment Tool",
+          "shortcut": "\\",
+          "marker": [8.0, 10.0, 6.0, 6.0],
+          "icon": [23.33, 4.67, 15.33, 15.33],
+          "text": [46.0, 6.0, 64.67, 12.0],
+          "shortcutText": [130.0, 6.0, 14.67, 12.0]
+        },
+        {
+          "toolId": "ai:tool/Adobe Arc Tool",
+          "catalogSlot": "7.1",
+          "index": 2,
+          "label": "弧形工具",
+          "english": "Arc Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [24.0, 29.33, 14.0, 14.0],
+          "text": [46.0, 30.0, 52.0, 12.0],
+          "shortcutText": null
+        },
+        {
+          "toolId": "ai:tool/Adobe Shape Construction Spiral Tool",
+          "catalogSlot": "7.2",
+          "index": 3,
+          "label": "螺旋线工具",
+          "english": "Spiral Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [22.67, 53.33, 16.67, 14.0],
+          "text": [46.0, 54.0, 64.67, 12.0],
+          "shortcutText": null
+        },
+        {
+          "toolId": "ai:tool/Adobe Rectangular Grid Tool",
+          "catalogSlot": "7.3",
+          "index": 4,
+          "label": "矩形网格工具",
+          "english": "Rectangular Grid Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [22.67, 77.33, 16.67, 13.33],
+          "text": [46.0, 78.0, 78.0, 12.0],
+          "shortcutText": null
+        },
+        {
+          "toolId": "ai:tool/Adobe Polar Grid Tool",
+          "catalogSlot": "7.4",
+          "index": 5,
+          "label": "极坐标网格工具",
+          "english": "Polar Grid Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [22.67, 100.0, 16.67, 16.67],
+          "text": [46.0, 102.67, 90.67, 12.0],
+          "shortcutText": null
+        }
+      ],
+      "sideArrow": [159.33, 58.0, 2.67, 4.0]
+    },
+    "slot-8": {
+      "screenshot": "slot-8.png",
+      "contentAreas": [],
+      "editorFaces": [],
+      "size": [152.67, 144.67],
+      "colors": [
+        "#323232",
+        "#2A2A2A",
+        "#505050",
+        "#3E3E3E",
+        "#363636",
+        "#B6B6B6"
+      ],
+      "edges": [],
+      "textHeights": [],
+      "editBoxes": [],
+      "visibleGroups": [
+        [8.0, 10.0, 6.0, 6.0],
+        [22.67, 5.33, 16.67, 14.0],
+        [46.0, 6.0, 52.0, 12.0],
+        [116.67, 6.0, 14.67, 12.0],
+        [22.67, 29.33, 16.67, 14.0],
+        [46.67, 30.0, 77.33, 12.0],
+        [22.0, 53.33, 18.0, 14.0],
+        [46.0, 54.0, 52.0, 12.0],
+        [116.67, 54.0, 15.33, 12.0],
+        [146.0, 70.0, 2.67, 4.0],
+        [22.67, 77.33, 16.67, 14.67],
+        [46.67, 78.0, 64.67, 12.0],
+        [22.67, 100.67, 16.67, 15.33],
+        [46.0, 102.67, 52.0, 12.0],
+        [22.67, 124.0, 16.67, 16.67],
+        [46.0, 126.67, 52.0, 12.0]
+      ],
+      "label": "矩形组",
+      "button": [25.33, 174.67],
+      "origin": [40.67, 162.67],
+      "rows": [
+        {
+          "toolId": "ai:tool/Adobe Rectangle Shape Tool",
+          "catalogSlot": "8",
+          "index": 1,
+          "label": "矩形工具",
+          "english": "Rectangle Tool",
+          "shortcut": "M",
+          "marker": [8.0, 10.0, 6.0, 6.0],
+          "icon": [22.67, 5.33, 16.67, 14.0],
+          "text": [46.0, 6.0, 52.0, 12.0],
+          "shortcutText": [116.67, 6.0, 14.67, 12.0]
+        },
+        {
+          "toolId": "ai:tool/Adobe Rounded Rectangle Tool",
+          "catalogSlot": "8.1",
+          "index": 2,
+          "label": "圆角矩形工具",
+          "english": "Rounded Rectangle Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [22.67, 29.33, 16.67, 14.0],
+          "text": [47.33, 30.0, 76.67, 12.0],
+          "shortcutText": null
+        },
+        {
+          "toolId": "ai:tool/Adobe Ellipse Shape Tool",
+          "catalogSlot": "8.2",
+          "index": 3,
+          "label": "椭圆工具",
+          "english": "Ellipse Tool",
+          "shortcut": "L",
+          "marker": null,
+          "icon": [22.0, 53.33, 18.0, 14.0],
+          "text": [46.0, 54.0, 52.0, 12.0],
+          "shortcutText": [116.67, 54.0, 15.33, 12.0]
+        },
+        {
+          "toolId": "ai:tool/Adobe Shape Construction Regular Polygon Tool",
+          "catalogSlot": "8.3",
+          "index": 4,
+          "label": "多边形工具",
+          "english": "Polygon Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [22.67, 77.33, 16.67, 14.67],
+          "text": [46.67, 78.0, 64.0, 12.0],
+          "shortcutText": null
+        },
+        {
+          "toolId": "ai:tool/Adobe Shape Construction Star Tool",
+          "catalogSlot": "8.4",
+          "index": 5,
+          "label": "星形工具",
+          "english": "Star Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [22.67, 100.67, 16.67, 15.33],
+          "text": [46.0, 102.67, 52.0, 12.0],
+          "shortcutText": null
+        },
+        {
+          "toolId": "ai:tool/Adobe Flare Tool",
+          "catalogSlot": "8.5",
+          "index": 6,
+          "label": "光晕工具",
+          "english": "Flare Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [22.67, 124.0, 16.67, 16.67],
+          "text": [46.0, 126.67, 52.0, 12.0],
+          "shortcutText": null
+        }
+      ],
+      "sideArrow": [146.0, 70.0, 2.67, 4.0]
+    },
+    "slot-9": {
+      "screenshot": "slot-9.png",
+      "contentAreas": [],
+      "editorFaces": [],
+      "size": [212.0, 48.67],
+      "colors": [
+        "#323232",
+        "#3E3E3E",
+        "#2A2A2A",
+        "#B6B6B6",
+        "#505050",
+        "#363636"
+      ],
+      "edges": [],
+      "textHeights": [],
+      "editBoxes": [],
+      "visibleGroups": [
+        [8.0, 10.0, 6.0, 6.0],
+        [22.67, 4.0, 16.67, 16.67],
+        [46.67, 6.0, 51.33, 12.0],
+        [176.0, 6.0, 14.67, 12.0],
+        [205.33, 22.0, 2.67, 4.0],
+        [22.67, 28.0, 18.67, 15.33],
+        [46.0, 30.0, 78.0, 12.0],
+        [137.33, 30.0, 54.0, 12.0]
+      ],
+      "label": "画笔组",
+      "button": [55.33, 174.67],
+      "origin": [70.67, 162.67],
+      "rows": [
+        {
+          "toolId": "ai:tool/Adobe Brush Tool",
+          "catalogSlot": "9",
+          "index": 1,
+          "label": "画笔工具",
+          "english": "Paintbrush Tool",
+          "shortcut": "B",
+          "marker": [8.0, 10.0, 6.0, 6.0],
+          "icon": [22.67, 4.0, 16.67, 16.67],
+          "text": [46.67, 6.0, 51.33, 12.0],
+          "shortcutText": [176.0, 6.0, 14.67, 12.0]
+        },
+        {
+          "toolId": "ai:tool/Adobe Blob Brush Tool",
+          "catalogSlot": "9.1",
+          "index": 2,
+          "label": "斑点画笔工具",
+          "english": "Blob Brush Tool",
+          "shortcut": "Shift+B",
+          "marker": null,
+          "icon": [22.67, 28.0, 18.67, 15.33],
+          "text": [46.0, 30.0, 78.0, 12.0],
+          "shortcutText": [137.33, 30.0, 54.0, 12.0]
+        }
+      ],
+      "sideArrow": [205.33, 22.0, 2.67, 4.0]
+    },
+    "slot-10": {
+      "screenshot": "slot-10.png",
+      "contentAreas": [],
+      "editorFaces": [],
+      "size": [204.67, 120.67],
+      "colors": [
+        "#323232",
+        "#2A2A2A",
+        "#3E3E3E",
+        "#B6B6B6",
+        "#363636",
+        "#8E8E8E"
+      ],
+      "edges": [],
+      "textHeights": [],
+      "editBoxes": [],
+      "visibleGroups": [
+        [8.0, 10.0, 6.0, 6.0],
+        [20.67, 5.33, 21.33, 15.33],
+        [46.0, 7.33, 38.67, 11.33],
+        [92.0, 6.0, 25.33, 12.0],
+        [130.0, 6.0, 53.33, 12.0],
+        [20.0, 27.33, 19.33, 17.33],
+        [46.0, 30.0, 52.0, 12.0],
+        [168.67, 30.0, 15.33, 12.0],
+        [22.67, 52.0, 16.67, 16.67],
+        [46.0, 54.0, 52.0, 12.0],
+        [198.0, 58.0, 2.67, 4.0],
+        [22.67, 76.0, 16.67, 16.67],
+        [46.0, 77.33, 91.33, 12.67],
+        [20.67, 100.67, 19.33, 15.33],
+        [46.0, 102.67, 52.0, 12.0]
+      ],
+      "label": "Shaper组",
+      "button": [25.33, 198.67],
+      "origin": [40.67, 186.67],
+      "rows": [
+        {
+          "toolId": "ai:tool/Adobe Shaper Tool",
+          "catalogSlot": "10",
+          "index": 1,
+          "label": "Shaper 工具",
+          "english": "Shaper Tool",
+          "shortcut": "Shift+N",
+          "marker": [8.0, 10.0, 6.0, 6.0],
+          "icon": [20.67, 5.33, 21.33, 15.33],
+          "text": [46.0, 6.0, 71.33, 12.67],
+          "shortcutText": [130.0, 6.0, 53.33, 12.0]
+        },
+        {
+          "toolId": "ai:tool/Adobe Freehand Tool",
+          "catalogSlot": "10.1",
+          "index": 2,
+          "label": "铅笔工具",
+          "english": "Pencil Tool",
+          "shortcut": "N",
+          "marker": null,
+          "icon": [20.0, 27.33, 19.33, 17.33],
+          "text": [46.0, 30.0, 52.0, 12.0],
+          "shortcutText": [168.67, 30.0, 15.33, 12.0]
+        },
+        {
+          "toolId": "ai:tool/Adobe Freehand Smooth Tool",
+          "catalogSlot": "10.2",
+          "index": 3,
+          "label": "平滑工具",
+          "english": "Smooth Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [22.67, 52.0, 16.67, 16.67],
+          "text": [46.0, 54.0, 52.0, 12.0],
+          "shortcutText": null
+        },
+        {
+          "toolId": "ai:tool/Adobe Freehand Erase Tool",
+          "catalogSlot": "10.3",
+          "index": 4,
+          "label": "路径橡皮擦工具",
+          "english": "Path Eraser Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [22.67, 76.0, 16.67, 16.67],
+          "text": [46.0, 77.33, 90.67, 12.67],
+          "shortcutText": null
+        },
+        {
+          "toolId": "ai:tool/Adobe Corner Join Tool",
+          "catalogSlot": "10.4",
+          "index": 5,
+          "label": "连接工具",
+          "english": "Join Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [20.67, 100.67, 19.33, 15.33],
+          "text": [46.0, 102.67, 52.0, 12.0],
+          "shortcutText": null
+        }
+      ],
+      "sideArrow": [198.0, 58.0, 2.67, 4.0]
+    },
+    "slot-11": {
+      "screenshot": "slot-11.png",
+      "contentAreas": [],
+      "editorFaces": [],
+      "size": [198.67, 72.67],
+      "colors": [
+        "#323232",
+        "#2A2A2A",
+        "#3E3E3E",
+        "#B6B6B6",
+        "#363636",
+        "#8E8E8E"
+      ],
+      "edges": [],
+      "textHeights": [],
+      "editBoxes": [],
+      "visibleGroups": [
+        [8.0, 10.0, 6.0, 6.0],
+        [22.67, 3.33, 17.33, 17.33],
+        [46.0, 5.33, 64.67, 12.67],
+        [124.0, 6.0, 53.33, 12.0],
+        [22.0, 28.0, 18.0, 16.67],
+        [46.0, 30.0, 52.0, 12.0],
+        [162.67, 30.0, 15.33, 12.0],
+        [192.0, 34.0, 2.67, 4.0],
+        [22.0, 52.0, 18.0, 16.67],
+        [46.0, 54.0, 65.33, 12.0]
+      ],
+      "label": "橡皮擦组",
+      "button": [55.33, 198.67],
+      "origin": [70.67, 186.67],
+      "rows": [
+        {
+          "toolId": "ai:tool/Adobe Eraser Tool",
+          "catalogSlot": "11",
+          "index": 1,
+          "label": "橡皮擦工具",
+          "english": "Eraser Tool",
+          "shortcut": "Shift+E",
+          "marker": [8.0, 10.0, 6.0, 6.0],
+          "icon": [22.67, 3.33, 17.33, 17.33],
+          "text": [46.0, 5.33, 64.67, 12.67],
+          "shortcutText": [124.0, 6.0, 53.33, 12.0]
+        },
+        {
+          "toolId": "ai:tool/Adobe Scissors Tool",
+          "catalogSlot": "11.1",
+          "index": 2,
+          "label": "剪刀工具",
+          "english": "Scissors Tool",
+          "shortcut": "C",
+          "marker": null,
+          "icon": [22.0, 28.0, 18.0, 16.67],
+          "text": [46.0, 30.0, 52.0, 12.0],
+          "shortcutText": [162.67, 30.0, 15.33, 12.0]
+        },
+        {
+          "toolId": "ai:tool/Adobe Knife Tool",
+          "catalogSlot": "11.2",
+          "index": 3,
+          "label": "美工刀工具",
+          "english": "Knife Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [22.0, 52.0, 18.0, 16.67],
+          "text": [46.0, 54.0, 64.67, 12.0],
+          "shortcutText": null
+        }
+      ],
+      "sideArrow": [192.0, 34.0, 2.67, 4.0]
+    },
+    "slot-12": {
+      "screenshot": "slot-12.png",
+      "contentAreas": [],
+      "editorFaces": [],
+      "size": [146.67, 48.67],
+      "colors": [
+        "#323232",
+        "#3E3E3E",
+        "#2A2A2A",
+        "#B6B6B6",
+        "#363636",
+        "#747474"
+      ],
+      "edges": [],
+      "textHeights": [],
+      "editBoxes": [],
+      "visibleGroups": [
+        [8.0, 10.0, 6.0, 6.0],
+        [23.33, 4.0, 16.0, 16.67],
+        [46.0, 6.0, 52.0, 12.0],
+        [110.67, 6.0, 14.67, 12.0],
+        [140.0, 22.0, 2.67, 4.0],
+        [22.0, 28.0, 17.33, 15.33],
+        [46.0, 30.0, 52.0, 12.0],
+        [110.67, 30.0, 15.33, 12.0]
+      ],
+      "label": "旋转组",
+      "button": [25.33, 222.67],
+      "origin": [40.67, 210.67],
+      "rows": [
+        {
+          "toolId": "ai:tool/Adobe Rotate Tool",
+          "catalogSlot": "12",
+          "index": 1,
+          "label": "旋转工具",
+          "english": "Rotate Tool",
+          "shortcut": "R",
+          "marker": [8.0, 10.0, 6.0, 6.0],
+          "icon": [23.33, 4.0, 16.0, 16.67],
+          "text": [46.0, 6.0, 52.0, 12.0],
+          "shortcutText": [110.67, 6.0, 14.67, 12.0]
+        },
+        {
+          "toolId": "ai:tool/Adobe Reflect Tool",
+          "catalogSlot": "12.1",
+          "index": 2,
+          "label": "镜像工具",
+          "english": "Reflect Tool",
+          "shortcut": "O",
+          "marker": null,
+          "icon": [22.0, 28.0, 17.33, 15.33],
+          "text": [46.0, 30.0, 52.0, 12.0],
+          "shortcutText": [110.67, 30.0, 15.33, 12.0]
+        }
+      ],
+      "sideArrow": [140.0, 22.0, 2.67, 4.0]
+    },
+    "slot-13": {
+      "screenshot": "slot-13.png",
+      "contentAreas": [],
+      "editorFaces": [],
+      "size": [172.67, 72.67],
+      "colors": [
+        "#323232",
+        "#2A2A2A",
+        "#3E3E3E",
+        "#B6B6B6",
+        "#363636",
+        "#747474"
+      ],
+      "edges": [],
+      "textHeights": [],
+      "editBoxes": [],
+      "visibleGroups": [
+        [8.0, 10.0, 6.0, 6.0],
+        [22.0, 4.0, 18.0, 16.67],
+        [47.33, 6.0, 76.67, 12.0],
+        [136.67, 6.0, 14.67, 12.0],
+        [22.67, 27.33, 17.33, 17.33],
+        [46.0, 30.0, 52.0, 12.0],
+        [166.0, 34.0, 2.67, 4.0],
+        [20.67, 52.0, 20.67, 16.67],
+        [46.0, 54.0, 52.0, 12.0]
+      ],
+      "label": "比例缩放组",
+      "button": [55.33, 222.67],
+      "origin": [70.67, 210.67],
+      "rows": [
+        {
+          "toolId": "ai:tool/Adobe Scale Tool",
+          "catalogSlot": "13",
+          "index": 1,
+          "label": "比例缩放工具",
+          "english": "Scale Tool",
+          "shortcut": "S",
+          "marker": [8.0, 10.0, 6.0, 6.0],
+          "icon": [22.0, 4.0, 18.0, 16.67],
+          "text": [47.33, 6.0, 76.67, 12.0],
+          "shortcutText": [136.67, 6.0, 14.67, 12.0]
+        },
+        {
+          "toolId": "ai:tool/Adobe Shear Tool",
+          "catalogSlot": "13.1",
+          "index": 2,
+          "label": "倾斜工具",
+          "english": "Shear Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [22.67, 27.33, 17.33, 17.33],
+          "text": [46.0, 30.0, 52.0, 12.0],
+          "shortcutText": null
+        },
+        {
+          "toolId": "ai:tool/Adobe Reshape Tool",
+          "catalogSlot": "13.2",
+          "index": 3,
+          "label": "整形工具",
+          "english": "Reshape Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [20.67, 52.0, 20.67, 16.67],
+          "text": [46.0, 54.0, 52.0, 12.0],
+          "shortcutText": null
+        }
+      ],
+      "sideArrow": [166.0, 34.0, 2.67, 4.0]
+    },
+    "slot-14": {
+      "screenshot": "slot-14.png",
+      "contentAreas": [],
+      "editorFaces": [],
+      "size": [186.0, 192.67],
+      "colors": [
+        "#323232",
+        "#2A2A2A",
+        "#B6B6B6",
+        "#3E3E3E",
+        "#363636",
+        "#8E8E8E"
+      ],
+      "edges": [],
+      "textHeights": [],
+      "editBoxes": [],
+      "visibleGroups": [
+        [8.0, 10.0, 6.0, 6.0],
+        [22.0, 5.33, 18.67, 14.0],
+        [46.67, 6.0, 51.33, 12.0],
+        [111.33, 6.0, 53.33, 12.0],
+        [22.0, 29.33, 18.0, 14.0],
+        [46.0, 30.0, 52.0, 12.0],
+        [111.33, 30.0, 54.0, 12.0],
+        [22.67, 53.33, 17.33, 15.33],
+        [46.0, 54.0, 78.0, 12.0],
+        [22.0, 77.33, 18.0, 14.0],
+        [46.0, 78.0, 52.0, 12.0],
+        [179.33, 94.0, 2.67, 4.0],
+        [20.67, 100.0, 20.67, 16.67],
+        [46.0, 102.67, 52.0, 12.0],
+        [22.0, 125.33, 17.33, 14.0],
+        [46.0, 126.67, 52.0, 12.0],
+        [21.33, 148.67, 18.0, 15.33],
+        [46.67, 150.67, 64.67, 12.0],
+        [22.67, 173.33, 16.67, 14.0],
+        [46.0, 174.67, 52.0, 12.0]
+      ],
+      "label": "宽度组",
+      "button": [25.33, 246.67],
+      "origin": [40.67, 234.67],
+      "rows": [
+        {
+          "toolId": "ai:tool/Adobe Width Tool",
+          "catalogSlot": "14",
+          "index": 1,
+          "label": "宽度工具",
+          "english": "Width Tool",
+          "shortcut": "Shift+W",
+          "marker": [8.0, 10.0, 6.0, 6.0],
+          "icon": [22.0, 5.33, 18.67, 14.0],
+          "text": [46.67, 6.0, 51.33, 12.0],
+          "shortcutText": [111.33, 6.0, 53.33, 12.0]
+        },
+        {
+          "toolId": "ai:tool/Adobe Warp Tool",
+          "catalogSlot": "14.1",
+          "index": 2,
+          "label": "变形工具",
+          "english": "Warp Tool",
+          "shortcut": "Shift+R",
+          "marker": null,
+          "icon": [22.0, 29.33, 18.0, 14.0],
+          "text": [46.0, 30.0, 52.0, 12.0],
+          "shortcutText": [111.33, 30.0, 54.0, 12.0]
+        },
+        {
+          "toolId": "ai:tool/Adobe New Twirl Tool",
+          "catalogSlot": "14.2",
+          "index": 3,
+          "label": "旋转扭曲工具",
+          "english": "Twirl Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [22.67, 53.33, 17.33, 15.33],
+          "text": [46.0, 54.0, 78.0, 12.0],
+          "shortcutText": null
+        },
+        {
+          "toolId": "ai:tool/Adobe Pucker Tool",
+          "catalogSlot": "14.3",
+          "index": 4,
+          "label": "收缩工具",
+          "english": "Pucker Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [22.0, 77.33, 18.0, 14.0],
+          "text": [46.0, 78.0, 52.0, 12.0],
+          "shortcutText": null
+        },
+        {
+          "toolId": "ai:tool/Adobe Bloat Tool",
+          "catalogSlot": "14.4",
+          "index": 5,
+          "label": "膨胀工具",
+          "english": "Bloat Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [20.67, 100.0, 20.67, 16.67],
+          "text": [46.0, 102.67, 52.0, 12.0],
+          "shortcutText": null
+        },
+        {
+          "toolId": "ai:tool/Adobe Scallop Tool",
+          "catalogSlot": "14.5",
+          "index": 6,
+          "label": "扇贝工具",
+          "english": "Scallop Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [22.0, 125.33, 17.33, 14.0],
+          "text": [46.0, 126.67, 52.0, 12.0],
+          "shortcutText": null
+        },
+        {
+          "toolId": "ai:tool/Adobe Cyrstallize Tool",
+          "catalogSlot": "14.6",
+          "index": 7,
+          "label": "晶格化工具",
+          "english": "Crystallize Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [21.33, 148.67, 18.0, 15.33],
+          "text": [47.33, 150.67, 63.33, 12.0],
+          "shortcutText": null
+        },
+        {
+          "toolId": "ai:tool/Adobe Wrinkle Tool",
+          "catalogSlot": "14.7",
+          "index": 8,
+          "label": "皱褶工具",
+          "english": "Wrinkle Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [22.67, 173.33, 16.67, 14.0],
+          "text": [46.0, 174.67, 52.0, 12.0],
+          "shortcutText": null
+        }
+      ],
+      "sideArrow": [179.33, 94.0, 2.67, 4.0]
+    },
+    "slot-15": {
+      "screenshot": "slot-15.png",
+      "contentAreas": [],
+      "editorFaces": [],
+      "size": [172.67, 48.67],
+      "colors": [
+        "#323232",
+        "#3E3E3E",
+        "#2A2A2A",
+        "#B6B6B6",
+        "#363636",
+        "#8E8E8E"
+      ],
+      "edges": [],
+      "textHeights": [],
+      "editBoxes": [],
+      "visibleGroups": [
+        [8.0, 10.0, 6.0, 6.0],
+        [22.0, 3.33, 19.33, 16.0],
+        [48.0, 6.0, 76.0, 12.0],
+        [136.67, 6.0, 14.67, 12.0],
+        [166.0, 22.0, 2.67, 4.0],
+        [22.0, 28.67, 14.67, 14.0],
+        [46.0, 30.0, 78.0, 12.0]
+      ],
+      "label": "自由变换组",
+      "button": [55.33, 246.67],
+      "origin": [70.67, 234.67],
+      "rows": [
+        {
+          "toolId": "ai:tool/Adobe Free Transform Tool",
+          "catalogSlot": "15",
+          "index": 1,
+          "label": "自由变换工具",
+          "english": "Free Transform Tool",
+          "shortcut": "E",
+          "marker": [8.0, 10.0, 6.0, 6.0],
+          "icon": [22.0, 3.33, 19.33, 16.0],
+          "text": [48.0, 6.0, 76.0, 12.0],
+          "shortcutText": [136.67, 6.0, 14.67, 12.0]
+        },
+        {
+          "toolId": "ai:tool/Adobe Puppet Warp Tool",
+          "catalogSlot": "15.1",
+          "index": 2,
+          "label": "操控变形工具",
+          "english": "Puppet Warp Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [22.0, 28.67, 14.67, 14.0],
+          "text": [46.0, 30.0, 78.0, 12.0],
+          "shortcutText": null
+        }
+      ],
+      "sideArrow": [166.0, 22.0, 2.67, 4.0]
+    },
+    "slot-16": {
+      "screenshot": "slot-16.png",
+      "contentAreas": [],
+      "editorFaces": [],
+      "size": [238.0, 72.67],
+      "colors": [
+        "#323232",
+        "#3E3E3E",
+        "#2A2A2A",
+        "#B6B6B6",
+        "#363636",
+        "#8E8E8E"
+      ],
+      "edges": [],
+      "textHeights": [],
+      "editBoxes": [],
+      "visibleGroups": [
+        [8.0, 10.0, 6.0, 6.0],
+        [22.0, 4.0, 20.0, 16.67],
+        [46.0, 6.0, 90.67, 12.0],
+        [163.33, 6.0, 53.33, 12.0],
+        [21.33, 28.67, 18.67, 16.0],
+        [46.0, 29.33, 78.0, 12.67],
+        [202.0, 30.0, 15.33, 12.0],
+        [231.33, 34.0, 2.67, 4.0],
+        [22.0, 53.33, 18.0, 15.33],
+        [46.0, 53.33, 104.0, 12.67],
+        [163.33, 54.0, 54.0, 12.0]
+      ],
+      "label": "形状生成器组",
+      "button": [25.33, 270.67],
+      "origin": [40.67, 258.67],
+      "rows": [
+        {
+          "toolId": "ai:tool/Adobe Shape Builder Tool",
+          "catalogSlot": "16",
+          "index": 1,
+          "label": "形状生成器工具",
+          "english": "Shape Builder Tool",
+          "shortcut": "Shift+M",
+          "marker": [8.0, 10.0, 6.0, 6.0],
+          "icon": [22.0, 4.0, 20.0, 16.67],
+          "text": [46.0, 6.0, 90.67, 12.0],
+          "shortcutText": [163.33, 6.0, 53.33, 12.0]
+        },
+        {
+          "toolId": "ai:tool/Adobe Planar Paintbucket Tool",
+          "catalogSlot": "16.1",
+          "index": 2,
+          "label": "实时上色工具",
+          "english": "Live Paint Bucket Tool",
+          "shortcut": "K",
+          "marker": null,
+          "icon": [21.33, 28.67, 18.67, 16.0],
+          "text": [46.67, 29.33, 77.33, 12.67],
+          "shortcutText": [202.0, 30.0, 15.33, 12.0]
+        },
+        {
+          "toolId": "ai:tool/Adobe Planar Face Select Tool",
+          "catalogSlot": "16.2",
+          "index": 3,
+          "label": "实时上色选择工具",
+          "english": "Live Paint Selection Tool",
+          "shortcut": "Shift+L",
+          "marker": null,
+          "icon": [22.0, 53.33, 18.0, 15.33],
+          "text": [46.67, 53.33, 103.33, 12.67],
+          "shortcutText": [163.33, 54.0, 54.0, 12.0]
+        }
+      ],
+      "sideArrow": [231.33, 34.0, 2.67, 4.0]
+    },
+    "slot-17": {
+      "screenshot": "slot-17.png",
+      "contentAreas": [],
+      "editorFaces": [],
+      "size": [212.0, 48.67],
+      "colors": [
+        "#323232",
+        "#3E3E3E",
+        "#2A2A2A",
+        "#B6B6B6",
+        "#363636",
+        "#8E8E8E"
+      ],
+      "edges": [],
+      "textHeights": [],
+      "editBoxes": [],
+      "visibleGroups": [
+        [8.0, 10.0, 6.0, 6.0],
+        [22.0, 4.0, 18.0, 39.33],
+        [46.0, 6.0, 78.0, 36.0],
+        [137.33, 6.0, 54.0, 36.0],
+        [205.33, 22.0, 2.67, 4.0]
+      ],
+      "label": "透视网格组",
+      "button": [55.33, 270.67],
+      "origin": [70.67, 258.67],
+      "rows": [
+        {
+          "toolId": "ai:tool/Perspective Grid Tool",
+          "catalogSlot": "17",
+          "index": 1,
+          "label": "透视网格工具",
+          "english": "Perspective Grid Tool",
+          "shortcut": "Shift+P",
+          "marker": [8.0, 10.0, 6.0, 6.0],
+          "icon": [22.0, 4.0, 18.0, 16.67],
+          "text": [46.0, 6.0, 78.0, 12.0],
+          "shortcutText": [137.33, 6.0, 53.33, 12.0]
+        },
+        {
+          "toolId": "ai:tool/Perspective Selection Tool",
+          "catalogSlot": "17.1",
+          "index": 2,
+          "label": "透视选区工具",
+          "english": "Perspective Selection Tool",
+          "shortcut": "Shift+V",
+          "marker": null,
+          "icon": [22.0, 27.33, 17.33, 16.0],
+          "text": [46.0, 30.0, 78.0, 12.0],
+          "shortcutText": [137.33, 30.0, 54.0, 12.0]
+        }
+      ],
+      "sideArrow": [205.33, 22.0, 2.67, 4.0]
+    },
+    "slot-21": {
+      "screenshot": "slot-21.png",
+      "contentAreas": [],
+      "editorFaces": [],
+      "size": [146.67, 48.67],
+      "colors": [
+        "#323232",
+        "#3E3E3E",
+        "#2A2A2A",
+        "#B6B6B6",
+        "#363636",
+        "#8E8E8E"
+      ],
+      "edges": [],
+      "textHeights": [],
+      "editBoxes": [],
+      "visibleGroups": [
+        [8.0, 10.0, 6.0, 6.0],
+        [20.0, 4.0, 19.33, 40.67],
+        [46.0, 6.0, 52.0, 36.0],
+        [110.67, 6.0, 14.67, 12.0],
+        [140.0, 22.0, 2.67, 4.0]
+      ],
+      "label": "吸管组",
+      "button": [55.33, 318.67],
+      "origin": [70.67, 306.67],
+      "rows": [
+        {
+          "toolId": "ai:tool/Adobe Eyedropper Tool",
+          "catalogSlot": "21",
+          "index": 1,
+          "label": "吸管工具",
+          "english": "Eyedropper Tool",
+          "shortcut": "I",
+          "marker": [8.0, 10.0, 6.0, 6.0],
+          "icon": [22.67, 4.0, 16.67, 16.67],
+          "text": [46.67, 6.0, 51.33, 12.0],
+          "shortcutText": [110.67, 6.0, 14.67, 12.0]
+        },
+        {
+          "toolId": "ai:tool/Adobe Measure Tool",
+          "catalogSlot": "21.2",
+          "index": 2,
+          "label": "度量工具",
+          "english": "Measure Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [20.0, 27.33, 19.33, 17.33],
+          "text": [46.0, 30.0, 52.0, 12.0],
+          "shortcutText": null
+        }
+      ],
+      "sideArrow": [140.0, 22.0, 2.67, 4.0]
+    },
+    "slot-23": {
+      "screenshot": "slot-23.png",
+      "contentAreas": [],
+      "editorFaces": [],
+      "size": [212.0, 192.67],
+      "colors": [
+        "#323232",
+        "#2A2A2A",
+        "#3E3E3E",
+        "#B6B6B6",
+        "#8E8E8E",
+        "#363636"
+      ],
+      "edges": [],
+      "textHeights": [],
+      "editBoxes": [],
+      "visibleGroups": [
+        [8.0, 10.0, 6.0, 6.0],
+        [22.0, 4.0, 18.0, 16.67],
+        [46.0, 6.0, 78.0, 12.0],
+        [137.33, 6.0, 53.33, 12.0],
+        [24.0, 29.33, 14.67, 14.67],
+        [46.0, 30.0, 91.33, 12.0],
+        [20.67, 53.33, 20.67, 14.0],
+        [46.0, 54.0, 91.33, 12.0],
+        [22.0, 77.33, 18.67, 14.0],
+        [46.0, 78.0, 91.33, 12.0],
+        [205.33, 94.0, 2.67, 4.0],
+        [22.67, 100.67, 16.67, 15.33],
+        [46.0, 102.67, 91.33, 12.0],
+        [21.33, 124.67, 20.0, 14.67],
+        [46.0, 126.0, 91.33, 12.67],
+        [22.0, 148.0, 18.67, 16.67],
+        [46.0, 150.0, 91.33, 12.67],
+        [24.0, 172.0, 15.33, 15.33],
+        [46.0, 174.67, 91.33, 12.0]
+      ],
+      "label": "符号喷枪组",
+      "button": [55.33, 342.67],
+      "origin": [70.67, 330.67],
+      "rows": [
+        {
+          "toolId": "ai:tool/Adobe Symbol Sprayer Tool",
+          "catalogSlot": "23",
+          "index": 1,
+          "label": "符号喷枪工具",
+          "english": "Symbol Sprayer Tool",
+          "shortcut": "Shift+S",
+          "marker": [8.0, 10.0, 6.0, 6.0],
+          "icon": [22.0, 4.0, 18.0, 16.67],
+          "text": [46.0, 6.0, 78.0, 12.0],
+          "shortcutText": [137.33, 6.0, 53.33, 12.0]
+        },
+        {
+          "toolId": "ai:tool/Adobe Symbol Shifter Tool",
+          "catalogSlot": "23.1",
+          "index": 2,
+          "label": "符号移位器工具",
+          "english": "Symbol Shifter Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [24.0, 29.33, 14.67, 14.67],
+          "text": [46.0, 30.0, 90.67, 12.0],
+          "shortcutText": null
+        },
+        {
+          "toolId": "ai:tool/Adobe Symbol Scruncher Tool",
+          "catalogSlot": "23.2",
+          "index": 3,
+          "label": "符号紧缩器工具",
+          "english": "Symbol Scruncher Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [20.67, 53.33, 20.67, 14.0],
+          "text": [46.0, 54.0, 90.67, 12.0],
+          "shortcutText": null
+        },
+        {
+          "toolId": "ai:tool/Adobe Symbol Sizer Tool",
+          "catalogSlot": "23.3",
+          "index": 4,
+          "label": "符号缩放器工具",
+          "english": "Symbol Sizer Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [26.0, 77.33, 14.67, 14.0],
+          "text": [46.0, 78.0, 90.67, 12.0],
+          "shortcutText": null
+        },
+        {
+          "toolId": "ai:tool/Adobe Symbol Spinner Tool",
+          "catalogSlot": "23.4",
+          "index": 5,
+          "label": "符号旋转器工具",
+          "english": "Symbol Spinner Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [22.67, 100.67, 16.67, 15.33],
+          "text": [46.0, 102.67, 90.67, 12.0],
+          "shortcutText": null
+        },
+        {
+          "toolId": "ai:tool/Adobe Symbol Stainer Tool",
+          "catalogSlot": "23.5",
+          "index": 6,
+          "label": "符号着色器工具",
+          "english": "Symbol Stainer Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [21.33, 124.67, 20.0, 14.67],
+          "text": [46.0, 126.0, 90.67, 12.67],
+          "shortcutText": null
+        },
+        {
+          "toolId": "ai:tool/Adobe Symbol Screener Tool",
+          "catalogSlot": "23.6",
+          "index": 7,
+          "label": "符号滤色器工具",
+          "english": "Symbol Screener Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [22.0, 148.0, 13.33, 16.67],
+          "text": [46.0, 150.0, 90.67, 12.67],
+          "shortcutText": null
+        },
+        {
+          "toolId": "ai:tool/Adobe Symbol Styler Tool",
+          "catalogSlot": "23.7",
+          "index": 8,
+          "label": "符号样式器工具",
+          "english": "Symbol Styler Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [24.0, 172.0, 15.33, 15.33],
+          "text": [46.0, 174.67, 90.67, 12.0],
+          "shortcutText": null
+        }
+      ],
+      "sideArrow": [205.33, 94.0, 2.67, 4.0]
+    },
+    "slot-24": {
+      "screenshot": "slot-24.png",
+      "contentAreas": [],
+      "editorFaces": [],
+      "size": [166.0, 216.67],
+      "colors": [
+        "#323232",
+        "#2A2A2A",
+        "#3E3E3E",
+        "#B6B6B6",
+        "#8E8E8E",
+        "#747474"
+      ],
+      "edges": [],
+      "textHeights": [],
+      "editBoxes": [],
+      "visibleGroups": [
+        [8.0, 10.0, 6.0, 6.0],
+        [22.0, 4.0, 18.0, 15.33],
+        [46.0, 6.0, 64.67, 12.0],
+        [130.0, 6.0, 14.67, 12.67],
+        [22.0, 28.0, 18.0, 15.33],
+        [46.0, 30.0, 91.33, 12.0],
+        [22.0, 52.0, 18.0, 15.33],
+        [46.0, 53.33, 65.33, 12.67],
+        [22.0, 76.0, 18.0, 15.33],
+        [46.0, 77.33, 91.33, 12.67],
+        [22.0, 100.0, 18.0, 15.33],
+        [46.0, 102.67, 65.33, 12.0],
+        [159.33, 106.0, 2.67, 4.0],
+        [22.0, 124.0, 18.0, 15.33],
+        [46.0, 126.67, 65.33, 12.0],
+        [22.0, 148.0, 18.0, 15.33],
+        [46.0, 150.67, 65.33, 12.0],
+        [22.67, 172.0, 16.67, 16.67],
+        [46.0, 174.67, 52.0, 12.0],
+        [22.67, 196.0, 16.67, 16.67],
+        [46.0, 198.67, 65.33, 12.0]
+      ],
+      "label": "柱形图组",
+      "button": [25.33, 366.67],
+      "origin": [40.67, 354.67],
+      "rows": [
+        {
+          "toolId": "ai:tool/Adobe Column Graph Tool",
+          "catalogSlot": "24",
+          "index": 1,
+          "label": "柱形图工具",
+          "english": "Column Graph Tool",
+          "shortcut": "J",
+          "marker": [8.0, 10.0, 6.0, 6.0],
+          "icon": [22.0, 4.0, 18.0, 15.33],
+          "text": [46.0, 6.0, 64.67, 12.0],
+          "shortcutText": [130.0, 6.0, 14.67, 12.67]
+        },
+        {
+          "toolId": "ai:tool/Adobe Stacked Column Graph Tool",
+          "catalogSlot": "24.1",
+          "index": 2,
+          "label": "堆积柱形图工具",
+          "english": "Stacked Column Graph Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [22.0, 28.0, 18.0, 15.33],
+          "text": [46.0, 30.0, 90.67, 12.0],
+          "shortcutText": null
+        },
+        {
+          "toolId": "ai:tool/Adobe Bar Graph Tool",
+          "catalogSlot": "24.2",
+          "index": 3,
+          "label": "条形图工具",
+          "english": "Bar Graph Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [22.0, 52.0, 18.0, 15.33],
+          "text": [46.0, 53.33, 64.67, 12.67],
+          "shortcutText": null
+        },
+        {
+          "toolId": "ai:tool/Adobe Stacked Bar Graph Tool",
+          "catalogSlot": "24.3",
+          "index": 4,
+          "label": "堆积条形图工具",
+          "english": "Stacked Bar Graph Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [22.0, 76.0, 18.0, 15.33],
+          "text": [46.0, 77.33, 90.67, 12.67],
+          "shortcutText": null
+        },
+        {
+          "toolId": "ai:tool/Adobe Line Graph Tool",
+          "catalogSlot": "24.4",
+          "index": 5,
+          "label": "折线图工具",
+          "english": "Line Graph Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [22.0, 100.0, 18.0, 15.33],
+          "text": [46.0, 102.67, 64.67, 12.0],
+          "shortcutText": null
+        },
+        {
+          "toolId": "ai:tool/Adobe Area Graph Tool",
+          "catalogSlot": "24.5",
+          "index": 6,
+          "label": "面积图工具",
+          "english": "Area Graph Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [22.0, 124.0, 18.0, 15.33],
+          "text": [46.0, 126.67, 64.67, 12.0],
+          "shortcutText": null
+        },
+        {
+          "toolId": "ai:tool/Adobe Scatter Graph Tool",
+          "catalogSlot": "24.6",
+          "index": 7,
+          "label": "散点图工具",
+          "english": "Scatter Graph Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [22.0, 148.0, 18.0, 15.33],
+          "text": [46.0, 150.67, 64.67, 12.0],
+          "shortcutText": null
+        },
+        {
+          "toolId": "ai:tool/Adobe Pie Graph Tool",
+          "catalogSlot": "24.7",
+          "index": 8,
+          "label": "饼图工具",
+          "english": "Pie Graph Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [22.67, 172.0, 16.67, 16.67],
+          "text": [46.0, 174.67, 52.0, 12.0],
+          "shortcutText": null
+        },
+        {
+          "toolId": "ai:tool/Adobe Radar Graph Tool",
+          "catalogSlot": "24.8",
+          "index": 9,
+          "label": "雷达图工具",
+          "english": "Radar Graph Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [22.67, 196.0, 16.67, 16.67],
+          "text": [46.67, 198.67, 64.0, 12.0],
+          "shortcutText": null
+        }
+      ],
+      "sideArrow": [159.33, 106.0, 2.67, 4.0]
+    },
+    "slot-26": {
+      "screenshot": "slot-26.png",
+      "contentAreas": [],
+      "editorFaces": [],
+      "size": [186.0, 48.67],
+      "colors": [
+        "#323232",
+        "#3E3E3E",
+        "#2A2A2A",
+        "#B6B6B6",
+        "#363636",
+        "#8E8E8E"
+      ],
+      "edges": [],
+      "textHeights": [],
+      "editBoxes": [],
+      "visibleGroups": [
+        [8.0, 10.0, 6.0, 6.0],
+        [22.0, 4.0, 17.33, 16.67],
+        [46.0, 6.0, 52.0, 12.0],
+        [111.33, 6.0, 53.33, 12.0],
+        [179.33, 22.0, 2.67, 4.0],
+        [22.0, 28.0, 17.33, 16.67],
+        [46.0, 30.0, 78.0, 12.0]
+      ],
+      "label": "切片组",
+      "button": [25.33, 390.67],
+      "origin": [40.67, 378.67],
+      "rows": [
+        {
+          "toolId": "ai:tool/Adobe Slice Tool",
+          "catalogSlot": "26",
+          "index": 1,
+          "label": "切片工具",
+          "english": "Slice Tool",
+          "shortcut": "Shift+K",
+          "marker": [8.0, 10.0, 6.0, 6.0],
+          "icon": [22.0, 4.0, 17.33, 16.67],
+          "text": [46.0, 6.0, 52.0, 12.0],
+          "shortcutText": [111.33, 6.0, 53.33, 12.0]
+        },
+        {
+          "toolId": "ai:tool/Adobe Slice Select Tool",
+          "catalogSlot": "26.1",
+          "index": 2,
+          "label": "切片选择工具",
+          "english": "Slice Selection Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [22.0, 28.0, 17.33, 16.67],
+          "text": [46.0, 30.0, 78.0, 12.0],
+          "shortcutText": null
+        }
+      ],
+      "sideArrow": [179.33, 22.0, 2.67, 4.0]
+    },
+    "slot-27": {
+      "screenshot": "slot-27.png",
+      "contentAreas": [],
+      "editorFaces": [],
+      "size": [212.0, 72.67],
+      "colors": [
+        "#323232",
+        "#2A2A2A",
+        "#3E3E3E",
+        "#B6B6B6",
+        "#363636",
+        "#8E8E8E"
+      ],
+      "edges": [],
+      "textHeights": [],
+      "editBoxes": [],
+      "visibleGroups": [
+        [8.0, 10.0, 6.0, 6.0],
+        [22.67, 4.0, 16.0, 16.67],
+        [46.0, 6.0, 52.0, 12.0],
+        [176.0, 6.0, 14.67, 12.0],
+        [22.0, 27.33, 17.33, 17.33],
+        [46.0, 30.0, 78.0, 12.0],
+        [137.33, 30.0, 54.0, 12.0],
+        [205.33, 34.0, 2.67, 4.0],
+        [24.0, 52.0, 14.0, 16.67],
+        [46.0, 54.0, 78.0, 12.0]
+      ],
+      "label": "抓手组",
+      "button": [55.33, 390.67],
+      "origin": [70.67, 378.67],
+      "rows": [
+        {
+          "toolId": "ai:tool/Adobe Scroll Tool",
+          "catalogSlot": "27",
+          "index": 1,
+          "label": "抓手工具",
+          "english": "Hand Tool",
+          "shortcut": "H",
+          "marker": [8.0, 10.0, 6.0, 6.0],
+          "icon": [22.67, 4.0, 16.0, 16.67],
+          "text": [46.0, 6.0, 52.0, 12.0],
+          "shortcutText": [176.0, 6.0, 14.67, 12.0]
+        },
+        {
+          "toolId": "ai:tool/Adobe Rotate Canvas Tool",
+          "catalogSlot": "27.1",
+          "index": 2,
+          "label": "旋转视图工具",
+          "english": "Rotate View Tool",
+          "shortcut": "Shift+H",
+          "marker": null,
+          "icon": [22.0, 27.33, 17.33, 17.33],
+          "text": [46.0, 30.0, 78.0, 12.0],
+          "shortcutText": [137.33, 30.0, 54.0, 12.0]
+        },
+        {
+          "toolId": "ai:tool/Adobe Page Tool",
+          "catalogSlot": "27.2",
+          "index": 3,
+          "label": "打印拼贴工具",
+          "english": "Print Tiling Tool",
+          "shortcut": null,
+          "marker": null,
+          "icon": [24.0, 52.0, 14.0, 16.67],
+          "text": [46.0, 54.0, 78.0, 12.0],
+          "shortcutText": null
+        }
+      ],
+      "sideArrow": [205.33, 34.0, 2.67, 4.0]
+    }
+  },
+  "visibleToolCount": 78,
+  "groups": 19,
+  "shortcutCount": 33,
+  "cases": [
+    {
+      "id": "AI-TOOLGROUP-001",
+      "covers": [
+        "ai:menu/Adobe Advanced Toolbar Menu",
+        "ai:tool/Adobe Direct Select Tool",
+        "ai:tool/Adobe Direct Object Select Tool"
+      ],
+      "before": "左侧双列高级工具栏，槽位 1",
+      "action": "右击直接选择组按钮 (55.33, 78.67)",
+      "result": "2 行。起点 (70.67, 66.67)，外框 172.67 × 48.67。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-TOOLGROUP-002",
+      "covers": [
+        "ai:menu/Adobe Advanced Toolbar Menu",
+        "ai:tool/Adobe Pen Tool",
+        "ai:tool/Adobe Add Anchor Point Tool",
+        "ai:tool/Adobe Delete Anchor Point Tool",
+        "ai:tool/Adobe Anchor Point Tool"
+      ],
+      "before": "左侧双列高级工具栏，槽位 4",
+      "action": "右击钢笔组按钮 (25.33, 126.67)",
+      "result": "4 行。起点 (40.67, 114.67)，外框 186 × 96.67。组内没有快速钢笔。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-TOOLGROUP-003",
+      "covers": [
+        "ai:menu/Adobe Advanced Toolbar Menu",
+        "ai:tool/Adobe Type Tool",
+        "ai:tool/Adobe Area Type Tool",
+        "ai:tool/Adobe Path Type Tool",
+        "ai:tool/Adobe Vertical Type Tool",
+        "ai:tool/Adobe Vertical Area Type Tool",
+        "ai:tool/Adobe Vertical Path Type Tool",
+        "ai:tool/Adobe Touch Type Tool"
+      ],
+      "before": "左侧双列高级工具栏，槽位 6",
+      "action": "右击文字组按钮 (25.33, 150.67)",
+      "result": "7 行。起点 (40.67, 138.67)，外框 212 × 168.67。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-TOOLGROUP-004",
+      "covers": [
+        "ai:menu/Adobe Advanced Toolbar Menu",
+        "ai:tool/Adobe Line Tool",
+        "ai:tool/Adobe Arc Tool",
+        "ai:tool/Adobe Shape Construction Spiral Tool",
+        "ai:tool/Adobe Rectangular Grid Tool",
+        "ai:tool/Adobe Polar Grid Tool"
+      ],
+      "before": "左侧双列高级工具栏，槽位 7",
+      "action": "右击直线段组按钮 (55.33, 150.67)",
+      "result": "5 行。起点 (70.67, 138.67)，外框 166 × 120.67。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-TOOLGROUP-005",
+      "covers": [
+        "ai:menu/Adobe Advanced Toolbar Menu",
+        "ai:tool/Adobe Rectangle Shape Tool",
+        "ai:tool/Adobe Rounded Rectangle Tool",
+        "ai:tool/Adobe Ellipse Shape Tool",
+        "ai:tool/Adobe Shape Construction Regular Polygon Tool",
+        "ai:tool/Adobe Shape Construction Star Tool",
+        "ai:tool/Adobe Flare Tool"
+      ],
+      "before": "左侧双列高级工具栏，槽位 8",
+      "action": "右击矩形组按钮 (25.33, 174.67)",
+      "result": "6 行。起点 (40.67, 162.67)，外框 152.67 × 144.67。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-TOOLGROUP-006",
+      "covers": [
+        "ai:menu/Adobe Advanced Toolbar Menu",
+        "ai:tool/Adobe Brush Tool",
+        "ai:tool/Adobe Blob Brush Tool"
+      ],
+      "before": "左侧双列高级工具栏，槽位 9",
+      "action": "右击画笔组按钮 (55.33, 174.67)",
+      "result": "2 行。起点 (70.67, 162.67)，外框 212 × 48.67。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-TOOLGROUP-007",
+      "covers": [
+        "ai:menu/Adobe Advanced Toolbar Menu",
+        "ai:tool/Adobe Shaper Tool",
+        "ai:tool/Adobe Freehand Tool",
+        "ai:tool/Adobe Freehand Smooth Tool",
+        "ai:tool/Adobe Freehand Erase Tool",
+        "ai:tool/Adobe Corner Join Tool"
+      ],
+      "before": "左侧双列高级工具栏，槽位 10",
+      "action": "右击Shaper组按钮 (25.33, 198.67)",
+      "result": "5 行。起点 (40.67, 186.67)，外框 204.67 × 120.67。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-TOOLGROUP-008",
+      "covers": [
+        "ai:menu/Adobe Advanced Toolbar Menu",
+        "ai:tool/Adobe Eraser Tool",
+        "ai:tool/Adobe Scissors Tool",
+        "ai:tool/Adobe Knife Tool"
+      ],
+      "before": "左侧双列高级工具栏，槽位 11",
+      "action": "右击橡皮擦组按钮 (55.33, 198.67)",
+      "result": "3 行。起点 (70.67, 186.67)，外框 198.67 × 72.67。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-TOOLGROUP-009",
+      "covers": [
+        "ai:menu/Adobe Advanced Toolbar Menu",
+        "ai:tool/Adobe Rotate Tool",
+        "ai:tool/Adobe Reflect Tool"
+      ],
+      "before": "左侧双列高级工具栏，槽位 12",
+      "action": "右击旋转组按钮 (25.33, 222.67)",
+      "result": "2 行。起点 (40.67, 210.67)，外框 146.67 × 48.67。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-TOOLGROUP-010",
+      "covers": [
+        "ai:menu/Adobe Advanced Toolbar Menu",
+        "ai:tool/Adobe Scale Tool",
+        "ai:tool/Adobe Shear Tool",
+        "ai:tool/Adobe Reshape Tool"
+      ],
+      "before": "左侧双列高级工具栏，槽位 13",
+      "action": "右击比例缩放组按钮 (55.33, 222.67)",
+      "result": "3 行。起点 (70.67, 210.67)，外框 172.67 × 72.67。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-TOOLGROUP-011",
+      "covers": [
+        "ai:menu/Adobe Advanced Toolbar Menu",
+        "ai:tool/Adobe Width Tool",
+        "ai:tool/Adobe Warp Tool",
+        "ai:tool/Adobe New Twirl Tool",
+        "ai:tool/Adobe Pucker Tool",
+        "ai:tool/Adobe Bloat Tool",
+        "ai:tool/Adobe Scallop Tool",
+        "ai:tool/Adobe Cyrstallize Tool",
+        "ai:tool/Adobe Wrinkle Tool"
+      ],
+      "before": "左侧双列高级工具栏，槽位 14",
+      "action": "右击宽度组按钮 (25.33, 246.67)",
+      "result": "8 行。起点 (40.67, 234.67)，外框 186 × 192.67。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-TOOLGROUP-012",
+      "covers": [
+        "ai:menu/Adobe Advanced Toolbar Menu",
+        "ai:tool/Adobe Free Transform Tool",
+        "ai:tool/Adobe Puppet Warp Tool"
+      ],
+      "before": "左侧双列高级工具栏，槽位 15",
+      "action": "右击自由变换组按钮 (55.33, 246.67)",
+      "result": "2 行。起点 (70.67, 234.67)，外框 172.67 × 48.67。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-TOOLGROUP-013",
+      "covers": [
+        "ai:menu/Adobe Advanced Toolbar Menu",
+        "ai:tool/Adobe Shape Builder Tool",
+        "ai:tool/Adobe Planar Paintbucket Tool",
+        "ai:tool/Adobe Planar Face Select Tool"
+      ],
+      "before": "左侧双列高级工具栏，槽位 16",
+      "action": "右击形状生成器组按钮 (25.33, 270.67)",
+      "result": "3 行。起点 (40.67, 258.67)，外框 238 × 72.67。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-TOOLGROUP-014",
+      "covers": [
+        "ai:menu/Adobe Advanced Toolbar Menu",
+        "ai:tool/Perspective Grid Tool",
+        "ai:tool/Perspective Selection Tool"
+      ],
+      "before": "左侧双列高级工具栏，槽位 17",
+      "action": "右击透视网格组按钮 (55.33, 270.67)",
+      "result": "2 行。起点 (70.67, 258.67)，外框 212 × 48.67。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-TOOLGROUP-015",
+      "covers": [
+        "ai:menu/Adobe Advanced Toolbar Menu",
+        "ai:tool/Adobe Eyedropper Tool",
+        "ai:tool/Adobe Measure Tool"
+      ],
+      "before": "左侧双列高级工具栏，槽位 21",
+      "action": "右击吸管组按钮 (55.33, 318.67)",
+      "result": "2 行。起点 (70.67, 306.67)，外框 146.67 × 48.67。度量在第二行，未见拾色器。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-TOOLGROUP-016",
+      "covers": [
+        "ai:menu/Adobe Advanced Toolbar Menu",
+        "ai:tool/Adobe Symbol Sprayer Tool",
+        "ai:tool/Adobe Symbol Shifter Tool",
+        "ai:tool/Adobe Symbol Scruncher Tool",
+        "ai:tool/Adobe Symbol Sizer Tool",
+        "ai:tool/Adobe Symbol Spinner Tool",
+        "ai:tool/Adobe Symbol Stainer Tool",
+        "ai:tool/Adobe Symbol Screener Tool",
+        "ai:tool/Adobe Symbol Styler Tool"
+      ],
+      "before": "左侧双列高级工具栏，槽位 23",
+      "action": "右击符号喷枪组按钮 (55.33, 342.67)",
+      "result": "8 行。起点 (70.67, 330.67)，外框 212 × 192.67。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-TOOLGROUP-017",
+      "covers": [
+        "ai:menu/Adobe Advanced Toolbar Menu",
+        "ai:tool/Adobe Column Graph Tool",
+        "ai:tool/Adobe Stacked Column Graph Tool",
+        "ai:tool/Adobe Bar Graph Tool",
+        "ai:tool/Adobe Stacked Bar Graph Tool",
+        "ai:tool/Adobe Line Graph Tool",
+        "ai:tool/Adobe Area Graph Tool",
+        "ai:tool/Adobe Scatter Graph Tool",
+        "ai:tool/Adobe Pie Graph Tool",
+        "ai:tool/Adobe Radar Graph Tool"
+      ],
+      "before": "左侧双列高级工具栏，槽位 24",
+      "action": "右击柱形图组按钮 (25.33, 366.67)",
+      "result": "9 行。起点 (40.67, 354.67)，外框 166 × 216.67。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-TOOLGROUP-018",
+      "covers": [
+        "ai:menu/Adobe Advanced Toolbar Menu",
+        "ai:tool/Adobe Slice Tool",
+        "ai:tool/Adobe Slice Select Tool"
+      ],
+      "before": "左侧双列高级工具栏，槽位 26",
+      "action": "右击切片组按钮 (25.33, 390.67)",
+      "result": "2 行。起点 (40.67, 378.67)，外框 186 × 48.67。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-TOOLGROUP-019",
+      "covers": [
+        "ai:menu/Adobe Advanced Toolbar Menu",
+        "ai:tool/Adobe Scroll Tool",
+        "ai:tool/Adobe Rotate Canvas Tool",
+        "ai:tool/Adobe Page Tool"
+      ],
+      "before": "左侧双列高级工具栏，槽位 27",
+      "action": "右击抓手组按钮 (55.33, 390.67)",
+      "result": "3 行。起点 (70.67, 378.67)，外框 212 × 72.67。",
+      "status": "实测"
+    }
+  ]
+}

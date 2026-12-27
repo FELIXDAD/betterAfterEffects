@@ -1,0 +1,725 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "已核对单列、双列和切回单列。全组成员见 tools.json。浮动工具栏、长按弹层和组内换工具时序未测。",
+  "cases": [
+    {
+      "id": "PS-TOOLBAR-001",
+      "covers": [
+        "ps:panel/static.toolbar",
+        "ps:menu/window-1194",
+        "ps:tool/moveTool",
+        "ps:tool/marqueeRectTool",
+        "ps:tool/selectionBrushTool",
+        "ps:tool/magicLassoTool",
+        "ps:tool/cropTool",
+        "ps:tool/framedGroupTool",
+        "ps:tool/eyedropperTool",
+        "ps:tool/spotHealingBrushTool",
+        "ps:tool/paintbrushTool",
+        "ps:tool/cloneStampTool",
+        "ps:tool/historyBrushTool",
+        "ps:tool/eraserTool",
+        "ps:tool/gradientTool",
+        "ps:tool/blurTool",
+        "ps:tool/adjustmentBrushTool",
+        "ps:tool/dodgeTool",
+        "ps:tool/penTool",
+        "ps:tool/typeCreateOrEditTool",
+        "ps:tool/pathComponentSelectTool",
+        "ps:tool/rectangleTool",
+        "ps:tool/handTool",
+        "ps:tool/zoomTool",
+        "ps:tool/editToolbar"
+      ],
+      "start": "移动工具在前，工具栏停靠在左侧",
+      "action": "打开基本功能工作区副本，读取单列",
+      "result": "工具栏容器 60 × 1134 物理像素，折算 40 × 756 px。23 个工具位置纵排，最后一行是编辑工具栏。",
+      "screenshot": "toolbar.png"
+    },
+    {
+      "id": "PS-TOOLBAR-002",
+      "covers": [
+        "ps:panel/static.toolbar",
+        "ps:menu/window-1194",
+        "ps:tool/moveTool",
+        "ps:tool/marqueeRectTool",
+        "ps:tool/selectionBrushTool",
+        "ps:tool/magicLassoTool",
+        "ps:tool/cropTool",
+        "ps:tool/framedGroupTool",
+        "ps:tool/eyedropperTool",
+        "ps:tool/spotHealingBrushTool",
+        "ps:tool/paintbrushTool",
+        "ps:tool/cloneStampTool",
+        "ps:tool/historyBrushTool",
+        "ps:tool/eraserTool",
+        "ps:tool/gradientTool",
+        "ps:tool/blurTool",
+        "ps:tool/adjustmentBrushTool",
+        "ps:tool/dodgeTool",
+        "ps:tool/penTool",
+        "ps:tool/typeCreateOrEditTool",
+        "ps:tool/pathComponentSelectTool",
+        "ps:tool/rectangleTool",
+        "ps:tool/handTool",
+        "ps:tool/zoomTool",
+        "ps:tool/editToolbar"
+      ],
+      "start": "单列",
+      "action": "单击屏幕物理坐标 (13, 104) 的双箭头",
+      "result": "变为双列，容器 110 × 666 物理像素，折算 73.33 × 444 px。每行从左到右，编辑工具栏独占末行左格。",
+      "screenshot": "toolbar-two.png"
+    },
+    {
+      "id": "PS-TOOLBAR-003",
+      "covers": [
+        "ps:panel/static.toolbar",
+        "ps:menu/window-1194"
+      ],
+      "start": "双列",
+      "action": "再次单击同一坐标",
+      "result": "容器宽高回到 60 × 1134 物理像素。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        60,
+        1134
+      ],
+      "size": [
+        40.0,
+        756.0
+      ],
+      "controls": [
+        {
+          "kind": "OWL.Toolbar",
+          "label": "工具组区域",
+          "rect": [
+            1.33,
+            15.33,
+            37.33,
+            740.0
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#D6D6D6",
+        "#212121",
+        "#282828",
+        "#1F1F1F",
+        "#FFFFFF",
+        "#848484"
+      ],
+      "items": [
+        {
+          "id": "moveTool",
+          "label": "移动工具",
+          "rect": [
+            3.33,
+            17.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "marqueeRectTool",
+          "label": "矩形选框工具",
+          "rect": [
+            3.33,
+            43.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "selectionBrushTool",
+          "label": "选区画笔工具",
+          "rect": [
+            3.33,
+            69.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "magicLassoTool",
+          "label": "对象选择工具",
+          "rect": [
+            3.33,
+            95.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "cropTool",
+          "label": "裁剪工具",
+          "rect": [
+            3.33,
+            121.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "framedGroupTool",
+          "label": "图框工具",
+          "rect": [
+            3.33,
+            147.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "eyedropperTool",
+          "label": "吸管工具",
+          "rect": [
+            3.33,
+            173.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "spotHealingBrushTool",
+          "label": "污点修复画笔工具",
+          "rect": [
+            3.33,
+            199.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "paintbrushTool",
+          "label": "画笔工具",
+          "rect": [
+            3.33,
+            225.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "cloneStampTool",
+          "label": "仿制图章工具",
+          "rect": [
+            3.33,
+            251.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "historyBrushTool",
+          "label": "历史记录画笔工具",
+          "rect": [
+            3.33,
+            277.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "eraserTool",
+          "label": "橡皮擦工具",
+          "rect": [
+            3.33,
+            303.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "gradientTool",
+          "label": "渐变工具",
+          "rect": [
+            3.33,
+            329.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "blurTool",
+          "label": "模糊工具",
+          "rect": [
+            3.33,
+            355.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "adjustmentBrushTool",
+          "label": "调整画笔工具",
+          "rect": [
+            3.33,
+            381.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "dodgeTool",
+          "label": "减淡工具",
+          "rect": [
+            3.33,
+            407.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "penTool",
+          "label": "钢笔工具",
+          "rect": [
+            3.33,
+            433.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "typeCreateOrEditTool",
+          "label": "横排文字工具",
+          "rect": [
+            3.33,
+            459.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "pathComponentSelectTool",
+          "label": "路径选择工具",
+          "rect": [
+            3.33,
+            485.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "rectangleTool",
+          "label": "矩形工具",
+          "rect": [
+            3.33,
+            511.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "handTool",
+          "label": "抓手工具",
+          "rect": [
+            3.33,
+            537.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "zoomTool",
+          "label": "缩放工具",
+          "rect": [
+            3.33,
+            563.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "editToolbar",
+          "label": "编辑工具栏",
+          "rect": [
+            3.33,
+            589.33,
+            33.0,
+            26.0
+          ]
+        }
+      ],
+      "bottomInk": [
+        {
+          "label": "默认颜色和交换",
+          "rect": [
+            3.33,
+            620.0,
+            30.67,
+            12.67
+          ]
+        },
+        {
+          "label": "前景和背景色",
+          "rect": [
+            6.0,
+            638.0,
+            28.0,
+            28.0
+          ]
+        },
+        {
+          "label": "快速蒙版",
+          "rect": [
+            10.0,
+            677.33,
+            17.33,
+            13.33
+          ]
+        },
+        {
+          "label": "屏幕模式",
+          "rect": [
+            10.0,
+            703.33,
+            22.67,
+            16.67
+          ]
+        },
+        {
+          "label": "底部工具",
+          "rect": [
+            12.0,
+            733.33,
+            20.67,
+            16.67
+          ]
+        }
+      ],
+      "screenshot": "toolbar.png"
+    },
+    {
+      "sizePx": [
+        110,
+        666
+      ],
+      "size": [
+        73.33,
+        444.0
+      ],
+      "controls": [
+        {
+          "kind": "OWL.Toolbar",
+          "label": "工具组区域",
+          "rect": [
+            1.33,
+            15.33,
+            70.0,
+            428.0
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#D6D6D6",
+        "#212121",
+        "#1F1F1F",
+        "#FFFFFF",
+        "#282828",
+        "#3669AD"
+      ],
+      "items": [
+        {
+          "id": "moveTool",
+          "label": "移动工具",
+          "rect": [
+            3.33,
+            17.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "marqueeRectTool",
+          "label": "矩形选框工具",
+          "rect": [
+            36.33,
+            17.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "selectionBrushTool",
+          "label": "选区画笔工具",
+          "rect": [
+            3.33,
+            43.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "magicLassoTool",
+          "label": "对象选择工具",
+          "rect": [
+            36.33,
+            43.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "cropTool",
+          "label": "裁剪工具",
+          "rect": [
+            3.33,
+            69.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "framedGroupTool",
+          "label": "图框工具",
+          "rect": [
+            36.33,
+            69.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "eyedropperTool",
+          "label": "吸管工具",
+          "rect": [
+            3.33,
+            95.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "spotHealingBrushTool",
+          "label": "污点修复画笔工具",
+          "rect": [
+            36.33,
+            95.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "paintbrushTool",
+          "label": "画笔工具",
+          "rect": [
+            3.33,
+            121.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "cloneStampTool",
+          "label": "仿制图章工具",
+          "rect": [
+            36.33,
+            121.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "historyBrushTool",
+          "label": "历史记录画笔工具",
+          "rect": [
+            3.33,
+            147.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "eraserTool",
+          "label": "橡皮擦工具",
+          "rect": [
+            36.33,
+            147.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "gradientTool",
+          "label": "渐变工具",
+          "rect": [
+            3.33,
+            173.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "blurTool",
+          "label": "模糊工具",
+          "rect": [
+            36.33,
+            173.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "adjustmentBrushTool",
+          "label": "调整画笔工具",
+          "rect": [
+            3.33,
+            199.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "dodgeTool",
+          "label": "减淡工具",
+          "rect": [
+            36.33,
+            199.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "penTool",
+          "label": "钢笔工具",
+          "rect": [
+            3.33,
+            225.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "typeCreateOrEditTool",
+          "label": "横排文字工具",
+          "rect": [
+            36.33,
+            225.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "pathComponentSelectTool",
+          "label": "路径选择工具",
+          "rect": [
+            3.33,
+            251.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "rectangleTool",
+          "label": "矩形工具",
+          "rect": [
+            36.33,
+            251.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "handTool",
+          "label": "抓手工具",
+          "rect": [
+            3.33,
+            277.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "zoomTool",
+          "label": "缩放工具",
+          "rect": [
+            36.33,
+            277.33,
+            33.0,
+            26.0
+          ]
+        },
+        {
+          "id": "editToolbar",
+          "label": "编辑工具栏",
+          "rect": [
+            3.33,
+            303.33,
+            33.0,
+            26.0
+          ]
+        }
+      ],
+      "bottomInk": [
+        {
+          "label": "默认颜色",
+          "rect": [
+            16.0,
+            368.67,
+            12.0,
+            12.67
+          ]
+        },
+        {
+          "label": "交换",
+          "rect": [
+            50.67,
+            336.0,
+            11.33,
+            10.67
+          ]
+        },
+        {
+          "label": "前景/背景、默认和交换整体",
+          "rect": [
+            16.0,
+            336.0,
+            46.0,
+            45.33
+          ]
+        },
+        {
+          "label": "快速蒙版",
+          "rect": [
+            10.0,
+            391.33,
+            17.33,
+            13.33
+          ]
+        },
+        {
+          "label": "屏幕模式",
+          "rect": [
+            42.67,
+            391.33,
+            22.67,
+            16.67
+          ]
+        },
+        {
+          "label": "底部工具",
+          "rect": [
+            12.0,
+            421.33,
+            20.67,
+            16.67
+          ]
+        }
+      ],
+      "screenshot": "toolbar-two.png"
+    }
+  ]
+}

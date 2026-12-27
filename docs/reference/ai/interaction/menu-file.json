@@ -1,0 +1,1257 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "panel": "文件菜单",
+  "english": "File Menu",
+  "englishSource": "英文对照译名，未切换语言实测",
+  "status": "5 条实测，涉及 4 / 5 个菜单节点。未展开文件 ▸ 最近打开的文件。本页记录展开和各行状态，未逐项执行菜单命令。",
+  "unopened": [
+    "文件 ▸ 最近打开的文件"
+  ],
+  "setup": "本地未保存的 1200 × 720 pt RGB 文档，画布 47.06%。测试层上有矩形、嵌套组和锁定或隐藏的路径。两矩形分别为红色 160 × 100 pt 和蓝色 100 × 140 pt，均无描边。",
+  "method": "坐标和尺寸均为系统缩放 100% 的 px，由实测物理像素除以 1.5，保留至多两位小数。矩形为左、上、宽、高。以各截图左上角为原点。画布缩放不影响界面读数。菜单起点为相对主窗口的坐标。",
+  "style": "系统菜单字体 Microsoft YaHei UI，Windows 在 144 dpi 下返回高度 18 物理 px，折合 12 px，字重 400。底色 #F9F9F9，主字 #000000，灰字 #9F9F9F，分隔线 #D7D7D7，外边 #E5E5E5。",
+  "shortcuts": "表中的快捷键只读自实机菜单，未在本轮按键。† 表示这台电脑上被别的程序占用，没有真按过。",
+  "states": {
+    "menu-file": {
+      "screenshot": "menu-file.png",
+      "label": "文件",
+      "origin": [86.0, 26.67],
+      "size": [294.67, 678.0],
+      "rows": [
+        {
+          "label": "新建...",
+          "english": "New...",
+          "role": "item",
+          "id": "ai:menu/new",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "N",
+          "shortcut": "Ctrl+N",
+          "occupied": false,
+          "rect": [2.0, 2.0, 290.67, 23.33],
+          "visible": [
+            [37.33, 8.0, 50.0, 12.0],
+            [231.33, 8.67, 38.67, 9.33]
+          ]
+        },
+        {
+          "label": "从模板新建...",
+          "english": "New from Template...",
+          "role": "item",
+          "id": "ai:menu/newFromTemplate",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "T",
+          "shortcut": "Shift+Ctrl+N",
+          "occupied": false,
+          "rect": [2.0, 25.33, 290.67, 23.33],
+          "visible": [
+            [37.33, 31.33, 82.67, 12.0],
+            [196.67, 32.0, 73.33, 9.33]
+          ]
+        },
+        {
+          "label": "打开...",
+          "english": "Open...",
+          "role": "item",
+          "id": "ai:menu/open",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "O",
+          "shortcut": "Ctrl+O",
+          "occupied": false,
+          "rect": [2.0, 48.67, 290.67, 23.33],
+          "visible": [
+            [37.33, 54.67, 50.0, 12.0],
+            [231.33, 55.33, 39.33, 9.33]
+          ]
+        },
+        {
+          "label": "最近打开的文件",
+          "english": "Open Recent Files",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "F",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 72.0, 290.67, 23.33],
+          "visible": [
+            [37.33, 77.33, 98.0, 12.67],
+            [275.33, 79.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "在 Bridge 中浏览...",
+          "english": "Browse in Bridge...",
+          "role": "item",
+          "id": "ai:menu/Adobe Bridge Browse",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "Alt+Ctrl+O",
+          "occupied": false,
+          "rect": [2.0, 95.33, 290.67, 23.33],
+          "visible": [
+            [37.33, 101.33, 100.0, 12.67],
+            [206.0, 102.0, 64.0, 9.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 118.67, 290.67, 7.33],
+          "visible": [
+            [8.67, 122.0, 277.33, 0.67]
+          ]
+        },
+        {
+          "label": "关闭",
+          "english": "Close",
+          "role": "item",
+          "id": "ai:menu/close",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "C",
+          "shortcut": "Ctrl+W",
+          "occupied": false,
+          "rect": [2.0, 126.0, 290.67, 23.33],
+          "visible": [
+            [37.33, 132.0, 39.33, 12.0],
+            [229.33, 132.67, 41.33, 9.33]
+          ]
+        },
+        {
+          "label": "关闭全部",
+          "english": "Close All",
+          "role": "item",
+          "id": "ai:menu/closeAll",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "Alt+Ctrl+W",
+          "occupied": true,
+          "rect": [2.0, 149.33, 290.67, 23.33],
+          "visible": [
+            [37.33, 155.33, 48.0, 11.33],
+            [204.0, 156.0, 66.67, 9.33]
+          ]
+        },
+        {
+          "label": "存储",
+          "english": "Save",
+          "role": "item",
+          "id": "ai:menu/save",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "S",
+          "shortcut": "Ctrl+S",
+          "occupied": false,
+          "rect": [2.0, 172.67, 290.67, 23.33],
+          "visible": [
+            [37.33, 178.67, 38.0, 12.0],
+            [234.67, 179.33, 36.0, 9.33]
+          ]
+        },
+        {
+          "label": "存储为...",
+          "english": "Save As...",
+          "role": "item",
+          "id": "ai:menu/saveas",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "A",
+          "shortcut": "Shift+Ctrl+S",
+          "occupied": false,
+          "rect": [2.0, 196.0, 290.67, 23.33],
+          "visible": [
+            [37.33, 202.0, 60.67, 12.0],
+            [200.0, 202.67, 70.67, 9.33]
+          ]
+        },
+        {
+          "label": "存储副本...",
+          "english": "Save a Copy...",
+          "role": "item",
+          "id": "ai:menu/saveacopy",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "Y",
+          "shortcut": "Alt+Ctrl+S",
+          "occupied": false,
+          "rect": [2.0, 219.33, 290.67, 23.33],
+          "visible": [
+            [37.33, 225.33, 71.33, 12.0],
+            [209.33, 226.0, 61.33, 9.33]
+          ]
+        },
+        {
+          "label": "存储选中的切片...",
+          "english": "Save Selected Slices...",
+          "role": "item",
+          "id": "ai:menu/Adobe AI Save Selected Slices",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 242.67, 290.67, 23.33],
+          "visible": [
+            [37.33, 248.67, 91.33, 11.33]
+          ]
+        },
+        {
+          "label": "版本历史记录",
+          "english": "Version History",
+          "role": "item",
+          "id": "ai:menu/Adobe Version History File Menu Item",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 266.0, 290.67, 23.33],
+          "visible": [
+            [37.33, 272.0, 72.0, 12.0]
+          ]
+        },
+        {
+          "label": "存储为模板...",
+          "english": "Save as Template...",
+          "role": "item",
+          "id": "ai:menu/saveasTemplate",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 289.33, 290.67, 23.33],
+          "visible": [
+            [37.33, 295.33, 68.0, 11.33]
+          ]
+        },
+        {
+          "label": "恢复",
+          "english": "Revert",
+          "role": "item",
+          "id": "ai:menu/revert",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "V",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 312.67, 290.67, 23.33],
+          "visible": [
+            [37.33, 318.67, 39.33, 12.0]
+          ]
+        },
+        {
+          "label": "搜索 Adobe Stock...",
+          "english": "Search Adobe Stock...",
+          "role": "item",
+          "id": "ai:menu/Search Adobe Stock",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 336.0, 290.67, 23.33],
+          "visible": [
+            [37.33, 341.33, 108.67, 12.0]
+          ]
+        },
+        {
+          "label": "置入...",
+          "english": "Place...",
+          "role": "item",
+          "id": "ai:menu/AI Place",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "L",
+          "shortcut": "Shift+Ctrl+P",
+          "occupied": false,
+          "rect": [2.0, 359.33, 290.67, 23.33],
+          "visible": [
+            [37.33, 366.0, 46.0, 11.33],
+            [199.33, 366.0, 71.33, 9.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 382.67, 290.67, 7.33],
+          "visible": [
+            [8.67, 386.0, 277.33, 0.67]
+          ]
+        },
+        {
+          "label": "邀请编辑...",
+          "english": "Invite to Edit...",
+          "role": "item",
+          "id": "ai:menu/Invite People",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 390.0, 290.67, 23.33],
+          "visible": [
+            [37.33, 395.33, 55.33, 12.0]
+          ]
+        },
+        {
+          "label": "共享以供审阅...",
+          "english": "Share for Review...",
+          "role": "item",
+          "id": "ai:menu/Share For Review",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 413.33, 290.67, 23.33],
+          "visible": [
+            [37.33, 419.33, 79.33, 11.33]
+          ]
+        },
+        {
+          "label": "导出",
+          "english": "Export",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "E",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 436.67, 290.67, 23.33],
+          "visible": [
+            [37.33, 442.67, 38.0, 12.0],
+            [275.33, 444.0, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "导出所选项目...",
+          "english": "Export Selection...",
+          "role": "item",
+          "id": "ai:menu/exportSelection",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 460.0, 290.67, 23.33],
+          "visible": [
+            [37.33, 466.0, 79.33, 11.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 483.33, 290.67, 7.33],
+          "visible": [
+            [8.67, 486.67, 277.33, 0.67]
+          ]
+        },
+        {
+          "label": "打包...",
+          "english": "Package...",
+          "role": "item",
+          "id": "ai:menu/Package Menu Item",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "G",
+          "shortcut": "Alt+Shift+Ctrl+P",
+          "occupied": false,
+          "rect": [2.0, 490.67, 290.67, 23.33],
+          "visible": [
+            [37.33, 496.67, 48.0, 12.0],
+            [174.0, 497.33, 96.0, 9.33]
+          ]
+        },
+        {
+          "label": "脚本",
+          "english": "Scripts",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "R",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 514.0, 290.67, 23.33],
+          "visible": [
+            [37.33, 520.0, 39.33, 12.0],
+            [275.33, 521.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 537.33, 290.67, 7.33],
+          "visible": [
+            [8.67, 540.67, 277.33, 0.67]
+          ]
+        },
+        {
+          "label": "文档设置...",
+          "english": "Document Setup...",
+          "role": "item",
+          "id": "ai:menu/document",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "D",
+          "shortcut": "Alt+Ctrl+P",
+          "occupied": true,
+          "rect": [2.0, 544.67, 290.67, 23.33],
+          "visible": [
+            [37.33, 550.0, 73.33, 12.67],
+            [208.67, 551.33, 62.0, 9.33]
+          ]
+        },
+        {
+          "label": "文档颜色模式",
+          "english": "Document Color Mode",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "M",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 568.0, 290.67, 23.33],
+          "visible": [
+            [37.33, 573.33, 91.33, 12.67],
+            [275.33, 575.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "文件信息...",
+          "english": "File Info...",
+          "role": "item",
+          "id": "ai:menu/File Info",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "I",
+          "shortcut": "Alt+Shift+Ctrl+I",
+          "occupied": false,
+          "rect": [2.0, 591.33, 290.67, 23.33],
+          "visible": [
+            [37.33, 596.67, 67.33, 12.67],
+            [178.0, 598.0, 92.0, 9.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 614.67, 290.67, 7.33],
+          "visible": [
+            [8.67, 618.0, 277.33, 0.67]
+          ]
+        },
+        {
+          "label": "打印...",
+          "english": "Print...",
+          "role": "item",
+          "id": "ai:menu/Print",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "P",
+          "shortcut": "Ctrl+P",
+          "occupied": false,
+          "rect": [2.0, 622.0, 290.67, 23.33],
+          "visible": [
+            [37.33, 628.0, 47.33, 12.0],
+            [234.0, 628.67, 36.67, 9.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 645.33, 290.67, 7.33],
+          "visible": [
+            [8.67, 648.67, 277.33, 0.67]
+          ]
+        },
+        {
+          "label": "退出",
+          "english": "Exit",
+          "role": "item",
+          "id": "ai:menu/quit",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "X",
+          "shortcut": "Ctrl+Q",
+          "occupied": false,
+          "rect": [2.0, 652.67, 290.67, 23.33],
+          "visible": [
+            [37.33, 658.67, 39.33, 12.0],
+            [231.33, 659.33, 39.33, 10.67]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-file"
+    },
+    "menu-file-export": {
+      "screenshot": "menu-file-export.png",
+      "label": "文件 ▸ 导出",
+      "origin": [376.67, 461.33],
+      "size": [362.0, 74.0],
+      "rows": [
+        {
+          "label": "导出为多种屏幕所用格式...",
+          "english": "Export for Screens...",
+          "role": "item",
+          "id": "ai:menu/exportForScreens",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "Alt+Ctrl+E",
+          "occupied": false,
+          "rect": [2.0, 2.0, 358.0, 23.33],
+          "visible": [
+            [37.33, 8.0, 140.0, 12.0],
+            [276.67, 8.67, 61.33, 9.33]
+          ]
+        },
+        {
+          "label": "导出为...",
+          "english": "Export As...",
+          "role": "item",
+          "id": "ai:menu/export",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 358.0, 23.33],
+          "visible": [
+            [37.33, 31.33, 44.0, 11.33]
+          ]
+        },
+        {
+          "label": "存储为 Web 所用格式（旧版）...",
+          "english": "Save for Web (Legacy)...",
+          "role": "item",
+          "id": "ai:menu/Adobe AI Save For Web",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "Alt+Shift+Ctrl+S",
+          "occupied": false,
+          "rect": [2.0, 48.67, 358.0, 23.33],
+          "visible": [
+            [37.33, 54.67, 173.33, 12.0],
+            [242.0, 55.33, 96.0, 9.33]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-file-export"
+    },
+    "menu-file-03": {
+      "screenshot": "menu-file-03.png",
+      "label": "文件 ▸ 脚本",
+      "origin": [376.67, 538.67],
+      "size": [238.67, 104.67],
+      "rows": [
+        {
+          "label": "图像描摹",
+          "english": "Image Trace",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 234.67, 23.33],
+          "visible": [
+            [38.0, 8.0, 47.33, 11.33]
+          ]
+        },
+        {
+          "label": "将文档存储为 PDF",
+          "english": "Save Document as PDF",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 234.67, 23.33],
+          "visible": [
+            [37.33, 30.67, 98.0, 12.0]
+          ]
+        },
+        {
+          "label": "将文档存储为 SVG",
+          "english": "Save Document as SVG",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 234.67, 23.33],
+          "visible": [
+            [37.33, 54.0, 98.0, 12.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 72.0, 234.67, 7.33],
+          "visible": [
+            [8.67, 75.33, 221.33, 0.67]
+          ]
+        },
+        {
+          "label": "其它脚本...",
+          "english": "Other Script...",
+          "role": "item",
+          "id": "ai:menu/ai_browse_for_script",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "Ctrl+F12",
+          "occupied": false,
+          "rect": [2.0, 79.33, 234.67, 23.33],
+          "visible": [
+            [37.33, 84.67, 56.0, 12.67],
+            [164.0, 86.0, 50.67, 9.33]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-file-03"
+    },
+    "menu-file-04": {
+      "screenshot": "menu-file-04.png",
+      "label": "文件 ▸ 文档颜色模式",
+      "origin": [376.67, 592.67],
+      "size": [167.33, 50.67],
+      "rows": [
+        {
+          "label": "CMYK 颜色",
+          "english": "CMYK Color",
+          "role": "item",
+          "id": "ai:menu/doc-color-cmyk",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "C",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 163.33, 23.33],
+          "visible": [
+            [37.33, 7.33, 77.33, 12.67]
+          ]
+        },
+        {
+          "label": "RGB 颜色",
+          "english": "RGB Color",
+          "role": "item",
+          "id": "ai:menu/doc-color-rgb",
+          "disabled": false,
+          "checked": true,
+          "mnemonic": "R",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 163.33, 23.33],
+          "visible": [
+            [12.67, 34.0, 9.33, 6.0],
+            [38.0, 30.67, 66.0, 12.67]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-file-04"
+    },
+    "menu-file-ab": {
+      "screenshot": "menu-file-ab.png",
+      "label": "文件",
+      "origin": [86.0, 26.67],
+      "size": [294.67, 678.0],
+      "rows": [
+        {
+          "label": "新建...",
+          "english": "New...",
+          "role": "item",
+          "id": "ai:menu/new",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "N",
+          "shortcut": "Ctrl+N",
+          "occupied": false,
+          "rect": [2.0, 2.0, 290.67, 23.33],
+          "visible": [
+            [37.33, 8.0, 50.0, 12.0],
+            [231.33, 8.67, 38.67, 9.33]
+          ]
+        },
+        {
+          "label": "从模板新建...",
+          "english": "New from Template...",
+          "role": "item",
+          "id": "ai:menu/newFromTemplate",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "T",
+          "shortcut": "Shift+Ctrl+N",
+          "occupied": false,
+          "rect": [2.0, 25.33, 290.67, 23.33],
+          "visible": [
+            [37.33, 31.33, 82.67, 12.0],
+            [196.67, 32.0, 73.33, 9.33]
+          ]
+        },
+        {
+          "label": "打开...",
+          "english": "Open...",
+          "role": "item",
+          "id": "ai:menu/open",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "O",
+          "shortcut": "Ctrl+O",
+          "occupied": false,
+          "rect": [2.0, 48.67, 290.67, 23.33],
+          "visible": [
+            [37.33, 54.67, 50.0, 12.0],
+            [231.33, 55.33, 39.33, 9.33]
+          ]
+        },
+        {
+          "label": "最近打开的文件",
+          "english": "Open Recent Files",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "F",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 72.0, 290.67, 23.33],
+          "visible": [
+            [37.33, 77.33, 98.0, 12.67],
+            [275.33, 79.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "在 Bridge 中浏览...",
+          "english": "Browse in Bridge...",
+          "role": "item",
+          "id": "ai:menu/Adobe Bridge Browse",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "Alt+Ctrl+O",
+          "occupied": false,
+          "rect": [2.0, 95.33, 290.67, 23.33],
+          "visible": [
+            [37.33, 101.33, 100.0, 12.67],
+            [206.0, 102.0, 64.0, 9.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 118.67, 290.67, 7.33],
+          "visible": [
+            [8.67, 122.0, 277.33, 0.67]
+          ]
+        },
+        {
+          "label": "关闭",
+          "english": "Close",
+          "role": "item",
+          "id": "ai:menu/close",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "C",
+          "shortcut": "Ctrl+W",
+          "occupied": false,
+          "rect": [2.0, 126.0, 290.67, 23.33],
+          "visible": [
+            [37.33, 132.0, 39.33, 12.0],
+            [229.33, 132.67, 41.33, 9.33]
+          ]
+        },
+        {
+          "label": "关闭全部",
+          "english": "Close All",
+          "role": "item",
+          "id": "ai:menu/closeAll",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "Alt+Ctrl+W",
+          "occupied": true,
+          "rect": [2.0, 149.33, 290.67, 23.33],
+          "visible": [
+            [37.33, 155.33, 48.0, 11.33],
+            [204.0, 156.0, 66.67, 9.33]
+          ]
+        },
+        {
+          "label": "存储",
+          "english": "Save",
+          "role": "item",
+          "id": "ai:menu/save",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "S",
+          "shortcut": "Ctrl+S",
+          "occupied": false,
+          "rect": [2.0, 172.67, 290.67, 23.33],
+          "visible": [
+            [37.33, 178.67, 38.0, 12.0],
+            [234.67, 179.33, 36.0, 9.33]
+          ]
+        },
+        {
+          "label": "存储为...",
+          "english": "Save As...",
+          "role": "item",
+          "id": "ai:menu/saveas",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "A",
+          "shortcut": "Shift+Ctrl+S",
+          "occupied": false,
+          "rect": [2.0, 196.0, 290.67, 23.33],
+          "visible": [
+            [37.33, 202.0, 60.67, 12.0],
+            [200.0, 202.67, 70.67, 9.33]
+          ]
+        },
+        {
+          "label": "存储副本...",
+          "english": "Save a Copy...",
+          "role": "item",
+          "id": "ai:menu/saveacopy",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "Y",
+          "shortcut": "Alt+Ctrl+S",
+          "occupied": false,
+          "rect": [2.0, 219.33, 290.67, 23.33],
+          "visible": [
+            [37.33, 225.33, 71.33, 12.0],
+            [209.33, 226.0, 61.33, 9.33]
+          ]
+        },
+        {
+          "label": "存储选中的切片...",
+          "english": "Save Selected Slices...",
+          "role": "item",
+          "id": "ai:menu/Adobe AI Save Selected Slices",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 242.67, 290.67, 23.33],
+          "visible": [
+            [37.33, 248.67, 91.33, 11.33]
+          ]
+        },
+        {
+          "label": "版本历史记录",
+          "english": "Version History",
+          "role": "item",
+          "id": "ai:menu/Adobe Version History File Menu Item",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 266.0, 290.67, 23.33],
+          "visible": [
+            [37.33, 272.0, 72.0, 12.0]
+          ]
+        },
+        {
+          "label": "存储为模板...",
+          "english": "Save as Template...",
+          "role": "item",
+          "id": "ai:menu/saveasTemplate",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 289.33, 290.67, 23.33],
+          "visible": [
+            [37.33, 295.33, 68.0, 11.33]
+          ]
+        },
+        {
+          "label": "恢复",
+          "english": "Revert",
+          "role": "item",
+          "id": "ai:menu/revert",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "V",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 312.67, 290.67, 23.33],
+          "visible": [
+            [37.33, 318.67, 39.33, 12.0]
+          ]
+        },
+        {
+          "label": "搜索 Adobe Stock...",
+          "english": "Search Adobe Stock...",
+          "role": "item",
+          "id": "ai:menu/Search Adobe Stock",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 336.0, 290.67, 23.33],
+          "visible": [
+            [37.33, 341.33, 108.67, 12.0]
+          ]
+        },
+        {
+          "label": "置入...",
+          "english": "Place...",
+          "role": "item",
+          "id": "ai:menu/AI Place",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "L",
+          "shortcut": "Shift+Ctrl+P",
+          "occupied": false,
+          "rect": [2.0, 359.33, 290.67, 23.33],
+          "visible": [
+            [37.33, 366.0, 46.0, 11.33],
+            [199.33, 366.0, 71.33, 9.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 382.67, 290.67, 7.33],
+          "visible": [
+            [8.67, 386.0, 277.33, 0.67]
+          ]
+        },
+        {
+          "label": "邀请编辑...",
+          "english": "Invite to Edit...",
+          "role": "item",
+          "id": "ai:menu/Invite People",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 390.0, 290.67, 23.33],
+          "visible": [
+            [37.33, 395.33, 55.33, 12.0]
+          ]
+        },
+        {
+          "label": "共享以供审阅...",
+          "english": "Share for Review...",
+          "role": "item",
+          "id": "ai:menu/Share For Review",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 413.33, 290.67, 23.33],
+          "visible": [
+            [37.33, 419.33, 79.33, 11.33]
+          ]
+        },
+        {
+          "label": "导出",
+          "english": "Export",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "E",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 436.67, 290.67, 23.33],
+          "visible": [
+            [37.33, 442.67, 38.0, 12.0],
+            [275.33, 444.0, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "导出所选项目...",
+          "english": "Export Selection...",
+          "role": "item",
+          "id": "ai:menu/exportSelection",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 460.0, 290.67, 23.33],
+          "visible": [
+            [37.33, 466.0, 80.0, 11.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 483.33, 290.67, 7.33],
+          "visible": [
+            [8.67, 486.67, 277.33, 0.67]
+          ]
+        },
+        {
+          "label": "打包...",
+          "english": "Package...",
+          "role": "item",
+          "id": "ai:menu/Package Menu Item",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "G",
+          "shortcut": "Alt+Shift+Ctrl+P",
+          "occupied": false,
+          "rect": [2.0, 490.67, 290.67, 23.33],
+          "visible": [
+            [37.33, 496.67, 48.0, 12.0],
+            [174.0, 497.33, 96.0, 9.33]
+          ]
+        },
+        {
+          "label": "脚本",
+          "english": "Scripts",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "R",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 514.0, 290.67, 23.33],
+          "visible": [
+            [37.33, 520.0, 39.33, 12.0],
+            [275.33, 521.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 537.33, 290.67, 7.33],
+          "visible": [
+            [8.67, 540.67, 277.33, 0.67]
+          ]
+        },
+        {
+          "label": "文档设置...",
+          "english": "Document Setup...",
+          "role": "item",
+          "id": "ai:menu/document",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "D",
+          "shortcut": "Alt+Ctrl+P",
+          "occupied": true,
+          "rect": [2.0, 544.67, 290.67, 23.33],
+          "visible": [
+            [37.33, 550.0, 73.33, 12.67],
+            [208.67, 551.33, 62.0, 9.33]
+          ]
+        },
+        {
+          "label": "文档颜色模式",
+          "english": "Document Color Mode",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "M",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 568.0, 290.67, 23.33],
+          "visible": [
+            [37.33, 573.33, 91.33, 12.67],
+            [275.33, 575.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "文件信息...",
+          "english": "File Info...",
+          "role": "item",
+          "id": "ai:menu/File Info",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "I",
+          "shortcut": "Alt+Shift+Ctrl+I",
+          "occupied": false,
+          "rect": [2.0, 591.33, 290.67, 23.33],
+          "visible": [
+            [37.33, 596.67, 67.33, 12.67],
+            [178.0, 598.0, 92.0, 9.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 614.67, 290.67, 7.33],
+          "visible": [
+            [8.67, 618.0, 277.33, 0.67]
+          ]
+        },
+        {
+          "label": "打印...",
+          "english": "Print...",
+          "role": "item",
+          "id": "ai:menu/Print",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "P",
+          "shortcut": "Ctrl+P",
+          "occupied": false,
+          "rect": [2.0, 622.0, 290.67, 23.33],
+          "visible": [
+            [37.33, 628.0, 47.33, 12.0],
+            [234.0, 628.67, 36.67, 9.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 645.33, 290.67, 7.33],
+          "visible": [
+            [8.67, 648.67, 277.33, 0.67]
+          ]
+        },
+        {
+          "label": "退出",
+          "english": "Exit",
+          "role": "item",
+          "id": "ai:menu/quit",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "X",
+          "shortcut": "Ctrl+Q",
+          "occupied": false,
+          "rect": [2.0, 652.67, 290.67, 23.33],
+          "visible": [
+            [37.33, 658.67, 39.33, 12.0],
+            [231.33, 659.33, 39.33, 10.67]
+          ]
+        }
+      ],
+      "selection": "已选两个矩形",
+      "menu": "menu-file"
+    }
+  },
+  "cases": [
+    {
+      "id": "AI-MENUFILE-001",
+      "covers": [
+        "ai:menu/new",
+        "ai:menu/newFromTemplate",
+        "ai:menu/open",
+        "ai:menu/Adobe Bridge Browse",
+        "ai:menu/close",
+        "ai:menu/closeAll",
+        "ai:menu/save",
+        "ai:menu/saveas",
+        "ai:menu/saveacopy",
+        "ai:menu/Adobe AI Save Selected Slices",
+        "ai:menu/Adobe Version History File Menu Item",
+        "ai:menu/saveasTemplate",
+        "ai:menu/revert",
+        "ai:menu/Search Adobe Stock",
+        "ai:menu/AI Place",
+        "ai:menu/Invite People",
+        "ai:menu/Share For Review",
+        "ai:menu/exportSelection",
+        "ai:menu/Package Menu Item",
+        "ai:menu/document",
+        "ai:menu/File Info",
+        "ai:menu/Print",
+        "ai:menu/quit"
+      ],
+      "before": "未选图稿",
+      "action": "单击菜单栏 文件 (109.33, 16.67)",
+      "result": "外框 294.67 × 678。共 27 行，灰显 8 行。",
+      "state": "menu-file",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUFILE-002",
+      "covers": [
+        "ai:menu/exportForScreens",
+        "ai:menu/export",
+        "ai:menu/Adobe AI Save For Web"
+      ],
+      "before": "未选图稿，文件 已打开",
+      "action": "在父菜单内移到 导出 (280.67, 448)，悬停约 0.56 秒后检查",
+      "result": "外框 362 × 74。共 3 行，灰显 0 行。",
+      "state": "menu-file-export",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUFILE-003",
+      "covers": [
+        "ai:menu/ai_browse_for_script"
+      ],
+      "before": "未选图稿，文件 已打开",
+      "action": "在父菜单内移到 脚本 (280.67, 525.33)，悬停约 0.56 秒后检查",
+      "result": "外框 238.67 × 104.67。共 4 行，灰显 0 行。",
+      "state": "menu-file-03",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUFILE-004",
+      "covers": [
+        "ai:menu/doc-color-cmyk",
+        "ai:menu/doc-color-rgb"
+      ],
+      "before": "未选图稿，文件 已打开",
+      "action": "在父菜单内移到 文档颜色模式 (280.67, 579.33)，悬停约 0.56 秒后检查",
+      "result": "外框 167.33 × 50.67。共 2 行，灰显 0 行。",
+      "state": "menu-file-04",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUFILE-005",
+      "covers": [
+        "ai:menu/new",
+        "ai:menu/newFromTemplate",
+        "ai:menu/open",
+        "ai:menu/Adobe Bridge Browse",
+        "ai:menu/close",
+        "ai:menu/closeAll",
+        "ai:menu/save",
+        "ai:menu/saveas",
+        "ai:menu/saveacopy",
+        "ai:menu/Adobe AI Save Selected Slices",
+        "ai:menu/Adobe Version History File Menu Item",
+        "ai:menu/saveasTemplate",
+        "ai:menu/revert",
+        "ai:menu/Search Adobe Stock",
+        "ai:menu/AI Place",
+        "ai:menu/Invite People",
+        "ai:menu/Share For Review",
+        "ai:menu/exportSelection",
+        "ai:menu/Package Menu Item",
+        "ai:menu/document",
+        "ai:menu/File Info",
+        "ai:menu/Print",
+        "ai:menu/quit"
+      ],
+      "before": "已选两个矩形",
+      "action": "单击菜单栏 文件 (109.33, 16.67)",
+      "result": "外框 294.67 × 678。共 27 行，灰显 7 行。变化为导出所选项目... 可用。",
+      "state": "menu-file-ab",
+      "status": "实测"
+    }
+  ]
+}

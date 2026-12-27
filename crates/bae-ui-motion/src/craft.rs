@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use bae_model::{PrimPath, PrimType, Stage, StageEvent, Time};
 use bae_motion::query;
-use bae_ui::craft::{Craft, Opened, Part, Playback, Selection};
+use bae_ui::craft::{At, Craft, Opened, Part, Playback, Selection};
 use bae_ui::pointers::PointerAt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -96,6 +96,15 @@ impl Craft for MotionCraft {
             .iter()
             .filter_map(|sample| serde_json::to_value(sample).ok())
             .collect()
+    }
+
+    fn time_of(&self, stage: &Stage, prim: &PrimPath) -> Option<At> {
+        let comp = query::owning_comp(stage, prim)?;
+        let time = self.session()?.lock().time(&comp);
+        Some(At {
+            time,
+            own: query::to_key_time(stage, prim, time),
+        })
     }
 
     fn playback(&self) -> Playback {
@@ -222,5 +231,60 @@ impl Craft for MotionCraft {
             query::display_name_of(stage, &owner),
             crate::attr_display_name(stage, prim, attr),
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bae_model::{AuthorId, CommandRegistry};
+    use serde_json::json;
+
+    use super::*;
+
+    /// The playhead is that of the composition something is in, open in front or not, and in
+    /// the time of its keyframes; what is in no composition has none.
+    #[test]
+    fn the_playhead_is_where_something_is() {
+        let mut commands = CommandRegistry::with_builtins();
+        bae_motion::register_commands(&mut commands);
+        let mut stage = Stage::new();
+        let user = AuthorId::new("user:test").unwrap();
+        for (path, prim_type) in [
+            ("/A", "Comp"),
+            ("/A/layers", "Scope"),
+            ("/A/layers/L", "Layer"),
+            ("/A/layers/L/effects", "Scope"),
+            ("/A/layers/L/effects/E", "Effect"),
+            ("/B", "Comp"),
+            ("/clip", "Clip"),
+            ("/clip/E", "Effect"),
+        ] {
+            let new = json!({"path": path, "prim_type": prim_type});
+            commands
+                .execute(&mut stage, &user, "prim.create", new)
+                .unwrap();
+        }
+        let late = bae_model::Value::Time(Time::from_seconds(1.0));
+        let late = json!({"path": "/A/layers/L", "attr": "start_time", "value": late});
+        commands
+            .execute(&mut stage, &user, "attr.set", late)
+            .unwrap();
+        let path = |p: &str| PrimPath::new(p).unwrap();
+        let session = SharedSession::default();
+        let craft = session.craft();
+        let effect = path("/A/layers/L/effects/E");
+        assert_eq!(craft.time_of(&stage, &effect).unwrap().time, Time::ZERO);
+        for (comp, at) in [("/A", 3.0), ("/B", 5.0)] {
+            let info = query::comp_info(&stage, &path(comp)).unwrap();
+            let mut s = session.lock();
+            s.open_comp(&info.path);
+            s.set_time(&info, Time::from_seconds(at));
+        }
+        let at = craft.time_of(&stage, &effect).unwrap();
+        assert_eq!(
+            (at.time, at.own),
+            (Time::from_seconds(3.0), Time::from_seconds(2.0))
+        );
+        assert_eq!(craft.time_of(&stage, &path("/clip/E")), None);
     }
 }

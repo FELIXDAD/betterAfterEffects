@@ -1,0 +1,116 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "panel": "记录停止",
+  "english": "Record Stop",
+  "method": "坐标和尺寸均为系统缩放 100% 的 px，由实测物理像素除以 1.5，保留至多两位小数。矩形为左、上、宽、高。以各截图左上角为原点。画布缩放不影响界面读数。",
+  "status": "实测首次显示和取消。没有提交修改，输入上限、确认后的结果和撤销均未测。",
+  "states": {
+    "normal": {
+      "screenshot": "insert-stop.png",
+      "contentAreas": [],
+      "editorFaces": [
+        "宋体"
+      ],
+      "size": [234.0, 267.33],
+      "colors": [
+        "#323232",
+        "#FCFCFC",
+        "#F3F3F3",
+        "#F0F0F0",
+        "#CDCDCD",
+        "#282828"
+      ],
+      "edges": [
+        [70.67, "#3C3C3C"],
+        [71.33, "#464646"],
+        [156.0, "#464646"],
+        [156.67, "#3C3C3C"]
+      ],
+      "textHeights": [
+        13.33
+      ],
+      "editBoxes": [
+        [26.67, 72.0, 174.67, 84.0]
+      ],
+      "visibleGroups": [
+        [22.67, 54.0, 25.33, 12.0],
+        [54.0, 54.0, 15.33, 12.0],
+        [73.33, 58.0, 2.0, 6.67],
+        [22.0, 70.67, 182.67, 86.67],
+        [23.33, 168.0, 12.0, 12.0],
+        [40.67, 168.67, 52.0, 12.0],
+        [98.0, 168.67, 15.33, 12.0],
+        [23.33, 204.0, 92.0, 26.0],
+        [120.0, 204.0, 92.67, 26.0]
+      ],
+      "label": "首次打开",
+      "controls": [
+        {
+          "name": "信息 / Message",
+          "rect": [22.67, 54.0, 52.67, 12.67],
+          "value": "助记键 M"
+        },
+        {
+          "name": "信息输入区 / Message box",
+          "rect": [22.0, 70.67, 182.67, 86.67],
+          "value": "空，多行，蓝色焦点边"
+        },
+        {
+          "name": "垂直滚动条 / Scrollbar",
+          "rect": [184.67, 72.0, 16.67, 84.0],
+          "value": "灰色箭头"
+        },
+        {
+          "name": "允许继续 / Allow Continue",
+          "rect": [23.33, 168.0, 12.0, 12.0],
+          "value": "未勾选，A"
+        },
+        {
+          "name": "确定 / OK",
+          "rect": [23.33, 204.0, 92.0, 26.0],
+          "value": "粗边"
+        },
+        {
+          "name": "取消 / Cancel",
+          "rect": [120.0, 204.0, 92.67, 26.0],
+          "value": "细边"
+        }
+      ]
+    }
+  },
+  "parent": "actions.md",
+  "menuItem": "插入停止",
+  "cases": [
+    {
+      "id": "AI-INSERTSTOP-001",
+      "covers": [
+        "ai:panel/Adobe Action Palette",
+        "ai:menu/Adobe Action Palette"
+      ],
+      "before": "RGB 单画板 1200 × 720 pt，47.06%，未选图稿，选中第一条内置动作",
+      "action": "单击动作面板菜单 ▸ 插入停止...",
+      "result": "菜单命令是插入停止，窗口标题为记录停止。信息框为空，允许继续未勾选。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-INSERTSTOP-002",
+      "covers": [
+        "ai:panel/Adobe Action Palette",
+        "ai:menu/Adobe Action Palette"
+      ],
+      "before": "对话框打开，未改值",
+      "action": "按 Esc",
+      "result": "窗口关闭，仍在原文档。",
+      "status": "实测"
+    }
+  ]
+}

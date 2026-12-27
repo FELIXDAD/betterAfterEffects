@@ -1,0 +1,570 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "初次打开即接近满屏。加测最小尺寸和中间宽度，三档均为 100% 预览。没有调整滤镜参数。折叠内页、参数端点与焦点操作待测。",
+  "cases": [
+    {
+      "id": "PS-FILTERGALLERY-001",
+      "covers": [
+        "ps:menu/filter-d486",
+        "ps:filter/filter-d486"
+      ],
+      "start": "RGB 8 位，1280 × 900，无选区，有蓝色笔迹",
+      "action": "滤镜 → 滤镜库",
+      "result": "窗口 [3834, 2082] 物理像素，折算 [2556.0, 1388.0] px。预览区 [16.67, 39.33, 1966.0, 1316.67]。中间栏为风格化、画笔描边、扭曲、素描、纹理、艺术效果六组。均折叠。右侧参数栏为空，右下方新建效果图层可见，删除灰显。",
+      "screenshot": "filter-gallery.png"
+    },
+    {
+      "id": "PS-FILTERGALLERY-002",
+      "covers": [
+        "ps:menu/filter-d486",
+        "ps:filter/filter-d486"
+      ],
+      "start": "重新打开同一个窗口",
+      "action": "拖右下角向左 3020、向上 1660 物理像素，缩到极限",
+      "result": "窗口 [1357, 874] 物理像素，折算 [904.67, 582.67] px。预览区 [16.67, 39.33, 314.67, 511.33]。",
+      "screenshot": "filter-gallery-min.png"
+    },
+    {
+      "id": "PS-FILTERGALLERY-003",
+      "covers": [
+        "ps:menu/filter-d486",
+        "ps:filter/filter-d486"
+      ],
+      "start": "从最小状态开始",
+      "action": "右下角拖至屏幕坐标 (2439, 1569) 附近",
+      "result": "窗口 [2436, 1566] 物理像素，折算 [1624.0, 1044.0] px。预览区 [16.67, 39.33, 1034.0, 972.67]。",
+      "screenshot": "filter-gallery-mid.png"
+    },
+    {
+      "id": "PS-FILTERGALLERY-004",
+      "covers": [
+        "ps:menu/filter-d486",
+        "ps:filter/filter-d486"
+      ],
+      "start": "中间宽度",
+      "action": "拖回原尺寸，再按 Esc",
+      "result": "关闭滤镜窗口，回到测试文档。未应用。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        3834,
+        2082
+      ],
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "controls": [
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            248.67,
+            1356.0,
+            1734.0,
+            16.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            1982.67,
+            39.33,
+            16.0,
+            1316.67
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            2254.67,
+            39.33,
+            16.0,
+            1332.67
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            2308.67,
+            42.0,
+            206.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            2308.67,
+            76.0,
+            206.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "未选择",
+          "rect": [
+            2298.67,
+            118.0,
+            200.0,
+            20.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            2517.33,
+            432.0,
+            16.0,
+            912.0
+          ],
+          "enabled": false
+        }
+      ],
+      "frequentColors": [
+        "#2B2B2B",
+        "#FFFFFF",
+        "#323232",
+        "#2C2C2C",
+        "#F3F3F3",
+        "#3669AD",
+        "#262626"
+      ],
+      "ink": [
+        {
+          "label": "折叠的分类列表",
+          "rect": [
+            2007.33,
+            38.0,
+            246.0,
+            146.67
+          ]
+        },
+        {
+          "label": "底部新建和删除",
+          "rect": [
+            2343.33,
+            1344.0,
+            138.67,
+            22.67
+          ]
+        }
+      ],
+      "screenshot": "filter-gallery.png",
+      "fields": [],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#2B2B2B",
+          "pixels": 5806172
+        },
+        {
+          "color": "#FFFFFF",
+          "pixels": 1033991
+        },
+        {
+          "color": "#323232",
+          "pixels": 459312
+        },
+        {
+          "color": "#2C2C2C",
+          "pixels": 190634
+        },
+        {
+          "color": "#3669AD",
+          "pixels": 64127
+        },
+        {
+          "color": "#262626",
+          "pixels": 21768
+        },
+        {
+          "color": "#A0A0A0",
+          "pixels": 14961
+        },
+        {
+          "color": "#787878",
+          "pixels": 14946
+        }
+      ],
+      "viewport": [
+        16.67,
+        39.33,
+        1966.0,
+        1316.67
+      ]
+    },
+    {
+      "sizePx": [
+        1357,
+        874
+      ],
+      "size": [
+        904.67,
+        582.67
+      ],
+      "controls": [
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            248.67,
+            550.67,
+            82.67,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            331.33,
+            39.33,
+            16.0,
+            511.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            603.33,
+            39.33,
+            16.0,
+            527.33
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            657.33,
+            42.0,
+            206.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            657.33,
+            76.0,
+            206.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "未选择",
+          "rect": [
+            647.33,
+            118.0,
+            200.0,
+            20.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            866.0,
+            432.0,
+            16.0,
+            106.67
+          ],
+          "enabled": false
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#FFFFFF",
+        "#2B2B2B",
+        "#F3F3F3",
+        "#3669AD",
+        "#2C2C2C",
+        "#3E3E3E"
+      ],
+      "ink": [
+        {
+          "label": "折叠的分类列表",
+          "rect": [
+            356.0,
+            38.0,
+            246.0,
+            146.67
+          ]
+        },
+        {
+          "label": "底部新建和删除",
+          "rect": [
+            692.0,
+            538.67,
+            138.67,
+            22.67
+          ]
+        }
+      ],
+      "screenshot": "filter-gallery-min.png",
+      "fields": [],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 360080
+        },
+        {
+          "color": "#FFFFFF",
+          "pixels": 314223
+        },
+        {
+          "color": "#2B2B2B",
+          "pixels": 274552
+        },
+        {
+          "color": "#3669AD",
+          "pixels": 29647
+        },
+        {
+          "color": "#2C2C2C",
+          "pixels": 22836
+        },
+        {
+          "color": "#3E3E3E",
+          "pixels": 15736
+        },
+        {
+          "color": "#262626",
+          "pixels": 14794
+        },
+        {
+          "color": "#292929",
+          "pixels": 7784
+        }
+      ],
+      "viewport": [
+        16.67,
+        39.33,
+        314.67,
+        511.33
+      ]
+    },
+    {
+      "sizePx": [
+        2436,
+        1566
+      ],
+      "size": [
+        1624.0,
+        1044.0
+      ],
+      "controls": [
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            248.67,
+            1012.0,
+            802.0,
+            16.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            1050.67,
+            39.33,
+            16.0,
+            972.67
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            1322.67,
+            39.33,
+            16.0,
+            988.67
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            1376.67,
+            42.0,
+            206.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            1376.67,
+            76.0,
+            206.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "未选择",
+          "rect": [
+            1366.67,
+            118.0,
+            200.0,
+            20.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            1585.33,
+            432.0,
+            16.0,
+            568.0
+          ],
+          "enabled": false
+        }
+      ],
+      "frequentColors": [
+        "#2B2B2B",
+        "#FFFFFF",
+        "#323232",
+        "#2C2C2C",
+        "#F3F3F3",
+        "#3669AD",
+        "#262626"
+      ],
+      "ink": [
+        {
+          "label": "折叠的分类列表",
+          "rect": [
+            1075.33,
+            38.0,
+            246.0,
+            146.67
+          ]
+        },
+        {
+          "label": "底部新建和删除",
+          "rect": [
+            1411.33,
+            1000.0,
+            138.67,
+            22.67
+          ]
+        }
+      ],
+      "screenshot": "filter-gallery-mid.png",
+      "fields": [],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#2B2B2B",
+          "pixels": 1875866
+        },
+        {
+          "color": "#FFFFFF",
+          "pixels": 1033991
+        },
+        {
+          "color": "#323232",
+          "pixels": 411876
+        },
+        {
+          "color": "#2C2C2C",
+          "pixels": 119930
+        },
+        {
+          "color": "#3669AD",
+          "pixels": 64127
+        },
+        {
+          "color": "#262626",
+          "pixels": 15876
+        },
+        {
+          "color": "#A0A0A0",
+          "pixels": 9219
+        },
+        {
+          "color": "#787878",
+          "pixels": 9204
+        }
+      ],
+      "viewport": [
+        16.67,
+        39.33,
+        1034.0,
+        972.67
+      ]
+    }
+  ]
+}

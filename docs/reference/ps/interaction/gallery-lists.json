@@ -1,0 +1,2793 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "[滤镜库](gallery-effects.md) 12 项滤镜共 16 个参数下拉框、95 行。RGB 8 位普通像素层，无选区。打开各滤镜后单击下拉箭头，核对展开前、展开时和 Esc 收起后的索引。取消退出滤镜库，历史记录不变。未改选项。英文项名为译名，JSON 从 0 计行。\n\n所有列表左边、右边与原框对齐，上边紧贴原框下沿。100% 像素。单击坐标和 origin 相对屏幕，控件和文字边界相对列表。列表字体接口返回 NSimSun-18030，高 12 px。每行 16 px。实测边框 #0078D7，底色 #FFFFFF，选中底色 #0F64D2。选中色块右边比系统行框少 1 物理像素。首行色块高 23 物理像素，其他已选行高 24 物理像素且比行框上移 1 物理像素。JSON 的 selectedRect 单独记录色块。",
+  "cases": [
+    {
+      "id": "PS-GALLERYLIST-001",
+      "covers": [
+        "ps:filter/filter-d507",
+        "ps:menu/filter-d507",
+        "ps:menu/filter-d486"
+      ],
+      "start": "喷色描边 · Sprayed Strokes，描边方向 · Stroke Direction",
+      "action": "单击屏幕 (2509.33, 246.0)，按 Esc 收起",
+      "result": "共 4 行。展开与收起后均选第 1 行“右对角线”。",
+      "screenshot": "choices-gallery-2-04-1.png",
+      "filterList": {
+        "filterId": "ps:filter/filter-d507",
+        "label": "描边方向",
+        "en": "Stroke Direction"
+      },
+      "index": 0
+    },
+    {
+      "id": "PS-GALLERYLIST-002",
+      "covers": [
+        "ps:filter/filter-d528",
+        "ps:menu/filter-d528",
+        "ps:menu/filter-d486"
+      ],
+      "start": "玻璃 · Glass，纹理 · Texture",
+      "action": "单击屏幕 (2479.33, 246.0)，按 Esc 收起",
+      "result": "共 4 行。展开与收起后均选第 3 行“磨砂”。",
+      "screenshot": "choices-gallery-3-01-1.png",
+      "filterList": {
+        "filterId": "ps:filter/filter-d528",
+        "label": "纹理",
+        "en": "Texture"
+      },
+      "index": 2
+    },
+    {
+      "id": "PS-GALLERYLIST-003",
+      "covers": [
+        "ps:filter/filter-d548",
+        "ps:menu/filter-d548",
+        "ps:menu/filter-d486"
+      ],
+      "start": "半调图案 · Halftone Pattern，图案类型 · Pattern Type",
+      "action": "单击屏幕 (2509.33, 246.0)，按 Esc 收起",
+      "result": "共 3 行。展开与收起后均选第 2 行“网点”。",
+      "screenshot": "choices-gallery-4-01-1.png",
+      "filterList": {
+        "filterId": "ps:filter/filter-d548",
+        "label": "图案类型",
+        "en": "Pattern Type"
+      },
+      "index": 1
+    },
+    {
+      "id": "PS-GALLERYLIST-004",
+      "covers": [
+        "ps:filter/filter-d552",
+        "ps:menu/filter-d552",
+        "ps:menu/filter-d486"
+      ],
+      "start": "绘图笔 · Graphic Pen，描边方向 · Stroke Direction",
+      "action": "单击屏幕 (2509.33, 246.0)，按 Esc 收起",
+      "result": "共 4 行。展开与收起后均选第 1 行“右对角线”。",
+      "screenshot": "choices-gallery-4-05-1.png",
+      "filterList": {
+        "filterId": "ps:filter/filter-d552",
+        "label": "描边方向",
+        "en": "Stroke Direction"
+      },
+      "index": 0
+    },
+    {
+      "id": "PS-GALLERYLIST-005",
+      "covers": [
+        "ps:filter/filter-d553",
+        "ps:menu/filter-d553",
+        "ps:menu/filter-d486"
+      ],
+      "start": "基底凸现 · Bas Relief，光照 · Light",
+      "action": "单击屏幕 (2509.33, 246.0)，按 Esc 收起",
+      "result": "共 8 行。展开与收起后均选第 1 行“下”。",
+      "screenshot": "choices-gallery-4-06-1.png",
+      "filterList": {
+        "filterId": "ps:filter/filter-d553",
+        "label": "光照",
+        "en": "Light"
+      },
+      "index": 0
+    },
+    {
+      "id": "PS-GALLERYLIST-006",
+      "covers": [
+        "ps:filter/filter-d554",
+        "ps:menu/filter-d554",
+        "ps:menu/filter-d486"
+      ],
+      "start": "石膏效果 · Plaster，光照 · Light",
+      "action": "单击屏幕 (2509.33, 246.0)，按 Esc 收起",
+      "result": "共 8 行。展开与收起后均选第 5 行“上”。",
+      "screenshot": "choices-gallery-4-07-1.png",
+      "filterList": {
+        "filterId": "ps:filter/filter-d554",
+        "label": "光照",
+        "en": "Light"
+      },
+      "index": 4
+    },
+    {
+      "id": "PS-GALLERYLIST-007",
+      "covers": [
+        "ps:filter/filter-d558",
+        "ps:menu/filter-d558",
+        "ps:menu/filter-d486"
+      ],
+      "start": "炭精笔 · Conté Crayon，纹理 · Texture",
+      "action": "单击屏幕 (2479.33, 246.0)，按 Esc 收起",
+      "result": "共 4 行。展开与收起后均选第 3 行“画布”。",
+      "screenshot": "choices-gallery-4-11-1.png",
+      "filterList": {
+        "filterId": "ps:filter/filter-d558",
+        "label": "纹理",
+        "en": "Texture"
+      },
+      "index": 2
+    },
+    {
+      "id": "PS-GALLERYLIST-008",
+      "covers": [
+        "ps:filter/filter-d558",
+        "ps:menu/filter-d558",
+        "ps:menu/filter-d486"
+      ],
+      "start": "炭精笔 · Conté Crayon，光照 · Light",
+      "action": "单击屏幕 (2492.0, 364.0)，按 Esc 收起",
+      "result": "共 8 行。展开与收起后均选第 5 行“上”。",
+      "screenshot": "choices-gallery-4-11-2.png",
+      "filterList": {
+        "filterId": "ps:filter/filter-d558",
+        "label": "光照",
+        "en": "Light"
+      },
+      "index": 4
+    },
+    {
+      "id": "PS-GALLERYLIST-009",
+      "covers": [
+        "ps:filter/filter-d564",
+        "ps:menu/filter-d564",
+        "ps:menu/filter-d486"
+      ],
+      "start": "颗粒 · Grain，颗粒类型 · Grain Type",
+      "action": "单击屏幕 (2509.33, 246.0)，按 Esc 收起",
+      "result": "共 10 行。展开与收起后均选第 1 行“常规”。",
+      "screenshot": "choices-gallery-5-02-1.png",
+      "filterList": {
+        "filterId": "ps:filter/filter-d564",
+        "label": "颗粒类型",
+        "en": "Grain Type"
+      },
+      "index": 0
+    },
+    {
+      "id": "PS-GALLERYLIST-010",
+      "covers": [
+        "ps:filter/filter-d568",
+        "ps:menu/filter-d568",
+        "ps:menu/filter-d486"
+      ],
+      "start": "纹理化 · Texturizer，纹理 · Texture",
+      "action": "单击屏幕 (2479.33, 162.0)，按 Esc 收起",
+      "result": "共 4 行。展开与收起后均选第 3 行“画布”。",
+      "screenshot": "choices-gallery-5-06-1.png",
+      "filterList": {
+        "filterId": "ps:filter/filter-d568",
+        "label": "纹理",
+        "en": "Texture"
+      },
+      "index": 2
+    },
+    {
+      "id": "PS-GALLERYLIST-011",
+      "covers": [
+        "ps:filter/filter-d568",
+        "ps:menu/filter-d568",
+        "ps:menu/filter-d486"
+      ],
+      "start": "纹理化 · Texturizer，光照 · Light",
+      "action": "单击屏幕 (2492.0, 280.0)，按 Esc 收起",
+      "result": "共 8 行。展开与收起后均选第 5 行“上”。",
+      "screenshot": "choices-gallery-5-06-2.png",
+      "filterList": {
+        "filterId": "ps:filter/filter-d568",
+        "label": "光照",
+        "en": "Light"
+      },
+      "index": 4
+    },
+    {
+      "id": "PS-GALLERYLIST-012",
+      "covers": [
+        "ps:filter/filter-d585",
+        "ps:menu/filter-d585",
+        "ps:menu/filter-d486"
+      ],
+      "start": "粗糙蜡笔 · Rough Pastels，纹理 · Texture",
+      "action": "单击屏幕 (2479.33, 246.0)，按 Esc 收起",
+      "result": "共 4 行。展开与收起后均选第 3 行“画布”。",
+      "screenshot": "choices-gallery-6-03-1.png",
+      "filterList": {
+        "filterId": "ps:filter/filter-d585",
+        "label": "纹理",
+        "en": "Texture"
+      },
+      "index": 2
+    },
+    {
+      "id": "PS-GALLERYLIST-013",
+      "covers": [
+        "ps:filter/filter-d585",
+        "ps:menu/filter-d585",
+        "ps:menu/filter-d486"
+      ],
+      "start": "粗糙蜡笔 · Rough Pastels，光照 · Light",
+      "action": "单击屏幕 (2492.0, 364.0)，按 Esc 收起",
+      "result": "共 8 行。展开与收起后均选第 1 行“下”。",
+      "screenshot": "choices-gallery-6-03-2.png",
+      "filterList": {
+        "filterId": "ps:filter/filter-d585",
+        "label": "光照",
+        "en": "Light"
+      },
+      "index": 0
+    },
+    {
+      "id": "PS-GALLERYLIST-014",
+      "covers": [
+        "ps:filter/filter-d586",
+        "ps:menu/filter-d586",
+        "ps:menu/filter-d486"
+      ],
+      "start": "底纹效果 · Underpainting，纹理 · Texture",
+      "action": "单击屏幕 (2479.33, 246.0)，按 Esc 收起",
+      "result": "共 4 行。展开与收起后均选第 3 行“画布”。",
+      "screenshot": "choices-gallery-6-04-1.png",
+      "filterList": {
+        "filterId": "ps:filter/filter-d586",
+        "label": "纹理",
+        "en": "Texture"
+      },
+      "index": 2
+    },
+    {
+      "id": "PS-GALLERYLIST-015",
+      "covers": [
+        "ps:filter/filter-d586",
+        "ps:menu/filter-d586",
+        "ps:menu/filter-d486"
+      ],
+      "start": "底纹效果 · Underpainting，光照 · Light",
+      "action": "单击屏幕 (2492.0, 364.0)，按 Esc 收起",
+      "result": "共 8 行。展开与收起后均选第 5 行“上”。",
+      "screenshot": "choices-gallery-6-04-2.png",
+      "filterList": {
+        "filterId": "ps:filter/filter-d586",
+        "label": "光照",
+        "en": "Light"
+      },
+      "index": 4
+    },
+    {
+      "id": "PS-GALLERYLIST-016",
+      "covers": [
+        "ps:filter/filter-d591",
+        "ps:menu/filter-d591",
+        "ps:menu/filter-d486"
+      ],
+      "start": "绘画涂抹 · Paint Daubs，画笔类型 · Brush Type",
+      "action": "单击屏幕 (2509.33, 246.0)，按 Esc 收起",
+      "result": "共 6 行。展开与收起后均选第 1 行“简单”。",
+      "screenshot": "choices-gallery-6-09-1.png",
+      "filterList": {
+        "filterId": "ps:filter/filter-d591",
+        "label": "画笔类型",
+        "en": "Brush Type"
+      },
+      "index": 0
+    }
+  ],
+  "layout": [
+    {
+      "case": "PS-GALLERYLIST-001",
+      "screenshot": "choices-gallery-2-04-1.png",
+      "sizePx": [
+        197,
+        98
+      ],
+      "size": [
+        131.33,
+        65.33
+      ],
+      "origin": [
+        2385.33,
+        256.0
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "右对角线",
+          "en": "Right Diagonal",
+          "rect": [
+            0.67,
+            0.67,
+            130.0,
+            16.0
+          ],
+          "selected": true
+        },
+        {
+          "kind": "ListItem",
+          "label": "水平",
+          "en": "Horizontal",
+          "rect": [
+            0.67,
+            16.67,
+            130.0,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "左对角线",
+          "en": "Left Diagonal",
+          "rect": [
+            0.67,
+            32.67,
+            130.0,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "垂直",
+          "en": "Vertical",
+          "rect": [
+            0.67,
+            48.67,
+            130.0,
+            16.0
+          ],
+          "selected": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            2.0,
+            2.0,
+            46.67,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            2.0,
+            18.0,
+            22.67,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            1.33,
+            34.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            1.33,
+            50.0,
+            23.33,
+            10.67
+          ]
+        }
+      ],
+      "selectedRect": [
+        0.67,
+        0.67,
+        129.33,
+        15.33
+      ],
+      "font": {
+        "face": "NSimSun-18030",
+        "lfHeight": -18,
+        "px": 12
+      }
+    },
+    {
+      "case": "PS-GALLERYLIST-002",
+      "screenshot": "choices-gallery-3-01-1.png",
+      "sizePx": [
+        180,
+        98
+      ],
+      "size": [
+        120.0,
+        65.33
+      ],
+      "origin": [
+        2366.67,
+        256.0
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "块状",
+          "en": "Blocks",
+          "rect": [
+            0.67,
+            0.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "画布",
+          "en": "Canvas",
+          "rect": [
+            0.67,
+            16.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "磨砂",
+          "en": "Frosted",
+          "rect": [
+            0.67,
+            32.67,
+            118.67,
+            16.0
+          ],
+          "selected": true
+        },
+        {
+          "kind": "ListItem",
+          "label": "小镜头",
+          "en": "Tiny Lens",
+          "rect": [
+            0.67,
+            48.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            1.33,
+            2.0,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            2.0,
+            18.0,
+            22.67,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            2.0,
+            34.0,
+            23.33,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            2.0,
+            50.0,
+            34.67,
+            11.33
+          ]
+        }
+      ],
+      "selectedRect": [
+        0.67,
+        32.0,
+        118.0,
+        16.0
+      ],
+      "font": {
+        "face": "NSimSun-18030",
+        "lfHeight": -18,
+        "px": 12
+      }
+    },
+    {
+      "case": "PS-GALLERYLIST-003",
+      "screenshot": "choices-gallery-4-01-1.png",
+      "sizePx": [
+        197,
+        74
+      ],
+      "size": [
+        131.33,
+        49.33
+      ],
+      "origin": [
+        2385.33,
+        256.0
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "圆形",
+          "en": "Circle",
+          "rect": [
+            0.67,
+            0.67,
+            130.0,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "网点",
+          "en": "Dot",
+          "rect": [
+            0.67,
+            16.67,
+            130.0,
+            16.0
+          ],
+          "selected": true
+        },
+        {
+          "kind": "ListItem",
+          "label": "直线",
+          "en": "Line",
+          "rect": [
+            0.67,
+            32.67,
+            130.0,
+            16.0
+          ],
+          "selected": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            2.0,
+            2.67,
+            23.33,
+            10.67
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            2.67,
+            18.0,
+            22.0,
+            10.67
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            1.33,
+            34.0,
+            23.33,
+            11.33
+          ]
+        }
+      ],
+      "selectedRect": [
+        0.67,
+        16.0,
+        129.33,
+        16.0
+      ],
+      "font": {
+        "face": "NSimSun-18030",
+        "lfHeight": -18,
+        "px": 12
+      }
+    },
+    {
+      "case": "PS-GALLERYLIST-004",
+      "screenshot": "choices-gallery-4-05-1.png",
+      "sizePx": [
+        197,
+        98
+      ],
+      "size": [
+        131.33,
+        65.33
+      ],
+      "origin": [
+        2385.33,
+        256.0
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "右对角线",
+          "en": "Right Diagonal",
+          "rect": [
+            0.67,
+            0.67,
+            130.0,
+            16.0
+          ],
+          "selected": true
+        },
+        {
+          "kind": "ListItem",
+          "label": "水平",
+          "en": "Horizontal",
+          "rect": [
+            0.67,
+            16.67,
+            130.0,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "左对角线",
+          "en": "Left Diagonal",
+          "rect": [
+            0.67,
+            32.67,
+            130.0,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "垂直",
+          "en": "Vertical",
+          "rect": [
+            0.67,
+            48.67,
+            130.0,
+            16.0
+          ],
+          "selected": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            2.0,
+            2.0,
+            46.67,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            2.0,
+            18.0,
+            22.67,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            1.33,
+            34.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            1.33,
+            50.0,
+            23.33,
+            10.67
+          ]
+        }
+      ],
+      "selectedRect": [
+        0.67,
+        0.67,
+        129.33,
+        15.33
+      ],
+      "font": {
+        "face": "NSimSun-18030",
+        "lfHeight": -18,
+        "px": 12
+      }
+    },
+    {
+      "case": "PS-GALLERYLIST-005",
+      "screenshot": "choices-gallery-4-06-1.png",
+      "sizePx": [
+        233,
+        194
+      ],
+      "size": [
+        155.33,
+        129.33
+      ],
+      "origin": [
+        2361.33,
+        256.0
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "下",
+          "en": "Bottom",
+          "rect": [
+            0.67,
+            0.67,
+            154.0,
+            16.0
+          ],
+          "selected": true
+        },
+        {
+          "kind": "ListItem",
+          "label": "左下",
+          "en": "Bottom Left",
+          "rect": [
+            0.67,
+            16.67,
+            154.0,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "左",
+          "en": "Left",
+          "rect": [
+            0.67,
+            32.67,
+            154.0,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "左上",
+          "en": "Top Left",
+          "rect": [
+            0.67,
+            48.67,
+            154.0,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "上",
+          "en": "Top",
+          "rect": [
+            0.67,
+            64.67,
+            154.0,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "右上",
+          "en": "Top Right",
+          "rect": [
+            0.67,
+            80.67,
+            154.0,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "右",
+          "en": "Right",
+          "rect": [
+            0.67,
+            96.67,
+            154.0,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "右下",
+          "en": "Bottom Right",
+          "rect": [
+            0.67,
+            112.67,
+            154.0,
+            16.0
+          ],
+          "selected": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            2.0,
+            2.67,
+            10.67,
+            10.67
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            1.33,
+            18.0,
+            23.33,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            1.33,
+            34.0,
+            11.33,
+            10.67
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            1.33,
+            50.0,
+            24.0,
+            10.67
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            1.33,
+            66.0,
+            12.0,
+            10.0
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            1.33,
+            82.0,
+            24.0,
+            10.67
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            1.33,
+            98.67,
+            11.33,
+            10.0
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            1.33,
+            114.67,
+            23.33,
+            10.67
+          ]
+        }
+      ],
+      "selectedRect": [
+        0.67,
+        0.67,
+        153.33,
+        15.33
+      ],
+      "font": {
+        "face": "NSimSun-18030",
+        "lfHeight": -18,
+        "px": 12
+      }
+    },
+    {
+      "case": "PS-GALLERYLIST-006",
+      "screenshot": "choices-gallery-4-07-1.png",
+      "sizePx": [
+        233,
+        194
+      ],
+      "size": [
+        155.33,
+        129.33
+      ],
+      "origin": [
+        2361.33,
+        256.0
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "下",
+          "en": "Bottom",
+          "rect": [
+            0.67,
+            0.67,
+            154.0,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "左下",
+          "en": "Bottom Left",
+          "rect": [
+            0.67,
+            16.67,
+            154.0,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "左",
+          "en": "Left",
+          "rect": [
+            0.67,
+            32.67,
+            154.0,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "左上",
+          "en": "Top Left",
+          "rect": [
+            0.67,
+            48.67,
+            154.0,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "上",
+          "en": "Top",
+          "rect": [
+            0.67,
+            64.67,
+            154.0,
+            16.0
+          ],
+          "selected": true
+        },
+        {
+          "kind": "ListItem",
+          "label": "右上",
+          "en": "Top Right",
+          "rect": [
+            0.67,
+            80.67,
+            154.0,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "右",
+          "en": "Right",
+          "rect": [
+            0.67,
+            96.67,
+            154.0,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "右下",
+          "en": "Bottom Right",
+          "rect": [
+            0.67,
+            112.67,
+            154.0,
+            16.0
+          ],
+          "selected": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            2.0,
+            2.67,
+            10.67,
+            10.67
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            1.33,
+            18.0,
+            23.33,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            1.33,
+            34.0,
+            11.33,
+            10.67
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            1.33,
+            50.0,
+            24.0,
+            10.67
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            2.0,
+            66.0,
+            11.33,
+            10.0
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            1.33,
+            82.0,
+            24.0,
+            10.67
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            1.33,
+            98.67,
+            11.33,
+            10.0
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            1.33,
+            114.67,
+            23.33,
+            10.67
+          ]
+        }
+      ],
+      "selectedRect": [
+        0.67,
+        64.0,
+        153.33,
+        16.0
+      ],
+      "font": {
+        "face": "NSimSun-18030",
+        "lfHeight": -18,
+        "px": 12
+      }
+    },
+    {
+      "case": "PS-GALLERYLIST-007",
+      "screenshot": "choices-gallery-4-11-1.png",
+      "sizePx": [
+        180,
+        98
+      ],
+      "size": [
+        120.0,
+        65.33
+      ],
+      "origin": [
+        2366.67,
+        256.0
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "砖形",
+          "en": "Brick",
+          "rect": [
+            0.67,
+            0.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "粗麻布",
+          "en": "Burlap",
+          "rect": [
+            0.67,
+            16.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "画布",
+          "en": "Canvas",
+          "rect": [
+            0.67,
+            32.67,
+            118.67,
+            16.0
+          ],
+          "selected": true
+        },
+        {
+          "kind": "ListItem",
+          "label": "砂岩",
+          "en": "Sandstone",
+          "rect": [
+            0.67,
+            48.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            1.33,
+            2.0,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            1.33,
+            18.0,
+            35.33,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            2.0,
+            34.0,
+            22.67,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            1.33,
+            50.0,
+            23.33,
+            11.33
+          ]
+        }
+      ],
+      "selectedRect": [
+        0.67,
+        32.0,
+        118.0,
+        16.0
+      ],
+      "font": {
+        "face": "NSimSun-18030",
+        "lfHeight": -18,
+        "px": 12
+      }
+    },
+    {
+      "case": "PS-GALLERYLIST-008",
+      "screenshot": "choices-gallery-4-11-2.png",
+      "sizePx": [
+        180,
+        194
+      ],
+      "size": [
+        120.0,
+        129.33
+      ],
+      "origin": [
+        2379.33,
+        374.0
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "下",
+          "en": "Bottom",
+          "rect": [
+            0.67,
+            0.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "左下",
+          "en": "Bottom Left",
+          "rect": [
+            0.67,
+            16.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "左",
+          "en": "Left",
+          "rect": [
+            0.67,
+            32.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "左上",
+          "en": "Top Left",
+          "rect": [
+            0.67,
+            48.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "上",
+          "en": "Top",
+          "rect": [
+            0.67,
+            64.67,
+            118.67,
+            16.0
+          ],
+          "selected": true
+        },
+        {
+          "kind": "ListItem",
+          "label": "右上",
+          "en": "Top Right",
+          "rect": [
+            0.67,
+            80.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "右",
+          "en": "Right",
+          "rect": [
+            0.67,
+            96.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "右下",
+          "en": "Bottom Right",
+          "rect": [
+            0.67,
+            112.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            2.0,
+            2.67,
+            10.67,
+            10.67
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            1.33,
+            18.0,
+            23.33,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            1.33,
+            34.0,
+            11.33,
+            10.67
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            1.33,
+            50.0,
+            24.0,
+            10.67
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            2.0,
+            66.0,
+            11.33,
+            10.0
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            1.33,
+            82.0,
+            24.0,
+            10.67
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            1.33,
+            98.67,
+            11.33,
+            10.0
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            1.33,
+            114.67,
+            23.33,
+            10.67
+          ]
+        }
+      ],
+      "selectedRect": [
+        0.67,
+        64.0,
+        118.0,
+        16.0
+      ],
+      "font": {
+        "face": "NSimSun-18030",
+        "lfHeight": -18,
+        "px": 12
+      }
+    },
+    {
+      "case": "PS-GALLERYLIST-009",
+      "screenshot": "choices-gallery-5-02-1.png",
+      "sizePx": [
+        197,
+        242
+      ],
+      "size": [
+        131.33,
+        161.33
+      ],
+      "origin": [
+        2385.33,
+        256.0
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "常规",
+          "en": "Regular",
+          "rect": [
+            0.67,
+            0.67,
+            130.0,
+            16.0
+          ],
+          "selected": true
+        },
+        {
+          "kind": "ListItem",
+          "label": "柔和",
+          "en": "Soft",
+          "rect": [
+            0.67,
+            16.67,
+            130.0,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "喷洒",
+          "en": "Sprinkles",
+          "rect": [
+            0.67,
+            32.67,
+            130.0,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "结块",
+          "en": "Clumped",
+          "rect": [
+            0.67,
+            48.67,
+            130.0,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "强反差",
+          "en": "Contrasty",
+          "rect": [
+            0.67,
+            64.67,
+            130.0,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "扩大",
+          "en": "Enlarged",
+          "rect": [
+            0.67,
+            80.67,
+            130.0,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "点刻",
+          "en": "Stippled",
+          "rect": [
+            0.67,
+            96.67,
+            130.0,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "水平",
+          "en": "Horizontal",
+          "rect": [
+            0.67,
+            112.67,
+            130.0,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "垂直",
+          "en": "Vertical",
+          "rect": [
+            0.67,
+            128.67,
+            130.0,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "斑点",
+          "en": "Speckle",
+          "rect": [
+            0.67,
+            144.67,
+            130.0,
+            16.0
+          ],
+          "selected": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            2.0,
+            2.0,
+            23.33,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            1.33,
+            18.67,
+            23.33,
+            10.67
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            2.0,
+            34.0,
+            22.67,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            2.0,
+            50.0,
+            23.33,
+            11.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            2.0,
+            66.0,
+            34.67,
+            11.33
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            1.33,
+            82.0,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            2.0,
+            98.0,
+            22.67,
+            11.33
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            2.0,
+            114.0,
+            22.67,
+            11.33
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            1.33,
+            130.0,
+            23.33,
+            10.67
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            1.33,
+            146.0,
+            23.33,
+            10.67
+          ]
+        }
+      ],
+      "selectedRect": [
+        0.67,
+        0.67,
+        129.33,
+        15.33
+      ],
+      "font": {
+        "face": "NSimSun-18030",
+        "lfHeight": -18,
+        "px": 12
+      }
+    },
+    {
+      "case": "PS-GALLERYLIST-010",
+      "screenshot": "choices-gallery-5-06-1.png",
+      "sizePx": [
+        180,
+        98
+      ],
+      "size": [
+        120.0,
+        65.33
+      ],
+      "origin": [
+        2366.67,
+        172.0
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "砖形",
+          "en": "Brick",
+          "rect": [
+            0.67,
+            0.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "粗麻布",
+          "en": "Burlap",
+          "rect": [
+            0.67,
+            16.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "画布",
+          "en": "Canvas",
+          "rect": [
+            0.67,
+            32.67,
+            118.67,
+            16.0
+          ],
+          "selected": true
+        },
+        {
+          "kind": "ListItem",
+          "label": "砂岩",
+          "en": "Sandstone",
+          "rect": [
+            0.67,
+            48.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            1.33,
+            2.0,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            1.33,
+            18.0,
+            35.33,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            2.0,
+            34.0,
+            22.67,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            1.33,
+            50.0,
+            23.33,
+            11.33
+          ]
+        }
+      ],
+      "selectedRect": [
+        0.67,
+        32.0,
+        118.0,
+        16.0
+      ],
+      "font": {
+        "face": "NSimSun-18030",
+        "lfHeight": -18,
+        "px": 12
+      }
+    },
+    {
+      "case": "PS-GALLERYLIST-011",
+      "screenshot": "choices-gallery-5-06-2.png",
+      "sizePx": [
+        180,
+        194
+      ],
+      "size": [
+        120.0,
+        129.33
+      ],
+      "origin": [
+        2379.33,
+        290.0
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "下",
+          "en": "Bottom",
+          "rect": [
+            0.67,
+            0.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "左下",
+          "en": "Bottom Left",
+          "rect": [
+            0.67,
+            16.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "左",
+          "en": "Left",
+          "rect": [
+            0.67,
+            32.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "左上",
+          "en": "Top Left",
+          "rect": [
+            0.67,
+            48.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "上",
+          "en": "Top",
+          "rect": [
+            0.67,
+            64.67,
+            118.67,
+            16.0
+          ],
+          "selected": true
+        },
+        {
+          "kind": "ListItem",
+          "label": "右上",
+          "en": "Top Right",
+          "rect": [
+            0.67,
+            80.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "右",
+          "en": "Right",
+          "rect": [
+            0.67,
+            96.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "右下",
+          "en": "Bottom Right",
+          "rect": [
+            0.67,
+            112.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            2.0,
+            2.67,
+            10.67,
+            10.67
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            1.33,
+            18.0,
+            23.33,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            1.33,
+            34.0,
+            11.33,
+            10.67
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            1.33,
+            50.0,
+            24.0,
+            10.67
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            2.0,
+            66.0,
+            11.33,
+            10.0
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            1.33,
+            82.0,
+            24.0,
+            10.67
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            1.33,
+            98.67,
+            11.33,
+            10.0
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            1.33,
+            114.67,
+            23.33,
+            10.67
+          ]
+        }
+      ],
+      "selectedRect": [
+        0.67,
+        64.0,
+        118.0,
+        16.0
+      ],
+      "font": {
+        "face": "NSimSun-18030",
+        "lfHeight": -18,
+        "px": 12
+      }
+    },
+    {
+      "case": "PS-GALLERYLIST-012",
+      "screenshot": "choices-gallery-6-03-1.png",
+      "sizePx": [
+        180,
+        98
+      ],
+      "size": [
+        120.0,
+        65.33
+      ],
+      "origin": [
+        2366.67,
+        256.0
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "砖形",
+          "en": "Brick",
+          "rect": [
+            0.67,
+            0.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "粗麻布",
+          "en": "Burlap",
+          "rect": [
+            0.67,
+            16.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "画布",
+          "en": "Canvas",
+          "rect": [
+            0.67,
+            32.67,
+            118.67,
+            16.0
+          ],
+          "selected": true
+        },
+        {
+          "kind": "ListItem",
+          "label": "砂岩",
+          "en": "Sandstone",
+          "rect": [
+            0.67,
+            48.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            1.33,
+            2.0,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            1.33,
+            18.0,
+            35.33,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            2.0,
+            34.0,
+            22.67,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            1.33,
+            50.0,
+            23.33,
+            11.33
+          ]
+        }
+      ],
+      "selectedRect": [
+        0.67,
+        32.0,
+        118.0,
+        16.0
+      ],
+      "font": {
+        "face": "NSimSun-18030",
+        "lfHeight": -18,
+        "px": 12
+      }
+    },
+    {
+      "case": "PS-GALLERYLIST-013",
+      "screenshot": "choices-gallery-6-03-2.png",
+      "sizePx": [
+        180,
+        194
+      ],
+      "size": [
+        120.0,
+        129.33
+      ],
+      "origin": [
+        2379.33,
+        374.0
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "下",
+          "en": "Bottom",
+          "rect": [
+            0.67,
+            0.67,
+            118.67,
+            16.0
+          ],
+          "selected": true
+        },
+        {
+          "kind": "ListItem",
+          "label": "左下",
+          "en": "Bottom Left",
+          "rect": [
+            0.67,
+            16.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "左",
+          "en": "Left",
+          "rect": [
+            0.67,
+            32.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "左上",
+          "en": "Top Left",
+          "rect": [
+            0.67,
+            48.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "上",
+          "en": "Top",
+          "rect": [
+            0.67,
+            64.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "右上",
+          "en": "Top Right",
+          "rect": [
+            0.67,
+            80.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "右",
+          "en": "Right",
+          "rect": [
+            0.67,
+            96.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "右下",
+          "en": "Bottom Right",
+          "rect": [
+            0.67,
+            112.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            2.0,
+            2.67,
+            10.67,
+            10.67
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            1.33,
+            18.0,
+            23.33,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            1.33,
+            34.0,
+            11.33,
+            10.67
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            1.33,
+            50.0,
+            24.0,
+            10.67
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            1.33,
+            66.0,
+            12.0,
+            10.0
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            1.33,
+            82.0,
+            24.0,
+            10.67
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            1.33,
+            98.67,
+            11.33,
+            10.0
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            1.33,
+            114.67,
+            23.33,
+            10.67
+          ]
+        }
+      ],
+      "selectedRect": [
+        0.67,
+        0.67,
+        118.0,
+        15.33
+      ],
+      "font": {
+        "face": "NSimSun-18030",
+        "lfHeight": -18,
+        "px": 12
+      }
+    },
+    {
+      "case": "PS-GALLERYLIST-014",
+      "screenshot": "choices-gallery-6-04-1.png",
+      "sizePx": [
+        180,
+        98
+      ],
+      "size": [
+        120.0,
+        65.33
+      ],
+      "origin": [
+        2366.67,
+        256.0
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "砖形",
+          "en": "Brick",
+          "rect": [
+            0.67,
+            0.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "粗麻布",
+          "en": "Burlap",
+          "rect": [
+            0.67,
+            16.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "画布",
+          "en": "Canvas",
+          "rect": [
+            0.67,
+            32.67,
+            118.67,
+            16.0
+          ],
+          "selected": true
+        },
+        {
+          "kind": "ListItem",
+          "label": "砂岩",
+          "en": "Sandstone",
+          "rect": [
+            0.67,
+            48.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            1.33,
+            2.0,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            1.33,
+            18.0,
+            35.33,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            2.0,
+            34.0,
+            22.67,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            1.33,
+            50.0,
+            23.33,
+            11.33
+          ]
+        }
+      ],
+      "selectedRect": [
+        0.67,
+        32.0,
+        118.0,
+        16.0
+      ],
+      "font": {
+        "face": "NSimSun-18030",
+        "lfHeight": -18,
+        "px": 12
+      }
+    },
+    {
+      "case": "PS-GALLERYLIST-015",
+      "screenshot": "choices-gallery-6-04-2.png",
+      "sizePx": [
+        180,
+        194
+      ],
+      "size": [
+        120.0,
+        129.33
+      ],
+      "origin": [
+        2379.33,
+        374.0
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "下",
+          "en": "Bottom",
+          "rect": [
+            0.67,
+            0.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "左下",
+          "en": "Bottom Left",
+          "rect": [
+            0.67,
+            16.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "左",
+          "en": "Left",
+          "rect": [
+            0.67,
+            32.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "左上",
+          "en": "Top Left",
+          "rect": [
+            0.67,
+            48.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "上",
+          "en": "Top",
+          "rect": [
+            0.67,
+            64.67,
+            118.67,
+            16.0
+          ],
+          "selected": true
+        },
+        {
+          "kind": "ListItem",
+          "label": "右上",
+          "en": "Top Right",
+          "rect": [
+            0.67,
+            80.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "右",
+          "en": "Right",
+          "rect": [
+            0.67,
+            96.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "右下",
+          "en": "Bottom Right",
+          "rect": [
+            0.67,
+            112.67,
+            118.67,
+            16.0
+          ],
+          "selected": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            2.0,
+            2.67,
+            10.67,
+            10.67
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            1.33,
+            18.0,
+            23.33,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            1.33,
+            34.0,
+            11.33,
+            10.67
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            1.33,
+            50.0,
+            24.0,
+            10.67
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            2.0,
+            66.0,
+            11.33,
+            10.0
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            1.33,
+            82.0,
+            24.0,
+            10.67
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            1.33,
+            98.67,
+            11.33,
+            10.0
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            1.33,
+            114.67,
+            23.33,
+            10.67
+          ]
+        }
+      ],
+      "selectedRect": [
+        0.67,
+        64.0,
+        118.0,
+        16.0
+      ],
+      "font": {
+        "face": "NSimSun-18030",
+        "lfHeight": -18,
+        "px": 12
+      }
+    },
+    {
+      "case": "PS-GALLERYLIST-016",
+      "screenshot": "choices-gallery-6-09-1.png",
+      "sizePx": [
+        197,
+        146
+      ],
+      "size": [
+        131.33,
+        97.33
+      ],
+      "origin": [
+        2385.33,
+        256.0
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "简单",
+          "en": "Simple",
+          "rect": [
+            0.67,
+            0.67,
+            130.0,
+            16.0
+          ],
+          "selected": true
+        },
+        {
+          "kind": "ListItem",
+          "label": "未处理光照",
+          "en": "Light Rough",
+          "rect": [
+            0.67,
+            16.67,
+            130.0,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "未处理深色",
+          "en": "Dark Rough",
+          "rect": [
+            0.67,
+            32.67,
+            130.0,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "宽锐化",
+          "en": "Wide Sharp",
+          "rect": [
+            0.67,
+            48.67,
+            130.0,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "宽模糊",
+          "en": "Wide Blurry",
+          "rect": [
+            0.67,
+            64.67,
+            130.0,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "火花",
+          "en": "Sparkle",
+          "rect": [
+            0.67,
+            80.67,
+            130.0,
+            16.0
+          ],
+          "selected": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            2.0,
+            2.0,
+            23.33,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            1.33,
+            18.0,
+            59.33,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            1.33,
+            34.0,
+            60.0,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            2.0,
+            50.0,
+            35.33,
+            11.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            2.0,
+            66.0,
+            34.67,
+            11.33
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            1.33,
+            82.0,
+            24.0,
+            11.33
+          ]
+        }
+      ],
+      "selectedRect": [
+        0.67,
+        0.67,
+        129.33,
+        15.33
+      ],
+      "font": {
+        "face": "NSimSun-18030",
+        "lfHeight": -18,
+        "px": 12
+      }
+    }
+  ]
+}

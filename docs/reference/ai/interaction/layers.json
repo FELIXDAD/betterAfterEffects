@@ -363,6 +363,469 @@
       "action": "单击顶条双箭头",
       "result": "面板重新展开。",
       "status": "实测"
+    },
+    {
+      "id": "AI-LAYERS-007",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "图层，未选图稿",
+      "action": "单击菜单按钮 (260, 17.33)",
+      "result": "199.33 × 576，22 项。4 项灰显，0 项勾选。",
+      "status": "实测",
+      "menuState": "layers-panel-menu"
+    },
+    {
+      "id": "AI-LAYERS-008",
+      "covers": [
+        "ai:panel/AdobeLayerPalette1",
+        "ai:menu/AdobeLayerPalette1"
+      ],
+      "before": "图层为活动标签，已收起菜单",
+      "action": "右击当前标签 (22, 17.33)",
+      "result": "185.33 × 128，5 项。0 项灰显，1 项勾选。",
+      "status": "实测",
+      "menuState": "layers-tab-menu"
     }
-  ]
+  ],
+  "menuMeasurements": {
+    "method": "单画板 RGB，1200 × 720 pt，画布 47.06%，未选图稿。侧边展开面板外框 272 × 501.33。按系统 150% 实测值除以 1.5，以下单位均为 100% 下的 px。点击位置和菜单起点相对侧边展开面板左上角。行矩形相对各自菜单，依次为左、上、宽、高。",
+    "style": "系统菜单字体 Microsoft YaHei UI，Windows 在 144 dpi 下返回高度 18 物理 px，折合 12 px，字重 400。底色 #F9F9F9，主字 #000000，灰字 #9F9F9F，分隔线 #D7D7D7，外边 #E5E5E5。",
+    "states": {
+      "layers-panel-menu": {
+        "screenshot": "layers-panel-menu.png",
+        "offset": [52.0, 10.67],
+        "size": [199.33, 576.0],
+        "rows": [
+          {
+            "role": "item",
+            "label": "新建图层...",
+            "english": "New Layer...",
+            "rect": [2.0, 2.0, 195.33, 23.33],
+            "visible": [
+              [37.33, 8.0, 74.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "N",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "新建子图层...",
+            "english": "New Sublayer...",
+            "rect": [2.0, 25.33, 195.33, 23.33],
+            "visible": [
+              [37.33, 31.33, 83.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "B",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "复制当前层",
+            "english": "Duplicate Current Layer",
+            "rect": [2.0, 48.67, 195.33, 23.33],
+            "visible": [
+              [37.33, 54.67, 72.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "C",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "删除当前层",
+            "english": "Delete Current Layer",
+            "rect": [2.0, 72.0, 195.33, 23.33],
+            "visible": [
+              [37.33, 78.0, 73.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "D",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "删除隐藏图层",
+            "english": "Delete Hidden Layers",
+            "rect": [2.0, 95.33, 195.33, 23.33],
+            "visible": [
+              [37.33, 101.33, 88.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "A",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 118.67, 195.33, 7.33],
+            "visible": [
+              [8.67, 122.0, 182.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "当前层的选项...",
+            "english": "Options for Current Layer...",
+            "rect": [2.0, 126.0, 195.33, 23.33],
+            "visible": [
+              [37.33, 132.0, 94.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "O",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 149.33, 195.33, 7.33],
+            "visible": [
+              [8.67, 152.67, 182.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "建立剪切蒙版",
+            "english": "Make Clipping Mask",
+            "rect": [2.0, 156.67, 195.33, 23.33],
+            "visible": [
+              [37.33, 162.0, 86.0, 12.67]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "S",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "进入隔离模式",
+            "english": "Enter Isolation Mode",
+            "rect": [2.0, 180.0, 195.33, 23.33],
+            "visible": [
+              [37.33, 185.33, 82.67, 12.67]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "I",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "退出隔离模式",
+            "english": "Exit Isolation Mode",
+            "rect": [2.0, 203.33, 195.33, 23.33],
+            "visible": [
+              [37.33, 208.67, 87.33, 12.67]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "X",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 226.67, 195.33, 7.33],
+            "visible": [
+              [8.67, 230.0, 182.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "定位对象",
+            "english": "Locate Object",
+            "rect": [2.0, 234.0, 195.33, 23.33],
+            "visible": [
+              [37.33, 240.0, 62.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "E",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 257.33, 195.33, 7.33],
+            "visible": [
+              [8.67, 260.67, 182.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "合并所选图层",
+            "english": "Merge Selected",
+            "rect": [2.0, 264.67, 195.33, 23.33],
+            "visible": [
+              [37.33, 270.67, 91.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "M",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "拼合图稿",
+            "english": "Flatten Artwork",
+            "rect": [2.0, 288.0, 195.33, 23.33],
+            "visible": [
+              [37.33, 293.33, 62.0, 12.67]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "F",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "收集到新图层中",
+            "english": "Collect in New Layer",
+            "rect": [2.0, 311.33, 195.33, 23.33],
+            "visible": [
+              [37.33, 316.67, 103.33, 12.67]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "W",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 334.67, 195.33, 7.33],
+            "visible": [
+              [8.67, 338.0, 182.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "释放到图层(顺序)",
+            "english": "Release to Layers (Sequence)",
+            "rect": [2.0, 342.0, 195.33, 23.33],
+            "visible": [
+              [37.33, 348.0, 109.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "Q",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "释放到图层(累积)",
+            "english": "Release to Layers (Build)",
+            "rect": [2.0, 365.33, 195.33, 23.33],
+            "visible": [
+              [37.33, 371.33, 106.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "Y",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "反向顺序",
+            "english": "Reverse Order",
+            "rect": [2.0, 388.67, 195.33, 23.33],
+            "visible": [
+              [37.33, 394.67, 63.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "V",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 412.0, 195.33, 7.33],
+            "visible": [
+              [8.67, 415.33, 182.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "模板",
+            "english": "Template",
+            "rect": [2.0, 419.33, 195.33, 23.33],
+            "visible": [
+              [37.33, 425.33, 38.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "T",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "显示所有图层",
+            "english": "Show All Layers",
+            "rect": [2.0, 442.67, 195.33, 23.33],
+            "visible": [
+              [37.33, 448.67, 88.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "H",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "轮廓化其它图层",
+            "english": "Outline Others",
+            "rect": [2.0, 466.0, 195.33, 23.33],
+            "visible": [
+              [37.33, 471.33, 100.0, 12.67]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "U",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "锁定其它图层",
+            "english": "Lock Others",
+            "rect": [2.0, 489.33, 195.33, 23.33],
+            "visible": [
+              [37.33, 494.67, 85.33, 12.67]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "L",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 512.67, 195.33, 7.33],
+            "visible": [
+              [8.67, 516.0, 182.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "粘贴时记住图层",
+            "english": "Paste Remembers Layers",
+            "rect": [2.0, 520.0, 195.33, 23.33],
+            "visible": [
+              [37.33, 526.0, 99.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "R",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 543.33, 195.33, 7.33],
+            "visible": [
+              [8.67, 546.67, 182.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "面板选项...",
+            "english": "Panel Options...",
+            "rect": [2.0, 550.67, 195.33, 23.33],
+            "visible": [
+              [37.33, 556.67, 71.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "P",
+            "shortcut": ""
+          }
+        ],
+        "click": [260.0, 17.33],
+        "title": "面板菜单 / Panel Menu"
+      },
+      "layers-tab-menu": {
+        "screenshot": "layers-tab-menu.png",
+        "offset": [22.0, 17.33],
+        "size": [185.33, 128.0],
+        "rows": [
+          {
+            "role": "item",
+            "label": "关闭",
+            "english": "Close",
+            "rect": [2.0, 2.0, 181.33, 23.33],
+            "visible": [
+              [37.33, 8.0, 23.33, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "关闭选项卡组",
+            "english": "Close Tab Group",
+            "rect": [2.0, 25.33, 181.33, 23.33],
+            "visible": [
+              [37.33, 31.33, 72.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 48.67, 181.33, 7.33],
+            "visible": [
+              [8.67, 52.0, 168.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "自动折叠图标面板",
+            "english": "Auto-Collapse Iconic Panels",
+            "rect": [2.0, 56.0, 181.33, 23.33],
+            "visible": [
+              [38.67, 62.0, 94.67, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "自动显示隐藏面板",
+            "english": "Auto-Show Hidden Panels",
+            "rect": [2.0, 79.33, 181.33, 23.33],
+            "visible": [
+              [12.67, 88.0, 9.33, 6.0],
+              [38.67, 85.33, 94.67, 12.0]
+            ],
+            "checked": true,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "用户界面首选项...",
+            "english": "User Interface Preferences...",
+            "rect": [2.0, 102.67, 181.33, 23.33],
+            "visible": [
+              [37.33, 108.67, 92.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          }
+        ],
+        "click": [22.0, 17.33],
+        "title": "标签右键菜单 / Tab Menu"
+      }
+    }
+  }
 }

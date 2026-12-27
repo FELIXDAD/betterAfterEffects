@@ -1,0 +1,193 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-ROTATECANVAS-001",
+      "covers": [
+        "ps:menu/image-2994"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "图像 → 图像旋转 → 任意角度",
+      "result": "窗口 544 × 183 物理像素，折算 362.67 × 122.0 px。角度 0，文本选中。顺时针单选，下面为逆时针。确定与取消纵排。",
+      "screenshot": "rotate-canvas.png"
+    },
+    {
+      "id": "PS-ROTATECANVAS-002",
+      "covers": [
+        "ps:menu/image-2994"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        544,
+        183
+      ],
+      "size": [
+        362.67,
+        122.0
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "角度",
+          "rect": [
+            17.33,
+            64.67,
+            61.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "角度 0",
+          "rect": [
+            86.0,
+            64.67,
+            50.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "度顺时针",
+          "rect": [
+            152.67,
+            50.0,
+            110.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "度逆时针",
+          "rect": [
+            152.67,
+            76.0,
+            114.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            292.0,
+            42.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            292.0,
+            76.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#3C3C3C",
+        "#171717",
+        "#E1E1E1",
+        "#B9B9B9"
+      ],
+      "ink": [],
+      "screenshot": "rotate-canvas.png",
+      "fields": [
+        {
+          "label": "角度",
+          "display": "0"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 55414
+        },
+        {
+          "color": "#292929",
+          "pixels": 2269
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 382
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 231
+        },
+        {
+          "color": "#CCCCCC",
+          "pixels": 201
+        },
+        {
+          "color": "#2D2D2D",
+          "pixels": 196
+        },
+        {
+          "color": "#955732",
+          "pixels": 151
+        },
+        {
+          "color": "#C99557",
+          "pixels": 143
+        }
+      ]
+    }
+  ]
+}

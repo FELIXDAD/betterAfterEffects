@@ -1,0 +1,172 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "title": "混合选项（Blend Options）",
+  "coverage": {
+    "total": 8,
+    "observed": 8,
+    "remaining": "未选择现有混合对象，没有提交参数。"
+  },
+  "setup": [
+    "- 实机在单画板 RGB 文档中双击。高级工具栏双列停靠在左边。先切到目标工具，确认高亮，再在同一按钮连续单击两次，间隔约 70 ms。模态选项用 Esc 退出。",
+    "- 以下位置和大小都是系统显示缩放 100% 的 px，用 150% 实测值除以 1.5。双击点相对应用窗口左上角。对话框内部坐标相对系统窗口外接框，含透明边缘。画布显示 47.06%，只影响画布。",
+    "- 记录的是这次打开时的初值，保留本机原有设置。工具关闭后没有提交参数。清单提供工具 ID 和槽位，开窗结果来自实机。"
+  ],
+  "cases": [
+    {
+      "id": "AI-DBL-066",
+      "covers": [
+        "ai:tool/Adobe Blend Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "混合",
+      "slot": "22",
+      "before": "未选对象",
+      "action": "在高级工具栏双击混合工具 (25.33, 342.67)",
+      "result": "混合选项。",
+      "status": "实测",
+      "shortcutFromCatalog": "W",
+      "button": [
+        25.33,
+        342.67
+      ],
+      "statusBar": "tool-blend-before.png",
+      "dialogTitle": "混合选项",
+      "evidence": [
+        "tool-blend.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-BLEND-001",
+      "tool": "混合",
+      "dialog": "混合选项",
+      "field": "指定的步数",
+      "covers": [
+        "ai:tool/Adobe Blend Tool"
+      ],
+      "before": "指定的步数 为 8",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "1000",
+      "status": "实测",
+      "input": "99999",
+      "initial": "8"
+    },
+    {
+      "id": "AI-BLEND-002",
+      "tool": "混合",
+      "dialog": "混合选项",
+      "field": "指定的步数",
+      "covers": [
+        "ai:tool/Adobe Blend Tool"
+      ],
+      "before": "指定的步数 为 1000",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "1",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "8"
+    },
+    {
+      "id": "AI-BLEND-003",
+      "tool": "混合",
+      "dialog": "混合选项",
+      "field": "指定的距离",
+      "covers": [
+        "ai:tool/Adobe Blend Tool"
+      ],
+      "before": "指定的距离 为 4 pt",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "1000 pt",
+      "status": "实测",
+      "input": "99999",
+      "initial": "4 pt"
+    },
+    {
+      "id": "AI-BLEND-004",
+      "tool": "混合",
+      "dialog": "混合选项",
+      "field": "指定的距离",
+      "covers": [
+        "ai:tool/Adobe Blend Tool"
+      ],
+      "before": "指定的距离 为 1000 pt",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "0.1 pt",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "4 pt"
+    },
+    {
+      "id": "AI-BLENDMODE-001",
+      "before": "间距为平滑颜色。",
+      "action": "点间距下拉箭头。",
+      "result": "展开三项，其中平滑颜色带勾。",
+      "covers": [
+        "ai:tool/Adobe Blend Tool"
+      ],
+      "status": "实测"
+    },
+    {
+      "id": "AI-BLENDMODE-002",
+      "before": "间距菜单打开。",
+      "action": "点指定的步数。",
+      "result": "右边出现值 8 并全选。",
+      "covers": [
+        "ai:tool/Adobe Blend Tool"
+      ],
+      "status": "实测"
+    },
+    {
+      "id": "AI-BLENDMODE-003",
+      "before": "已经在步数框中测过上下界。",
+      "action": "展开间距，点指定的距离。",
+      "result": "数值变为 4 pt 并全选。",
+      "covers": [
+        "ai:tool/Adobe Blend Tool"
+      ],
+      "status": "实测"
+    }
+  ],
+  "layouts": [
+    {
+      "tool": "混合",
+      "dialog": "混合选项",
+      "size": [
+        320.67,
+        206.67
+      ],
+      "screenshot": "tool-blend.png",
+      "nativeEditBoxes": [],
+      "nativeEditTextHeights": [],
+      "editorFaces": [],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#393939",
+        "#1F1F1F",
+        "#CDCDCD",
+        "#808080"
+      ]
+    }
+  ],
+  "sections": [
+    {
+      "heading": "间距和取向",
+      "body": [
+        "标题区高约 30，底色 #F3F3F3。内容区底色 #323232。间距下拉框约 (81.33,52,102.67,21.33)，初值平滑颜色，右侧留空。展开后为平滑颜色、指定的步数、指定的距离，弹出区 103.33 × 66，每行高约 22。",
+        "选后两项时右侧出现输入框 (194.67,52,78,21.33)，文字编辑区 (197.33,54,72,16)，数字全选。步数初值 8，失焦限制 1–1000。距离初值 4 pt，失焦限制 0.1–1000 pt。切换后窗口宽度不变。",
+        "取向按钮组 (81.33,95.33,84.67,26)，左侧图案的短线竖直，右侧沿弧线转向。左项深底选中。预览复选框在 (23.33,149.33)，边长约 12，带勾但灰显。确定、取消沿 y≈143 排列，左约 109.33、206，大小约 92 × 26。",
+        "本机下拉图为 tool-blend-choices.png，两种输入状态分别为 tool-blend-steps.png、tool-blend-distance.png。"
+      ]
+    }
+  ]
+}

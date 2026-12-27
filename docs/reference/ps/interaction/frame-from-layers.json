@@ -1,0 +1,233 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-FRAMEFROMLAYERS-001",
+      "covers": [
+        "ps:menu/layer-9252"
+      ],
+      "start": "1280 × 900 px，RGB 8 位。白底图层复制成普通像素层，矩形选区左上 (120, 120)、右下 (700, 460)",
+      "action": "图层 → 新建 → 来自图层的画框",
+      "result": "窗口 569 × 182 物理像素，折算 379.33 × 121.33 px。标题为将图框添加到图层。名称为图框 1，文字全选。下排宽度 1280 像素，高度 900 像素，取值和完整图层相同。没有画板预设下拉框。",
+      "screenshot": "frame-from-layers.png"
+    },
+    {
+      "id": "PS-FRAMEFROMLAYERS-002",
+      "covers": [
+        "ps:menu/layer-9252"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        569,
+        182
+      ],
+      "size": [
+        379.33,
+        121.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "名称",
+          "rect": [
+            17.33,
+            44.0,
+            62.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "名称",
+          "rect": [
+            86.67,
+            44.0,
+            204.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "宽度",
+          "rect": [
+            17.33,
+            84.67,
+            62.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "宽度 1280 像素",
+          "rect": [
+            86.67,
+            84.67,
+            64.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "高度",
+          "rect": [
+            158.0,
+            84.67,
+            62.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "高度 900 像素",
+          "rect": [
+            227.33,
+            84.67,
+            64.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            309.33,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            309.33,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#3C3C3C",
+        "#0078D4",
+        "#0F64D2",
+        "#171717"
+      ],
+      "ink": [],
+      "screenshot": "frame-from-layers.png",
+      "fields": [
+        {
+          "label": "名称",
+          "display": null
+        },
+        {
+          "label": "宽度",
+          "display": "1280 像素"
+        },
+        {
+          "label": "高度",
+          "display": "900 像素"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 46065
+        },
+        {
+          "color": "#292929",
+          "pixels": 13628
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 770
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 693
+        },
+        {
+          "color": "#474747",
+          "pixels": 546
+        },
+        {
+          "color": "#ADADAD",
+          "pixels": 341
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 141
+        },
+        {
+          "color": "#32324B",
+          "pixels": 99
+        }
+      ]
+    }
+  ]
+}

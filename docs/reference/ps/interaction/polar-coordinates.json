@@ -1,0 +1,199 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-POLARCOORDINATES-001",
+      "covers": [
+        "ps:menu/filter-d530",
+        "ps:filter/filter-d530"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "滤镜 → 扭曲 → 极坐标",
+      "result": "窗口 631 × 581 物理像素，折算 420.67 × 387.33 px。预览区下有两种方向。选中平面坐标到极坐标，另一项为反向。左上为 100% 预览，右边和下边各有滚动条。",
+      "screenshot": "polar-coordinates.png"
+    },
+    {
+      "id": "PS-POLARCOORDINATES-002",
+      "covers": [
+        "ps:menu/filter-d530",
+        "ps:filter/filter-d530"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        631,
+        581
+      ],
+      "size": [
+        420.67,
+        387.33
+      ],
+      "controls": [
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            126.67,
+            295.33,
+            146.0,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            272.67,
+            39.33,
+            16.0,
+            256.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "平面坐标到极坐标",
+          "rect": [
+            21.33,
+            326.0,
+            141.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "极坐标到平面坐标",
+          "rect": [
+            21.33,
+            350.0,
+            141.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            301.33,
+            42.0,
+            100.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            301.33,
+            76.0,
+            100.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#FFFFFF",
+        "#F3F3F3",
+        "#262626",
+        "#3E3E3E",
+        "#3669AD",
+        "#171717"
+      ],
+      "ink": [
+        {
+          "label": "预览区和滚动条",
+          "rect": [
+            15.33,
+            38.0,
+            274.0,
+            274.0
+          ]
+        },
+        {
+          "label": "缩放区",
+          "rect": [
+            21.33,
+            296.0,
+            104.0,
+            15.33
+          ]
+        }
+      ],
+      "screenshot": "polar-coordinates.png",
+      "fields": [],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#FFFFFF",
+          "pixels": 144659
+        },
+        {
+          "color": "#323232",
+          "pixels": 140915
+        },
+        {
+          "color": "#262626",
+          "pixels": 11658
+        },
+        {
+          "color": "#3E3E3E",
+          "pixels": 4804
+        },
+        {
+          "color": "#3669AD",
+          "pixels": 2709
+        },
+        {
+          "color": "#A1A1A1",
+          "pixels": 529
+        },
+        {
+          "color": "#292929",
+          "pixels": 429
+        },
+        {
+          "color": "#616161",
+          "pixels": 399
+        }
+      ]
+    }
+  ]
+}

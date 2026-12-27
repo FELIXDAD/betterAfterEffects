@@ -1,0 +1,203 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-SCALEEFFECTS-001",
+      "covers": [
+        "ps:menu/layer-1327"
+      ],
+      "start": "普通像素层带两个描边效果，无选区",
+      "action": "图层 → 图层样式 → 缩放效果",
+      "result": "窗口 398 × 217 物理像素，折算 265.33 × 144.67 px。缩放框显示 100，文字全选，百分号在框外。预览勾选。确定、取消、预览在右列。",
+      "screenshot": "scale-effects.png"
+    },
+    {
+      "id": "PS-SCALEEFFECTS-002",
+      "covers": [
+        "ps:menu/layer-1327"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        398,
+        217
+      ],
+      "size": [
+        265.33,
+        144.67
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "缩放",
+          "rect": [
+            17.33,
+            42.67,
+            52.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放 100",
+          "rect": [
+            76.67,
+            42.67,
+            32.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "%",
+          "rect": [
+            134.67,
+            42.67,
+            16.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            166.67,
+            40.0,
+            80.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            166.67,
+            74.0,
+            80.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            166.67,
+            108.67,
+            80.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#3C3C3C",
+        "#171717",
+        "#161616",
+        "#0078D4"
+      ],
+      "ink": [
+        {
+          "label": "缩放下拉箭头",
+          "rect": [
+            114.0,
+            40.67,
+            16.0,
+            19.33
+          ]
+        }
+      ],
+      "screenshot": "scale-effects.png",
+      "fields": [
+        {
+          "label": "缩放",
+          "display": "100"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 51310
+        },
+        {
+          "color": "#292929",
+          "pixels": 1339
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 450
+        },
+        {
+          "color": "#CCCCCC",
+          "pixels": 211
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 179
+        },
+        {
+          "color": "#616161",
+          "pixels": 177
+        },
+        {
+          "color": "#A8A8A8",
+          "pixels": 175
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 124
+        }
+      ]
+    }
+  ]
+}

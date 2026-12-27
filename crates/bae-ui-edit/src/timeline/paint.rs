@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use bae_edit::query::{Clip, TrackKind, Transition};
 use bae_edit::{Edge, Timeline, Track, Trim};
-use bae_model::{PrimPath, Stage, Time};
+use bae_model::{PrimPath, Stage, Time, TimeRange};
 use bae_ui::theme::{self, color as colors};
 use bae_ui_panels::rail::step;
 use egui::{
@@ -19,18 +19,16 @@ use crate::markers;
 use crate::session::{EditSession, Points, Shows};
 use crate::timecode::timecode;
 
-fn shade(own: &Colors, kind: TrackKind, enabled: bool, selected: bool) -> Color32 {
-    let label = match kind {
-        TrackKind::Audio => own.sound,
-        _ => own.picture,
-    };
-    let color = theme::label_color(label);
+fn shade(color: Color32, enabled: bool, selected: bool) -> Color32 {
     match (enabled, selected) {
         (_, true) => theme::brighten(color, 60),
         (false, _) => theme::lerp(color, colors::ROW, 0.7),
         _ => theme::lerp(color, Color32::BLACK, 0.2),
     }
 }
+
+/// Of a gap that is selected (PR-TIMELINE-171).
+const GAP: Color32 = Color32::from_rgb(0xe2, 0xe2, 0xe2);
 
 pub(super) struct Look<'a> {
     pub stage: &'a Stage,
@@ -69,6 +67,15 @@ impl Look<'_> {
         }
     }
 
+    /// The gap that is selected.
+    pub fn gap(&self, p: &Painter, rows: &Rows, track: usize, gap: TimeRange) {
+        if let Some(row) = rows.of_track(track) {
+            let p = p.with_clip_rect(rows.halves[row.half].intersect(p.clip_rect()));
+            let x = self.scale.x(gap.start)..=self.scale.x(gap.end);
+            p.rect_filled(Rect::from_x_y_ranges(x, row.rect.y_range()), 0.0, GAP);
+        }
+    }
+
     /// Brackets at the ends that are selected; in another colour where the rest moves along.
     pub fn points(&self, p: &Painter, t: &Timeline, rows: &Rows, points: &Points) {
         let color = match points.how {
@@ -100,14 +107,21 @@ impl Look<'_> {
         }
     }
 
+    /// The colour of a clip: its label's, else that of its kind of track.
+    fn color(&self, clip: &Clip, kind: TrackKind, selected: bool) -> Color32 {
+        let label = match (bae_edit::query::label(self.stage, clip), kind) {
+            (0, TrackKind::Audio) => self.colors.sound,
+            (0, _) => self.colors.picture,
+            (label, _) => label,
+        };
+        shade(self.colors.label(label), clip.enabled, selected)
+    }
+
     /// The colour of a clip's waveform.
     pub fn sound(&self, clip: &Clip) -> Color32 {
         let on = self.selected.contains(&clip.path);
-        theme::lerp(
-            shade(self.colors, TrackKind::Audio, clip.enabled, on),
-            Color32::BLACK,
-            0.6,
-        )
+        let color = self.color(clip, TrackKind::Audio, on);
+        theme::lerp(color, Color32::BLACK, 0.6)
     }
 
     fn clips(&self, p: &Painter, track: &Track, row: Rect) {
@@ -117,10 +131,10 @@ impl Look<'_> {
         let first = clips.partition_point(|c| c.place.start() <= self.scale.from);
         let shown = clips[first.saturating_sub(1)..].iter();
         let kind = track.info.kind;
-        // (Selected or not: a block is all of one.)
-        let mut thin: Option<(Rect, bool)> = None;
-        let block = |(rect, on): (Rect, bool)| {
-            p.rect_filled(rect, 0.0, shade(self.colors, kind, true, on));
+        // (Selected or not: a block is all of one. It has the colour of its first clip.)
+        let mut thin: Option<(Rect, bool, &Clip)> = None;
+        let block = |(rect, on, clip): (Rect, bool, &Clip)| {
+            p.rect_filled(rect, 0.0, self.color(clip, kind, on));
         };
         for clip in shown.take_while(|c| c.place.start() < until) {
             let x = |t: Time| self.scale.x(t);
@@ -129,11 +143,11 @@ impl Look<'_> {
             if b - a < 3.0 {
                 let on = self.selected.contains(&clip.path);
                 match &mut thin {
-                    Some((r, same)) if a - r.right() < 1.0 && *same == on => {
+                    Some((r, same, _)) if a - r.right() < 1.0 && *same == on => {
                         r.set_right(rect.right().max(r.right()));
                     }
                     _ => {
-                        thin.replace((rect, on)).into_iter().for_each(block);
+                        thin.replace((rect, on, clip)).into_iter().for_each(block);
                     }
                 }
                 continue;
@@ -147,7 +161,7 @@ impl Look<'_> {
         let kind = track.info.kind;
         let selected = self.selected.contains(&clip.path);
         let body = rect.shrink2(vec2(0.5, 1.0));
-        let color = shade(self.colors, kind, clip.enabled, selected);
+        let color = self.color(clip, kind, selected);
         if body.width() < 8.0 {
             // (No room for more than its colour.)
             p.rect_filled(body, 0.0, color);

@@ -8,11 +8,15 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, MutexGuard, PoisonError, Weak};
+use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime};
 
 use bae_model::project::BaezAsset;
 use bae_model::tiles::{Content, Tile};
-use bae_model::{BlockName, PrimPath, PrimType, Stage, Value};
+use bae_model::{
+    BlockName, Change, Op, PiecesChange, PrimPath, PrimSpec, PrimTree, PrimType, Stage, StageEvent,
+    Value,
+};
 use parking_lot::Mutex;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
@@ -83,29 +87,39 @@ impl OpenBlocks {
 }
 
 #[derive(Debug)]
-struct Inner {
+pub(crate) struct Inner {
     /// The folder of all projects' blocks on this computer.
     root: PathBuf,
     /// This one's in it: made with the first block.
-    own: PathBuf,
+    pub(crate) own: PathBuf,
     /// (The standard one: on a Mac whoever has it goes first while the UI waits for it. With
     /// another one a thread that had to stop in the middle held painting up for 10 ms.)
     memory: std::sync::Mutex<Memory>,
     /// Something is to be written, or was.
     changed: Condvar,
-    disks: Mutex<Disks>,
+    pub(crate) disks: Mutex<Disks>,
+    /// One at a time looks through what was left; the next one has what it found.
+    left: Mutex<()>,
     me: Weak<Inner>,
 }
 
 /// What is where.
 #[derive(Default)]
-struct Disks {
+pub(crate) struct Disks {
     /// By [`Kind`].
     shelves: [Shelf; 4],
     project: Option<InProject>,
     team: Option<Team>,
+    /// Where others' blocks are looked for, also when nobody else is there any more.
+    team_folder: Option<PathBuf>,
+    /// Counts what was found: who found nothing before looks again.
+    found: u64,
     /// What was left of earlier programs was looked through.
     searched_left: bool,
+    /// The file of our own that is written into.
+    pub(crate) written_into: Option<usize>,
+    /// [`Blocks::also_in`].
+    also_in: Vec<PathBuf>,
     /// Says that this program uses its folder in the cache, and those that were left which it
     /// reads: nobody cleans them away meanwhile, however old they are.
     in_use: Vec<fs::File>,
@@ -118,10 +132,10 @@ const IN_USE: &str = "open";
 /// Makes known that the folder of the cache is used; `None`: others say so already, or it cannot
 /// be said.
 fn use_folder(folder: &Path) -> Option<fs::File> {
-    let file = fs::File::options()
-        .create(true)
-        .append(true)
-        .open(folder.join(IN_USE));
+    // (To read and write: Windows locks no file that is open to be appended to.)
+    let mut options = fs::File::options();
+    options.read(true).write(true).create(true).truncate(false);
+    let file = options.open(folder.join(IN_USE));
     file.ok().filter(|file| file.try_lock().is_ok())
 }
 
@@ -159,13 +173,13 @@ struct Found {
 
 /// What is in the project's file.
 #[derive(Default)]
-struct OnFile {
+pub(crate) struct OnFile {
     shelf: Shelf,
     entries: Arc<[String]>,
 }
 
 /// A number nobody else has.
-fn new_id() -> String {
+pub(crate) fn new_id() -> String {
     use std::hash::{BuildHasher as _, RandomState};
     let n = RandomState::new().hash_one((SystemTime::now(), std::process::id()));
     format!("{n:016x}")
@@ -181,6 +195,7 @@ impl Blocks {
             memory: std::sync::Mutex::new(Memory::new(LIMIT, project)),
             changed: Condvar::new(),
             disks: Mutex::default(),
+            left: Mutex::default(),
             me: me.clone(),
         }))
     }
@@ -195,6 +210,16 @@ impl Blocks {
 
     pub fn memory(&self) -> u64 {
         self.0.memory().bytes
+    }
+
+    /// Whether there is room for more: not when they cannot be written ([`Blocks::trouble`]: why)
+    /// and there are as many in memory as may be. Whoever is about to make blocks asks first.
+    pub fn room(&self) -> Result<(), String> {
+        let memory = self.0.memory();
+        match &memory.trouble {
+            Some(why) if memory.waiting >= memory.limit => Err(why.clone()),
+            _ => Ok(()),
+        }
     }
 
     /// Why blocks could not be written on this computer, while that is so: they stay in memory.
@@ -289,9 +314,10 @@ impl Blocks {
                 absent.extend(names.iter().filter(|name| !memory.has(**name)));
             }
         };
+        let mut before = self.0.found();
         left(&mut absent);
         for look in Inner::LOOKS {
-            if !absent.is_empty() && look(&self.0) {
+            if !absent.is_empty() && self.0.found_since(&mut before, look) {
                 left(&mut absent);
             }
         }
@@ -344,6 +370,22 @@ impl Blocks {
         needed: impl IntoIterator<Item = BlockName>,
         tidy: bool,
     ) -> io::Result<ForSave> {
+        self.missing_in_file(needed, tidy, true)
+    }
+
+    /// For a copy of the project beside it (auto-save) that is not to be large: only what is not
+    /// in the project's file yet; that is where the others are to be looked for
+    /// ([`Blocks::also_in`]). Whoever wrote the copy deletes the files.
+    pub fn for_autosave(&self, needed: impl IntoIterator<Item = BlockName>) -> io::Result<ForSave> {
+        self.missing_in_file(needed, false, false)
+    }
+
+    fn missing_in_file(
+        &self,
+        needed: impl IntoIterator<Item = BlockName>,
+        tidy: bool,
+        of_project: bool,
+    ) -> io::Result<ForSave> {
         let mut needed: Vec<BlockName> = needed.into_iter().collect();
         needed.sort_unstable();
         needed.dedup();
@@ -360,7 +402,9 @@ impl Blocks {
             let id = new_id();
             self.0.own_folder()?;
             let source = self.0.own.join(format!("save-{id}.{EXT}"));
-            self.0.memory().for_save.push(source.clone());
+            if of_project {
+                self.0.memory().for_save.push(source.clone());
+            }
             let (written, missing) = self.0.copy(&new, &source)?;
             out.missing = missing;
             if let Some(source) = written {
@@ -369,8 +413,7 @@ impl Blocks {
             }
         }
         // (A damaged one may be there, though this version does not get it out.)
-        if out.missing.is_empty() && !go.is_empty() {
-            self.0.keep_rest(&on_file, &go, &needed)?;
+        if out.missing.is_empty() && !go.is_empty() && self.0.keep_rest(&on_file, &go, &needed)? {
             out.forget = go.iter().map(|at| on_file.entries[*at].clone()).collect();
         }
         for name in &out.missing {
@@ -401,6 +444,41 @@ impl Blocks {
         })
     }
 
+    /// This project is a copy of the one at `project`: what it does not have may be there.
+    pub fn also_in(&self, project: &Path) {
+        let mut disks = self.0.disks.lock();
+        disks.also_in.push(project.to_owned());
+        disks.searched_left = false;
+    }
+
+    /// The project says that these are in it: whoever edits it says so of every edit, also of one
+    /// that is undone or done again. The others get them ([`Blocks::send`]), and once neither the
+    /// project nor its history says so any more they can go ([`Blocks::clear`]).
+    pub fn said(&self, names: impl IntoIterator<Item = BlockName>) {
+        let names: Vec<BlockName> = names.into_iter().collect();
+        for names in names.chunks(TURN) {
+            let mut memory = self.0.memory();
+            for name in names {
+                // (Of a large picture nearly all were said before.)
+                if memory.said_by_edits.insert(*name)
+                    && let Some(team) = &mut memory.team
+                {
+                    team.queue.push(*name);
+                }
+            }
+            self.0.start(&mut memory);
+        }
+    }
+
+    /// Gives back disk space on this computer after a save: of what is in the project's file, and
+    /// of what was in the project once and is not `in_use` any more (by it, by its history). How
+    /// many bytes. In the background: it may copy some.
+    pub fn clear(&self, in_use: impl IntoIterator<Item = BlockName>) -> io::Result<u64> {
+        let in_use: HashSet<BlockName> = in_use.into_iter().collect();
+        self.0.look_in_project();
+        self.0.clear_own(&in_use)
+    }
+
     /// The project is at `path` now, written or not: its blocks are read from there.
     pub fn saved(&self, path: Option<&Path>) {
         let mut memory = self.0.memory();
@@ -424,16 +502,27 @@ impl Blocks {
 
     // ---- with others
 
+    /// The team folder of the project: what others painted is looked for there. (Also if nobody is
+    /// there now: they may have left without saving it.)
+    pub fn look_in(&self, team: &Path) {
+        self.0.disks.lock().team_folder = Some(team.join(FOLDER));
+    }
+
     /// Others have the project open: what is put from now on is written for them in `folder`, its
-    /// team folder, too. `who`: this program among them. `None`: nobody any more.
+    /// team folder, too. `who`: this program among them. `None`: nobody any more;
+    /// nothing of ours is open there then, and what was not written by now is not written
+    /// ([`Blocks::flush`] before). Not on the thread of the UI.
     ///
     /// What was put before they do not have: count what the project needs after this, and
     /// [`Blocks::send`] it.
     pub fn share(&self, team: Option<(&Path, &str)>) {
         let Some((folder, who)) = team else {
-            self.0.memory().team = None;
+            let team = self.0.memory().team.take();
             self.0.disks.lock().team = None;
             self.0.changed.notify_all();
+            if let Some(thread) = team.and_then(|team| team.thread) {
+                let _ = thread.join();
+            }
             return;
         };
         let folder = folder.join(FOLDER);
@@ -443,7 +532,7 @@ impl Blocks {
         }
         self.0.look_in_project();
         // They have been there before.
-        let own = files_of(&folder, who, true).into_iter();
+        let own = files_of(&folder, who).into_iter();
         let lists = own.filter_map(|path| Part::whole(&path).ok()?.list(0).ok());
         let sent = lists.flat_map(|(blocks, _)| blocks).map(|(name, _)| name);
         let sent = sent.collect();
@@ -452,16 +541,21 @@ impl Blocks {
             memory.said += 1;
             memory.said
         };
-        self.0.disks.lock().team = Some(Team {
-            id,
-            folder,
-            who: who.to_owned(),
-            sent,
-        });
+        {
+            let mut disks = self.0.disks.lock();
+            disks.team_folder = Some(folder.clone());
+            disks.team = Some(Team {
+                id,
+                folder,
+                who: who.to_owned(),
+                sent,
+            });
+        }
         self.0.memory().team = Some(TeamQueue {
             id,
             queue: Queue::default(),
             writing: false,
+            thread: None,
             failing: false,
         });
     }
@@ -486,7 +580,8 @@ impl Blocks {
         self.flush();
         let mut memory = self.0.memory();
         memory.closed = true;
-        let threads = std::mem::take(&mut memory.threads);
+        let mut threads = std::mem::take(&mut memory.threads);
+        threads.extend(memory.team.take().and_then(|team| team.thread));
         memory.clear();
         drop_gone(memory);
         self.0.changed.notify_all();
@@ -530,23 +625,23 @@ impl Blocks {
     }
 }
 
-/// The files of blocks in a team folder that `who` wrote, or that others did.
-fn files_of(folder: &Path, who: &str, own: bool) -> Vec<PathBuf> {
+/// The files of blocks in a team folder that `who` wrote.
+fn files_of(folder: &Path, who: &str) -> Vec<PathBuf> {
     let start = format!("{who}-");
     let mut files = files_in(folder);
     files.retain(|path| {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        name.starts_with(&start) == own
+        name.starts_with(&start)
     });
     files
 }
 
 impl Disks {
-    fn shelf(&self, kind: Kind) -> &Shelf {
+    pub(crate) fn shelf(&self, kind: Kind) -> &Shelf {
         &self.shelves[kind as usize]
     }
 
-    fn shelf_mut(&mut self, kind: Kind) -> &mut Shelf {
+    pub(crate) fn shelf_mut(&mut self, kind: Kind) -> &mut Shelf {
         &mut self.shelves[kind as usize]
     }
 
@@ -581,6 +676,10 @@ impl Disks {
 }
 
 impl OnFile {
+    pub(crate) fn has(&self, name: BlockName) -> bool {
+        self.shelf.find(name).is_some()
+    }
+
     /// Which of `needed` are to be written into the file, and which files in it go.
     fn to_save(&self, needed: &[BlockName], tidy: bool) -> (Vec<BlockName>, Vec<usize>) {
         let files = &self.shelf.there.files;
@@ -612,7 +711,7 @@ impl OnFile {
 }
 
 impl Inner {
-    fn memory(&self) -> MutexGuard<'_, Memory> {
+    pub(crate) fn memory(&self) -> MutexGuard<'_, Memory> {
         self.memory.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -646,7 +745,9 @@ impl Inner {
                 let mut writer = None;
                 while inner.upgrade().is_some_and(|i| i.write_own(&mut writer)) {}
             };
-            memory.writing = spawn(memory, "bae-blocks", write);
+            let thread = spawn(memory, "bae-blocks", write);
+            memory.writing = thread.is_some();
+            memory.threads.extend(thread);
         }
         let team = memory.team.as_ref();
         if let Some(id) = team
@@ -659,9 +760,10 @@ impl Inner {
                 while (inner.upgrade()).is_some_and(|i| i.write_for_team(id, &mut writer)) {}
                 writer.map(Writer::finish);
             };
-            let writing = spawn(memory, "bae-blocks-team", write);
+            let thread = spawn(memory, "bae-blocks-team", write);
             if let Some(team) = &mut memory.team {
-                team.writing = writing;
+                team.writing = thread.is_some();
+                team.thread = thread;
             }
         }
     }
@@ -697,18 +799,31 @@ impl Inner {
                 }
             }
         };
+        let mut before = self.found();
         again(&mut missing);
         for look in Self::LOOKS {
-            if !missing.is_empty() && look(self) {
+            if !missing.is_empty() && self.found_since(&mut before, look) {
                 again(&mut missing);
             }
         }
         (found, missing)
     }
 
+    fn found(&self) -> u64 {
+        self.disks.lock().found
+    }
+
+    /// Whether there is something new after `look`, whoever found it.
+    fn found_since(&self, before: &mut u64, look: fn(&Inner) -> bool) -> bool {
+        look(self);
+        let now = self.found();
+        std::mem::replace(before, now) != now
+    }
+
     /// From a disk, as it is packed there and not.
     fn on_disk(&self, name: BlockName) -> Option<(Vec<u8>, Record, Kind)> {
         let mut away = [false; 4];
+        let mut again = true;
         loop {
             let found = self.disks.lock().find(name, away)?;
             match found.part.record(found.place) {
@@ -719,6 +834,19 @@ impl Inner {
                     }
                 }
                 Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => {}
+                // Somebody who is still there tidied it up: it may be in another file.
+                Err(e) if e.kind() == io::ErrorKind::NotFound && found.kind == Kind::Left => {
+                    if !std::mem::take(&mut again) {
+                        return None;
+                    }
+                    {
+                        let mut disks = self.disks.lock();
+                        *disks.shelf_mut(Kind::Left) = Shelf::default();
+                        disks.searched_left = false;
+                    }
+                    self.look_in_left();
+                    continue;
+                }
                 // The disk or the share is away: that says nothing about the block.
                 Err(e) => {
                     tracing::warn!("{}: {e}", found.part.path.display());
@@ -838,6 +966,7 @@ impl Inner {
                 stamp,
                 entries: entries.into(),
             });
+            disks.found += 1;
             std::mem::replace(disks.shelf_mut(Kind::Project), new)
         };
         let gone = before.there.places.keys();
@@ -850,7 +979,7 @@ impl Inner {
     }
 
     /// What is in the project's file, as it is known. Nothing, if it is not.
-    fn on_file(&self) -> OnFile {
+    pub(crate) fn on_file(&self) -> OnFile {
         let said = self.memory().said;
         let disks = self.disks.lock();
         let Some(project) = disks.project.as_ref().filter(|p| p.said == said) else {
@@ -868,15 +997,12 @@ impl Inner {
 
     /// Reads what others wrote since.
     fn look_in_team(&self) -> bool {
-        let (folder, who) = {
-            let disks = self.disks.lock();
-            let Some(team) = &disks.team else {
-                return false;
-            };
-            (team.folder.clone(), team.who.clone())
+        let Some(folder) = self.disks.lock().team_folder.clone() else {
+            return false;
         };
         let mut new = false;
-        for path in files_of(&folder, &who, false) {
+        // (Ours, too: of an earlier run they are as those of others.)
+        for path in files_in(&folder) {
             let known = {
                 let disks = self.disks.lock();
                 let files = &disks.shelf(Kind::Team).there.files;
@@ -904,14 +1030,28 @@ impl Inner {
                 None => shelf.add_file(part, to),
             };
             shelf.found(at, &blocks);
+            disks.found += 1;
         }
         new
     }
 
     /// Reads what is beside the project, and what programs left that ended without closing theirs.
     fn look_in_left(&self) -> bool {
+        let _one = self.left.lock();
         if std::mem::replace(&mut self.disks.lock().searched_left, true) {
             return false;
+        }
+        let also = self.disks.lock().also_in.clone();
+        let mut new = false;
+        for path in also {
+            match shelf::in_project(&path) {
+                Ok((there, ..)) => {
+                    let mut disks = self.disks.lock();
+                    new |= disks.shelf_mut(Kind::Left).take(there);
+                    disks.found += 1;
+                }
+                Err(e) => tracing::warn!("{}: {e}", path.display()),
+            }
         }
         // An earlier BAE that unpacks a project puts them beside it.
         let project = self.memory().project.clone();
@@ -920,7 +1060,6 @@ impl Inner {
         let left = left
             .map(|folder| folder.path())
             .filter(|path| *path != self.own);
-        let mut new = false;
         for folder in beside.into_iter().chain(left) {
             let files = files_in(&folder);
             if !files.is_empty() && folder.starts_with(&self.root) {
@@ -939,6 +1078,7 @@ impl Inner {
                 let shelf = disks.shelf_mut(Kind::Left);
                 let at = shelf.add_file(part, to);
                 shelf.found(at, &blocks);
+                disks.found += 1;
             }
         }
         new
@@ -959,7 +1099,7 @@ impl Inner {
 
     /// Writes `names` into a new file at `to`, from wherever they are: where it is, unless there is
     /// nothing in it, and those that are nowhere.
-    fn copy(
+    pub(crate) fn copy(
         &self,
         names: &[BlockName],
         to: &Path,
@@ -984,9 +1124,10 @@ impl Inner {
         Ok((writer.map(Writer::finish).transpose()?, missing))
     }
 
-    /// The files `go` of the project's go with this save. What is in them and not needed stays on
-    /// this computer: an undo brings it back.
-    fn keep_rest(&self, on_file: &OnFile, go: &[usize], needed: &[BlockName]) -> io::Result<()> {
+    /// The files `go` of the project's are to go with this save. What is in them and not needed
+    /// stays on this computer: an undo brings it back. `false`: some of it could not be read, they
+    /// are not to go.
+    fn keep_rest(&self, on_file: &OnFile, go: &[usize], needed: &[BlockName]) -> io::Result<bool> {
         let places = on_file.shelf.there.places.iter();
         let rest = places.filter(|(name, (at, _))| {
             go.contains(at)
@@ -999,10 +1140,10 @@ impl Inner {
             rest.retain(|name| disks.shelf(Kind::Own).find(*name).is_none());
         }
         if rest.is_empty() {
-            return Ok(());
+            return Ok(true);
         }
         self.own_folder()?;
-        let (written, _) = self.copy(&rest, &self.own.join(format!("{}.{EXT}", new_id())))?;
+        let (written, missing) = self.copy(&rest, &self.own.join(format!("{}.{EXT}", new_id())))?;
         if let Some(path) = written {
             let part = Part::whole(&path)?;
             let (blocks, to) = part.list(0)?;
@@ -1011,7 +1152,7 @@ impl Inner {
             let at = shelf.add_file(part, to);
             shelf.found(at, &blocks);
         }
-        Ok(())
+        Ok(missing.is_empty())
     }
 
     /// Writes some of what is to be written on this computer; waits if there is nothing. `false`:
@@ -1079,8 +1220,10 @@ impl Inner {
         }
         let packed = records.par_iter().with_min_len(SHARE);
         let packed: Vec<Vec<u8>> = packed.map(|(_, r)| r.pack()).collect();
-        if let Some((full, _)) = writer.take_if(|(w, _)| w.size() > FULL) {
+        let next = std::mem::take(&mut self.memory().next_file);
+        if let Some((full, _)) = writer.take_if(|(w, _)| next || w.size() > FULL) {
             full.finish()?;
+            self.disks.lock().written_into = None;
         }
         let (writer, file) = match writer {
             Some(writer) => writer,
@@ -1088,7 +1231,9 @@ impl Inner {
                 self.own_folder()?;
                 let new = Writer::create(&self.own.join(format!("{}.{EXT}", new_id())))?;
                 let part = new.part()?;
-                let file = self.disks.lock().shelf_mut(Kind::Own).add_file(part, 0);
+                let mut disks = self.disks.lock();
+                let file = disks.shelf_mut(Kind::Own).add_file(part, 0);
+                disks.written_into = Some(file);
                 writer.insert((new, file))
             }
         };
@@ -1191,17 +1336,20 @@ fn drop_gone(mut memory: MutexGuard<'_, Memory>) {
     drop(gone);
 }
 
-/// `false`: there can be no more threads.
-fn spawn(memory: &mut Memory, name: &str, run: impl FnOnce() + Send + 'static) -> bool {
+/// `None`: there can be no more threads.
+fn spawn(
+    memory: &mut Memory,
+    name: &str,
+    run: impl FnOnce() + Send + 'static,
+) -> Option<JoinHandle<()>> {
     let thread = std::thread::Builder::new().name(name.into());
     match thread.spawn(run) {
-        Ok(thread) => memory.threads.push(thread),
+        Ok(thread) => Some(thread),
         Err(e) => {
             memory.trouble = Some(e.to_string());
-            return false;
+            None
         }
     }
-    true
 }
 
 /// The files of blocks in the team folder `team`, with their length and time: whether somebody
@@ -1283,6 +1431,81 @@ pub fn needed(stage: &Stage) -> Vec<BlockName> {
                     }
                 }
             }
+        }
+    }
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// The blocks that `stage` says it has where `event` just changed it ([`Blocks::said`]).
+pub fn in_event(stage: &Stage, event: &StageEvent) -> Vec<BlockName> {
+    fn of_prim(stage: &Stage, path: &PrimPath, to: &mut Vec<BlockName>) {
+        if let Some(view) = stage.prim(path) {
+            for attr in view.attr_names() {
+                if let Some(Value::Tiles(tiles)) = view.value(attr) {
+                    to.extend(tiles.blocks());
+                }
+            }
+        }
+        for child in stage.children(path) {
+            of_prim(stage, &child, to);
+        }
+    }
+    let mut out = Vec::new();
+    if stage.prims_of(&PrimType::PHOTO).is_empty() {
+        return out;
+    }
+    for change in &event.changes {
+        match change {
+            Change::AttrChanged { path, attr, .. } => {
+                let view = stage.prim(path);
+                if let Some(Value::Tiles(tiles)) = view.as_ref().and_then(|v| v.value(attr)) {
+                    out.extend(tiles.blocks());
+                }
+            }
+            Change::PrimCreated { path } | Change::Resynced { path } => {
+                of_prim(stage, path, &mut out);
+            }
+            Change::PrimRemoved { .. } | Change::PrimMoved { .. } | Change::PrimChanged { .. } => {}
+        }
+    }
+    out
+}
+
+/// The blocks that an undo or a redo in `stage` would need.
+pub fn in_history(stage: &Stage) -> Vec<BlockName> {
+    fn of_spec(spec: &PrimSpec, to: &mut Vec<BlockName>) {
+        for attr in spec.attrs.values() {
+            if let Some(Value::Tiles(tiles)) = &attr.value {
+                to.extend(tiles.blocks());
+            }
+        }
+    }
+    fn of_tree(tree: &PrimTree, to: &mut Vec<BlockName>) {
+        of_spec(&tree.spec, to);
+        tree.children.iter().for_each(|tree| of_tree(tree, to));
+    }
+    let mut out = Vec::new();
+    for op in stage.undo_ops() {
+        match op {
+            Op::SetValue {
+                value: Some(Value::Tiles(tiles)),
+                ..
+            } => out.extend(tiles.blocks()),
+            Op::EditPieces {
+                change: PiecesChange::Tiles(change),
+                ..
+            } => out.extend(change.blocks()),
+            Op::SetAttr {
+                spec: Some(spec), ..
+            } => {
+                if let Some(Value::Tiles(tiles)) = &spec.value {
+                    out.extend(tiles.blocks());
+                }
+            }
+            Op::RestorePrim { tree, .. } => of_tree(tree, &mut out),
+            _ => {}
         }
     }
     out.sort_unstable();

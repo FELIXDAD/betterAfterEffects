@@ -1999,22 +1999,26 @@
     {
       "context": "global",
       "command": "cmd.window.modeindex.1",
-      "shortcut": "Alt+1"
+      "shortcut": "Alt+1",
+      "test": "这台电脑上被别的程序占用，没有真按过。"
     },
     {
       "context": "global",
       "command": "cmd.window.modeindex.2",
-      "shortcut": "Alt+2"
+      "shortcut": "Alt+2",
+      "test": "这台电脑上被别的程序占用，没有真按过。"
     },
     {
       "context": "global",
       "command": "cmd.window.modeindex.3",
-      "shortcut": "Alt+3"
+      "shortcut": "Alt+3",
+      "test": "这台电脑上被别的程序占用，没有真按过。"
     },
     {
       "context": "global",
       "command": "cmd.window.modeindex.4",
-      "shortcut": "Alt+4"
+      "shortcut": "Alt+4",
+      "test": "这台电脑上被别的程序占用，没有真按过。"
     }
   ],
   "unassigned": [

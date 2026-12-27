@@ -1,0 +1,216 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-AUTOBLEND-001",
+      "covers": [
+        "ps:menu/edit-1238"
+      ],
+      "start": "RGB 8 位，背景上方两个相同的 1280 × 900 像素层都选中，无选区",
+      "action": "编辑 → 自动混合图层",
+      "result": "窗口 400 × 513 物理像素，折算 266.67 × 342.0 px。上方全景图未选，下方堆叠图像已选。无缝色调和颜色、内容识别填充透明区域均已勾。",
+      "screenshot": "auto-blend.png"
+    },
+    {
+      "id": "PS-AUTOBLEND-002",
+      "covers": [
+        "ps:menu/edit-1238"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        400,
+        513
+      ],
+      "size": [
+        266.67,
+        342.0
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "全景图",
+          "rect": [
+            27.33,
+            62.0,
+            71.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "堆叠图像",
+          "rect": [
+            27.33,
+            160.0,
+            85.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "无缝色调和颜色",
+          "rect": [
+            17.33,
+            270.67,
+            123.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "内容识别填充透明区域",
+          "rect": [
+            17.33,
+            306.0,
+            164.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            196.67,
+            46.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            196.67,
+            80.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#DDDDDD",
+        "#3A3A3A",
+        "#161616",
+        "#171717",
+        "#E1E1E1"
+      ],
+      "ink": [
+        {
+          "label": "混合方法标题",
+          "rect": [
+            31.33,
+            41.33,
+            92.67,
+            12.0
+          ]
+        },
+        {
+          "label": "全景图示意区",
+          "rect": [
+            38.67,
+            97.33,
+            126.67,
+            48.0
+          ]
+        },
+        {
+          "label": "堆叠图像示意区",
+          "rect": [
+            40.0,
+            186.67,
+            137.33,
+            62.67
+          ]
+        }
+      ],
+      "screenshot": "auto-blend.png",
+      "fields": [],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 138572
+        },
+        {
+          "color": "#DDDDDD",
+          "pixels": 11341
+        },
+        {
+          "color": "#3A3A3A",
+          "pixels": 3124
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 1054
+        },
+        {
+          "color": "#262626",
+          "pixels": 990
+        },
+        {
+          "color": "#191919",
+          "pixels": 649
+        },
+        {
+          "color": "#CCCCCC",
+          "pixels": 641
+        },
+        {
+          "color": "#7B7B7B",
+          "pixels": 437
+        }
+      ]
+    }
+  ]
+}

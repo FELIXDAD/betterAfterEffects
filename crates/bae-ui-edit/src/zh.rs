@@ -1,6 +1,15 @@
 //! What the panels say in Chinese, whatever things are called (`habits`).
 
 pub(crate) const ZH: &[(&str, &str)] = &[
+    // The menus every program has.
+    ("Workspace", "工作区"),
+    ("Settings...", "设置..."),
+    ("Preferences...", "首选项..."),
+    ("Services", "服务"),
+    ("Hide BAE", "隐藏 BAE"),
+    ("Hide Others", "隐藏其他"),
+    ("Show All", "全部显示"),
+    ("Quit BAE", "退出 BAE"),
     ("Sequence", "序列"),
     ("Nested Sequence", "嵌套序列"),
     (
@@ -8,6 +17,12 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "没有打开序列。打开一个工程，或者新建序列。",
     ),
     ("No clip is selected.", "没有选中片段。"),
+    ("Several clips are selected.", "选中了几个片段。"),
+    ("Video", "视频"),
+    ("Audio", "音频"),
+    ("Create ellipse mask", "创建椭圆形蒙版"),
+    ("Create 4-point polygon mask", "创建 4 点多边形蒙版"),
+    ("Free draw bezier", "自由绘制贝塞尔曲线"),
     ("Nothing was copied.", "还没有复制东西。"),
     ("Linked Selection", "链接选择项"),
     ("Toggle Track Lock", "切换轨道锁定"),
@@ -31,7 +46,12 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Source: (no clips)", "源: (无剪辑)"),
     ("Timeline: (no sequences)", "时间轴: (无序列)"),
     ("Open Sequence", "打开序列"),
+    ("Clip Settings", "剪辑设置"),
+    ("Reveal in Project", "在项目中显示"),
     ("Not made yet", "还没做"),
+    ("Select Label Group", "选择标签组"),
+    ("Go to Gap", "转到间隔"),
+    ("Close Gap", "封闭间隙"),
     ("Clip", "剪辑"),
     ("Position in the sequence", "序列中的位置"),
     ("Enable", "启用"),

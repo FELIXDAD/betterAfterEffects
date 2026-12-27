@@ -16,6 +16,1446 @@
     "hidden",
     "multi"
   ],
+  "groups": [
+    {
+      "id": "file",
+      "parent": null,
+      "command": null,
+      "label": "文件",
+      "en": "File",
+      "states": [
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-file"
+      ]
+    },
+    {
+      "id": "file-group-2100",
+      "parent": "file",
+      "command": 2100,
+      "label": "最近打开文件",
+      "en": "Open Recent",
+      "states": [
+        "off",
+        "off",
+        "off",
+        "off",
+        "off",
+        "off",
+        "off"
+      ]
+    },
+    {
+      "id": "file-group-1600",
+      "parent": "file",
+      "command": 1600,
+      "label": "导出",
+      "en": "Export",
+      "states": [
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-file"
+      ]
+    },
+    {
+      "id": "file-group-1650",
+      "parent": "file",
+      "command": 1650,
+      "label": "自动",
+      "en": "Automate",
+      "states": [
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-file"
+      ]
+    },
+    {
+      "id": "file-group-1675",
+      "parent": "file",
+      "command": 1675,
+      "label": "脚本",
+      "en": "Scripts",
+      "states": [
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-file"
+      ]
+    },
+    {
+      "id": "file-group-1500",
+      "parent": "file",
+      "command": 1500,
+      "label": "导入",
+      "en": "Import",
+      "states": [
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-file"
+      ]
+    },
+    {
+      "id": "edit",
+      "parent": null,
+      "command": null,
+      "label": "编辑",
+      "en": "Edit",
+      "states": [
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-edit"
+      ]
+    },
+    {
+      "id": "edit-group-1298",
+      "parent": "edit",
+      "command": 1298,
+      "label": "选择性粘贴",
+      "en": "Paste Special",
+      "states": [
+        "off",
+        "off",
+        "off",
+        "off",
+        "off",
+        "off",
+        "off"
+      ]
+    },
+    {
+      "id": "edit-group-2200",
+      "parent": "edit",
+      "command": 2200,
+      "label": "变换",
+      "en": "Transform",
+      "states": [
+        "off",
+        "off",
+        "on",
+        "on",
+        "off",
+        "off",
+        "on"
+      ],
+      "observations": [
+        "menu-edit"
+      ]
+    },
+    {
+      "id": "edit-group-2910",
+      "parent": "edit",
+      "command": 2910,
+      "label": "清理",
+      "en": "Purge",
+      "states": [
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-edit"
+      ]
+    },
+    {
+      "id": "edit-group-2448",
+      "parent": "edit",
+      "command": 2448,
+      "label": "预设",
+      "en": "Presets",
+      "states": [
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-edit"
+      ]
+    },
+    {
+      "id": "edit-group-2300",
+      "parent": "edit",
+      "command": 2300,
+      "label": "首选项",
+      "en": "Preferences",
+      "states": [
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-edit"
+      ]
+    },
+    {
+      "id": "image",
+      "parent": null,
+      "command": null,
+      "label": "图像",
+      "en": "Image",
+      "states": [
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-image"
+      ]
+    },
+    {
+      "id": "image-group-1165",
+      "parent": "image",
+      "command": 1165,
+      "label": "模式",
+      "en": "Mode",
+      "states": [
+        "off",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-image"
+      ]
+    },
+    {
+      "id": "image-group-1800",
+      "parent": "image",
+      "command": 1800,
+      "label": "调整",
+      "en": "Adjustments",
+      "states": [
+        "off",
+        "on",
+        "on",
+        "on",
+        "off",
+        "off",
+        "off"
+      ],
+      "observations": [
+        "menu-image"
+      ]
+    },
+    {
+      "id": "image-group-2990",
+      "parent": "image",
+      "command": 2990,
+      "label": "图像旋转",
+      "en": "Image Rotation",
+      "states": [
+        "off",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-image"
+      ]
+    },
+    {
+      "id": "image-group-7801",
+      "parent": "image",
+      "command": 7801,
+      "label": "变量",
+      "en": "Variables",
+      "states": [
+        "off",
+        "off",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-image"
+      ]
+    },
+    {
+      "id": "image-group-2821",
+      "parent": "image",
+      "command": 2821,
+      "label": "分析",
+      "en": "Analysis",
+      "states": [
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-image"
+      ]
+    },
+    {
+      "id": "image-group-2840",
+      "parent": "image-group-2821",
+      "command": 2840,
+      "label": "设置测量比例",
+      "en": "Set Measurement Scale",
+      "states": [
+        "off",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-image"
+      ]
+    },
+    {
+      "id": "image-group-2850",
+      "parent": "image-group-2821",
+      "command": 2850,
+      "label": "选择数据点",
+      "en": "Select Data Points",
+      "states": [
+        "off",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-image"
+      ]
+    },
+    {
+      "id": "layer",
+      "parent": null,
+      "command": null,
+      "label": "图层",
+      "en": "Layer",
+      "states": [
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-layer"
+      ]
+    },
+    {
+      "id": "layer-group-2400",
+      "parent": "layer",
+      "command": 2400,
+      "label": "新建",
+      "en": "New",
+      "states": [
+        "off",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-layer"
+      ]
+    },
+    {
+      "id": "layer-group-2401",
+      "parent": "layer",
+      "command": 2401,
+      "label": "删除",
+      "en": "Delete",
+      "states": [
+        "off",
+        "off",
+        "on",
+        "on",
+        "off",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-layer"
+      ]
+    },
+    {
+      "id": "layer-group-1309",
+      "parent": "layer",
+      "command": 1309,
+      "label": "图层样式",
+      "en": "Layer Style",
+      "states": [
+        "on",
+        "off",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-layer"
+      ]
+    },
+    {
+      "id": "layer-group-1397",
+      "parent": "layer",
+      "command": 1397,
+      "label": "智能滤镜",
+      "en": "Smart Filter",
+      "states": [
+        "off",
+        "off",
+        "off",
+        "off",
+        "off",
+        "off",
+        "off"
+      ],
+      "observations": [
+        "menu-layer"
+      ]
+    },
+    {
+      "id": "layer-group-2979",
+      "parent": "layer",
+      "command": 2979,
+      "label": "新建填充图层",
+      "en": "New Fill Layer",
+      "states": [
+        "off",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-layer"
+      ]
+    },
+    {
+      "id": "layer-group-2978",
+      "parent": "layer",
+      "command": 2978,
+      "label": "新建调整图层",
+      "en": "New Adjustment Layer",
+      "states": [
+        "off",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-layer"
+      ]
+    },
+    {
+      "id": "layer-group-1290",
+      "parent": "layer",
+      "command": 1290,
+      "label": "图层蒙版",
+      "en": "Layer Mask",
+      "states": [
+        "off",
+        "on",
+        "on",
+        "on",
+        "off",
+        "on",
+        "off"
+      ],
+      "observations": [
+        "menu-layer"
+      ]
+    },
+    {
+      "id": "layer-group-1291",
+      "parent": "layer",
+      "command": 1291,
+      "label": "矢量蒙版",
+      "en": "Vector Mask",
+      "states": [
+        "off",
+        "on",
+        "on",
+        "on",
+        "off",
+        "on",
+        "off"
+      ],
+      "observations": [
+        "menu-layer"
+      ]
+    },
+    {
+      "id": "layer-group-3560",
+      "parent": "layer",
+      "command": 3560,
+      "label": "智能对象",
+      "en": "Smart Objects",
+      "states": [
+        "off",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-layer"
+      ]
+    },
+    {
+      "id": "layer-group-6433",
+      "parent": "layer-group-3560",
+      "command": 6433,
+      "label": "堆栈模式",
+      "en": "Stack Mode",
+      "states": [
+        "off",
+        "off",
+        "off",
+        "off",
+        "off",
+        "off",
+        "off"
+      ],
+      "observations": [
+        "menu-layer"
+      ]
+    },
+    {
+      "id": "layer-group-6350",
+      "parent": "layer",
+      "command": 6350,
+      "label": "视频图层",
+      "en": "Video Layers",
+      "states": [
+        "off",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-layer"
+      ]
+    },
+    {
+      "id": "layer-group-3540",
+      "parent": "layer",
+      "command": 3540,
+      "label": "栅格化",
+      "en": "Rasterize",
+      "states": [
+        "off",
+        "off",
+        "off",
+        "off",
+        "off",
+        "off",
+        "off"
+      ],
+      "observations": [
+        "menu-layer"
+      ]
+    },
+    {
+      "id": "layer-group-2710",
+      "parent": "layer",
+      "command": 2710,
+      "label": "排列",
+      "en": "Arrange",
+      "states": [
+        "off",
+        "off",
+        "off",
+        "off",
+        "off",
+        "off",
+        "on"
+      ],
+      "observations": [
+        "menu-layer"
+      ]
+    },
+    {
+      "id": "layer-group-3408",
+      "parent": "layer",
+      "command": 3408,
+      "label": "合并形状",
+      "en": "Combine Shapes",
+      "states": [
+        "off",
+        "off",
+        "off",
+        "off",
+        "off",
+        "off",
+        "off"
+      ],
+      "observations": [
+        "menu-layer"
+      ]
+    },
+    {
+      "id": "layer-group-1230",
+      "parent": "layer",
+      "command": 1230,
+      "label": "对齐",
+      "en": "Align",
+      "states": [
+        "off",
+        "off",
+        "off",
+        "on",
+        "off",
+        "off",
+        "on"
+      ],
+      "labelByState": {
+        "pixel": "将图层与选区对齐",
+        "selection": "将图层与选区对齐",
+        "locked": "将图层与选区对齐",
+        "hidden": "将图层与选区对齐"
+      },
+      "enByState": {
+        "pixel": "Align Layers to Selection",
+        "selection": "Align Layers to Selection",
+        "locked": "Align Layers to Selection",
+        "hidden": "Align Layers to Selection"
+      },
+      "observations": [
+        "menu-layer"
+      ]
+    },
+    {
+      "id": "layer-group-1240",
+      "parent": "layer",
+      "command": 1240,
+      "label": "分布",
+      "en": "Distribute",
+      "states": [
+        "off",
+        "off",
+        "off",
+        "off",
+        "off",
+        "off",
+        "off"
+      ],
+      "observations": [
+        "menu-layer"
+      ]
+    },
+    {
+      "id": "layer-group-2700",
+      "parent": "layer",
+      "command": 2700,
+      "label": "修边",
+      "en": "Matting",
+      "states": [
+        "off",
+        "off",
+        "on",
+        "off",
+        "on",
+        "off",
+        "off"
+      ],
+      "observations": [
+        "menu-layer"
+      ]
+    },
+    {
+      "id": "type",
+      "parent": null,
+      "command": null,
+      "label": "文字",
+      "en": "Type",
+      "states": [
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-type"
+      ]
+    },
+    {
+      "id": "type-group-9116",
+      "parent": "type",
+      "command": 9116,
+      "label": "面板",
+      "en": "Panels",
+      "states": [
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-type"
+      ]
+    },
+    {
+      "id": "type-group-9081",
+      "parent": "type",
+      "command": 9081,
+      "label": "消除锯齿",
+      "en": "Anti-Alias",
+      "states": [
+        "off",
+        "off",
+        "off",
+        "off",
+        "off",
+        "off",
+        "off"
+      ],
+      "observations": [
+        "menu-type"
+      ]
+    },
+    {
+      "id": "type-group-9117",
+      "parent": "type",
+      "command": 9117,
+      "label": "文本排列方向",
+      "en": "Orientation",
+      "states": [
+        "off",
+        "off",
+        "off",
+        "off",
+        "off",
+        "off",
+        "off"
+      ],
+      "observations": [
+        "menu-type"
+      ]
+    },
+    {
+      "id": "type-group-9070",
+      "parent": "type",
+      "command": 9070,
+      "label": "OpenType",
+      "en": "OpenType",
+      "states": [
+        "off",
+        "off",
+        "off",
+        "off",
+        "off",
+        "off",
+        "off"
+      ],
+      "observations": [
+        "menu-type"
+      ]
+    },
+    {
+      "id": "type-group-22117",
+      "parent": "type",
+      "command": 22117,
+      "label": "转换为动态文本",
+      "en": "Convert to Dynamic Text",
+      "states": [
+        "off",
+        "off",
+        "off",
+        "off",
+        "off",
+        "off",
+        "off"
+      ],
+      "observations": [
+        "menu-type"
+      ]
+    },
+    {
+      "id": "type-group-9115",
+      "parent": "type",
+      "command": 9115,
+      "label": "字体预览大小",
+      "en": "Font Preview Size",
+      "states": [
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-type"
+      ]
+    },
+    {
+      "id": "type-group-9118",
+      "parent": "type",
+      "command": 9118,
+      "label": "语言选项",
+      "en": "Language Options",
+      "states": [
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-type"
+      ]
+    },
+    {
+      "id": "select",
+      "parent": null,
+      "command": null,
+      "label": "选择",
+      "en": "Select",
+      "states": [
+        "off",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-select"
+      ]
+    },
+    {
+      "id": "select-group-2600",
+      "parent": "select",
+      "command": 2600,
+      "label": "修改",
+      "en": "Modify",
+      "states": [
+        "off",
+        "off",
+        "off",
+        "on",
+        "off",
+        "off",
+        "off"
+      ],
+      "observations": [
+        "menu-select"
+      ]
+    },
+    {
+      "id": "filter",
+      "parent": null,
+      "command": null,
+      "label": "滤镜",
+      "en": "Filter",
+      "states": [
+        "off",
+        "on",
+        "on",
+        "on",
+        "off",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-filter"
+      ]
+    },
+    {
+      "id": "filter-group-d492",
+      "parent": "filter",
+      "command": -492,
+      "label": "风格化",
+      "en": "Stylize",
+      "states": [
+        "off",
+        "on",
+        "on",
+        "on",
+        "off",
+        "off",
+        "off"
+      ],
+      "observations": [
+        "menu-filter"
+      ]
+    },
+    {
+      "id": "filter-group-d503",
+      "parent": "filter",
+      "command": -503,
+      "label": "画笔描边",
+      "en": "Brush Strokes",
+      "states": [
+        "hidden",
+        "hidden",
+        "hidden",
+        "hidden",
+        "hidden",
+        "hidden",
+        "hidden"
+      ]
+    },
+    {
+      "id": "filter-group-d512",
+      "parent": "filter",
+      "command": -512,
+      "label": "模糊",
+      "en": "Blur",
+      "states": [
+        "off",
+        "on",
+        "on",
+        "on",
+        "off",
+        "off",
+        "off"
+      ],
+      "observations": [
+        "menu-filter"
+      ]
+    },
+    {
+      "id": "filter-group-d524",
+      "parent": "filter",
+      "command": -524,
+      "label": "模糊画廊",
+      "en": "Blur Gallery",
+      "states": [
+        "off",
+        "on",
+        "on",
+        "on",
+        "off",
+        "off",
+        "off"
+      ],
+      "observations": [
+        "menu-filter"
+      ]
+    },
+    {
+      "id": "filter-group-d525",
+      "parent": "filter",
+      "command": -525,
+      "label": "扭曲",
+      "en": "Distort",
+      "states": [
+        "off",
+        "on",
+        "on",
+        "on",
+        "off",
+        "off",
+        "off"
+      ],
+      "observations": [
+        "menu-filter"
+      ]
+    },
+    {
+      "id": "filter-group-d538",
+      "parent": "filter",
+      "command": -538,
+      "label": "锐化",
+      "en": "Sharpen",
+      "states": [
+        "off",
+        "on",
+        "on",
+        "on",
+        "off",
+        "off",
+        "off"
+      ],
+      "observations": [
+        "menu-filter"
+      ]
+    },
+    {
+      "id": "filter-group-d544",
+      "parent": "filter",
+      "command": -544,
+      "label": "视频",
+      "en": "Video",
+      "states": [
+        "off",
+        "on",
+        "on",
+        "on",
+        "off",
+        "off",
+        "off"
+      ],
+      "observations": [
+        "menu-filter"
+      ]
+    },
+    {
+      "id": "filter-group-d547",
+      "parent": "filter",
+      "command": -547,
+      "label": "素描",
+      "en": "Sketch",
+      "states": [
+        "hidden",
+        "hidden",
+        "hidden",
+        "hidden",
+        "hidden",
+        "hidden",
+        "hidden"
+      ]
+    },
+    {
+      "id": "filter-group-d562",
+      "parent": "filter",
+      "command": -562,
+      "label": "纹理",
+      "en": "Texture",
+      "states": [
+        "hidden",
+        "hidden",
+        "hidden",
+        "hidden",
+        "hidden",
+        "hidden",
+        "hidden"
+      ]
+    },
+    {
+      "id": "filter-group-d569",
+      "parent": "filter",
+      "command": -569,
+      "label": "像素化",
+      "en": "Pixelate",
+      "states": [
+        "off",
+        "on",
+        "on",
+        "on",
+        "off",
+        "off",
+        "off"
+      ],
+      "observations": [
+        "menu-filter"
+      ]
+    },
+    {
+      "id": "filter-group-d577",
+      "parent": "filter",
+      "command": -577,
+      "label": "渲染",
+      "en": "Render",
+      "states": [
+        "off",
+        "on",
+        "on",
+        "on",
+        "off",
+        "off",
+        "off"
+      ],
+      "observations": [
+        "menu-filter"
+      ]
+    },
+    {
+      "id": "filter-group-d582",
+      "parent": "filter",
+      "command": -582,
+      "label": "艺术效果",
+      "en": "Artistic",
+      "states": [
+        "hidden",
+        "hidden",
+        "hidden",
+        "hidden",
+        "hidden",
+        "hidden",
+        "hidden"
+      ]
+    },
+    {
+      "id": "filter-group-d598",
+      "parent": "filter",
+      "command": -598,
+      "label": "杂色",
+      "en": "Noise",
+      "states": [
+        "off",
+        "on",
+        "on",
+        "on",
+        "off",
+        "off",
+        "off"
+      ],
+      "observations": [
+        "menu-filter"
+      ]
+    },
+    {
+      "id": "filter-group-d604",
+      "parent": "filter",
+      "command": -604,
+      "label": "其它",
+      "en": "Other",
+      "states": [
+        "off",
+        "on",
+        "on",
+        "on",
+        "off",
+        "off",
+        "off"
+      ],
+      "observations": [
+        "menu-filter"
+      ]
+    },
+    {
+      "id": "view",
+      "parent": null,
+      "command": null,
+      "label": "视图",
+      "en": "View",
+      "states": [
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-view"
+      ]
+    },
+    {
+      "id": "view-group-2800",
+      "parent": "view",
+      "command": 2800,
+      "label": "校样设置",
+      "en": "Proof Setup",
+      "states": [
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-view"
+      ]
+    },
+    {
+      "id": "view-group-1201",
+      "parent": "view",
+      "command": 1201,
+      "label": "像素长宽比",
+      "en": "Pixel Aspect Ratio",
+      "states": [
+        "off",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-view"
+      ]
+    },
+    {
+      "id": "view-group-5990",
+      "parent": "view",
+      "command": 5990,
+      "label": "屏幕模式",
+      "en": "Screen Mode",
+      "states": [
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-view"
+      ]
+    },
+    {
+      "id": "view-group-3509",
+      "parent": "view",
+      "command": 3509,
+      "label": "显示",
+      "en": "Show",
+      "states": [
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-view"
+      ]
+    },
+    {
+      "id": "view-group-3529",
+      "parent": "view",
+      "command": 3529,
+      "label": "对齐到",
+      "en": "Snap To",
+      "states": [
+        "off",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-view"
+      ]
+    },
+    {
+      "id": "view-group-22005",
+      "parent": "view",
+      "command": 22005,
+      "label": "参考线",
+      "en": "Guides",
+      "states": [
+        "off",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-view"
+      ]
+    },
+    {
+      "id": "plugins",
+      "parent": null,
+      "command": null,
+      "label": "增效工具",
+      "en": "Plugins",
+      "states": [
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-plugins"
+      ]
+    },
+    {
+      "id": "window",
+      "parent": null,
+      "command": null,
+      "label": "窗口",
+      "en": "Window",
+      "states": [
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-window"
+      ]
+    },
+    {
+      "id": "window-group-5114",
+      "parent": "window",
+      "command": 5114,
+      "label": "排列",
+      "en": "Arrange",
+      "states": [
+        "off",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-window"
+      ]
+    },
+    {
+      "id": "window-group-5113",
+      "parent": "window",
+      "command": 5113,
+      "label": "工作区",
+      "en": "Workspace",
+      "states": [
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-window"
+      ]
+    },
+    {
+      "id": "help",
+      "parent": null,
+      "command": null,
+      "label": "帮助",
+      "en": "Help",
+      "states": [
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-help"
+      ]
+    },
+    {
+      "id": "help-group-1400",
+      "parent": "help",
+      "command": 1400,
+      "label": "关于增效工具",
+      "en": "About Plugins",
+      "states": [
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on",
+        "on"
+      ],
+      "observations": [
+        "menu-help"
+      ]
+    }
+  ],
   "menus": [
     {
       "id": "help-1990",
@@ -217,6 +1657,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "gpu-compatibility"
       ]
     },
     {
@@ -356,6 +1799,10 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "home",
+        "new-document"
       ]
     },
     {
@@ -402,6 +1849,10 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "home",
+        "open"
       ]
     },
     {
@@ -450,6 +1901,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "open-as"
       ]
     },
     {
@@ -472,6 +1926,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "open-smart-object"
       ]
     },
     {
@@ -671,6 +2128,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "save-as"
       ]
     },
     {
@@ -695,6 +2155,21 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "avif-options",
+        "bmp-options",
+        "eps-options",
+        "gif-options",
+        "jpeg2000-options",
+        "jxl-options",
+        "png-options",
+        "psd-options",
+        "raw-options",
+        "save-copy",
+        "targa-options",
+        "tiff-options",
+        "webp-options"
       ]
     },
     {
@@ -818,6 +2293,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "export-as"
       ]
     },
     {
@@ -842,6 +2320,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "preferences-export"
       ]
     },
     {
@@ -868,6 +2349,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "save-for-web"
       ]
     },
     {
@@ -892,6 +2376,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "artboards-to-files"
       ]
     },
     {
@@ -916,6 +2403,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "artboards-to-pdf"
       ]
     },
     {
@@ -940,6 +2430,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "export-layers"
       ]
     },
     {
@@ -964,6 +2457,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "comps-to-pdf",
+        "comps-to-pdf-unsaved"
       ]
     },
     {
@@ -988,6 +2485,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "comps-to-files"
       ]
     },
     {
@@ -1012,6 +2512,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "export-lookup"
       ]
     },
     {
@@ -1036,6 +2539,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "data-sets-to-files"
       ]
     },
     {
@@ -1060,6 +2566,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "paths-to-illustrator"
       ]
     },
     {
@@ -1084,6 +2593,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "render-video"
       ]
     },
     {
@@ -1175,6 +2687,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "place-embedded"
       ]
     },
     {
@@ -1197,6 +2712,10 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "place-linked",
+        "properties-smart-object"
       ]
     },
     {
@@ -1266,6 +2785,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "batch"
       ]
     },
     {
@@ -1290,6 +2812,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "pdf-presentation"
       ]
     },
     {
@@ -1314,6 +2839,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "create-droplet"
       ]
     },
     {
@@ -1386,6 +2914,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "contact-sheet"
       ]
     },
     {
@@ -1410,6 +2941,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "photomerge"
       ]
     },
     {
@@ -1434,6 +2968,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "merge-hdr"
       ]
     },
     {
@@ -1458,6 +2995,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "auto-lens-correction"
       ]
     },
     {
@@ -1482,6 +3022,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "conditional-mode-change"
       ]
     },
     {
@@ -1506,6 +3049,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "fit-image"
       ]
     },
     {
@@ -1530,6 +3076,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "image-processor"
       ]
     },
     {
@@ -1626,6 +3175,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "script-events"
       ]
     },
     {
@@ -1650,6 +3202,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "load-stack"
       ]
     },
     {
@@ -1674,6 +3229,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "statistics"
       ]
     },
     {
@@ -1698,6 +3256,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "dicom-files"
       ]
     },
     {
@@ -1722,6 +3283,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "browse-scripts"
       ]
     },
     {
@@ -1746,6 +3310,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "import-data-sets"
       ]
     },
     {
@@ -1770,6 +3337,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "import-video"
       ]
     },
     {
@@ -1794,6 +3364,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "import-notes"
       ]
     },
     {
@@ -1842,6 +3415,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "file-info"
       ]
     },
     {
@@ -1866,6 +3442,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "print"
       ]
     },
     {
@@ -1945,7 +3524,10 @@
         "locked": "还原锁定图层",
         "hidden": "还原解锁图层",
         "multi": "还原名称更改"
-      }
+      },
+      "observations": [
+        "brush-tool"
+      ]
     },
     {
       "id": "edit-132",
@@ -2061,6 +3643,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "fade"
       ]
     },
     {
@@ -2325,6 +3910,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "spell-check"
       ]
     },
     {
@@ -2347,6 +3935,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "find-replace-text"
       ]
     },
     {
@@ -2371,6 +3962,9 @@
         "on",
         "off",
         "off"
+      ],
+      "observations": [
+        "fill"
       ]
     },
     {
@@ -2393,6 +3987,9 @@
         "on",
         "off",
         "off"
+      ],
+      "observations": [
+        "stroke"
       ]
     },
     {
@@ -2415,6 +4012,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "content-aware-fill"
       ]
     },
     {
@@ -2485,6 +4085,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "transform-options"
       ]
     },
     {
@@ -2507,6 +4110,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "transform-options"
       ]
     },
     {
@@ -2529,6 +4135,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "transform-options"
       ]
     },
     {
@@ -2553,6 +4162,9 @@
         "off",
         "off",
         "on"
+      ],
+      "observations": [
+        "transform-options"
       ]
     },
     {
@@ -2603,6 +4215,9 @@
         "off",
         "off",
         "on"
+      ],
+      "observations": [
+        "transform-options"
       ]
     },
     {
@@ -2627,6 +4242,9 @@
         "off",
         "off",
         "on"
+      ],
+      "observations": [
+        "transform-options"
       ]
     },
     {
@@ -2651,6 +4269,9 @@
         "off",
         "off",
         "on"
+      ],
+      "observations": [
+        "transform-options"
       ]
     },
     {
@@ -2675,6 +4296,9 @@
         "off",
         "off",
         "on"
+      ],
+      "observations": [
+        "transform-options"
       ]
     },
     {
@@ -2699,6 +4323,9 @@
         "off",
         "off",
         "on"
+      ],
+      "observations": [
+        "transform-options"
       ]
     },
     {
@@ -2723,6 +4350,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "transform-options"
       ]
     },
     {
@@ -3031,6 +4661,9 @@
         "off",
         "off",
         "on"
+      ],
+      "observations": [
+        "auto-align"
       ]
     },
     {
@@ -3053,6 +4686,9 @@
         "off",
         "off",
         "on"
+      ],
+      "observations": [
+        "auto-blend"
       ]
     },
     {
@@ -3097,6 +4733,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "define-brush"
       ]
     },
     {
@@ -3119,6 +4758,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "define-pattern"
       ]
     },
     {
@@ -3141,6 +4783,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "define-shape"
       ]
     },
     {
@@ -3283,6 +4928,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "pdf-presets"
       ]
     },
     {
@@ -3307,6 +4955,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "preset-manager"
       ]
     },
     {
@@ -3377,6 +5028,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "color-settings"
       ]
     },
     {
@@ -3399,6 +5053,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "ocio-settings"
       ]
     },
     {
@@ -3421,6 +5078,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "assign-profile"
       ]
     },
     {
@@ -3443,6 +5103,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "convert-profile"
       ]
     },
     {
@@ -3489,6 +5152,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "keyboard-shortcuts"
       ]
     },
     {
@@ -3513,6 +5179,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "menus"
       ]
     },
     {
@@ -3535,6 +5204,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "customize-toolbar"
       ]
     },
     {
@@ -3561,6 +5233,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "preferences-general"
       ]
     },
     {
@@ -3585,6 +5260,10 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "interface-colors",
+        "preferences-interface"
       ]
     },
     {
@@ -3609,6 +5288,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "preferences-workspace"
       ]
     },
     {
@@ -3633,6 +5315,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "preferences-notifications"
       ]
     },
     {
@@ -3657,6 +5342,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "preferences-tools"
       ]
     },
     {
@@ -3681,6 +5369,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "preferences-history-log"
       ]
     },
     {
@@ -3705,6 +5396,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "preferences-file-handling"
       ]
     },
     {
@@ -3729,6 +5423,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "preferences-export"
       ]
     },
     {
@@ -3753,6 +5450,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "preferences-performance"
       ]
     },
     {
@@ -3777,6 +5477,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "preferences-image-processing"
       ]
     },
     {
@@ -3801,6 +5504,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "preferences-scratch-disks"
       ]
     },
     {
@@ -3825,6 +5531,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "preferences-cursors"
       ]
     },
     {
@@ -3849,6 +5558,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "preferences-transparency-gamut"
       ]
     },
     {
@@ -3873,6 +5585,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "preferences-units-rulers"
       ]
     },
     {
@@ -3897,6 +5612,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "preferences-guides-grid-slices"
       ]
     },
     {
@@ -3921,6 +5639,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "preferences-plug-ins"
       ]
     },
     {
@@ -3945,6 +5666,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "preferences-type"
       ]
     },
     {
@@ -3993,6 +5717,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "preferences-technology-previews"
       ]
     },
     {
@@ -4017,6 +5744,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "camera-raw-preferences"
       ]
     },
     {
@@ -4041,6 +5771,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "bitmap"
       ]
     },
     {
@@ -4089,6 +5822,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "duotone"
       ]
     },
     {
@@ -4116,7 +5852,10 @@
       ],
       "titles": {
         "empty": "索引颜色"
-      }
+      },
+      "observations": [
+        "indexed-color"
+      ]
     },
     {
       "id": "image-1010",
@@ -4260,6 +5999,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "hdr-conversion"
       ]
     },
     {
@@ -4308,6 +6050,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "color-table"
       ]
     },
     {
@@ -4332,6 +6077,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "brightness-contrast",
+        "tonal-ranges"
       ]
     },
     {
@@ -4358,6 +6107,11 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "filter-lists",
+        "levels",
+        "tonal-ranges"
       ]
     },
     {
@@ -4384,6 +6138,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "curves",
+        "filter-lists"
       ]
     },
     {
@@ -4408,6 +6166,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "exposure",
+        "tonal-ranges"
       ]
     },
     {
@@ -4432,6 +6194,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "tonal-ranges",
+        "vibrance"
       ]
     },
     {
@@ -4458,6 +6224,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "hue-saturation",
+        "tonal-ranges"
       ]
     },
     {
@@ -4484,6 +6254,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "color-balance",
+        "color-ranges"
       ]
     },
     {
@@ -4510,6 +6284,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "black-white",
+        "match-ranges"
       ]
     },
     {
@@ -4534,6 +6312,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "color-ranges",
+        "photo-filter"
       ]
     },
     {
@@ -4558,6 +6340,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "channel-mixer",
+        "color-ranges"
       ]
     },
     {
@@ -4582,6 +6368,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "color-lookup"
       ]
     },
     {
@@ -4632,6 +6421,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "direct-filters"
       ]
     },
     {
@@ -4656,6 +6448,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "color-ranges",
+        "posterize"
       ]
     },
     {
@@ -4680,6 +6476,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "color-ranges",
+        "threshold"
       ]
     },
     {
@@ -4704,6 +6504,11 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "filter-lists",
+        "gradient-editor",
+        "gradient-map"
       ]
     },
     {
@@ -4728,6 +6533,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "color-ranges",
+        "selective-color"
       ]
     },
     {
@@ -4752,6 +6561,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "color-ranges",
+        "shadows-highlights"
       ]
     },
     {
@@ -4776,6 +6589,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "hdr-ranges",
+        "hdr-toning"
       ]
     },
     {
@@ -4802,6 +6619,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "direct-filters"
       ]
     },
     {
@@ -4826,6 +6646,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "match-color",
+        "match-ranges"
       ]
     },
     {
@@ -4850,6 +6674,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "match-ranges",
+        "replace-color"
       ]
     },
     {
@@ -4877,7 +6705,10 @@
       ],
       "titles": {
         "selection": "色调均化..."
-      }
+      },
+      "observations": [
+        "equalize"
+      ]
     },
     {
       "id": "image-1808",
@@ -4976,6 +6807,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "image-size"
       ]
     },
     {
@@ -5025,6 +6859,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "canvas-size"
       ]
     },
     {
@@ -5121,6 +6958,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "rotate-canvas"
       ]
     },
     {
@@ -5213,6 +7053,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "trim"
       ]
     },
     {
@@ -5257,6 +7100,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "duplicate-image"
       ]
     },
     {
@@ -5279,6 +7125,9 @@
         "on",
         "on",
         "off"
+      ],
+      "observations": [
+        "apply-image"
       ]
     },
     {
@@ -5301,6 +7150,9 @@
         "on",
         "on",
         "off"
+      ],
+      "observations": [
+        "calculations"
       ]
     },
     {
@@ -5325,6 +7177,10 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "variables",
+        "variables-visibility"
       ]
     },
     {
@@ -5349,6 +7205,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "data-sets",
+        "variables-visibility"
       ]
     },
     {
@@ -5371,6 +7231,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "apply-data-set"
       ]
     },
     {
@@ -5393,6 +7256,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "trap"
       ]
     },
     {
@@ -5445,6 +7311,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "measurement-scale"
       ]
     },
     {
@@ -5471,6 +7340,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "measurement-points"
       ]
     },
     {
@@ -5567,6 +7439,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "scale-marker"
       ]
     },
     {
@@ -5593,6 +7468,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "new-layer"
       ]
     },
     {
@@ -5620,7 +7498,10 @@
       ],
       "titles": {
         "empty": "背景"
-      }
+      },
+      "observations": [
+        "layer-from-background"
+      ]
     },
     {
       "id": "layer-2976",
@@ -5644,6 +7525,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "new-group"
       ]
     },
     {
@@ -5668,6 +7552,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "group-from-layers"
       ]
     },
     {
@@ -5692,6 +7579,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "new-artboard"
       ]
     },
     {
@@ -5740,6 +7630,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "artboard-from-layers"
       ]
     },
     {
@@ -5764,6 +7657,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "frame-from-layers"
       ]
     },
     {
@@ -5906,6 +7802,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "duplicate-layer"
       ]
     },
     {
@@ -5930,6 +7829,9 @@
         "off",
         "on",
         "on"
+      ],
+      "observations": [
+        "clipping"
       ]
     },
     {
@@ -6002,6 +7904,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "layer-export-as"
       ]
     },
     {
@@ -6024,6 +7929,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "rename-layer"
       ]
     },
     {
@@ -6048,6 +7956,10 @@
         "off",
         "on",
         "off"
+      ],
+      "observations": [
+        "blend-modes",
+        "layer-style"
       ]
     },
     {
@@ -6072,6 +7984,9 @@
         "off",
         "on",
         "off"
+      ],
+      "observations": [
+        "layer-style"
       ]
     },
     {
@@ -6096,6 +8011,10 @@
         "off",
         "on",
         "off"
+      ],
+      "observations": [
+        "layer-style",
+        "layer-style-order"
       ]
     },
     {
@@ -6120,6 +8039,9 @@
         "off",
         "on",
         "off"
+      ],
+      "observations": [
+        "layer-style"
       ]
     },
     {
@@ -6144,6 +8066,9 @@
         "off",
         "on",
         "off"
+      ],
+      "observations": [
+        "layer-style"
       ]
     },
     {
@@ -6168,6 +8093,9 @@
         "off",
         "on",
         "off"
+      ],
+      "observations": [
+        "layer-style"
       ]
     },
     {
@@ -6192,6 +8120,10 @@
         "off",
         "on",
         "off"
+      ],
+      "observations": [
+        "layer-style",
+        "layer-style-order"
       ]
     },
     {
@@ -6216,6 +8148,9 @@
         "off",
         "on",
         "off"
+      ],
+      "observations": [
+        "layer-style"
       ]
     },
     {
@@ -6240,6 +8175,9 @@
         "off",
         "on",
         "off"
+      ],
+      "observations": [
+        "layer-style"
       ]
     },
     {
@@ -6264,6 +8202,9 @@
         "off",
         "on",
         "off"
+      ],
+      "observations": [
+        "layer-style"
       ]
     },
     {
@@ -6288,6 +8229,10 @@
         "off",
         "on",
         "off"
+      ],
+      "observations": [
+        "layer-style",
+        "layer-style-order"
       ]
     },
     {
@@ -6408,6 +8353,9 @@
         "off",
         "on",
         "off"
+      ],
+      "observations": [
+        "global-light"
       ]
     },
     {
@@ -6480,6 +8428,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "scale-effects"
       ]
     },
     {
@@ -6600,6 +8551,10 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "fill-solid",
+        "new-adjustment"
       ]
     },
     {
@@ -6624,6 +8579,10 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "fill-gradient",
+        "new-adjustment"
       ]
     },
     {
@@ -6648,6 +8607,10 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "fill-pattern",
+        "new-adjustment"
       ]
     },
     {
@@ -6672,6 +8635,10 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "new-adjustment",
+        "properties-adjustments"
       ]
     },
     {
@@ -6696,6 +8663,10 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "new-adjustment",
+        "properties-adjustments"
       ]
     },
     {
@@ -6720,6 +8691,10 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "new-adjustment",
+        "properties-adjustments"
       ]
     },
     {
@@ -6744,6 +8719,11 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "new-adjustment",
+        "properties-adjustments",
+        "properties-mask"
       ]
     },
     {
@@ -6768,6 +8748,10 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "new-adjustment",
+        "properties-adjustments"
       ]
     },
     {
@@ -6792,6 +8776,10 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "new-adjustment",
+        "properties-adjustments"
       ]
     },
     {
@@ -6816,6 +8804,10 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "new-adjustment",
+        "properties-adjustments"
       ]
     },
     {
@@ -6840,6 +8832,10 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "new-adjustment",
+        "properties-adjustments"
       ]
     },
     {
@@ -6864,6 +8860,10 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "new-adjustment",
+        "properties-adjustments"
       ]
     },
     {
@@ -6888,6 +8888,10 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "new-adjustment",
+        "properties-adjustments"
       ]
     },
     {
@@ -6912,6 +8916,10 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "new-adjustment",
+        "properties-adjustments"
       ]
     },
     {
@@ -6936,6 +8944,10 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "new-adjustment",
+        "properties-adjustments"
       ]
     },
     {
@@ -6960,6 +8972,10 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "new-adjustment",
+        "properties-adjustments"
       ]
     },
     {
@@ -6984,6 +9000,10 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "new-adjustment",
+        "properties-adjustments"
       ]
     },
     {
@@ -7032,6 +9052,10 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "new-adjustment",
+        "properties-adjustments"
       ]
     },
     {
@@ -7056,6 +9080,10 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "new-adjustment",
+        "properties-adjustments"
       ]
     },
     {
@@ -7080,6 +9108,10 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "new-adjustment",
+        "properties-adjustments"
       ]
     },
     {
@@ -7104,6 +9136,10 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "new-adjustment",
+        "properties-adjustments"
       ]
     },
     {
@@ -7148,6 +9184,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "layer-contents"
       ]
     },
     {
@@ -7220,6 +9259,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "decontaminate"
       ]
     },
     {
@@ -7532,6 +9574,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "clipping"
       ]
     },
     {
@@ -7578,6 +9623,9 @@
         "off",
         "on",
         "on"
+      ],
+      "observations": [
+        "properties-smart-object"
       ]
     },
     {
@@ -7746,6 +9794,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "relink-to-file"
       ]
     },
     {
@@ -7795,6 +9846,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "replace-contents"
       ]
     },
     {
@@ -7819,6 +9873,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "export-contents"
       ]
     },
     {
@@ -7891,6 +9948,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "convert-to-linked"
       ]
     },
     {
@@ -8275,6 +10335,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "new-video-layer"
       ]
     },
     {
@@ -8395,6 +10458,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "replace-footage"
       ]
     },
     {
@@ -8419,6 +10485,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "interpret-footage"
       ]
     },
     {
@@ -8901,7 +10970,10 @@
       ],
       "titles": {
         "hidden": "显示图层"
-      }
+      },
+      "observations": [
+        "clipping"
+      ]
     },
     {
       "id": "layer-2711",
@@ -8927,6 +10999,9 @@
         "off",
         "off",
         "on"
+      ],
+      "observations": [
+        "clipping"
       ]
     },
     {
@@ -8979,6 +11054,9 @@
         "off",
         "off",
         "on"
+      ],
+      "observations": [
+        "clipping"
       ]
     },
     {
@@ -9485,6 +11563,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "lock-layers"
       ]
     },
     {
@@ -9627,6 +11708,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "decontaminate"
       ]
     },
     {
@@ -9651,6 +11735,9 @@
         "on",
         "off",
         "off"
+      ],
+      "observations": [
+        "defringe"
       ]
     },
     {
@@ -10672,6 +12759,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "warp-text"
       ]
     },
     {
@@ -11518,6 +13608,9 @@
         "on",
         "on",
         "off"
+      ],
+      "observations": [
+        "color-range"
       ]
     },
     {
@@ -11540,6 +13633,9 @@
         "on",
         "on",
         "off"
+      ],
+      "observations": [
+        "focus-area"
       ]
     },
     {
@@ -11608,6 +13704,9 @@
         "on",
         "off",
         "off"
+      ],
+      "observations": [
+        "select-and-mask"
       ]
     },
     {
@@ -11632,6 +13731,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "border"
       ]
     },
     {
@@ -11656,6 +13758,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "smooth"
       ]
     },
     {
@@ -11680,6 +13785,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "expand"
       ]
     },
     {
@@ -11704,6 +13812,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "contract"
       ]
     },
     {
@@ -11730,6 +13841,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "feather"
       ]
     },
     {
@@ -11840,6 +13954,9 @@
         "on",
         "on",
         "off"
+      ],
+      "observations": [
+        "load-selection"
       ]
     },
     {
@@ -11862,6 +13979,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "save-selection"
       ]
     },
     {
@@ -12063,6 +14183,12 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "filter-gallery",
+        "gallery-effects",
+        "gallery-lists",
+        "gallery-ranges"
       ]
     },
     {
@@ -12087,6 +14213,11 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "adaptive-wide-angle",
+        "lens-filter-lists",
+        "workspace-filter-ranges"
       ]
     },
     {
@@ -12114,6 +14245,9 @@
       ],
       "occupied": [
         "Ctrl+Shift+A"
+      ],
+      "observations": [
+        "camera-raw-filter"
       ]
     },
     {
@@ -12182,6 +14316,12 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "filter-states",
+        "lens-correction",
+        "lens-filter-lists",
+        "workspace-filter-ranges"
       ]
     },
     {
@@ -12206,6 +14346,12 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "filter-states",
+        "lens-filter-lists",
+        "liquify",
+        "workspace-filter-ranges"
       ]
     },
     {
@@ -12230,6 +14376,11 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "filter-states",
+        "vanishing-point",
+        "workspace-filter-ranges"
       ]
     },
     {
@@ -12254,6 +14405,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "direct-filters"
       ]
     },
     {
@@ -12278,6 +14432,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "blur-ranges",
+        "trace-contour"
       ]
     },
     {
@@ -12302,6 +14460,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "wind"
       ]
     },
     {
@@ -12326,6 +14487,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "blur-ranges",
+        "emboss"
       ]
     },
     {
@@ -12350,6 +14515,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "diffuse"
       ]
     },
     {
@@ -12374,6 +14542,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "distort-ranges",
+        "tiles"
       ]
     },
     {
@@ -12398,6 +14570,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "direct-filters"
       ]
     },
     {
@@ -12422,6 +14597,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "distort-ranges",
+        "extrude"
       ]
     },
     {
@@ -12446,6 +14625,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "oil-paint",
+        "pixel-ranges"
       ]
     },
     {
@@ -12470,6 +14653,10 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-ranges"
       ]
     },
     {
@@ -12494,6 +14681,10 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-ranges"
       ]
     },
     {
@@ -12518,6 +14709,10 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-ranges"
       ]
     },
     {
@@ -12542,6 +14737,10 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-ranges"
       ]
     },
     {
@@ -12566,6 +14765,11 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-lists",
+        "gallery-ranges"
       ]
     },
     {
@@ -12590,6 +14794,10 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-ranges"
       ]
     },
     {
@@ -12614,6 +14822,10 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-ranges"
       ]
     },
     {
@@ -12638,6 +14850,10 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-ranges"
       ]
     },
     {
@@ -12662,6 +14878,10 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-ranges"
       ]
     },
     {
@@ -12686,6 +14906,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "blur-ranges",
+        "surface-blur"
       ]
     },
     {
@@ -12710,6 +14934,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "blur-ranges",
+        "motion-blur"
       ]
     },
     {
@@ -12734,6 +14962,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "blur-ranges",
+        "box-blur"
       ]
     },
     {
@@ -12758,6 +14990,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "blur-ranges",
+        "gaussian-blur"
       ]
     },
     {
@@ -12782,6 +15018,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "direct-filters"
       ]
     },
     {
@@ -12806,6 +15045,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "distort-ranges",
+        "radial-blur"
       ]
     },
     {
@@ -12830,6 +15073,12 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "filter-states",
+        "lens-blur",
+        "lens-filter-lists",
+        "workspace-filter-ranges"
       ]
     },
     {
@@ -12854,6 +15103,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "direct-filters"
       ]
     },
     {
@@ -12878,6 +15130,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "direct-filters"
       ]
     },
     {
@@ -12902,6 +15157,11 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "distort-ranges",
+        "filter-lists",
+        "smart-blur"
       ]
     },
     {
@@ -12926,6 +15186,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "blur-ranges",
+        "shape-blur"
       ]
     },
     {
@@ -12950,6 +15214,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "field-blur"
       ]
     },
     {
@@ -12974,6 +15241,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "iris-blur"
       ]
     },
     {
@@ -12998,6 +15268,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "tilt-shift"
       ]
     },
     {
@@ -13022,6 +15295,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "path-blur"
       ]
     },
     {
@@ -13046,6 +15322,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "spin-blur"
       ]
     },
     {
@@ -13070,6 +15349,11 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "pixel-ranges",
+        "wave",
+        "wave-pair"
       ]
     },
     {
@@ -13094,6 +15378,11 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "distort-ranges",
+        "filter-lists",
+        "ripple"
       ]
     },
     {
@@ -13118,6 +15407,11 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-lists",
+        "gallery-ranges"
       ]
     },
     {
@@ -13142,6 +15436,10 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-ranges"
       ]
     },
     {
@@ -13166,6 +15464,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "polar-coordinates"
       ]
     },
     {
@@ -13190,6 +15491,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "distort-ranges",
+        "pinch"
       ]
     },
     {
@@ -13214,6 +15519,10 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-ranges"
       ]
     },
     {
@@ -13238,6 +15547,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "shear"
       ]
     },
     {
@@ -13262,6 +15574,11 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "distort-ranges",
+        "filter-lists",
+        "spherize"
       ]
     },
     {
@@ -13286,6 +15603,11 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "distort-ranges",
+        "filter-lists",
+        "zigzag"
       ]
     },
     {
@@ -13310,6 +15632,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "distort-ranges",
+        "twirl"
       ]
     },
     {
@@ -13334,6 +15660,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "displace",
+        "distort-ranges"
       ]
     },
     {
@@ -13358,6 +15688,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "noise-ranges",
+        "unsharp-mask"
       ]
     },
     {
@@ -13382,6 +15716,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "direct-filters"
       ]
     },
     {
@@ -13406,6 +15743,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "direct-filters"
       ]
     },
     {
@@ -13430,6 +15770,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "direct-filters"
       ]
     },
     {
@@ -13454,6 +15797,11 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "filter-lists",
+        "noise-ranges",
+        "smart-sharpen"
       ]
     },
     {
@@ -13478,6 +15826,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "direct-filters"
       ]
     },
     {
@@ -13502,6 +15853,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "de-interlace"
       ]
     },
     {
@@ -13526,6 +15880,11 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-lists",
+        "gallery-ranges"
       ]
     },
     {
@@ -13550,6 +15909,10 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-ranges"
       ]
     },
     {
@@ -13574,6 +15937,10 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-ranges"
       ]
     },
     {
@@ -13598,6 +15965,10 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-ranges"
       ]
     },
     {
@@ -13622,6 +15993,11 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-lists",
+        "gallery-ranges"
       ]
     },
     {
@@ -13646,6 +16022,11 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-lists",
+        "gallery-ranges"
       ]
     },
     {
@@ -13670,6 +16051,11 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-lists",
+        "gallery-ranges"
       ]
     },
     {
@@ -13694,6 +16080,10 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-ranges"
       ]
     },
     {
@@ -13718,6 +16108,10 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-ranges"
       ]
     },
     {
@@ -13742,6 +16136,10 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-ranges"
       ]
     },
     {
@@ -13766,6 +16164,11 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-lists",
+        "gallery-ranges"
       ]
     },
     {
@@ -13790,6 +16193,10 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-ranges"
       ]
     },
     {
@@ -13814,6 +16221,10 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-ranges"
       ]
     },
     {
@@ -13838,6 +16249,10 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-ranges"
       ]
     },
     {
@@ -13862,6 +16277,10 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-ranges"
       ]
     },
     {
@@ -13886,6 +16305,11 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-lists",
+        "gallery-ranges"
       ]
     },
     {
@@ -13910,6 +16334,10 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-ranges"
       ]
     },
     {
@@ -13934,6 +16362,10 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-ranges"
       ]
     },
     {
@@ -13958,6 +16390,10 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-ranges"
       ]
     },
     {
@@ -13982,6 +16418,11 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-lists",
+        "gallery-ranges"
       ]
     },
     {
@@ -14006,6 +16447,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "direct-filters"
       ]
     },
     {
@@ -14030,6 +16474,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "color-halftone",
+        "pixel-ranges"
       ]
     },
     {
@@ -14054,6 +16502,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "pixel-ranges",
+        "pointillize"
       ]
     },
     {
@@ -14078,6 +16530,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "crystallize",
+        "pixel-ranges"
       ]
     },
     {
@@ -14102,6 +16558,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "blur-ranges",
+        "mosaic"
       ]
     },
     {
@@ -14126,6 +16586,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "direct-filters"
       ]
     },
     {
@@ -14150,6 +16613,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "filter-lists",
+        "mezzotint"
       ]
     },
     {
@@ -14246,6 +16713,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "direct-filters"
       ]
     },
     {
@@ -14270,6 +16740,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "lens-flare"
       ]
     },
     {
@@ -14294,6 +16767,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "fibers"
       ]
     },
     {
@@ -14318,6 +16794,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "direct-filters"
       ]
     },
     {
@@ -14342,6 +16821,10 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-ranges"
       ]
     },
     {
@@ -14366,6 +16849,10 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-ranges"
       ]
     },
     {
@@ -14390,6 +16877,11 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-lists",
+        "gallery-ranges"
       ]
     },
     {
@@ -14414,6 +16906,11 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-lists",
+        "gallery-ranges"
       ]
     },
     {
@@ -14438,6 +16935,10 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-ranges"
       ]
     },
     {
@@ -14462,6 +16963,10 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-ranges"
       ]
     },
     {
@@ -14486,6 +16991,10 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-ranges"
       ]
     },
     {
@@ -14510,6 +17019,10 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-ranges"
       ]
     },
     {
@@ -14534,6 +17047,11 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-lists",
+        "gallery-ranges"
       ]
     },
     {
@@ -14558,6 +17076,10 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-ranges"
       ]
     },
     {
@@ -14582,6 +17104,10 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-ranges"
       ]
     },
     {
@@ -14606,6 +17132,10 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-ranges"
       ]
     },
     {
@@ -14630,6 +17160,10 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-ranges"
       ]
     },
     {
@@ -14654,6 +17188,10 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-ranges"
       ]
     },
     {
@@ -14678,6 +17216,10 @@
         "hidden",
         "hidden",
         "hidden"
+      ],
+      "observations": [
+        "gallery-effects",
+        "gallery-ranges"
       ]
     },
     {
@@ -14702,6 +17244,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "noise-ranges",
+        "reduce-noise"
       ]
     },
     {
@@ -14726,6 +17272,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "dust-scratches",
+        "noise-ranges"
       ]
     },
     {
@@ -14750,6 +17300,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "direct-filters"
       ]
     },
     {
@@ -14774,6 +17327,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "add-noise",
+        "noise-ranges"
       ]
     },
     {
@@ -14798,6 +17355,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "blur-ranges",
+        "median"
       ]
     },
     {
@@ -14822,6 +17383,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "hsb-hsl"
       ]
     },
     {
@@ -14846,6 +17410,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "blur-ranges",
+        "high-pass"
       ]
     },
     {
@@ -14870,6 +17438,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "noise-ranges",
+        "offset"
       ]
     },
     {
@@ -14894,6 +17466,10 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "custom-filter",
+        "custom-ranges"
       ]
     },
     {
@@ -14918,6 +17494,11 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "filter-lists",
+        "maximum",
+        "noise-ranges"
       ]
     },
     {
@@ -14942,6 +17523,11 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "filter-lists",
+        "minimum",
+        "noise-ranges"
       ]
     },
     {
@@ -14966,6 +17552,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "custom-proof"
       ]
     },
     {
@@ -15308,6 +17897,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "custom-aspect"
       ]
     },
     {
@@ -15592,6 +18184,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "preview-32bit"
       ]
     },
     {
@@ -16400,6 +18995,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "show-extras"
       ]
     },
     {
@@ -16786,6 +19384,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "new-guide"
       ]
     },
     {
@@ -16810,6 +19411,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "new-guide-layout"
       ]
     },
     {
@@ -16925,6 +19529,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "document-tabs"
       ]
     },
     {
@@ -16949,6 +19556,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "document-tabs"
       ]
     },
     {
@@ -16973,6 +19583,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "document-tabs"
       ]
     },
     {
@@ -16997,6 +19610,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "document-tabs"
       ]
     },
     {
@@ -17021,6 +19637,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "document-tabs"
       ]
     },
     {
@@ -17045,6 +19664,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "document-tabs"
       ]
     },
     {
@@ -17069,6 +19691,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "document-tabs"
       ]
     },
     {
@@ -17093,6 +19718,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "document-tabs"
       ]
     },
     {
@@ -17117,6 +19745,9 @@
         "off",
         "off",
         "off"
+      ],
+      "observations": [
+        "document-tabs"
       ]
     },
     {
@@ -17141,6 +19772,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "document-tabs"
       ]
     },
     {
@@ -17528,6 +20162,10 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "new-workspace",
+        "workspace"
       ]
     },
     {
@@ -17576,6 +20214,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "workspace-keyboard"
       ]
     },
     {
@@ -17712,6 +20353,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "materials"
       ]
     },
     {
@@ -17734,6 +20378,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "measurement-log"
       ]
     },
     {
@@ -17756,6 +20403,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "navigator"
       ]
     },
     {
@@ -17778,6 +20428,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "adjustments"
       ]
     },
     {
@@ -17802,6 +20455,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "actions"
       ]
     },
     {
@@ -17824,6 +20480,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "paragraph"
       ]
     },
     {
@@ -17846,6 +20505,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "paragraph-styles"
       ]
     },
     {
@@ -17868,6 +20530,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "clone-source"
       ]
     },
     {
@@ -17890,6 +20555,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "tool-presets"
       ]
     },
     {
@@ -17912,6 +20580,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "brushes"
       ]
     },
     {
@@ -17936,6 +20607,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "brush-settings"
       ]
     },
     {
@@ -17980,6 +20654,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "gradients"
       ]
     },
     {
@@ -18025,6 +20702,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "history"
       ]
     },
     {
@@ -18047,6 +20727,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "paths"
       ]
     },
     {
@@ -18069,6 +20752,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "swatches"
       ]
     },
     {
@@ -18091,6 +20777,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "timeline"
       ]
     },
     {
@@ -18113,6 +20802,11 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "properties",
+        "properties-pixel",
+        "properties-type"
       ]
     },
     {
@@ -18135,6 +20829,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "channels"
       ]
     },
     {
@@ -18157,6 +20854,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "patterns"
       ]
     },
     {
@@ -18181,6 +20881,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "layers"
       ]
     },
     {
@@ -18203,6 +20906,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "layer-comps"
       ]
     },
     {
@@ -18227,6 +20933,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "info"
       ]
     },
     {
@@ -18249,6 +20958,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "shapes"
       ]
     },
     {
@@ -18273,6 +20985,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "color"
       ]
     },
     {
@@ -18295,6 +21010,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "styles"
       ]
     },
     {
@@ -18317,6 +21035,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "histogram"
       ]
     },
     {
@@ -18339,6 +21060,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "notes"
       ]
     },
     {
@@ -18361,6 +21085,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "character"
       ]
     },
     {
@@ -18383,6 +21110,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "character-styles"
       ]
     },
     {
@@ -18405,6 +21135,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "glyphs"
       ]
     },
     {
@@ -18427,6 +21160,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "options"
       ]
     },
     {
@@ -18449,6 +21185,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "toolbar"
       ]
     },
     {
@@ -18471,6 +21210,9 @@
         "on",
         "on",
         "on"
+      ],
+      "observations": [
+        "contextual-task-bar"
       ]
     },
     {

@@ -13,14 +13,36 @@
       "label": "工具",
       "menu": "window-1194",
       "shortcuts": [],
-      "visible": true
+      "visible": true,
+      "observations": [
+        "background-color",
+        "foreground-color",
+        "tool-groups",
+        "toolbar",
+        "workspace"
+      ],
+      "en": "Tools",
+      "enSource": "menu"
     },
     {
       "id": "static.options",
       "label": "选项",
       "menu": "window-1111",
       "shortcuts": [],
-      "visible": true
+      "visible": true,
+      "observations": [
+        "option-limits-canvas",
+        "option-limits-erase",
+        "option-limits-paint",
+        "option-limits-retouch",
+        "option-limits-select",
+        "option-limits-shape",
+        "option-lists",
+        "options",
+        "workspace"
+      ],
+      "en": "Options",
+      "enSource": "menu"
     },
     {
       "id": "static.actions",
@@ -59,7 +81,12 @@
         "panels-073",
         "panels-074"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "actions"
+      ],
+      "en": "Actions",
+      "enSource": "menu"
     },
     {
       "id": "static.gradients",
@@ -84,7 +111,12 @@
         "panels-147",
         "panels-148"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "gradients"
+      ],
+      "en": "Gradients",
+      "enSource": "menu"
     },
     {
       "id": "static.styles",
@@ -109,7 +141,12 @@
         "panels-400",
         "panels-401"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "styles"
+      ],
+      "en": "Styles",
+      "enSource": "menu"
     },
     {
       "id": "static.swatches",
@@ -135,7 +172,12 @@
         "panels-185",
         "panels-186"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "swatches"
+      ],
+      "en": "Swatches",
+      "enSource": "menu"
     },
     {
       "id": "static.patterns",
@@ -160,7 +202,12 @@
         "panels-285",
         "panels-286"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "patterns"
+      ],
+      "en": "Patterns",
+      "enSource": "menu"
     },
     {
       "id": "static.histogram",
@@ -176,7 +223,12 @@
         "panels-408",
         "panels-409"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "histogram"
+      ],
+      "en": "Histogram",
+      "enSource": "menu"
     },
     {
       "id": "static.info",
@@ -188,7 +240,12 @@
         "panels-349",
         "panels-350"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "info"
+      ],
+      "en": "Info",
+      "enSource": "menu"
     },
     {
       "id": "static.paths",
@@ -207,7 +264,12 @@
         "panels-167",
         "panels-168"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "paths"
+      ],
+      "en": "Paths",
+      "enSource": "menu"
     },
     {
       "id": "static.customshapes",
@@ -231,7 +293,12 @@
         "panels-365",
         "panels-366"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "shapes"
+      ],
+      "en": "Shapes",
+      "enSource": "menu"
     },
     {
       "id": "static.toolpresets",
@@ -261,7 +328,12 @@
         "panels-108",
         "panels-109"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "tool-presets"
+      ],
+      "en": "Tool Presets",
+      "enSource": "menu"
     },
     {
       "id": "static.picker",
@@ -287,7 +359,15 @@
         "panels-383",
         "panels-384"
       ],
-      "visible": true
+      "visible": true,
+      "observations": [
+        "background-color",
+        "color",
+        "foreground-color",
+        "workspace"
+      ],
+      "en": "Color",
+      "enSource": "menu"
     },
     {
       "id": "static.channels",
@@ -306,7 +386,12 @@
         "panels-268",
         "panels-269"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "channels"
+      ],
+      "en": "Channels",
+      "enSource": "menu"
     },
     {
       "id": "static.layers",
@@ -358,7 +443,19 @@
         "panels-329",
         "panels-330"
       ],
-      "visible": true
+      "visible": true,
+      "observations": [
+        "blend-modes",
+        "clipping",
+        "decontaminate",
+        "layer-style",
+        "layer-style-order",
+        "layers",
+        "rename-layer",
+        "workspace"
+      ],
+      "en": "Layers",
+      "enSource": "menu"
     },
     {
       "id": "static.comps",
@@ -382,7 +479,12 @@
         "panels-345",
         "panels-346"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "layer-comps"
+      ],
+      "en": "Layer Comps",
+      "enSource": "menu"
     },
     {
       "id": "static.animation",
@@ -460,7 +562,12 @@
         "panels-255",
         "panels-256"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "timeline"
+      ],
+      "en": "Timeline",
+      "enSource": "menu"
     },
     {
       "id": "static.clonesource",
@@ -481,7 +588,12 @@
         "panels-086",
         "panels-087"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "clone-source"
+      ],
+      "en": "Clone Source",
+      "enSource": "menu"
     },
     {
       "id": "static.measurement",
@@ -500,14 +612,21 @@
         "panels-010",
         "panels-011"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "measurement-log"
+      ],
+      "en": "Measurement Log",
+      "enSource": "menu"
     },
     {
       "id": "static.transmutesandbox",
       "label": "Transmute Sandbox",
       "menu": null,
       "shortcuts": [],
-      "visible": false
+      "visible": false,
+      "en": "Transmute Sandbox",
+      "enSource": "panel"
     },
     {
       "id": "static.history",
@@ -524,7 +643,12 @@
         "panels-156",
         "panels-157"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "history"
+      ],
+      "en": "History",
+      "enSource": "menu"
     },
     {
       "id": "static.navigator",
@@ -535,56 +659,96 @@
         "panels-013",
         "panels-014"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "navigator"
+      ],
+      "en": "Navigator",
+      "enSource": "menu"
     },
     {
       "id": "static.patchmatchfillpreview",
       "label": "预览",
       "menu": null,
       "shortcuts": [],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "content-aware-fill"
+      ],
+      "en": "Preview",
+      "enSource": "translation"
     },
     {
       "id": "static.textcharacter",
       "label": "字符",
       "menu": "window-3300",
       "shortcuts": [],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "character"
+      ],
+      "en": "Character",
+      "enSource": "menu"
     },
     {
       "id": "static.textparagraph",
       "label": "段落",
       "menu": "window-3350",
       "shortcuts": [],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "paragraph"
+      ],
+      "en": "Paragraph",
+      "enSource": "menu"
     },
     {
       "id": "static.textcharstyle",
       "label": "字符样式",
       "menu": "window-9066",
       "shortcuts": [],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "character-styles"
+      ],
+      "en": "Character Styles",
+      "enSource": "menu"
     },
     {
       "id": "static.textparastyle",
       "label": "段落样式",
       "menu": "window-9067",
       "shortcuts": [],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "paragraph-styles"
+      ],
+      "en": "Paragraph Styles",
+      "enSource": "menu"
     },
     {
       "id": "static.textglyphspanel",
       "label": "字形",
       "menu": "window-9068",
       "shortcuts": [],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "glyphs"
+      ],
+      "en": "Glyphs",
+      "enSource": "menu"
     },
     {
       "id": "static.annotation",
       "label": "注释",
       "menu": "window-1355",
       "shortcuts": [],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "notes"
+      ],
+      "en": "Notes",
+      "enSource": "menu"
     },
     {
       "id": "static.properties",
@@ -594,7 +758,21 @@
         "panels-257",
         "panels-258"
       ],
-      "visible": true
+      "visible": true,
+      "observations": [
+        "properties",
+        "properties-adjustments",
+        "properties-artboard",
+        "properties-mask",
+        "properties-multi",
+        "properties-pixel",
+        "properties-shape",
+        "properties-smart-object",
+        "properties-type",
+        "workspace"
+      ],
+      "en": "Properties",
+      "enSource": "menu"
     },
     {
       "id": "dynamic.uxp/com.adobe.cai.uxp/panel",
@@ -602,7 +780,9 @@
       "menu": "window-7785",
       "shortcuts": [],
       "visible": false,
-      "scope": "excluded"
+      "scope": "excluded",
+      "en": "Content Credentials (Beta)",
+      "enSource": "menu"
     },
     {
       "id": "dynamic.uxp/com.adobe.cclibrariespanel/ccLibrariesPanel",
@@ -610,7 +790,9 @@
       "menu": "window-d875",
       "shortcuts": [],
       "visible": false,
-      "scope": "excluded"
+      "scope": "excluded",
+      "en": "Libraries",
+      "enSource": "translation"
     },
     {
       "id": "dynamic.uxp/com.adobe.ccx.comments-webview/ccx-comments-uxp-webview",
@@ -618,7 +800,9 @@
       "menu": null,
       "shortcuts": [],
       "visible": false,
-      "scope": "excluded"
+      "scope": "excluded",
+      "en": "Comments",
+      "enSource": "translation"
     },
     {
       "id": "dynamic.uxp/com.adobe.ccx.sharesheet/invite",
@@ -626,7 +810,9 @@
       "menu": null,
       "shortcuts": [],
       "visible": false,
-      "scope": "excluded"
+      "scope": "excluded",
+      "en": "Invite to Edit",
+      "enSource": "panel"
     },
     {
       "id": "dynamic.uxp/com.adobe.ccx.sharesheet/review",
@@ -634,7 +820,9 @@
       "menu": null,
       "shortcuts": [],
       "visible": false,
-      "scope": "excluded"
+      "scope": "excluded",
+      "en": "Share for Review",
+      "enSource": "panel"
     },
     {
       "id": "dynamic.uxp/com.adobe.ccx.timeline/ccxTimeline",
@@ -642,28 +830,43 @@
       "menu": null,
       "shortcuts": [],
       "visible": false,
-      "scope": "excluded"
+      "scope": "excluded",
+      "en": "Version History",
+      "enSource": "translation"
     },
     {
       "id": "dynamic.uxp/com.adobe.photoshop-material-filters/substanceMaterialPanel",
       "label": "材质",
       "menu": "window-7788",
       "shortcuts": [],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "materials",
+        "parametric-properties"
+      ],
+      "en": "Materials",
+      "enSource": "menu"
     },
     {
       "id": "dynamic.uxp/com.adobe.photoshop-material-filters/substanceFilterPanel",
       "label": "参数滤镜",
       "menu": null,
       "shortcuts": [],
-      "visible": false
+      "visible": false,
+      "en": "Parametric Filters",
+      "enSource": "translation"
     },
     {
       "id": "dynamic.uxp/com.adobe.photoshop-material-filters/substancePropertiesPanel",
       "label": "参数属性",
       "menu": null,
       "shortcuts": [],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "parametric-properties"
+      ],
+      "en": "Parametric Properties",
+      "enSource": "translation"
     },
     {
       "id": "static.create",
@@ -700,7 +903,12 @@
         "panels-042",
         "panels-043"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "adjustments"
+      ],
+      "en": "Adjustments",
+      "enSource": "menu"
     },
     {
       "id": "dynamic.uxp/com.adobe.pluginspanel/pluginsPanel",
@@ -708,7 +916,9 @@
       "menu": null,
       "shortcuts": [],
       "visible": false,
-      "scope": "excluded"
+      "scope": "excluded",
+      "en": "Plugins",
+      "enSource": "translation"
     },
     {
       "id": "static.brushstyler",
@@ -720,7 +930,13 @@
         "panels-130",
         "panels-131"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "brush-profile",
+        "brush-settings"
+      ],
+      "en": "Brush Settings",
+      "enSource": "menu"
     },
     {
       "id": "static.brushpresets",
@@ -746,28 +962,45 @@
         "panels-126",
         "panels-127"
       ],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "brushes"
+      ],
+      "en": "Brushes",
+      "enSource": "menu"
     },
     {
       "id": "static.ocio",
       "label": "OpenColorIO",
       "menu": "window-2346",
       "shortcuts": [],
-      "visible": false
+      "visible": false,
+      "en": "OpenColorIO",
+      "enSource": "menu"
     },
     {
       "id": "static.smartbrush",
       "label": "属性",
       "menu": null,
       "shortcuts": [],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "select-and-mask"
+      ],
+      "en": "Properties",
+      "enSource": "translation"
     },
     {
       "id": "static.patchmatch",
       "label": "内容识别填充",
       "menu": null,
       "shortcuts": [],
-      "visible": false
+      "visible": false,
+      "observations": [
+        "content-aware-fill"
+      ],
+      "en": "Content-Aware Fill",
+      "enSource": "translation"
     },
     {
       "id": "dynamic.swf.csxs.com.adobe.DesignLibraries.angular",
@@ -775,21 +1008,31 @@
       "menu": "window-d875",
       "shortcuts": [],
       "visible": false,
-      "scope": "excluded"
+      "scope": "excluded",
+      "en": "Libraries",
+      "enSource": "translation"
     },
     {
       "id": "contextual-task-bar",
       "label": "上下文任务栏",
       "menu": "window-9600",
       "shortcuts": [],
-      "visible": null
+      "visible": null,
+      "observations": [
+        "contextual-task-bar",
+        "transform-options"
+      ],
+      "en": "Contextual Task Bar",
+      "enSource": "menu"
     },
     {
       "id": "canvas-hud",
       "label": "画布 HUD",
       "menu": "window-8022",
       "shortcuts": [],
-      "visible": null
+      "visible": null,
+      "en": "Canvas HUD",
+      "enSource": "menu"
     }
   ]
 }
