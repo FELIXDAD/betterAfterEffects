@@ -869,14 +869,14 @@ pub const USE_SOURCE: &str = "layer_styles:use_source";
 pub fn source_styles(stage: &Stage, layer: &PrimPath) -> Option<PrimPath> {
     let view = stage.prim(layer)?;
     let source = view.value("source")?.as_prim_ref()?;
-    // (Of a layer of a photo document that is shown as it is seen there they are in the picture.)
-    if crate::document::Take::of(&view) == crate::document::Take::Look
-        && stage.prim(source)?.is_a(&PrimType::PHOTO_LAYER)
-    {
+    let styles = source.child(PRIM).ok()?;
+    if !stage.has_prim(&styles) {
         return None;
     }
-    let source = source.child(PRIM).ok()?;
-    stage.has_prim(&source).then_some(source)
+    // (Of a layer of a photo document that is shown as it is seen there they are in the picture.)
+    let looks = crate::document::Take::of(&view) == crate::document::Take::Look;
+    let in_picture = looks && stage.prim(source)?.is_a(&PrimType::PHOTO_LAYER);
+    (!in_picture).then_some(styles)
 }
 
 pub fn effective_styles(stage: &Stage, layer: &PrimPath) -> Option<PrimPath> {
