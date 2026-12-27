@@ -66,8 +66,12 @@ fn is_missing(window: &str, control: &str) -> bool {
 /// What a dialog remembers beside its values while it is open.
 struct About {
     rate: FrameRate,
-    /// How long the clip would be at 100 %.
-    long: Time,
+    /// How long the clips would be at 100 %, where that is the same for all of them.
+    long: Option<Time>,
+    /// The values there were at first: only what is another one afterwards is written.
+    first: Values,
+    /// What several clips have several values of.
+    mixed: Vec<&'static str>,
     marker: Option<PrimPath>,
     /// Where what is placed ends.
     end: Option<Time>,
@@ -77,7 +81,9 @@ impl Default for About {
     fn default() -> Self {
         About {
             rate: FrameRate::FPS_25,
-            long: Time::ZERO,
+            long: None,
+            first: Values::new(),
+            mixed: Vec::new(),
             marker: None,
             end: None,
         }
@@ -89,18 +95,18 @@ pub(crate) struct Dialogs {
     about: Mutex<About>,
 }
 
-/// `23.976` as it is meant.
-fn rate_of(name: &str) -> FrameRate {
+/// `23.976` as it is meant. `None`: it is none of the list's; what has it keeps it.
+fn rate_of(name: &str) -> Option<FrameRate> {
     let whole = |n| FrameRate { num: n, den: 1 };
     let less = |n: u32| FrameRate {
         num: n * 1000,
         den: 1001,
     };
     match name {
-        "23.976" => less(24),
-        "29.97" => less(30),
-        "59.94" => less(60),
-        _ => name.parse().map_or(FrameRate::FPS_25, whole),
+        "23.976" => Some(less(24)),
+        "29.97" => Some(less(30)),
+        "59.94" => Some(less(60)),
+        _ => name.parse().ok().filter(|n| *n > 0).map(whole),
     }
 }
 
@@ -113,6 +119,12 @@ fn name_of(rate: FrameRate) -> String {
 }
 
 const PIXELS: &[(&str, f64)] = &[("square", 1.0)];
+
+/// The one value all have; `None`: they have several, or there are none.
+fn one<T: PartialEq>(mut all: impl Iterator<Item = T>) -> Option<T> {
+    let first = all.next()?;
+    all.all(|v| v == first).then_some(first)
+}
 
 /// The tracks of a kind, by their number, as a list says them.
 fn tracks(t: &Timeline, kind: TrackKind) -> impl Iterator<Item = (usize, &PrimPath, String)> {
@@ -211,6 +223,10 @@ impl DialogSide for Dialogs {
         !is_missing(window.id, control.id)
     }
 
+    fn is_mixed(&self, _: &Window, control: &Part) -> bool {
+        self.about().mixed.contains(&control.id)
+    }
+
     fn opens(&self, cx: &PanelContext<'_>, window: &Window, values: &mut Values) {
         if window.id == MARKER {
             let marker = markers::in_front(&self.program.lock(), cx.stage).1;
@@ -219,6 +235,7 @@ impl DialogSide for Dialogs {
         }
         let session = self.program.lock();
         let mut about = self.about();
+        about.mixed.clear();
         let t = session.timeline();
         about.rate = t.map_or(FrameRate::FPS_25, |t| t.sequence.frame_rate);
         let numbered = |name: &str| {
@@ -229,15 +246,27 @@ impl DialogSide for Dialogs {
         match window.id {
             "pr.speed" => {
                 let chosen = session.chosen();
-                let Some(clip) = chosen.iter().find_map(clip) else {
-                    return;
-                };
-                let place = &clip.place;
-                let long = place.end() - place.start();
-                about.long = Time((long.0 as f64 * place.speed / 100.0).round() as i64);
-                values.insert("speed", Value::Number(place.speed));
-                values.insert("reverse", Value::On(place.reverse));
-                values.insert("duration", Value::Text(timecode(about.rate, long)));
+                let places: Vec<_> = chosen.iter().filter_map(clip).map(|c| c.place).collect();
+                let long = |p: &bae_edit::Place| p.duration().0 as f64 * p.speed / 100.0;
+                let long = |p| Time(long(p).round() as i64);
+                about.long = one(places.iter().map(long));
+                let speed = one(places.iter().map(|p| p.speed));
+                let reverse = one(places.iter().map(|p| p.reverse));
+                let duration = one(places.iter().map(|p| p.duration()));
+                let duration = duration.map(|d| Value::Text(timecode(about.rate, d)));
+                for (id, value) in [
+                    ("speed", speed.map(Value::Number)),
+                    ("duration", duration),
+                    ("reverse", reverse.map(Value::On)),
+                ] {
+                    match value {
+                        Some(value) => _ = values.insert(id, value),
+                        None => {
+                            values.remove(id);
+                            about.mixed.push(id);
+                        }
+                    }
+                }
             }
             "pr.nest" => _ = values.insert("name", numbered("Nested Sequence")),
             "pr.new_sequence" => _ = values.insert("name", numbered("Sequence")),
@@ -276,30 +305,49 @@ impl DialogSide for Dialogs {
             }
             _ => {}
         }
+        about.first.clone_from(values);
     }
 
     fn changed(&self, _: &PanelContext<'_>, window: &Window, control: &Part, values: &mut Values) {
-        let about = self.about();
-        let long = about.long.0 as f64;
+        let mut about = self.about();
+        let long = about.long.map(|l| l.0 as f64);
         let number = |values: &Values, id| values.get(id).and_then(Value::number);
         match (window.id, control.id) {
-            // The one follows from the other: the same part of the source is shown.
+            // The one follows from the other: the same part of the source is shown. Where the
+            // clips are of several lengths it is another one for each.
             ("pr.speed", "speed") => {
                 let speed = number(values, "speed").unwrap_or(100.0).max(0.01);
-                let long = Time((long * 100.0 / speed).round() as i64);
-                values.insert("duration", Value::Text(timecode(about.rate, long)));
+                match long {
+                    Some(long) => {
+                        let long = Time((long * 100.0 / speed).round() as i64);
+                        values.insert("duration", Value::Text(timecode(about.rate, long)));
+                    }
+                    None => {
+                        values.remove("duration");
+                        about.mixed.push("duration");
+                    }
+                }
             }
             ("pr.speed", "duration") => {
                 let text = values.get("duration").and_then(Value::text);
                 let to = text.and_then(|t| typed(about.rate, t, Time::ZERO, Time::ZERO));
-                let speed = match to {
-                    Some(to) if to > Time::ZERO => long * 100.0 / to.0 as f64,
-                    // (It says again what it is.)
-                    _ => number(values, "speed").unwrap_or(100.0),
-                };
-                let long = Time((long * 100.0 / speed).round() as i64);
-                values.insert("speed", Value::Number((speed * 100.0).round() / 100.0));
-                values.insert("duration", Value::Text(timecode(about.rate, long)));
+                match (to.filter(|to| *to > Time::ZERO), long) {
+                    (Some(to), Some(long)) => {
+                        let speed = long * 100.0 / to.0 as f64;
+                        values.insert("speed", Value::Number((speed * 100.0).round() / 100.0));
+                        values.insert("duration", Value::Text(timecode(about.rate, to)));
+                    }
+                    (Some(to), None) => {
+                        values.remove("speed");
+                        about.mixed.push("speed");
+                        values.insert("duration", Value::Text(timecode(about.rate, to)));
+                    }
+                    // (It says again what it was.)
+                    (None, _) => match about.first.get("duration") {
+                        Some(was) => _ = values.insert("duration", was.clone()),
+                        None => _ = values.remove("duration"),
+                    },
+                }
             }
             ("pr.new_sequence", "mode") => {
                 let size = match values.get("mode").and_then(Value::text) {
@@ -332,17 +380,30 @@ impl DialogSide for Dialogs {
         let time = |id: &str| typed(about.rate, said.text(id), Time::ZERO, Time::ZERO);
         let chosen = session.chosen();
         match window.id {
-            "pr.speed" if !chosen.is_empty() => does(json!({
-                "clips": chosen, "speed": said.number("speed"), "reverse": said.on("reverse"),
-                "ripple": said.on("ripple"), "linked": session.linked,
-            })),
+            "pr.speed" if !chosen.is_empty() => {
+                // (What is empty stays what it is for each of them.)
+                let mut params = json!({
+                    "clips": chosen, "ripple": said.on("ripple"), "linked": session.linked,
+                });
+                for id in ["speed", "reverse"] {
+                    if let Some(value) = said.0.get(id) {
+                        params[id] = value.clone();
+                    }
+                }
+                if said.0.get("speed").is_none()
+                    && let Some(long) = time("duration").filter(|t| *t > Time::ZERO)
+                {
+                    params["duration"] = json!(long);
+                }
+                does(params)
+            }
             "pr.nest" if !chosen.is_empty() && !said.text("name").trim().is_empty() => {
                 let name = said.text("name").trim();
                 does(json!({"clips": chosen, "name": name, "linked": session.linked}))
             }
             "pr.new_sequence" if !said.text("name").trim().is_empty() => does(json!({
                 "name": said.text("name").trim(), "width": said.0["width"], "height": said.0["height"],
-                "frame_rate": rate_of(said.text("rate")),
+                "frame_rate": rate_of(said.text("rate"))?,
                 "video_tracks": said.0["video_tracks"], "audio_tracks": said.0["audio_tracks"],
             })),
             "pr.gain" => {
@@ -418,19 +479,33 @@ impl DialogSide for Dialogs {
             }
             "pr.sequence_settings" => {
                 use bae_model::Value::{Float, FrameRate, Int};
-                let whole = |id| Int(said.number(id) as i64);
+                // Only what is another one now: a rate the list does not have stays, too.
+                let is_new = |id: &str| {
+                    let first = about.first.get(id).map(Value::json);
+                    first.as_ref() != said.0.get(id)
+                };
+                let whole = |id: &str| Some(Int(said.number(id) as i64));
                 let pixels = PIXELS.iter().find(|(name, _)| *name == said.text("pixels"));
-                let mut all = vec![
-                    ("width", whole("width")),
-                    ("height", whole("height")),
-                    ("frame_rate", FrameRate(rate_of(said.text("rate")))),
+                let all = [
+                    ("width", "width", whole("width")),
+                    ("height", "height", whole("height")),
                     (
-                        "audio_sample_rate",
-                        Int(said.text("sample_rate").parse().unwrap_or(48_000)),
+                        "rate",
+                        "frame_rate",
+                        rate_of(said.text("rate")).map(FrameRate),
                     ),
+                    (
+                        "sample_rate",
+                        "audio_sample_rate",
+                        said.text("sample_rate").parse().ok().map(Int),
+                    ),
+                    ("pixels", "pixel_aspect", pixels.map(|(_, a)| Float(*a))),
                 ];
-                all.extend(pixels.map(|(_, aspect)| ("pixel_aspect", Float(*aspect))));
-                Some(set(&session.timeline()?.sequence.path, all))
+                let new = all.into_iter().filter(|(id, ..)| is_new(id));
+                let new = new.filter_map(|(_, attr, value)| Some((attr, value?)));
+                let new: Vec<_> = new.collect();
+                // (Nothing new is nothing to undo.)
+                Some(set(&session.timeline()?.sequence.path, new))
             }
             MARKER => {
                 let kind = match said.text("kind") {
