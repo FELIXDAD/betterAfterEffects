@@ -6,7 +6,7 @@
     "locale": "zh_CN",
     "date": "2026-12-27"
   },
-  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。英文为对照译名。初始读数对应本次截图。横线表示无独立读数或没看清。",
   "cases": [
     {
       "id": "PS-PREFERENCESPERFORMANCE-001",
@@ -53,7 +53,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Search"
         },
         {
           "kind": "Static",
@@ -69,7 +70,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Available RAM"
         },
         {
           "kind": "Static",
@@ -85,7 +87,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Local Value"
         },
         {
           "kind": "Static",
@@ -101,7 +104,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Ideal Range"
         },
         {
           "kind": "Static",
@@ -117,7 +121,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Local Range"
         },
         {
           "kind": "Static",
@@ -133,7 +138,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Memory Allocation"
         },
         {
           "kind": "Edit",
@@ -149,7 +155,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Memory Allocation"
         },
         {
           "kind": "Static",
@@ -165,7 +172,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Percentage"
         },
         {
           "kind": "Static",
@@ -181,7 +189,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Graphics Processor"
         },
         {
           "kind": "Static",
@@ -197,7 +206,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Device Name"
         },
         {
           "kind": "Button",
@@ -214,7 +224,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Use Graphics Processor"
         },
         {
           "kind": "Button",
@@ -230,7 +241,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Advanced Settings…"
         },
         {
           "kind": "Static",
@@ -246,7 +258,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Optimize For"
         },
         {
           "kind": "Button",
@@ -262,7 +275,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Web / UI Design"
         },
         {
           "kind": "Button",
@@ -278,7 +292,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Default / Photos"
         },
         {
           "kind": "Button",
@@ -294,7 +309,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Huge Pixel Dimensions"
         },
         {
           "kind": "Static",
@@ -310,7 +326,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "History States"
         },
         {
           "kind": "Edit",
@@ -326,7 +343,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "History States",
+          "display": "50"
         },
         {
           "kind": "Static",
@@ -342,7 +361,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cache Levels"
         },
         {
           "kind": "Edit",
@@ -358,7 +378,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cache Levels",
+          "display": "4"
         },
         {
           "kind": "Static",
@@ -374,7 +396,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cache Tile Size"
         },
         {
           "kind": "ComboBox",
@@ -385,7 +408,9 @@
             62.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "1024K",
+          "display": "1024K"
         },
         {
           "kind": "Static",
@@ -401,7 +426,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Hint"
         },
         {
           "kind": "Button",
@@ -418,7 +444,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Multithreaded Compositing"
         },
         {
           "kind": "Static",
@@ -434,7 +461,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Description"
         },
         {
           "kind": "Button",
@@ -450,7 +478,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -466,7 +495,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -482,7 +512,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Previous"
         },
         {
           "kind": "Button",
@@ -498,7 +529,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Next"
         }
       ],
       "frequentColors": [
@@ -518,26 +550,31 @@
             139.33,
             233.33,
             42.0
-          ]
+          ],
+          "en": "Memory Slider and Buttons"
         }
       ],
       "screenshot": "preferences-performance.png",
       "fields": [
         {
           "label": "搜索",
-          "display": null
+          "display": null,
+          "en": "Search"
         },
         {
           "label": "分配内存",
-          "display": null
+          "display": null,
+          "en": "Memory Allocation"
         },
         {
           "label": "历史记录状态",
-          "display": null
+          "display": null,
+          "en": "History States"
         },
         {
           "label": "高速缓存级别",
-          "display": null
+          "display": null,
+          "en": "Cache Levels"
         }
       ],
       "styleResizable": false,
