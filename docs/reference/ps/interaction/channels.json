@@ -51,6 +51,17 @@
       "action": "单击组右边缘向左 12 px、顶边向下 14.67 px 处",
       "result": "显示 11 项。弹层折算 124.67 × 268.0 px。按 Esc 收起。",
       "screenshot": "channels-menu.png"
+    },
+    {
+      "id": "PS-CHANNELS-005",
+      "covers": [
+        "ps:panel/static.channels",
+        "ps:menu/window-1021"
+      ],
+      "start": "普通像素层 A，无选区，通道在前",
+      "action": "单击面板菜单按钮 (3822, 935)",
+      "result": "共 11 项，灰显 6 项，另有 5 条分隔线。与先前白底单层状态相比，分离通道变灰。",
+      "screenshot": "popup-channels.png"
     }
   ],
   "layout": [
@@ -316,6 +327,410 @@
             12.0
           ]
         }
+      ]
+    },
+    {
+      "sizePx": [
+        187,
+        402
+      ],
+      "size": [
+        124.67,
+        268.0
+      ],
+      "origin": [
+        2435.33,
+        624.0
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            120.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1022,
+          "label": "新建通道",
+          "en": "New Channel",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-259"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            120.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 1136,
+          "label": "复制通道",
+          "en": "Duplicate Channel",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-260"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            43.33,
+            120.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 1023,
+          "label": "删除通道",
+          "en": "Delete Channel",
+          "submenu": false,
+          "shortcutRef": "panels-261"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            64.0,
+            120.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            71.33,
+            120.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 5110,
+          "label": "新建专色通道",
+          "en": "New Spot Channel",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-262"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            92.0,
+            120.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 5111,
+          "label": "合并专色通道",
+          "en": "Merge Spot Channel",
+          "submenu": false,
+          "accessKey": "G",
+          "shortcutRef": "panels-263"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            112.67,
+            120.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            120.0,
+            120.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 1024,
+          "label": "通道选项",
+          "en": "Channel Options",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-264"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            140.67,
+            120.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            148.0,
+            120.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 1062,
+          "label": "分离通道",
+          "en": "Split Channels",
+          "submenu": false,
+          "shortcutRef": "panels-265"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            168.67,
+            120.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 1063,
+          "label": "合并通道",
+          "en": "Merge Channels",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-266"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            189.33,
+            120.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            196.67,
+            120.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1138,
+          "label": "面板选项",
+          "en": "Panel Options",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-267"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            217.33,
+            120.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            224.67,
+            120.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 7946,
+          "label": "关闭",
+          "en": "Close",
+          "submenu": false,
+          "shortcutRef": "panels-268"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            245.33,
+            120.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 7947,
+          "label": "关闭选项卡组",
+          "en": "Close Tab Group",
+          "submenu": false,
+          "shortcutRef": "panels-269"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            18.67,
+            6.0,
+            55.33,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            27.33,
+            54.67,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            18.67,
+            48.0,
+            48.67,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            2.0,
+            67.33,
+            120.0,
+            0.67
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            18.67,
+            75.33,
+            79.33,
+            12.0
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            19.33,
+            95.33,
+            87.33,
+            12.67
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            2.0,
+            116.0,
+            120.0,
+            1.33
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            19.33,
+            124.0,
+            54.67,
+            11.33
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            2.0,
+            144.0,
+            120.0,
+            1.33
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            19.33,
+            151.33,
+            48.0,
+            12.0
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            19.33,
+            173.33,
+            54.67,
+            11.33
+          ]
+        },
+        {
+          "index": 11,
+          "rect": [
+            2.0,
+            192.0,
+            120.0,
+            1.33
+          ]
+        },
+        {
+          "index": 12,
+          "rect": [
+            19.33,
+            201.33,
+            54.67,
+            11.33
+          ]
+        },
+        {
+          "index": 13,
+          "rect": [
+            2.0,
+            220.0,
+            120.0,
+            1.33
+          ]
+        },
+        {
+          "index": 14,
+          "rect": [
+            19.33,
+            229.33,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 15,
+          "rect": [
+            19.33,
+            250.0,
+            72.67,
+            11.33
+          ]
+        }
+      ],
+      "case": "PS-CHANNELS-005",
+      "screenshot": "popup-channels.png",
+      "originPx": [
+        3653,
+        936
+      ],
+      "frequentColors": [
+        "#F0F0F0",
+        "#C0C0C0",
+        "#6D6D6D",
+        "#A0A0A0",
+        "#000000",
+        "#F0F0C7"
       ]
     }
   ],
