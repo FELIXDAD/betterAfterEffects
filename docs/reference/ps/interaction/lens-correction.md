@@ -38,8 +38,8 @@ Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。�
 | Button | 晕影 | 2236.67, 216.0, 68.67, 16.0 | 否 | 12.0 |
 | Button | 自动缩放图像 | 2236.67, 247.33, 116.67, 16.0 | 是 | 12.0 |
 | ComboBox | 透明度 | 2342.67, 272.0, 174.67, 20.0 | 是 | 没看清 |
-| ComboBox | 选择制造商 | 2342.67, 336.0, 174.67, 20.0 | 是 | 没看清 |
-| ComboBox | 选择型号 | 2342.67, 371.33, 174.67, 20.0 | 是 | 没看清 |
+| ComboBox | 选择相机制造商 | 2342.67, 336.0, 174.67, 20.0 | 是 | 没看清 |
+| ComboBox | 选择相机型号 | 2342.67, 371.33, 174.67, 20.0 | 是 | 没看清 |
 | ComboBox | 选择镜头型号 | 2342.67, 406.0, 174.67, 20.0 | 是 | 没看清 |
 | ScrollBar | — | 2505.33, 466.0, 16.0, 247.33 | 否 | 没看清 |
 
@@ -61,8 +61,8 @@ Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。�
 | Button | 晕影 | 651.33, 216.0, 68.67, 16.0 | 否 | 12.0 |
 | Button | 自动缩放图像 | 651.33, 247.33, 116.67, 16.0 | 是 | 12.0 |
 | ComboBox | 透明度 | 757.33, 272.0, 174.67, 20.0 | 是 | 没看清 |
-| ComboBox | 选择制造商 | 757.33, 336.0, 174.67, 20.0 | 是 | 没看清 |
-| ComboBox | 选择型号 | 757.33, 371.33, 174.67, 20.0 | 是 | 没看清 |
+| ComboBox | 选择相机制造商 | 757.33, 336.0, 174.67, 20.0 | 是 | 没看清 |
+| ComboBox | 选择相机型号 | 757.33, 371.33, 174.67, 20.0 | 是 | 没看清 |
 | ComboBox | 选择镜头型号 | 757.33, 406.0, 174.67, 20.0 | 是 | 没看清 |
 | ScrollBar | — | 920.0, 466.0, 16.0, 247.33 | 否 | 没看清 |
 
@@ -84,8 +84,8 @@ Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。�
 | Button | 晕影 | 1304.67, 216.0, 68.67, 16.0 | 否 | 12.0 |
 | Button | 自动缩放图像 | 1304.67, 247.33, 116.67, 16.0 | 是 | 12.0 |
 | ComboBox | 透明度 | 1410.67, 272.0, 174.67, 20.0 | 是 | 没看清 |
-| ComboBox | 选择制造商 | 1410.67, 336.0, 174.67, 20.0 | 是 | 没看清 |
-| ComboBox | 选择型号 | 1410.67, 371.33, 174.67, 20.0 | 是 | 没看清 |
+| ComboBox | 选择相机制造商 | 1410.67, 336.0, 174.67, 20.0 | 是 | 没看清 |
+| ComboBox | 选择相机型号 | 1410.67, 371.33, 174.67, 20.0 | 是 | 没看清 |
 | ComboBox | 选择镜头型号 | 1410.67, 406.0, 174.67, 20.0 | 是 | 没看清 |
 | ScrollBar | — | 1573.33, 466.0, 16.0, 247.33 | 否 | 没看清 |
 
@@ -126,3 +126,86 @@ Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。�
 | Edit | 水平透视 0 | 2426.0, 596.0, 50.0, 14.0 | 是 | 12.0 |
 | Edit | 角度 0.00 | 2402.67, 647.33, 74.0, 14.0 | 是 | 12.0 |
 | Edit | 比例 100 | 2426.0, 687.33, 50.0, 14.0 | 是 | 12.0 |
+
+## 左侧工具列和初始控件状态
+
+图标只记录位置和状态。工具名称据外观作中英文对照，未逐个悬停核实。矩形以窗口左上角为原点，按左、上、宽、高折算为 100% px。工具区逐项量灰度达到 60 的可见范围，不含选中底和按钮热区。三档窗口的工具顺序、位置和选中项相同。
+
+| 工具 | 英文对照 | 可见边界 | 选中 | 最亮灰度 |
+| --- | --- | --- | --- | --- |
+| 移去扭曲工具 | Remove Distortion Tool | 21.33, 42.0, 17.33, 18.67 | 否 | #D6D6D6 |
+| 拉直 | Straighten | 20.67, 68.67, 18.67, 13.33 | 否 | #D6D6D6 |
+| 移动网格 | Move Grid | 23.33, 94.67, 14.67, 16.67 | 否 | #D6D6D6 |
+| 抓手 | Hand | 15.33, 123.33, 28.67, 24.67 | 是 | #D2D2D2 |
+| 缩放工具 | Zoom | 21.33, 152.67, 17.33, 16.67 | 否 | #D6D6D6 |
+
+### 输入和开关
+
+勾选与可用分别记录。数值是本次打开时的读数。范围与启用条件见[输入边界](workspace-filter-ranges.md)，表内给出用例号。英文为对照译名。
+几何扭曲已勾选且灰显。色差、晕影同样灰显，均未勾选。设置和移去扭曲至比例等十项属于自定页。相机制造商和相机型号框按截图补全占位文字。
+
+| 控件 | 英文对照 | 显示或状态 | 启用 | 范围用例 |
+| --- | --- | --- | --- | --- |
+| 预览 | Preview | 勾选 | 是 | — |
+| 显示网格 | Show Grid | 未勾选 | 是 | — |
+| 网格大小 | Grid Size | 64 | 否 | PS-WORKSPACEFILTERRANGE-011 |
+| 确定 | OK | — | 是 | — |
+| 取消 | Cancel | — | 是 | — |
+| 几何扭曲 | Geometric Distortion | 勾选 | 否 | — |
+| 色差 | Chromatic Aberration | 未勾选 | 否 | — |
+| 晕影 | Vignette | 未勾选 | 否 | — |
+| 自动缩放图像 | Auto Scale Image | 勾选 | 是 | — |
+| 边缘 | Edge | 透明度 | 是 | — |
+| 相机制造商 | Camera Make | 选择相机制造商 | 是 | — |
+| 相机型号 | Camera Model | 选择相机型号 | 是 | — |
+| 镜头型号 | Lens Model | 选择镜头型号 | 是 | — |
+| 设置 | Settings | 默认校正 | 是 | — |
+| 移去扭曲 | Remove Distortion | 0.00 | 是 | PS-WORKSPACEFILTERRANGE-012 |
+| 修复红/青边 | Fix Red/Cyan Fringe | 0.00 | 是 | PS-WORKSPACEFILTERRANGE-013 |
+| 修复绿/洋红边 | Fix Green/Magenta Fringe | 0.00 | 是 | PS-WORKSPACEFILTERRANGE-014 |
+| 修复蓝/黄边 | Fix Blue/Yellow Fringe | 0.00 | 是 | PS-WORKSPACEFILTERRANGE-015 |
+| 数量 | Amount | 0 | 是 | PS-WORKSPACEFILTERRANGE-016 |
+| 中点 | Midpoint | +50 | 是 | PS-WORKSPACEFILTERRANGE-017 |
+| 垂直透视 | Vertical Perspective | 0 | 是 | PS-WORKSPACEFILTERRANGE-018 |
+| 水平透视 | Horizontal Perspective | 0 | 是 | PS-WORKSPACEFILTERRANGE-019 |
+| 角度 | Angle | 0.00 | 是 | PS-WORKSPACEFILTERRANGE-020 |
+| 比例 | Scale | 100 | 是 | PS-WORKSPACEFILTERRANGE-021 |
+
+### 预览区滚动条
+
+下表给出启用时滑块主体 #3E3E3E 的边界。灰显项仍保留滚动条槽，详见各宽度系统矩形。
+
+| 样本 | 水平滑块 | 垂直滑块 |
+| --- | --- | --- |
+| lens-correction.png | 灰显 | 灰显 |
+| lens-correction-min.png | 300.0, 649.33, 190.0, 15.33 | 608.0, 80.0, 15.33, 539.33 |
+| lens-correction-mid.png | 灰显 | 灰显 |
+| lens-correction-custom.png | 灰显 | 灰显 |
+
+### 页签、折叠组和标记
+
+按可见灰度达到 68 的像素量，含文字和折叠箭头。
+
+| 样本 | 标记 | 英文对照 | 可见边界 | 状态 |
+| --- | --- | --- | --- | --- |
+| lens-correction.png | 自动校正 | Auto Correction | 2242.67, 124.0, 44.67, 11.33 | 选中 |
+| lens-correction.png | 自定 | Custom | 2330.67, 124.0, 20.67, 11.33 | 未选 |
+| lens-correction.png | 校正 | Correction | 2250.67, 155.33, 24.0, 11.33 | — |
+| lens-correction.png | 搜索条件 | Search Criteria | 2250.67, 313.33, 50.0, 11.33 | — |
+| lens-correction.png | 镜头配置文件 | Lens Profiles | 2250.67, 447.33, 75.33, 11.33 | — |
+| lens-correction.png | 搜索条件菜单 | Search Criteria Menu | 2492.0, 316.0, 14.0, 6.67 | — |
+| lens-correction.png | 镜头配置文件菜单 | Lens Profiles Menu | 2492.0, 450.0, 14.0, 6.67 | — |
+| lens-correction-min.png | 自动校正 | Auto Correction | 657.33, 124.0, 44.67, 11.33 | 选中 |
+| lens-correction-min.png | 自定 | Custom | 745.33, 124.0, 20.67, 11.33 | 未选 |
+| lens-correction-min.png | 校正 | Correction | 665.33, 155.33, 24.0, 11.33 | — |
+| lens-correction-min.png | 搜索条件 | Search Criteria | 665.33, 313.33, 50.0, 11.33 | — |
+| lens-correction-min.png | 镜头配置文件 | Lens Profiles | 665.33, 447.33, 75.33, 11.33 | — |
+| lens-correction-min.png | 搜索条件菜单 | Search Criteria Menu | 906.67, 316.0, 14.0, 6.67 | — |
+| lens-correction-min.png | 镜头配置文件菜单 | Lens Profiles Menu | 906.67, 450.0, 14.0, 6.67 | — |
+| lens-correction-mid.png | 自动校正 | Auto Correction | 1310.67, 124.0, 44.67, 11.33 | 选中 |
+| lens-correction-mid.png | 自定 | Custom | 1398.67, 124.0, 20.67, 11.33 | 未选 |
+| lens-correction-mid.png | 校正 | Correction | 1318.67, 155.33, 24.0, 11.33 | — |
+| lens-correction-mid.png | 搜索条件 | Search Criteria | 1318.67, 313.33, 50.0, 11.33 | — |
+| lens-correction-mid.png | 镜头配置文件 | Lens Profiles | 1318.67, 447.33, 75.33, 11.33 | — |
+| lens-correction-mid.png | 搜索条件菜单 | Search Criteria Menu | 1560.0, 316.0, 14.0, 6.67 | — |
+| lens-correction-mid.png | 镜头配置文件菜单 | Lens Profiles Menu | 1560.0, 450.0, 14.0, 6.67 | — |

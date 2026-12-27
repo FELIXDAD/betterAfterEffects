@@ -76,25 +76,27 @@
       "controls": [
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "水平滚动条",
           "rect": [
             283.33,
             1304.0,
             1909.33,
             16.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Horizontal Scroll Bar"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "垂直滚动条",
           "rect": [
             2192.67,
             63.33,
             16.0,
             1240.67
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Button",
@@ -110,7 +112,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": true,
+          "en": "Preview"
         },
         {
           "kind": "Button",
@@ -126,7 +130,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Show Grid"
         },
         {
           "kind": "Edit",
@@ -142,7 +148,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-011",
+          "en": "Grid Size",
+          "display": "64"
         },
         {
           "kind": "Button",
@@ -158,7 +167,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -174,7 +184,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -190,7 +201,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": true,
+          "en": "Geometric Distortion"
         },
         {
           "kind": "Button",
@@ -206,7 +219,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Chromatic Aberration"
         },
         {
           "kind": "Button",
@@ -222,7 +237,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Vignette"
         },
         {
           "kind": "Button",
@@ -238,7 +255,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": true,
+          "en": "Auto Scale Image"
         },
         {
           "kind": "ComboBox",
@@ -249,29 +268,38 @@
             174.67,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "field": "边缘",
+          "en": "Edge",
+          "display": "透明度"
         },
         {
           "kind": "ComboBox",
-          "label": "选择制造商",
+          "label": "选择相机制造商",
           "rect": [
             2342.67,
             336.0,
             174.67,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "field": "相机制造商",
+          "en": "Camera Make",
+          "display": "选择相机制造商"
         },
         {
           "kind": "ComboBox",
-          "label": "选择型号",
+          "label": "选择相机型号",
           "rect": [
             2342.67,
             371.33,
             174.67,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "field": "相机型号",
+          "en": "Camera Model",
+          "display": "选择相机型号"
         },
         {
           "kind": "ComboBox",
@@ -282,18 +310,22 @@
             174.67,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "field": "镜头型号",
+          "en": "Lens Model",
+          "display": "选择镜头型号"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "镜头配置文件滚动条",
           "rect": [
             2505.33,
             466.0,
             16.0,
             247.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Lens Profile Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -305,17 +337,170 @@
         "#3669AD",
         "#262626"
       ],
-      "ink": [],
+      "ink": [
+        {
+          "label": "移去扭曲工具",
+          "en": "Remove Distortion Tool",
+          "rect": [
+            21.33,
+            42.0,
+            17.33,
+            18.67
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "拉直",
+          "en": "Straighten",
+          "rect": [
+            20.67,
+            68.67,
+            18.67,
+            13.33
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "移动网格",
+          "en": "Move Grid",
+          "rect": [
+            23.33,
+            94.67,
+            14.67,
+            16.67
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "抓手",
+          "en": "Hand",
+          "rect": [
+            15.33,
+            123.33,
+            28.67,
+            24.67
+          ],
+          "selected": true,
+          "lightestGray": "#D2D2D2"
+        },
+        {
+          "label": "缩放工具",
+          "en": "Zoom",
+          "rect": [
+            21.33,
+            152.67,
+            17.33,
+            16.67
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "自动校正",
+          "en": "Auto Correction",
+          "rect": [
+            2242.67,
+            124.0,
+            44.67,
+            11.33
+          ],
+          "selected": true
+        },
+        {
+          "label": "自定",
+          "en": "Custom",
+          "rect": [
+            2330.67,
+            124.0,
+            20.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "校正",
+          "en": "Correction",
+          "rect": [
+            2250.67,
+            155.33,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "label": "搜索条件",
+          "en": "Search Criteria",
+          "rect": [
+            2250.67,
+            313.33,
+            50.0,
+            11.33
+          ]
+        },
+        {
+          "label": "镜头配置文件",
+          "en": "Lens Profiles",
+          "rect": [
+            2250.67,
+            447.33,
+            75.33,
+            11.33
+          ]
+        },
+        {
+          "label": "搜索条件菜单",
+          "en": "Search Criteria Menu",
+          "rect": [
+            2492.0,
+            316.0,
+            14.0,
+            6.67
+          ]
+        },
+        {
+          "label": "镜头配置文件菜单",
+          "en": "Lens Profiles Menu",
+          "rect": [
+            2492.0,
+            450.0,
+            14.0,
+            6.67
+          ]
+        }
+      ],
       "screenshot": "lens-correction.png",
       "fields": [
         {
           "label": "网格大小",
-          "display": "64"
+          "display": "64",
+          "en": "Grid Size"
         },
         {
           "label": "边缘",
-          "kind": "dropdown",
-          "display": "透明度"
+          "en": "Edge",
+          "display": "透明度",
+          "kind": "dropdown"
+        },
+        {
+          "label": "相机制造商",
+          "en": "Camera Make",
+          "display": "选择相机制造商",
+          "kind": "dropdown"
+        },
+        {
+          "label": "相机型号",
+          "en": "Camera Model",
+          "display": "选择相机型号",
+          "kind": "dropdown"
+        },
+        {
+          "label": "镜头型号",
+          "en": "Lens Model",
+          "display": "选择镜头型号",
+          "kind": "dropdown"
         }
       ],
       "styleResizable": true,
@@ -372,25 +557,27 @@
       "controls": [
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "水平滚动条",
           "rect": [
             283.33,
             648.67,
             324.0,
             16.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Horizontal Scroll Bar"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "垂直滚动条",
           "rect": [
             607.33,
             63.33,
             16.0,
             585.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Button",
@@ -406,7 +593,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": true,
+          "en": "Preview"
         },
         {
           "kind": "Button",
@@ -422,7 +611,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Show Grid"
         },
         {
           "kind": "Edit",
@@ -438,7 +629,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-011",
+          "en": "Grid Size",
+          "display": "64"
         },
         {
           "kind": "Button",
@@ -454,7 +648,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -470,7 +665,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -486,7 +682,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": true,
+          "en": "Geometric Distortion"
         },
         {
           "kind": "Button",
@@ -502,7 +700,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Chromatic Aberration"
         },
         {
           "kind": "Button",
@@ -518,7 +718,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Vignette"
         },
         {
           "kind": "Button",
@@ -534,7 +736,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": true,
+          "en": "Auto Scale Image"
         },
         {
           "kind": "ComboBox",
@@ -545,29 +749,38 @@
             174.67,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "field": "边缘",
+          "en": "Edge",
+          "display": "透明度"
         },
         {
           "kind": "ComboBox",
-          "label": "选择制造商",
+          "label": "选择相机制造商",
           "rect": [
             757.33,
             336.0,
             174.67,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "field": "相机制造商",
+          "en": "Camera Make",
+          "display": "选择相机制造商"
         },
         {
           "kind": "ComboBox",
-          "label": "选择型号",
+          "label": "选择相机型号",
           "rect": [
             757.33,
             371.33,
             174.67,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "field": "相机型号",
+          "en": "Camera Model",
+          "display": "选择相机型号"
         },
         {
           "kind": "ComboBox",
@@ -578,18 +791,22 @@
             174.67,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "field": "镜头型号",
+          "en": "Lens Model",
+          "display": "选择镜头型号"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "镜头配置文件滚动条",
           "rect": [
             920.0,
             466.0,
             16.0,
             247.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Lens Profile Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -601,12 +818,192 @@
         "#262626",
         "#3E3E3E"
       ],
-      "ink": [],
+      "ink": [
+        {
+          "label": "水平滚动条滑块",
+          "en": "Horizontal Scroll Bar Thumb",
+          "rect": [
+            300.0,
+            649.33,
+            190.0,
+            15.33
+          ],
+          "color": "#3E3E3E"
+        },
+        {
+          "label": "垂直滚动条滑块",
+          "en": "Vertical Scroll Bar Thumb",
+          "rect": [
+            608.0,
+            80.0,
+            15.33,
+            539.33
+          ],
+          "color": "#3E3E3E"
+        },
+        {
+          "label": "移去扭曲工具",
+          "en": "Remove Distortion Tool",
+          "rect": [
+            21.33,
+            42.0,
+            17.33,
+            18.67
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "拉直",
+          "en": "Straighten",
+          "rect": [
+            20.67,
+            68.67,
+            18.67,
+            13.33
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "移动网格",
+          "en": "Move Grid",
+          "rect": [
+            23.33,
+            94.67,
+            14.67,
+            16.67
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "抓手",
+          "en": "Hand",
+          "rect": [
+            15.33,
+            123.33,
+            28.67,
+            24.67
+          ],
+          "selected": true,
+          "lightestGray": "#D2D2D2"
+        },
+        {
+          "label": "缩放工具",
+          "en": "Zoom",
+          "rect": [
+            21.33,
+            152.67,
+            17.33,
+            16.67
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "自动校正",
+          "en": "Auto Correction",
+          "rect": [
+            657.33,
+            124.0,
+            44.67,
+            11.33
+          ],
+          "selected": true
+        },
+        {
+          "label": "自定",
+          "en": "Custom",
+          "rect": [
+            745.33,
+            124.0,
+            20.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "校正",
+          "en": "Correction",
+          "rect": [
+            665.33,
+            155.33,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "label": "搜索条件",
+          "en": "Search Criteria",
+          "rect": [
+            665.33,
+            313.33,
+            50.0,
+            11.33
+          ]
+        },
+        {
+          "label": "镜头配置文件",
+          "en": "Lens Profiles",
+          "rect": [
+            665.33,
+            447.33,
+            75.33,
+            11.33
+          ]
+        },
+        {
+          "label": "搜索条件菜单",
+          "en": "Search Criteria Menu",
+          "rect": [
+            906.67,
+            316.0,
+            14.0,
+            6.67
+          ]
+        },
+        {
+          "label": "镜头配置文件菜单",
+          "en": "Lens Profiles Menu",
+          "rect": [
+            906.67,
+            450.0,
+            14.0,
+            6.67
+          ]
+        }
+      ],
       "screenshot": "lens-correction-min.png",
       "fields": [
         {
           "label": "网格大小",
-          "display": "64"
+          "display": "64",
+          "en": "Grid Size"
+        },
+        {
+          "label": "边缘",
+          "en": "Edge",
+          "display": "透明度",
+          "kind": "dropdown"
+        },
+        {
+          "label": "相机制造商",
+          "en": "Camera Make",
+          "display": "选择相机制造商",
+          "kind": "dropdown"
+        },
+        {
+          "label": "相机型号",
+          "en": "Camera Model",
+          "display": "选择相机型号",
+          "kind": "dropdown"
+        },
+        {
+          "label": "镜头型号",
+          "en": "Lens Model",
+          "display": "选择镜头型号",
+          "kind": "dropdown"
         }
       ],
       "styleResizable": true,
@@ -663,25 +1060,27 @@
       "controls": [
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "水平滚动条",
           "rect": [
             283.33,
             960.0,
             977.33,
             16.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Horizontal Scroll Bar"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "垂直滚动条",
           "rect": [
             1260.67,
             63.33,
             16.0,
             896.67
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Button",
@@ -697,7 +1096,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": true,
+          "en": "Preview"
         },
         {
           "kind": "Button",
@@ -713,7 +1114,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Show Grid"
         },
         {
           "kind": "Edit",
@@ -729,7 +1132,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-011",
+          "en": "Grid Size",
+          "display": "64"
         },
         {
           "kind": "Button",
@@ -745,7 +1151,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -761,7 +1168,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -777,7 +1185,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": true,
+          "en": "Geometric Distortion"
         },
         {
           "kind": "Button",
@@ -793,7 +1203,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Chromatic Aberration"
         },
         {
           "kind": "Button",
@@ -809,7 +1221,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Vignette"
         },
         {
           "kind": "Button",
@@ -825,7 +1239,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": true,
+          "en": "Auto Scale Image"
         },
         {
           "kind": "ComboBox",
@@ -836,29 +1252,38 @@
             174.67,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "field": "边缘",
+          "en": "Edge",
+          "display": "透明度"
         },
         {
           "kind": "ComboBox",
-          "label": "选择制造商",
+          "label": "选择相机制造商",
           "rect": [
             1410.67,
             336.0,
             174.67,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "field": "相机制造商",
+          "en": "Camera Make",
+          "display": "选择相机制造商"
         },
         {
           "kind": "ComboBox",
-          "label": "选择型号",
+          "label": "选择相机型号",
           "rect": [
             1410.67,
             371.33,
             174.67,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "field": "相机型号",
+          "en": "Camera Model",
+          "display": "选择相机型号"
         },
         {
           "kind": "ComboBox",
@@ -869,18 +1294,22 @@
             174.67,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "field": "镜头型号",
+          "en": "Lens Model",
+          "display": "选择镜头型号"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "镜头配置文件滚动条",
           "rect": [
             1573.33,
             466.0,
             16.0,
             247.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Lens Profile Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -892,12 +1321,170 @@
         "#3669AD",
         "#262626"
       ],
-      "ink": [],
+      "ink": [
+        {
+          "label": "移去扭曲工具",
+          "en": "Remove Distortion Tool",
+          "rect": [
+            21.33,
+            42.0,
+            17.33,
+            18.67
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "拉直",
+          "en": "Straighten",
+          "rect": [
+            20.67,
+            68.67,
+            18.67,
+            13.33
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "移动网格",
+          "en": "Move Grid",
+          "rect": [
+            23.33,
+            94.67,
+            14.67,
+            16.67
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "抓手",
+          "en": "Hand",
+          "rect": [
+            15.33,
+            123.33,
+            28.67,
+            24.67
+          ],
+          "selected": true,
+          "lightestGray": "#D2D2D2"
+        },
+        {
+          "label": "缩放工具",
+          "en": "Zoom",
+          "rect": [
+            21.33,
+            152.67,
+            17.33,
+            16.67
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "自动校正",
+          "en": "Auto Correction",
+          "rect": [
+            1310.67,
+            124.0,
+            44.67,
+            11.33
+          ],
+          "selected": true
+        },
+        {
+          "label": "自定",
+          "en": "Custom",
+          "rect": [
+            1398.67,
+            124.0,
+            20.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "校正",
+          "en": "Correction",
+          "rect": [
+            1318.67,
+            155.33,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "label": "搜索条件",
+          "en": "Search Criteria",
+          "rect": [
+            1318.67,
+            313.33,
+            50.0,
+            11.33
+          ]
+        },
+        {
+          "label": "镜头配置文件",
+          "en": "Lens Profiles",
+          "rect": [
+            1318.67,
+            447.33,
+            75.33,
+            11.33
+          ]
+        },
+        {
+          "label": "搜索条件菜单",
+          "en": "Search Criteria Menu",
+          "rect": [
+            1560.0,
+            316.0,
+            14.0,
+            6.67
+          ]
+        },
+        {
+          "label": "镜头配置文件菜单",
+          "en": "Lens Profiles Menu",
+          "rect": [
+            1560.0,
+            450.0,
+            14.0,
+            6.67
+          ]
+        }
+      ],
       "screenshot": "lens-correction-mid.png",
       "fields": [
         {
           "label": "网格大小",
-          "display": "64"
+          "display": "64",
+          "en": "Grid Size"
+        },
+        {
+          "label": "边缘",
+          "en": "Edge",
+          "display": "透明度",
+          "kind": "dropdown"
+        },
+        {
+          "label": "相机制造商",
+          "en": "Camera Make",
+          "display": "选择相机制造商",
+          "kind": "dropdown"
+        },
+        {
+          "label": "相机型号",
+          "en": "Camera Model",
+          "display": "选择相机型号",
+          "kind": "dropdown"
+        },
+        {
+          "label": "镜头型号",
+          "en": "Lens Model",
+          "display": "选择镜头型号",
+          "kind": "dropdown"
         }
       ],
       "styleResizable": true,
@@ -961,7 +1548,8 @@
             1909.33,
             16.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Horizontal Scroll Bar"
         },
         {
           "kind": "ScrollBar",
@@ -972,7 +1560,8 @@
             16.0,
             1240.67
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Button",
@@ -988,7 +1577,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": true,
+          "en": "Preview"
         },
         {
           "kind": "Button",
@@ -1004,7 +1595,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Show Grid"
         },
         {
           "kind": "Edit",
@@ -1020,7 +1613,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-011",
+          "en": "Grid Size",
+          "display": "64"
         },
         {
           "kind": "Button",
@@ -1036,7 +1632,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -1052,7 +1649,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "ComboBox",
@@ -1063,7 +1661,10 @@
             175.33,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "field": "设置",
+          "en": "Settings",
+          "display": "默认校正"
         },
         {
           "kind": "Edit",
@@ -1079,7 +1680,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-012",
+          "en": "Remove Distortion",
+          "display": "0.00"
         },
         {
           "kind": "Edit",
@@ -1095,7 +1699,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-013",
+          "en": "Fix Red/Cyan Fringe",
+          "display": "0.00"
         },
         {
           "kind": "Edit",
@@ -1111,7 +1718,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-014",
+          "en": "Fix Green/Magenta Fringe",
+          "display": "0.00"
         },
         {
           "kind": "Edit",
@@ -1127,7 +1737,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-015",
+          "en": "Fix Blue/Yellow Fringe",
+          "display": "0.00"
         },
         {
           "kind": "Edit",
@@ -1143,7 +1756,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-016",
+          "en": "Amount",
+          "display": "0"
         },
         {
           "kind": "Edit",
@@ -1159,7 +1775,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-017",
+          "en": "Midpoint",
+          "display": "+50"
         },
         {
           "kind": "Edit",
@@ -1175,7 +1794,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-018",
+          "en": "Vertical Perspective",
+          "display": "0"
         },
         {
           "kind": "Edit",
@@ -1191,7 +1813,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-019",
+          "en": "Horizontal Perspective",
+          "display": "0"
         },
         {
           "kind": "Edit",
@@ -1207,7 +1832,11 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "unit": "°",
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-020",
+          "en": "Angle",
+          "display": "0.00"
         },
         {
           "kind": "Edit",
@@ -1223,7 +1852,11 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "unit": "%",
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-021",
+          "en": "Scale",
+          "display": "100"
         }
       ],
       "frequentColors": [
@@ -1238,6 +1871,14 @@
       "screenshot": "lens-correction-custom.png",
       "case": "PS-LENSCORRECTION-005",
       "extraFields": [
+        {
+          "kind": "dropdown",
+          "label": "设置",
+          "en": "Settings",
+          "display": "默认校正",
+          "unit": null,
+          "when": "镜头校正的自定页"
+        },
         {
           "label": "移去扭曲",
           "en": "Remove Distortion",
@@ -1317,7 +1958,8 @@
             117.33,
             75.33,
             24.67
-          ]
+          ],
+          "en": "Auto Correction"
         },
         {
           "label": "自定",
@@ -1326,7 +1968,8 @@
             124.0,
             21.33,
             11.33
-          ]
+          ],
+          "en": "Custom"
         },
         {
           "label": "设置",
@@ -1335,7 +1978,8 @@
             162.0,
             52.67,
             10.67
-          ]
+          ],
+          "en": "Settings"
         },
         {
           "label": "几何扭曲",
@@ -1344,7 +1988,8 @@
             185.33,
             58.67,
             11.33
-          ]
+          ],
+          "en": "Geometric Distortion"
         },
         {
           "label": "色差",
@@ -1353,7 +1998,8 @@
             262.67,
             35.33,
             10.67
-          ]
+          ],
+          "en": "Chromatic Aberration"
         },
         {
           "label": "晕影",
@@ -1362,7 +2008,8 @@
             402.67,
             36.67,
             11.33
-          ]
+          ],
+          "en": "Vignette"
         },
         {
           "label": "变换",
@@ -1371,7 +2018,8 @@
             532.67,
             50.0,
             11.33
-          ]
+          ],
+          "en": "Transform"
         },
         {
           "label": "角度旋钮",
@@ -1380,7 +2028,68 @@
             636.0,
             34.67,
             34.67
-          ]
+          ],
+          "en": "Angle Dial"
+        },
+        {
+          "label": "移去扭曲工具",
+          "en": "Remove Distortion Tool",
+          "rect": [
+            21.33,
+            42.0,
+            17.33,
+            18.67
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "拉直",
+          "en": "Straighten",
+          "rect": [
+            20.67,
+            68.67,
+            18.67,
+            13.33
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "移动网格",
+          "en": "Move Grid",
+          "rect": [
+            23.33,
+            94.67,
+            14.67,
+            16.67
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "抓手",
+          "en": "Hand",
+          "rect": [
+            15.33,
+            123.33,
+            28.67,
+            24.67
+          ],
+          "selected": true,
+          "lightestGray": "#D2D2D2"
+        },
+        {
+          "label": "缩放工具",
+          "en": "Zoom",
+          "rect": [
+            21.33,
+            152.67,
+            17.33,
+            16.67
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
         }
       ],
       "tracks": [
@@ -1391,7 +2100,8 @@
             225.33,
             204.67,
             12.0
-          ]
+          ],
+          "en": "Remove Distortion"
         },
         {
           "label": "修复红/青边",
@@ -1400,7 +2110,8 @@
             302.0,
             256.67,
             12.0
-          ]
+          ],
+          "en": "Fix Red/Cyan Fringe"
         },
         {
           "label": "修复绿/洋红边",
@@ -1409,7 +2120,8 @@
             340.0,
             256.67,
             12.0
-          ]
+          ],
+          "en": "Fix Green/Magenta Fringe"
         },
         {
           "label": "修复蓝/黄边",
@@ -1418,7 +2130,8 @@
             378.0,
             256.67,
             12.0
-          ]
+          ],
+          "en": "Fix Blue/Yellow Fringe"
         },
         {
           "label": "数量",
@@ -1427,7 +2140,8 @@
             442.0,
             256.67,
             12.0
-          ]
+          ],
+          "en": "Amount"
         },
         {
           "label": "中点",
@@ -1436,7 +2150,8 @@
             498.0,
             256.67,
             12.0
-          ]
+          ],
+          "en": "Midpoint"
         },
         {
           "label": "垂直透视",
@@ -1445,7 +2160,8 @@
             572.0,
             204.67,
             12.0
-          ]
+          ],
+          "en": "Vertical Perspective"
         },
         {
           "label": "水平透视",
@@ -1454,7 +2170,8 @@
             615.33,
             204.67,
             12.0
-          ]
+          ],
+          "en": "Horizontal Perspective"
         },
         {
           "label": "比例",
@@ -1463,7 +2180,8 @@
             706.0,
             204.67,
             12.0
-          ]
+          ],
+          "en": "Scale"
         }
       ]
     }

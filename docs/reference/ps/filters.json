@@ -932,6 +932,39 @@
           "listCase": "PS-LENSFILTERLIST-004"
         },
         {
+          "label": "相机制造商",
+          "initialText": "选择相机制造商",
+          "unit": null,
+          "minimum": null,
+          "maximum": null,
+          "en": "Camera Make"
+        },
+        {
+          "label": "相机型号",
+          "initialText": "选择相机型号",
+          "unit": null,
+          "minimum": null,
+          "maximum": null,
+          "en": "Camera Model"
+        },
+        {
+          "label": "镜头型号",
+          "initialText": "选择镜头型号",
+          "unit": null,
+          "minimum": null,
+          "maximum": null,
+          "en": "Lens Model"
+        },
+        {
+          "label": "设置",
+          "initialText": "默认校正",
+          "unit": null,
+          "when": "镜头校正的自定页",
+          "minimum": null,
+          "maximum": null,
+          "en": "Settings"
+        },
+        {
           "label": "移去扭曲",
           "initialText": "0.00",
           "unit": null,

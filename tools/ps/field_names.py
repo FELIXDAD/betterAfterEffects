@@ -401,6 +401,8 @@ BY_OWNER = {
     "image-3056": {"红": "Red", "绿": "Green", "蓝": "Blue"},
     "image-1807": {"青": "Cyan", "洋红": "Magenta", "黄": "Yellow"},
     "filter-d487": {"缩放": "Scale"},
+    "filter-d489": {"相机制造商": "Camera Make", "相机型号": "Camera Model",
+                    "镜头型号": "Lens Model", "设置": "Settings"},
     "filter-d490": {"网格大小": "Mesh Size", "网格颜色": "Mesh Color", "使用": "Use"},
     "filter-d494": {"色阶": "Level"},
     "filter-d501": {"缩放": "Scale", "描边样式": "Stylization"},
