@@ -1,0 +1,416 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "此处为会话初值。操作坐标用屏幕物理像素。菜单行见 [PS-NAVIGATOR-005](navigator.md)。界面为简体中文，英文为对照译名。没有可调整大小的系统边框，其他改宽方式没看清。",
+  "cases": [
+    {
+      "id": "PS-NAVOPTIONS-001",
+      "covers": [
+        "ps:panel/static.navigator",
+        "ps:menu/window-1163"
+      ],
+      "start": "普通像素层 A 选中，无选区。导航器面板在前",
+      "action": "打开面板菜单，单击面板选项",
+      "result": "窗口标题只显示面板选项。显示框颜色为浅红色。",
+      "screenshot": "navigator-options.png",
+      "nativeCommand": 1164,
+      "sourceCase": "PS-NAVIGATOR-005"
+    },
+    {
+      "id": "PS-NAVOPTIONS-002",
+      "covers": [
+        "ps:panel/static.navigator",
+        "ps:menu/window-1163"
+      ],
+      "start": "导航器 · 面板选项，颜色为浅红色",
+      "action": "单击下拉箭头 (2031, 715)，按 Esc",
+      "result": "收起后仍为浅红色。",
+      "screenshot": "panel-choice-navigator-options-1.png"
+    },
+    {
+      "id": "PS-NAVOPTIONS-003",
+      "covers": [
+        "ps:panel/static.navigator",
+        "ps:menu/window-1163"
+      ],
+      "start": "导航器 · 面板选项，初次打开",
+      "action": "单击取消 (2119, 721)",
+      "result": "关闭对话框，文档当前历史项和步数不变。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        554,
+        207
+      ],
+      "size": [
+        369.33,
+        138.0
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "颜色",
+          "rect": [
+            78.0,
+            80.67,
+            60.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          },
+          "en": "Color",
+          "accessKey": "C"
+        },
+        {
+          "kind": "ComboBox",
+          "label": "显示框颜色",
+          "rect": [
+            142.67,
+            78.67,
+            130.67,
+            20.0
+          ],
+          "enabled": true,
+          "en": "View Box Color",
+          "index": 3,
+          "display": "浅红色"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            298.67,
+            46.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            298.67,
+            80.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Cancel"
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#FF4A4A",
+        "#3C3C3C",
+        "#262626",
+        "#171717"
+      ],
+      "screenshot": "navigator-options.png",
+      "originPx": [
+        1632,
+        582
+      ],
+      "styleResizable": false,
+      "ink": [
+        {
+          "label": "色块",
+          "rect": [
+            27.33,
+            68.0,
+            42.67,
+            42.67
+          ],
+          "color": "#FF4A4A"
+        }
+      ],
+      "case": "PS-NAVOPTIONS-001"
+    },
+    {
+      "screenshot": "panel-choice-navigator-options-1.png",
+      "case": "PS-NAVOPTIONS-002",
+      "sizePx": [
+        196,
+        343
+      ],
+      "size": [
+        130.67,
+        228.67
+      ],
+      "originPx": [
+        1846,
+        730
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            0.67,
+            129.33,
+            20.67
+          ],
+          "label": "自定",
+          "en": "Custom",
+          "selected": false
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            0.67,
+            21.33,
+            129.33,
+            20.67
+          ]
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            42.0,
+            129.33,
+            20.67
+          ],
+          "label": "浅蓝色",
+          "en": "Light Blue",
+          "selected": false,
+          "centerColor": "#2E66F6"
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            62.67,
+            129.33,
+            20.67
+          ],
+          "label": "浅红色",
+          "en": "Light Red",
+          "selected": true,
+          "centerColor": "#FF3A3A"
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            83.33,
+            129.33,
+            20.67
+          ],
+          "label": "绿色",
+          "en": "Green",
+          "selected": false,
+          "centerColor": "#3AFF3A"
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            104.0,
+            129.33,
+            20.67
+          ],
+          "label": "中度蓝色",
+          "en": "Medium Blue",
+          "selected": false,
+          "centerColor": "#3A3AFF"
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            124.67,
+            129.33,
+            20.67
+          ],
+          "label": "黄色",
+          "en": "Yellow",
+          "selected": false,
+          "centerColor": "#FFFF3A"
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            145.33,
+            129.33,
+            20.67
+          ],
+          "label": "洋红",
+          "en": "Magenta",
+          "selected": false,
+          "centerColor": "#FF3AFF"
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            166.0,
+            129.33,
+            20.67
+          ],
+          "label": "青色",
+          "en": "Cyan",
+          "selected": false,
+          "centerColor": "#3AFFFF"
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            186.67,
+            129.33,
+            20.67
+          ],
+          "label": "浅灰色",
+          "en": "Light Gray",
+          "selected": false,
+          "centerColor": "#E7E7E7"
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            207.33,
+            129.33,
+            20.67
+          ],
+          "label": "黑色",
+          "en": "Black",
+          "selected": false,
+          "centerColor": "#000000"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            34.67,
+            4.67,
+            23.33,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            0.67,
+            30.67,
+            129.33,
+            1.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            15.33,
+            44.67,
+            54.67,
+            14.0
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            0.67,
+            62.67,
+            129.33,
+            19.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            15.33,
+            85.33,
+            42.67,
+            14.0
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            15.33,
+            106.67,
+            66.67,
+            14.0
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            15.33,
+            126.67,
+            42.67,
+            14.0
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            15.33,
+            147.33,
+            43.33,
+            14.67
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            15.33,
+            168.67,
+            42.67,
+            14.0
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            15.33,
+            188.67,
+            54.67,
+            14.0
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            15.33,
+            209.33,
+            42.67,
+            14.0
+          ]
+        }
+      ],
+      "font": {
+        "face": "Tahoma",
+        "lfHeight": -12,
+        "px": 8.0
+      }
+    }
+  ]
+}

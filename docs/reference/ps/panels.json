@@ -667,7 +667,8 @@
       ],
       "visible": false,
       "observations": [
-        "navigator"
+        "navigator",
+        "navigator-options"
       ],
       "en": "Navigator",
       "enSource": "menu"

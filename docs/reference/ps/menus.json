@@ -20419,7 +20419,8 @@
         "on"
       ],
       "observations": [
-        "navigator"
+        "navigator",
+        "navigator-options"
       ]
     },
     {
