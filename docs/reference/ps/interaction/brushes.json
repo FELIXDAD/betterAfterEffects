@@ -84,7 +84,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "ScrollBar",
@@ -95,7 +96,8 @@
             16.0,
             128.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Edit",
@@ -111,7 +113,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Search Brushes"
         },
         {
           "kind": "Edit",
@@ -127,7 +130,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Brush Size"
         }
       ],
       "frequentColors": [
@@ -165,7 +169,8 @@
             278.0,
             240.0,
             13.33
-          ]
+          ],
+          "en": "Thumbnail Size Slider"
         },
         {
           "label": "组",
@@ -174,7 +179,8 @@
             278.0,
             12.0,
             10.67
-          ]
+          ],
+          "en": "New Group"
         },
         {
           "label": "新建",
@@ -183,7 +189,8 @@
             277.33,
             10.67,
             12.0
-          ]
+          ],
+          "en": "New Preset"
         },
         {
           "label": "删除",
@@ -192,6 +199,344 @@
             277.33,
             10.67,
             12.0
+          ],
+          "en": "Delete"
+        }
+      ],
+      "ink": [
+        {
+          "label": "画笔设置文字",
+          "en": "Brush Settings Tab",
+          "rect": [
+            10.0,
+            7.33,
+            44.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "画笔文字",
+          "en": "Brushes Tab",
+          "rect": [
+            72.0,
+            7.33,
+            22.0,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            356.0,
+            11.33,
+            9.33,
+            7.33
+          ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            374.67,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            385.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "大小文字",
+          "en": "Size",
+          "rect": [
+            7.33,
+            40.0,
+            27.33,
+            11.33
+          ]
+        },
+        {
+          "label": "大小旁的箭头",
+          "en": "Arrow Beside Size",
+          "rect": [
+            94.67,
+            40.0,
+            13.33,
+            12.0
+          ]
+        },
+        {
+          "label": "大小框",
+          "en": "Size Field",
+          "rect": [
+            118.0,
+            34.67,
+            66.0,
+            22.0
+          ]
+        },
+        {
+          "label": "画笔图标",
+          "en": "Brush Icon",
+          "rect": [
+            196.67,
+            47.33,
+            18.0,
+            17.33
+          ]
+        },
+        {
+          "label": "大小滑轨",
+          "en": "Size Slider",
+          "rect": [
+            8.67,
+            63.33,
+            166.0,
+            3.33
+          ]
+        },
+        {
+          "label": "缩略图滑块",
+          "en": "Thumbnail Size Thumb",
+          "rect": [
+            57.33,
+            282.0,
+            10.67,
+            10.0
+          ]
+        },
+        {
+          "label": "搜索图标",
+          "en": "Search Icon",
+          "rect": [
+            5.33,
+            87.33,
+            10.67,
+            10.67
+          ]
+        },
+        {
+          "label": "搜索提示",
+          "en": "Search Hint",
+          "rect": [
+            27.33,
+            88.0,
+            44.0,
+            10.0
+          ]
+        },
+        {
+          "label": "常规画笔箭头",
+          "en": "General Brushes Disclosure",
+          "rect": [
+            9.33,
+            152.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "常规画笔文件夹",
+          "en": "General Brushes Folder",
+          "rect": [
+            20.67,
+            150.67,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "常规画笔文字",
+          "en": "General Brushes Label",
+          "rect": [
+            44.67,
+            150.67,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "干介质画笔箭头",
+          "en": "Dry Media Brushes Disclosure",
+          "rect": [
+            9.33,
+            181.33,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "干介质画笔文件夹",
+          "en": "Dry Media Brushes Folder",
+          "rect": [
+            20.67,
+            179.33,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "干介质画笔文字",
+          "en": "Dry Media Brushes Label",
+          "rect": [
+            44.67,
+            180.0,
+            59.33,
+            11.33
+          ]
+        },
+        {
+          "label": "湿介质画笔箭头",
+          "en": "Wet Media Brushes Disclosure",
+          "rect": [
+            9.33,
+            210.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "湿介质画笔文件夹",
+          "en": "Wet Media Brushes Folder",
+          "rect": [
+            20.67,
+            208.67,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "湿介质画笔文字",
+          "en": "Wet Media Brushes Label",
+          "rect": [
+            44.67,
+            208.67,
+            59.33,
+            11.33
+          ]
+        },
+        {
+          "label": "特殊效果画笔箭头",
+          "en": "Special Effects Brushes Disclosure",
+          "rect": [
+            9.33,
+            239.33,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "特殊效果画笔文件夹",
+          "en": "Special Effects Brushes Folder",
+          "rect": [
+            20.67,
+            237.33,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "特殊效果画笔文字",
+          "en": "Special Effects Brushes Label",
+          "rect": [
+            44.67,
+            238.0,
+            71.33,
+            11.33
+          ]
+        }
+      ],
+      "containers": [
+        {
+          "label": "缩略图滑轨",
+          "en": "Thumbnail Size Track",
+          "background": "#575757",
+          "rect": [
+            8.67,
+            278.0,
+            240.0,
+            3.33
+          ]
+        },
+        {
+          "label": "搜索框",
+          "en": "Search Field",
+          "background": "#292929",
+          "rect": [
+            20.67,
+            82.0,
+            204.0,
+            22.0
+          ]
+        },
+        {
+          "label": "最近使用区",
+          "en": "Recently Used",
+          "background": "#2B2B2B",
+          "rect": [
+            0.67,
+            108.0,
+            224.0,
+            32.0
+          ]
+        },
+        {
+          "label": "常规画笔行",
+          "en": "General Brushes Row",
+          "background": "#262626",
+          "rect": [
+            1.33,
+            142.67,
+            383.33,
+            27.33
+          ]
+        },
+        {
+          "label": "干介质画笔行",
+          "en": "Dry Media Brushes Row",
+          "background": "#262626",
+          "rect": [
+            1.33,
+            171.33,
+            383.33,
+            27.33
+          ]
+        },
+        {
+          "label": "湿介质画笔行",
+          "en": "Wet Media Brushes Row",
+          "background": "#262626",
+          "rect": [
+            1.33,
+            200.67,
+            383.33,
+            27.33
+          ]
+        },
+        {
+          "label": "特殊效果画笔行",
+          "en": "Special Effects Brushes Row",
+          "background": "#262626",
+          "rect": [
+            1.33,
+            229.33,
+            383.33,
+            27.33
           ]
         }
       ]
@@ -215,7 +560,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "ScrollBar",
@@ -226,7 +572,8 @@
             16.0,
             128.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Edit",
@@ -242,7 +589,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Search Brushes"
         },
         {
           "kind": "Edit",
@@ -258,7 +606,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Brush Size"
         }
       ],
       "frequentColors": [
@@ -296,7 +645,8 @@
             278.0,
             64.0,
             13.33
-          ]
+          ],
+          "en": "Thumbnail Size Slider"
         },
         {
           "label": "组",
@@ -305,7 +655,8 @@
             278.0,
             12.0,
             10.67
-          ]
+          ],
+          "en": "New Group"
         },
         {
           "label": "新建",
@@ -314,7 +665,8 @@
             277.33,
             10.67,
             12.0
-          ]
+          ],
+          "en": "New Preset"
         },
         {
           "label": "删除",
@@ -323,6 +675,344 @@
             277.33,
             10.67,
             12.0
+          ],
+          "en": "Delete"
+        }
+      ],
+      "ink": [
+        {
+          "label": "画笔设置文字",
+          "en": "Brush Settings Tab",
+          "rect": [
+            10.0,
+            7.33,
+            44.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "画笔文字",
+          "en": "Brushes Tab",
+          "rect": [
+            72.0,
+            7.33,
+            22.0,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            179.33,
+            11.33,
+            9.33,
+            7.33
+          ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            198.0,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            209.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "大小文字",
+          "en": "Size",
+          "rect": [
+            7.33,
+            40.0,
+            27.33,
+            11.33
+          ]
+        },
+        {
+          "label": "大小旁的箭头",
+          "en": "Arrow Beside Size",
+          "rect": [
+            94.67,
+            40.0,
+            13.33,
+            12.0
+          ]
+        },
+        {
+          "label": "大小框",
+          "en": "Size Field",
+          "rect": [
+            118.0,
+            34.67,
+            66.0,
+            22.0
+          ]
+        },
+        {
+          "label": "画笔图标",
+          "en": "Brush Icon",
+          "rect": [
+            196.67,
+            47.33,
+            18.0,
+            17.33
+          ]
+        },
+        {
+          "label": "大小滑轨",
+          "en": "Size Slider",
+          "rect": [
+            8.67,
+            63.33,
+            166.0,
+            3.33
+          ]
+        },
+        {
+          "label": "缩略图滑块",
+          "en": "Thumbnail Size Thumb",
+          "rect": [
+            17.33,
+            282.0,
+            10.67,
+            10.0
+          ]
+        },
+        {
+          "label": "搜索图标",
+          "en": "Search Icon",
+          "rect": [
+            5.33,
+            87.33,
+            10.67,
+            10.67
+          ]
+        },
+        {
+          "label": "搜索提示",
+          "en": "Search Hint",
+          "rect": [
+            27.33,
+            88.0,
+            44.0,
+            10.0
+          ]
+        },
+        {
+          "label": "常规画笔箭头",
+          "en": "General Brushes Disclosure",
+          "rect": [
+            9.33,
+            152.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "常规画笔文件夹",
+          "en": "General Brushes Folder",
+          "rect": [
+            20.67,
+            150.67,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "常规画笔文字",
+          "en": "General Brushes Label",
+          "rect": [
+            44.67,
+            150.67,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "干介质画笔箭头",
+          "en": "Dry Media Brushes Disclosure",
+          "rect": [
+            9.33,
+            181.33,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "干介质画笔文件夹",
+          "en": "Dry Media Brushes Folder",
+          "rect": [
+            20.67,
+            179.33,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "干介质画笔文字",
+          "en": "Dry Media Brushes Label",
+          "rect": [
+            44.67,
+            180.0,
+            59.33,
+            11.33
+          ]
+        },
+        {
+          "label": "湿介质画笔箭头",
+          "en": "Wet Media Brushes Disclosure",
+          "rect": [
+            9.33,
+            210.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "湿介质画笔文件夹",
+          "en": "Wet Media Brushes Folder",
+          "rect": [
+            20.67,
+            208.67,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "湿介质画笔文字",
+          "en": "Wet Media Brushes Label",
+          "rect": [
+            44.67,
+            208.67,
+            59.33,
+            11.33
+          ]
+        },
+        {
+          "label": "特殊效果画笔箭头",
+          "en": "Special Effects Brushes Disclosure",
+          "rect": [
+            9.33,
+            239.33,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "特殊效果画笔文件夹",
+          "en": "Special Effects Brushes Folder",
+          "rect": [
+            20.67,
+            237.33,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "特殊效果画笔文字",
+          "en": "Special Effects Brushes Label",
+          "rect": [
+            44.67,
+            238.0,
+            71.33,
+            11.33
+          ]
+        }
+      ],
+      "containers": [
+        {
+          "label": "缩略图滑轨",
+          "en": "Thumbnail Size Track",
+          "background": "#575757",
+          "rect": [
+            8.67,
+            278.0,
+            64.0,
+            3.33
+          ]
+        },
+        {
+          "label": "搜索框",
+          "en": "Search Field",
+          "background": "#292929",
+          "rect": [
+            20.67,
+            82.0,
+            204.0,
+            22.0
+          ]
+        },
+        {
+          "label": "最近使用区",
+          "en": "Recently Used",
+          "background": "#2B2B2B",
+          "rect": [
+            0.67,
+            108.0,
+            224.0,
+            32.0
+          ]
+        },
+        {
+          "label": "常规画笔行",
+          "en": "General Brushes Row",
+          "background": "#262626",
+          "rect": [
+            1.33,
+            142.67,
+            207.33,
+            27.33
+          ]
+        },
+        {
+          "label": "干介质画笔行",
+          "en": "Dry Media Brushes Row",
+          "background": "#262626",
+          "rect": [
+            1.33,
+            171.33,
+            207.33,
+            27.33
+          ]
+        },
+        {
+          "label": "湿介质画笔行",
+          "en": "Wet Media Brushes Row",
+          "background": "#262626",
+          "rect": [
+            1.33,
+            200.67,
+            207.33,
+            27.33
+          ]
+        },
+        {
+          "label": "特殊效果画笔行",
+          "en": "Special Effects Brushes Row",
+          "background": "#262626",
+          "rect": [
+            1.33,
+            229.33,
+            207.33,
+            27.33
           ]
         }
       ]
@@ -346,7 +1036,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "ScrollBar",
@@ -357,7 +1048,8 @@
             16.0,
             128.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Edit",
@@ -373,7 +1065,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Search Brushes"
         },
         {
           "kind": "Edit",
@@ -389,7 +1082,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Brush Size"
         }
       ],
       "frequentColors": [
@@ -427,7 +1121,8 @@
             278.0,
             360.0,
             13.33
-          ]
+          ],
+          "en": "Thumbnail Size Slider"
         },
         {
           "label": "组",
@@ -436,7 +1131,8 @@
             278.0,
             12.0,
             10.67
-          ]
+          ],
+          "en": "New Group"
         },
         {
           "label": "新建",
@@ -445,7 +1141,8 @@
             277.33,
             10.67,
             12.0
-          ]
+          ],
+          "en": "New Preset"
         },
         {
           "label": "删除",
@@ -454,6 +1151,344 @@
             277.33,
             10.67,
             12.0
+          ],
+          "en": "Delete"
+        }
+      ],
+      "ink": [
+        {
+          "label": "画笔设置文字",
+          "en": "Brush Settings Tab",
+          "rect": [
+            10.0,
+            7.33,
+            44.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "画笔文字",
+          "en": "Brushes Tab",
+          "rect": [
+            72.0,
+            7.33,
+            22.0,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            476.0,
+            11.33,
+            9.33,
+            7.33
+          ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            494.67,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            505.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "大小文字",
+          "en": "Size",
+          "rect": [
+            7.33,
+            40.0,
+            27.33,
+            11.33
+          ]
+        },
+        {
+          "label": "大小旁的箭头",
+          "en": "Arrow Beside Size",
+          "rect": [
+            94.67,
+            40.0,
+            13.33,
+            12.0
+          ]
+        },
+        {
+          "label": "大小框",
+          "en": "Size Field",
+          "rect": [
+            118.0,
+            34.67,
+            66.0,
+            22.0
+          ]
+        },
+        {
+          "label": "画笔图标",
+          "en": "Brush Icon",
+          "rect": [
+            196.67,
+            47.33,
+            18.0,
+            17.33
+          ]
+        },
+        {
+          "label": "大小滑轨",
+          "en": "Size Slider",
+          "rect": [
+            8.67,
+            63.33,
+            166.0,
+            3.33
+          ]
+        },
+        {
+          "label": "缩略图滑块",
+          "en": "Thumbnail Size Thumb",
+          "rect": [
+            84.67,
+            282.0,
+            10.67,
+            10.0
+          ]
+        },
+        {
+          "label": "搜索图标",
+          "en": "Search Icon",
+          "rect": [
+            5.33,
+            87.33,
+            10.67,
+            10.67
+          ]
+        },
+        {
+          "label": "搜索提示",
+          "en": "Search Hint",
+          "rect": [
+            27.33,
+            88.0,
+            44.0,
+            10.0
+          ]
+        },
+        {
+          "label": "常规画笔箭头",
+          "en": "General Brushes Disclosure",
+          "rect": [
+            9.33,
+            152.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "常规画笔文件夹",
+          "en": "General Brushes Folder",
+          "rect": [
+            20.67,
+            150.67,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "常规画笔文字",
+          "en": "General Brushes Label",
+          "rect": [
+            44.67,
+            150.67,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "干介质画笔箭头",
+          "en": "Dry Media Brushes Disclosure",
+          "rect": [
+            9.33,
+            181.33,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "干介质画笔文件夹",
+          "en": "Dry Media Brushes Folder",
+          "rect": [
+            20.67,
+            179.33,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "干介质画笔文字",
+          "en": "Dry Media Brushes Label",
+          "rect": [
+            44.67,
+            180.0,
+            59.33,
+            11.33
+          ]
+        },
+        {
+          "label": "湿介质画笔箭头",
+          "en": "Wet Media Brushes Disclosure",
+          "rect": [
+            9.33,
+            210.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "湿介质画笔文件夹",
+          "en": "Wet Media Brushes Folder",
+          "rect": [
+            20.67,
+            208.67,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "湿介质画笔文字",
+          "en": "Wet Media Brushes Label",
+          "rect": [
+            44.67,
+            208.67,
+            59.33,
+            11.33
+          ]
+        },
+        {
+          "label": "特殊效果画笔箭头",
+          "en": "Special Effects Brushes Disclosure",
+          "rect": [
+            9.33,
+            239.33,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "特殊效果画笔文件夹",
+          "en": "Special Effects Brushes Folder",
+          "rect": [
+            20.67,
+            237.33,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "特殊效果画笔文字",
+          "en": "Special Effects Brushes Label",
+          "rect": [
+            44.67,
+            238.0,
+            71.33,
+            11.33
+          ]
+        }
+      ],
+      "containers": [
+        {
+          "label": "缩略图滑轨",
+          "en": "Thumbnail Size Track",
+          "background": "#575757",
+          "rect": [
+            8.67,
+            278.0,
+            360.0,
+            3.33
+          ]
+        },
+        {
+          "label": "搜索框",
+          "en": "Search Field",
+          "background": "#292929",
+          "rect": [
+            20.67,
+            82.0,
+            204.0,
+            22.0
+          ]
+        },
+        {
+          "label": "最近使用区",
+          "en": "Recently Used",
+          "background": "#2B2B2B",
+          "rect": [
+            0.67,
+            108.0,
+            224.0,
+            32.0
+          ]
+        },
+        {
+          "label": "常规画笔行",
+          "en": "General Brushes Row",
+          "background": "#262626",
+          "rect": [
+            1.33,
+            142.67,
+            503.33,
+            27.33
+          ]
+        },
+        {
+          "label": "干介质画笔行",
+          "en": "Dry Media Brushes Row",
+          "background": "#262626",
+          "rect": [
+            1.33,
+            171.33,
+            503.33,
+            27.33
+          ]
+        },
+        {
+          "label": "湿介质画笔行",
+          "en": "Wet Media Brushes Row",
+          "background": "#262626",
+          "rect": [
+            1.33,
+            200.67,
+            503.33,
+            27.33
+          ]
+        },
+        {
+          "label": "特殊效果画笔行",
+          "en": "Special Effects Brushes Row",
+          "background": "#262626",
+          "rect": [
+            1.33,
+            229.33,
+            503.33,
+            27.33
           ]
         }
       ]
