@@ -95,7 +95,7 @@ Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。�
 | 抓手 | [11.33, 226.67, 16.67, 17.33] |
 | 缩放 | [11.33, 252.67, 16.0, 16.67] |
 | 滑轨 1 | [2298.67, 278.0, 226.67, 3.33] |
-| 滑轨 2 | [2312.67, 533.34, 202.67, 3.33] |
+| 滑轨 2 | [2312.67, 533.33, 202.67, 3.33] |
 | 滑轨 3 | [2312.67, 654.0, 202.67, 3.33] |
 | 滑轨 4 | [2312.67, 712.0, 202.67, 3.33] |
 | 滑轨 5 | [2312.67, 770.0, 202.67, 3.33] |
@@ -182,12 +182,12 @@ Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。�
 | 缩放 | [11.33, 252.67, 16.0, 16.67] |
 | 净化颜色 | [2301.33, 918.0, 65.33, 12.0] |
 | 滑轨 1 | [2298.67, 278.0, 226.67, 3.33] |
-| 滑轨 2 | [2312.67, 533.34, 202.67, 3.33] |
+| 滑轨 2 | [2312.67, 533.33, 202.67, 3.33] |
 | 滑轨 3 | [2312.67, 654.0, 202.67, 3.33] |
 | 滑轨 4 | [2312.67, 712.0, 202.67, 3.33] |
 | 滑轨 5 | [2312.67, 770.0, 202.67, 3.33] |
 | 滑轨 6 | [2308.67, 828.0, 206.67, 3.33] |
-| 滑轨 7 | [2308.67, 971.34, 206.67, 3.33] |
+| 滑轨 7 | [2308.67, 971.33, 206.67, 3.33] |
 
 常见颜色依像素数排序为 #191919、#323232、#FFFFFF、#292929、#262626、#0D66D0、#3669AD。
 
@@ -198,3 +198,104 @@ Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。�
 | 控件 | 本机截图 | 宽 × 高（px） |
 | --- | --- | --- |
 | 输出到 | choices-select-and-mask-1.png | 164.67 × 108.67 |
+
+## 控件中英文和显示状态
+
+下表合并输出设置收起和展开时的读数。英文为对照译名。输出到的六行选项见同名 JSON。
+实时调整同时为勾选和灰显。未勾净化颜色时，数量框灰显且空白，滑轨上没见到亮色指针。[数量启用后的变化](select-and-mask-limits.md)见 PS-SELECTANDMASKLIMIT-009。
+
+| 控件 | 英文对照 | 类型 | 显示或状态 | 启用 |
+| --- | --- | --- | --- | --- |
+| 取消 | Cancel | Button |  | 是 |
+| 确定 | OK | Button |  | 是 |
+| 属性滚动条 | Properties Scroll Bar | ScrollBar |  | 否 |
+| 输出设置 | Output Settings | Static |  | 是 |
+| 反相 | Invert | Button |  | 是 |
+| 清除选区 | Clear Selection | Button |  | 是 |
+| 移动边缘 | Shift Edge | Edit | 0% | 是 |
+| 移动边缘 | Shift Edge | Static |  | 是 |
+| 对比度 | Contrast | Edit | 0% | 是 |
+| 对比度 | Contrast | Static |  | 是 |
+| 羽化 | Feather | Edit | 0.0 像素 | 是 |
+| 羽化 | Feather | Static |  | 是 |
+| 平滑 | Smooth | Edit | 0 | 是 |
+| 平滑 | Smooth | Static |  | 是 |
+| 全局调整 | Global Refinements | Static |  | 是 |
+| 半径 | Radius | Edit | 0 像素 | 是 |
+| 半径 | Radius | Static |  | 是 |
+| 边缘检测 | Edge Detection | Static |  | 是 |
+| 调整模式 | Refine Mode | Static |  | 是 |
+| 预设 | Preset | Static |  | 是 |
+| 预设 | Preset | ComboBox | 默认值 | 是 |
+| 透明度 | Transparency | Edit | 20% | 是 |
+| 透明度 | Transparency | Static |  | 是 |
+| 高品质预览 | High Quality Preview | Button | 未勾选 | 是 |
+| 实时调整 | Real-Time Refinement | Button | 勾选 | 否 |
+| 显示原稿 (P) | Show Original (P) | Button | 未勾选 | 是 |
+| 显示边缘 (J) | Show Edge (J) | Button | 未勾选 | 是 |
+| 视图 | View | Static |  | 是 |
+| 调整细线 | Refine Hair | Button |  | 是 |
+| 选择主体 | Select Subject | Button |  | 是 |
+| 笔尖大小 | Brush Tip Size | Edit | 13 | 是 |
+| 大小 | Size | Static |  | 是 |
+| 预览画布 | Preview Canvas | Static |  | 是 |
+| 视图缩放 | View Zoom | Edit | 100% | 是 |
+| 视图水平滚动条 | Horizontal View Scroll Bar | ScrollBar |  | 是 |
+| 视图垂直滚动条 | Vertical View Scroll Bar | ScrollBar |  | 是 |
+| 返回 | Back | 自绘 |  | — |
+| 笔尖图标和下拉 | Brush Tip and Menu | 自绘 |  | — |
+| 添加 | Add | 自绘 | 选中 | — |
+| 减去 | Subtract | 自绘 | 未选 | — |
+| 对所有图层取样 | Sample All Layers | 自绘 | 未勾选 | — |
+| 选择主体下拉 | Select Subject Menu | 自绘 |  | — |
+| 视图缩略图 | View Thumbnail | 自绘 |  | — |
+| 记住设置 | Remember Settings | 自绘 | 未勾选 | — |
+| 颜色识别和对象识别 | Color Aware and Object Aware | 自绘 |  | — |
+| 智能半径 | Smart Radius | 自绘 | 未勾选 | — |
+| 快速选择 | Quick Selection | 自绘 | 选中 | — |
+| 调整边缘画笔 | Refine Edge Brush | 自绘 |  | — |
+| 画笔 | Brush | 自绘 |  | — |
+| 对象选择 | Object Selection | 自绘 |  | — |
+| 套索 | Lasso | 自绘 |  | — |
+| 抓手 | Hand | 自绘 |  | — |
+| 缩放 | Zoom | 自绘 |  | — |
+| 输出到 | Output To | ComboBox | 选区 | 是 |
+| 输出到 | Output To | Static |  | 是 |
+| 数量 | Amount | Edit | 空白 | 否 |
+| 数量 | Amount | Static |  | 否 |
+| 净化颜色 | Decontaminate Colors | 自绘 | 未勾选 | — |
+
+### 自绘区域补测
+
+矩形按左、上、宽、高折算到 100% px，原点为各图左上角。量文字和标记的可见范围，不据此推算可点击范围。
+
+| 样本 | 标记 | 英文对照 | 可见边界 |
+| --- | --- | --- | --- |
+| select-and-mask.png | 视图模式 | View Mode | 2313.33, 115.33, 47.33, 11.33 |
+| select-and-mask.png | 颜色识别 | Color Aware | 2325.33, 439.33, 52.0, 12.67 |
+| select-and-mask.png | 对象识别 | Object Aware | 2446.67, 440.0, 52.0, 12.0 |
+| select-and-mask.png | 调整模式折叠箭头 | Refine Mode Disclosure | 2291.33, 418.0, 8.0, 4.67 |
+| select-and-mask.png | 边缘检测折叠箭头 | Edge Detection Disclosure | 2291.33, 479.33, 8.0, 4.67 |
+| select-and-mask.png | 全局调整折叠箭头 | Global Refinements Disclosure | 2291.33, 602.0, 8.0, 4.67 |
+| select-and-mask.png | 输出设置折叠箭头 | Output Settings Disclosure | 2293.33, 898.0, 3.33, 9.33 |
+| select-and-mask-output.png | 视图模式 | View Mode | 2313.33, 115.33, 47.33, 11.33 |
+| select-and-mask-output.png | 颜色识别 | Color Aware | 2325.33, 439.33, 52.0, 12.67 |
+| select-and-mask-output.png | 对象识别 | Object Aware | 2446.67, 440.0, 52.0, 12.0 |
+| select-and-mask-output.png | 调整模式折叠箭头 | Refine Mode Disclosure | 2291.33, 418.0, 8.0, 4.67 |
+| select-and-mask-output.png | 边缘检测折叠箭头 | Edge Detection Disclosure | 2291.33, 479.33, 8.0, 4.67 |
+| select-and-mask-output.png | 全局调整折叠箭头 | Global Refinements Disclosure | 2291.33, 602.0, 8.0, 4.67 |
+| select-and-mask-output.png | 输出设置折叠箭头 | Output Settings Disclosure | 2291.33, 900.0, 8.0, 4.67 |
+
+### 输出设置展开后的滑轨与指针
+
+前六个指针在两种状态中的位置相同。指针按灰度超过 155 的像素量。范围只对应各用例的输入状态。
+
+| 参数 | 滑轨 | 指针 | 范围 | 依据 |
+| --- | --- | --- | --- | --- |
+| 透明度 | 2298.67, 278.0, 226.67, 3.33 | 2338.0, 277.33, 10.0, 9.33 | 0 至 100 % | PS-SELECTANDMASKLIMIT-002 |
+| 半径 | 2312.67, 533.33, 202.67, 3.33 | 2303.33, 532.67, 9.33, 9.33 | 0 至 250 px | PS-SELECTANDMASKLIMIT-003 |
+| 平滑 | 2312.67, 654.0, 202.67, 3.33 | 2303.33, 653.33, 9.33, 9.33 | 0 至 100 | PS-SELECTANDMASKLIMIT-004 |
+| 羽化 | 2312.67, 712.0, 202.67, 3.33 | 2303.33, 711.33, 9.33, 9.33 | 0 至 1000 px | PS-SELECTANDMASKLIMIT-005 |
+| 对比度 | 2312.67, 770.0, 202.67, 3.33 | 2303.33, 769.33, 9.33, 9.33 | 0 至 100 % | PS-SELECTANDMASKLIMIT-006 |
+| 移动边缘 | 2308.67, 828.0, 206.67, 3.33 | 2407.33, 827.33, 9.33, 9.33 | -100 至 100 % | PS-SELECTANDMASKLIMIT-007 |
+| 数量 | 2308.67, 971.33, 206.67, 3.33 | — | 0 至 100 % | PS-SELECTANDMASKLIMIT-008 |
