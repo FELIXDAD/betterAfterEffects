@@ -550,6 +550,11 @@ impl Workspace {
         self.settings.is_open()
     }
 
+    /// The page Preferences shows.
+    pub fn preferences_page(&self) -> &'static str {
+        self.settings.page()
+    }
+
     pub fn settings_draft(&self) -> &bae_prefs::Preferences {
         self.settings.draft()
     }
