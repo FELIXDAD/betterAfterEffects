@@ -328,6 +328,10 @@ impl EditSession {
     /// As the project is now: what is gone is not open and not selected any more. A
     /// project that has a sequence shows one. Nothing is done where nothing changed.
     pub fn sync(&mut self, stage: &Stage) {
+        if self.fade().is_none() {
+            // (It does not come back once the other selection is gone.)
+            self.fade = None;
+        }
         let read = |p: &PrimPath| self.timelines.contains_key(p);
         if self.synced == Some(stage.revision()) && self.active.as_ref().is_none_or(read) {
             return;
@@ -377,8 +381,7 @@ impl EditSession {
         if self.active.as_ref() != Some(sequence) {
             self.transport.stop();
             self.active = Some(sequence.clone());
-            self.selected.clear();
-            self.points = None;
+            self.pick_fade(None);
             self.synced = None;
         }
     }
@@ -388,8 +391,7 @@ impl EditSession {
         if self.active.as_ref() == Some(sequence) {
             self.transport.stop();
             self.active = self.open.last().cloned();
-            self.selected.clear();
-            self.points = None;
+            self.pick_fade(None);
             self.synced = None;
         }
     }
