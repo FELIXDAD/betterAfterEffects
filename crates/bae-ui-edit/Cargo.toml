@@ -9,6 +9,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+bae-anim.workspace = true
 bae-app.workspace = true
 bae-edit.workspace = true
 bae-effects.workspace = true
@@ -17,6 +18,7 @@ bae-import.workspace = true
 bae-interop-edit.workspace = true
 bae-media.workspace = true
 bae-model.workspace = true
+bae-motion.workspace = true
 bae-prefs.workspace = true
 bae-render = { workspace = true, features = ["media"] }
 bae-ui.workspace = true
@@ -25,9 +27,6 @@ egui.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
-
-[dev-dependencies]
-bae-motion.workspace = true
 
 [lints]
 workspace = true

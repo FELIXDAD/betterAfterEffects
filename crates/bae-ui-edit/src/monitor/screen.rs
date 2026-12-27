@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use bae_anim::AttrOverride;
 use bae_app::Registry;
 use bae_gpu::viewport::{ViewportTextureId, ViewportTextureRegistry};
 use bae_gpu::{GpuContext, wgpu};
@@ -40,6 +41,8 @@ struct Scene {
     path: PrimPath,
     /// Every how many pixels.
     step: u32,
+    /// Values that are dragged and not written yet.
+    held: Vec<AttrOverride>,
 }
 
 /// What a monitor asks for.
@@ -48,6 +51,7 @@ pub(crate) struct Wanted<'a> {
     pub project: Option<PathBuf>,
     pub path: &'a PrimPath,
     pub step: u32,
+    pub held: Vec<AttrOverride>,
     pub at: Time,
     pub frame: Time,
     /// How fast it plays; 0: not at all.
@@ -125,6 +129,7 @@ impl Screen {
             s.revision == w.stage.revision()
                 && s.path == *w.path
                 && s.step == w.step
+                && s.held == w.held
                 && s.project == w.project
         });
         if !known {
@@ -134,6 +139,7 @@ impl Screen {
                 project: w.project.clone(),
                 path: w.path.clone(),
                 step: w.step,
+                held: w.held.clone(),
             }));
         }
         let still = w.speed == 0.0;
@@ -395,6 +401,7 @@ impl Painter {
             plays,
         };
         self.renderer.set_continuous_preview(plays);
+        self.anim.set_overrides(scene.held.clone());
         with_reading(reading, || {
             let comp = self.anim.evaluate(stage, &scene.path, time)?;
             let mut frames = EvaluatorFrames {
@@ -483,6 +490,7 @@ mod tests {
                 project: None,
                 path: &path,
                 step: 1,
+                held: Vec::new(),
                 at: s(at),
                 frame: s(0.04),
                 speed,

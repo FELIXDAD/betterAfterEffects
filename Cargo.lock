@@ -1369,6 +1369,7 @@ dependencies = [
 name = "bae-ui-edit"
 version = "0.2.5"
 dependencies = [
+ "bae-anim",
  "bae-app",
  "bae-edit",
  "bae-effects",

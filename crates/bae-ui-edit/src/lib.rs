@@ -6,6 +6,7 @@
 //! layout below.
 
 mod actions;
+mod controls;
 mod craft;
 mod effects;
 mod face;
@@ -112,6 +113,14 @@ impl AppModule for EditUiModule {
                     let (session, lists) = (session.clone(), lists.clone());
                     Box::new(effects::EffectsPanel::new(session, lists))
                 }),
+                // Covers in part: `pr:PR-FX-003`: no presets, no masks, only one clip at a time
+                // Covers in part: `pr:PR-FX-004`: not in the picture
+                // Covers in part: `pr:panel/effect-controls`: no menu of its own, no controls of the source
+                "edit_effect_controls" => PanelKind::new(*title, move |_| {
+                    let (session, lists) = (session.clone(), lists.clone());
+                    Box::new(controls::ControlsPanel::new(session, lists))
+                })
+                .edits_project(),
                 // Covers in part: `pr:panel/tools`: ten tools, not in groups
                 "edit_tools" => PanelKind::new(*title, move |_| {
                     Box::new(tools::ToolsPanel::new(session.clone()))

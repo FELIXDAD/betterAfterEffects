@@ -83,7 +83,13 @@ fn shown(session: &EditSession) -> Option<[Option<Clip>; 2]> {
     out.iter().any(Option::is_some).then_some(out)
 }
 
-fn param(id: u32, name: &str, attr: &str, kind: ParamKind, default: Option<Value>) -> EffectParamDef {
+fn param(
+    id: u32,
+    name: &str,
+    attr: &str,
+    kind: ParamKind,
+    default: Option<Value>,
+) -> EffectParamDef {
     EffectParamDef {
         id,
         name: name.to_owned(),
@@ -129,7 +135,13 @@ fn later(mut param: EffectParamDef) -> EffectParamDef {
 fn of_picture(session: &EditSession, middle: [[f64; 2]; 2], uniform: bool) -> Vec<Arc<EffectDef>> {
     let float = |v: f64| Some(Value::Float(v));
     let crop = |id, name: &str, attr: &str| {
-        param(id, name, attr, slider((0.0, 100.0), 1, "percent"), float(0.0))
+        param(
+            id,
+            name,
+            attr,
+            slider((0.0, 100.0), 1, "percent"),
+            float(0.0),
+        )
     };
     let point = |id, name: &str, attr: &str, at: [f64; 2]| {
         param(id, name, attr, ParamKind::Point, Some(Value::Vec2(at)))
@@ -148,7 +160,13 @@ fn of_picture(session: &EditSession, middle: [[f64; 2]; 2], uniform: bool) -> Ve
         scale(HEIGHT, if uniform { "Scale" } else { "Scale Height" }),
         width,
         checkbox,
-        param(5, "Rotation", "transform:rotation", ParamKind::Angle, float(0.0)),
+        param(
+            5,
+            "Rotation",
+            "transform:rotation",
+            ParamKind::Angle,
+            float(0.0),
+        ),
         point(6, "Anchor Point", "transform:anchor_point", middle[1]),
         param(
             7,
@@ -179,7 +197,13 @@ fn of_picture(session: &EditSession, middle: [[f64; 2]; 2], uniform: bool) -> Ve
             blend
         },
     ];
-    let speed = param(31, "Speed", "speed", slider((0.0, 10_000.0), 2, "percent"), None);
+    let speed = param(
+        31,
+        "Speed",
+        "speed",
+        slider((0.0, 10_000.0), 2, "percent"),
+        None,
+    );
     vec![
         fixed("motion", "Motion", motion),
         fixed("opacity", "Opacity", opacity),
@@ -193,7 +217,11 @@ fn of_sound() -> Vec<Arc<EffectDef>> {
     let pan = slider((-100.0, 100.0), 1, "none");
     let float = |v: f64| Some(Value::Float(v));
     vec![
-        fixed("volume", "Volume", vec![param(41, "Level", LEVEL, db(), float(0.0))]),
+        fixed(
+            "volume",
+            "Volume",
+            vec![param(41, "Level", LEVEL, db(), float(0.0))],
+        ),
         fixed(
             "channels",
             "Channel Volume",
@@ -460,7 +488,11 @@ impl ControlsSide for Side<'_> {
         let (HEIGHT | WIDTH, Some(Value::Vec2(both))) = (row.param.id, value) else {
             return None;
         };
-        let uniform = !row.def.params.iter().any(|p| p.id == WIDTH && !p.flags.disabled);
+        let uniform = !row
+            .def
+            .params
+            .iter()
+            .any(|p| p.id == WIDTH && !p.flags.disabled);
         let side = usize::from(row.param.id == HEIGHT);
         let id = ui.id().with(("scale", row.param.id));
         let name = tr(&row.param.name).to_owned();
@@ -585,7 +617,10 @@ impl Panel for ControlsPanel {
         self.lanes.ruler(ui, ruler, &span);
         let rows = Rect::from_min_max(
             pos2(whole.left(), whole.top() + TOP),
-            pos2(whole.right(), (whole.bottom() - BELOW).max(whole.top() + TOP)),
+            pos2(
+                whole.right(),
+                (whole.bottom() - BELOW).max(whole.top() + TOP),
+            ),
         );
         let known = registries(cx.resources);
         let shown = Shown {
@@ -623,7 +658,13 @@ impl Panel for ControlsPanel {
         let low = Rect::from_x_y_ranges(whole.x_range(), rows.bottom()..=whole.bottom());
         let time = timecode::timecode(t.sequence.frame_rate, span.now + span.zero);
         let place = pos2(low.left() + 18.0, low.center().y);
-        p.text(place, Align2::LEFT_CENTER, time, theme::font(12.0), colors::ACCENT);
+        p.text(
+            place,
+            Align2::LEFT_CENTER,
+            time,
+            theme::font(12.0),
+            colors::ACCENT,
+        );
         let bar = Rect::from_x_y_ranges(
             span.x.min - 6.0..=span.x.max + 6.0,
             low.center().y - 6.0..=low.center().y + 6.0,

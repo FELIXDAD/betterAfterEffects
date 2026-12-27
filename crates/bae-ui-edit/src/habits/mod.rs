@@ -45,6 +45,8 @@ pub struct Habits {
     /// Of the Project panel.
     pub columns: &'static [Column],
     pub colors: Colors,
+    /// The blend modes of a clip: how the project says them and what they are called.
+    pub blends: &'static [(&'static str, &'static str)],
     /// The default transitions, of pictures and of sounds, until the user has others.
     pub fades: [&'static str; 2],
     /// The colours of markers and what they are called, by their number.

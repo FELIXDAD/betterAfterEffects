@@ -9,6 +9,7 @@ use bae_app::Resources;
 use bae_edit::query::{TrackInfo, TrackKind};
 use bae_edit::{Edge, Timeline, Trim, nearest_frame, query};
 use bae_model::{PrimPath, PrimType, Stage, Time, TimeRange};
+use bae_ui_panels::values::Scrub;
 
 use crate::habits::{Habits, PREMIERE};
 use crate::play::Transport;
@@ -270,6 +271,10 @@ pub struct EditSession {
     pub points: Option<Points>,
     /// A transition that is selected, while nothing else is ([`EditSession::fade`]).
     fade: Option<PrimPath>,
+    /// Effects that are selected in Effect Controls.
+    pub(crate) effects: Vec<PrimPath>,
+    /// A value that is dragged there, and is not in the project yet.
+    pub(crate) scrub: Option<Scrub>,
     pub tool: Tool,
     /// Dragged things stick to edges (Snap in Timeline).
     pub snap: bool,
@@ -307,6 +312,8 @@ impl Default for EditSession {
             items: Vec::new(),
             points: None,
             fade: None,
+            effects: Vec::new(),
+            scrub: None,
             tool: Tool::default(),
             snap: true,
             linked: true,
@@ -527,6 +534,8 @@ impl EditSession {
     /// While it plays: the playhead is where the sound is. Every panel that shows it says so
     /// first.
     pub(crate) fn tick(&mut self, stage: &Stage, resources: &Resources, ctx: &egui::Context) {
+        let there = |s: &Scrub| crate::controls::arrived(s, stage.revision());
+        self.scrub = self.scrub.take().filter(|s| !there(s));
         self.sync(stage);
         self.held = ctx.input(|i| self.habits.shuttle_keys.map(|key| i.key_down(key)));
         if self
@@ -641,6 +650,12 @@ impl EditSession {
             let on = !view.patch[usize::from(sound)].off;
             on.then(|| t.tracks[track].info.path.clone())
         })
+    }
+
+    /// What is dragged and not written yet, for the pictures.
+    pub(crate) fn held_back(&self, stage: &Stage) -> Vec<bae_anim::AttrOverride> {
+        let held = self.scrub.as_ref().map(|s| s.overrides(stage));
+        held.unwrap_or_default()
     }
 
     /// The transition that is selected.
