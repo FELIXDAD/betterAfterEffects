@@ -38,6 +38,8 @@ parking_lot = { workspace = true, optional = true }
 bae-interop-photo = { path = ".", features = ["render"] }
 bae-interop-psd.workspace = true
 bae-motion.workspace = true
+# The .psd as footage, to compare with.
+bae-render = { workspace = true, features = ["media"] }
 serde_json.workspace = true
 tempfile.workspace = true
 
