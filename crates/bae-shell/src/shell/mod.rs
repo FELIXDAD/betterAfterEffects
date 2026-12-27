@@ -868,7 +868,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         if let Err(problem) = updates.finish(true, project.clone()) {
             tracing::error!("the new version is not installed: {problem:?}");
             rfd::MessageDialog::new()
-                .set_title(bae_platform::APP_NAME)
+                .set_title(bae_platform::product().name)
                 .set_description(problem.sentence())
                 .show();
             drop(instance);
