@@ -2,7 +2,7 @@
 
 Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图像素除以 1.5 换算到 100%。
 
-共 359 对记录、2253 条用例。350 对包含 layout 数组，共 1519 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
+共 359 对记录、2253 条用例。350 对包含 layout 数组，共 1520 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
 
 顶层位置和取色见 [工作区](interaction/workspace.md)，此记录用 areas 存放矩形。
 
@@ -343,7 +343,7 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 | [属性面板](interaction/properties-pixel.md) | 3 | 3 | 1 | 1 | — |
 | [形状属性](interaction/properties-shape.md) | 4 | 3 | 1 | 1 | — |
 | [属性面板](interaction/properties-smart-object.md) | 8 | 6 | 2 | 2 | — |
-| [属性面板](interaction/properties-type.md) | 4 | 3 | 1 | 1 | — |
+| [属性面板](interaction/properties-type.md) | 4 | 4 | 1 | 1 | — |
 | [属性](interaction/properties.md) | 5 | 4 | 1 | 1 | 2 |
 | [Photoshop 格式选项](interaction/psd-options.md) | 2 | 1 | 0 | 0 | — |
 | [径向模糊](interaction/radial-blur.md) | 2 | 1 | 0 | 0 | — |

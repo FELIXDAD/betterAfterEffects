@@ -66,14 +66,15 @@
       "controls": [
         {
           "kind": "OWL.ResizeGripper",
-          "label": null,
+          "label": "调整大小手柄",
           "rect": [
             307.33,
             351.33,
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "Static",
@@ -89,7 +90,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Color"
         },
         {
           "kind": "Edit",
@@ -105,7 +107,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Letter Spacing",
+          "display": "0"
         },
         {
           "kind": "Edit",
@@ -121,7 +125,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Kerning",
+          "display": "度量标准"
         },
         {
           "kind": "Edit",
@@ -137,7 +143,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Leading",
+          "display": "(自动)"
         },
         {
           "kind": "Edit",
@@ -153,7 +161,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Font Size",
+          "display": "48 点"
         },
         {
           "kind": "Edit",
@@ -169,7 +179,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Font Style",
+          "display": "-"
         },
         {
           "kind": "Edit",
@@ -185,18 +197,22 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Font Family",
+          "display": "Adobe 黑体 Std"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "滚动条",
           "rect": [
             306.0,
             64.0,
             16.0,
             276.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Scroll Bar",
+          "trackColor": "#292929"
         },
         {
           "kind": "Static",
@@ -212,7 +228,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Type Layer"
         }
       ],
       "frequentColors": [
@@ -232,7 +249,8 @@
             34.67,
             23.33,
             23.33
-          ]
+          ],
+          "en": "Type Layer Icon"
         },
         {
           "label": "变换折叠",
@@ -241,7 +259,8 @@
             74.0,
             4.0,
             9.33
-          ]
+          ],
+          "en": "Transform Disclosure"
         },
         {
           "label": "变换标题",
@@ -250,7 +269,8 @@
             72.67,
             24.67,
             11.33
-          ]
+          ],
+          "en": "Transform"
         },
         {
           "label": "复位变换",
@@ -259,7 +279,8 @@
             70.67,
             13.33,
             12.0
-          ]
+          ],
+          "en": "Reset Transform"
         },
         {
           "label": "字符展开",
@@ -268,7 +289,8 @@
             107.33,
             8.0,
             4.67
-          ]
+          ],
+          "en": "Character Disclosure"
         },
         {
           "label": "字符标题",
@@ -277,7 +299,8 @@
             104.0,
             24.67,
             11.33
-          ]
+          ],
+          "en": "Character"
         },
         {
           "label": "字体框",
@@ -286,7 +309,8 @@
             130.0,
             193.33,
             18.67
-          ]
+          ],
+          "en": "Font Family Field"
         },
         {
           "label": "样式框",
@@ -295,7 +319,8 @@
             155.33,
             216.0,
             18.67
-          ]
+          ],
+          "en": "Font Style Field"
         },
         {
           "label": "字号",
@@ -304,7 +329,8 @@
             184.0,
             88.67,
             18.67
-          ]
+          ],
+          "en": "Font Size"
         },
         {
           "label": "行距",
@@ -313,7 +339,8 @@
             184.0,
             89.33,
             18.67
-          ]
+          ],
+          "en": "Leading"
         },
         {
           "label": "字偶间距",
@@ -322,7 +349,8 @@
             208.67,
             89.33,
             18.67
-          ]
+          ],
+          "en": "Kerning"
         },
         {
           "label": "字符间距",
@@ -331,7 +359,8 @@
             208.67,
             89.33,
             18.67
-          ]
+          ],
+          "en": "Letter Spacing"
         },
         {
           "label": "文字颜色",
@@ -340,7 +369,8 @@
             233.33,
             62.0,
             18.0
-          ]
+          ],
+          "en": "Text Color"
         },
         {
           "label": "更多",
@@ -349,7 +379,8 @@
             269.33,
             13.33,
             3.33
-          ]
+          ],
+          "en": "More"
         },
         {
           "label": "文字选项展开",
@@ -358,7 +389,8 @@
             303.33,
             8.0,
             4.67
-          ]
+          ],
+          "en": "Type Options Disclosure"
         },
         {
           "label": "文字选项标题",
@@ -367,7 +399,8 @@
             300.0,
             50.0,
             11.33
-          ]
+          ],
+          "en": "Type Options"
         },
         {
           "label": "可见的文字选项",
@@ -376,34 +409,160 @@
             330.67,
             183.33,
             9.33
+          ],
+          "en": "Visible Type Options"
+        },
+        {
+          "label": "向上",
+          "en": "Scroll Up",
+          "rect": [
+            312.0,
+            72.0,
+            6.67,
+            4.0
           ]
+        },
+        {
+          "label": "滑块",
+          "en": "Scroll Thumb",
+          "rect": [
+            308.0,
+            80.67,
+            12.0,
+            64.0
+          ],
+          "color": "#474747"
+        },
+        {
+          "label": "向下",
+          "en": "Scroll Down",
+          "rect": [
+            312.0,
+            328.67,
+            6.67,
+            4.0
+          ]
+        },
+        {
+          "label": "全部大写",
+          "en": "All Caps",
+          "rect": [
+            12.0,
+            332.0,
+            18.0,
+            8.67
+          ],
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "小型大写",
+          "en": "Small Caps",
+          "rect": [
+            36.67,
+            332.0,
+            16.0,
+            8.67
+          ],
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "上标",
+          "en": "Superscript",
+          "rect": [
+            63.33,
+            331.33,
+            13.33,
+            9.33
+          ],
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "下标",
+          "en": "Subscript",
+          "rect": [
+            86.67,
+            332.0,
+            12.0,
+            8.67
+          ],
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "下划线",
+          "en": "Underline",
+          "rect": [
+            112.0,
+            332.0,
+            10.0,
+            8.67
+          ],
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "删除线",
+          "en": "Strikethrough",
+          "rect": [
+            134.67,
+            332.0,
+            10.67,
+            8.67
+          ],
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "序数词",
+          "en": "Ordinals",
+          "rect": [
+            157.33,
+            332.0,
+            14.67,
+            8.67
+          ],
+          "lightestGray": "#848484"
+        },
+        {
+          "label": "分数",
+          "en": "Fractions",
+          "rect": [
+            183.33,
+            330.67,
+            12.0,
+            10.0
+          ],
+          "lightestGray": "#848484"
         }
       ],
       "screenshot": "properties-type.png",
       "fields": [
         {
           "label": "字体",
-          "display": "Adobe 黑体 Std"
+          "display": "Adobe 黑体 Std",
+          "en": "Font Family"
         },
         {
           "label": "样式",
-          "display": "-"
+          "display": "-",
+          "en": "Font Style"
         },
         {
           "label": "字号",
-          "display": "48 点"
+          "display": "48 点",
+          "en": "Font Size"
         },
         {
           "label": "行距",
-          "display": "(自动)"
+          "display": "(自动)",
+          "en": "Leading"
         },
         {
           "label": "字偶间距",
-          "display": "度量标准"
+          "display": "度量标准",
+          "en": "Kerning"
         },
         {
           "label": "字符间距",
-          "display": "0"
+          "display": "0",
+          "en": "Letter Spacing"
         }
       ],
       "colorCounts": [
@@ -453,14 +612,15 @@
       "controls": [
         {
           "kind": "OWL.ResizeGripper",
-          "label": null,
+          "label": "调整大小手柄",
           "rect": [
             504.0,
             351.33,
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "Static",
@@ -476,7 +636,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Color"
         },
         {
           "kind": "Edit",
@@ -492,7 +653,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Letter Spacing",
+          "display": "0"
         },
         {
           "kind": "Edit",
@@ -508,7 +671,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Kerning",
+          "display": "度量标准"
         },
         {
           "kind": "Edit",
@@ -524,7 +689,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Leading",
+          "display": "(自动)"
         },
         {
           "kind": "Edit",
@@ -540,7 +707,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Font Size",
+          "display": "48 点"
         },
         {
           "kind": "Edit",
@@ -556,7 +725,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Font Style",
+          "display": "-"
         },
         {
           "kind": "Edit",
@@ -572,18 +743,22 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Font Family",
+          "display": "Adobe 黑体 Std"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "滚动条",
           "rect": [
             502.67,
             64.0,
             16.0,
             276.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Scroll Bar",
+          "trackColor": "#292929"
         },
         {
           "kind": "Static",
@@ -599,7 +774,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Type Layer"
         }
       ],
       "frequentColors": [
@@ -619,7 +795,8 @@
             34.67,
             23.33,
             23.33
-          ]
+          ],
+          "en": "Type Layer Icon"
         },
         {
           "label": "变换折叠",
@@ -628,7 +805,8 @@
             74.0,
             4.0,
             9.33
-          ]
+          ],
+          "en": "Transform Disclosure"
         },
         {
           "label": "变换标题",
@@ -637,7 +815,8 @@
             72.67,
             24.67,
             11.33
-          ]
+          ],
+          "en": "Transform"
         },
         {
           "label": "复位变换",
@@ -646,7 +825,8 @@
             70.67,
             13.33,
             12.0
-          ]
+          ],
+          "en": "Reset Transform"
         },
         {
           "label": "字符展开",
@@ -655,7 +835,8 @@
             107.33,
             8.0,
             4.67
-          ]
+          ],
+          "en": "Character Disclosure"
         },
         {
           "label": "字符标题",
@@ -664,7 +845,8 @@
             104.0,
             24.67,
             11.33
-          ]
+          ],
+          "en": "Character"
         },
         {
           "label": "字体框",
@@ -673,7 +855,8 @@
             130.0,
             193.33,
             18.67
-          ]
+          ],
+          "en": "Font Family Field"
         },
         {
           "label": "样式框",
@@ -682,7 +865,8 @@
             155.33,
             216.0,
             18.67
-          ]
+          ],
+          "en": "Font Style Field"
         },
         {
           "label": "字号",
@@ -691,7 +875,8 @@
             184.0,
             88.67,
             18.67
-          ]
+          ],
+          "en": "Font Size"
         },
         {
           "label": "行距",
@@ -700,7 +885,8 @@
             184.0,
             89.33,
             18.67
-          ]
+          ],
+          "en": "Leading"
         },
         {
           "label": "字偶间距",
@@ -709,7 +895,8 @@
             208.67,
             89.33,
             18.67
-          ]
+          ],
+          "en": "Kerning"
         },
         {
           "label": "字符间距",
@@ -718,7 +905,8 @@
             208.67,
             89.33,
             18.67
-          ]
+          ],
+          "en": "Letter Spacing"
         },
         {
           "label": "文字颜色",
@@ -727,7 +915,8 @@
             233.33,
             62.0,
             18.0
-          ]
+          ],
+          "en": "Text Color"
         },
         {
           "label": "更多",
@@ -736,7 +925,8 @@
             269.33,
             13.33,
             3.33
-          ]
+          ],
+          "en": "More"
         },
         {
           "label": "文字选项展开",
@@ -745,7 +935,8 @@
             303.33,
             8.0,
             4.67
-          ]
+          ],
+          "en": "Type Options Disclosure"
         },
         {
           "label": "文字选项标题",
@@ -754,7 +945,8 @@
             300.0,
             50.0,
             11.33
-          ]
+          ],
+          "en": "Type Options"
         },
         {
           "label": "可见的文字选项",
@@ -763,34 +955,160 @@
             330.67,
             183.33,
             9.33
+          ],
+          "en": "Visible Type Options"
+        },
+        {
+          "label": "向上",
+          "en": "Scroll Up",
+          "rect": [
+            508.67,
+            72.0,
+            6.67,
+            4.0
           ]
+        },
+        {
+          "label": "滑块",
+          "en": "Scroll Thumb",
+          "rect": [
+            504.67,
+            80.67,
+            12.0,
+            64.0
+          ],
+          "color": "#474747"
+        },
+        {
+          "label": "向下",
+          "en": "Scroll Down",
+          "rect": [
+            508.67,
+            328.67,
+            6.67,
+            4.0
+          ]
+        },
+        {
+          "label": "全部大写",
+          "en": "All Caps",
+          "rect": [
+            12.0,
+            332.0,
+            18.0,
+            8.67
+          ],
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "小型大写",
+          "en": "Small Caps",
+          "rect": [
+            36.67,
+            332.0,
+            16.0,
+            8.67
+          ],
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "上标",
+          "en": "Superscript",
+          "rect": [
+            63.33,
+            331.33,
+            13.33,
+            9.33
+          ],
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "下标",
+          "en": "Subscript",
+          "rect": [
+            86.67,
+            332.0,
+            12.0,
+            8.67
+          ],
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "下划线",
+          "en": "Underline",
+          "rect": [
+            112.0,
+            332.0,
+            10.0,
+            8.67
+          ],
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "删除线",
+          "en": "Strikethrough",
+          "rect": [
+            134.67,
+            332.0,
+            10.67,
+            8.67
+          ],
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "序数词",
+          "en": "Ordinals",
+          "rect": [
+            157.33,
+            332.0,
+            14.67,
+            8.67
+          ],
+          "lightestGray": "#848484"
+        },
+        {
+          "label": "分数",
+          "en": "Fractions",
+          "rect": [
+            183.33,
+            330.67,
+            12.0,
+            10.0
+          ],
+          "lightestGray": "#848484"
         }
       ],
       "screenshot": "properties-type-wide.png",
       "fields": [
         {
           "label": "字体",
-          "display": "Adobe 黑体 Std"
+          "display": "Adobe 黑体 Std",
+          "en": "Font Family"
         },
         {
           "label": "样式",
-          "display": "-"
+          "display": "-",
+          "en": "Font Style"
         },
         {
           "label": "字号",
-          "display": "48 点"
+          "display": "48 点",
+          "en": "Font Size"
         },
         {
           "label": "行距",
-          "display": "(自动)"
+          "display": "(自动)",
+          "en": "Leading"
         },
         {
           "label": "字偶间距",
-          "display": "度量标准"
+          "display": "度量标准",
+          "en": "Kerning"
         },
         {
           "label": "字符间距",
-          "display": "0"
+          "display": "0",
+          "en": "Letter Spacing"
         }
       ],
       "colorCounts": [
@@ -840,14 +1158,15 @@
       "controls": [
         {
           "kind": "OWL.ResizeGripper",
-          "label": null,
+          "label": "调整大小手柄",
           "rect": [
             247.33,
             351.33,
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "Static",
@@ -863,7 +1182,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Color"
         },
         {
           "kind": "Edit",
@@ -879,7 +1199,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Letter Spacing",
+          "display": "0"
         },
         {
           "kind": "Edit",
@@ -895,7 +1217,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Kerning",
+          "display": "度量标准"
         },
         {
           "kind": "Edit",
@@ -911,7 +1235,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Leading",
+          "display": "(自动)"
         },
         {
           "kind": "Edit",
@@ -927,7 +1253,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Font Size",
+          "display": "48 点"
         },
         {
           "kind": "Edit",
@@ -943,7 +1271,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Font Style",
+          "display": "-"
         },
         {
           "kind": "Edit",
@@ -959,18 +1289,22 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Font Family",
+          "display": "Adobe 黑体 Std"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "滚动条",
           "rect": [
             246.0,
             64.0,
             16.0,
             276.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Scroll Bar",
+          "trackColor": "#292929"
         },
         {
           "kind": "Static",
@@ -986,7 +1320,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Type Layer"
         }
       ],
       "frequentColors": [
@@ -1006,7 +1341,8 @@
             34.67,
             23.33,
             23.33
-          ]
+          ],
+          "en": "Type Layer Icon"
         },
         {
           "label": "变换折叠",
@@ -1015,7 +1351,8 @@
             74.0,
             4.0,
             9.33
-          ]
+          ],
+          "en": "Transform Disclosure"
         },
         {
           "label": "变换标题",
@@ -1024,7 +1361,8 @@
             72.67,
             24.67,
             11.33
-          ]
+          ],
+          "en": "Transform"
         },
         {
           "label": "复位变换",
@@ -1033,7 +1371,8 @@
             70.67,
             13.33,
             12.0
-          ]
+          ],
+          "en": "Reset Transform"
         },
         {
           "label": "字符展开",
@@ -1042,7 +1381,8 @@
             107.33,
             8.0,
             4.67
-          ]
+          ],
+          "en": "Character Disclosure"
         },
         {
           "label": "字符标题",
@@ -1051,7 +1391,8 @@
             104.0,
             24.67,
             11.33
-          ]
+          ],
+          "en": "Character"
         },
         {
           "label": "字体框",
@@ -1060,7 +1401,8 @@
             130.0,
             193.33,
             18.67
-          ]
+          ],
+          "en": "Font Family Field"
         },
         {
           "label": "样式框",
@@ -1069,7 +1411,8 @@
             155.33,
             216.0,
             18.67
-          ]
+          ],
+          "en": "Font Style Field"
         },
         {
           "label": "字号",
@@ -1078,7 +1421,8 @@
             184.0,
             88.67,
             18.67
-          ]
+          ],
+          "en": "Font Size"
         },
         {
           "label": "行距",
@@ -1087,7 +1431,8 @@
             184.0,
             89.33,
             18.67
-          ]
+          ],
+          "en": "Leading"
         },
         {
           "label": "字偶间距",
@@ -1096,7 +1441,8 @@
             208.67,
             89.33,
             18.67
-          ]
+          ],
+          "en": "Kerning"
         },
         {
           "label": "字符间距",
@@ -1105,7 +1451,8 @@
             208.67,
             89.33,
             18.67
-          ]
+          ],
+          "en": "Letter Spacing"
         },
         {
           "label": "文字颜色",
@@ -1114,7 +1461,8 @@
             233.33,
             62.0,
             18.0
-          ]
+          ],
+          "en": "Text Color"
         },
         {
           "label": "更多",
@@ -1123,7 +1471,8 @@
             269.33,
             13.33,
             3.33
-          ]
+          ],
+          "en": "More"
         },
         {
           "label": "文字选项展开",
@@ -1132,7 +1481,8 @@
             303.33,
             8.0,
             4.67
-          ]
+          ],
+          "en": "Type Options Disclosure"
         },
         {
           "label": "文字选项标题",
@@ -1141,7 +1491,8 @@
             300.0,
             50.0,
             11.33
-          ]
+          ],
+          "en": "Type Options"
         },
         {
           "label": "可见的文字选项",
@@ -1150,34 +1501,160 @@
             330.67,
             183.33,
             9.33
+          ],
+          "en": "Visible Type Options"
+        },
+        {
+          "label": "向上",
+          "en": "Scroll Up",
+          "rect": [
+            252.0,
+            72.0,
+            6.67,
+            4.0
           ]
+        },
+        {
+          "label": "滑块",
+          "en": "Scroll Thumb",
+          "rect": [
+            248.0,
+            80.67,
+            12.0,
+            64.0
+          ],
+          "color": "#474747"
+        },
+        {
+          "label": "向下",
+          "en": "Scroll Down",
+          "rect": [
+            252.0,
+            328.67,
+            6.67,
+            4.0
+          ]
+        },
+        {
+          "label": "全部大写",
+          "en": "All Caps",
+          "rect": [
+            12.0,
+            332.0,
+            18.0,
+            8.67
+          ],
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "小型大写",
+          "en": "Small Caps",
+          "rect": [
+            36.67,
+            332.0,
+            16.0,
+            8.67
+          ],
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "上标",
+          "en": "Superscript",
+          "rect": [
+            63.33,
+            331.33,
+            13.33,
+            9.33
+          ],
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "下标",
+          "en": "Subscript",
+          "rect": [
+            86.67,
+            332.0,
+            12.0,
+            8.67
+          ],
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "下划线",
+          "en": "Underline",
+          "rect": [
+            112.0,
+            332.0,
+            10.0,
+            8.67
+          ],
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "删除线",
+          "en": "Strikethrough",
+          "rect": [
+            134.67,
+            332.0,
+            10.67,
+            8.67
+          ],
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "序数词",
+          "en": "Ordinals",
+          "rect": [
+            157.33,
+            332.0,
+            14.67,
+            8.67
+          ],
+          "lightestGray": "#848484"
+        },
+        {
+          "label": "分数",
+          "en": "Fractions",
+          "rect": [
+            183.33,
+            330.67,
+            12.0,
+            10.0
+          ],
+          "lightestGray": "#848484"
         }
       ],
       "screenshot": "properties-type-min.png",
       "fields": [
         {
           "label": "字体",
-          "display": "Adobe 黑体 Std"
+          "display": "Adobe 黑体 Std",
+          "en": "Font Family"
         },
         {
           "label": "样式",
-          "display": "-"
+          "display": "-",
+          "en": "Font Style"
         },
         {
           "label": "字号",
-          "display": "48 点"
+          "display": "48 点",
+          "en": "Font Size"
         },
         {
           "label": "行距",
-          "display": "(自动)"
+          "display": "(自动)",
+          "en": "Leading"
         },
         {
           "label": "字偶间距",
-          "display": "度量标准"
+          "display": "度量标准",
+          "en": "Kerning"
         },
         {
           "label": "字符间距",
-          "display": "0"
+          "display": "0",
+          "en": "Letter Spacing"
         }
       ],
       "colorCounts": [
@@ -1212,6 +1689,87 @@
         {
           "color": "#1F1F1F",
           "pixels": 901
+        }
+      ]
+    },
+    {
+      "screenshot": "properties-type-menu.png",
+      "case": "PS-PROPTYPE-002",
+      "sizePx": [
+        215,
+        110
+      ],
+      "size": [
+        143.33,
+        73.33
+      ],
+      "controls": [],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            7.33,
+            5.33,
+            120.0,
+            12.0
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 1,
+          "rect": [
+            2.0,
+            26.0,
+            139.33,
+            1.33
+          ],
+          "darkestGray": "#C0C0C0"
+        },
+        {
+          "index": 2,
+          "rect": [
+            19.33,
+            34.0,
+            24.0,
+            11.33
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 3,
+          "rect": [
+            19.33,
+            55.33,
+            72.67,
+            11.33
+          ],
+          "darkestGray": "#000000"
+        }
+      ],
+      "menuItems": [
+        {
+          "kind": "MenuItem",
+          "label": "使用可变字体时显示",
+          "en": "Show When Using Variable Fonts",
+          "enabled": true,
+          "checked": true
+        },
+        {
+          "kind": "Separator"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "关闭",
+          "en": "Close",
+          "enabled": true,
+          "checked": false
+        },
+        {
+          "kind": "MenuItem",
+          "label": "关闭选项卡组",
+          "en": "Close Tab Group",
+          "enabled": true,
+          "checked": false
         }
       ]
     }
