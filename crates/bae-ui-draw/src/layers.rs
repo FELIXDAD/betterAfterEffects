@@ -3,7 +3,7 @@
 //! As in Illustrator (docs/reference/ai/interaction/layers.md) a row that is blue and an object that
 //! is selected are two things: a click on a name makes the row blue, a click on the circle or on the
 //! place of the square at its right selects what is there.
-// Covers in part: `ai:panel/AdobeLayerPalette1`: New Layer asks nothing first, no isolation, merging, collecting and releasing, not compared with Illustrator in a window yet
+// Covers in part: `ai:panel/AdobeLayerPalette1`: New Layer asks nothing first, no merging, collecting and releasing, not compared with Illustrator in a window yet
 
 use std::collections::{HashMap, HashSet};
 
@@ -57,6 +57,8 @@ struct List {
     takers: HashSet<PrimPath>,
     open: HashSet<PrimPath>,
     marks: Marks,
+    /// What is worked on alone.
+    alone: Option<PrimPath>,
     /// Only what has this in its name is shown, and what that is in.
     search: String,
 }
@@ -168,6 +170,7 @@ impl Layers {
                 takers: HashSet::new(),
                 open: HashSet::new(),
                 marks: Marks::default(),
+                alone: None,
                 search: String::new(),
             },
         }
@@ -180,7 +183,12 @@ impl Layers {
             self.list.drawing = drawing;
             self.list.blue = None;
         }
-        state.layer(cx.stage);
+        state.own_layer(cx.stage);
+        let isolated = state.isolated(cx.stage).map(|i| i.path);
+        if self.list.alone != isolated {
+            self.list.alone = isolated;
+            self.tree.changed();
+        }
         self.list.marks.look(state.marked(cx.stage));
     }
 
@@ -206,7 +214,7 @@ impl Side for Layers {
             false => Is::Idle(None),
         };
         let layers = || self.all_layers(cx.stage);
-        let active = self.list.state.lock().layer(cx.stage).is_some();
+        let active = self.list.state.lock().own_layer(cx.stage).is_some();
         match control.id {
             "count" => {
                 let text = match layers().len() {
@@ -227,6 +235,8 @@ impl Side for Layers {
                 can(hidden.iter().any(|l| is_hidden(cx.stage, l)))
             }
             "locate" => can(!self.list.marks.of.is_empty()),
+            "isolate" => can(self.list.blue(cx.stage).len() == 1),
+            "exit_isolation" => can(self.list.alone.is_some()),
             _ => Is::NotDone,
         }
     }
@@ -237,7 +247,7 @@ impl Side for Layers {
         let Some(drawing) = self.list.drawing.clone() else {
             return;
         };
-        let layer = self.list.state.lock().layer(cx.stage);
+        let layer = self.list.state.lock().own_layer(cx.stage);
         match control.id {
             "new" => {
                 // Above the one that is chosen, as Illustrator does.
@@ -279,6 +289,13 @@ impl Side for Layers {
                 cx.invoke_with("art.update", json!({"objects": others, "locked": true}));
             }
             "locate" => self.locate(),
+            "isolate" => {
+                let blue = self.list.blue(cx.stage);
+                if let [one] = blue.as_slice() {
+                    self.list.state.lock().go_into(cx.stage, one);
+                }
+            }
+            "exit_isolation" => self.list.state.lock().leave(cx.stage, true),
             _ => {}
         }
     }
@@ -322,7 +339,7 @@ impl List {
                 let there = blue.iter().filter(|p| stage.has_prim(p));
                 there.cloned().collect()
             }
-            None => self.state.lock().layer(stage).into_iter().collect(),
+            None => self.state.lock().own_layer(stage).into_iter().collect(),
         }
     }
 
@@ -435,7 +452,12 @@ impl LayerSide for List {
         self.open.clone_from(open);
         let mut out = Vec::new();
         if let Some(drawing) = self.drawing.clone() {
-            let layers = query::layers(stage, &drawing);
+            // (What is worked on alone is all that is seen.)
+            let layers = match self.alone.clone().filter(|a| stage.has_prim(a)) {
+                Some(alone) if query::is_symbol(stage, &alone) => query::artwork(stage, &alone),
+                Some(alone) => vec![alone],
+                None => query::layers(stage, &drawing),
+            };
             self.add(stage, &layers, open, (0, [false; 2], COLORS[0]), &mut out);
         }
         out

@@ -316,6 +316,7 @@ impl Open {
                 let at = self.to.translation();
                 let params = json!({
                     "within": self.layer,
+                    "in_drawing": true,
                     "prims": [self.name],
                     "objects": [{
                         "kind": "text",

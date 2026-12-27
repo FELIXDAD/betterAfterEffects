@@ -75,6 +75,7 @@ impl New {
         }
         json!({
             "within": within,
+            "in_drawing": true,
             "prims": [name],
             "objects": [{
                 "kind": "shape",

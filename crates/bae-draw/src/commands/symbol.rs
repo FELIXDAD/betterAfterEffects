@@ -47,15 +47,6 @@ fn free(stage: &Stage, drawing: &PrimPath, name: &str) -> String {
     all.find(|n| !taken.contains(n)).unwrap_or_default()
 }
 
-/// Has `art` be where it is after `by`, in the coordinates of what it is in.
-fn shift(tx: &mut Transaction<'_>, art: &PrimPath, by: Affine) -> Result<(), CommandError> {
-    let was = Placed::of(&tx.stage().require_prim(art)?);
-    for (attr, value) in was.after(by).changes(&was) {
-        set(tx, art, attr, value)?;
-    }
-    Ok(())
-}
-
 /// Artwork that goes into a symbol.
 struct Taken {
     /// Topmost first.

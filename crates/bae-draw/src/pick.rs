@@ -10,6 +10,10 @@ use crate::{place, query, shape};
 /// The topmost object at `at` that can be worked on; `reach`: how far beside an outline is still
 /// on it. What is only an outline is hit on that, what is filled everywhere, as in Illustrator.
 pub fn at(units: &Units, stage: &Stage, at: Point, reach: f64) -> Option<PrimPath> {
+    if let Some(root) = units.root() {
+        let leaf = leaf(units, stage, at, reach)?;
+        return Some(whole_in(stage, &leaf, root));
+    }
     let around = Rect::from_center_size(at, (2.0 * reach, 2.0 * reach));
     let near = units.within(around);
     let hit = |i: &u32| {
@@ -65,6 +69,15 @@ fn inside(stage: &Stage, art: &PrimPath, at: Point, reach: f64) -> Option<PrimPa
 /// All that `frame` touches, topmost first.
 pub fn within(units: &Units, stage: &Stage, frame: Rect) -> Vec<PrimPath> {
     let mut out: Vec<PrimPath> = Vec::new();
+    if let Some(root) = units.root() {
+        for leaf in leaves_within(units, stage, frame) {
+            let whole = whole_in(stage, &leaf, root);
+            if !out.contains(&whole) {
+                out.push(whole);
+            }
+        }
+        return out;
+    }
     for i in units.within(frame).iter().rev() {
         let unit = &units.list()[*i as usize];
         if is_locked(stage, &unit.path) || !touches(&unit.scene.items, frame) {
@@ -119,8 +132,19 @@ fn inside_frame(stage: &Stage, art: &PrimPath, frame: Rect, out: &mut Vec<PrimPa
 
 /// The outermost group `art` is in: that is what one click selects.
 pub fn whole(stage: &Stage, art: &PrimPath) -> PrimPath {
+    whole_in(stage, art, &PrimPath::root())
+}
+
+/// The same while only `root` is worked on: what is directly in that.
+pub fn whole_in(stage: &Stage, art: &PrimPath, root: &PrimPath) -> PrimPath {
     let mut out = art.clone();
+    if art == root {
+        return out;
+    }
     for path in art.ancestors() {
+        if path == *root {
+            break;
+        }
         let Some(view) = stage.prim(&path) else { break };
         if !view.is_a(&PrimType::ART_GROUP) {
             break;

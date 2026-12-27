@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use bae_draw::scene::Sources;
-use bae_draw::units::{Carried, Carrying, Changed, Unit, Units};
+use bae_draw::units::{Carried, Carrying, Changed, Part, Unit, Units};
 use bae_gpu::viewport::{ViewportTextureId, ViewportTextureRegistry};
 use bae_gpu::{GpuContext, wgpu};
 use bae_model::{Change, PrimPath, Stage};
@@ -93,6 +93,7 @@ struct Shown {
 
 struct Request {
     drawing: PrimPath,
+    part: Part,
     /// The project, if it is another than it was, and what has changed since; `None`: maybe all.
     project: Option<(Stage, Option<Vec<Change>>)>,
     view: View,
@@ -118,6 +119,7 @@ pub struct Tiles {
     shared: Arc<Shared>,
     registry: Arc<ViewportTextureRegistry>,
     drawing: Option<PrimPath>,
+    part: Part,
     revision: u64,
     view: View,
     carried: Option<Carried>,
@@ -166,6 +168,7 @@ impl Tiles {
             shared,
             registry,
             drawing: None,
+            part: Part::All,
             revision: 0,
             view: View::default(),
             carried: None,
@@ -176,11 +179,11 @@ impl Tiles {
     pub fn look_at(
         &mut self,
         stage: &Stage,
-        drawing: &PrimPath,
+        (drawing, part): (&PrimPath, &Part),
         view: View,
         carried: Option<&Carried>,
     ) {
-        let other = self.drawing.as_ref() != Some(drawing);
+        let other = self.drawing.as_ref() != Some(drawing) || self.part != *part;
         let changed = other || self.revision != stage.revision();
         let carries = self.carried.as_ref() != carried;
         if !changed && !carries && self.view == view {
@@ -195,7 +198,7 @@ impl Tiles {
             (stage.reading_copy(), changes)
         });
         self.revision = stage.revision();
-        self.drawing = Some(drawing.clone());
+        (self.drawing, self.part) = (Some(drawing.clone()), part.clone());
         self.view = view;
         self.carried = carried.cloned();
         let mut request = self.shared.request.lock();
@@ -203,7 +206,7 @@ impl Tiles {
             // The one before was not looked at yet.
             (Some((stage, new)), Some(before)) => {
                 let earlier = match before.project {
-                    _ if before.drawing != *drawing => None,
+                    _ if before.drawing != *drawing || before.part != *part => None,
                     Some((_, changes)) => changes,
                     None => Some(Vec::new()),
                 };
@@ -220,6 +223,7 @@ impl Tiles {
         };
         *request = Some(Request {
             drawing: drawing.clone(),
+            part: part.clone(),
             project,
             view,
             carried: self.carried.clone(),
@@ -563,12 +567,14 @@ impl Worker {
     fn take(&mut self, request: Request) {
         let Request {
             drawing,
+            part,
             project,
             view,
             carried,
         } = request;
         let sources = self.sources.as_ref();
         let other = self.drawing.as_ref() != Some(&drawing);
+        let other = self.units.show(part) || other;
         let mut changed = Changed::Nothing;
         let thin = view.outline.then(|| 1.0 / view.scale.max(1e-9));
         let again = self.units.show_wires(thin);

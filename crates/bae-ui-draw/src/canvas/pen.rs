@@ -223,6 +223,7 @@ impl Pen {
         let name = bae_draw::commands::new_name("path");
         let params = json!({
             "within": layer,
+            "in_drawing": true,
             "prims": [name],
             "objects": [{
                 "kind": "path",

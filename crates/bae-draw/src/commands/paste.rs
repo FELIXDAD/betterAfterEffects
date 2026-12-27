@@ -46,7 +46,7 @@ pub struct PasteArt;
 
 #[derive(Deserialize, JsonSchema)]
 pub struct PasteArtParams {
-    /// A layer of a drawing, or a group.
+    /// A layer, a group or a symbol of a drawing.
     pub within: PrimPath,
     /// Directly above this one in it (default on top).
     #[serde(default)]
@@ -72,12 +72,8 @@ impl Command for PasteArt {
     const DESCRIPTION: &'static str = "Put copies of objects into a layer or group of a drawing, where they were in theirs or moved. Returns the new objects, topmost first.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<ArtOutput, CommandError> {
-        require_art(tx.stage(), &p.within)?;
+        require_home(tx.stage(), &p.within)?;
         finite("the move", &p.by)?;
-        let within = tx.stage().require_prim(&p.within)?;
-        if !within.is_a(&PrimType::ART_LAYER) && !within.is_a(&PrimType::ART_GROUP) {
-            return Err(fail(format!("{} is no layer and no group", p.within)));
-        }
         let first = match p.back {
             true => tx.stage().children(&p.within).len(),
             false => index_above(tx.stage(), &p.within, p.above.as_ref())?,

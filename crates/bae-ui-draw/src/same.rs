@@ -182,7 +182,7 @@ pub fn like(
     selection.iter().for_each(|o| leaves(stage, o, &mut own));
     let wanted: HashSet<String> = own.iter().filter_map(says).collect();
     let mut all = Vec::new();
-    let layers = query::layers(stage, drawing);
+    let layers = query::roots(stage, drawing);
     layers.iter().for_each(|l| leaves(stage, l, &mut all));
     all.retain(|art| says(art).is_some_and(|s| wanted.contains(&s)));
     let found: HashSet<PrimPath> = all.into_iter().collect();
@@ -264,7 +264,7 @@ pub fn like_text(
         wanted.insert(Some(size.to_string()));
     }
     let mut all = Vec::new();
-    let layers = query::layers(stage, drawing);
+    let layers = query::roots(stage, drawing);
     layers.iter().for_each(|l| leaves(stage, l, &mut all));
     let one = wanted.len() == 1 && !wanted.contains(&None);
     all.retain(|art| {
@@ -303,7 +303,7 @@ pub fn like_symbol(stage: &Stage, drawing: &PrimPath, selection: &[PrimPath]) ->
         return selection.to_vec();
     }
     let mut all = Vec::new();
-    let layers = query::layers(stage, drawing);
+    let layers = query::roots(stage, drawing);
     layers.iter().for_each(|l| instances(stage, l, &mut all));
     let all = all.into_iter().filter(|(_, s)| symbols.contains(s));
     all.map(|(art, _)| art).collect()
@@ -328,7 +328,7 @@ pub fn of_kind(
     board: Option<&PrimPath>,
     action: &str,
 ) -> Vec<PrimPath> {
-    let layers = query::layers(stage, drawing);
+    let layers = query::roots(stage, drawing);
     let mut all = Vec::new();
     layers.iter().for_each(|l| leaves(stage, l, &mut all));
     let text = |path: &PrimPath, kinds: &[&str]| {

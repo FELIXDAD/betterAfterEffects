@@ -109,7 +109,7 @@ impl Likeness {
             return Vec::new();
         };
         let mut out = Vec::new();
-        let mut open = query::layers(stage, drawing);
+        let mut open = query::roots(stage, drawing);
         open.reverse();
         while let Some(path) = open.pop() {
             let Some(view) = stage.prim(&path) else {
@@ -157,8 +157,8 @@ pub fn pointer(
     state.wand_from = None;
     let at = screen.point_at(from);
     let hit = pick::leaf(units, cx.stage, at, REACH / screen.zoom);
-    let found = match (hit, state.drawing(cx.stage)) {
-        (Some(hit), Some(drawing)) => state.wand.all(cx.stage, &drawing, &hit),
+    let found = match (hit, state.within(cx.stage)) {
+        (Some(hit), Some(within)) => state.wand.all(cx.stage, &within, &hit),
         _ => Vec::new(),
     };
     let mut selection = match keys.shift || keys.alt {

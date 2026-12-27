@@ -136,7 +136,7 @@ pub fn opens(cx: &PanelContext<'_>, window: &Window, values: &mut Values) {
             put("y", Shown::Number(board.origin[1] + h / 2.0));
         }
         "ai.layer_options" => {
-            let layer = state::of(cx.resources).lock().layer(cx.stage);
+            let layer = state::of(cx.resources).lock().own_layer(cx.stage);
             let Some(layer) = layer.as_ref().and_then(|l| cx.stage.prim(l)) else {
                 return;
             };
@@ -286,7 +286,7 @@ pub fn runs(cx: &PanelContext<'_>, window: &str, v: &Map<String, Json>) -> Optio
             )
         }
         "ai.layer_options" => {
-            let layer = state::of(cx.resources).lock().layer(cx.stage)?;
+            let layer = state::of(cx.resources).lock().own_layer(cx.stage)?;
             let dim = if on("dims") { number("dim_to") } else { 100.0 };
             (
                 "art.update",

@@ -30,7 +30,7 @@ use std::sync::Arc;
 
 use crate::i18n::tr;
 use bae_draw::query::{self, ArtboardInfo};
-use bae_draw::units::Units;
+use bae_draw::units::{Part, Units};
 use bae_draw::{pick, place};
 use bae_gpu::GpuContext;
 use bae_gpu::viewport::ViewportTextureRegistry;
@@ -42,7 +42,7 @@ use bae_ui_panels::view::{self, Look, Screen, rulers};
 use egui::{Color32, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
 use serde_json::json;
 
-use crate::state::{self, SharedDraw};
+use crate::state::{self, Isolated, SharedDraw};
 use crate::tools::Tool;
 use boards::Boards;
 use direct::Direct;
@@ -98,11 +98,17 @@ pub mod ids {
 /// Around the artboards.
 const PASTEBOARD: Color32 = Color32::from_rgb(0x53, 0x53, 0x53);
 const EDGE: Color32 = Color32::from_rgb(0x1a, 0x1a, 0x1a);
+/// How high the line is above what is worked on alone.
+const BAR: f32 = 24.0;
+/// Over all that is not worked on while something is alone.
+const VEIL: Color32 = Color32::from_rgba_premultiplied(0x80, 0x80, 0x80, 0x80);
 
 pub struct Canvas {
     state: SharedDraw,
     looks: HashMap<PrimPath, Look>,
     tiles: Option<Tiles>,
+    /// What is worked on alone, above the others.
+    inner: Option<Tiles>,
     select: Select,
     shapes: Shapes,
     direct: Direct,
@@ -140,6 +146,7 @@ impl Canvas {
             state,
             looks: HashMap::new(),
             tiles: None,
+            inner: None,
             select: Select::default(),
             shapes: Shapes::default(),
             direct: Direct::default(),
@@ -171,13 +178,21 @@ impl Canvas {
             .or_insert_with(|| fit(first.as_ref(), area))
     }
 
-    /// Where the drawing is on the screen: as [`Canvas::paint`] has it, on whole pixels.
-    fn screen(&self, ui: &Ui, drawing: &PrimPath) -> Option<Screen> {
-        let look = self.looks.get(drawing)?;
+    /// Where the drawing is on the screen: as [`Canvas::paint`] has it, on whole pixels. `from`:
+    /// where the origin of what is worked on is in it.
+    fn screen(&self, ui: &Ui, drawing: &PrimPath, from: [f64; 2]) -> Option<Screen> {
+        let mut look = *self.looks.get(drawing)?;
+        look.middle = [0, 1].map(|k| look.middle[k] - from[k]);
         Some(look.screen(self.area, ui.pixels_per_point()))
     }
 
-    fn paint(&mut self, ui: &Ui, cx: &PanelContext<'_>, drawing: &PrimPath) {
+    fn paint(
+        &mut self,
+        ui: &Ui,
+        cx: &PanelContext<'_>,
+        drawing: &PrimPath,
+        isolated: Option<&Isolated>,
+    ) {
         let mut look = self.look(cx.stage, drawing);
         let go_to = self.state.lock().go_to.take();
         if let Some(art) = go_to {
@@ -225,28 +240,28 @@ impl Canvas {
             }
         }
         if self.tiles.is_none() {
-            let gpu = cx.resources.get::<Arc<GpuContext>>().cloned();
-            let registry = cx.resources.get::<Arc<ViewportTextureRegistry>>().cloned();
-            if let Some((gpu, registry)) = gpu.zip(registry) {
-                let project = cx.resources.get().cloned().unwrap_or_default();
-                let sources = || Box::new(sources::CanvasSources::new(project)) as Box<_>;
-                match Tiles::new(gpu, registry, sources) {
-                    Ok(tiles) => self.tiles = Some(tiles),
-                    Err(e) => tracing::warn!("canvas: {e}"),
-                }
-            }
+            self.tiles = tiles_of(cx);
         }
-        if let Some(tiles) = &mut self.tiles {
-            let view = View {
-                scale,
-                origin,
-                size: size.map(|v| v as u32),
-                outline: viewing.outline,
+        // (What was only shown in the last frame can go in this one.)
+        match isolated {
+            None => self.inner = None,
+            Some(_) if self.inner.is_none() => self.inner = tiles_of(cx),
+            Some(_) => {}
+        }
+        let carried = self.state.lock().carried.clone();
+        let view = |from: [f64; 2]| View {
+            scale,
+            origin: [0, 1]
+                .map(|k| ((look.middle[k] - from[k]) * scale - size[k] / 2.0).round() as i64),
+            size: size.map(|v| v as u32),
+            outline: viewing.outline,
+        };
+        let put = |tiles: &Tiles| {
+            let place = |x: f64, y: f64| {
+                let at = [0, 1].map(|k| ([x, y][k] + corner[k]) / pixels);
+                pos2(at[0] as f32, at[1] as f32)
             };
-            let carried = self.state.lock().carried.clone();
-            tiles.look_at(cx.stage, drawing, view, carried.as_ref());
             for tile in tiles.placed() {
-                let place = |x: f64, y: f64| on_screen(x + origin[0] as f64, y + origin[1] as f64);
                 let [x, y] = tile.at;
                 let whole = Rect::from_min_max(place(x, y), place(x + tile.side, y + tile.side));
                 let [x0, y0, x1, y1] = tile.within;
@@ -259,6 +274,24 @@ impl Canvas {
                 p.with_clip_rect(seen)
                     .image(texture, whole, uv, Color32::WHITE);
             }
+        };
+        if let Some(tiles) = &mut self.tiles {
+            // (A symbol is shown wherever its instances are, too.)
+            let part = match isolated {
+                Some(one) if !query::is_symbol(cx.stage, &one.path) => {
+                    Part::Without(one.path.clone())
+                }
+                _ => Part::All,
+            };
+            let carried = carried.as_ref().filter(|_| isolated.is_none());
+            tiles.look_at(cx.stage, (drawing, &part), view([0.0; 2]), carried);
+            put(tiles);
+        }
+        if let (Some(one), Some(inner)) = (isolated, &mut self.inner) {
+            p.rect_filled(area, 0.0, VEIL);
+            let part = Part::Only(one.path.clone());
+            inner.look_at(cx.stage, (drawing, &part), view(one.at), carried.as_ref());
+            put(inner);
         }
         let (rulers, active) = {
             let mut state = self.state.lock();
@@ -386,6 +419,32 @@ impl Canvas {
             state.tool = Tool::Type;
             return;
         }
+        // Two clicks on something else: that is worked on alone; beside all of it no more.
+        if free
+            && tool == Tool::Selection
+            && bae_ui::clicks::double_clicked(response)
+            && let Some(at) = response.interact_pointer_pos()
+        {
+            let reach = select::REACH / screen.zoom;
+            self.select.stop(cx, state);
+            match pick::at(units, stage, screen.point_at(at), reach) {
+                Some(hit) => state.go_into(stage, &hit),
+                None => state.leave(stage, true),
+            }
+            return;
+        }
+        let escapes = !self.select.is_busy()
+            && ![
+                Tool::Pen,
+                Tool::Type,
+                Tool::VerticalType,
+                Tool::PathType,
+                Tool::AreaType,
+            ]
+            .contains(&tool);
+        if escapes && state.placing.is_empty() && bae_ui::panel_key_pressed(ui, egui::Key::Escape) {
+            state.leave(stage, true);
+        }
         // The pen is pressed on what is selected: that gets an anchor more or less.
         if tool == Tool::Pen
             && free
@@ -511,6 +570,45 @@ impl Canvas {
         };
     }
 
+    /// The line above what is worked on alone: a step back, and the way there.
+    fn way_back(&mut self, ui: &mut Ui, stage: &Stage) {
+        let way = self.state.lock().way(stage);
+        if way.is_empty() {
+            return;
+        }
+        let bar = Rect::from_min_size(self.area.min, vec2(self.area.width(), BAR));
+        ui.painter().rect_filled(bar, 0.0, color::PANEL);
+        // (What is pressed here is not pressed on the canvas.)
+        ui.interact(bar, ui.id().with("way"), Sense::click_and_drag());
+        let mut asked = None;
+        let ui = &mut ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(bar.shrink2(vec2(6.0, 0.0)))
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        ui.set_clip_rect(bar);
+        let says = tr("Back One Level");
+        let back = bae_ui::form::icon_button(ui, bae_ui::Icon::ChevronLeft, 20.0, says);
+        if back.on_hover_text(says).clicked() {
+            self.state.lock().leave(stage, false);
+        }
+        let last = way.len() - 1;
+        for (i, (one, name)) in way.into_iter().enumerate() {
+            let text = egui::RichText::new(&name);
+            let text = if i == last { text.strong() } else { text };
+            let step = ui.add(egui::Button::new(text).frame(false).truncate());
+            if step.clicked() && i < last {
+                asked = Some(one);
+            }
+            if i < last {
+                ui.label("›");
+            }
+        }
+        if let Some(one) = asked {
+            self.state.lock().back_to(stage, &one);
+        }
+    }
+
     fn empty(&self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
         let area = ui.available_rect_before_wrap();
         ui.painter().rect_filled(area, 0.0, color::PANEL);
@@ -534,6 +632,18 @@ impl Canvas {
             }
         }
     }
+}
+
+fn tiles_of(cx: &PanelContext<'_>) -> Option<Tiles> {
+    let gpu = cx.resources.get::<Arc<GpuContext>>().cloned()?;
+    let registry = cx
+        .resources
+        .get::<Arc<ViewportTextureRegistry>>()
+        .cloned()?;
+    let project = cx.resources.get().cloned().unwrap_or_default();
+    let sources = || Box::new(sources::CanvasSources::new(project)) as Box<_>;
+    let tiles = Tiles::new(gpu, registry, sources);
+    tiles.map_err(|e| tracing::warn!("canvas: {e}")).ok()
 }
 
 /// The arrow keys: a point, with Shift ten.
@@ -679,14 +789,20 @@ impl Panel for Canvas {
         let mut look = self.look(cx.stage, &drawing);
         let taken = view::navigate(ui, &response, self.area, &mut look, tools, view::DRAWING);
         self.looks.insert(drawing.clone(), look);
-        self.paint(ui, cx, &drawing);
-        let screen = self.screen(ui, &drawing);
+        let isolated = self.state.lock().isolated(cx.stage);
+        self.paint(ui, cx, &drawing, isolated.as_ref());
+        let from = isolated.as_ref().map_or([0.0; 2], |i| i.at);
+        // (A symbol has no guides; those of the drawing are elsewhere.)
+        let in_symbol = isolated
+            .as_ref()
+            .is_some_and(|i| query::is_symbol(cx.stage, &i.path));
+        let screen = self.screen(ui, &drawing, from);
         {
             let mut state = self.state.lock();
             state.looks.clone_from(&self.looks);
             let pointer = response.hover_pos();
             state.pointer = pointer.zip(screen).map(|(p, screen)| screen.point_at(p));
-            match state.guide_lines.hidden {
+            match state.guide_lines.hidden || in_symbol {
                 true => state.lines = ruled::Lines::default(),
                 false => {
                     let mut lines = std::mem::take(&mut state.lines);
@@ -700,11 +816,17 @@ impl Panel for Canvas {
                 if state.viewing.grid {
                     viewing::paint_grid(&p, screen, viewing::zero(cx.stage, &drawing));
                 }
-                state.lines.paint(&p, screen, &selection);
-                (self.pulled).frame(ui, cx, self.area, screen, &mut state);
+                if !in_symbol {
+                    state.lines.paint(&p, screen, &selection);
+                    (self.pulled).frame(ui, cx, self.area, screen, &mut state);
+                }
             }
         }
-        let (Some(screen), Some(tiles)) = (screen, &self.tiles) else {
+        let tiles = match isolated {
+            Some(_) => self.inner.as_ref(),
+            None => self.tiles.as_ref(),
+        };
+        let (Some(screen), Some(tiles)) = (screen, tiles) else {
             return;
         };
         let units = tiles.units();
@@ -731,6 +853,7 @@ impl Panel for Canvas {
             egui::Popup::context_menu(&response)
                 .show(|ui| crate::context::menu(ui, cx, self.context));
         }
+        self.way_back(ui, cx.stage);
     }
 
     fn save_state(&self) -> Option<serde_json::Value> {

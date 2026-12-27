@@ -3,7 +3,7 @@
 //! those measured in Illustrator (docs/reference/ai/interaction: selection.md,
 //! direct-selection.md, group-selection.md); smart guides were on there.
 
-use bae_draw::units::Units;
+use bae_draw::units::{Part, Units};
 use bae_draw::{NewArt, NewKind, place, query, shape};
 use bae_model::{PrimPath, Value};
 use bae_ui_panels::view::Screen;
@@ -116,9 +116,13 @@ impl Hand {
             events,
             ..Default::default()
         };
+        // (As the canvas has it while something is worked on alone.)
+        let alone = self.desk.state.lock().isolated(&self.desk.stage);
+        let from = alone.as_ref().map_or([0.0; 2], |i| i.at);
         let mut units = Units::default();
+        units.show(alone.map_or(Part::All, |i| Part::Only(i.path)));
         units.follow(&self.desk.stage, &self.desk.drawing, &self.sources, None);
-        let screen = Screen::new(Pos2::ZERO, 1.0);
+        let screen = Screen::new(place_of(from), 1.0);
         let (ctx, canvas) = (&self.ctx, &mut self.canvas);
         self.desk.go(|cx| {
             let mut out = ctx.run_ui(raw, |ui| {
@@ -172,6 +176,15 @@ impl Hand {
         self.button(true);
         self.button(false);
         self.keys = NONE;
+        self.frame(Vec::new());
+    }
+
+    fn twice(&mut self, at: [f64; 2]) {
+        self.time += 1.0;
+        self.to(at);
+        for pressed in [true, false, true, false] {
+            self.button(pressed);
+        }
         self.frame(Vec::new());
     }
 
@@ -1683,4 +1696,91 @@ fn it_is_looked_at_in_other_ways() {
     let was = wide(&hand);
     hand.drag([340.0, 240.0], [380.0, 260.0], NONE);
     assert_eq!(wide(&hand), was);
+}
+
+/// Two clicks on a group: it is worked on alone, and what is in it is by itself; beside it nothing
+/// is hit, and two clicks there end it.
+#[test]
+fn two_clicks_work_on_a_group_alone() {
+    let mut hand = hand(Tool::Selection);
+    let way = |hand: &Hand| {
+        let mut state = hand.desk.state.lock();
+        let way = state.way(&hand.desk.stage);
+        way.into_iter().map(|(_, name)| name).collect::<Vec<_>>()
+    };
+    hand.click([530.0, 430.0], NONE);
+    assert_eq!(hand.selected(), "Outer");
+    hand.twice([530.0, 430.0]);
+    assert_eq!(
+        (way(&hand).pop(), hand.selected()),
+        (Some("Outer".into()), "".into())
+    );
+    let mut click = |at, then: &str| {
+        hand.click(at, NONE);
+        assert_eq!(hand.selected(), then, "{at:?}");
+    };
+    click([530.0, 430.0], "Inner");
+    click([260.0, 190.0], "");
+    click([750.0, 430.0], "G");
+    hand.drag([460.0, 370.0], [830.0, 500.0], NONE);
+    assert_eq!(hand.selected(), "G Inner");
+    hand.desk
+        .go(|cx| crate::objects::act("draw.select_all", cx));
+    assert_eq!(hand.selected(), "G Inner");
+    // Deeper, a step back, and a path alone.
+    hand.twice([530.0, 430.0]);
+    assert_eq!(
+        way(&hand).split_off(way(&hand).len() - 2),
+        ["Outer", "Inner"]
+    );
+    hand.click([530.0, 430.0], NONE);
+    assert_eq!(hand.selected(), "E");
+    hand.desk.state.lock().leave(&hand.desk.stage, false);
+    assert_eq!(way(&hand).pop(), Some("Outer".into()));
+    hand.twice([750.0, 430.0]);
+    assert_eq!(way(&hand).pop(), Some("G".into()));
+    hand.key(Key::Escape, NONE);
+    assert!(way(&hand).is_empty());
+
+    // What is drawn goes into the group, where the pointer was, though that is turned.
+    let outer = hand.named("Outer");
+    let turned = json!({"objects": [outer], "rotate": 90.0, "about": [600.0, 400.0]});
+    hand.desk.go(|cx| cx.invoke_with("art.transform", turned));
+    hand.desk
+        .state
+        .lock()
+        .isolate(&hand.desk.stage, outer.clone(), None);
+    hand.desk.state.lock().tool = Tool::Rectangle;
+    hand.drag([100.0, 600.0], [180.0, 640.0], NONE);
+    let new = hand.desk.state.lock().selection(&hand.desk.stage);
+    assert_eq!(new[0].parent(), Some(outer));
+    assert_eq!(hand.anchors(&new[0]), box_of([100.0, 600.0, 80.0, 40.0]));
+    hand.desk.state.lock().tool = Tool::Selection;
+    hand.twice([40.0, 40.0]);
+    assert!(way(&hand).is_empty());
+}
+
+/// Two clicks on an instance: the symbol is worked on where that is, and all instances follow.
+#[test]
+fn two_clicks_on_an_instance_go_into_its_symbol() {
+    let mut hand = hand(Tool::Selection);
+    let a = hand.named("A");
+    let make = json!({"objects": [a], "name": "S", "instance": "instance_here"});
+    hand.desk.go(|cx| cx.invoke_with("symbol.create", make));
+    hand.twice([260.0, 190.0]);
+    let symbol = query::symbols(&hand.desk.stage, &hand.desk.drawing)[0].clone();
+    let alone = hand.desk.state.lock().isolated(&hand.desk.stage).unwrap();
+    assert_eq!((&alone.path, alone.at), (&symbol, [260.0, 190.0]));
+    hand.click([260.0, 190.0], NONE);
+    assert_eq!(hand.selected(), "A");
+    hand.drag([260.0, 190.0], [270.0, 230.0], ALT);
+    assert_eq!(query::artwork(&hand.desk.stage, &symbol).len(), 2);
+    assert_eq!(hand.selected(), "A");
+    // New things are in the symbol, too; beside all of it it ends.
+    hand.desk.state.lock().tool = Tool::Ellipse;
+    hand.drag([400.0, 300.0], [420.0, 340.0], NONE);
+    assert_eq!(query::artwork(&hand.desk.stage, &symbol).len(), 3);
+    hand.desk.state.lock().tool = Tool::Selection;
+    hand.twice([40.0, 40.0]);
+    assert_eq!(hand.desk.state.lock().isolated(&hand.desk.stage), None);
 }

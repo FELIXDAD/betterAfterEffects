@@ -34,7 +34,7 @@ pub fn symbols(stage: &Stage, drawing: &PrimPath) -> Vec<PrimPath> {
     all(stage, drawing, crate::SYMBOLS, &PrimType::SYMBOL)
 }
 
-pub(crate) fn is_symbol(stage: &Stage, path: &PrimPath) -> bool {
+pub fn is_symbol(stage: &Stage, path: &PrimPath) -> bool {
     is(stage, path, &PrimType::SYMBOL)
 }
 
@@ -96,6 +96,14 @@ pub fn artboard_info(stage: &Stage, artboard: &PrimPath) -> Option<ArtboardInfo>
 /// The top layers, topmost first.
 pub fn layers(stage: &Stage, drawing: &PrimPath) -> Vec<PrimPath> {
     all(stage, drawing, LAYERS, &PrimType::ART_LAYER)
+}
+
+/// Where artwork is looked for: the layers of a drawing, or `of` itself, which is a part of one.
+pub fn roots(stage: &Stage, of: &PrimPath) -> Vec<PrimPath> {
+    match is(stage, of, &PrimType::DRAWING) {
+        true => layers(stage, of),
+        false => vec![of.clone()],
+    }
 }
 
 /// What is in a layer, group, symbol, pattern or mask, topmost first: artwork, and layers in a

@@ -317,8 +317,11 @@ pub struct CreateArt;
 
 #[derive(Deserialize, JsonSchema)]
 pub struct CreateArtParams {
-    /// The layer or group they go into.
+    /// The layer, group or symbol they go into.
     pub within: PrimPath,
+    /// Where they are is said in the drawing (or the symbol), not in the group they go into.
+    #[serde(default)]
+    pub in_drawing: bool,
     /// Topmost first.
     pub objects: Vec<NewArt>,
     /// Directly above this one (default on top).
@@ -335,19 +338,20 @@ impl Command for CreateArt {
     type Output = ArtOutput;
     const ID: &'static str = "art.create";
     const TITLE: &'static str = "Create Artwork";
-    const DESCRIPTION: &'static str = "Draw paths, live shapes, groups, texts and placed pictures into a layer or group of a drawing. An object is one prim; its fills and strokes are attributes of it. Returns the new objects, topmost first.";
+    const DESCRIPTION: &'static str = "Draw paths, live shapes, groups, texts and placed pictures into a layer, group or symbol of a drawing. An object is one prim; its fills and strokes are attributes of it. Returns the new objects, topmost first.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<ArtOutput, CommandError> {
-        require_art(tx.stage(), &p.within)?;
-        let view = tx.stage().require_prim(&p.within)?;
-        if !view.is_a(&PrimType::ART_LAYER) && !view.is_a(&PrimType::ART_GROUP) {
-            return Err(fail(format!("{} is neither a layer nor a group", p.within)));
-        }
+        require_home(tx.stage(), &p.within)?;
+        let within = place::in_drawing(tx.stage(), &p.within);
+        let within = Some(within.inverse()).filter(|_| p.in_drawing && within != Affine::IDENTITY);
         let index = index_above(tx.stage(), &p.within, p.above.as_ref())?;
         let mut paths = Vec::with_capacity(p.objects.len());
         let mut prims = p.prims.into_iter();
         for (i, object) in p.objects.into_iter().enumerate() {
             let path = add_as(tx, &p.within, index + i, object, prims.next())?;
+            if let Some(within) = within {
+                shift(tx, &path, within)?;
+            }
             paths.push(path);
         }
         Ok(ArtOutput { paths })

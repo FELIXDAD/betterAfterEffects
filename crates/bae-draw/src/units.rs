@@ -27,11 +27,22 @@ pub struct Unit {
     pub bounds: Rect,
 }
 
+/// What of a drawing is in its pieces.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Part {
+    #[default]
+    All,
+    /// A group, a layer, an object; or a symbol, about its registration point.
+    Only(PrimPath),
+    Without(PrimPath),
+}
+
 /// The lowest first.
 #[derive(Clone, Debug, Default)]
 pub struct Units {
     /// Only outlines, this wide.
     wire: Option<f64>,
+    part: Part,
     list: Vec<Unit>,
     places: HashMap<PrimPath, u32>,
     grid: Grid,
@@ -98,6 +109,22 @@ impl Units {
         false
     }
 
+    /// Has only `part` of the drawing in it. `true`: all of it has to be read again
+    /// ([`Units::follow`] without changes).
+    pub fn show(&mut self, part: Part) -> bool {
+        let is_other = self.part != part;
+        self.part = part;
+        is_other
+    }
+
+    /// What of the drawing is worked on alone.
+    pub fn root(&self) -> Option<&PrimPath> {
+        match &self.part {
+            Part::Only(root) => Some(root),
+            _ => None,
+        }
+    }
+
     pub fn get(&self, path: &PrimPath) -> Option<&Unit> {
         self.list.get(*self.places.get(path)? as usize)
     }
@@ -118,8 +145,10 @@ impl Units {
         changes: Option<&[Change]>,
     ) -> Changed {
         let painter = Painter::new(stage, drawing, sources).wires(self.wire);
+        let part = self.part.clone();
+        let part = &part;
         let Some(changes) = changes else {
-            *self = Self::read(stage, drawing, &painter, None);
+            *self = Self::read(stage, drawing, part, &painter, None);
             return Changed::Everything;
         };
         // The pieces that are drawn again; or, for another order, other groups: all are looked for.
@@ -136,7 +165,7 @@ impl Units {
             if !inside {
                 if shows(stage, path) {
                     // (A picture, a color swatch of the project: anything may show it.)
-                    *self = Self::read(stage, drawing, &painter, None);
+                    *self = Self::read(stage, drawing, part, &painter, None);
                     return Changed::Everything;
                 }
                 continue;
@@ -145,11 +174,14 @@ impl Units {
                 swatches.extend([path.clone(), from.clone()]);
                 continue;
             }
-            if path == drawing || is_shared(drawing, path) {
-                *self = Self::read(stage, drawing, &painter, None);
+            // (A symbol that is worked on is what a layer is else.)
+            let is_own = matches!(part, Part::Only(root)
+                if root.is_ancestor_of(path) && root.is_ancestor_of(from));
+            if path == drawing || is_shared(drawing, path) && !is_own {
+                *self = Self::read(stage, drawing, part, &painter, None);
                 return Changed::Everything;
             }
-            if is_beside(drawing, path) {
+            if is_beside(drawing, path) && !is_own {
                 continue;
             }
             let attr = matches!(change, Change::AttrChanged { attr, .. } if attr != "dissolved");
@@ -172,7 +204,7 @@ impl Units {
         for path in users.keys() {
             // (In a symbol or a pattern: whatever shows that.)
             if folder(drawing, path) != Some(crate::LAYERS) {
-                *self = Self::read(stage, drawing, &painter, None);
+                *self = Self::read(stage, drawing, part, &painter, None);
                 return Changed::Everything;
             }
             let mut above = path.self_and_ancestors();
@@ -184,7 +216,7 @@ impl Units {
         look_for_all |= again.iter().any(|p| !is_unit(stage, p));
         if look_for_all {
             let kept = self.kept(changes);
-            let new = Self::read(stage, drawing, &painter, Some(&kept));
+            let new = Self::read(stage, drawing, part, &painter, Some(&kept));
             let changed = differences(&self.list, &new.list);
             *self = new;
             return changed;
@@ -266,26 +298,33 @@ impl Units {
     fn read(
         stage: &Stage,
         drawing: &PrimPath,
+        part: &Part,
         painter: &Painter<'_>,
         kept: Option<&HashMap<PrimPath, Unit>>,
     ) -> Self {
         let mut list = Vec::new();
         let none = HashMap::new();
-        let layers = query::layers(stage, drawing);
-        for layer in layers.iter().rev() {
-            read(
-                stage,
-                painter,
-                layer,
-                Affine::IDENTITY,
-                kept.unwrap_or(&none),
-                &mut list,
-            );
+        let (all, without) = match part {
+            Part::All => (query::layers(stage, drawing), None),
+            Part::Without(art) => (query::layers(stage, drawing), Some(art)),
+            Part::Only(root) if query::is_symbol(stage, root) => {
+                (query::artwork(stage, root), None)
+            }
+            Part::Only(root) => (vec![root.clone()], None),
+        };
+        let kept = kept.unwrap_or(&none);
+        for art in all.iter().rev() {
+            let within = match (part, art.parent()) {
+                (Part::Only(_), Some(parent)) => place::in_drawing(stage, &parent),
+                _ => Affine::IDENTITY,
+            };
+            read(stage, painter, art, within, (kept, without), &mut list);
         }
         let places = list.iter().enumerate();
         let places = places.map(|(i, u): (usize, &Unit)| (u.path.clone(), i as u32));
         Units {
             wire: painter.wire,
+            part: part.clone(),
             places: places.collect(),
             grid: Grid::new(&list),
             list,
@@ -355,6 +394,7 @@ impl Carrying {
             list.extend_from_slice(&units.list[at..]);
             Units {
                 wire: units.wire,
+                part: units.part.clone(),
                 grid: Grid::new(&list),
                 places: HashMap::new(),
                 list,
@@ -483,9 +523,12 @@ fn read(
     painter: &Painter<'_>,
     art: &PrimPath,
     to: Affine,
-    kept: &HashMap<PrimPath, Unit>,
+    (kept, without): (&HashMap<PrimPath, Unit>, Option<&PrimPath>),
     out: &mut Vec<Unit>,
 ) {
+    if without == Some(art) {
+        return;
+    }
     if let Some(unit) = kept.get(art) {
         out.push(unit.clone());
         return;
@@ -506,7 +549,7 @@ fn read(
             Some(parent) if parent != *art => own * place::up_to(stage, &parent, art),
             _ => own,
         };
-        read(stage, painter, inside, to, kept, out);
+        read(stage, painter, inside, to, (kept, without), out);
     }
 }
 

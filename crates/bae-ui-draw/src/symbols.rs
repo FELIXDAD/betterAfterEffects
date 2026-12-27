@@ -1,6 +1,6 @@
 //! The Symbols panel: what a drawing keeps once and shows wherever an instance of it is, and the
 //! dialog of its options.
-// Covers in part: `ai:panel/Adobe Symbol Palette`: no libraries, a symbol is not edited in its place, nothing is dragged onto the canvas, not compared with Illustrator in a window yet
+// Covers in part: `ai:panel/Adobe Symbol Palette`: no libraries, nothing is dragged onto the canvas, not compared with Illustrator in a window yet
 
 use bae_draw::commands::new_name;
 use bae_draw::query;
@@ -134,7 +134,7 @@ impl SymbolSide {
                     return;
                 };
                 if twice {
-                    self.options(cx, Some(path));
+                    self.edit(cx, path);
                     return;
                 }
                 let mut state = self.state.lock();
@@ -171,6 +171,14 @@ impl SymbolSide {
         }
     }
 
+    /// Works on `symbol` alone, in the middle of what is seen.
+    fn edit(&self, cx: &PanelContext<'_>, symbol: PrimPath) {
+        let mut state = self.state.lock();
+        let look = self.drawing.as_ref().and_then(|d| state.looks.get(d));
+        let at = look.map_or([0.0; 2], |look| look.middle);
+        state.isolate(cx.stage, symbol, Some(at));
+    }
+
     /// The dialog for `symbol`, or for a new one.
     fn options(&self, cx: &mut PanelContext<'_>, symbol: Option<PrimPath>) {
         self.state.lock().symbol = symbol;
@@ -196,7 +204,7 @@ impl Side for SymbolSide {
             "new" => can(self.drawing.is_some() && art()),
             "redefine" => can(chosen() == 1 && art()),
             "duplicate" | "delete" => can(chosen() > 0),
-            "options" | "place" => can(chosen() == 1),
+            "options" | "place" | "edit" => can(chosen() == 1),
             "replace" => can(chosen() == 1 && !self.instances.is_empty()),
             "break" | "reset" => can(!self.instances.is_empty()),
             "select_unused" | "sort_name" => can(!self.all.is_empty()),
@@ -225,6 +233,12 @@ impl Side for SymbolSide {
             "options" => {
                 drop(state);
                 self.options(cx, chosen.into_iter().next());
+            }
+            "edit" => {
+                drop(state);
+                if let Some(symbol) = chosen.into_iter().next() {
+                    self.edit(cx, symbol);
+                }
             }
             "redefine" => {
                 let objects = state.selection(cx.stage);
@@ -258,6 +272,7 @@ impl Side for SymbolSide {
                 let prim = new_name("instance");
                 let params = json!({
                     "within": layer,
+                    "in_drawing": true,
                     "objects": [{"kind": "instance", "source": symbol, "at": at.unwrap_or_default()}],
                     "prims": [prim],
                 });
@@ -460,6 +475,8 @@ pub const ZH: &[(&str, &str)] = &[
     ("Break Link to Symbol", "断开符号链接"),
     ("Replace Symbol", "替换符号"),
     ("Reset Transformation", "重置变换"),
+    // Above what is worked on alone.
+    ("Back One Level", "返回上一级"),
 ];
 
 #[cfg(test)]

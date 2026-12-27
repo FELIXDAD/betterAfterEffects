@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use crate::canvas::guides::On;
 use crate::canvas::ruled::{Lines, Shown};
 use crate::canvas::select::Frame;
+use crate::layers::name_of;
 use crate::selected::Seen;
 use crate::tools::Tool;
 
@@ -53,6 +54,16 @@ enum Later {
     Names(Vec<String>),
     /// Whatever is not one of these, and what is selected and still there.
     New(HashSet<String>),
+}
+
+/// What is worked on alone, while nothing else can be selected: Illustrator's isolation mode.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Isolated {
+    /// A group, a layer, an object; or a symbol, which is shown about its registration point.
+    pub path: PrimPath,
+    /// Where the origin of its coordinates is shown, in the drawing: of a symbol where the
+    /// instance is that was gone into.
+    pub at: [f64; 2],
 }
 
 #[derive(Debug)]
@@ -133,6 +144,9 @@ pub struct DrawState {
     pub pointer: Option<Point>,
     /// Where new artwork goes.
     layer: Option<PrimPath>,
+    /// The last one is what is worked on; the others are symbols, and what in these was gone
+    /// through.
+    isolated: Vec<Isolated>,
     /// The artboard that was chosen last.
     board: Option<PrimPath>,
     /// What is dragged and only the canvas shows where.
@@ -215,6 +229,7 @@ impl Default for DrawState {
             clipboard: Default::default(),
             pointer: None,
             layer: None,
+            isolated: Vec::new(),
             board: None,
             carried: None,
             selection: Vec::new(),
@@ -247,6 +262,7 @@ impl DrawState {
             // (Of the one that is gone. Without any, something may have been selected before.)
             if self.drawing.take().is_some() {
                 self.layer = None;
+                self.isolated.clear();
                 self.selection.clear();
                 self.held.clear();
             }
@@ -266,6 +282,7 @@ impl DrawState {
         self.closed.retain(|d| *d != drawing);
         if self.drawing.as_ref() != Some(&drawing) {
             self.layer = None;
+            self.isolated.clear();
             self.selection.clear();
             self.held.clear();
             self.drawing = Some(drawing);
@@ -292,8 +309,145 @@ impl DrawState {
         }
     }
 
-    /// The layer new artwork goes into: the one chosen, else the topmost.
+    /// What is worked on alone now.
+    pub fn isolated(&mut self, stage: &Stage) -> Option<Isolated> {
+        if self.isolated.is_empty() {
+            return None;
+        }
+        let drawing = self.drawing(stage)?;
+        let is_there = |i: &Isolated| drawing.is_prefix_of(&i.path) && stage.has_prim(&i.path);
+        // (Somebody took it away, or it is a symbol of which nothing is there.)
+        if let Some(gone) = self.isolated.iter().position(|i| !is_there(i)) {
+            self.isolated.truncate(gone);
+        }
+        self.isolated.last().cloned()
+    }
+
+    /// Where artwork is looked for: the drawing, or what is worked on alone.
+    pub fn within(&mut self, stage: &Stage) -> Option<PrimPath> {
+        let isolated = self.isolated(stage).map(|i| i.path);
+        isolated.or_else(|| self.drawing(stage))
+    }
+
+    /// Works on `path` alone: a group, a layer, an object, or a symbol whose registration point is
+    /// shown at `at`. Nothing is selected then.
+    pub fn isolate(&mut self, stage: &Stage, path: PrimPath, at: Option<[f64; 2]>) {
+        let now = self.isolated(stage);
+        if now.as_ref().is_some_and(|i| i.path == path) {
+            return;
+        }
+        let at = match at {
+            Some(at) => at,
+            // (What is in the same coordinates takes the place of what it is in.)
+            None => {
+                let at = now.map_or([0.0; 2], |i| i.at);
+                if self
+                    .isolated
+                    .last()
+                    .is_some_and(|i| !query::is_symbol(stage, &i.path))
+                {
+                    self.isolated.pop();
+                }
+                at
+            }
+        };
+        self.isolated.push(Isolated { path, at });
+        self.select(Vec::new());
+    }
+
+    /// Goes into `art`, what two clicks are on: a symbol by its instance, else itself.
+    pub fn go_into(&mut self, stage: &Stage, art: &PrimPath) {
+        let view = stage.prim(art);
+        let is_instance = |v: &bae_model::PrimView<'_>| v.is_a(&bae_model::PrimType::ART_INSTANCE);
+        let source = view.filter(is_instance);
+        let source = source.and_then(|v| v.value("source")?.as_prim_ref().cloned());
+        let symbol = source.filter(|s| query::is_symbol(stage, s));
+        let Some(symbol) = symbol else {
+            return self.isolate(stage, art.clone(), None);
+        };
+        // (A symbol that shows itself, in a broken file.)
+        if self.isolated.iter().any(|i| i.path == symbol) {
+            return;
+        }
+        let from = self.isolated(stage).map_or([0.0; 2], |i| i.at);
+        let own = bae_draw::place::in_drawing(stage, art) * Point::ZERO;
+        self.isolate(stage, symbol, Some([from[0] + own.x, from[1] + own.y]));
+    }
+
+    /// A step out of what is worked on alone, or all of them.
+    pub fn leave(&mut self, stage: &Stage, all: bool) {
+        let Some(now) = self.isolated(stage) else {
+            return;
+        };
+        self.isolated.pop();
+        if all {
+            self.isolated.clear();
+        } else if let Some((path, _)) = above(stage, &now.path).pop() {
+            let is_layer = |path: &PrimPath| {
+                let view = stage.prim(path);
+                view.is_some_and(|v| v.is_a(&bae_model::PrimType::ART_LAYER))
+            };
+            // (The layer a group is in is where all work is.)
+            if !is_layer(&path) || is_layer(&now.path) {
+                let at = now.at;
+                self.isolated.push(Isolated { path, at });
+            }
+        }
+        self.select(Vec::new());
+    }
+
+    /// The way to what is worked on alone: what there is on it, and its names. The last one is
+    /// itself.
+    pub fn way(&mut self, stage: &Stage) -> Vec<(Isolated, String)> {
+        if self.isolated(stage).is_none() {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for one in &self.isolated {
+            let steps = above(stage, &one.path).into_iter();
+            let own = std::iter::once((one.path.clone(), name_of(stage, &one.path)));
+            out.extend(steps.chain(own).map(|(path, name)| {
+                let at = one.at;
+                (Isolated { path, at }, name)
+            }));
+        }
+        out
+    }
+
+    /// Back to `one`, which is on the way.
+    pub fn back_to(&mut self, stage: &Stage, one: &Isolated) {
+        let is_in = |i: &Isolated| one.path.is_prefix_of(&i.path);
+        if let Some(at) = self.isolated.iter().position(is_in) {
+            self.isolated.truncate(at + 1);
+            if let Some(last) = self.isolated.last_mut() {
+                last.path = one.path.clone();
+            }
+        }
+        self.select(Vec::new());
+        self.isolated(stage);
+    }
+
+    /// Where new artwork goes: what is worked on alone, else [`DrawState::own_layer`].
     pub fn layer(&mut self, stage: &Stage) -> Option<PrimPath> {
+        let Some(isolated) = self.isolated(stage) else {
+            return self.own_layer(stage);
+        };
+        let holds = |path: &PrimPath| {
+            let view = stage.prim(path);
+            let is = view.is_some_and(|v| {
+                v.is_a(&bae_model::PrimType::ART_LAYER) || v.is_a(&bae_model::PrimType::ART_GROUP)
+            });
+            is || query::is_symbol(stage, path)
+        };
+        match holds(&isolated.path) {
+            true => Some(isolated.path),
+            // (Beside a path that is worked on alone.)
+            false => isolated.path.parent(),
+        }
+    }
+
+    /// The layer new artwork goes into: the one chosen, else the topmost.
+    pub fn own_layer(&mut self, stage: &Stage) -> Option<PrimPath> {
         let drawing = self.drawing(stage)?;
         let there = |l: &PrimPath| {
             let layer = stage.prim(l);
@@ -327,8 +481,8 @@ impl DrawState {
             Some((_, Later::Names(names))) => Some(names),
             Some((_, Later::New(before))) => {
                 let mut names = Vec::new();
-                if let Some(drawing) = self.drawing(stage) {
-                    for layer in query::layers(stage, &drawing) {
+                if let Some(within) = self.within(stage) {
+                    for layer in query::roots(stage, &within) {
                         new_ones(stage, &layer, &before, &mut names);
                     }
                 }
@@ -347,13 +501,9 @@ impl DrawState {
         if let Some(names) = names {
             let names: HashSet<String> = names.into_iter().collect();
             self.selection.clear();
-            if let Some(drawing) = self.drawing(stage) {
-                find(
-                    stage,
-                    &query::layers(stage, &drawing),
-                    &names,
-                    &mut self.selection,
-                );
+            if let Some(within) = self.within(stage) {
+                let roots = query::roots(stage, &within);
+                find(stage, &roots, &names, &mut self.selection);
             }
         }
         self.there = Some(stage.revision());
@@ -464,8 +614,8 @@ impl DrawState {
     pub fn select_new_after(&mut self, stage: &Stage) {
         let mut before = HashSet::new();
         let mut open = Vec::new();
-        if let Some(drawing) = self.drawing(stage) {
-            open = query::layers(stage, &drawing);
+        if let Some(within) = self.within(stage) {
+            open = query::roots(stage, &within);
         }
         while let Some(path) = open.pop() {
             open.extend(query::artwork(stage, &path));
@@ -501,6 +651,22 @@ impl DrawState {
     pub fn chosen_layer(&self) -> Option<&PrimPath> {
         self.layer.as_ref()
     }
+}
+
+/// The groups and layers around `path`, the outermost first, with their names.
+fn above(stage: &Stage, path: &PrimPath) -> Vec<(PrimPath, String)> {
+    let mut out = Vec::new();
+    for path in path.ancestors() {
+        let Some(view) = stage.prim(&path) else { break };
+        if !view.prim_type().is_some_and(query::is_artwork) {
+            break;
+        }
+        if view.value("dissolved") != Some(&Value::Bool(true)) {
+            out.push((path.clone(), name_of(stage, &path)));
+        }
+    }
+    out.reverse();
+    out
 }
 
 /// The names of the outermost objects in `within` that are not among `before`.

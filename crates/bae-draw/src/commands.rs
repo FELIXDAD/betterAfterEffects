@@ -160,6 +160,19 @@ pub mod build {
         all.map(|(i, new)| art::add(tx, within, i, new)).collect()
     }
 
+    /// [`artwork`] whose places are in the drawing, wherever `within` is in that.
+    pub fn artwork_in_drawing(
+        tx: &mut Transaction<'_>,
+        within: &PrimPath,
+        objects: Vec<NewArt>,
+    ) -> Result<Vec<PrimPath>, CommandError> {
+        require_home(tx.stage(), within)?;
+        let back = crate::place::in_drawing(tx.stage(), within).inverse();
+        let paths = artwork(tx, within, objects)?;
+        paths.iter().try_for_each(|path| shift(tx, path, back))?;
+        Ok(paths)
+    }
+
     pub fn symbol(
         tx: &mut Transaction<'_>,
         drawing: &PrimPath,
@@ -251,6 +264,34 @@ fn finite(what: &str, all: &[f64]) -> Result<(), CommandError> {
         true => Ok(()),
         false => Err(fail(format!("{what}: not a number"))),
     }
+}
+
+/// Objects can be put into `within`: a layer, a group or a symbol.
+fn require_home(stage: &Stage, within: &PrimPath) -> Result<(), CommandError> {
+    if crate::query::is_symbol(stage, within) {
+        return Ok(());
+    }
+    require_art(stage, within)?;
+    let view = stage.require_prim(within)?;
+    match view.is_a(&PrimType::ART_LAYER) || view.is_a(&PrimType::ART_GROUP) {
+        true => Ok(()),
+        false => Err(fail(format!(
+            "{within} is no layer, no group and no symbol"
+        ))),
+    }
+}
+
+/// Has `art` be where it is after `by`, in the coordinates of what it is in.
+fn shift(
+    tx: &mut Transaction<'_>,
+    art: &PrimPath,
+    by: bae_vector::kurbo::Affine,
+) -> Result<(), CommandError> {
+    let was = crate::place::Placed::of(&tx.stage().require_prim(art)?);
+    for (attr, value) in was.after(by).changes(&was) {
+        set(tx, art, attr, value)?;
+    }
+    Ok(())
 }
 
 /// `path` is artwork, and neither it nor what it is in is locked.

@@ -36,6 +36,7 @@ panel context.path "Path" "路径"
       item perspective_release "Release with Perspective" "通过透视释放"
       item perspective_plane "Move Plane to Match Object" "移动平面以匹配对象"
     line
+    item isolate "Isolate Selected Path" "隔离选中的路径"
     item join "Join" "连接"
     item average "Average..." "平均..." opens=ai.average
     item simplify "Simplify..." "简化..." opens=ai.simplify

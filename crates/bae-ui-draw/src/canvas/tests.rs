@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use bae_draw::units::Carried;
+use bae_draw::units::{Carried, Part};
 use bae_draw::{NewArt, NewKind, build};
 use bae_gpu::GpuContext;
 use bae_gpu::viewport::ViewportTextureRegistry;
@@ -88,7 +88,7 @@ impl Shown {
     fn frame(&mut self, view: View) {
         let carried = self.carried.as_ref();
         self.tiles
-            .look_at(&self.stage, &self.drawing, view, carried);
+            .look_at(&self.stage, (&self.drawing, &Part::All), view, carried);
         for entry in self.registry.snapshot() {
             self.registry
                 .set_display_handle(entry.id, Some(entry.id.raw()));
@@ -292,7 +292,9 @@ fn what_changes_is_drawn_again_and_a_zoom_takes_the_place_of_another() {
     );
     // Zoomed, those of before stand in at once.
     let (stage, drawing) = (&shown.stage, &shown.drawing);
-    shown.tiles.look_at(stage, drawing, view(2.0), None);
+    shown
+        .tiles
+        .look_at(stage, (drawing, &Part::All), view(2.0), None);
     std::thread::sleep(Duration::from_millis(20));
     let stands_in = shown.tiles.placed();
     assert!(!stands_in.is_empty() && stands_in.iter().all(|t| t.side == 1024.0));

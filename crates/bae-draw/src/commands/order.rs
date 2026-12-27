@@ -261,7 +261,7 @@ fn check_into(stage: &Stage, object: &PrimPath, into: &PrimPath) -> Result<(), C
     let top = into.name() == LAYERS && into.parent() == drawing;
     let fits = match layer {
         true => top || is(into, &PrimType::ART_LAYER),
-        false => [PrimType::ART_LAYER, PrimType::ART_GROUP]
+        false => [PrimType::ART_LAYER, PrimType::ART_GROUP, PrimType::SYMBOL]
             .iter()
             .any(|t| is(into, t)),
     };
@@ -271,10 +271,10 @@ fn check_into(stage: &Stage, object: &PrimPath, into: &PrimPath) -> Result<(), C
     if into.self_and_ancestors().any(|p| p == object.as_str()) {
         return Err(fail(format!("{object} cannot be in itself")));
     }
-    if !top {
-        require_art(stage, into)?;
+    match top || query::is_symbol(stage, into) {
+        true => Ok(()),
+        false => require_art(stage, into),
     }
-    Ok(())
 }
 
 /// Puts `object` into `into` at `index` among what is there without it. It stays where it is seen,

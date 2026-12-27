@@ -116,7 +116,7 @@ pub struct PlacedPicture {
 
 #[derive(Deserialize, JsonSchema)]
 pub struct PlaceArtParams {
-    /// The layer or group they go into, on top.
+    /// The layer, group or symbol they go into, on top.
     pub within: PrimPath,
     /// Topmost first.
     pub pictures: Vec<PlacedPicture>,
@@ -213,7 +213,7 @@ impl Command for PlaceArt {
             });
         }
         Ok(PlacedOutput {
-            paths: build::artwork(tx, &p.within, new)?,
+            paths: build::artwork_in_drawing(tx, &p.within, new)?,
         })
     }
 }

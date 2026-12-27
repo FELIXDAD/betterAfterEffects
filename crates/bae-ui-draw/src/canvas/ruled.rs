@@ -192,7 +192,7 @@ impl Pulled {
 }
 
 fn add(cx: &mut PanelContext<'_>, state: &mut DrawState, across: bool, at: Point) {
-    let Some(layer) = state.layer(cx.stage) else {
+    let Some(layer) = state.own_layer(cx.stage) else {
         return;
     };
     let ends = match across {

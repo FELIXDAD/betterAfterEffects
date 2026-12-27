@@ -78,6 +78,7 @@ pub const ITEMS: &[Item] = &[
     item("draw.remove_anchors", true),
     // Covers in part: `ai:menu/Knife Tool2`: not of texts and pictures, not compared in a window yet
     item("draw.divide_below", true),
+    item("draw.isolate", true),
     // Covers in part: `ai:menu/OffsetPath v22`: not of texts, not compared in a window yet
     item("draw.outline_stroke", true),
     // Covers in part: `ai:menu/expandStyle`: shadows, glows, feathers and blurs stay effects, not of brushes, not compared in a window yet
@@ -192,6 +193,8 @@ pub fn act(id: &str, cx: &mut PanelContext<'_>) -> bool {
     let Some(drawing) = state.drawing(cx.stage) else {
         return true;
     };
+    // (What is worked on alone is all there is.)
+    let within = state.within(cx.stage).unwrap_or_else(|| drawing.clone());
     let selection = state.selection(cx.stage);
     let stage = cx.stage;
     // (Reselect: the last of these again.)
@@ -206,22 +209,22 @@ pub fn act(id: &str, cx: &mut PanelContext<'_>) -> bool {
     let mut run = |command: &str, params| cx.invoke_with(command, params);
     let to = |to: &str| json!({"objects": selection, "to": to});
     match id {
-        "draw.select_all" => state.select(all(stage, &drawing)),
+        "draw.select_all" => state.select(all(stage, &within)),
         "draw.deselect" => state.select(Vec::new()),
         "draw.reselect" => {}
         "draw.next_above" | "draw.next_below" => {
-            let next = same::next(&all(stage, &drawing), &selection, id == "draw.next_above");
+            let next = same::next(&all(stage, &within), &selection, id == "draw.next_above");
             if let Some(next) = next {
                 state.select(vec![next]);
             }
         }
         _ if of_kind => {
             let board = state.board(stage);
-            let found = same::of_kind(stage, &drawing, &selection, board.as_ref(), id);
+            let found = same::of_kind(stage, &within, &selection, board.as_ref(), id);
             state.select(found);
         }
         "draw.inverse" => {
-            let mut rest = all(stage, &drawing);
+            let mut rest = all(stage, &within);
             rest.retain(|o| !selection.contains(o));
             state.select(rest);
         }
@@ -232,7 +235,7 @@ pub fn act(id: &str, cx: &mut PanelContext<'_>) -> bool {
                 _ => ("visible", false),
             };
             let mut found = Vec::new();
-            for layer in query::layers(stage, &drawing) {
+            for layer in query::roots(stage, &within) {
                 with(stage, &layer, attr, value, &mut found);
             }
             if !found.is_empty() {
@@ -272,6 +275,11 @@ pub fn act(id: &str, cx: &mut PanelContext<'_>) -> bool {
                 run("art.delete", json!({"objects": selection}));
             }
         },
+        "draw.isolate" => {
+            if let [one] = selection.as_slice() {
+                state.go_into(stage, one);
+            }
+        }
         "draw.divide_below" => {
             if let [one] = selection.as_slice() {
                 state.select_new_after(stage);
@@ -291,11 +299,11 @@ pub fn act(id: &str, cx: &mut PanelContext<'_>) -> bool {
             state.select_new_after(stage);
             run("art.release_compound", json!({"objects": selection}));
         }
-        "draw.same_symbol" => state.select(same::like_symbol(stage, &drawing, &selection)),
+        "draw.same_symbol" => state.select(same::like_symbol(stage, &within, &selection)),
         id if id.starts_with("draw.same_") => {
             let size = state.text_style.style.font_size;
-            let texts = same::like_text(stage, &drawing, &selection, id, &family, size);
-            let found = texts.unwrap_or_else(|| same::like(stage, &drawing, &selection, id));
+            let texts = same::like_text(stage, &within, &selection, id, &family, size);
+            let found = texts.unwrap_or_else(|| same::like(stage, &within, &selection, id));
             state.select(found);
         }
         _ if let Some(how) = aligns(id) => {
@@ -366,18 +374,25 @@ fn all(stage: &Stage, drawing: &PrimPath) -> Vec<PrimPath> {
             match view.is_a(&PrimType::ART_LAYER) {
                 _ if off => {}
                 true => add(stage, &art, out),
-                false => out.push(pick::whole(stage, &art)),
+                false => out.push(pick::whole_in(stage, &art, layer)),
             }
         }
     }
     let mut out = Vec::new();
-    for layer in query::layers(stage, drawing) {
+    for layer in query::roots(stage, drawing) {
         let is = |attr: &str, value: bool| {
             let view = stage.prim(&layer);
             view.is_some_and(|v| v.value(attr) == Some(&Value::Bool(value)))
         };
-        if !is("locked", true) && !is("visible", false) {
-            add(stage, &layer, &mut out);
+        if is("locked", true) || is("visible", false) {
+            continue;
+        }
+        let view = stage.prim(&layer);
+        let single = [PrimType::ART_PATH, PrimType::ART_TEXT, PrimType::ART_IMAGE];
+        // (An object that is worked on alone.)
+        match view.is_some_and(|v| single.iter().any(|t| v.is_a(t))) {
+            true => out.push(layer),
+            false => add(stage, &layer, &mut out),
         }
     }
     out
