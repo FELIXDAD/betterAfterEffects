@@ -68,7 +68,14 @@ pub(crate) struct State {
 struct Lines<'a> {
     habits: &'static Habits,
     state: &'a dyn Fn(&str, &Json) -> State,
-    chosen: Option<Invocation>,
+    own: &'a dyn Fn(&str) -> Option<State>,
+    chosen: Option<Chosen>,
+}
+
+/// What was chosen in a menu: the line, and what the habits or a dialog do for it.
+pub(crate) struct Chosen {
+    pub line: &'static str,
+    pub does: Option<Invocation>,
 }
 
 /// The dialog a line opens: what the menu bar's line of the same name does.
@@ -81,13 +88,12 @@ fn opens(line: &str) -> Option<&'static str> {
 
 impl Side for Lines<'_> {
     fn is(&self, _: &PanelContext<'_>, line: &Part) -> Is {
-        let Some((id, json)) = self.habits.line(line.id) else {
-            return match opens(line.id) {
-                Some(_) => Is::Now(Value::On(false)),
-                None => Is::NotDone,
-            };
+        let now = match ((self.own)(line.id), self.habits.line(line.id)) {
+            (Some(now), _) => now,
+            (_, Some((id, json))) => (self.state)(id, &params(json)),
+            _ if opens(line.id).is_some() => State::default(),
+            _ => return Is::NotDone,
         };
-        let now = (self.state)(id, &params(json));
         match now.off {
             true => Is::Idle(None),
             false => Is::Now(Value::On(now.on)),
@@ -97,7 +103,10 @@ impl Side for Lines<'_> {
     fn set(&mut self, _: &mut PanelContext<'_>, line: &Part, _: Value, _: Step) {
         let doing = self.habits.line(line.id);
         let doing = doing.map(|(id, json)| Invocation::with_params(id, params(json)));
-        self.chosen = doing.or_else(|| opens(line.id).map(Invocation::new));
+        self.chosen = Some(Chosen {
+            line: line.id,
+            does: doing.or_else(|| opens(line.id).map(Invocation::new)),
+        });
     }
 }
 
@@ -108,10 +117,22 @@ pub(crate) fn menu(
     (habits, name): (&'static Habits, &str),
     state: &dyn Fn(&str, &Json) -> State,
 ) -> Option<Invocation> {
+    menu_with(ui, cx, (habits, name), state, &|_| None)?.does
+}
+
+/// As [`menu`], where `own` says how the lines are that the panel itself does.
+pub(crate) fn menu_with(
+    ui: &mut Ui,
+    cx: &mut PanelContext<'_>,
+    (habits, name): (&'static Habits, &str),
+    state: &dyn Fn(&str, &Json) -> State,
+    own: &dyn Fn(&str) -> Option<State>,
+) -> Option<Chosen> {
     let window = tables().get(&format!("{CONTEXT}{name}"))?;
     let mut lines = Lines {
         habits,
         state,
+        own,
         chosen: None,
     };
     let most = ui.ctx().content_rect().height() - 24.0;
@@ -229,7 +250,7 @@ mod tests {
         let known: HashSet<_> = PREMIERE.actions.iter().map(|(id, _)| *id).collect();
         for (line, (id, json)) in PREMIERE.lines {
             assert!(lines.contains(line), "{line}");
-            assert!(known.contains(id) || id.starts_with("timeline."), "{id}");
+            assert!(known.contains(id) || ["timeline.", "monitor."].iter().any(|of| id.starts_with(of)), "{id}");
             params(json);
         }
     }
