@@ -3655,7 +3655,7 @@ fn dropped_aep_imports_into_the_project_panel_and_opens_elsewhere() {
             &mut requests,
         );
         project.ui(ui, &mut cx);
-        untaken = crate::import::untaken_project_drop(ui.ctx());
+        untaken = bae_ui::drag::untaken_file(ui.ctx(), crate::import::opens_on_drop);
     });
     out.textures_delta.clear();
     assert_eq!(untaken, None);
@@ -3673,7 +3673,7 @@ fn dropped_aep_imports_into_the_project_panel_and_opens_elsewhere() {
             &mut requests,
         );
         crate::import::drop_on_panel(ui, &mut cx);
-        untaken = crate::import::untaken_project_drop(ui.ctx());
+        untaken = bae_ui::drag::untaken_file(ui.ctx(), crate::import::opens_on_drop);
     });
     out.textures_delta.clear();
     assert_eq!(untaken, None);
@@ -3688,7 +3688,7 @@ fn dropped_aep_imports_into_the_project_panel_and_opens_elsewhere() {
     );
     // Elsewhere: no panel takes it, so the window opens it.
     let mut out = h.ctx.run_ui(raw(None), |ui| {
-        untaken = crate::import::untaken_project_drop(ui.ctx());
+        untaken = bae_ui::drag::untaken_file(ui.ctx(), crate::import::opens_on_drop);
     });
     out.textures_delta.clear();
     assert_eq!(untaken, Some(aep));
@@ -3737,7 +3737,7 @@ fn dropped_bae_project_opens_wherever_it_lands() {
             &mut requests,
         );
         project.ui(ui, &mut cx);
-        untaken = crate::import::untaken_project_drop(ui.ctx());
+        untaken = bae_ui::drag::untaken_file(ui.ctx(), crate::import::opens_on_drop);
     });
     out.textures_delta.clear();
     assert_eq!(untaken, None);
@@ -3753,13 +3753,13 @@ fn dropped_bae_project_opens_wherever_it_lands() {
             &mut requests,
         );
         crate::import::drop_on_panel(ui, &mut cx);
-        untaken = crate::import::untaken_project_drop(ui.ctx());
+        untaken = bae_ui::drag::untaken_file(ui.ctx(), crate::import::opens_on_drop);
     });
     out.textures_delta.clear();
     assert_eq!(untaken, None);
     opens(&requests);
     let mut out = h.ctx.run_ui(raw(None), |ui| {
-        untaken = crate::import::untaken_project_drop(ui.ctx());
+        untaken = bae_ui::drag::untaken_file(ui.ctx(), crate::import::opens_on_drop);
     });
     out.textures_delta.clear();
     assert_eq!(untaken, Some(baez));
