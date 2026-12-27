@@ -62,6 +62,28 @@
       "action": "点击右边向左 12 px、向下 14.67 px 处的菜单",
       "result": "共 21 项，弹层 [143.33, 482.0] px。按 Esc 返回。",
       "screenshot": "timeline-menu.png"
+    },
+    {
+      "id": "PS-TIMELINE-006",
+      "covers": [
+        "ps:panel/static.animation",
+        "ps:menu/window-1188"
+      ],
+      "start": "普通像素层 A，无选区，时间轴在前，未创建时间轴",
+      "action": "单击面板菜单按钮 (3277, 1881)",
+      "result": "共 21 项，灰显 13 项，另有 6 条分隔线。转到、移动和裁切、转换帧、工作区域、关键帧、注释右侧可见灰箭头，系统未报告可展开的子菜单。",
+      "screenshot": "popup-timeline.png"
+    },
+    {
+      "id": "PS-TIMELINE-007",
+      "covers": [
+        "ps:panel/static.animation",
+        "ps:menu/window-1188"
+      ],
+      "start": "时间轴菜单展开",
+      "action": "移到“显示” (3484, 1520)，停留 780 毫秒",
+      "result": "向右展开。共 6 项，灰显 4 项，另有 2 条分隔线。按 Esc 收回这一级。",
+      "screenshot": "popup-timeline-14.png"
     }
   ],
   "layout": [
@@ -412,6 +434,893 @@
         ]
       ],
       "screenshot": "timeline-wide.png"
+    },
+    {
+      "sizePx": [
+        215,
+        723
+      ],
+      "size": [
+        143.33,
+        482.0
+      ],
+      "origin": [
+        2194.67,
+        765.33
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            139.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 4416,
+          "label": "转到",
+          "en": "Go To",
+          "submenu": false,
+          "arrow": true
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            22.67,
+            139.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            30.0,
+            139.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 4429,
+          "label": "在播放头处拆分",
+          "en": "Split at Playhead",
+          "submenu": false,
+          "shortcutRef": "panels-194"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            50.67,
+            139.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 4443,
+          "label": "移动和裁切",
+          "en": "Move and Trim",
+          "submenu": false,
+          "arrow": true
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            71.33,
+            139.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 4444,
+          "label": "转换帧",
+          "en": "Convert Frames",
+          "submenu": false,
+          "arrow": true
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            92.0,
+            139.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 4445,
+          "label": "工作区域",
+          "en": "Work Area",
+          "submenu": false,
+          "arrow": true
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            112.67,
+            139.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 4351,
+          "label": "删除时间轴",
+          "en": "Delete Timeline",
+          "submenu": false,
+          "shortcutRef": "panels-206"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            133.33,
+            139.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            140.67,
+            139.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 4405,
+          "label": "关键帧",
+          "en": "Keyframes",
+          "submenu": false,
+          "arrow": true
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            161.33,
+            139.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 4331,
+          "label": "注释",
+          "en": "Comments",
+          "submenu": false,
+          "arrow": true
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            182.0,
+            139.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            189.33,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 4442,
+          "label": "循环播放",
+          "en": "Loop Playback",
+          "submenu": false,
+          "shortcutRef": "panels-217"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            210.0,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 4413,
+          "label": "允许跳帧",
+          "en": "Allow Frame Skipping",
+          "submenu": false,
+          "shortcutRef": "panels-218"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            230.67,
+            139.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            238.0,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": null,
+          "label": "显示",
+          "en": "Show",
+          "submenu": true,
+          "arrow": true
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            258.67,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 4437,
+          "label": "启用时间轴快捷键",
+          "en": "Enable Timeline Shortcut Keys",
+          "submenu": false,
+          "shortcutRef": "panels-225"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            279.33,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "nativeCommand": 4457,
+          "label": "启用剪辑的自动编组",
+          "en": "Enable Auto-Grouping of Clips",
+          "submenu": false,
+          "shortcutRef": "panels-226"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            300.0,
+            139.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 4412,
+          "label": "启用洋葱皮",
+          "en": "Enable Onion Skins",
+          "submenu": false,
+          "shortcutRef": "panels-227"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            320.67,
+            139.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 6746,
+          "label": "启用3D轨道",
+          "en": "Enable 3D Tracks",
+          "submenu": false,
+          "shortcutRef": "panels-228"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            341.33,
+            139.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 4324,
+          "label": "洋葱皮设置",
+          "en": "Onion Skin Settings",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-229"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            362.0,
+            139.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 4404,
+          "label": "设置时间轴帧速率",
+          "en": "Set Timeline Frame Rate",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-230"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            382.67,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 4400,
+          "label": "面板选项",
+          "en": "Panel Options",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-231"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            403.33,
+            139.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            410.67,
+            139.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 4446,
+          "label": "渲染视频",
+          "en": "Render Video",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-232"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            431.33,
+            139.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            438.67,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 7976,
+          "label": "关闭",
+          "en": "Close",
+          "submenu": false,
+          "shortcutRef": "panels-233"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            459.33,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 7977,
+          "label": "关闭选项卡组",
+          "en": "Close Tab Group",
+          "submenu": false,
+          "shortcutRef": "panels-234"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            6.67,
+            116.67,
+            12.67
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            2.0,
+            26.0,
+            139.33,
+            1.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            19.33,
+            34.0,
+            84.67,
+            12.0
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            19.33,
+            54.67,
+            116.67,
+            14.67
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            19.33,
+            75.33,
+            116.67,
+            14.0
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            19.33,
+            96.67,
+            116.67,
+            12.67
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            18.67,
+            117.33,
+            60.67,
+            11.33
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            2.0,
+            136.0,
+            139.33,
+            1.33
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            19.33,
+            144.67,
+            116.67,
+            14.0
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            19.33,
+            165.33,
+            116.67,
+            14.0
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            2.0,
+            185.33,
+            139.33,
+            0.67
+          ]
+        },
+        {
+          "index": 11,
+          "rect": [
+            19.33,
+            194.0,
+            48.0,
+            12.0
+          ]
+        },
+        {
+          "index": 12,
+          "rect": [
+            19.33,
+            213.33,
+            48.67,
+            12.0
+          ]
+        },
+        {
+          "index": 13,
+          "rect": [
+            2.0,
+            234.0,
+            139.33,
+            1.33
+          ]
+        },
+        {
+          "index": 14,
+          "rect": [
+            19.33,
+            242.67,
+            116.67,
+            12.67
+          ]
+        },
+        {
+          "index": 15,
+          "rect": [
+            19.33,
+            263.33,
+            96.0,
+            11.33
+          ]
+        },
+        {
+          "index": 16,
+          "rect": [
+            7.33,
+            283.33,
+            120.67,
+            12.0
+          ]
+        },
+        {
+          "index": 17,
+          "rect": [
+            19.33,
+            304.0,
+            60.67,
+            12.0
+          ]
+        },
+        {
+          "index": 18,
+          "rect": [
+            19.33,
+            325.33,
+            70.0,
+            11.33
+          ]
+        },
+        {
+          "index": 19,
+          "rect": [
+            19.33,
+            346.0,
+            66.67,
+            12.0
+          ]
+        },
+        {
+          "index": 20,
+          "rect": [
+            19.33,
+            366.0,
+            102.67,
+            11.33
+          ]
+        },
+        {
+          "index": 21,
+          "rect": [
+            19.33,
+            387.33,
+            54.67,
+            11.33
+          ]
+        },
+        {
+          "index": 22,
+          "rect": [
+            2.0,
+            406.0,
+            139.33,
+            1.33
+          ]
+        },
+        {
+          "index": 23,
+          "rect": [
+            19.33,
+            415.33,
+            54.67,
+            12.0
+          ]
+        },
+        {
+          "index": 24,
+          "rect": [
+            2.0,
+            434.0,
+            139.33,
+            1.33
+          ]
+        },
+        {
+          "index": 25,
+          "rect": [
+            19.33,
+            443.33,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 26,
+          "rect": [
+            19.33,
+            464.0,
+            72.67,
+            11.33
+          ]
+        }
+      ],
+      "case": "PS-TIMELINE-006",
+      "screenshot": "popup-timeline.png",
+      "originPx": [
+        3292,
+        1148
+      ],
+      "frequentColors": [
+        "#F0F0F0",
+        "#6D6D6D",
+        "#C0C0C0",
+        "#A0A0A0",
+        "#000000",
+        "#DBB184"
+      ]
+    },
+    {
+      "sizePx": [
+        161,
+        214
+      ],
+      "size": [
+        107.33,
+        142.67
+      ],
+      "origin": [
+        2334.0,
+        1001.33
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            103.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 4433,
+          "label": "所有剪辑",
+          "en": "All Clips",
+          "submenu": false,
+          "shortcutRef": "panels-219"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            103.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 4441,
+          "label": "仅限视频组",
+          "en": "Video Groups Only",
+          "submenu": false,
+          "shortcutRef": "panels-220"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            43.33,
+            103.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            50.67,
+            103.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 4434,
+          "label": "仅限收藏剪辑",
+          "en": "Favorite Clips Only",
+          "submenu": false,
+          "shortcutRef": "panels-221"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            71.33,
+            103.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 4435,
+          "label": "设置收藏剪辑",
+          "en": "Set Favorite Clips",
+          "submenu": false,
+          "shortcutRef": "panels-222"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            92.0,
+            103.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            99.33,
+            103.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 4439,
+          "label": "注释轨道",
+          "en": "Comments Track",
+          "submenu": false,
+          "shortcutRef": "panels-223"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            120.0,
+            103.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 4440,
+          "label": "全局光源跟踪",
+          "en": "Global Lighting Track",
+          "submenu": false,
+          "shortcutRef": "panels-224"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            6.0,
+            48.67,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            27.33,
+            60.67,
+            12.0
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            2.0,
+            46.0,
+            103.33,
+            1.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            19.33,
+            54.67,
+            72.67,
+            12.67
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            19.33,
+            75.33,
+            72.67,
+            12.67
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            2.0,
+            95.33,
+            103.33,
+            0.67
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            19.33,
+            104.0,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            19.33,
+            124.0,
+            72.67,
+            11.33
+          ]
+        }
+      ],
+      "case": "PS-TIMELINE-007",
+      "screenshot": "popup-timeline-14.png",
+      "originPx": [
+        3501,
+        1502
+      ],
+      "frequentColors": [
+        "#F0F0F0",
+        "#6D6D6D",
+        "#A0A0A0",
+        "#C0C0C0",
+        "#000000",
+        "#6D84B1"
+      ]
     }
   ],
   "menuGroups": [
