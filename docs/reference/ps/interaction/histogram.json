@@ -51,6 +51,17 @@
       "action": "单击组右边缘向左 12 px、顶边向下 14.67 px 处",
       "result": "显示 8 项。弹层折算 155.33 × 191.33 px。按 Esc 收起。",
       "screenshot": "histogram-menu.png"
+    },
+    {
+      "id": "PS-HISTOGRAM-005",
+      "covers": [
+        "ps:panel/static.histogram",
+        "ps:menu/window-1382"
+      ],
+      "start": "普通像素层 A，无选区，直方图在前",
+      "action": "单击面板菜单按钮 (3277, 282)",
+      "result": "共 8 项，灰显 2 项，另有 3 条分隔线。",
+      "screenshot": "popup-histogram.png"
     }
   ],
   "layout": [
@@ -181,6 +192,292 @@
         30.0,
         520.0,
         95.33
+      ]
+    },
+    {
+      "sizePx": [
+        233,
+        287
+      ],
+      "size": [
+        155.33,
+        191.33
+      ],
+      "origin": [
+        2194.67,
+        181.33
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            151.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 5300,
+          "label": "不使用高速缓存的刷新",
+          "en": "Uncached Refresh",
+          "submenu": false,
+          "shortcutRef": "panels-402"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            22.67,
+            151.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            30.0,
+            151.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "nativeCommand": 5308,
+          "label": "紧凑视图",
+          "en": "Compact View",
+          "submenu": false,
+          "shortcutRef": "panels-403"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            50.67,
+            151.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 5301,
+          "label": "扩展视图",
+          "en": "Expanded View",
+          "submenu": false,
+          "shortcutRef": "panels-404"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            71.33,
+            151.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 5302,
+          "label": "全部通道视图",
+          "en": "All Channels View",
+          "submenu": false,
+          "shortcutRef": "panels-405"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            92.0,
+            151.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            99.33,
+            151.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": true,
+          "nativeCommand": 5309,
+          "label": "显示统计数据",
+          "en": "Show Statistics",
+          "submenu": false,
+          "shortcutRef": "panels-406"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            120.0,
+            151.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 5310,
+          "label": "用原色显示通道",
+          "en": "Show Channels in Color",
+          "submenu": false,
+          "shortcutRef": "panels-407"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            140.67,
+            151.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            148.0,
+            151.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 7954,
+          "label": "关闭",
+          "en": "Close",
+          "submenu": false,
+          "shortcutRef": "panels-408"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            168.67,
+            151.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 7955,
+          "label": "关闭选项卡组",
+          "en": "Close Tab Group",
+          "submenu": false,
+          "shortcutRef": "panels-409"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            6.0,
+            120.67,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            2.0,
+            26.0,
+            151.33,
+            1.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            7.33,
+            34.0,
+            60.0,
+            12.0
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            19.33,
+            55.33,
+            48.0,
+            12.0
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            19.33,
+            76.0,
+            72.0,
+            12.0
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            2.0,
+            95.33,
+            151.33,
+            0.67
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            7.33,
+            103.33,
+            84.67,
+            12.67
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            19.33,
+            123.33,
+            84.0,
+            12.0
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            2.0,
+            144.0,
+            151.33,
+            1.33
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            19.33,
+            152.0,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            19.33,
+            173.33,
+            72.67,
+            11.33
+          ]
+        }
+      ],
+      "case": "PS-HISTOGRAM-005",
+      "screenshot": "popup-histogram.png",
+      "originPx": [
+        3292,
+        272
+      ],
+      "frequentColors": [
+        "#F0F0F0",
+        "#000000",
+        "#C0C0C0",
+        "#A0A0A0",
+        "#6D6D6D",
+        "#CE8736"
       ]
     }
   ],
