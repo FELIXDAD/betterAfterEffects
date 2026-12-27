@@ -53,6 +53,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("After {}", "{} 之后"),
     ("All Empty Tracks", "全部空轨道"),
     ("Select Label Group", "选择标签组"),
+    ("Go to Gap", "转到间隔"),
+    ("Close Gap", "封闭间隙"),
     ("Clip", "剪辑"),
     ("Position in the sequence", "序列中的位置"),
     ("Enable", "启用"),

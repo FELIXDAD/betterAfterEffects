@@ -271,6 +271,9 @@ pub struct EditSession {
     pub(crate) reveal: Option<PrimPath>,
     /// Edit points that are selected, instead of clips.
     pub points: Option<Points>,
+    /// A gap that is selected, while nothing else is ([`EditSession::gap`]): its track, and a
+    /// time in it.
+    gap: Option<(PrimPath, Time)>,
     /// A transition that is selected, while nothing else is ([`EditSession::fade`]).
     fade: Option<PrimPath>,
     /// Effects that are selected in Effect Controls.
@@ -320,6 +323,7 @@ impl Default for EditSession {
             items: Vec::new(),
             reveal: None,
             points: None,
+            gap: None,
             fade: None,
             effects: Vec::new(),
             scrub: None,
@@ -693,8 +697,24 @@ impl EditSession {
         self.fade.as_ref().filter(|_| alone)
     }
 
+    /// The gap that is selected: its track, and from when to when it is.
+    pub fn gap(&self) -> Option<(usize, TimeRange)> {
+        let alone = self.selected.is_empty() && self.points.is_none() && self.fade.is_none();
+        let (path, at) = self.gap.as_ref().filter(|_| alone)?;
+        let t = self.timeline()?;
+        let track = t.tracks.iter().position(|t| t.info.path == *path)?;
+        Some((track, t.gap_at(track, *at)?))
+    }
+
+    /// Selects the gap of a track at a time, and nothing else.
+    pub(crate) fn pick_gap(&mut self, track: PrimPath, at: Time) {
+        self.pick_fade(None);
+        self.gap = Some((track, at));
+    }
+
     /// Selects a transition, or none, and nothing else.
     pub(crate) fn pick_fade(&mut self, transition: Option<PrimPath>) {
+        self.gap = None;
         self.selected.clear();
         self.points = None;
         self.fade = transition;
