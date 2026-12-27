@@ -38,7 +38,8 @@ pub struct Packs(pub &'static [Pack]);
 pub(crate) fn add(packs: &'static [Pack], prefs: &Preferences, builder: &mut AppBuilder) {
     builder.insert_resource(Packs(packs));
     for pack in packs.iter().filter(|pack| pack.is_on(prefs)) {
-        (pack.module)(builder);
+        // (Its words are its own: Illustrator's Chinese is not After Effects'.)
+        bae_ui::i18n::register_for(pack.product.workspace, || (pack.module)(builder));
     }
 }
 
@@ -133,11 +134,21 @@ mod tests {
         assert_eq!(crafts(&mut off), [MOTION]);
         assert_eq!(in_front(&mut off), own);
 
+        let words = bae_ui::i18n::all_pairs();
         let mut on = bae(&every(PACKS));
         let mut all = crafts(&mut on);
         all.sort();
         assert_eq!(all, ["draw", "edit", MOTION, "photo"]);
         assert_eq!(in_front(&mut on), own);
+        // BAE's Chinese stays as it was, whatever a pack calls the same thing.
+        for (en, zh) in words {
+            assert_eq!(bae_ui::i18n::translation(en), Some(zh), "{en}");
+        }
+        let own_words = || bae_ui::i18n::has_translation("Object");
+        assert!(bae_ui::i18n::register_for(
+            bae_ui::workspace::DRAW,
+            own_words
+        ));
         // Each brings a workspace to switch to, and none takes the place of BAE's.
         let presets = on.registry::<WorkspacePreset>().snapshot();
         let of = |app: &mut App| app.registry::<WorkspacePreset>().snapshot().iter().count();

@@ -3,7 +3,8 @@
 use std::sync::Once;
 
 pub use bae_i18n::{
-    Lang, lang, lang_for_setting, set_lang, set_program, set_system_lang, system_lang,
+    Lang, lang, lang_for_setting, register_for, set_front, set_lang, set_program, set_system_lang,
+    system_lang,
 };
 
 /// Puts the shell's strings into the table, below everything registered.
