@@ -361,7 +361,7 @@ impl EditSession {
         self.synced = Some(stage.revision());
         if let Some(before) = self.before.take() {
             let all = stage.prims_of(&PrimType::SEQUENCE);
-            if let Some(new) = all.iter().find(|p| !before.contains(p)) {
+            if let Some(new) = all.iter().find(|p| !before.contains(*p)) {
                 self.show(new);
             }
         }
