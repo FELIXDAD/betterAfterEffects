@@ -333,6 +333,25 @@ impl LiveComps {
     }
 }
 
+/// File ▸ Export ▸ Install Panel in Premiere Pro…, into the user's folder of extensions.
+pub(crate) fn install_panel(cx: &bae_ui::PanelContext<'_>) {
+    use bae_interop_edit::panel;
+    let dirs = cx.resources.get::<bae_platform::AppDirs>();
+    // (Theirs is beside BAE's settings: `%APPDATA%`, `~/Library/Application Support`.)
+    let Some(data) = dirs.and_then(|d| d.config.parent()) else {
+        return;
+    };
+    let folder = panel::extensions_in(data);
+    let said = match panel::install(&folder) {
+        Ok(()) => tr(INSTALLED).to_owned(),
+        Err(e) => format!("{}\n{}\n{e}", tr(NOT_INSTALLED), folder.display()),
+    };
+    crate::dialogs::alert(cx, tr("Install Panel in Premiere Pro"), said);
+}
+
+const INSTALLED: &str = "The panel is there. Start Premiere Pro again if it is open, then choose Window > Extensions > BAE.";
+const NOT_INSTALLED: &str = "The panel could not be installed:";
+
 fn comps(stage: &Stage) -> impl Iterator<Item = (i64, PrimPath)> {
     let all = query::comps(stage).into_iter();
     all.map(|p| (stage.persistent_id(&p), p))
@@ -718,13 +737,29 @@ fn is_opaque(rc: &RenderComp, stage: &Stage) -> bool {
 
 /// English strings (i18n completeness test).
 #[cfg(test)]
-pub(crate) const STRINGS: &[&str] =
-    &["Save the project first: the movies for Premiere go next to it."];
-
-pub(crate) const ZH: &[(&str, &str)] = &[(
+pub(crate) const STRINGS: &[&str] = &[
     "Save the project first: the movies for Premiere go next to it.",
-    "先保存工程：给 Premiere 的视频放在工程旁边。",
-)];
+    "Install Panel in Premiere Pro",
+    INSTALLED,
+    NOT_INSTALLED,
+];
+
+pub(crate) const ZH: &[(&str, &str)] = &[
+    (
+        "Save the project first: the movies for Premiere go next to it.",
+        "先保存工程：给 Premiere 的视频放在工程旁边。",
+    ),
+    (
+        "Install Panel in Premiere Pro...",
+        "把面板装进 Premiere Pro...",
+    ),
+    ("Install Panel in Premiere Pro", "把面板装进 Premiere Pro"),
+    (
+        INSTALLED,
+        "面板装好了。Premiere Pro 开着的话重新打开它，再点“窗口 > 扩展 > BAE”。",
+    ),
+    (NOT_INSTALLED, "面板没有装上："),
+];
 
 #[cfg(test)]
 mod tests {

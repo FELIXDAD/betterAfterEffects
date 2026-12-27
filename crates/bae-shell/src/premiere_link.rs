@@ -224,3 +224,68 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ),
     ("The project is read-only.", "这个工程只能看，不能改。"),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_it_says_to_the_panel() {
+        let mut document = Document::new(None);
+        let (resources, live) = (Resources::default(), LiveComps::default());
+        let mut say = |asked: Json| {
+            let (reply, said) = channel();
+            let asked = serde_json::from_value(asked).unwrap();
+            Ask { asked, reply }.answer(&mut Here {
+                document: &mut document,
+                resources: &resources,
+                live: &live,
+                open: None,
+                playing: false,
+            });
+            said.try_recv().unwrap()
+        };
+        let hello = say(json!({"do": "hello", "token": "t"}));
+        assert_eq!(hello["app"], bae_platform::product().name);
+        assert_eq!(say(json!({"do": "comps"})), json!({ "comps": [] }));
+        assert_eq!(say(json!({"do": "shown", "files": ["/a.mov"]})), json!({}));
+        for (asked, why) in [
+            (json!({"do": "send"}), tr("Open a composition first.")),
+            (
+                json!({"do": "send", "id": 5}),
+                tr("Open a composition first."),
+            ),
+            (
+                json!({"do": "take", "file": "/none.prproj"}),
+                tr("No clip is selected in Premiere."),
+            ),
+            (
+                json!({"do": "dance"}),
+                "do: hello, comps, send, take or shown",
+            ),
+        ] {
+            assert_eq!(say(asked)["error"], why);
+        }
+    }
+
+    /// Whoever has the token has no way to other files.
+    #[test]
+    fn only_what_the_panel_was_told_to_write_is_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join(FOLDER);
+        std::fs::create_dir_all(&folder).unwrap();
+        let (own, other) = (folder.join("taken.prproj"), dir.path().join("x.prproj"));
+        for file in [&own, &other] {
+            std::fs::write(file, "x").unwrap();
+        }
+        assert!(is_ours(&folder, Some(&own)).is_ok());
+        for file in [
+            Some(other.as_path()),
+            Some(folder.join("../x.prproj").as_path()),
+            Some(folder.join("none.prproj").as_path()),
+            None,
+        ] {
+            assert!(is_ours(&folder, file).is_err(), "{file:?}");
+        }
+    }
+}

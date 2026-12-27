@@ -6,11 +6,12 @@
 | --- | --- | --- |
 | 渲合成、只重渲变了的帧、记住渲过什么 | `crates/bae-ui-motion/src/live.rs`、`crates/bae-media/src/splice.rs` | 做完，自动测试真的用显卡渲 |
 | 选中的片段变成一个合成 | `timeline.import` 的 `clips` 参数，`crates/bae-interop-edit/src/part.rs` | 做完，自动测试 |
-| Premiere 里的面板 | `bridges/pr/panel/` | 做完，用假的 Premiere 测过，**真的还没有** |
-| BAE 和面板之间的本机连接 | 从 `apps/bae/src/illustrator_link.rs` 拆出来 | 等 Illustrator 那边合完 |
-| 把面板装进 Premiere | `crates/bae-interop-edit/src/panel.rs`；签名用 `bridges/pr/sign.py` | 做完。签了名，不用打开 Adobe 的调试开关；菜单等连接通了再加 |
+| Premiere 里的面板 | `bridges/pr/panel/` | 做完，用假的 Premiere 测过，**真的还没有**。两个按钮：“用 BAE 编辑”“放到时间轴” |
+| BAE 和面板之间的本机连接 | `crates/bae-shell/src/premiere_link.rs`，和 Illustrator 那块面板共用 `local_link.rs` | 做完，自动测试 |
+| 合成的声音 | 跟着视频走；放到时间轴时，声音放在那一段空着的音频轨上，没有空的就加一条 | 做完，放轨道那一步用假的 Premiere 测过 |
+| 把面板装进 Premiere | `crates/bae-interop-edit/src/panel.rs`；签名用 `bridges/pr/sign.py` | 做完。签了名，不用打开 Adobe 的调试开关。菜单：文件 > 导出 > 把面板装进 Premiere Pro |
 
-所以现在还不能用：面板找不到 BAE。
+差的只有一件：在真的 Premiere 里走一遍。
 
 要的效果：BAE 的合成放在 Premiere 的时间轴上，在 BAE 里一改，那边自动换上；Premiere 里选中几个片段，一点就进 BAE 做动效。
 
@@ -29,7 +30,7 @@
 
 ## 甲怎么做
 
-1. **放到 Premiere**：BAE 里点“发送到 Premiere”，或者在面板里选合成。BAE 渲到工程旁边的“工程名 素材/Premiere”文件夹：带透明的 Mac 用 ProRes 4444，Windows 用 QuickTime 动画；画面盖满没有透明时，Mac 用 ProRes 422，Windows 用高码率的 H.264，文件小一半以上。声音先不带。面板导入，放到播放头的位置。
+1. **放到 Premiere**：BAE 里点“发送到 Premiere”，或者在面板里选合成。BAE 渲到工程旁边的“工程名 素材/Premiere”文件夹：带透明的 Mac 用 ProRes 4444，Windows 用 QuickTime 动画；画面盖满没有透明时，Mac 用 ProRes 422，Windows 用高码率的 H.264，文件小一半以上。合成有声音就带上。面板导入，放到播放头的位置。
 2. **改了就更新**：BAE 里停手半秒后，只重渲改动碰到的那几帧，没变的帧原样抄过去，写成新文件，再让面板换上。片段在 Premiere 里做的裁剪、效果、关键帧都不动。旧文件等 Premiere 不再用了才删，每个合成只留最新一份；用过的文件名都记着，关着的 Premiere 工程以后再打开，也能换到最新的。一次改动超过四分之三的帧、尺寸或长度变了、或者 Windows 上的 H.264，就整段重渲。正在播放或导出时不抢显卡，等空下来再渲。
 3. **从 Premiere 送进 BAE**：选中片段，点一下。面板让 Premiere 把这条序列单独存成一个 `.prproj`（比 XML 带的多），连同选中的是哪几个一起交给 BAE，走已经做好的导入，变成一个合成；再按第 1 条放回去，盖住原来的片段（原片段留在下面，关掉）。
 4. **断了怎么办**：BAE 没开时 Premiere 照常播现有文件；重新打开后面板比一下时间，旧的就更新。
@@ -51,7 +52,7 @@
 
 | `do` | 带什么 | 回什么 |
 | --- | --- | --- |
-| `hello` | — | `app`、`folder`（面板可以往里写文件的文件夹） |
+| `hello` | — | `app`、`project`、`folder`（面板可以往里写文件的文件夹，`take` 只读这里面的） |
 | `comps` | — | `comps`：在 Premiere 里的每个合成，见 `live.rs` 的 `LiveComp`。面板每 0.7 秒问一次；没人问的时候 BAE 不渲 |
 | `send` | `id`，不写就是打开着的合成 | `id` |
 | `take` | `file`、`sequence`、`clips` | `id`：新合成 |

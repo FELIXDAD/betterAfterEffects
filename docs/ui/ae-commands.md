@@ -74,6 +74,7 @@
 | Export ▸ Add to Render Queue | 11665412 | `motion.add_to_render_queue` |  | Ctrl+M / Ctrl+Shift+/ | Control+Cmd+M / Cmd+Shift+/ | B | ✅ |
 | Export ▸ AE Script (.jsx)... | 4294967295 | `motion.file.export_ae_script` |  |  |  | B | ✅ |
 | Export ▸ Lottie (.json)... | 4294967295 | `motion.file.export_lottie` |  |  |  | B | ✅ |
+| Export ▸ Install Panel in Premiere Pro... | 4294967295 | `motion.file.install_premiere_panel` |  |  |  | B | ✅ |
 | Export ▸ Frame as PDF (.pdf)... | 4294967295 | `motion.file.export_frame_pdf` |  |  |  | B | ✅ |
 | Export ▸ Frame as SVG (.svg)... | 4294967295 | `motion.file.export_frame_svg` |  |  |  | B | ✅ |
 | Add Fonts from Adobe... | 131089 | `motion.file.add_fonts_from_adobe` |  |  |  | B | Ⓐ |
