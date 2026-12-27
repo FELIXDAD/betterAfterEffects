@@ -12,6 +12,7 @@ use egui::{Align2, Color32, Key, Painter, Rect, Sense, Shape, Stroke, StrokeKind
 use serde_json::json;
 
 use crate::actions;
+use crate::dialogs;
 use crate::habits::Habits;
 use crate::session::{Deck, EditSession, SharedEdit};
 use crate::timecode::timecode;
@@ -43,6 +44,25 @@ fn here(session: &EditSession, stage: &Stage) -> Vec<(PrimPath, Time)> {
     out
 }
 
+/// The markers of what is in front, from the first to the last, and the one that is meant: the
+/// one that is selected, else the one at the playhead.
+pub(crate) fn in_front(session: &EditSession, stage: &Stage) -> (Vec<Marker>, Option<PrimPath>) {
+    let (Some(front), Some(t)) = (&session.active, session.timeline()) else {
+        return Default::default();
+    };
+    let mut all = session
+        .markers
+        .of(stage, &query::marked(stage, front))
+        .to_vec();
+    all.sort_by_key(|m| m.time);
+    let near = t.sequence.frame_rate.frame_duration().0;
+    let now = session.playhead();
+    let here = |m: &&Marker| (m.time - now).0.abs() * 2 < near;
+    let selected = session.marked.iter().min().cloned();
+    let meant = selected.or_else(|| all.iter().find(here).map(|m| m.path.clone()));
+    (all, meant)
+}
+
 /// `edit.marker`.
 pub(crate) fn run(session: &mut EditSession, what: &str, cx: &mut PanelContext<'_>) {
     let Some(t) = session.timeline().cloned() else {
@@ -60,10 +80,10 @@ pub(crate) fn run(session: &mut EditSession, what: &str, cx: &mut PanelContext<'
         "add" => {
             for one in own {
                 // A second time at the same place it is the one there that is meant.
-                if !at(cx.stage, &one).is_empty() {
-                    let text = format!("{}: {}", tr("Edit Marker"), tr("Not made yet"));
-                    cx.notice(&text);
-                    continue;
+                if let Some(there) = at(cx.stage, &one).first() {
+                    session.marked = HashSet::from([there.path.clone()]);
+                    cx.invoke(dialogs::MARKER);
+                    return;
                 }
                 cx.invoke_with("marker.add", json!({"owner": one.0, "time": one.1}));
             }
@@ -245,6 +265,10 @@ pub(crate) fn on_ruler(
         if r.clicked() {
             select(session, &m.path, more);
             session.go_to(m.time);
+        }
+        if r.double_clicked() {
+            select(session, &m.path, false);
+            cx.invoke(dialogs::MARKER);
         }
         if r.drag_started() {
             if !session.marked.contains(&m.path) {

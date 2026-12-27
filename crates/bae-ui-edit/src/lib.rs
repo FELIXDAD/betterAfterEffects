@@ -8,6 +8,7 @@
 mod actions;
 mod controls;
 mod craft;
+mod dialogs;
 mod effects;
 mod face;
 pub mod habits;
@@ -82,7 +83,7 @@ impl AppModule for EditUiModule {
             }
         });
         let own = habits.panels.iter().map(|(id, _)| *id).collect();
-        windows::register(app, habits, &own);
+        windows::register(app, habits, &own, &session);
         bae_ui::i18n::register(bae_ui_panels::project::ZH);
         bae_ui::i18n::register(bae_ui_panels::values::ZH);
         // What an effect's parameters are, for Effect Controls.

@@ -351,6 +351,15 @@ pub struct AddTracks;
 #[derive(Deserialize, JsonSchema)]
 pub struct AddTracksParams {
     pub sequence: PrimPath,
+    #[serde(flatten)]
+    pub first: Option<TracksOf>,
+    /// Those of several kinds at once.
+    #[serde(default)]
+    pub all: Vec<TracksOf>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct TracksOf {
     /// video, audio, caption or submix.
     pub kind: String,
     #[serde(default = "one")]
@@ -387,7 +396,14 @@ impl Command for AddTracks {
                 p.sequence
             )));
         }
-        let tracks = add_tracks(tx, &p.sequence, kind_of(&p.kind)?, p.count, p.after)?;
+        let mut tracks = Vec::new();
+        for of in p.first.iter().chain(&p.all) {
+            let kind = kind_of(&of.kind)?;
+            tracks.extend(add_tracks(tx, &p.sequence, kind, of.count, of.after)?);
+        }
+        if tracks.is_empty() {
+            return Err(CommandError::Failed("say what kind of tracks".into()));
+        }
         Ok(NewTracks { tracks })
     }
 }

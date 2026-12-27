@@ -9,9 +9,11 @@ use bae_ui::{Invocation, Panel, PanelContext, PanelId};
 use egui::{Event, Modifiers, PointerButton, Pos2, Rect, pos2};
 use serde_json::{Value, json};
 
+use bae_ui_panels::table::{DialogSide as _, Value as Said, Values};
+
 use crate::session::{SharedEdit, Tool};
 use crate::timeline::TimelinePanel;
-use crate::{actions, session};
+use crate::{actions, dialogs, session, windows};
 
 const SCREEN: Rect = Rect {
     min: Pos2::ZERO,
@@ -1094,6 +1096,120 @@ fn labels_of_clips() {
     b.film(6.0, 9.0);
     b.action("edit.select_label_group", Value::Null);
     assert_eq!(b.selected(), 4);
+}
+
+impl Bench {
+    /// A dialog is opened, `set` typed into it, and OK pressed: what that runs is run.
+    fn dialog(&mut self, id: &str, set: &[(&'static str, Said)]) -> Option<String> {
+        let window = windows::tables().get(id).unwrap();
+        let side = dialogs::Dialogs::new(self.session.clone());
+        let mut requests = PanelRequests::default();
+        let mut cx = PanelContext::new(
+            &self.id,
+            "Timeline",
+            &self.stage,
+            &self.author,
+            &self.resources,
+            &mut requests,
+        );
+        let mut values = Values::new();
+        window.each(&mut |part| {
+            values.extend(part.is.clone().map(|v| (part.id, v)));
+        });
+        side.opens(&cx, window, &mut values);
+        for (control, value) in set {
+            let part = window.part(control).unwrap();
+            assert!(side.has(window, part), "{id} {control}");
+            values.insert(part.id, value.clone());
+            side.changed(&cx, window, part, &mut values);
+        }
+        let all = values.iter().map(|(id, v)| ((*id).to_owned(), v.json()));
+        let done = side.runs(&cx, window, window.runs.unwrap(), all.collect())?;
+        side.ran(&mut cx, &done);
+        self.run(&done.id, done.params);
+        self.session.lock().sync(&self.stage);
+        Some(done.id)
+    }
+}
+
+/// What they say is what the project has afterwards.
+#[test]
+fn dialogs_do_what_they_say() {
+    let text = |t: &str| Said::Text(t.into());
+    let mut b = Bench::new();
+    bae_motion::register_commands(&mut b.commands);
+    b.film(0.0, 4.0);
+    // Nothing is selected: there is nothing to do it to.
+    assert_eq!(b.dialog("pr.speed", &[]), None);
+    b.click(at("V1", 1.0));
+    // The duration follows from the speed, and the speed from the duration.
+    b.dialog("pr.speed", &[("speed", Said::Number(200.0))])
+        .unwrap();
+    assert_eq!(b.picture(), ["V1 0-2@4", "A1 0-2@4"]);
+    b.dialog("pr.speed", &[("duration", text("00:00:08:00"))])
+        .unwrap();
+    assert_eq!(b.picture(), ["V1 0-8@4", "A1 0-8@4"]);
+    b.dialog("pr.speed", &[("speed", Said::Number(100.0))])
+        .unwrap();
+    b.dialog(
+        "pr.gain",
+        &[("how", text("set")), ("set", Said::Number(-6.0))],
+    )
+    .unwrap();
+    b.dialog(
+        "pr.gain",
+        &[("how", text("adjust")), ("adjust", Said::Number(2.0))],
+    )
+    .unwrap();
+    let gain = |b: &Bench, kind| {
+        let t = b.timeline();
+        let track = t.tracks.iter().find(|t| t.info.kind == kind).unwrap();
+        let clip = b.stage.prim(&track.clips()[0].path).unwrap();
+        clip.value("audio:gain").and_then(bae_model::Value::as_f64)
+    };
+    assert_eq!(gain(&b, TrackKind::Audio), Some(-4.0));
+    assert_eq!(gain(&b, TrackKind::Video), None);
+
+    let of = |b: &Bench, kind| {
+        b.timeline()
+            .tracks
+            .iter()
+            .filter(|t| t.info.kind == kind)
+            .count()
+    };
+    let three = [("video", Said::Number(3.0)), ("video_at", text("0"))];
+    b.dialog("pr.add_tracks", &three).unwrap();
+    assert_eq!((of(&b, TrackKind::Video), of(&b, TrackKind::Audio)), (5, 3));
+    // (They went below the others.)
+    assert_eq!(b.picture()[0], "V4 0-4@4");
+    b.dialog("pr.delete_tracks", &[("video", Said::On(true))])
+        .unwrap();
+    assert_eq!((of(&b, TrackKind::Video), of(&b, TrackKind::Audio)), (1, 3));
+
+    b.dialog("pr.start_time", &[("start", text("01:00:00:00"))])
+        .unwrap();
+    assert_eq!(b.timeline().sequence.start_timecode, s(3600.0));
+    let size = [("width", Said::Number(1080.0)), ("rate", text("29.97"))];
+    b.dialog("pr.sequence_settings", &size).unwrap();
+    let now = b.timeline().sequence;
+    assert_eq!(
+        (now.size[0], now.frame_rate.num, now.frame_rate.den),
+        (1080, 30_000, 1001)
+    );
+
+    // A new one is the one that is shown.
+    let uhd = [
+        ("mode", text("uhd")),
+        ("name", text("Second")),
+        ("audio_tracks", Said::Number(1.0)),
+    ];
+    b.dialog("pr.new_sequence", &uhd).unwrap();
+    let new = b.session.lock().active.clone().unwrap();
+    assert_eq!(
+        bae_edit::query::sequence(&b.stage, &new).unwrap().size,
+        [3840, 2160]
+    );
+    assert_eq!(b.dialog("pr.new_sequence", &[("name", text("  "))]), None);
 }
 
 /// Where no sequence is open yet, what is dragged onto the timeline makes one and is in it.

@@ -27,7 +27,7 @@ pub(crate) fn timecode(rate: FrameRate, t: Time) -> String {
 
 /// The time that is meant by `text`; with a sign so much later or earlier than `now`. `zero` is
 /// the number of the first frame.
-fn typed(rate: FrameRate, text: &str, now: Time, zero: Time) -> Option<Time> {
+pub(crate) fn typed(rate: FrameRate, text: &str, now: Time, zero: Time) -> Option<Time> {
     let frames = format(rate).parse(text)?;
     let from = match text.trim().starts_with(['+', '-']) {
         true => rate.time_to_frame(now),

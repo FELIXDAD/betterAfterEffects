@@ -1,7 +1,7 @@
 # The dialogs of the Clip and Edit menus (docs/reference/pr/interaction, 2026-12-27). English names of
 # controls were not measured: the interface that was looked at is Chinese.
 
-dialog pr.speed "Clip Speed / Duration" "剪辑速度/持续时间" wide=268
+dialog pr.speed "Clip Speed / Duration" "剪辑速度/持续时间" runs=clip.set_speed wide=268
   number speed "Speed:" "速度:" 0.01..10000 in=percent decimals=2 is=100 wide=75
   text duration "Duration:" "持续时间:" is=00:00:15:23 wide=96
   toggle linked "Speed and duration change together" "速度和持续时间一起变" icon=Link is=on
@@ -13,7 +13,7 @@ dialog pr.speed "Clip Speed / Duration" "剪辑速度/持续时间" wide=268
     - frame_blend "Frame Blending" "帧混合"
     - optical_flow "Optical Flow" "光流法"
 
-dialog pr.gain "Audio Gain" "音频增益" wide=196
+dialog pr.gain "Audio Gain" "音频增益" runs=attr.set_many wide=196
   radio how down is=adjust
     - set "Set Gain to:" "将增益设置为:"
     - adjust "Adjust Gain by:" "调整增益值:"
@@ -24,7 +24,7 @@ dialog pr.gain "Audio Gain" "音频增益" wide=196
   number peak "Normalize to" "标准化为" -96..0 decimals=1 is=0 when=how:max_peak|all_peaks wide=50
   note "Peak Amplitude: -55.0 dB" "峰值振幅: -55.0 dB"
 
-dialog pr.nest "Nested Sequence Name" "嵌套序列名称" wide=260
+dialog pr.nest "Nested Sequence Name" "嵌套序列名称" runs=clip.nest wide=260
   text name "Name:" "名称:" wide=225
 
 dialog pr.subclip "Make Subclip" "制作子剪辑" wide=398

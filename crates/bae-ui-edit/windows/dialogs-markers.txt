@@ -1,7 +1,7 @@
 # The window of a marker: Add Chapter Marker and Add Flash Cue Marker open the same with another kind
 # (docs/reference/pr/interaction/edit-marker.md, chapter-marker.md, flash-marker.md).
 
-dialog pr.marker "Marker" "标记" wide=533
+dialog pr.marker "Marker" "标记" runs=marker.edit wide=533
   row
     column wide=460
       text name "Name:" "名称:" wide=425

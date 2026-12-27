@@ -279,6 +279,10 @@ pub struct EditSession {
     pub(crate) scrub: Option<Scrub>,
     /// Clips that were cut or copied.
     pub(crate) copied: Vec<bae_edit::Copied>,
+    /// The sequences there were before the user asked for a new one: that is shown.
+    pub(crate) before: Option<HashSet<PrimPath>>,
+    /// How the source goes into the sequence once the user has said how it fits (Fit Clip).
+    pub(crate) fits: Option<&'static str>,
     pub tool: Tool,
     /// Dragged things stick to edges (Snap in Timeline).
     pub snap: bool,
@@ -320,6 +324,8 @@ impl Default for EditSession {
             effects: Vec::new(),
             scrub: None,
             copied: Vec::new(),
+            before: None,
+            fits: None,
             tool: Tool::default(),
             snap: true,
             linked: true,
@@ -350,6 +356,12 @@ impl EditSession {
             return;
         }
         self.synced = Some(stage.revision());
+        if let Some(before) = self.before.take() {
+            let all = stage.prims_of(&PrimType::SEQUENCE);
+            if let Some(new) = all.iter().find(|p| !before.contains(p)) {
+                self.show(new);
+            }
+        }
         let deck = self.deck;
         let is = |p: &PrimPath| match deck {
             Deck::Program => query::is_sequence(stage, p),
@@ -387,6 +399,17 @@ impl EditSession {
     }
 
     /// Brings a sequence to the front.
+    /// A new sequence is asked for: it is shown when it is there.
+    pub(crate) fn awaits(&mut self, stage: &Stage) {
+        self.before = Some(
+            stage
+                .prims_of(&PrimType::SEQUENCE)
+                .iter()
+                .cloned()
+                .collect(),
+        );
+    }
+
     pub fn show(&mut self, sequence: &PrimPath) {
         if !self.open.contains(sequence) {
             self.open.push(sequence.clone());
