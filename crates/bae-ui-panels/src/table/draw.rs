@@ -34,6 +34,7 @@ pub fn show(ui: &mut Ui, cx: &mut PanelContext<'_>, window: &Window, side: &mut 
         cx,
         side,
         room: None,
+        below: 0.0,
     };
     let row = match window.place {
         Place::Dialog => dialog::CONTROL_H,
@@ -71,6 +72,7 @@ pub fn menu(ui: &mut Ui, cx: &mut PanelContext<'_>, window: &Window, side: &mut 
         cx,
         side,
         room: None,
+        below: 0.0,
     };
     for part in window.parts.iter().filter(|p| is_panels_menu(p)) {
         draw.menu(ui, &part.parts);
@@ -83,6 +85,8 @@ pub(super) struct Draw<'d, 'c> {
     pub side: &'d mut dyn Side,
     /// How wide a control may be that has others beside it.
     room: Option<f32>,
+    /// How much of a panel what follows needs, where a list goes down to its end.
+    below: f32,
 }
 
 /// The menu of a panel itself; one with an id is a button among the others.
@@ -115,8 +119,12 @@ impl Draw<'_, '_> {
             .fold(0.0, f32::max);
         let names = widest.min(ui.available_width() * NAMES).ceil();
         let mut rest = parts;
+        let below = self.below;
         while let Some((part, more)) = rest.split_first() {
             rest = more;
+            let gap = ui.spacing().interact_size.y + ui.spacing().item_spacing.y;
+            let follow = more.iter().filter(|p| self.is_so(p.shown));
+            self.below = below + follow.map(|p| needs(p, gap)).sum::<f32>();
             match part.kind {
                 // (Nor is there a space for what is not shown.)
                 _ if is_panels_menu(part) || !self.is_so(part.shown) => {}
@@ -132,6 +140,7 @@ impl Draw<'_, '_> {
                 _ => _ = ui.push_id(place_of(part, more), |ui| self.part(ui, part, names, can)),
             }
         }
+        self.below = below;
     }
 
     /// Whose name is before a line: its own, or that of the first in a row without one.
@@ -241,6 +250,7 @@ impl Draw<'_, '_> {
                     ui.push_id(at, |ui| self.parts(ui, &tab.parts, can));
                 }
             }
+            Kind::List(high) => self.rows(ui, part, high, can),
             Kind::Own(high) => self.own(ui, part, high, can),
             _ => {
                 let named = self.named(part);
@@ -311,6 +321,7 @@ impl Draw<'_, '_> {
                 match part.kind {
                     Kind::Line => _ = ui.separator(),
                     Kind::Space => ui.add_space(8.0),
+                    Kind::List(high) => self.rows(ui, part, high, can),
                     Kind::Own(high) => self.own(ui, part, high, can),
                     Kind::Row => {
                         if named {
@@ -609,9 +620,38 @@ impl Draw<'_, '_> {
         (mixed || value != now).then_some((Value::Text(value), Step::Done))
     }
 
+    /// How large what the craft fills is: `high`, or, 0, down to the end of the panel.
+    fn size(&self, ui: &Ui, part: &Part, high: f32) -> Vec2 {
+        let high = match (high, self.window.place) {
+            (0.0, Place::Panel) => {
+                let end = ui.clip_rect().bottom() - metrics::PANEL_PADDING;
+                (end - ui.cursor().top() - self.below).max(60.0)
+            }
+            (0.0, _) => 160.0,
+            _ => high,
+        };
+        let wide = match part.wide {
+            _ if let Some(room) = self.room => room,
+            0.0 => ui.available_width(),
+            wide => wide,
+        };
+        vec2(wide, high)
+    }
+
+    fn rows(&mut self, ui: &mut Ui, part: &Part, high: f32, can: bool) {
+        let size = self.size(ui, part, high);
+        ui.add_enabled_ui(can, |ui| self.list(ui, part, size));
+    }
+
     fn own(&mut self, ui: &mut Ui, part: &Part, high: f32, can: bool) {
         // (Where nobody draws it nothing may be left behind, as the space after it.)
-        let mut drawn = ui.new_child(egui::UiBuilder::new());
+        // (What is as high as there is room knows by its rectangle how much that is.)
+        let place = egui::Rect::from_min_size(ui.cursor().min, self.size(ui, part, high));
+        let build = egui::UiBuilder::new();
+        let mut drawn = ui.new_child(match high {
+            0.0 => build.max_rect(place),
+            _ => build,
+        });
         if !can {
             drawn.disable();
         }
@@ -687,8 +727,25 @@ impl Draw<'_, '_> {
 fn is_high(part: &Part) -> bool {
     matches!(
         part.kind,
-        Kind::Column | Kind::Group | Kind::Fold(_) | Kind::Tabs
+        Kind::Column | Kind::Group | Kind::Fold(_) | Kind::Tabs | Kind::List(_)
     )
+}
+
+/// About how much room a part needs that is under a list; `line`: one of a panel's lines.
+fn needs(part: &Part, line: f32) -> f32 {
+    match part.kind {
+        Kind::Option | Kind::Item | Kind::Tool => 0.0,
+        Kind::Menu if part.id.is_empty() => 0.0,
+        Kind::Line => 10.0,
+        Kind::Space => 12.0,
+        Kind::Own(0.0) | Kind::List(0.0) => 60.0,
+        Kind::Own(high) | Kind::List(high) => high + 4.0,
+        Kind::Fold(false) => line,
+        Kind::Group | Kind::Fold(_) => {
+            line + part.parts.iter().map(|p| needs(p, line)).sum::<f32>()
+        }
+        _ => line,
+    }
 }
 
 /// What tells it from the others beside it, wherever these come from.
@@ -721,7 +778,7 @@ fn wants(ui: &Ui, part: &Part) -> [f32; 2] {
             [fits, fits.min(48.0)]
         }
         Kind::Text => [or(120.0), or(120.0).min(40.0)],
-        Kind::Own(_) => [or(60.0), or(20.0)],
+        Kind::Own(_) | Kind::List(_) => [or(60.0), or(20.0)],
         Kind::Check => [24.0 + text_width(ui, name); 2],
         Kind::Radio => {
             let each = part
