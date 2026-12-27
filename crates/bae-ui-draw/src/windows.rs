@@ -150,7 +150,7 @@ const TRANSFORMS: &[&str] = &[
 impl DialogSide for Dialogs {
     fn knows(&self, command: &str) -> bool {
         let known = TRANSFORMS.iter().chain(documents::COMMANDS);
-        let known = known.chain(swatches::COMMANDS);
+        let known = known.chain(swatches::COMMANDS).chain([&crate::export::RUN]);
         known.into_iter().any(|c| *c == command) || self.commands.contains(command)
     }
 
@@ -162,6 +162,8 @@ impl DialogSide for Dialogs {
     fn opens(&self, cx: &PanelContext<'_>, window: &Window, values: &mut Values) {
         documents::opens(cx, window, values);
         swatches::opens(cx, window, values);
+        crate::export::opens(cx, window, values);
+        crate::tidy::opens(cx, window, values);
     }
 
     fn own(
@@ -176,6 +178,7 @@ impl DialogSide for Dialogs {
 
     fn changed(&self, _: &PanelContext<'_>, _: &Window, control: &Part, values: &mut Values) {
         documents::changed(control, values);
+        crate::tidy::changed(control.id, values);
     }
 
     fn runs(
@@ -191,13 +194,28 @@ impl DialogSide for Dialogs {
         if swatches::COMMANDS.contains(&command) {
             return swatches::runs(cx, window.id, &values);
         }
+        if command == crate::export::RUN {
+            return crate::export::runs(window.id, &values);
+        }
         if command == "art.create" {
             let shape = crate::canvas::shapes::asked(cx, window.id, &values)?;
             return Some(Invocation::with_params(command, shape));
         }
-        let state = state::of(cx.resources);
-        let mut state = state.lock();
-        let selection = state.selection(cx.stage);
+        let shared = state::of(cx.resources);
+        let mut state = shared.lock();
+        // (While the outcome is shown they may be gone.)
+        if !cx.stage.has_preview() {
+            state.asked_about = state.selection(cx.stage);
+        }
+        let selection = state.asked_about.clone();
+        drop(state);
+        if let Some(mut does) = crate::tidy::runs(cx, command, &values) {
+            if does.params.get("drawing").is_none() {
+                does.params["objects"] = json!(selection);
+            }
+            return (does.params.get("drawing").is_some() || !selection.is_empty()).then_some(does);
+        }
+        let state = shared.lock();
         let mut does = match transform(window.id, &values) {
             Some(mut params) => {
                 if let Some(about) = state.about {
@@ -221,6 +239,10 @@ impl DialogSide for Dialogs {
     }
 
     fn ran(&self, cx: &mut PanelContext<'_>, does: &Invocation) {
+        if does.id == "art.transform" {
+            state::of(cx.resources).lock().did(&does.params);
+        }
+        crate::tidy::ran(cx, does);
         if does.id == "art.create" {
             let state = state::of(cx.resources);
             crate::canvas::shapes::select_new(cx, &mut state.lock(), &does.params);
@@ -269,7 +291,8 @@ pub fn register(app: &mut AppBuilder) {
         });
     debug_assert!(registered.is_ok(), "{registered:?}");
     for window in tables().all() {
-        if window.place != Place::Panel || OWN.contains(&window.id) {
+        let menu = window.id.starts_with(crate::context::PREFIX);
+        if window.place != Place::Panel || OWN.contains(&window.id) || menu {
             continue;
         }
         if !i18n::has_translation(window.title.en) {
@@ -326,7 +349,17 @@ pub fn register(app: &mut AppBuilder) {
         if id == crate::canvas::REOPEN {
             return item.and_when(|cx| state::of(cx.resources).lock().can_reopen(cx.stage));
         }
-        let needs = crate::objects::ITEMS.iter().any(|i| i.id == id && i.needs);
+        if crate::edits::character(id).is_some() {
+            return item.and_when(|cx| state::of(cx.resources).lock().typed.is_some());
+        }
+        let item = match id == crate::edits::AGAIN {
+            true => item.and_when(|cx| crate::edits::can_again(&state::of(cx.resources).lock())),
+            false => item,
+        };
+        if id == crate::export::EXPORT_SELECTION {
+            return item.and_when(|cx| crate::objects::has_selection(cx.stage, cx.resources));
+        }
+        let needs = crate::objects::all_items().any(|i| i.id == id && i.needs);
         let copies = [crate::clip::CUT, crate::clip::COPY].contains(&item.action.as_str());
         let pastes = crate::clip::ACTIONS.contains(&item.action.as_str());
         if pastes && !copies {
@@ -359,6 +392,7 @@ mod tests {
         };
         // Every panel can be opened from the menus.
         let panels = all.iter().filter(|w| w.place == Place::Panel);
+        let panels = panels.filter(|w| !w.id.starts_with(crate::context::PREFIX));
         for window in panels.filter(|w| w.id != DOCUMENT) {
             assert!(opened.contains(window.id), "{}", window.id);
         }

@@ -442,6 +442,10 @@ pub struct UngroupArt;
 #[derive(Deserialize, JsonSchema)]
 pub struct UngroupArtParams {
     pub groups: Vec<PrimPath>,
+    /// Ungroup All: also the groups in them, but not clipping groups, and nothing that is only
+    /// drawn (an effect).
+    #[serde(default)]
+    pub all: bool,
 }
 
 impl Command for UngroupArt {
@@ -455,25 +459,56 @@ impl Command for UngroupArt {
         let mut paths = Vec::new();
         for group in &outermost(&p.groups) {
             require_art(tx.stage(), group)?;
-            let view = tx.stage().require_prim(group)?;
-            let live = view.value("live:kind").and_then(Value::as_str);
-            if !view.is_a(&PrimType::ART_GROUP) || live.is_some_and(|kind| kind != "none") {
+            if !is_plain_group(tx.stage(), group) {
                 return Err(fail(format!("{group} is not a group")));
             }
-            let within = group.parent().ok_or(ModelError::RootNotEditable)?;
-            let at = tx.stage().children(&within).iter().position(|c| c == group);
-            // (Of a group in it that was ungrouped, too.)
-            for (i, object) in query::artwork(tx.stage(), group).iter().enumerate() {
-                let now = relocate(tx, object, &within, at.unwrap_or(0) + i)?;
-                let clips = tx.stage().require_prim(&now)?.value("clips").is_some();
-                if clips {
-                    tx.clear_attr(&now, "clips")?;
-                }
-                paths.push(now);
-            }
-            // What somebody else puts into it at the same time is seen where it was.
-            set(tx, group, "dissolved", Value::Bool(true))?;
+            ungroup(tx, group, p.all, &mut paths)?;
         }
         Ok(ArtOutput { paths })
     }
+}
+
+/// A group whose objects can be taken out of it.
+fn is_plain_group(stage: &Stage, path: &PrimPath) -> bool {
+    stage.prim(path).is_some_and(|view| {
+        let live = view.value("live:kind").and_then(Value::as_str);
+        view.is_a(&PrimType::ART_GROUP) && live.is_none_or(|kind| kind == "none")
+    })
+}
+
+/// Takes the objects out of `group`; `all`: those of groups in it, too. Returns how many more there
+/// are now where it is.
+fn ungroup(
+    tx: &mut Transaction<'_>,
+    group: &PrimPath,
+    all: bool,
+    paths: &mut Vec<PrimPath>,
+) -> Result<usize, CommandError> {
+    let within = group.parent().ok_or(ModelError::RootNotEditable)?;
+    let at = tx.stage().children(&within).iter().position(|c| c == group);
+    let at = at.unwrap_or(0);
+    let mut more = 0;
+    // (Of a group in it that was ungrouped, too.)
+    for object in &query::artwork(tx.stage(), group) {
+        let clips = |stage: &Stage, group: &PrimPath| {
+            let inside = query::artwork(stage, group);
+            inside.iter().any(|o| {
+                let view = stage.prim(o);
+                view.is_some_and(|v| v.value("clips") == Some(&Value::Bool(true)))
+            })
+        };
+        let goes = all && is_plain_group(tx.stage(), object) && !clips(tx.stage(), object);
+        let now = relocate(tx, object, &within, at + more)?;
+        more += 1;
+        if tx.stage().require_prim(&now)?.value("clips").is_some() {
+            tx.clear_attr(&now, "clips")?;
+        }
+        match goes {
+            true => more += ungroup(tx, &now, all, paths)?,
+            false => paths.push(now),
+        }
+    }
+    // What somebody else puts into it at the same time is seen where it was.
+    set(tx, group, "dissolved", Value::Bool(true))?;
+    Ok(more)
 }

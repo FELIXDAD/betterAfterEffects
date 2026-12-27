@@ -15,6 +15,8 @@ const ALL: &[Words] = &[
     crate::gradient::ZH,
     bae_ui_panels::gradient::ZH,
     crate::craft::ZH,
+    crate::edits::ZH,
+    crate::export::ZH,
     crate::info::ZH,
     crate::layers::ZH,
     crate::live::ZH,

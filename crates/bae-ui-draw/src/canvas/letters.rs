@@ -347,6 +347,12 @@ impl Letters {
                 self.sized = None;
             }
         }
+        if !state.inserted.is_empty() {
+            // (As if it was typed: it takes the place of what is selected.)
+            let letters = std::mem::take(&mut state.inserted).into_iter().collect();
+            ui.memory_mut(|m| m.request_focus(field_id()));
+            ui.input_mut(|i| i.events.push(egui::Event::Text(letters)));
+        }
         let keys = open.typing.keys(ui, field_id(), true);
         open.lay_out(ui.ctx());
         let layout = open.layout.as_ref().map(|(_, l)| l.clone());

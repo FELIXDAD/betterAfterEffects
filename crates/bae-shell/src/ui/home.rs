@@ -6,13 +6,14 @@
 //! - right: the welcome title, a card with an illustration and New file, and
 //!   the recent projects.
 //!
-//! AE's positions and sizes (measured in AE 26.2 at 1×). The logo is BAE's own
+//! AE's positions and sizes (measured in AE 26.2 at 1×). The logo is the program's own
 //! and the illustration is made of Spectrum icons; nothing of Adobe's art.
 
 use std::path::PathBuf;
 
 use bae_ui::icons::{self, Icon};
 use bae_ui::tr;
+use bae_vector::kurbo::{BezPath, Point};
 use egui::{
     Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Shape, Stroke, Vec2,
     epaint::CubicBezierShape, pos2, vec2,
@@ -300,51 +301,58 @@ fn bold(p: &egui::Painter, pos: Pos2, align: Align2, text: &str, size: f32, colo
     }
 }
 
-/// BAE's app icon (assets/icons/app/bae.svg) in `rect`.
-fn logo(p: &egui::Painter, rect: Rect) {
+/// The program's own icon, as `cargo xtask icons` wrote it: a plate, and lines and shapes that are
+/// round outwards everywhere.
+fn icon_of(program: &str) -> &'static str {
+    match program {
+        "BAI" => include_str!("../../../../assets/icons/app/bai.svg"),
+        "BPR" => include_str!("../../../../assets/icons/app/bpr.svg"),
+        "BPS" => include_str!("../../../../assets/icons/app/bps.svg"),
+        _ => include_str!("../../../../assets/icons/app/bae.svg"),
+    }
+}
+
+/// `svg`, one of [`icon_of`], in `rect`: its plate is all of that.
+fn icon_shapes(svg: &str, rect: Rect) -> Vec<Shape> {
     let s = rect.width() / 824.0;
-    let at = |x: f32, y: f32| rect.min + vec2((x - 100.0) * s, (y - 100.0) * s);
-    p.rect_filled(
-        rect,
-        CornerRadius::same((185.0 * s) as u8),
-        Color32::from_rgb(0x1b, 0x1f, 0x2e),
-    );
-    let handle = Color32::from_rgb(0x5c, 0x66, 0x84);
-    for (a, b) in [
-        ((264.8, 709.76), (577.92, 709.76)),
-        ((759.2, 314.24), (446.08, 314.24)),
-    ] {
-        p.line_segment([at(a.0, a.1), at(b.0, b.1)], Stroke::new(18.1 * s, handle));
-        p.circle_filled(at(b.0, b.1), 24.7 * s, handle);
+    let at = |p: Point| rect.min + vec2((p.x as f32 - 100.0) * s, (p.y as f32 - 100.0) * s);
+    let mut out = Vec::new();
+    for line in svg.lines() {
+        let of = |name: &str| {
+            let (_, after) = line.split_once(&format!(" {name}=\""))?;
+            after.split_once('"').map(|(value, _)| value)
+        };
+        let color = |name: &str| Color32::from_hex(of(name)?).ok();
+        if line.starts_with("<rect") {
+            let round = CornerRadius::same((185.0 * s) as u8);
+            out.extend(color("fill").map(|c| Shape::rect_filled(rect, round, c)));
+        }
+        let Some(path) = of("d").and_then(|d| BezPath::from_svg(d).ok()) else {
+            continue;
+        };
+        let mut points = Vec::new();
+        bae_vector::kurbo::flatten(&path, 2.0, |el| points.extend(el.end_point().map(at)));
+        points.dedup_by(|a, b| a.distance(*b) < 0.01);
+        if let Some(color) = color("fill") {
+            // (It ends where it began.)
+            if points.len() > 3 && points.first() == points.last() {
+                points.pop();
+            }
+            out.push(Shape::convex_polygon(points, color, Stroke::NONE));
+        } else if let Some(color) = color("stroke") {
+            let wide = of("stroke-width").and_then(|w| w.parse::<f32>().ok());
+            let wide = wide.unwrap_or(1.0) * s;
+            // (Its ends are round.)
+            let ends = [points.first(), points.last()].into_iter().flatten();
+            out.extend(ends.map(|end| Shape::circle_filled(*end, wide / 2.0, color)));
+            out.push(Shape::line(points, Stroke::new(wide, color)));
+        }
     }
-    p.add(CubicBezierShape::from_points_stroke(
-        [
-            at(264.8, 709.76),
-            at(577.92, 709.76),
-            at(446.08, 314.24),
-            at(759.2, 314.24),
-        ],
-        false,
-        Color32::TRANSPARENT,
-        Stroke::new(57.7 * s, Color32::from_rgb(0xf4, 0xf1, 0xea)),
-    ));
-    for ((x, y), color) in [
-        ((264.8, 709.76), Color32::from_rgb(0xff, 0x8a, 0x3d)),
-        ((759.2, 314.24), Color32::from_rgb(0x2f, 0xd2, 0xb8)),
-    ] {
-        let c = at(x, y);
-        let d = 70.0 * s;
-        p.add(Shape::convex_polygon(
-            vec![
-                c - vec2(0.0, d),
-                c + vec2(d, 0.0),
-                c + vec2(0.0, d),
-                c - vec2(d, 0.0),
-            ],
-            color,
-            Stroke::NONE,
-        ));
-    }
+    out
+}
+
+fn logo(p: &egui::Painter, rect: Rect) {
+    p.extend(icon_shapes(icon_of(bae_platform::product().name), rect));
 }
 
 /// The card's picture, AE's motion design line art (about 255 × 95 pt): a
@@ -478,6 +486,21 @@ fn size(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each program has its icon, all of it on its plate.
+    #[test]
+    fn every_program_has_its_icon() {
+        let rect = Rect::from_min_size(pos2(23.0, 14.0), Vec2::splat(38.0));
+        let of = |name: &str| icon_shapes(icon_of(name), rect);
+        let all = ["BAE", "BAI", "BPR", "BPS"].map(of);
+        assert_eq!(all.each_ref().map(Vec::len), [6, 12, 9, 7]);
+        for shapes in &all {
+            for shape in shapes {
+                let is = shape.visual_bounding_rect();
+                assert!(rect.expand(0.6).contains_rect(is), "{is:?}");
+            }
+        }
+    }
 
     #[test]
     fn dates_and_ages() {

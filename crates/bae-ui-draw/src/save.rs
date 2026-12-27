@@ -157,19 +157,19 @@ fn write(actions: &Actions, file: &Path, data: &[u8]) {
     }
 }
 
-fn failed(actions: &Actions, file: &Path, why: &str) {
+pub fn failed(actions: &Actions, file: &Path, why: &str) {
     tracing::warn!("{}: {why}", name(file));
     let text = tr("{file} could not be saved: {error}");
     let text = text.replace("{file}", &name(file)).replace("{error}", why);
     say(actions, &text);
 }
 
-fn say(actions: &Actions, text: &str) {
+pub fn say(actions: &Actions, text: &str) {
     let notice = bae_ui::action::ids::NOTICE;
     actions.send(Invocation::with_params(notice, json!({ "text": text })));
 }
 
-fn name(file: &Path) -> String {
+pub fn name(file: &Path) -> String {
     let name = file.file_name().unwrap_or_default();
     name.to_string_lossy().into_owned()
 }

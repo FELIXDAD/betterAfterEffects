@@ -86,6 +86,15 @@ pub struct DrawState {
     pub recent_fonts: Vec<String>,
     /// The last item of Select ▸ Same and Object, for Reselect.
     pub last_choice: Option<&'static str>,
+    /// What was done to objects last, for Transform Again: `art.transform`'s parameters without
+    /// them.
+    pub transformed: Option<serde_json::Value>,
+    /// What is put where the caret is in the text that is typed.
+    pub inserted: Vec<char>,
+    /// What was selected when a dialog last asked: what it shows may be without them.
+    pub asked_about: Vec<PrimPath>,
+    /// Pictures the pointer has, until they are put somewhere: the first one next.
+    pub placing: Vec<crate::canvas::placing::Loaded>,
     /// Of the two squares: what colors and swatches go to.
     pub stroke_in_front: bool,
     /// What was chosen last, the newest first.
@@ -162,6 +171,10 @@ impl Default for DrawState {
             restyle: Vec::new(),
             recent_fonts: Vec::new(),
             last_choice: None,
+            transformed: None,
+            inserted: Vec::new(),
+            placing: Vec::new(),
+            asked_about: Vec::new(),
             stroke_in_front: false,
             recent: Vec::new(),
             swatches: Vec::new(),
@@ -296,6 +309,11 @@ impl DrawState {
             }
             None if self.there == Some(stage.revision()) => None,
             None if self.selection.iter().all(|s| stage.has_prim(s)) => None,
+            // (They come back when what is only shown goes.)
+            None if stage.has_preview() => {
+                let there = self.selection.iter().filter(|s| stage.has_prim(s));
+                return there.cloned().collect();
+            }
             None => Some(self.selection.iter().map(|s| s.name().to_owned()).collect()),
         };
         if let Some(names) = names {
@@ -425,6 +443,17 @@ impl DrawState {
             before.insert(path.name().to_owned());
         }
         self.later = Some((stage.revision(), Later::New(before)));
+    }
+
+    /// `command`, parameters of `art.transform`, was let go of: it can be done again.
+    pub fn did(&mut self, command: &serde_json::Value) {
+        let mut does = command.clone();
+        if let Some(all) = does.as_object_mut() {
+            for of_these in ["objects", "prims"] {
+                all.remove(of_these);
+            }
+        }
+        self.transformed = Some(does);
     }
 
     pub fn ask(&mut self, action: &str) {

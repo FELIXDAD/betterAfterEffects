@@ -9,8 +9,11 @@ mod artboards;
 mod canvas;
 mod clip;
 mod colors;
+mod context;
 mod craft;
 mod documents;
+mod edits;
+mod export;
 mod gradient;
 mod i18n;
 mod info;
@@ -28,6 +31,7 @@ mod state;
 mod swatches;
 #[cfg(test)]
 mod testing;
+mod tidy;
 mod tools;
 mod type_panels;
 mod windows;
@@ -78,6 +82,13 @@ impl AppModule for DrawUiModule {
         {
             debug_assert!(false, "save: {error}");
         }
+        let exporting = export::Exporting::default();
+        app.insert_resource(exporting.clone());
+        let exporting = Arc::new(exporting);
+        let host = app.register_arc::<dyn bae_ui::dialog::DialogHost>("draw.export", exporting);
+        if let Err(error) = host {
+            debug_assert!(false, "export: {error}");
+        }
         let part = Arc::new(shell_part::DrawPart);
         if let Err(error) = app.register_arc::<dyn bae_ui::shell_part::ShellPart>(WORKSPACE, part) {
             debug_assert!(false, "shell: {error}");
@@ -126,7 +137,7 @@ impl AppModule for DrawUiModule {
     }
 }
 
-/// The command that makes a document of an .ai file ([`open`]).
+/// The commands that make a document of an .ai file ([`open`]) and place pictures.
 fn register_opening(app: &mut AppBuilder) {
     let blocks = match app.resource::<OpenBlocks>() {
         Some(there) => there.clone(),
@@ -142,6 +153,9 @@ fn register_opening(app: &mut AppBuilder) {
         .register(bae_interop_ai::OpenDrawing(Some(Arc::new(keep))))
         .is_err()
     {
+        return;
+    }
+    if own.register(bae_interop_ai::place::PlaceArt).is_err() {
         return;
     }
     let owner = app.current_owner();
@@ -180,10 +194,11 @@ const VIEWS: &[&str] = &[
 
 /// Whether this module does it.
 fn handled(action: &str) -> bool {
-    let files = [open::OPEN, save::SAVE];
+    let files = [open::OPEN, open::PLACE, save::SAVE];
     VIEWS.contains(&action)
         || files.contains(&action)
-        || objects::ITEMS.iter().any(|i| i.id == action)
+        || export::ACTIONS.contains(&action)
+        || objects::all_items().any(|i| i.id == action)
 }
 
 /// [`VIEWS`], whatever has the focus.
@@ -193,13 +208,15 @@ struct Views;
 impl ActionHandler for Views {
     fn actions(&self) -> Vec<String> {
         let views = VIEWS.iter().copied();
-        let objects = objects::ITEMS.iter().map(|i| i.id);
+        let objects = objects::all_items().map(|i| i.id);
         let all = views
             .chain(objects)
             .chain(clip::ACTIONS.iter().copied())
+            .chain(export::ACTIONS.iter().copied())
             .chain([
                 canvas::REOPEN,
                 open::OPEN,
+                open::PLACE,
                 save::SAVE,
                 tools::CHOOSE,
                 paint::PAINT,
@@ -214,6 +231,8 @@ impl ActionHandler for Views {
     fn handle(&self, action: &Invocation, cx: &mut PanelContext<'_>) -> bool {
         if action.id == open::OPEN {
             open::act(cx.resources, &action.params);
+        } else if action.id == open::PLACE {
+            open::place(cx.resources);
         } else if action.id == canvas::REOPEN {
             state::of(cx.resources).lock().reopen(cx.stage);
         } else if action.id == save::SAVE {
@@ -222,7 +241,10 @@ impl ActionHandler for Views {
             if let (Some(drawing), Some(saving)) = (drawing, saving) {
                 save::ask(&saving, cx, &drawing);
             }
-        } else if clip::act(&action.id, cx) {
+        } else if clip::act(&action.id, cx)
+            || export::act(&action.id, &action.params, cx)
+            || edits::act(&action.id, cx)
+        {
             // (Done.)
         } else if action.id == paint::PAINT {
             let id = action.params.get("id").and_then(|id| id.as_str());

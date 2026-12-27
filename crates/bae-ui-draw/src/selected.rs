@@ -17,11 +17,9 @@ use std::sync::Arc;
 use bae_draw::{look, query};
 use bae_model::{PREVIEW, PrimPath, PrimType, Stage, Value};
 use bae_ui::action::ids::REVERT_PREVIEW;
-use bae_ui::color_picker::{self, ColorEdit};
 use bae_ui::form;
 use bae_ui::theme::color;
-use bae_ui::{Panel, PanelContext, PanelSpawn, TabInfo};
-use bae_ui_panels::colors::{Mixed, Tile};
+use bae_ui::{Accessible as _, Panel, PanelContext, PanelSpawn, TabInfo};
 use bae_ui_panels::table::{self, Is, Part, Side, Step, Unit, Value as Shown, Window};
 use egui::{Rect, Sense, Stroke, StrokeKind, Ui, Vec2, vec2};
 use serde_json::{Value as Json, json};
@@ -29,7 +27,7 @@ use serde_json::{Value as Json, json};
 use crate::canvas::select::Frame;
 use crate::i18n::tr;
 use crate::live::Live;
-use crate::paint::{self, Paint, Painted, Shows};
+use crate::paint::{self, Paint, Painted, Popover, Shows};
 use crate::state::{self, SharedDraw};
 use crate::windows::unit;
 
@@ -201,6 +199,8 @@ pub struct Selected {
     live: Live,
     painted: Painted,
     shows: Shows,
+    /// Of the squares of fill and stroke, once they were opened.
+    popovers: [Option<Box<Popover>>; 2],
     /// Where all was before a number began to be dragged.
     before: Option<Frame>,
     /// Width and height go together.
@@ -223,6 +223,7 @@ impl Selected {
             live: Live::default(),
             painted: Painted::default(),
             shows: Shows::default(),
+            popovers: [None, None],
             before: None,
             linked: false,
             to_artboard: false,
@@ -320,6 +321,9 @@ impl Selected {
         let mut params = does;
         params["objects"] = json!(self.seen.selection);
         params["about"] = json!([about.x, about.y]);
+        if step == Step::Done {
+            self.state.lock().did(&params);
+        }
         self.run(cx, "art.transform", params, step);
     }
 
@@ -384,30 +388,21 @@ impl Selected {
             "" => name.to_owned(),
             is => format!("{name} · {is}"),
         };
-        let [r, g, b] = match paint.map(|p| p.tile()) {
-            Some(Tile::Color(rgb)) => rgb,
-            _ => [0.0; 3],
-        };
-        let mut rgba = [r, g, b, 1.0];
-        let size = vec2(26.0, 18.0);
-        let edit = color_picker::color_button(ui, item, &mut rgba, size, name, &says);
-        let (rgba, step) = match edit {
-            ColorEdit::None => return,
-            ColorEdit::Live(c) => (c, Step::Going),
-            ColorEdit::Commit(c) => (c, Step::Done),
-            ColorEdit::Cancel => return self.shows.run(cx, Vec::new(), Step::Back),
-        };
-        // (Of what is drawn next nothing is seen before it is chosen.)
-        if self.painted.objects.is_empty() && step == Step::Going {
-            return;
+        let (rect, square) = ui.allocate_exact_size(vec2(26.0, 18.0), Sense::click());
+        let square = square.labeled(egui::WidgetType::Button, &says);
+        paint::square(ui, rect, stroke, paint.as_ref());
+        ui.painter().rect_stroke(
+            rect,
+            0.0,
+            Stroke::new(1.0, color::DIVIDER),
+            StrokeKind::Outside,
+        );
+        if square.clicked() {
+            self.state.lock().stroke_in_front = stroke;
         }
-        let color = Mixed {
-            rgb: [rgba[0], rgba[1], rgba[2]],
-            ink: None,
-        };
-        let all = paint::values(color, self.painted.cmyk);
-        let all = self.painted.set(cx.stage, &self.state, stroke, all);
-        self.shows.run(cx, all, step);
+        let popover = &mut self.popovers[usize::from(stroke)];
+        let popover = popover.get_or_insert_with(|| Box::new(Popover::new(&self.state)));
+        popover.show(&square, cx);
     }
 }
 
@@ -423,7 +418,7 @@ const RECOLOR: Quick = ("Recolor", None);
 const PIXELS: Quick = ("Align to Pixel Grid", None);
 const GLOBAL: Quick = ("Start Global Edit", None);
 const EXPAND: Quick = ("Expand Shape", None);
-const OUTLINES: Quick = ("Create Outlines", None);
+const OUTLINES: Quick = ("Create Outlines", Some("draw.create_outlines"));
 const RETYPE: Quick = ("Retype", None);
 
 /// The menu of [`ARRANGE`].
@@ -648,6 +643,7 @@ impl Side for Selected {
                 };
                 let about = [about.x, about.y];
                 let params = json!({"objects": selection, "about": about, "scale": scale});
+                self.state.lock().did(&params);
                 cx.invoke_with("art.transform", params);
             }
             "fill_none" | "stroke_none" => {
@@ -992,9 +988,9 @@ mod tests {
         assert_eq!(of(&desk), ("Rectangle", "Offset Path Expand Shape".into()));
         // Every one of them is something somebody does.
         let tables = crate::windows::tables();
-        for (_, action) in [OFFSET, GROUP, UNGROUP, MASK] {
+        for (_, action) in [OFFSET, GROUP, UNGROUP, MASK, OUTLINES] {
             let action = action.unwrap();
-            let known = crate::objects::ITEMS.iter().any(|i| i.id == action);
+            let known = crate::objects::all_items().any(|i| i.id == action);
             assert!(known || tables.get(action).is_some(), "{action}");
         }
         for (_, action) in ORDERS {

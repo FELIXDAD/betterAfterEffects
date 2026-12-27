@@ -11,6 +11,7 @@ pub mod guides;
 mod hand;
 pub mod letters;
 mod pen;
+pub mod placing;
 pub mod ruled;
 pub mod select;
 pub mod shapes;
@@ -88,6 +89,9 @@ pub struct Canvas {
     pulled: ruled::Pulled,
     gradients: gradients::Gradients,
     letters: Letters,
+    placing: placing::Placing,
+    /// The menu a right click opened.
+    context: &'static str,
     /// The tool of the last frame.
     used: Tool,
     /// The pen changes what is selected, until its button is up.
@@ -120,6 +124,8 @@ impl Canvas {
             pulled: ruled::Pulled::default(),
             gradients: gradients::Gradients::default(),
             letters: Letters::default(),
+            placing: placing::Placing::default(),
+            context: "context.nothing",
             used: Tool::default(),
             edits: false,
             area: Rect::NOTHING,
@@ -295,8 +301,12 @@ impl Canvas {
             self.pen.stop();
         }
         let types = matches!(tool, Tool::Type | Tool::VerticalType);
-        if !types && self.letters.is_open() {
+        if (!types || !state.placing.is_empty()) && self.letters.is_open() {
             self.letters.finish(cx, state);
+        }
+        // (With a picture at the pointer the tools wait.)
+        if self.placing.pointer(ui, cx, response, screen, state, free) {
+            return;
         }
         let direct = tool == Tool::DirectSelection;
         if !self.shapes.is_busy()
@@ -306,7 +316,9 @@ impl Canvas {
             if direct {
                 self.direct.nudge(cx, by);
             } else if !selection.is_empty() {
-                cx.invoke_with("art.transform", json!({"objects": selection, "move": by}));
+                let command = json!({"objects": selection, "move": by});
+                state.did(&command);
+                cx.invoke_with("art.transform", command);
             }
         }
         // (Ctrl or Command: the one of the two selection tools that is not in use.)
@@ -548,9 +560,13 @@ impl Panel for Canvas {
     }
 
     fn ui(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
-        crate::open::dropped(ui, cx.resources);
+        let dropped = crate::open::dropped(ui, cx.resources);
         let drawing = self.state.lock().drawing(cx.stage);
         let Some(drawing) = drawing else {
+            if !dropped.is_empty() {
+                let text = tr("Make a document first, then put the picture on it.");
+                cx.invoke_with(bae_ui::action::ids::NOTICE, json!({ "text": text }));
+            }
             return self.empty(ui, cx);
         };
         let whole = ui.available_rect_before_wrap();
@@ -616,7 +632,29 @@ impl Panel for Canvas {
             return;
         };
         let units = tiles.units();
+        if !dropped.is_empty() {
+            let at = ui.input(|i| i.pointer.latest_pos());
+            let at = at.filter(|at| self.area.contains(*at));
+            let at = screen.point_at(at.unwrap_or(self.area.center()));
+            placing::drop_at(cx, &mut self.state.lock(), at, dropped);
+        }
         self.work(ui, cx, &response, screen, &units, !taken);
+        // (While a text is typed the right button is not for objects.)
+        if response.secondary_clicked() && !self.letters.is_open() {
+            let mut state = self.state.lock();
+            let at = response.interact_pointer_pos();
+            let hit = at.and_then(|at| {
+                let reach = select::REACH / screen.zoom;
+                pick::at(&units, cx.stage, screen.point_at(at), reach)
+            });
+            crate::context::choose(cx.stage, &mut state, hit);
+            let selection = state.selection(cx.stage);
+            self.context = crate::context::of(cx.stage, &selection);
+        }
+        if !self.letters.is_open() {
+            egui::Popup::context_menu(&response)
+                .show(|ui| crate::context::menu(ui, cx, self.context));
+        }
     }
 
     fn save_state(&self) -> Option<serde_json::Value> {

@@ -22,6 +22,8 @@ bae-ui.workspace = true
 bae-ui-panels.workspace = true
 bae-vector = { workspace = true, features = ["render"] }
 egui.workspace = true
+# Writes JPEG (bae-media has it for that already).
+image = { workspace = true, features = ["jpeg"] }
 parking_lot.workspace = true
 png.workspace = true
 serde.workspace = true

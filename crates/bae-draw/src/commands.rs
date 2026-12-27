@@ -5,26 +5,29 @@ mod align;
 mod art;
 mod artboard;
 mod builder;
+mod colors;
 mod cut;
 mod drawing;
 mod guides;
 mod live;
 mod look;
 mod order;
+mod outlines;
+mod paste;
 mod path;
 mod pathfinder;
-mod paste;
 mod paths;
 mod points;
 mod swatch;
 mod text;
+mod tidy;
 
 use std::sync::Arc;
 
 use bae_app::{AppBuilder, AppModule};
 use bae_model::{
     Command, CommandError, CommandRegistry, DynCommand, ModelError, Op, Place, PrimPath, PrimType,
-    Stage, Transaction, Value,
+    PrimView, Stage, Transaction, Value,
 };
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -39,9 +42,9 @@ pub use builder::faces;
 pub use drawing::{ColorMode, DrawingOutput};
 pub use look::NewItem;
 pub use order::{To, in_order};
+pub use paste::{Copied, copied};
 pub use path::AnchorChange;
 pub use pathfinder::{OffsetJoins, PathfinderHow};
-pub use paste::{Copied, copied};
 pub use paths::AverageAxis;
 pub use points::{DeletePoints, PointsOf, split};
 pub use swatch::{NewSwatch, NewSwatches, name_of as swatch_name};
@@ -68,13 +71,17 @@ pub fn register_commands(to: &mut CommandRegistry) -> Result<(), CommandError> {
     to.register(art::TransformArt)?;
     to.register(align::AlignArt)?;
     to.register(look::SetLook)?;
+    to.register(colors::EditColors)?;
     to.register(live::SetShape)?;
     to.register(path::SetPath)?;
     to.register(points::DeletePoints)?;
     to.register(points::CutPath)?;
     to.register(guides::ClearGuides)?;
+    to.register(tidy::CleanUp)?;
+    to.register(tidy::SplitGrid)?;
     to.register(text::SetArtText)?;
     to.register(text::SetArtTextStyle)?;
+    to.register(outlines::CreateOutlines)?;
     to.register(paths::JoinPaths)?;
     to.register(paths::AddAnchors)?;
     to.register(paths::ReversePaths)?;

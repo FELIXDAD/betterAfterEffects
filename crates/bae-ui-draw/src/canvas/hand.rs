@@ -1365,3 +1365,61 @@ fn the_gradient_tool_lays_a_gradient() {
     hand.desk.undo();
     assert_eq!([ends(&hand, "A"), ends(&hand, "B")], [None; 2]);
 }
+
+/// As large as its file says where it is clicked, as large as the frame where one is drawn, and
+/// where it was let go of; one file is one footage.
+#[test]
+fn a_picture_goes_where_it_is_put() {
+    use super::placing::{self, Loaded};
+    let folder = std::env::temp_dir().join(format!("bae-place-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("A picture.png");
+    let mut encoder = png::Encoder::new(std::fs::File::create(&file).unwrap(), 20, 10);
+    encoder.set_color(png::ColorType::Rgb);
+    let to_meter = (144.0f64 / 0.0254).round() as u32;
+    encoder.set_pixel_dims(Some(png::PixelDimensions {
+        xppu: to_meter,
+        yppu: to_meter,
+        unit: png::Unit::Meter,
+    }));
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&[200; 600]).unwrap();
+    writer.finish().unwrap();
+    let found = bae_interop_ai::place::look(&file).unwrap();
+    assert_eq!((found.size, found.points()), ([20, 10], [10.0, 5.0]));
+    let loaded = Loaded { file, found };
+
+    let mut hand = hand(Tool::Rectangle);
+    let layer = hand.desk.objects[0].parent().unwrap();
+    let objects = |hand: &Hand| query::artwork(&hand.desk.stage, &layer).len();
+    let count = objects(&hand);
+    hand.desk.state.lock().placing = vec![loaded.clone(), loaded.clone(), loaded.clone()];
+    let area = |hand: &Hand| {
+        let stage = &hand.desk.stage;
+        let all = hand.desk.state.lock().selection(stage);
+        assert_eq!(all.len(), 1);
+        let within = place::in_drawing(stage, &all[0].parent().unwrap());
+        let r = place::bounds(stage, &all[0], within).unwrap();
+        [r.x0, r.y0, r.x1, r.y1].map(|v| (v * 1e6).round() / 1e6)
+    };
+    hand.click([100.0, 560.0], NONE);
+    assert_eq!(area(&hand), [100.0, 560.0, 110.0, 565.0]);
+    hand.drag([300.0, 520.0], [340.0, 530.0], NONE);
+    assert_eq!(area(&hand), [300.0, 520.0, 340.0, 540.0]);
+    assert_eq!(objects(&hand), count + 2);
+    let assets = hand.desk.stage.children(&PrimPath::new("/assets").unwrap());
+    assert_eq!(assets.len(), 1);
+    // The third one is let go of: then the tool is there again.
+    hand.key(Key::Escape, NONE);
+    assert!(hand.desk.state.lock().placing.is_empty());
+    hand.drag([400.0, 520.0], [440.0, 530.0], NONE);
+    assert_eq!(area(&hand), [400.0, 520.0, 440.0, 530.0]);
+    let state = hand.desk.state.clone();
+    let at = bae_vector::kurbo::Point::new(50.0, 50.0);
+    hand.desk
+        .go(|cx| placing::drop_at(cx, &mut state.lock(), at, vec![loaded]));
+    assert_eq!(area(&hand), [45.0, 47.5, 55.0, 52.5]);
+    hand.desk.undo();
+    assert_eq!(objects(&hand), count + 3);
+    std::fs::remove_dir_all(&folder).unwrap();
+}

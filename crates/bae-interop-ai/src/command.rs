@@ -19,7 +19,8 @@ use crate::native::drawing::OpenedDrawing;
 /// Register the Illustrator interchange commands.
 pub fn register_commands(r: &mut CommandRegistry) -> Result<(), CommandError> {
     r.register(ImportAi)?;
-    r.register(OpenDrawing::default())
+    r.register(OpenDrawing::default())?;
+    r.register(crate::place::PlaceArt)
 }
 
 /// `ai.import`.
@@ -151,7 +152,7 @@ impl Command for OpenDrawing {
 }
 
 /// A picture as footage of the project.
-fn asset(
+pub(crate) fn asset(
     tx: &mut Transaction<'_>,
     picture: &AiImage,
     file: Option<PathBuf>,

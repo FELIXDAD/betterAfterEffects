@@ -116,11 +116,13 @@ impl Turns {
             command["about"] = json!([about.x, about.y]);
             let dragged = &mut self.dragged;
             dragged.step(ui, cx, units, state, &selection, command, keys.alt, down);
-        } else if !down {
-            self.click(cx, selection, to, keys, tool, about);
+        } else if !down && let Some(command) = self.click(cx, selection, to, keys, tool, about) {
+            state.did(&command);
+            cx.invoke_with("art.transform", command);
         }
     }
 
+    /// What it does to the selection, if it does something.
     fn click(
         &mut self,
         cx: &mut PanelContext<'_>,
@@ -129,7 +131,7 @@ impl Turns {
         keys: Modifiers,
         tool: Tool,
         about: Point,
-    ) {
+    ) -> Option<Json> {
         let chosen = matches!(&self.about, Some((of, _)) if *of == selection);
         if keys.alt {
             self.about = Some((selection, at));
@@ -142,10 +144,11 @@ impl Turns {
             command["objects"] = json!(selection);
             command["about"] = json!([about.x, about.y]);
             self.about = None;
-            cx.invoke_with("art.transform", command);
+            return Some(command);
         } else {
             self.about = Some((selection, at));
         }
+        None
     }
 
     /// The point all goes about.

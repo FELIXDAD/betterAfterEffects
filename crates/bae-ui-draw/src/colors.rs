@@ -270,6 +270,14 @@ pub struct ColorPanel {
 }
 
 impl ColorPanel {
+    /// The same beside the panel, where a square opens it.
+    pub fn of(state: SharedDraw) -> Self {
+        ColorPanel {
+            window: crate::windows::tables().get(COLOR).expect("it is a table"),
+            side: ColorSide::new(state),
+        }
+    }
+
     pub fn new(spawn: &PanelSpawn<'_>, window: &'static Window) -> Self {
         ColorPanel {
             window,
