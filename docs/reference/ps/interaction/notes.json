@@ -84,7 +84,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "Static",
@@ -143,7 +144,8 @@
             204.0,
             49.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Note Text Area"
         },
         {
           "kind": "ScrollBar",
@@ -154,7 +156,8 @@
             16.0,
             49.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Edit",
@@ -170,7 +173,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Note Text"
         },
         {
           "kind": "Static",
@@ -224,7 +228,8 @@
             120.67,
             8.0,
             12.67
-          ]
+          ],
+          "en": "Previous Note"
         },
         {
           "label": "下一条",
@@ -233,7 +238,8 @@
             122.0,
             10.67,
             10.67
-          ]
+          ],
+          "en": "Next Note"
         },
         {
           "label": "删除",
@@ -242,7 +248,85 @@
             121.33,
             10.67,
             12.0
+          ],
+          "en": "Delete"
+        }
+      ],
+      "ink": [
+        {
+          "label": "图层复合文字",
+          "en": "Layer Comps Tab",
+          "rect": [
+            10.67,
+            7.33,
+            44.0,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "注释文字",
+          "en": "Notes Tab",
+          "rect": [
+            72.0,
+            6.67,
+            22.67,
+            11.33
+          ],
+          "selected": true
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            165.33,
+            11.33,
+            9.33,
+            7.33
           ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            184.0,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            195.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "空白提示",
+          "en": "Empty State Message",
+          "rect": [
+            45.33,
+            68.67,
+            106.0,
+            10.0
+          ]
+        }
+      ],
+      "containers": [
+        {
+          "label": "空注释区",
+          "en": "Empty Note",
+          "rect": [
+            2.0,
+            52.67,
+            208.0,
+            53.33
+          ],
+          "background": "#292929"
         }
       ]
     },
@@ -265,7 +349,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "Static",
@@ -324,7 +409,8 @@
             204.0,
             49.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Note Text Area"
         },
         {
           "kind": "ScrollBar",
@@ -335,7 +421,8 @@
             16.0,
             49.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Edit",
@@ -351,7 +438,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Note Text"
         },
         {
           "kind": "Static",
@@ -405,7 +493,8 @@
             120.67,
             8.0,
             12.67
-          ]
+          ],
+          "en": "Previous Note"
         },
         {
           "label": "下一条",
@@ -414,7 +503,8 @@
             122.0,
             10.67,
             10.67
-          ]
+          ],
+          "en": "Next Note"
         },
         {
           "label": "删除",
@@ -423,7 +513,85 @@
             121.33,
             10.67,
             12.0
+          ],
+          "en": "Delete"
+        }
+      ],
+      "ink": [
+        {
+          "label": "图层复合文字",
+          "en": "Layer Comps Tab",
+          "rect": [
+            10.67,
+            7.33,
+            44.0,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "注释文字",
+          "en": "Notes Tab",
+          "rect": [
+            72.0,
+            6.67,
+            22.67,
+            11.33
+          ],
+          "selected": true
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            165.33,
+            11.33,
+            9.33,
+            7.33
           ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            184.0,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            195.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "空白提示",
+          "en": "Empty State Message",
+          "rect": [
+            45.33,
+            68.67,
+            106.0,
+            10.0
+          ]
+        }
+      ],
+      "containers": [
+        {
+          "label": "空注释区",
+          "en": "Empty Note",
+          "rect": [
+            2.0,
+            52.67,
+            208.0,
+            53.33
+          ],
+          "background": "#292929"
         }
       ]
     },
@@ -446,7 +614,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "Static",
@@ -505,7 +674,8 @@
             514.0,
             49.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Note Text Area"
         },
         {
           "kind": "ScrollBar",
@@ -516,7 +686,8 @@
             16.0,
             49.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Edit",
@@ -532,7 +703,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Note Text"
         },
         {
           "kind": "Static",
@@ -586,7 +758,8 @@
             120.67,
             8.0,
             12.67
-          ]
+          ],
+          "en": "Previous Note"
         },
         {
           "label": "下一条",
@@ -595,7 +768,8 @@
             122.0,
             10.67,
             10.67
-          ]
+          ],
+          "en": "Next Note"
         },
         {
           "label": "删除",
@@ -604,7 +778,85 @@
             121.33,
             10.67,
             12.0
+          ],
+          "en": "Delete"
+        }
+      ],
+      "ink": [
+        {
+          "label": "图层复合文字",
+          "en": "Layer Comps Tab",
+          "rect": [
+            10.67,
+            7.33,
+            44.0,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "注释文字",
+          "en": "Notes Tab",
+          "rect": [
+            72.0,
+            6.67,
+            22.67,
+            11.33
+          ],
+          "selected": true
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            476.0,
+            11.33,
+            9.33,
+            7.33
           ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            494.67,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            505.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "空白提示",
+          "en": "Empty State Message",
+          "rect": [
+            200.0,
+            68.67,
+            106.0,
+            10.0
+          ]
+        }
+      ],
+      "containers": [
+        {
+          "label": "空注释区",
+          "en": "Empty Note",
+          "rect": [
+            2.0,
+            52.67,
+            518.0,
+            53.33
+          ],
+          "background": "#292929"
         }
       ]
     },
