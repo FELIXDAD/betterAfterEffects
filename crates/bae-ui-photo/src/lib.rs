@@ -48,7 +48,7 @@ impl AppModule for PhotoUiModule {
     }
 
     fn build(&self, app: &mut AppBuilder) {
-        app.add_module(bae_photo::PhotoModule::default());
+        app.add_module(bae_photo::PhotoModule);
         app.add_module(bae_interop_photo::PhotoFilesModule);
         names_in_chinese();
         bae_ui::basics::register(app, WORKSPACE, TITLE);

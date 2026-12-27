@@ -28,6 +28,7 @@
 mod aep;
 mod blocks;
 pub(crate) use aep::AeRefused;
+pub use blocks::pixels_of;
 mod links;
 use bae_model::ColdSort as _;
 use links::HowToLeave;

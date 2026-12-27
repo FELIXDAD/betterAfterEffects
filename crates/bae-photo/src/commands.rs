@@ -74,12 +74,10 @@ pub fn register_commands(
     to.register(area::SaveSelection(blocks.clone()))
 }
 
-/// Publishes the commands to the app.
+/// Publishes the commands to the app. The pixels go where its [`OpenBlocks`] says; without one, it
+/// gets one here.
 #[derive(Debug, Default)]
-pub struct PhotoModule {
-    /// The app puts the store of the project there that is open.
-    pub blocks: OpenBlocks,
-}
+pub struct PhotoModule;
 
 impl AppModule for PhotoModule {
     fn name(&self) -> &str {
@@ -87,11 +85,18 @@ impl AppModule for PhotoModule {
     }
 
     fn build(&self, app: &mut AppBuilder) {
-        app.insert_resource(self.blocks.clone());
+        let blocks = match app.resource::<OpenBlocks>() {
+            Some(open) => open.clone(),
+            None => {
+                let open = OpenBlocks::default();
+                app.insert_resource(open.clone());
+                open
+            }
+        };
         let owner = app.current_owner();
         let registry = app.registry::<dyn DynCommand>();
         let mut own = CommandRegistry::new();
-        register_commands(&mut own, &self.blocks).expect("their ids are different");
+        register_commands(&mut own, &blocks).expect("their ids are different");
         let ids: Vec<String> = own.infos().map(|i| i.id.clone()).collect();
         registry.batch(|tx| {
             for (id, command) in ids

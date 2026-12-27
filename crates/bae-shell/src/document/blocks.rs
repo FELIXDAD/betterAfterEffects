@@ -55,9 +55,14 @@ struct Team {
     ready: Arc<std::sync::atomic::AtomicBool>,
 }
 
+/// Where they are put on this computer until somebody says another place.
+fn usual_folder() -> PathBuf {
+    std::env::temp_dir().join("bae-blocks")
+}
+
 impl Default for Pixels {
     fn default() -> Self {
-        let root = std::env::temp_dir().join("bae-blocks");
+        let root = usual_folder();
         Pixels {
             blocks: new_blocks(&root, None),
             root,
@@ -85,6 +90,22 @@ fn new_blocks(root: &Path, project: Option<&Path>) -> Blocks {
 
 fn has_photos(stage: &Stage) -> bool {
     !stage.prims_of(&PrimType::PHOTO).is_empty()
+}
+
+/// The pixels of a project that is only looked at, without a window. `None`: it has no photo
+/// documents.
+pub fn pixels_of(project: &bae_model::Project) -> Option<Blocks> {
+    let location = project.location();
+    let blocks = || new_blocks(&usual_folder(), location);
+    let blocks = has_photos(&project.stage).then(blocks)?;
+    if let Some(location) = location {
+        blocks.look_in(&team_folder(location));
+    }
+    let copy_of = project.manifest.extra.get(COPY_OF);
+    if let Some(of) = copy_of.and_then(serde_json::Value::as_str) {
+        blocks.also_in(Path::new(of));
+    }
+    Some(blocks)
 }
 
 /// Documents that can have blocks, or be from a file.

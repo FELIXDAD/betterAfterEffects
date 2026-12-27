@@ -88,6 +88,7 @@ impl AppModule for ModelCliModule {
         // 4.9).
         // The effects are registered by then.
         let effects = app.registry::<bae_model::EffectDef>();
+        let blocks = app.resource::<bae_blocks::OpenBlocks>().cloned();
         app.insert_resource(bae_render::ProjectOpener(std::sync::Arc::new(
             move |path| {
                 let crate::windowless::Opened {
@@ -97,6 +98,9 @@ impl AppModule for ModelCliModule {
                     tracing::warn!("{}: {lacks}", path.display());
                 }
                 bae_motion::renumber::renumber(&mut project.stage, &effects)?;
+                if let Some(open) = &blocks {
+                    open.set(crate::document::pixels_of(&project));
+                }
                 Ok(project)
             },
         )));
