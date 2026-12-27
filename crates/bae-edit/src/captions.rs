@@ -3,14 +3,15 @@
 //! for itself. Moving, trimming, cutting and deleting them is what it is for every clip.
 
 use bae_model::{
-    AuthorId, BoxAlign, Command, CommandError, PrimPath, PrimType, PrimView, Stage, TextBox,
-    TextDocument, Time, TimeRange, Transaction, Value,
+    AttrSpec, AuthorId, BoxAlign, Command, CommandError, Op, PrimPath, PrimSpec, PrimTree,
+    PrimType, PrimView, Specifier, Stage, TextBox, TextDocument, Time, TimeRange, Transaction,
+    Value,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::commands::{Edited, add_tracks, edit, first, sequence_with};
-use crate::draft::refuse;
+use crate::commands::{Edited, add_tracks, child, edit, first, free_name, sequence_with};
+use crate::draft::{Draft, refuse};
 use crate::place::Place;
 use crate::query::{self, SequenceInfo, TrackKind};
 use crate::srt::{self, Cue};
@@ -316,28 +317,80 @@ impl Command for ImportCaptions {
         if cues.is_empty() {
             return Err(failed("no captions in the file"));
         }
+        let timeline = sequence_with(tx.stage(), &p.sequence)?;
+        let mut draft = Draft::new(tx.stage(), &timeline);
+        let new: Vec<PrimTree> = cues.into_iter().map(|c| tree(draft.name(), c)).collect();
         let track = match p.track {
-            Some(track) => track_for(tx, &p.sequence, Some(track))?,
-            None => new_track(tx, &p.sequence)?,
-        };
-        let clips = edit(tx, &track, |draft| {
-            let own = draft.track(&track)?;
-            draft.unlocked(own)?;
-            draft.pieces(own).clear();
-            let mut out = Vec::with_capacity(cues.len());
-            for c in &cues {
-                let place = Place::new(c.from, Time::ZERO, c.to - c.from);
-                let piece = draft.new_clip(None, place, None);
-                out.push(draft.path(own, &piece));
-                draft.pieces(own).push(piece);
+            None => child(
+                &p.sequence,
+                &free_name(tx, &p.sequence, TrackKind::Caption.as_str()),
+            )?,
+            Some(track) => {
+                let track = track_for(tx, &p.sequence, Some(track))?;
+                edit(tx, &track, |draft| {
+                    let own = draft.track(&track)?;
+                    draft.unlocked(own)?;
+                    draft.pieces(own).clear();
+                    Ok(())
+                })?;
+                track
             }
-            Ok(out)
-        })?;
-        for (clip, cue) in clips.iter().zip(cues) {
-            set(tx, clip, "caption:text", Value::String(cue.text))?;
+        };
+        let clips = new.iter().map(|c| child(&track, &c.name));
+        let clips = clips.collect::<Result<Vec<_>, _>>()?;
+        if tx.stage().has_prim(&track) {
+            for (clip, tree) in clips.iter().zip(new) {
+                restore(tx, clip, tree)?;
+            }
+        } else {
+            // (All of it at once: a long film has thousands.)
+            let mut own = PrimTree {
+                name: track.name().to_owned(),
+                spec: spec(PrimType::TRACK),
+                children: new,
+            };
+            let kind = Value::Enum(TrackKind::Caption.as_str().to_owned());
+            say(&mut own.spec, "track_kind", kind);
+            restore(tx, &track, own)?;
         }
         Ok(Captioned { track, clips })
     }
+}
+
+fn spec(prim_type: PrimType) -> PrimSpec {
+    PrimSpec {
+        specifier: Specifier::Def,
+        prim_type: Some(prim_type),
+        ..PrimSpec::default()
+    }
+}
+
+fn say(spec: &mut PrimSpec, attr: &str, value: Value) {
+    let own = AttrSpec {
+        value: Some(value),
+        ..AttrSpec::default()
+    };
+    spec.attrs.insert(attr.into(), own);
+}
+
+/// A caption as a prim called `name`.
+fn tree(name: String, cue: Cue) -> PrimTree {
+    let mut own = spec(PrimType::CLIP);
+    say(&mut own, "anchor", Value::Time(cue.from));
+    say(&mut own, "tail", Value::Time(cue.to - cue.from));
+    say(&mut own, "caption:text", Value::String(cue.text));
+    PrimTree {
+        name,
+        spec: own,
+        children: Vec::new(),
+    }
+}
+
+fn restore(tx: &mut Transaction<'_>, path: &PrimPath, tree: PrimTree) -> Result<(), CommandError> {
+    let path = path.clone();
+    let index = None;
+    tx.apply(Op::RestorePrim { path, tree, index })?;
+    Ok(())
 }
 
 /// On whole frames of the sequence, one at a time: where the next one begins one ends, and what
