@@ -51,6 +51,17 @@
       "action": "单击组右边缘向左 12 px、顶边向下 14.67 px 处",
       "result": "显示 4 项。弹层折算 107.33 × 94.0 px。按 Esc 收起。",
       "screenshot": "info-menu.png"
+    },
+    {
+      "id": "PS-INFO-005",
+      "covers": [
+        "ps:panel/static.info",
+        "ps:menu/window-1055"
+      ],
+      "start": "普通像素层 A，无选区，信息在前",
+      "action": "单击面板菜单按钮 (3277, 282)",
+      "result": "共 4 项，灰显 1 项，另有 1 条分隔线。",
+      "screenshot": "popup-info.png"
     }
   ],
   "layout": [
@@ -196,6 +207,157 @@
         30.0,
         500.0,
         247.33
+      ]
+    },
+    {
+      "sizePx": [
+        161,
+        141
+      ],
+      "size": [
+        107.33,
+        94.0
+      ],
+      "origin": [
+        2194.67,
+        181.33
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            103.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1087,
+          "label": "面板选项",
+          "en": "Panel Options",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-347"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            103.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": true,
+          "nativeCommand": 3127,
+          "label": "颜色取样器",
+          "en": "Color Samplers",
+          "submenu": false,
+          "shortcutRef": "panels-348"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            43.33,
+            103.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            50.67,
+            103.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 7958,
+          "label": "关闭",
+          "en": "Close",
+          "submenu": false,
+          "shortcutRef": "panels-349"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            71.33,
+            103.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 7959,
+          "label": "关闭选项卡组",
+          "en": "Close Tab Group",
+          "submenu": false,
+          "shortcutRef": "panels-350"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            6.0,
+            54.67,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            7.33,
+            26.67,
+            72.0,
+            12.67
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            2.0,
+            46.0,
+            103.33,
+            1.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            19.33,
+            55.33,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            19.33,
+            76.0,
+            72.67,
+            11.33
+          ]
+        }
+      ],
+      "case": "PS-INFO-005",
+      "screenshot": "popup-info.png",
+      "originPx": [
+        3292,
+        272
+      ],
+      "frequentColors": [
+        "#F0F0F0",
+        "#A0A0A0",
+        "#000000",
+        "#C0C0C0",
+        "#6D6D6D",
+        "#CE8736"
       ]
     }
   ],
