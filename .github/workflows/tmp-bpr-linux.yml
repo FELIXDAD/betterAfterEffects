@@ -1,0 +1,33 @@
+name: tmp bpr linux
+on: { push: { branches: ['tmp/bpr-lin-*'] } }
+permissions: { contents: read }
+concurrency: { group: 'linux-${{ github.ref }}', cancel-in-progress: true }
+env: { CARGO_TERM_COLOR: never, CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: '0', BAE_GPU_VALIDATION: '0' }
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - run: sudo apt-get update -q && sudo apt-get install -y -q libasound2-dev libfontconfig1-dev pkg-config fonts-noto-cjk fontconfig 
+      - uses: Swatinem/rust-cache@v2.9.3
+        with: { shared-key: bpr-linux, cache-all-crates: true }
+      - if: '!cancelled()'
+        run: cargo clippy --locked --no-deps --keep-going -p bae-ui-motion --all-targets -- -D warnings
+      - if: '!cancelled()'
+        run: cargo test --locked --no-fail-fast -p bae-ui-edit --lib -- --skip pictures_come
+      - if: '!cancelled()'
+        run: cargo test --locked --no-fail-fast -p bae-edit
+      - if: '!cancelled()'
+        run: cargo test --locked --no-fail-fast -p bae-ui-panels --lib
+      - if: '!cancelled()'
+        run: cargo test --locked --no-fail-fast -p bae-ui-motion --lib media_browser
+      - if: '!cancelled()'
+        run: cargo test --locked --no-fail-fast -p bae-motion effect
+      - if: '!cancelled()'
+        run: mkdir -p sheets && BAE_PICTURES=$PWD/sheets cargo test --locked -p bae-ui-edit --lib pictures_of_the_windows -- --nocapture && ls -la sheets
+      - if: '!cancelled()'
+        uses: actions/upload-artifact@v4
+        with: { name: sheets, path: sheets, retention-days: 3 }
