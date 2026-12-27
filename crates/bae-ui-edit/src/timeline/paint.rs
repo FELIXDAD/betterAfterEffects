@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use bae_edit::query::{Clip, TrackKind, Transition};
 use bae_edit::{Edge, Timeline, Track, Trim};
-use bae_model::{PrimPath, Stage, Time};
+use bae_model::{PrimPath, Stage, Time, TimeRange};
 use bae_ui::theme::{self, color as colors};
 use bae_ui_panels::rail::step;
 use egui::{
@@ -26,6 +26,9 @@ fn shade(color: Color32, enabled: bool, selected: bool) -> Color32 {
         _ => theme::lerp(color, Color32::BLACK, 0.2),
     }
 }
+
+/// Of a gap that is selected (PR-TIMELINE-171).
+const GAP: Color32 = Color32::from_rgb(0xe2, 0xe2, 0xe2);
 
 pub(super) struct Look<'a> {
     pub stage: &'a Stage,
@@ -61,6 +64,15 @@ impl Look<'_> {
         let end = self.scale.x(t.duration());
         if across.contains(end) {
             p.vline(end, self.scale.area.y_range(), line);
+        }
+    }
+
+    /// The gap that is selected.
+    pub fn gap(&self, p: &Painter, rows: &Rows, track: usize, gap: TimeRange) {
+        if let Some(row) = rows.of_track(track) {
+            let p = p.with_clip_rect(rows.halves[row.half].intersect(p.clip_rect()));
+            let x = self.scale.x(gap.start)..=self.scale.x(gap.end);
+            p.rect_filled(Rect::from_x_y_ranges(x, row.rect.y_range()), 0.0, GAP);
         }
     }
 

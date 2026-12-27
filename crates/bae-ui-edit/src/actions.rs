@@ -44,6 +44,8 @@ pub(crate) const SELECT_ALL: &str = "edit.select_all";
 pub(crate) const DESELECT: &str = "edit.deselect_all";
 const SELECT_HERE: &str = "edit.select_at_playhead";
 pub(crate) const CLEAR: &str = "edit.clear";
+const GAP: &str = "edit.go_to_gap";
+const CLOSE_GAP: &str = "edit.close_gap";
 const RIPPLE_DELETE: &str = "edit.ripple_delete";
 pub(crate) const CUT: &str = "edit.cut";
 pub(crate) const COPY: &str = "edit.copy";
@@ -175,6 +177,24 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 session.go_to(to);
             }
         }
+        GAP => {
+            // To where one begins (PR-TIMELINE-163 to 168).
+            let now = session.playhead();
+            let targets = session.targets();
+            let on_track = params.get("track").and_then(Value::as_bool) == Some(true);
+            let gaps = session.timeline().map(|t| {
+                t.gaps(|t| !on_track || targets.is_empty() || targets.contains(&t.info.path))
+            });
+            let starts = gaps.into_iter().flatten().map(|g| g.start);
+            let to = match word("to") {
+                Some("previous") => starts.filter(|t| *t < now).max(),
+                _ => starts.filter(|t| *t > now).min(),
+            };
+            if let Some(to) = to {
+                session.go_to(to);
+            }
+        }
+        CLOSE_GAP => cx.invoke_with("gap.close", json!({ "sequence": sequence })),
         STEP => session.step(number("frames")),
         PLAY => match session.plays() {
             Some(_) => session.stop(),
@@ -303,6 +323,13 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
         CLEAR | RIPPLE_DELETE if session.fade().is_some() => {
             let gone: Vec<_> = session.fade().into_iter().collect();
             cx.invoke_with("transition.remove", json!({ "transitions": gone }));
+        }
+        CLEAR | RIPPLE_DELETE if let Some((track, gap)) = session.gap() => {
+            let track = session
+                .timeline()
+                .map(|t| t.tracks[track].info.path.clone());
+            let params = json!({"sequence": sequence, "track": track, "at": gap.start});
+            cx.invoke_with("gap.close", params);
         }
         CLEAR | RIPPLE_DELETE if chosen.is_empty() => cx.notice("No clip is selected."),
         CLEAR | RIPPLE_DELETE => {
