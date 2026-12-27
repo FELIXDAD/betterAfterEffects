@@ -13,7 +13,7 @@ use anyhow::Context as _;
 use bae_app::{App, AppBuilder, AppModule};
 use bae_gpu::viewport::ViewportTextureRegistry;
 use bae_gpu::{GpuContext, GpuContextDescriptor, transfer, wgpu};
-use bae_platform::cli::{self, CliSubcommand};
+use bae_platform::cli::CliSubcommand;
 use bae_ui::i18n::{Lang, set_lang};
 use bae_ui::{Invocation, MenuItemSpec, PanelId, PanelKind};
 use clap::Arg;
