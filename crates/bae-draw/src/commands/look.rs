@@ -84,6 +84,7 @@ fn change(
     p: &SetLookParams,
     added: &[String],
 ) -> Result<(), CommandError> {
+    super::style::leave(tx, art)?;
     let was = items(&tx.stage().require_prim(art)?);
     let mut now = was.clone();
     // Any object can have the first fill and stroke; more only where they were added.
@@ -157,23 +158,29 @@ fn change(
     Ok(())
 }
 
+/// Whether an attribute says how something looks: its fills and strokes, and how it is seen as a
+/// whole.
+pub(super) fn is_look(attr: &str) -> bool {
+    let whole = [
+        "look",
+        "transform:opacity",
+        "blend_mode",
+        "isolated",
+        "knockout",
+    ];
+    whole.contains(&attr)
+        || attr
+            .split_once(':')
+            .is_some_and(|(it, _)| item(it).is_some())
+}
+
 /// Nothing is painted with it any more, and it is opaque.
 pub(super) fn clear(tx: &mut Transaction<'_>, art: &PrimPath) -> Result<(), CommandError> {
     let view = tx.stage().require_prim(art)?;
-    let of = |a: &&str| {
-        let own = [
-            "look",
-            "transform:opacity",
-            "blend_mode",
-            "isolated",
-            "knockout",
-        ];
-        own.contains(a) || a.split_once(':').is_some_and(|(it, _)| item(it).is_some())
-    };
     let attrs: Vec<String> = view
         .attr_names()
         .into_iter()
-        .filter(of)
+        .filter(|a| is_look(a))
         .map(str::to_owned)
         .collect();
     attrs.iter().try_for_each(|a| Ok(tx.clear_attr(art, a)?))

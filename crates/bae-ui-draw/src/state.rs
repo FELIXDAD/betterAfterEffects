@@ -131,6 +131,9 @@ pub struct DrawState {
     pub brushes: Vec<PrimPath>,
     pub asked_brush: Option<PrimPath>,
     pub brush: Option<PrimPath>,
+    /// The graphic styles that are selected in their panel, and the one a dialog is asked for.
+    pub styles: Vec<PrimPath>,
+    pub asked_style: Option<PrimPath>,
     /// The symbols that are selected in their panel, and the one a dialog is asked for.
     pub symbols: Vec<PrimPath>,
     pub symbol: Option<PrimPath>,
@@ -228,6 +231,8 @@ impl Default for DrawState {
             brushes: Vec::new(),
             asked_brush: None,
             brush: None,
+            styles: Vec::new(),
+            asked_style: None,
             symbols: Vec::new(),
             symbol: None,
             clicked: Point::ZERO,

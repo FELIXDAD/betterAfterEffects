@@ -153,7 +153,11 @@ impl DialogSide for Dialogs {
     fn knows(&self, command: &str) -> bool {
         let known = TRANSFORMS.iter().chain(documents::COMMANDS);
         let known = known.chain(swatches::COMMANDS);
-        let known = known.chain([&crate::symbols::RUN, &crate::brushes::RUN]);
+        let known = known.chain([
+            &crate::symbols::RUN,
+            &crate::brushes::RUN,
+            &crate::styles::RUN,
+        ]);
         let known = known.chain([
             &crate::export::RUN,
             &crate::screens::RUN,
@@ -182,6 +186,7 @@ impl DialogSide for Dialogs {
         swatches::opens(cx, window, values);
         crate::symbols::opens(cx, window, values);
         crate::brushes::opens(cx, window, values);
+        crate::styles::opens(cx, window, values);
         crate::export::opens(cx, window, values);
         crate::tidy::opens(cx, window, values);
         crate::effects::opens(cx, window, values);
@@ -249,6 +254,9 @@ impl DialogSide for Dialogs {
         }
         if command == crate::symbols::RUN {
             return crate::symbols::runs(cx, &values);
+        }
+        if command == crate::styles::RUN {
+            return crate::styles::runs(cx, &values);
         }
         if [crate::brushes::RUN, "brush.create"].contains(&command) {
             return crate::brushes::runs(cx, window.id, &values);
@@ -395,6 +403,7 @@ pub fn register(app: &mut AppBuilder) {
             colors::COLOR => Box::new(colors::ColorPanel::new(spawn, window)),
             swatches::SWATCHES => Box::new(swatches::SwatchPanel::new(spawn, window)),
             crate::brushes::BRUSHES => Box::new(crate::brushes::BrushPanel::new(spawn, window)),
+            crate::styles::STYLES => Box::new(crate::styles::StylePanel::new(spawn, window)),
             crate::symbols::SYMBOLS => Box::new(crate::symbols::SymbolPanel::new(spawn, window)),
             gradient::GRADIENT => Box::new(gradient::GradientPanel::new(spawn, window)),
             wand::PANEL => Box::new(TablePanel::new(window, wand::WandPanel::new(spawn))),

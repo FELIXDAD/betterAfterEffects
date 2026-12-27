@@ -1,6 +1,6 @@
-//! Small pictures of layers and objects, for the Layers panel, and of symbols and brushes. They are
-//! made on another thread once nothing has changed for a moment, and again only where something
-//! looks otherwise.
+//! Small pictures of layers and objects, for the Layers panel, and of symbols, brushes and graphic
+//! styles. They are made on another thread once nothing has changed for a moment, and again only
+//! where something looks otherwise.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -93,10 +93,14 @@ impl Previews {
             bae_gpu::warm_up::lower_priority();
             for art in asked {
                 let is = |t: &PrimType| stage.prim(&art).is_some_and(|v| v.is_a(t));
-                let is_brush = is(&PrimType::BRUSH);
-                let page = if is_brush {
+                let is_sample = is(&PrimType::BRUSH) || is(&PrimType::GRAPHIC_STYLE);
+                let page = if is_sample {
                     let painter = Painter::new(&stage, &drawing, &sources);
-                    painter.brush_sample(&art).map(|(scene, size)| DrawnPage {
+                    let sample = match is(&PrimType::BRUSH) {
+                        true => painter.brush_sample(&art),
+                        false => painter.style_sample(&art),
+                    };
+                    sample.map(|(scene, size)| DrawnPage {
                         name: String::new(),
                         scene,
                         size,
@@ -121,8 +125,8 @@ impl Previews {
                 let picture = page.map(|page| {
                     let scale = most / page.size[0].max(page.size[1]).max(1e-3);
                     let size = page.size.map(|v| (v * scale).round().max(1.0) as u32);
-                    // (Strokes with a brush are black there: they need something light below.)
-                    let ground = is_brush.then_some([227; 3]);
+                    // (Illustrator has them on light grey: most are dark.)
+                    let ground = is_sample.then_some([227; 3]);
                     let pixels = page.pixels(scale, size, ground);
                     let size = size.map(|v| v as usize);
                     let image = ColorImage::from_rgba_unmultiplied(size, &pixels);

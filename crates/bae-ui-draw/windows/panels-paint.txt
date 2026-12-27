@@ -322,7 +322,7 @@ panel ai.appearance "Appearance" "外观"
 
 panel ai.graphic_styles "Graphic Styles" "图形样式"
   menu
-    item new "New Graphic Style..." "新建图形样式..." opens=ai.style_options
+    item new "New Graphic Style..." "新建图形样式..."
     item duplicate "Duplicate Graphic Style" "复制图形样式"
     item merge "Merge Graphic Styles" "合并图形样式"
     item delete "Delete Graphic Style" "删除图形样式"
@@ -341,7 +341,7 @@ panel ai.graphic_styles "Graphic Styles" "图形样式"
     item view_large_list "Large List View" "大列表视图"
     line
     item override "Override Character Color" "覆盖字符颜色"
-    item options "Graphic Style Options..." "图形样式选项..." opens=ai.style_options
+    item options "Graphic Style Options..." "图形样式选项..."
     line
     menu libraries "Open Graphic Style Library" "打开图形样式库"
     item save_library "Save Graphic Style Library..." "存储图形样式库..."

@@ -129,6 +129,15 @@ impl Appearance {
         }
     }
 
+    /// The style that is chosen in its panel, and the object whose look it gets.
+    fn redefined(&self) -> Option<(PrimPath, PrimPath)> {
+        let state = self.state.lock();
+        match (state.styles.as_slice(), self.of.as_slice()) {
+            ([style], [from]) => Some((style.clone(), from.clone())),
+            _ => None,
+        }
+    }
+
     fn look(&mut self, cx: &PanelContext<'_>) {
         let selection = self.state.lock().selection(cx.stage);
         let same = self.of == selection;
@@ -533,6 +542,12 @@ fn number(
 
 impl Side for Appearance {
     fn is(&self, cx: &PanelContext<'_>, control: &Part) -> Is {
+        if control.id == "redefine" {
+            return match self.redefined().is_some() {
+                true => Is::Now(Shown::On(false)),
+                false => Is::Idle(None),
+            };
+        }
         let known = [
             "new_fill",
             "new_stroke",
@@ -574,6 +589,12 @@ impl Side for Appearance {
     }
 
     fn press(&mut self, cx: &mut PanelContext<'_>, control: &Part) {
+        if control.id == "redefine" {
+            if let Some((style, from)) = self.redefined() {
+                cx.invoke_with("style.update", json!({"style": style, "from": from}));
+            }
+            return;
+        }
         if let Some(effect) = self.chosen_effect(cx.stage) {
             match control.id {
                 "remove" => {

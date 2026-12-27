@@ -34,6 +34,7 @@ mod screens;
 mod selected;
 mod shell_part;
 mod state;
+mod styles;
 mod swatches;
 mod symbols;
 #[cfg(test)]

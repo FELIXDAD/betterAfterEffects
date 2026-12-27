@@ -424,8 +424,16 @@ pub(super) const BRUSH: PrimSchema = PrimSchema {
 
 pub(super) const GRAPHIC_STYLE: PrimSchema = PrimSchema {
     prim_type: PrimType::GRAPHIC_STYLE,
-    doc: "Graphic style of a drawing: an appearance, as on artwork.",
-    attrs: &[string("name")],
+    doc: "Graphic style of a drawing: an appearance, as on artwork, with its effects. Its gradients \
+          lie in a square of 100 about its middle.",
+    attrs: &[
+        string("name"),
+        float("transform:opacity", 100.0).within(0.0, 100.0),
+        choice("blend_mode", "normal", SHAPE_BLEND),
+        boolean("isolated", false),
+        choice("knockout", "off", &["off", "on", "neutral"]),
+        string("ai:style").doc("How the .ai file calls it that the drawing was opened from."),
+    ],
 };
 
 pub(super) const TEXT_STYLE: PrimSchema = PrimSchema {

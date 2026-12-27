@@ -324,13 +324,37 @@ impl<'s> Painter<'s> {
             Vec::new()
         };
         if done < effects.len() {
-            let ppi = self.stage.prim(&self.drawing);
-            let ppi = ppi.and_then(|v| v.value("raster:resolution")?.as_f64());
-            let ppi = ppi.unwrap_or(300.0);
-            let make = |items: &[DrawItem], soft: &Soft| self.sources.soft(items, soft, ppi);
-            items = effects::done(items, &effects[done..], ppi, &make);
+            items = self.with_effects(items, &effects[done..]);
         }
         items
+    }
+
+    fn with_effects(&self, items: Vec<DrawItem>, effects: &[effects::Set]) -> Vec<DrawItem> {
+        let ppi = self.stage.prim(&self.drawing);
+        let ppi = ppi.and_then(|v| v.value("raster:resolution")?.as_f64());
+        let ppi = ppi.unwrap_or(300.0);
+        let make = |items: &[DrawItem], soft: &Soft| self.sources.soft(items, soft, ppi);
+        effects::done(items, effects, ppi, &make)
+    }
+
+    /// A square that looks as the graphic style at `path` says, in the middle of a page of the
+    /// size that is returned.
+    pub fn style_sample(&self, path: &PrimPath) -> Option<(VectorScene, [f64; 2])> {
+        const PAGE: f64 = 140.0;
+        let view = self.stage.prim(path)?;
+        let effects = effects::sets(self.stage, path);
+        let square = Rect::new(-50.0, -50.0, 50.0, 50.0).to_path(0.1);
+        let around = around(&view);
+        let (square, count) = effects::outlined(square, &effects, around);
+        let own = Affine::translate((PAGE / 2.0, PAGE / 2.0));
+        let mut items = self.looks(&view, &square, own, None);
+        if count < effects.len() {
+            items = self.with_effects(items, &effects[count..]);
+        }
+        let opacity = percent(&view, "transform:opacity");
+        let blend = blend(view.value("blend_mode"));
+        let items = whole(items, opacity, blend, false);
+        Some((VectorScene { items }, [PAGE; 2]))
     }
 
     /// A picture; grey as large as it is where it cannot be read.

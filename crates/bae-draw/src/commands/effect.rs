@@ -114,6 +114,7 @@ impl Command for AddEffect {
         let mut paths = Vec::with_capacity(p.objects.len());
         for object in &p.objects {
             require_art(tx.stage(), object)?;
+            super::style::leave(tx, object)?;
             paths.push(add(tx, object, &p.effect)?);
         }
         Ok(EffectOutput { paths })
@@ -157,6 +158,7 @@ impl Command for SetEffect {
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
         for path in &p.effects {
             let object = object_of(tx.stage(), path)?;
+            super::style::leave(tx, &object)?;
             let name = tx.stage().require_prim(path)?.value("match_name").cloned();
             let def = name.as_ref().and_then(Value::as_str).and_then(effects::def);
             if !p.params.is_empty() {
@@ -187,7 +189,8 @@ impl Command for RemoveEffects {
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
         for path in &p.effects {
-            object_of(tx.stage(), path)?;
+            let object = object_of(tx.stage(), path)?;
+            super::style::leave(tx, &object)?;
             art::delete(tx, path)?;
         }
         Ok(())

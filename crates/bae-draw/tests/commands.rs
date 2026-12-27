@@ -2960,3 +2960,86 @@ fn two_people_and_a_brush() {
         "only their own"
     );
 }
+
+/// A style is the look of an object: others get it, and follow it until they are changed by hand.
+#[test]
+fn styles_are_made_given_and_followed() {
+    let mut me = Person::new("me");
+    let (drawing, _, [a, b, c]) = abc(&mut me);
+    let vec2 = |x: f64, y: f64| json!({"type": "vec2", "value": [x, y]});
+    // (a is 20 × 20, b 40 × 20: the gradient goes from side to side.)
+    let ramp = json!({"fill:kind": kind("gradient"), "fill:start_point": vec2(-10.0, 0.0),
+        "fill:end_point": vec2(10.0, 0.0), "stroke:kind": kind("color"),
+        "stroke:color": color(1.0), "stroke:width": number(3.0),
+        "transform:opacity": number(50.0)});
+    me.run("art.set_look", json!({"objects": [a], "set": ramp}));
+    let round = json!({"objects": [a], "effect": "Adobe Round Corners", "params": {"radius": 4.0}});
+    me.run("art.add_effect", round);
+    let new = json!({"drawing": drawing, "name": "Card", "from": a});
+    let style = me.run("style.create", new.clone())["style"].clone();
+    let again = me.run("style.create", new)["style"].clone();
+    assert_eq!(
+        me.value(&again, "name"),
+        Some(Value::String("Card 1".into()))
+    );
+    me.run("style.delete", json!({"styles": [again]}));
+    assert_eq!(me.value(&a, "style"), None, "that was the last it had");
+    let corner = Value::Vec2([50.0, 0.0]);
+    assert_eq!(me.value(&style, "fill:end_point"), Some(corner));
+
+    let group = me.run("art.group", json!({"objects": [b, c]}));
+    let [b, c] = [0, 1].map(|i| group["objects"][i].clone());
+    me.run(
+        "art.apply_style",
+        json!({"objects": [group["path"]], "style": style}),
+    );
+    assert_eq!(
+        me.value(&b, "fill:end_point"),
+        Some(Value::Vec2([20.0, 0.0])),
+        "as wide as it is"
+    );
+    let effects = |me: &Person, art: &Json| {
+        let sets = bae_draw::effects::sets(&me.stage, &p(art)).into_iter();
+        sets.map(|s| (s.name, s.values)).collect::<Vec<_>>()
+    };
+    assert_eq!(effects(&me, &b), [("Adobe Round Corners", vec![4.0])]);
+    assert_eq!(effects(&me, &c), effects(&me, &b));
+    let half = Some(Value::Float(50.0));
+    assert_eq!(me.value(&c, "transform:opacity"), half);
+    // Changed by hand it does not follow any more; the other one does.
+    let red =
+        json!({"objects": [c], "set": {"fill:kind": kind("color"), "fill:color": color(1.0)}});
+    me.run("art.set_look", red);
+    assert_eq!(me.value(&c, "style"), None);
+    let plain =
+        json!({"objects": [a], "set": {"fill:kind": kind("color"), "fill:color": color(0.25)}});
+    me.run("art.set_look", plain);
+    me.run(
+        "style.update",
+        json!({"style": style, "from": a, "name": "Plate"}),
+    );
+    assert_eq!(me.value(&b, "fill:color"), me.value(&a, "fill:color"));
+    assert_eq!(
+        me.value(&c, "fill:color"),
+        Some(Value::Color([1.0, 0.0, 0.0, 1.0]))
+    );
+    assert_eq!(me.value(&b, "style"), me.value(&a, "style"));
+    me.undo();
+    assert_eq!(
+        me.value(&b, "fill:kind"),
+        Some(Value::Enum("gradient".into()))
+    );
+
+    let copy = me.run("style.duplicate", json!({"styles": [style]}))["styles"][0].clone();
+    me.run("style.move", json!({"styles": [copy], "before": style}));
+    let all = query::styles(&me.stage, &p(&drawing));
+    assert_eq!(all, [&copy, &style].map(p));
+    assert_eq!(effects(&me, &copy), effects(&me, &b));
+    me.run("art.break_style", json!({"objects": [b]}));
+    assert_eq!(me.value(&b, "style"), None);
+    assert_eq!(
+        me.value(&b, "transform:opacity"),
+        half,
+        "it looks as it did"
+    );
+}

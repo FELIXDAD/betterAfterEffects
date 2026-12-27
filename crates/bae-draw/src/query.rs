@@ -34,6 +34,11 @@ pub fn symbols(stage: &Stage, drawing: &PrimPath) -> Vec<PrimPath> {
     all(stage, drawing, crate::SYMBOLS, &PrimType::SYMBOL)
 }
 
+/// The graphic styles, in the order of their panel.
+pub fn styles(stage: &Stage, drawing: &PrimPath) -> Vec<PrimPath> {
+    all(stage, drawing, crate::STYLES, &PrimType::GRAPHIC_STYLE)
+}
+
 pub fn is_symbol(stage: &Stage, path: &PrimPath) -> bool {
     is(stage, path, &PrimType::SYMBOL)
 }
