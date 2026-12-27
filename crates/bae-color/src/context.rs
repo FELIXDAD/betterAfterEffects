@@ -29,6 +29,7 @@
 //!   curve's 0.7354).
 
 use std::hash::{Hash, Hasher};
+use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 
@@ -97,6 +98,7 @@ pub fn ae_working_space(name: &str) -> Option<ColorSpace> {
         "Rec.2100 HLG W100" => builtin::REC2100_HLG,
         "ACEScct" => builtin::ACESCCT,
         n if n.starts_with("ACEScg") => builtin::ACESCG,
+        n if n.starts_with("ocio:") => return crate::ocio::space(n),
         other => return builtin::by_id(other),
     })
 }
@@ -165,6 +167,8 @@ pub struct WorkingSpace {
     pub blend_gamma_1: bool,
     /// Working gamma when unmanaged.
     pub unmanaged_gamma: UnmanagedGamma,
+    /// The configuration of a project whose colours OCIO manages ([`crate::ocio::config`]).
+    pub ocio: Option<String>,
     /// AE's "Compensate for Scene-referred Profiles" is off (it is on in a new project).
     pub uncompensated: bool,
 }
@@ -217,8 +221,55 @@ impl WorkingSpace {
             linearize,
             blend_gamma_1: blend_colors_using_gamma_1,
             unmanaged_gamma: UnmanagedGamma::default(),
+            ocio: None,
             uncompensated: false,
         })
+    }
+
+    /// Of a project with the JSON of its colour engine ([`crate::ocio::Management`]) and working
+    /// space, where OCIO is the engine. Asked for each layer of a frame: the last answer is kept.
+    pub fn of_management(json: &str, working_space: &str) -> Option<Self> {
+        type Last = (String, String, u64, WorkingSpace);
+        static LAST: Mutex<Option<Last>> = Mutex::new(None);
+        // (As After Effects and BAE write it. A project of Adobe's engine ends here.)
+        if !json.contains(r#""colorManagementSystem":1"#) {
+            return None;
+        }
+        let read = |config: &str| {
+            // (Reads a file again that has changed.)
+            let _ = crate::ocio::config(config);
+            crate::ocio::times_read()
+        };
+        let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((of, name, times, space)) = &*last
+            && of == json
+            && name == working_space
+            && space.ocio.as_deref().map(read) == Some(*times)
+        {
+            return Some(space.clone());
+        }
+        let colors = crate::ocio::Management::of(json);
+        let space = Self::of_ocio(colors.configuration(), working_space);
+        let times = crate::ocio::times_read();
+        *last = Some((json.into(), working_space.into(), times, space.clone()));
+        Some(space)
+    }
+
+    /// Of a project whose colours OCIO manages by `config`: its working space as After Effects
+    /// calls it (empty = None). Numbers are blended as they are. Without the configuration, or
+    /// without such a space in it, files' numbers are the picture's.
+    pub fn of_ocio(config: &str, working_space: &str) -> Self {
+        let found = crate::ocio::config(config).ok();
+        let space = found.and_then(|c| {
+            let space = c.labelled(working_space)?;
+            c.color_space(&space.name).ok()
+        });
+        WorkingSpace {
+            space: space.filter(|_| !working_space.is_empty()),
+            unmanaged_gamma: UnmanagedGamma::Ocio,
+            ocio: Some(config.to_owned()),
+            ..Self::default()
+        }
     }
 
     /// From an AE project's settings: the working space by AE's name

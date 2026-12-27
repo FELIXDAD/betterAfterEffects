@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use bae_app::AppBuilder;
 use bae_edit::query::{Clip, TrackKind};
-use bae_edit::{Fit, three_points, wants_fit};
+use bae_edit::{Edge, Fit, Trim, three_points, wants_fit};
 use bae_model::{Stage, Time};
 use bae_ui::{ActionHandler, ActionInfo, CommandVariant, Invocation, PanelContext};
 use serde_json::{Value, json};
@@ -15,8 +15,9 @@ use crate::dialogs;
 use crate::effects;
 use crate::habits::Habits;
 use crate::markers;
+use crate::monitor::cut_of;
 use crate::project;
-use crate::session::{Deck, EditSession, SharedEdit, Tool};
+use crate::session::{Deck, EditSession, Points, SharedEdit, Tool};
 use crate::timeline::{HIGH, LARGE, LOW, ROW, fit, zoom};
 
 pub(crate) const TOOL: &str = "edit.tool";
@@ -43,6 +44,7 @@ const SNAP: &str = "edit.snap";
 pub(crate) const SELECT_ALL: &str = "edit.select_all";
 pub(crate) const DESELECT: &str = "edit.deselect_all";
 const SELECT_HERE: &str = "edit.select_at_playhead";
+const SELECT_NEXT: &str = "edit.select_next";
 pub(crate) const CLEAR: &str = "edit.clear";
 const GAP: &str = "edit.go_to_gap";
 const CLOSE_GAP: &str = "edit.close_gap";
@@ -53,6 +55,13 @@ pub(crate) const PASTE: &str = "edit.paste";
 const ENABLE: &str = "edit.enable";
 const ADD_EDIT: &str = "edit.add_edit";
 const LINK: &str = "edit.link";
+const GROUP: &str = "edit.group";
+const TRIM: &str = "edit.trim";
+const TRIM_BY: &str = "edit.trim_by";
+const LIFT: &str = "edit.lift";
+const TO_PLAYHEAD: &str = "edit.trim_to_playhead";
+const EXTEND: &str = "edit.extend_edit";
+const MATCH_FRAME: &str = "edit.match_frame";
 const LINKED: &str = "edit.linked";
 const SELECT_LABEL: &str = "edit.select_label_group";
 pub(crate) const CLIP_SET: &str = "edit.clip_set";
@@ -149,7 +158,6 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
         return true;
     };
     let chosen = session.chosen();
-    let linked = session.linked;
     let frame = session
         .timeline()
         .map(|t| t.sequence.frame_rate.frame_duration());
@@ -171,6 +179,15 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 Some("out") => session
                     .marked()
                     .map(|r| (r.end - frame.unwrap_or_default()).max(r.start)),
+                // Of what is selected, its last frame too (PR-TIMELINE-090 to 096).
+                Some(what @ ("clip_start" | "clip_end")) => {
+                    let t = session.timeline();
+                    let own = chosen.iter().filter_map(|c| Some(t?.clip(c)?.1.place));
+                    match what {
+                        "clip_start" => own.map(|p| p.start()).min(),
+                        _ => own.map(|p| p.end() - frame.unwrap_or_default()).max(),
+                    }
+                }
                 _ => session.next_edit(false, every),
             };
             if let Some(to) = to {
@@ -234,6 +251,28 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             // The frame at the playhead is the last one of it; an end on the wrong side of
             // the other takes that away.
             let new = match (action.id == MARK, what) {
+                // What all of them have, where the playhead is (PR-TIMELINE-099, 106, 111, 123, 124).
+                (true, Some("clip")) => {
+                    let all = session.aimed(false).into_iter().flatten();
+                    let here = all.map(|(_, c)| c.place).filter(|p| p.contains(now));
+                    let here: Vec<_> = here.collect();
+                    if here.is_empty() {
+                        return true;
+                    }
+                    let from = here.iter().map(|p| p.start()).max();
+                    (from, here.iter().map(|p| p.end()).min())
+                }
+                (true, Some("selection")) if chosen.is_empty() => {
+                    cx.notice("No clip is selected.");
+                    return true;
+                }
+                (true, Some("selection")) => {
+                    let t = session.timeline();
+                    let own = chosen.iter().filter_map(|c| Some(t?.clip(c)?.1.place));
+                    let own: Vec<_> = own.collect();
+                    let from = own.iter().map(|p| p.start()).min();
+                    (from, own.iter().map(|p| p.end()).max())
+                }
                 (true, Some("in")) => (Some(now), to.filter(|to| *to > now)),
                 (true, _) => (from.filter(|from| *from < after), Some(after)),
                 (false, Some("in")) => (None, to),
@@ -267,17 +306,43 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
         }
         SNAP => session.snap = !session.snap,
         SELECT_ALL => {
-            let all = session.timeline().into_iter().flat_map(|t| t.clips());
-            session.selected = all.map(|(_, c)| c.path.clone()).collect();
+            session.selected = session.free().map(|(_, c)| c.path.clone()).collect();
         }
         DESELECT => {
             session.pick_fade(None);
         }
         SELECT_HERE => {
             let now = session.playhead();
+            let free = |t: &bae_edit::Timeline, track: usize| !t.tracks[track].info.locked;
+            let t = session.timeline();
             let all = session.aimed(false).into_iter().flatten();
-            let here = all.filter(|(_, c)| c.place.contains(now));
+            let here = all
+                .filter(|(track, c)| c.place.contains(now) && t.is_some_and(|t| free(t, *track)));
             session.selected = here.map(|(_, c)| c.path.clone()).collect();
+        }
+        SELECT_NEXT => {
+            // To where it begins; the one before is not the one the playhead is in, unless that
+            // begins there (PR-TIMELINE-087 to 089, 108 and 116).
+            let now = session.playhead();
+            let all = || session.aimed(false).into_iter().flatten().map(|(_, c)| c);
+            let to = match word("to") {
+                Some("previous") => {
+                    let here = all().filter(|c| c.place.contains(now));
+                    let from = here.map(|c| c.place.start()).min().unwrap_or(now);
+                    let before = all().filter(|c| c.place.end() <= from);
+                    before.map(|c| c.place.start()).max()
+                }
+                _ => all().map(|c| c.place.start()).filter(|t| *t > now).min(),
+            };
+            let Some(to) = to else { return true };
+            let there = all().filter(|c| c.place.start() == to);
+            let there: Vec<_> = there.map(|c| c.path.clone()).collect();
+            session.pick_fade(None);
+            for clip in there {
+                let with = session.with_all(&clip, false);
+                session.selected.extend(with);
+            }
+            session.go_to(to);
         }
         SELECT_LABEL => {
             if let Some(t) = session.timeline() {
@@ -320,6 +385,10 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             };
             tracks(&mut session, &action.id, half, number("by"));
         }
+        CLEAR if let Some((clip, attr, at)) = session.key.take() => {
+            let key = json!({"path": clip, "attr": attr, "time": at});
+            cx.invoke_with("key.delete", json!({ "keys": [key] }));
+        }
         CLEAR | RIPPLE_DELETE if session.fade().is_some() => {
             let gone: Vec<_> = session.fade().into_iter().collect();
             cx.invoke_with("transition.remove", json!({ "transitions": gone }));
@@ -334,7 +403,8 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
         CLEAR | RIPPLE_DELETE if chosen.is_empty() => cx.notice("No clip is selected."),
         CLEAR | RIPPLE_DELETE => {
             let ripple = action.id == RIPPLE_DELETE;
-            let params = json!({"clips": chosen, "ripple": ripple, "linked": linked});
+            // (What is linked is selected with it: a picture alone goes alone, PR-TIMELINE-161.)
+            let params = json!({"clips": chosen, "ripple": ripple, "linked": false});
             cx.invoke_with("clip.delete", params);
         }
         CUT | COPY | ENABLE if chosen.is_empty() => cx.notice("No clip is selected."),
@@ -390,11 +460,14 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             let mut params = json!({"sequence": sequence, "at": at, "linked": false});
             let every = action.params.get("all").and_then(Value::as_bool);
             if every != Some(true) {
-                let tracks: BTreeSet<_> = match chosen.is_empty() {
+                let mut tracks: BTreeSet<_> = match chosen.is_empty() {
                     true => session.targets().into_iter().collect(),
                     false => chosen.iter().filter_map(|c| c.parent()).collect(),
                 };
                 if !tracks.is_empty() {
+                    let all = session.timeline().into_iter().flat_map(|t| &t.tracks);
+                    let locked = all.filter(|t| t.info.locked);
+                    locked.for_each(|t| _ = tracks.remove(&t.info.path));
                     params["tracks"] = json!(tracks);
                 }
             }
@@ -423,21 +496,239 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             cx.open_panel("edit_project");
         }
         NUDGE if chosen.is_empty() => cx.notice("No clip is selected."),
-        NUDGE => {
+        NUDGE if number("up") == 0 => {
+            // (Only what is selected: PR-TIMELINE-185.)
             let by = Time(frame.map_or(0, |f| f.0) * number("frames"));
-            let params = json!({"clips": chosen, "by": by, "up": number("up"), "linked": linked});
+            let params = json!({"clips": chosen, "by": by, "linked": false});
             cx.invoke_with("clip.move", params);
+        }
+        NUDGE => {
+            // Up is up on the screen, for sounds too; the half that has no track there stays
+            // (PR-TIMELINE-179 and 180).
+            let Some(t) = session.timeline() else {
+                return true;
+            };
+            let group = bae_model::UndoGroup::new();
+            let up = number("up");
+            for (kind, up) in [(TrackKind::Video, up), (TrackKind::Audio, -up)] {
+                let info = |c: &bae_model::PrimPath| Some(&t.tracks[t.clip(c)?.0].info);
+                let own = |c: &&bae_model::PrimPath| info(c).is_some_and(|i| i.kind == kind);
+                let own: Vec<_> = chosen.iter().filter(own).collect();
+                let there = |c: &&bae_model::PrimPath| {
+                    let to = info(c).map(|i| i.number as i64 + up);
+                    let mut all = t.tracks.iter().map(|t| &t.info);
+                    all.any(|i| i.kind == kind && Some(i.number as i64) == to && !i.locked)
+                };
+                if own.is_empty() || !own.iter().all(there) {
+                    continue;
+                }
+                let mut params = json!({"clips": own, "up": up, "linked": false});
+                params[bae_model::UNDO_GROUP] = json!(group);
+                cx.invoke_with("clip.move", params);
+            }
+        }
+        LIFT | TO_PLAYHEAD => {
+            // From the in to the out point; or from the cut before the playhead to it, from it to
+            // the next one. On the tracks that are targeted, on all where none is.
+            let now = session.playhead();
+            let lifts = action.id == LIFT;
+            let marks = session.marks();
+            let range = match (lifts, word("side")) {
+                (true, _) => match marks {
+                    (None, None) => None,
+                    _ => session.marked().map(|r| (r.start, r.end)),
+                },
+                (_, Some("head")) => {
+                    let all = session
+                        .aimed(false)
+                        .into_iter()
+                        .flatten()
+                        .map(|(_, c)| c.place);
+                    let over = all.filter(|p| p.start() < now && now < p.end());
+                    over.map(|p| p.start()).max().map(|from| (from, now))
+                }
+                _ => {
+                    let all = session
+                        .aimed(false)
+                        .into_iter()
+                        .flatten()
+                        .map(|(_, c)| c.place);
+                    let over = all.filter(|p| p.start() <= now && now < p.end());
+                    over.map(|p| p.end()).min().map(|to| (now, to))
+                }
+            };
+            let Some((from, to)) = range else {
+                if lifts {
+                    cx.notice("There are no in and out points.");
+                }
+                return true;
+            };
+            let mut tracks = session.targets();
+            if tracks.is_empty() {
+                let all = session.timeline().into_iter().flat_map(|t| &t.tracks);
+                tracks = all.map(|t| t.info.path.clone()).collect();
+            }
+            let close = params.get("close").and_then(Value::as_bool) == Some(true);
+            let params = json!({
+                "sequence": sequence, "from": from, "to": to, "tracks": tracks,
+                "close": close, "clear_marks": lifts,
+            });
+            cx.invoke_with("sequence.remove_range", params);
+            // (What was before it is there now.)
+            if lifts || (close && from < now) {
+                session.go_to(from);
+            }
+        }
+        EXTEND => {
+            // The cut that is selected, or the one before or behind the playhead, comes to it.
+            let now = session.playhead();
+            let back = match word("to") {
+                Some("previous") => Some(true),
+                Some("next") => Some(false),
+                _ => None,
+            };
+            if let Some(back) = back {
+                let Some(cut) = session.next_edit(back, false) else {
+                    return true;
+                };
+                let points = points_at(&session, cut);
+                session.pick_fade(None);
+                session.points = points;
+            }
+            let points = session.points.clone();
+            let cut = session.timeline().zip(points.as_ref());
+            let cut = cut.and_then(|(t, points)| cut_of(t, points));
+            let Some((cut, points)) = cut.zip(points) else {
+                cx.notice("No edit point is selected.");
+                return true;
+            };
+            if cut != now {
+                cx.invoke_with("clip.trim", trim(&points, now - cut));
+            }
+        }
+        MATCH_FRAME if word("to") == Some("sequence") => {
+            // The first place where the picture of the source monitor is in the sequence.
+            let source = session.source.clone();
+            let looked = source.map(|s| {
+                let source = s.lock();
+                (source.active.clone(), source.playhead())
+            });
+            let Some((Some(item), at)) = looked else {
+                return true;
+            };
+            let frame = frame.unwrap_or_default();
+            let all = session.timeline().into_iter().flat_map(|t| t.clips());
+            let own = all
+                .filter(|(_, c)| c.source.as_ref() == Some(&item))
+                .map(|(_, c)| c.place);
+            let there = own.filter(|p| {
+                let (from, to) = p.source_range(frame);
+                from <= at && at < to
+            });
+            match there.map(|p| p.time_of(at)).min() {
+                Some(to) => session.go_to(to),
+                None => cx.notice("What is in the source monitor is not in the sequence."),
+            }
+        }
+        MATCH_FRAME => {
+            // What the highest targeted track shows at the playhead, in the source monitor.
+            let now = session.playhead();
+            let all = session.aimed(false).into_iter().flatten();
+            let here = all.filter(|(_, c)| c.place.contains(now));
+            let kind = |t: usize| Some(session.timeline()?.tracks[t].info.kind);
+            let best = here.max_by_key(|(t, _)| (kind(*t) == Some(TrackKind::Video), *t));
+            let (Some((_, clip)), Some(source)) = (best, session.source.clone()) else {
+                return true;
+            };
+            if let Some(item) = &clip.source {
+                let mut source = source.lock();
+                source.show(item);
+                let (from, to) = clip.place.source_range(frame.unwrap_or_default());
+                source.mark((Some(from), Some(to)));
+                source.look_at(clip.place.clip_time(now));
+                cx.open_panel("edit_source");
+            }
+        }
+        TRIM if session.trims.is_some() => session.trims = None,
+        TRIM => {
+            // The cut nearest to the playhead, with the playhead on it (PR-PROGRAM-MONITOR-601).
+            let now = session.playhead();
+            let far = |t: &Time| (*t - now).0.abs();
+            let all = session
+                .aimed(false)
+                .into_iter()
+                .flatten()
+                .map(|(_, c)| c.place);
+            let ends = all.flat_map(|p| [p.start(), p.end()]);
+            let Some(cut) = ends.min_by_key(far) else {
+                return true;
+            };
+            let points = points_at(&session, cut);
+            session.pick_fade(None);
+            session.points = points;
+            session.trims = Some(cut);
+            session.go_to(cut);
+            cx.open_panel("edit_program");
+        }
+        TRIM_BY => {
+            let Some(points) = session.points.clone() else {
+                cx.notice("No edit point is selected.");
+                return true;
+            };
+            let by = Time(frame.map_or(0, |f| f.0) * number("by"));
+            cx.invoke_with("clip.trim", trim(&points, by));
+            session.follows_cut = session.trims.is_some();
+        }
+        GROUP if chosen.is_empty() => cx.notice("No clip is selected."),
+        GROUP => {
+            let on = params.get("on").and_then(Value::as_bool).unwrap_or(true);
+            cx.invoke_with("clip.group", json!({"clips": chosen, "on": on}));
         }
         NEST if chosen.is_empty() => cx.notice("No clip is selected."),
         NEST => {
             let known = cx.stage.prims_of(&bae_model::PrimType::SEQUENCE).len();
             let name = format!("{} {:02}", bae_ui::tr("Nested Sequence"), known);
-            let params = json!({"clips": chosen, "name": name, "linked": linked});
+            let params = json!({"clips": chosen, "name": name, "linked": false});
             cx.invoke_with("clip.nest", params);
         }
         _ => {}
     }
     true
+}
+
+/// All that begins or ends at `cut` on the targeted tracks, selected: it rolls where both do.
+fn points_at(session: &EditSession, cut: Time) -> Option<Points> {
+    let all = session.aimed(false)?.map(|(_, c)| c);
+    let ends = all.flat_map(|c| {
+        let own = [(c.place.end(), Edge::Out), (c.place.start(), Edge::In)];
+        let here = own.into_iter().filter(|(at, _)| *at == cut);
+        here.map(|(_, edge)| (c.path.clone(), edge))
+    });
+    let ends: Vec<_> = ends.collect();
+    let has = |edge| ends.iter().any(|e| e.1 == edge);
+    let how = match has(Edge::In) && has(Edge::Out) {
+        true => Trim::Roll,
+        false => Trim::Regular,
+    };
+    (!ends.is_empty()).then_some(Points { ends, how })
+}
+
+/// What `clip.trim` is told to have the selected ends go `by` later.
+fn trim(points: &Points, by: Time) -> Value {
+    // (Of the two sides that roll one says it all.)
+    let rolls = points.how == Trim::Roll && points.ends.iter().any(|e| e.1 == Edge::Out);
+    let ends = points.ends.iter().filter(|e| !rolls || e.1 == Edge::Out);
+    let ends = ends.map(|(clip, edge)| {
+        let edge = if *edge == Edge::In { "in" } else { "out" };
+        json!({ "clip": clip, "edge": edge })
+    });
+    let ends: Vec<_> = ends.collect();
+    let mode = match points.how {
+        Trim::Ripple => "ripple",
+        Trim::Roll => "roll",
+        _ => "regular",
+    };
+    json!({"ends": ends, "by": by, "mode": mode, "linked": false})
 }
 
 /// What the keys do to the tracks: whether they are targets, whether a source goes to them, and

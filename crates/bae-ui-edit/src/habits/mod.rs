@@ -211,6 +211,8 @@ pub struct Held {
     pub more: Hold,
     /// Only itself, not what it is linked with.
     pub alone: Hold,
+    /// A rectangle takes cuts instead of clips.
+    pub cuts: Hold,
     /// With the wheel: larger and smaller; with that tool: smaller.
     pub zoom: Hold,
 }

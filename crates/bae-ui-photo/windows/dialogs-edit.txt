@@ -1,0 +1,761 @@
+# Editing, colors, presets, type. First values and units as Photoshop 27.3.1 has them
+# (docs/reference/ps/interaction). Not measured: how far a number goes (as the handbook says) and
+# what a menu has beside what it is at first.
+
+dialog ps.fill "Fill" "填充" runs=photo.fill wide=320
+  choice contents "Contents:" "内容："
+    - foreground "Foreground Color" "前景色"
+    - background "Background Color" "背景色"
+    - color "Color..." "颜色..."
+    line
+    - content_aware "Content-Aware" "内容识别"
+    - pattern "Pattern" "图案"
+    - history "History" "历史记录"
+    line
+    - black "Black" "黑色"
+    - gray "50% Gray" "50% 灰色"
+    - white "White" "白色"
+  group "Options" "选项"
+    check adapt "Color Adaptation" "颜色适应" when=contents:content_aware
+    own pattern "Custom Pattern:" "自定图案：" high=44 shown=contents:pattern
+    check script "Script" "脚本" shown=contents:pattern
+  group "Blending" "混合"
+    choice mode "Mode:" "模式："
+      - normal "Normal" "正常"
+      - dissolve "Dissolve" "溶解"
+      - behind "Behind" "背后"
+      - clear "Clear" "清除"
+      line
+      - darken "Darken" "变暗"
+      - multiply "Multiply" "正片叠底"
+      - color_burn "Color Burn" "颜色加深"
+      - linear_burn "Linear Burn" "线性加深"
+      - darker_color "Darker Color" "深色"
+      line
+      - lighten "Lighten" "变亮"
+      - screen "Screen" "滤色"
+      - color_dodge "Color Dodge" "颜色减淡"
+      - linear_dodge "Linear Dodge (Add)" "线性减淡（添加）"
+      - lighter_color "Lighter Color" "浅色"
+      line
+      - overlay "Overlay" "叠加"
+      - soft_light "Soft Light" "柔光"
+      - hard_light "Hard Light" "强光"
+      - vivid_light "Vivid Light" "亮光"
+      - linear_light "Linear Light" "线性光"
+      - pin_light "Pin Light" "点光"
+      - hard_mix "Hard Mix" "实色混合"
+      line
+      - difference "Difference" "差值"
+      - exclusion "Exclusion" "排除"
+      - subtract "Subtract" "减去"
+      - divide "Divide" "划分"
+      line
+      - hue "Hue" "色相"
+      - saturation "Saturation" "饱和度"
+      - color "Color" "颜色"
+      - luminosity "Luminosity" "明度"
+    number opacity "Opacity:" "不透明度：" 1..100 in=percent is=100
+    check keep "Preserve Transparency" "保留透明区域"
+
+dialog ps.stroke "Stroke" "描边" runs=photo.stroke_selection wide=350
+  group "Stroke" "描边"
+    number width "Width:" "宽度：" 1..250 in=px is=1
+    color color "Color:" "颜色："
+  group "Location" "位置"
+    # What is on at first was not to be read.
+    radio location "Location" "位置" bare is=center
+      - inside "Inside" "内部"
+      - center "Center" "居中"
+      - outside "Outside" "居外"
+  group "Blending" "混合"
+    choice mode "Mode:" "模式："
+      - normal "Normal" "正常"
+      - dissolve "Dissolve" "溶解"
+      - behind "Behind" "背后"
+      - clear "Clear" "清除"
+      line
+      - darken "Darken" "变暗"
+      - multiply "Multiply" "正片叠底"
+      - color_burn "Color Burn" "颜色加深"
+      - linear_burn "Linear Burn" "线性加深"
+      - darker_color "Darker Color" "深色"
+      line
+      - lighten "Lighten" "变亮"
+      - screen "Screen" "滤色"
+      - color_dodge "Color Dodge" "颜色减淡"
+      - linear_dodge "Linear Dodge (Add)" "线性减淡（添加）"
+      - lighter_color "Lighter Color" "浅色"
+      line
+      - overlay "Overlay" "叠加"
+      - soft_light "Soft Light" "柔光"
+      - hard_light "Hard Light" "强光"
+      - vivid_light "Vivid Light" "亮光"
+      - linear_light "Linear Light" "线性光"
+      - pin_light "Pin Light" "点光"
+      - hard_mix "Hard Mix" "实色混合"
+      line
+      - difference "Difference" "差值"
+      - exclusion "Exclusion" "排除"
+      - subtract "Subtract" "减去"
+      - divide "Divide" "划分"
+      line
+      - hue "Hue" "色相"
+      - saturation "Saturation" "饱和度"
+      - color "Color" "颜色"
+      - luminosity "Luminosity" "明度"
+    number opacity "Opacity:" "不透明度：" 1..100 in=percent is=100
+    check keep "Preserve Transparency" "保留透明区域"
+
+dialog ps.content_aware_fill "Content-Aware Fill" "内容识别填充" runs=photo.content_aware_fill wide=1100
+  row
+    icons brush_way "Way" "方式" bare is=subtract
+      - add "Add to overlay area" "添加到叠加区域" icon=sel_add
+      - subtract "Subtract from overlay area" "从叠加区域中减去" icon=sel_subtract
+    number size "Size:" "大小：" 1..2500 is=108
+    button expand "Expand" "扩展"
+    button contract "Contract" "收缩"
+  row
+    column wide=30
+      icons tool "Tool" "工具" bare
+        - brush "Sampling Brush Tool" "取样画笔工具" icon=Brush
+        - lasso "Lasso Tool" "套索工具" icon=lasso
+        - hand "Hand Tool" "抓手工具" icon=Hand
+        - zoom "Zoom Tool" "缩放工具" icon=Zoom
+    column
+      own canvas "Image" "图像" high=600
+      number canvas_zoom "Zoom" "视图缩放" 1..3200 in=percent is=100 bare
+    column
+      own preview "Preview" "预览" high=600
+      number preview_zoom "Preview Zoom" "预览缩放" 1..3200 in=percent is=49 bare
+    column wide=250
+      fold "Sampling Area Overlay" "取样区域叠加"
+        check overlay "Show Sampling Area" "显示取样区域" is=on
+        number overlay_opacity "Opacity:" "不透明度：" 0..100 in=percent is=50 slider
+        color overlay_color "Color:" "颜色："
+        choice indicates "Indicates:" "表示："
+          - sampling "Sampling Area" "取样区域"
+          - excluded "Excluded Area" "已排除区域"
+      fold "Sampling Area Options" "取样区域选项"
+        radio area "Sampling Area" "取样区域" bare down
+          - auto "Auto" "自动"
+          - rectangular "Rectangular" "矩形"
+          - custom "Custom" "自定"
+        check all_layers "Sample All Layers" "对所有图层取样"
+      fold "Fill Settings" "填充设置"
+        choice color_adaptation "Color Adaptation:" "颜色适应：" is=default
+          - none "None" "无"
+          - default "Default" "默认值"
+          - high "High" "高"
+          - very_high "Very High" "非常高"
+        choice rotation_adaptation "Rotation Adaptation:" "旋转适应："
+          - none "None" "无"
+          - low "Low" "低"
+          - medium "Medium" "中"
+          - high "High" "高"
+          - full "Full" "完全"
+        check scale "Scale" "缩放"
+        check mirror "Mirror" "镜像"
+      fold "Output Settings" "输出设置"
+        choice output "Output To:" "输出到：" is=new
+          - current "Current Layer" "当前图层"
+          - new "New Layer" "新建图层"
+          - duplicate "Duplicate Layer" "复制图层"
+  row
+    button reset "Reset" "复位"
+    button apply "Apply" "应用"
+
+dialog ps.find_replace_text "Find And Replace Text" "查找和替换文本" runs=photo.replace_text wide=430
+  text find "Find What:" "查找内容："
+  text change "Change To:" "更改为："
+  row
+    column
+      check all_layers "Search All Layers" "搜索所有图层" is=on
+      check forward "Forward" "向前" is=on
+      check accents "Ignore Accents" "忽略重音" is=on
+    column
+      check case "Case Sensitive" "区分大小写"
+      check whole "Whole Word Only" "全字匹配"
+  row
+    button next "Find Next" "查找下一个"
+    button change_one "Change" "更改"
+    button change_all "Change All" "更改全部"
+    button change_find "Change/Find" "更改/查找"
+
+dialog ps.spell_check "Check Spelling" "拼写检查" runs=photo.check_spelling wide=430
+  # What was measured is only the message at the end ("nothing more to check").
+  text wrong "Not in Dictionary:" "不在词典中："
+  text change "Change To:" "更改为："
+  own suggestions "Suggestions:" "建议：" high=110
+  choice language "Language:" "语言："
+  check all_layers "Check All Layers" "检查所有图层" is=on
+  row
+    button ignore "Ignore" "忽略"
+    button ignore_all "Ignore All" "全部忽略"
+    button change_one "Change" "更改"
+    button change_all "Change All" "更改全部"
+    button add "Add" "添加"
+
+dialog ps.define_brush "Brush Name" "画笔名称" runs=photo.define_brush wide=560
+  row
+    own tip "Brush" "画笔" high=44 wide=48
+    text name "Name:" "名称："
+
+dialog ps.define_pattern "Pattern Name" "图案名称" runs=photo.define_pattern wide=480
+  row
+    own tile "Pattern" "图案" high=44 wide=48
+    text name "Name:" "名称："
+
+dialog ps.define_shape "Shape Name" "定义自定形状" runs=photo.define_shape wide=480
+  row
+    own shape "Shape" "形状" high=44 wide=48
+    text name "Name:" "名称："
+
+# Colors
+
+dialog ps.foreground_color "Color Picker (Foreground Color)" "拾色器（前景色）" runs=photo.set_foreground wide=520
+  row
+    column
+      own field "Color" "颜色" high=258
+      # The one that is on is what the field shows the other two of; in Photoshop these are beside
+      # the numbers.
+      icons axis "Shows" "以此显示" bare
+        - h "H" "H"
+        - s "S" "S"
+        - b "B" "B"
+        - r "R" "R"
+        - g "G" "G"
+        - blue "B" "B"
+        - l "L" "L"
+        - a "a" "a"
+        - lab_b "b" "b"
+    column wide=230
+      row
+        own compare "New and Current" "新的和当前" high=70 wide=64
+        column
+          button add "Add to Swatches" "添加到色板"
+          button libraries "Color Libraries" "颜色库" opens=ps.color_libraries
+      row
+        number h "H:" "色相：" 0..360 in=angle is=214
+        number l "L:" "明度 L：" 0..100 is=43
+      row
+        number s "S:" "饱和度：" 0..100 in=percent is=69
+        number a "a:" "a：" -128..127 is=0
+      row
+        number b "B:" "亮度 B：" 0..100 in=percent is=68
+        number lab_b "b:" "b：" -128..127 is=-42
+      row
+        number red "R:" "红：" 0..255 is=54
+        number cyan "C:" "青：" 0..100 in=percent is=82
+      row
+        number green "G:" "绿：" 0..255 is=105
+        number magenta "M:" "洋红：" 0..100 in=percent is=59
+      row
+        number blue "B:" "蓝：" 0..255 is=173
+        number yellow "Y:" "黄：" 0..100 in=percent is=12
+      row
+        text hex "#" "十六进制 #" is=3669ad
+        number black "K:" "黑：" 0..100 in=percent is=0
+  check web "Only Web Colors" "只有 Web 颜色"
+
+dialog ps.background_color "Color Picker (Background Color)" "拾色器（背景色）" runs=photo.set_background wide=520
+  row
+    column
+      own field "Color" "颜色" high=258
+      # The one that is on is what the field shows the other two of; in Photoshop these are beside
+      # the numbers.
+      icons axis "Shows" "以此显示" bare
+        - h "H" "H"
+        - s "S" "S"
+        - b "B" "B"
+        - r "R" "R"
+        - g "G" "G"
+        - blue "B" "B"
+        - l "L" "L"
+        - a "a" "a"
+        - lab_b "b" "b"
+    column wide=230
+      row
+        own compare "New and Current" "新的和当前" high=70 wide=64
+        column
+          button add "Add to Swatches" "添加到色板"
+          button libraries "Color Libraries" "颜色库" opens=ps.color_libraries
+      row
+        number h "H:" "色相：" 0..360 in=angle is=0
+        number l "L:" "明度 L：" 0..100 is=100
+      row
+        number s "S:" "饱和度：" 0..100 in=percent is=0
+        number a "a:" "a：" -128..127 is=0
+      row
+        number b "B:" "亮度 B：" 0..100 in=percent is=100
+        number lab_b "b:" "b：" -128..127 is=0
+      row
+        number red "R:" "红：" 0..255 is=255
+        number cyan "C:" "青：" 0..100 in=percent is=0
+      row
+        number green "G:" "绿：" 0..255 is=255
+        number magenta "M:" "洋红：" 0..100 in=percent is=0
+      row
+        number blue "B:" "蓝：" 0..255 is=255
+        number yellow "Y:" "黄：" 0..100 in=percent is=0
+      row
+        text hex "#" "十六进制 #" is=ffffff
+        number black "K:" "黑：" 0..100 in=percent is=0
+  check web "Only Web Colors" "只有 Web 颜色"
+
+dialog ps.fill_solid "Color Picker (Solid Color)" "拾色器（纯色）" runs=photo.new_solid_fill wide=520
+  row
+    column
+      own field "Color" "颜色" high=258
+      # The one that is on is what the field shows the other two of; in Photoshop these are beside
+      # the numbers.
+      icons axis "Shows" "以此显示" bare
+        - h "H" "H"
+        - s "S" "S"
+        - b "B" "B"
+        - r "R" "R"
+        - g "G" "G"
+        - blue "B" "B"
+        - l "L" "L"
+        - a "a" "a"
+        - lab_b "b" "b"
+    column wide=230
+      row
+        own compare "New and Current" "新的和当前" high=70 wide=64
+        column
+          button add "Add to Swatches" "添加到色板"
+          button libraries "Color Libraries" "颜色库" opens=ps.color_libraries
+      row
+        number h "H:" "色相：" 0..360 in=angle is=214
+        number l "L:" "明度 L：" 0..100 is=43
+      row
+        number s "S:" "饱和度：" 0..100 in=percent is=69
+        number a "a:" "a：" -128..127 is=0
+      row
+        number b "B:" "亮度 B：" 0..100 in=percent is=68
+        number lab_b "b:" "b：" -128..127 is=-42
+      row
+        number red "R:" "红：" 0..255 is=54
+        number cyan "C:" "青：" 0..100 in=percent is=82
+      row
+        number green "G:" "绿：" 0..255 is=105
+        number magenta "M:" "洋红：" 0..100 in=percent is=59
+      row
+        number blue "B:" "蓝：" 0..255 is=173
+        number yellow "Y:" "黄：" 0..100 in=percent is=12
+      row
+        text hex "#" "十六进制 #" is=3669ad
+        number black "K:" "黑：" 0..100 in=percent is=0
+  check web "Only Web Colors" "只有 Web 颜色"
+
+dialog ps.color_libraries "Color Libraries" "颜色库" runs=photo.set_color wide=440
+  # Books of colors that others own are not in the program: there are those somebody loads.
+  choice book "Book:" "色库："
+    - load "Load Color Book..." "载入色标簿..."
+  row
+    own colors "Colors" "颜色" high=250
+    column wide=160
+      own compare "New and Current" "新的和当前" high=70
+      button picker "Picker" "拾色器"
+  note "Type a color's number to go to it." "键入颜色编号可直接跳到该颜色。"
+
+dialog ps.color_settings "Color Settings" "颜色设置" runs=photo.set_color_settings preview wide=830
+  # Nobody can use the names of the makers' own profiles: what is on this computer is listed.
+  choice settings "Settings:" "设置：" is=general
+    - general "General Purpose" "日本常规用途 2"
+    - monitor "Monitor Color" "显示器颜色"
+    - web "Web/Internet" "Web/Internet"
+    - prepress "Prepress" "印前"
+    - custom "Custom" "自定"
+  row
+    column
+      group "Working Spaces" "工作空间"
+        choice rgb "RGB:" "工作 RGB："
+          - srgb "sRGB IEC61966-2.1" "sRGB IEC61966-2.1"
+          - p3 "Display P3" "Display P3"
+          - wide "Wide RGB (compatible with Adobe RGB 1998)" "宽 RGB（兼容 Adobe RGB 1998）"
+          - prophoto "ProPhoto RGB" "ProPhoto RGB"
+          - rec709 "Rec. 709" "Rec. 709"
+          - rec2020 "Rec. 2020" "Rec. 2020"
+        choice cmyk "CMYK:" "工作 CMYK："
+          - default "Japan Color 2001 Coated" "Japan Color 2001 Coated"
+        choice gray "Gray:" "工作灰色："
+          - dot15 "Dot Gain 15%" "Dot Gain 15%"
+          - dot20 "Dot Gain 20%" "Dot Gain 20%"
+          - gamma18 "Gray Gamma 1.8" "Gray Gamma 1.8"
+          - gamma22 "Gray Gamma 2.2" "Gray Gamma 2.2"
+        choice spot "Spot:" "工作专色："
+          - dot15 "Dot Gain 15%" "Dot Gain 15%"
+          - dot20 "Dot Gain 20%" "Dot Gain 20%"
+      group "Color Management Policies" "色彩管理方案"
+        choice rgb_policy "RGB:" "RGB 方案：" is=keep
+          - off "Off" "关"
+          - keep "Preserve Embedded Profiles" "保留嵌入的配置文件"
+          - convert "Convert to Working RGB" "转换为工作中的 RGB"
+        choice cmyk_policy "CMYK:" "CMYK 方案：" is=keep
+          - off "Off" "关"
+          - keep "Preserve Embedded Profiles" "保留嵌入的配置文件"
+          - convert "Convert to Working CMYK" "转换为工作中的 CMYK"
+        choice gray_policy "Gray:" "灰色方案：" is=keep
+          - off "Off" "关"
+          - keep "Preserve Embedded Profiles" "保留嵌入的配置文件"
+          - convert "Convert to Working Gray" "转换为工作中的灰度"
+        check ask_open "Profile Mismatches: Ask When Opening" "配置文件不匹配：打开时询问"
+        check ask_paste "Profile Mismatches: Ask When Pasting" "配置文件不匹配：粘贴时询问"
+        check ask_missing "Missing Profiles: Ask When Opening" "缺少配置文件：打开时询问"
+    column wide=390
+      group "Conversion Options" "转换选项"
+        choice engine "Engine:" "引擎："
+          - ours "Built in" "内置"
+        choice intent "Intent:" "意图："
+          - perceptual "Perceptual" "可感知"
+          - saturation "Saturation" "饱和度"
+          - relative "Relative Colorimetric" "相对比色"
+          - absolute "Absolute Colorimetric" "绝对比色"
+        check black_point "Use Black Point Compensation" "使用黑场补偿" is=on
+        check dither "Use Dither (8-bit/channel images)" "使用仿色（8 位/通道图像）" is=on
+        check scene "Compensate for Scene-referred Profiles" "补偿场景参考配置文件"
+      group "Advanced Controls" "高级控制"
+        row
+          check desaturate "Desaturate Monitor Colors By:" "降低显示器色彩饱和度："
+          number desaturate_by "By" "降低饱和度百分比" 0..100 in=percent is=20 bare when=desaturate
+        row
+          check blend_gamma "Blend RGB Colors Using Gamma:" "用灰度系数混合 RGB 颜色："
+          number gamma "Gamma" "RGB 灰度系数" 1..2.2 decimals=2 is=1 bare when=blend_gamma
+        row
+          check blend_text "Blend Text Colors Using Gamma:" "用灰度系数混合文本颜色：" is=on
+          number text_gamma "Gamma" "文本灰度系数" 1..2.2 decimals=2 is=1.45 bare when=blend_text
+  row
+    button load "Load..." "载入..."
+    button save "Save..." "存储..."
+
+dialog ps.assign_profile "Assign Profile" "指定配置文件" runs=photo.assign_profile preview wide=530
+  radio way "Assign Profile" "指定配置文件" bare down
+    - none "Don't Color Manage This Document" "不对此文档应用色彩管理"
+    - working "Working RGB" "工作中的 RGB"
+    - profile "Profile:" "配置文件："
+  choice profile "Profile:" "配置文件：" when=way:profile
+    - srgb "sRGB IEC61966-2.1" "sRGB IEC61966-2.1"
+    - p3 "Display P3" "Display P3"
+    - wide "Wide RGB (compatible with Adobe RGB 1998)" "宽 RGB（兼容 Adobe RGB 1998）"
+    - prophoto "ProPhoto RGB" "ProPhoto RGB"
+    - rec709 "Rec. 709" "Rec. 709"
+    - rec2020 "Rec. 2020" "Rec. 2020"
+
+dialog ps.convert_profile "Convert to Profile" "转换为配置文件" runs=photo.convert_profile preview wide=510
+  group "Source Space" "源空间"
+    note source "Profile:" "配置文件："
+  group "Destination Space" "目标空间"
+    choice profile "Profile:" "目标配置文件："
+      - cmyk "Working CMYK" "工作中的 CMYK"
+      line
+      - srgb "sRGB IEC61966-2.1" "sRGB IEC61966-2.1"
+      - p3 "Display P3" "Display P3"
+      - wide "Wide RGB (compatible with Adobe RGB 1998)" "宽 RGB（兼容 Adobe RGB 1998）"
+      - prophoto "ProPhoto RGB" "ProPhoto RGB"
+      - rec709 "Rec. 709" "Rec. 709"
+      - rec2020 "Rec. 2020" "Rec. 2020"
+  group "Conversion Options" "转换选项"
+    choice engine "Engine:" "引擎："
+      - ours "Built in" "内置"
+    choice intent "Intent:" "意图："
+      - perceptual "Perceptual" "可感知"
+      - saturation "Saturation" "饱和度"
+      - relative "Relative Colorimetric" "相对比色"
+      - absolute "Absolute Colorimetric" "绝对比色"
+    check black_point "Use Black Point Compensation" "使用黑场补偿" is=on
+    check dither "Use Dither" "使用仿色" is=on
+    check flatten "Flatten Image to Preserve Appearance" "拼合图像以保留外观"
+  button advanced "Advanced" "高级"
+
+dialog ps.custom_proof "Customize Proof Condition" "自定校样条件" runs=photo.set_proof preview wide=550
+  choice condition "Custom Proof Condition:" "自定校样条件："
+    - custom "Custom" "自定"
+  group "Proof Conditions" "校样条件"
+    choice device "Device to Simulate:" "要模拟的设备："
+      - cmyk "Working CMYK" "工作中的 CMYK"
+      line
+      - srgb "sRGB IEC61966-2.1" "sRGB IEC61966-2.1"
+      - p3 "Display P3" "Display P3"
+      - wide "Wide RGB (compatible with Adobe RGB 1998)" "宽 RGB（兼容 Adobe RGB 1998）"
+      - prophoto "ProPhoto RGB" "ProPhoto RGB"
+      - rec709 "Rec. 709" "Rec. 709"
+      - rec2020 "Rec. 2020" "Rec. 2020"
+    check keep_numbers "Preserve Numbers" "保留编号"
+    choice intent "Rendering Intent:" "渲染方法："
+      - perceptual "Perceptual" "可感知"
+      - saturation "Saturation" "饱和度"
+      - relative "Relative Colorimetric" "相对比色"
+      - absolute "Absolute Colorimetric" "绝对比色"
+    check black_point "Black Point Compensation" "黑场补偿"
+  group "Display Options (On-Screen)" "显示选项（屏幕）"
+    check paper "Simulate Paper Color" "模拟纸张颜色"
+    check ink "Simulate Black Ink" "模拟黑色油墨"
+  row
+    button load "Load..." "载入..."
+    button save "Save..." "存储..."
+
+dialog ps.ocio_settings "OpenColorIO Settings" "OpenColorIO 设置" runs=photo.set_ocio wide=660
+  check on "Enable OpenColorIO" "启用 OpenColorIO 功能"
+  group "Configuration" "配置"
+    row
+      button folder "Root Folder..." "根文件夹..."
+      button clear "Clear" "清除"
+    check environment "Allow Environment Configuration Override" "允许覆盖环境配置"
+    choice config "Configuration:" "配置："
+      - built_in "Built-in" "内置"
+    text path "Path:" "路径："
+    own summary "Configuration" "配置摘要" high=110
+  group "Working Space" "工作空间"
+    note encoding "Encoding:" "编码："
+    own about "About the working space" "工作空间说明" high=70
+    choice depth "Document Depth:" "文档深度："
+      - 16 "16 bit" "16 位"
+      - 32 "32 bit" "32 位"
+
+# Presets
+
+dialog ps.preset_manager "Preset Manager" "预设管理器" wide=640
+  row
+    choice kind "Preset Type:" "预设类型：" is=contours
+      - contours "Contours" "等高线"
+      - tools "Tools" "工具"
+    menu options "Options" "选项"
+      item text_only "Text Only" "纯文本"
+      item small "Small Thumbnail" "小缩览图"
+      item large "Large Thumbnail" "大缩览图"
+      item small_list "Small List" "小列表"
+      item large_list "Large List" "大列表"
+  row
+    own presets "Presets" "预设" high=330
+    column wide=120
+      button load "Load..." "载入..."
+      button save "Save Set..." "存储设置..."
+      button rename "Rename..." "重命名..."
+      button delete "Delete" "删除"
+
+dialog ps.gradient_editor "Gradient Editor" "渐变编辑器" runs=photo.set_gradient wide=430
+  row
+    own presets "Presets" "预设" high=150
+    column wide=90
+      button import "Import..." "导入..."
+      button export "Export..." "导出..."
+  row
+    text name "Name:" "名称："
+    button new "New" "新建"
+  choice kind "Gradient Type:" "渐变类型："
+    - solid "Solid" "实底"
+    - noise "Noise" "杂色"
+  number smoothness "Smoothness:" "平滑度：" 0..100 in=percent is=100 shown=kind:solid
+  own gradient "Gradient" "渐变" high=66 shown=kind:solid
+  group "Stops" "色标"
+    row shown=kind:solid
+      number opacity "Opacity:" "不透明度：" 0..100 in=percent is=100
+      number opacity_at "Location:" "不透明度位置：" 0..100 in=percent is=0
+      button opacity_delete "Delete" "删除"
+    row shown=kind:solid
+      color color "Color:" "颜色："
+      number color_at "Location:" "颜色位置：" 0..100 in=percent is=0
+      button color_delete "Delete" "删除"
+    # As the handbook has it: was not measured.
+    number roughness "Roughness:" "粗糙度：" 0..100 in=percent is=50 slider shown=kind:noise
+    choice model "Color Model:" "颜色模型：" shown=kind:noise
+      - rgb "RGB" "RGB"
+      - hsb "HSB" "HSB"
+      - lab "LAB" "LAB"
+    own ranges "Ranges" "范围" high=66 shown=kind:noise
+    check restrict "Restrict Colors" "限制颜色" shown=kind:noise
+    check transparency "Add Transparency" "增加透明度" shown=kind:noise
+    button randomize "Randomize" "随机化" shown=kind:noise
+
+dialog ps.new_brush "New Brush" "新建画笔" runs=photo.new_brush wide=400
+  # Not measured yet: as the handbook has it.
+  row
+    own tip "Brush" "画笔" high=44 wide=48
+    text name "Name:" "名称："
+  check size "Capture Brush Size in Preset" "捕捉预设中的画笔大小" is=on
+  check settings "Include Tool Settings" "包含工具设置"
+  check color "Include Color" "包含颜色" when=settings
+  check library "Add to my Current Library" "添加到我的当前库"
+
+dialog ps.new_action "New Action" "新建动作" runs=photo.new_action wide=380
+  # Not measured yet: as the handbook has it.
+  text name "Name:" "名称："
+  choice set "Set:" "组："
+    - default "Default Actions" "默认动作"
+  row "Function Key:" "功能键："
+    choice key "Function Key" "功能键" bare
+      - none "None" "无"
+      - f2 "F2" "F2"
+      - f3 "F3" "F3"
+      - f4 "F4" "F4"
+      - f5 "F5" "F5"
+      - f6 "F6" "F6"
+      - f7 "F7" "F7"
+      - f8 "F8" "F8"
+      - f9 "F9" "F9"
+      - f10 "F10" "F10"
+      - f11 "F11" "F11"
+      - f12 "F12" "F12"
+    check shift "Shift" "Shift"
+    check control "Control" "Control"
+  choice color "Color:" "颜色："
+    - none "None" "无"
+    - red "Red" "红色"
+    - orange "Orange" "橙色"
+    - yellow "Yellow" "黄色"
+    - green "Green" "绿色"
+    - blue "Blue" "蓝色"
+    - violet "Violet" "紫色"
+    - gray "Gray" "灰色"
+
+dialog ps.playback_options "Playback Options" "回放选项" runs=photo.set_playback wide=300
+  # Not measured yet: as the handbook has it.
+  group "Performance" "性能"
+    radio speed "Performance" "性能" bare down
+      - fast "Accelerated" "加速"
+      - steps "Step by Step" "逐步"
+      - pause "Pause For:" "暂停："
+    number seconds "Seconds" "秒" 1..60 is=1 when=speed:pause
+  check audio "Pause For Audio Annotation" "为语音注释而暂停"
+
+# Type
+
+dialog ps.warp_text "Warp Text" "文字变形" runs=photo.warp_text wide=330
+  choice style "Style:" "样式："
+    - none "None" "无"
+    line
+    - arc "Arc" "扇形"
+    - arc_lower "Arc Lower" "下弧"
+    - arc_upper "Arc Upper" "上弧"
+    line
+    - arch "Arch" "拱形"
+    - bulge "Bulge" "凸起"
+    - shell_lower "Shell Lower" "贝壳"
+    - shell_upper "Shell Upper" "花冠"
+    line
+    - flag "Flag" "旗帜"
+    - wave "Wave" "波浪"
+    - fish "Fish" "鱼形"
+    - rise "Rise" "增加"
+    line
+    - fisheye "Fisheye" "鱼眼"
+    - inflate "Inflate" "膨胀"
+    - squeeze "Squeeze" "挤压"
+    - twist "Twist" "扭转"
+  radio way "Orientation" "取向" bare
+    - horizontal "Horizontal" "水平"
+    - vertical "Vertical" "垂直"
+  number bend "Bend:" "弯曲：" -100..100 in=percent is=50 slider when=style:arc|arc_lower|arc_upper|arch|bulge|shell_lower|shell_upper|flag|wave|fish|rise|fisheye|inflate|squeeze|twist
+  number across "Horizontal Distortion:" "水平扭曲：" -100..100 in=percent is=0 slider when=style:arc|arc_lower|arc_upper|arch|bulge|shell_lower|shell_upper|flag|wave|fish|rise|fisheye|inflate|squeeze|twist
+  number down "Vertical Distortion:" "垂直扭曲：" -100..100 in=percent is=0 slider when=style:arc|arc_lower|arc_upper|arch|bulge|shell_lower|shell_upper|flag|wave|fish|rise|fisheye|inflate|squeeze|twist
+
+dialog ps.justification "Justification" "对齐" runs=photo.set_justification preview wide=400
+  # Not measured yet: as the handbook has it. Smallest, wanted and largest.
+  row "Word Spacing:" "字间距："
+    number word_min "Minimum" "最小值" 0..1000 in=percent is=80 bare
+    number word "Desired" "所需值" 0..1000 in=percent is=100 bare
+    number word_max "Maximum" "最大值" 0..1000 in=percent is=133 bare
+  row "Letter Spacing:" "字符间距："
+    number letter_min "Minimum" "最小值" -100..500 in=percent is=0 bare
+    number letter "Desired" "所需值" -100..500 in=percent is=0 bare
+    number letter_max "Maximum" "最大值" -100..500 in=percent is=0 bare
+  row "Glyph Scaling:" "字形缩放："
+    number glyph_min "Minimum" "最小值" 50..200 in=percent is=100 bare
+    number glyph "Desired" "所需值" 50..200 in=percent is=100 bare
+    number glyph_max "Maximum" "最大值" 50..200 in=percent is=100 bare
+  number leading "Auto Leading:" "自动行距：" 0..500 in=percent is=120
+
+dialog ps.hyphenation "Hyphenation" "连字符连接" runs=photo.set_hyphenation preview wide=400
+  # Not measured yet: as the handbook has it.
+  check on "Hyphenation" "连字" is=on
+  number words "Words Longer Than (letters):" "单词超过（字母）：" 2..25 is=5 when=on
+  number after "After First (letters):" "首字母之后（字母）：" 1..15 is=2 when=on
+  number before "Before Last (letters):" "末字母之前（字母）：" 1..15 is=2 when=on
+  number limit "Hyphen Limit:" "连字符限制：" 0..25 is=2 when=on
+  number zone "Hyphenation Zone:" "连字区：" 0..720 in=length decimals=2 is=36 when=on
+  check capitals "Hyphenate Capitalized Words" "连字大写的单词" is=on when=on
+
+# Slices, notes on what is seen
+
+dialog ps.slice_options "Slice Options" "切片选项" runs=photo.set_slice wide=390
+  # Not measured yet: as the handbook has it.
+  choice kind "Slice Type:" "切片类型："
+    - image "Image" "图像"
+    - none "No Image" "无图像"
+    - table "Table" "表"
+  text name "Name:" "名称：" shown=kind:image
+  text url "URL:" "URL：" shown=kind:image
+  text target "Target:" "目标：" shown=kind:image
+  text message "Message Text:" "信息文本：" shown=kind:image
+  text alt "Alt Tag:" "Alt 标记：" shown=kind:image
+  text shown_text "Text Displayed in Cell:" "显示在单元格中的文本：" shown=kind:none
+  group "Dimensions" "尺寸"
+    row
+      number x "X:" "X：" 0..300000 is=0
+      number w "W:" "W：" 1..300000 is=1
+    row
+      number y "Y:" "Y：" 0..300000 is=0
+      number h "H:" "H：" 1..300000 is=1
+  choice background "Slice Background Type:" "切片背景类型："
+    - none "None" "无"
+    - matte "Matte" "杂边"
+    - white "White" "白色"
+    - black "Black" "黑色"
+    - other "Other..." "其它..."
+
+dialog ps.navigator_options "Panel Options" "面板选项" runs=photo.set_navigator wide=280
+  # Not measured yet: as the handbook has it.
+  row "View Box" "代理预览区域"
+    color color "Color:" "颜色："
+
+dialog ps.info_options "Info Panel Options" "信息面板选项" runs=photo.set_info wide=400
+  # Not measured yet: as the handbook has it.
+  group "First Color Readout" "第一颜色信息"
+    choice first "Mode:" "模式："
+      - actual "Actual Color" "实际颜色"
+      - proof "Proof Color" "校样颜色"
+      - gray "Grayscale" "灰度"
+      - rgb "RGB Color" "RGB 颜色"
+      - web "Web Color" "Web 颜色"
+      - hsb "HSB Color" "HSB 颜色"
+      - cmyk "CMYK Color" "CMYK 颜色"
+      - lab "Lab Color" "Lab 颜色"
+      - ink "Total Ink" "油墨总量"
+      - opacity "Opacity" "不透明度"
+  group "Second Color Readout" "第二颜色信息"
+    choice second "Mode:" "模式：" is=cmyk
+      - actual "Actual Color" "实际颜色"
+      - proof "Proof Color" "校样颜色"
+      - gray "Grayscale" "灰度"
+      - rgb "RGB Color" "RGB 颜色"
+      - web "Web Color" "Web 颜色"
+      - hsb "HSB Color" "HSB 颜色"
+      - cmyk "CMYK Color" "CMYK 颜色"
+      - lab "Lab Color" "Lab 颜色"
+      - ink "Total Ink" "油墨总量"
+      - opacity "Opacity" "不透明度"
+  group "Mouse Coordinates" "鼠标坐标"
+    choice ruler "Ruler Units:" "标尺单位："
+      - px "Pixels" "像素"
+      - in "Inches" "英寸"
+      - cm "Centimeters" "厘米"
+      - mm "Millimeters" "毫米"
+      - pt "Points" "点"
+      - pc "Picas" "派卡"
+      - percent "Percent" "百分比"
+  group "Status Information" "状态信息"
+    row
+      column
+        check document_sizes "Document Sizes" "文档大小" is=on
+        check document_profile "Document Profile" "文档配置文件"
+        check dimensions "Document Dimensions" "文档尺寸"
+        check scale "Measurement Scale" "测量比例"
+        check scratch "Scratch Sizes" "暂存盘大小"
+      column
+        check efficiency "Efficiency" "效率"
+        check timing "Timing" "计时"
+        check current_tool "Current Tool" "当前工具"
+        check exposure "32-bit Exposure" "32 位曝光"
+        check save_progress "Save Progress" "存储进度"
+  check hints "Show Tool Hints" "显示工具提示" is=on

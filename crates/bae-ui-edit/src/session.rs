@@ -4,7 +4,9 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::{Duration, Instant};
 
+use bae_anim::AttrOverride;
 use bae_app::Resources;
 use bae_edit::query::{TrackInfo, TrackKind};
 use bae_edit::{Edge, Timeline, Trim, nearest_frame, query};
@@ -12,6 +14,7 @@ use bae_model::{PrimPath, PrimType, Stage, Time, TimeRange};
 use bae_ui_panels::values::Scrub;
 
 use crate::habits::{Habits, PREMIERE};
+use crate::monitor::Pair;
 use crate::play::Transport;
 
 /// The session, as a resource of the app.
@@ -59,12 +62,16 @@ pub enum Tool {
     Ripple,
     // Covers in part: `pr:tool/rolling-edit`: not tried beside Premiere by hand yet
     Roll,
+    // Covers in part: `pr:tool/rate-stretch`: not tried beside Premiere by hand yet
+    Stretch,
     // Covers in part: `pr:tool/razor`: not tried beside Premiere by hand yet
     Razor,
     // Covers in part: `pr:tool/slip`: not tried beside Premiere by hand yet
     Slip,
     // Covers in part: `pr:tool/slide`: not tried beside Premiere by hand yet
     Slide,
+    // Covers in part: `pr:tool/pen`: on the lines of the timeline only; no curves, no masks
+    Pen,
     // Covers in part: `pr:tool/hand`: not tried beside Premiere by hand yet
     Hand,
     // Covers in part: `pr:tool/zoom`: not tried beside Premiere by hand yet
@@ -72,15 +79,17 @@ pub enum Tool {
 }
 
 impl Tool {
-    pub const ALL: [Tool; 10] = [
+    pub const ALL: [Tool; 12] = [
         Tool::Selection,
         Tool::TrackForward,
         Tool::TrackBackward,
         Tool::Ripple,
         Tool::Roll,
+        Tool::Stretch,
         Tool::Razor,
         Tool::Slip,
         Tool::Slide,
+        Tool::Pen,
         Tool::Hand,
         Tool::Zoom,
     ];
@@ -93,9 +102,11 @@ impl Tool {
             Tool::TrackBackward => "track_select_backward",
             Tool::Ripple => "ripple",
             Tool::Roll => "roll",
+            Tool::Stretch => "stretch",
             Tool::Razor => "razor",
             Tool::Slip => "slip",
             Tool::Slide => "slide",
+            Tool::Pen => "pen",
             Tool::Hand => "hand",
             Tool::Zoom => "zoom",
         }
@@ -131,6 +142,8 @@ pub struct View {
     pub fresh: bool,
     /// How many points of time fit in the panel.
     pub wide: f32,
+    /// Where the playhead was when it was drawn last.
+    pub drawn: Time,
 }
 
 impl Default for View {
@@ -148,6 +161,7 @@ impl Default for View {
             before_fit: None,
             fresh: true,
             wide: 800.0,
+            drawn: Time::ZERO,
         }
     }
 }
@@ -202,6 +216,11 @@ pub struct Shows {
     pub video_names: bool,
     pub audio_names: bool,
     pub waves: bool,
+    /// A picture at the beginning of a clip.
+    pub pictures: bool,
+    /// The line of its opacity and of its level, with their keyframes.
+    pub video_keys: bool,
+    pub audio_keys: bool,
 }
 
 impl Default for Shows {
@@ -211,6 +230,9 @@ impl Default for Shows {
             video_names: true,
             audio_names: false,
             waves: true,
+            pictures: true,
+            video_keys: true,
+            audio_keys: true,
         }
     }
 }
@@ -280,6 +302,17 @@ pub struct EditSession {
     pub(crate) effects: Vec<PrimPath>,
     /// A value that is dragged there, and is not in the project yet.
     pub(crate) scrub: Option<Scrub>,
+    /// A line on a clip that is bent in the timeline, as it is then; and since when it is written.
+    pub(crate) bent: Option<AttrOverride>,
+    pub(crate) bent_sent: Option<(u64, Instant)>,
+    /// The two pictures the program monitor shows while something is dragged.
+    pub(crate) pair: Option<Pair>,
+    /// The selected cut is trimmed in the monitor: where it was when that began; and whether the
+    /// playhead goes along with it as soon as it is somewhere else.
+    pub(crate) trims: Option<Time>,
+    pub(crate) follows_cut: bool,
+    /// The keyframe on such a line that is selected: its clip, attribute and time there.
+    pub(crate) key: Option<(PrimPath, &'static str, Time)>,
     /// Clips that were cut or copied.
     pub(crate) copied: Vec<bae_edit::Copied>,
     /// The clips there were before others were pasted, from when to when: those are selected.
@@ -329,6 +362,12 @@ impl Default for EditSession {
             fade: None,
             effects: Vec::new(),
             scrub: None,
+            bent: None,
+            pair: None,
+            trims: None,
+            follows_cut: false,
+            bent_sent: None,
+            key: None,
             copied: Vec::new(),
             pasted: None,
             before: None,
@@ -405,11 +444,26 @@ impl EditSession {
                         self.selected = new;
                     }
                 }
-                self.selected.retain(|c| t.clip(c).is_some());
+                // (What is locked is not selected any more: PR-TIMELINE-130.)
+                let free = |(track, _): (usize, &query::Clip)| !t.tracks[track].info.locked;
+                self.selected.retain(|c| t.clip(c).is_some_and(free));
                 self.marked.retain(|m| stage.prim(m).is_some());
                 let there = |p: &Points| p.ends.iter().all(|(c, _)| t.clip(c).is_some());
                 self.points = self.points.take().filter(there);
+                self.trims = self.trims.filter(|_| self.points.is_some());
+                if std::mem::take(&mut self.follows_cut) {
+                    let points = self.points.as_ref();
+                    let cut = points.and_then(|p| crate::monitor::cut_of(t, p));
+                    if let (Some(cut), Some(view)) = (cut, self.views.get_mut(&active)) {
+                        view.playhead = cut;
+                    }
+                }
                 self.fade = self.fade.take().filter(|p| stage.prim(p).is_some());
+                self.key = self.key.take().filter(|(clip, attr, at)| {
+                    let view = stage.prim(clip);
+                    let spec = view.as_ref().and_then(|v| v.attr(attr));
+                    spec.is_some_and(|s| s.keyframes.contains_key(at))
+                });
             }
         }
     }
@@ -588,6 +642,12 @@ impl EditSession {
     pub(crate) fn tick(&mut self, stage: &Stage, resources: &Resources, ctx: &egui::Context) {
         let there = |s: &Scrub| crate::controls::arrived(s, stage.revision());
         self.scrub = self.scrub.take().filter(|s| !there(s));
+        let sent = |(at, when): (u64, Instant)| {
+            at != stage.revision() || when.elapsed() > Duration::from_secs(1)
+        };
+        if self.bent_sent.is_some_and(sent) {
+            (self.bent, self.bent_sent) = (None, None);
+        }
         self.sync(stage);
         self.held = ctx.input(|i| self.habits.shuttle_keys.map(|key| i.key_down(key)));
         if self
@@ -708,7 +768,9 @@ impl EditSession {
     /// What is dragged and not written yet, for the pictures.
     pub(crate) fn held_back(&self, stage: &Stage) -> Vec<bae_anim::AttrOverride> {
         let held = self.scrub.as_ref().map(|s| s.overrides(stage));
-        held.unwrap_or_default()
+        let mut held = held.unwrap_or_default();
+        held.extend(self.bent.clone());
+        held
     }
 
     /// The transition that is selected.
@@ -735,19 +797,44 @@ impl EditSession {
     /// Selects a transition, or none, and nothing else.
     pub(crate) fn pick_fade(&mut self, transition: Option<PrimPath>) {
         self.gap = None;
+        self.key = None;
         self.selected.clear();
         self.points = None;
         self.fade = transition;
     }
 
+    /// The clips that can be selected: those on locked tracks cannot.
+    pub fn free(&self) -> impl Iterator<Item = (usize, &query::Clip)> {
+        self.timeline().into_iter().flat_map(|t| {
+            let free = |(track, _): &(usize, &query::Clip)| !t.tracks[*track].info.locked;
+            t.clips().filter(free)
+        })
+    }
+
+    /// A clip with its group and what they are linked with, as far as that can be selected.
+    /// `alone`: without the group, and the other way round with the links.
+    pub fn with_all(&self, clip: &PrimPath, alone: bool) -> Vec<PrimPath> {
+        let Some(t) = self.timeline() else {
+            return Vec::new();
+        };
+        let group = match alone {
+            true => t.clip(clip).into_iter().collect(),
+            false => t.grouped(clip),
+        };
+        let links = self.linked != alone;
+        let all = group.into_iter().flat_map(|own| match links {
+            true => t.linked(&own.1.path),
+            false => vec![own],
+        });
+        let all = all.filter(|(track, _)| !t.tracks[*track].info.locked);
+        all.map(|(_, c)| c.path.clone()).collect()
+    }
+
     /// Selects a clip with what goes along with it, or takes it out again (`more`: the
     /// others stay). `alone`: only itself, whatever it is linked with.
     pub fn select(&mut self, clip: &PrimPath, more: bool, alone: bool) {
-        let Some(t) = self.timeline() else { return };
-        let group: Vec<PrimPath> = match self.linked && !alone {
-            true => t.linked(clip).iter().map(|(_, c)| c.path.clone()).collect(),
-            false => vec![clip.clone()],
-        };
+        let group = self.with_all(clip, alone);
+        self.key = None;
         self.points = None;
         let on = self.selected.contains(clip);
         match (more, on) {

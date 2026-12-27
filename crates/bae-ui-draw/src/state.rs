@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use bae_app::Resources;
 use bae_draw::query;
-use bae_model::{PrimPath, Stage, Value};
+use bae_model::{PrimPath, Stage, TextDocument, Value};
 use bae_ui_panels::view::Look;
 use bae_vector::kurbo::Point;
 use parking_lot::Mutex;
@@ -17,6 +17,16 @@ use crate::tools::Tool;
 
 /// An app resource.
 pub type SharedDraw = Arc<Mutex<DrawState>>;
+
+/// A text while it is typed.
+#[derive(Clone, Debug)]
+pub struct Typed {
+    /// As it is now.
+    pub doc: TextDocument,
+    /// The characters that are selected.
+    pub range: Option<std::ops::Range<usize>>,
+    pub caret: usize,
+}
 
 /// What a project keeps of it.
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -46,6 +56,15 @@ pub struct DrawState {
     pub paint: BTreeMap<String, Value>,
     /// The object it is of.
     pub paint_of: Option<PrimPath>,
+    /// What is typed next: its styles.
+    pub text_style: TextDocument,
+    /// The text that is being typed.
+    pub typed: Option<Typed>,
+    /// What the panels change about it ([`bae_text::TextStyleChange`]), and whether that is of
+    /// its paragraphs.
+    pub restyle: Vec<(serde_json::Value, bool)>,
+    /// The families of fonts that were used last.
+    pub recent_fonts: Vec<String>,
     /// Where a tool was clicked that asks for a size.
     pub clicked: Point,
     /// The point a dialog is about that a tool opened with a click there.
@@ -99,6 +118,10 @@ impl Default for DrawState {
             anchors: Vec::new(),
             paint: first_paint(),
             paint_of: None,
+            text_style: crate::canvas::letters::first_style(),
+            typed: None,
+            restyle: Vec::new(),
+            recent_fonts: Vec::new(),
             clicked: Point::ZERO,
             about: None,
             drawing: None,
@@ -241,6 +264,8 @@ impl DrawState {
             rulers: self.rulers,
             reference: self.reference,
             paint: std::mem::take(&mut self.paint),
+            text_style: self.text_style.clone(),
+            recent_fonts: std::mem::take(&mut self.recent_fonts),
             drawing: kept.active,
             closed: kept.closed,
             looks: kept.looks.into_iter().collect(),

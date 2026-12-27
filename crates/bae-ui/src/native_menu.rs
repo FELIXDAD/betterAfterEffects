@@ -126,14 +126,19 @@ pub fn top_lines(items: &[Item]) -> Vec<MenuLine> {
 }
 
 /// A list dropdown's lines: `items` (`None`: a separator), the `selected` one
-/// checked; each line's tag is its index.
-pub fn list<S: AsRef<str>>(items: &[Option<S>], selected: Option<usize>) -> Vec<Item> {
+/// checked, those not `enabled` greyed; each line's tag is its index.
+pub fn list<S: AsRef<str>>(
+    items: &[Option<S>],
+    selected: Option<usize>,
+    enabled: impl Fn(usize) -> bool,
+) -> Vec<Item> {
     items
         .iter()
         .enumerate()
         .map(|(i, item)| match item {
             Some(label) => {
-                Item::tagged(label.as_ref(), true, i.to_string()).checked(selected == Some(i))
+                let item = Item::tagged(label.as_ref(), enabled(i), i.to_string());
+                item.checked(selected == Some(i))
             }
             None => Item::Separator,
         })
@@ -663,7 +668,7 @@ mod tests {
 
     #[test]
     fn a_list_checks_its_selected_line_and_keeps_separators() {
-        let items = list(&[Some("Normal"), None, Some("Add")], Some(2));
+        let items = list(&[Some("Normal"), None, Some("Add")], Some(2), |_| true);
         assert_eq!(items[1], Item::Separator);
         assert_eq!(
             items[2],

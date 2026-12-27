@@ -1,5 +1,5 @@
-//! `cargo xtask icons`: renders the icons of BAE, BAI and BPR and writes the platform files
-//! into `assets/icons/app/` (`bai.*` and `bpr.*` as `bae.*`):
+//! `cargo xtask icons`: renders the icons of BAE, BAI, BPR and BPS and writes the platform
+//! files into `assets/icons/app/` (`bai.*`, `bpr.*` and `bps.*` as `bae.*`):
 //!
 //! - `bae.icns`: macOS bundle icon (`CFBundleIconFile`), 16-1024 px, with the entry types
 //!   `iconutil` writes (ARGB for 16 and 32 px, PNG from `ic11` up).
@@ -11,8 +11,8 @@
 //!
 //! The artwork is defined here, in code, so every size is rendered from one source and the
 //! output is reproducible: BAE's is an ease curve between two keyframes on a dark rounded
-//! square; on the same square BAI's is a drawn curve with its anchor points and BPR's two
-//! tracks of clips with a cut and the playhead.
+//! square; on the same square BAI's is a drawn curve with its anchor points, BPR's two tracks
+//! of clips with a cut and the playhead, and BPS's two layers with a stroke of a brush.
 //! The files are committed; `icons_are_up_to_date` fails when they drift from this code.
 
 use std::fs;
@@ -30,7 +30,7 @@ use crate::util::{APPS, Workspace};
 const USAGE: &str = "\
 Usage: cargo xtask icons
 
-Renders the application icons and writes assets/icons/app/{bae,bai,bpr}.{icns,ico,res,svg}.
+Renders the application icons and writes assets/icons/app/{bae,bai,bpr,bps}.{icns,ico,res,svg}.
 ";
 
 /// Directory of the generated icon files, relative to the workspace root.
@@ -172,7 +172,7 @@ const AMBER: [u8; 3] = [0xff, 0xc2, 0x4b];
 const BLUE: [u8; 3] = [0x4e, 0xa9, 0xff];
 const CORAL: [u8; 3] = [0xff, 0x6b, 0x7d];
 
-/// What is on the body of BAI's and BPR's icons.
+/// What is on the body of the packs' icons.
 fn pack_artwork(app: &str, layout: Layout, pixels: f64) -> Vec<Paint> {
     let side = CANVAS - 2.0 * layout.margin;
     let unit = CANVAS / pixels;
@@ -203,6 +203,22 @@ fn pack_artwork(app: &str, layout: Layout, pixels: f64) -> Vec<Paint> {
             let square = kurbo_rect(point.x - half, point.y - half, 2.0 * half, 2.0 * half);
             out.push(Paint::Fill(square.to_path(0.1), rgb));
         }
+        return out;
+    }
+    if app == "bps" {
+        // Two layers, and on the upper one a stroke of a brush that ends in a dab of paint.
+        let sheet = |x: f64, y: f64| {
+            let (a, b) = (at(x, y), at(x + 0.47, y + 0.47));
+            RoundedRect::new(a.x, a.y, b.x, b.y, 0.05 * side).to_path(0.1)
+        };
+        out.push(Paint::Fill(sheet(0.17, 0.17), HANDLE));
+        out.push(Paint::Fill(sheet(0.36, 0.36), BLUE));
+        let mut stroke = BezPath::new();
+        stroke.move_to(at(0.30, 0.74));
+        stroke.curve_to(at(0.46, 0.80), at(0.44, 0.48), at(0.68, 0.52));
+        out.push(Paint::Stroke(stroke, CURVE, (0.10 * side).max(2.2 * unit)));
+        let dab = Circle::new(at(0.70, 0.52), (0.09 * side).max(2.6 * unit));
+        out.push(Paint::Fill(dab.to_path(0.1), AMBER));
         return out;
     }
     // Two tracks of clips; the upper one is cut where the playhead stands.

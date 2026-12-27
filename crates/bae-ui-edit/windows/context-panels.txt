@@ -1,0 +1,113 @@
+# The panels' own menus, after what the program says for all of them (close, float, the panel group):
+# as they were read (docs/reference/pr/interaction, the part called 面板菜单 of each panel). The Effects panel has
+# its own in the code.
+
+panel context.panel_timeline "Timeline Panel" "时间轴面板"
+  menu panel_timeline "Timeline Panel" "时间轴面板"
+    item work_area_bar "Work Area Bar" "工作区域栏"
+    item audio_units "Show Audio Time Units" "显示音频时间单位"
+    item wave_labels "Audio Waveforms Use Label Color" "音频波形使用标签颜色"
+    item wave_adjusted "Adjusted Audio Waveforms" "调整的音频波形"
+    item wave_log "Logarithmic Waveform Scaling" "对数波形缩放"
+    item numbers "Time Ruler Numbers" "时间标尺数字"
+    item start_time "Start Time..." "开始时间..." opens=pr.start_time
+    line
+    item heads_and_tails "Video Head and Tail Thumbnails" "视频头和视频尾缩览图"
+    item heads "Video Head Thumbnails" "视频头缩览图"
+    item continuous "Continuous Video Thumbnails" "连续视频缩览图"
+    line
+    item preset_from_sequence "Create Preset From Sequence..." "从序列创建预设..." opens=pr.save_sequence_preset
+    item reveal_sequence "Reveal Sequence in Project" "在项目中显示序列"
+    item file_link_media "Link Media..." "链接媒体..."
+    item file_make_offline "Make Offline..." "设为脱机..."
+    line
+    item multicam_audio "Multi-Camera Audio Follows Video" "多机位音频跟随视频"
+    item multicam_top "Multi-Camera Selection Top Down" "从上至下的多机位选择"
+    item multicam_nest "Multi-Camera Follows Nest Setting" "多机位跟随嵌套设置"
+    line
+    menu edit_label "Label" "标签"
+      item sequence_label_1 "Violet"
+      item sequence_label_2 "Iris"
+      item sequence_label_3 "Caribbean"
+      item sequence_label_4 "Lavender"
+      item sequence_label_5 "Cerulean"
+      item sequence_label_6 "Forest"
+      item sequence_label_7 "Rose"
+      item sequence_label_8 "Mango"
+      item sequence_label_9 "Purple"
+      item sequence_label_10 "Blue"
+      item sequence_label_11 "Teal"
+      item sequence_label_12 "Magenta"
+      item sequence_label_13 "Tan"
+      item sequence_label_14 "Green"
+      item sequence_label_15 "Brown"
+      item sequence_label_16 "Yellow"
+
+panel context.panel_controls "Effect Controls Panel" "效果控件面板"
+  menu panel_controls "Effect Controls Panel" "效果控件面板"
+    item save_preset "Save Preset..." "存储预设..." opens=pr.save_view
+    item effect_on "Effect Enabled" "效果已启用"
+    item effect_remove "Remove Selected Effect" "移除所选效果"
+    item edit_remove_attributes "Remove Effects..." "移除效果..."
+    line
+    item snap "Snap" "对齐"
+    menu snap_to "Snap To" "对齐到"
+      item snap_video "Video Keyframes" "视频关键帧"
+      item snap_audio "Audio Keyframes" "音频关键帧"
+      item snap_markers "Sequence Markers" "序列标记"
+      item snap_playhead "Playhead" "播放指示器"
+      item snap_clip "Clip" "剪辑"
+      item snap_all "All" "全部"
+      item snap_none "None" "无"
+    line
+    item audio_units "Show Audio Time Units" "显示音频时间单位"
+    item numbers "Time Ruler Numbers" "时间标尺数字"
+    item loop_audio "Loop Audio Only Playback" "仅循环播放音频"
+    item pin "Pin to Clip" "固定到剪辑"
+    line
+    item audio_plug_ins "Manage Audio Plug-Ins..." "管理音频增效工具..." opens=pr.audio_plugins
+    item video_effects "Manage Video Effects..." "管理视频效果..." opens=pr.video_effects_manager
+
+panel context.panel_project "Project Panel Menu" "项目面板菜单"
+  menu panel_project "Project Panel Menu" "项目面板菜单"
+    item file_close_project "Close Project" "关闭项目"
+    item file_close_all_other_projects "Close All Other Projects" "关闭所有其他项目"
+    item file_save "Save Project" "保存项目"
+    item file_refresh_all_projects "Refresh Project" "刷新项目"
+    item show_project "Reveal Project in Folder..." "在资源管理器中显示项目..."
+    line
+    item file_new_bin "New Bin" "新建素材箱"
+    item file_new_bin_from_selection "New Bin From Selection" "通过选择项新建素材箱"
+    item file_new_search_bin "New Search Bin" "新建搜索素材箱"
+    item file_new_project_shortcut "New Project Shortcut" "新建项目快捷方式"
+    line
+    item clip_rename "Rename" "重命名"
+    item edit_clear "Delete" "删除"
+    item clip_automate_to_sequence "Automate to Sequence..." "自动匹配序列..."
+    item edit_find "Find..." "查找..."
+    line
+    item view_list "List" "列表"
+    item view_icons "Icon" "图标"
+    item view_freeform "Freeform" "自由变换"
+    item preview_area "Preview Area" "预览区域"
+    item view_thumbnails "Thumbnails" "缩览图"
+    item thumbnails_effects "Thumbnails Display Applied Effects" "缩览图显示应用的效果"
+    item hover_scrub "Hover Scrub" "悬停划动"
+    item thumbnail_controls "Thumbnail Controls for All Pointing Devices" "所有定点设备的缩览图控件"
+    menu font_size "Font Size" "字体大小"
+      item font_small "Small" "小"
+      item font_medium "Medium (Default)" "中等（默认）"
+      item font_large "Large" "大"
+      item font_largest "Extra Large" "特大"
+    line
+    item refresh_sorting "Refresh Sorting" "刷新排序"
+    item metadata_display "Metadata Display..." "元数据显示..." opens=pr.metadata_display
+    item view_save "Save Current View Preset" "保存当前的视图预设"
+    item view_save_as "Save As New View Preset" "另存为新的视图预设"
+    item view_manage "Manage Saved View Presets" "管理已保存的视图预设"
+    item freeform_options "Freeform View Options..." "自由视图选项..."
+
+panel context.panel_monitor "Monitor Panel Menu" "监视器面板菜单"
+  menu panel_monitor "Monitor Panel Menu" "监视器面板菜单"
+    item close "Close" "关闭"
+    item close_all "Close All" "全部关闭"

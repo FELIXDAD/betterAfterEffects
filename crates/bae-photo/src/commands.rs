@@ -5,6 +5,7 @@ mod document;
 mod layer;
 mod mask;
 mod order;
+mod paint;
 
 use bae_app::{AppBuilder, AppModule};
 use bae_blocks::OpenBlocks;
@@ -22,6 +23,7 @@ pub use document::{Background, NewPhoto, PhotoOutput};
 pub use layer::LayerChanges;
 pub use mask::MaskChanges;
 pub use order::To;
+pub use paint::{PaintOutput, Painter, PutPixelsParams, PutTile, StrokeParams};
 
 /// `blocks`: where the pixels of the open project go.
 pub fn register_commands(
@@ -55,7 +57,10 @@ pub fn register_commands(
     // Covers in part: `ps:menu/layer-1159`, `ps:menu/layer-5085`: the command only, no menu item
     to.register(mask::UpdateMask)?;
     // Covers in part: `ps:menu/layer-5059`: the command only, no menu item
-    to.register(mask::DeleteMask)
+    to.register(mask::DeleteMask)?;
+    // Covers in part: `ps:tool/paintbrushTool`, `ps:tool/eraserTool`: the command only, no tool
+    to.register(paint::PaintStroke(blocks.clone()))?;
+    to.register(paint::PutPixels(blocks.clone()))
 }
 
 /// Publishes the commands to the app.

@@ -16,9 +16,11 @@ mod markers;
 mod meters;
 mod mixer;
 mod monitor;
+mod pictures;
 mod play;
 mod project;
 mod session;
+mod still;
 #[cfg(test)]
 mod tests;
 mod timecode;
@@ -64,6 +66,7 @@ impl AppModule for EditUiModule {
         let craft: Arc<dyn bae_ui::Craft> = Arc::new(craft::EditCraft::new(&session));
         let _ = app.register_arc::<dyn bae_ui::Craft>(WORKSPACE, craft);
         bae_ui_panels::import::register_text();
+        bae_ui_panels::thumbnails::register(app);
         app.insert_resource(session.clone());
         actions::register(app, habits);
         let everywhere = std::sync::Arc::new(actions::Everywhere(session.clone()));
@@ -105,25 +108,39 @@ impl AppModule for EditUiModule {
             let lists = lists.clone();
             let kinds = kinds.clone();
             let kind = match *id {
-                // Covers in part: `pr:PR-TL-001`: no meters, no thumbnails, the mix only to be seen
+                // Covers in part: `pr:PR-TL-001`: the mix only to be seen
                 // Covers in part: `pr:PR-TL-002`: one at a time from the menu of a head, no window, no submix
                 // Covers in part: `pr:PR-TL-003`: one track at a time, no recording
-                // Covers in part: `pr:PR-TL-004`: names and waveforms only
-                // Covers in part: `pr:PR-TL-005`: does not follow while it plays
-                // Covers in part: `pr:PR-TL-006`: no edit points, no next and previous clip
+                // Covers in part: `pr:PR-TL-004`: no badges, a picture at the beginning of a clip only
+                // Covers in part: `pr:PR-TL-005`: turns the page while it plays, does not go smoothly
+                // Covers in part: `pr:PR-TL-006`: no edit points of a track alone
                 // Covers in part: `pr:PR-TL-013`: all of them with one key not
-                // Covers in part: `pr:PR-TL-014`: not for pasting, lifting and trimming, which are to be made
+                // Covers in part: `pr:PR-TL-014`: not for what comes from the project panel
                 // Covers in part: `pr:PR-TL-015`: one picture and one sound of a source
+                // Covers in part: `pr:PR-TL-010`: no files from outside
+                // Covers in part: `pr:PR-TL-012`: one is selected at a time
+                // Covers in part: `pr:PR-TL-017`: shown only, nothing is brought back into sync
+                // Covers in part: `pr:PR-TL-021`, `pr:PR-MON-013`: not compared with Premiere yet
+                // Covers in part: `pr:PR-TL-022`: the kind of trimming is not switched with a key, no numbers are typed
+                // Covers in part: `pr:PR-TL-025`: what follows does not move along
+                // Covers in part: `pr:PR-TL-030`: no attributes alone
+                // Covers in part: `pr:PR-TL-031`: several of which only some are on were not measured
+                // Covers in part: `pr:PR-TL-035`: a group in a group is not one of its own
+                // Covers in part: `pr:PR-KF-003`: opacity and level only, no curves
+                // Covers in part: `pr:PR-AUD-004`: no keys for louder and softer
+                // Covers in part: `pr:PR-AUD-005`: one way to draw them
+                // Covers in part: `pr:PR-AUD-019`: as transitions only
+                // Covers in part: `pr:PR-PRJ-027`: one timeline panel only
                 // Covers in part: `pr:PR-TL-016`: one track at a time
                 // Covers in part: `pr:PR-TL-007`: not to markers and in and out points, not measured
-                // Covers in part: `pr:panel/timeline`: no menu of its own
+                // Covers in part: `pr:panel/timeline`: half of its menus is only to be seen
                 "edit_timeline" => PanelKind::new(*title, move |_| {
                     Box::new(timeline::TimelinePanel::new(session.clone()).with(lists.clone()))
                 })
                 .edits_project(),
                 // Covers in part: `pr:PR-FX-001`: no bins of one's own, no presets, only one of the filters
                 // Covers in part: `pr:PR-FX-002`: on pictures only, not into Effect Controls and the monitor
-                // Covers in part: `pr:PR-FX-016`: Premiere's zones around a cut are not measured
+                // Covers in part: `pr:PR-FX-016`: at one zoom only as it was measured
                 // Covers in part: `pr:PR-FX-017`: how long one is cannot be set, and it is not kept
                 // Covers in part: `pr:panel/effects`: no bins of one's own, no presets
                 "edit_effects" => PanelKind::new(*title, move |_| {
@@ -131,14 +148,18 @@ impl AppModule for EditUiModule {
                     Box::new(effects::EffectsPanel::new(session, lists))
                 }),
                 // Covers in part: `pr:PR-FX-003`: no presets, no masks, only one clip at a time
+                // Covers in part: `pr:PR-FX-005`: no masks
+                // Covers in part: `pr:PR-FX-007`, `pr:PR-FX-010`: moved, doubled and deleted; not copied
+                // Covers in part: `pr:PR-FX-009`: one at a time, not those a clip always has
+                // Covers in part: `pr:PR-KF-001`, `pr:PR-KF-002`, `pr:PR-KF-006`: no graphs, not copied
                 // Covers in part: `pr:PR-FX-004`: not in the picture
-                // Covers in part: `pr:panel/effect-controls`: no menu of its own, no controls of the source
+                // Covers in part: `pr:panel/effect-controls`: no controls of the source
                 "edit_effect_controls" => PanelKind::new(*title, move |_| {
                     let (session, lists) = (session.clone(), lists.clone());
                     Box::new(controls::ControlsPanel::new(session, lists))
                 })
                 .edits_project(),
-                // Covers in part: `pr:panel/tools`: ten tools, not in groups
+                // Covers in part: `pr:panel/tools`: no shapes, masks and text
                 "edit_tools" => PanelKind::new(*title, move |_| {
                     Box::new(tools::ToolsPanel::new(session.clone()))
                 }),
@@ -150,7 +171,7 @@ impl AppModule for EditUiModule {
                 // Covers in part: `pr:PR-MON-020`: many of its buttons do nothing yet
                 // Covers in part: `pr:PR-MON-014`: one resolution, playing or not
                 // Covers in part: `pr:PR-MON-015`: no keys, a larger picture is not moved
-                // Covers in part: `pr:panel/program-monitor`: no menu of its own, no settings, no rulers and guides
+                // Covers in part: `pr:panel/program-monitor`: no rulers and guides, its settings only to be seen
                 "edit_program" => PanelKind::new(*title, move |spawn| {
                     let program = session.clone();
                     Box::new(monitor::MonitorPanel::new(
@@ -161,11 +182,14 @@ impl AppModule for EditUiModule {
                     ))
                 }),
                 // Covers in part: `pr:PR-MON-001`: no list of what was open lately, no waveform of a sound
+                // Covers in part: `pr:PR-MON-008`: a selected gap is not marked
+                // Covers in part: `pr:PR-MON-016`: the safe areas only, no guides and rulers
+                // Covers in part: `pr:PR-MON-019`: no playing around the cut, no trimming on the pictures
                 // Covers: `pr:PR-MON-009`
                 // Covers in part: `pr:PR-MON-010`: no window that asks what gives way
                 // Covers in part: `pr:PR-MON-011`: not dropped on the program monitor
                 // Covers in part: `pr:PR-MON-022`: its clips do not show
-                // Covers in part: `pr:panel/source-monitor`: no menu of its own, no settings, no waveform of a sound
+                // Covers in part: `pr:panel/source-monitor`: no waveform of a sound, its settings only to be seen
                 "edit_source" => PanelKind::new(*title, move |spawn| {
                     let (source, program) = (source.clone(), session.clone());
                     let kit = kit.clone();
@@ -180,9 +204,9 @@ impl AppModule for EditUiModule {
                 // Covers in part: `pr:PR-MRK-004`: shown, not chosen
                 // Covers in part: `pr:PR-MRK-005`: shown, not made
                 // Covers in part: `pr:PR-MRK-006`: not measured
-                // Covers in part: `pr:PR-MRK-007`: no pictures
+                // Covers in part: `pr:PR-MRK-007`: the times are not written there
                 // Covers in part: `pr:PR-MRK-008`: not moved on the clip
-                // Covers in part: `pr:panel/markers`: no pictures, its rows were not measured
+                // Covers in part: `pr:panel/markers`: the times are not written there
                 "edit_markers" => PanelKind::new(*title, move |_| {
                     Box::new(markers::MarkersPanel::new(session.clone()))
                 }),
@@ -196,12 +220,13 @@ impl AppModule for EditUiModule {
                     Box::new(meters::MetersPanel::new(session.clone()))
                 }),
                 // Covers in part: `pr:PR-PRJ-007`: opens in place only
-                // Covers in part: `pr:PR-PRJ-008`: no freeform view, no pictures in the icon view
-                // Covers in part: `pr:panel/project`: no freeform view, no pictures
+                // Covers in part: `pr:PR-PRJ-008`: no freeform view
+                // Covers in part: `pr:panel/project`: no freeform view
                 "edit_project" => PanelKind::new(*title, move |spawn| {
                     let side = project::EditSide {
                         program: session.clone(),
                         source: source.clone(),
+                        pictures: Default::default(),
                     };
                     Box::new(ProjectPanel::new(
                         std::sync::Arc::new(side),

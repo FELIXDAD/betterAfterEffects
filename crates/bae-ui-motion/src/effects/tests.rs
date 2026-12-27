@@ -752,6 +752,52 @@ fn apply_last_effect_and_remove_all() {
     assert!(bae_motion::effect::effects_of(&fx.stage, &layer).is_empty());
 }
 
+/// AE: the values of all effects are in one column. A row that does not fit in a narrow panel
+/// moves none of those below it.
+#[test]
+fn a_row_too_wide_leaves_the_columns_where_they_are() {
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    for name in ["ADBE Fill", "ADBE Brightness & Contrast 2", "ADBE Fill"] {
+        fx.apply(&layer, name);
+    }
+    let mut panel = crate::EffectControlsPanel::default();
+    let id = PanelId::new("effect_controls");
+    for width in [320.0, 200.0] {
+        let mut resets = Vec::new();
+        for _ in 0..3 {
+            let mut requests = PanelRequests::default();
+            let raw = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(width, 700.0))),
+                ..Default::default()
+            };
+            let mut out = fx.ctx.run_ui(raw, |ui| {
+                let mut cx = PanelContext::new(
+                    &id,
+                    "effect_controls",
+                    &fx.stage,
+                    &fx.author,
+                    &fx.resources,
+                    &mut requests,
+                );
+                panel.ui(ui, &mut cx);
+            });
+            out.textures_delta.clear();
+            resets = (out.shapes.iter())
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text() == bae_ui::tr("Reset") => Some(t.pos.x),
+                    _ => None,
+                })
+                .collect();
+        }
+        assert_eq!(resets.len(), 3, "{width}");
+        assert!(
+            resets.iter().all(|x| *x == resets[0]),
+            "{width}: {resets:?}"
+        );
+    }
+}
+
 #[test]
 fn effect_controls_show_definition_controls() {
     let mut fx = Fx::new();

@@ -411,6 +411,24 @@ pub(super) fn beside(line: &Response, edge: f32, look: &Look) -> Rect {
     Rect::from_x_y_ranges(edge..=edge + look.beside, line.rect.y_range())
 }
 
+/// A line across the panel, `height` tall, laid out left to right. What does not fit in it goes
+/// past the edge; the lines below stay as wide as the panel is, and so their columns where they
+/// are (AE: the same for every effect).
+pub(super) fn line<R>(
+    ui: &mut Ui,
+    height: f32,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> egui::InnerResponse<R> {
+    let size = vec2(ui.available_width(), height);
+    let room = Rect::from_min_size(ui.cursor().min, size);
+    let layout = egui::Layout::left_to_right(egui::Align::Center);
+    let mut own = ui.new_child(UiBuilder::new().max_rect(room));
+    let inner = own.allocate_ui_with_layout(size, layout, add);
+    let bottom = room.bottom().max(own.min_rect().bottom());
+    ui.advance_cursor_after_rect(room.with_max_y(bottom));
+    inner
+}
+
 /// One row, [`Look::row`] tall, laid out left to right with no spacing from
 /// the panel's left edge (`left`), then the dark rule under it.
 pub fn ae_row<R>(
@@ -420,17 +438,12 @@ pub fn ae_row<R>(
 ) -> egui::InnerResponse<R> {
     let left = ui.max_rect().left();
     let right = ui.max_rect().right() - GUTTER;
-    let size = vec2(ui.available_width(), look.row);
-    let inner = ui.allocate_ui_with_layout(
-        size,
-        egui::Layout::left_to_right(egui::Align::Center),
-        |ui| {
-            ui.spacing_mut().item_spacing.x = 0.0;
-            ui.spacing_mut().interact_size.y = look.row;
-            ui.set_min_height(look.row);
-            add(ui, left)
-        },
-    );
+    let inner = line(ui, look.row, |ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.spacing_mut().interact_size.y = look.row;
+        ui.set_min_height(look.row);
+        add(ui, left)
+    });
     if look.line > 0.0 {
         let top = ui.cursor().top();
         ui.painter().rect_filled(

@@ -1,0 +1,1102 @@
+# The option bars of the tools, as measured (docs/reference/ps/interaction/options.md). Where a tool
+# has none of its own the code says whose it has (`tools.rs`).
+
+bar ps.options.move "Options" "选项"
+  check auto_select "Auto-Select:" "自动选择："
+  choice target "Target" "目标" bare is=layer
+    - group "Group" "组"
+    - layer "Layer" "图层"
+  check transform_controls "Show Transform Controls" "显示变换控件"
+  button align_left "Align left edges" "左对齐" icon=AlignLeft bare
+  button align_center "Align horizontal centers" "水平居中对齐" icon=AlignCenter bare
+  button align_right "Align right edges" "右对齐" icon=AlignRight bare
+  button distribute_h "Distribute horizontally" "水平分布" icon=DistributeHorizontalCenter bare
+  button align_top "Align top edges" "顶对齐" icon=AlignTop bare
+  button align_middle "Align vertical centers" "垂直居中对齐" icon=AlignMiddle bare
+  button align_bottom "Align bottom edges" "底对齐" icon=AlignBottom bare
+  button distribute_v "Distribute vertically" "垂直分布" icon=DistributeVerticalCenter bare
+
+bar ps.options.artboard "Options" "选项"
+  choice preset "Size:" "大小："
+  number width "Width:" "宽度：" 1..300000 in=px
+  number height "Height:" "高度：" 1..300000 in=px
+  choice background "Artboard Background Color" "画板背景颜色" bare
+    - white "White" "白色"
+    - black "Black" "黑色"
+    - transparent "Transparent" "透明"
+    - custom "Custom" "自定"
+  button portrait "Make Portrait" "制作纵版"
+  button landscape "Make Landscape" "制作横版"
+  toggle add "Add new Artboard" "添加新画板" icon=new_layer
+
+bar ps.options.marquee "Options" "选项"
+  icons selection "Selection" "选区" bare is=new
+    - new "New selection" "新选区" icon=sel_new
+    - add "Add to selection" "添加到选区" icon=sel_add
+    - subtract "Subtract from selection" "从选区减去" icon=sel_subtract
+    - intersect "Intersect with selection" "与选区交叉" icon=sel_intersect
+  number feather "Feather:" "羽化：" 0..1000 in=px is=0
+  check antialias "Anti-alias" "消除锯齿" is=on
+  choice style "Style:" "样式："
+    - normal "Normal" "正常"
+    - ratio "Fixed Ratio" "固定比例"
+    - size "Fixed Size" "固定大小"
+  number width "Width:" "宽度：" 0.001..30000 is=1 when=!style:normal
+  button swap "Swaps height and width" "高度和宽度互换" icon=swap_colors bare when=!style:normal
+  number height "Height:" "高度：" 0.001..30000 is=1 when=!style:normal
+  button select_and_mask "Select and Mask..." "选择并遮住..." opens=ps.select_and_mask
+
+bar ps.options.lasso "Options" "选项"
+  icons selection "Selection" "选区" bare is=new
+    - new "New selection" "新选区" icon=sel_new
+    - add "Add to selection" "添加到选区" icon=sel_add
+    - subtract "Subtract from selection" "从选区减去" icon=sel_subtract
+    - intersect "Intersect with selection" "与选区交叉" icon=sel_intersect
+  number feather "Feather:" "羽化：" 0..1000 in=px is=0
+  check antialias "Anti-alias" "消除锯齿" is=on
+  button select_and_mask "Select and Mask..." "选择并遮住..." opens=ps.select_and_mask
+
+bar ps.options.lasso_magnetic "Options" "选项"
+  icons selection "Selection" "选区" bare is=new
+    - new "New selection" "新选区" icon=sel_new
+    - add "Add to selection" "添加到选区" icon=sel_add
+    - subtract "Subtract from selection" "从选区减去" icon=sel_subtract
+    - intersect "Intersect with selection" "与选区交叉" icon=sel_intersect
+  number feather "Feather:" "羽化：" 0..1000 in=px is=0
+  check antialias "Anti-alias" "消除锯齿" is=on
+  number width "Width:" "宽度：" 1..256 in=px is=10
+  number contrast "Contrast:" "对比度：" 1..100 in=percent is=10
+  number frequency "Frequency:" "频率：" 0..100 is=57
+  toggle pressure "Use tablet pressure to change pen width" "使用绘图板压力以更改钢笔宽度" icon=pressure_size
+  button select_and_mask "Select and Mask..." "选择并遮住..." opens=ps.select_and_mask
+
+bar ps.options.selection_brush "Options" "选项"
+  icons selection "Selection" "选区" bare is=add
+    - add "Add to selection" "添加到选区" icon=sel_add
+    - subtract "Subtract from selection" "从选区减去" icon=sel_subtract
+  own tip "Brush" "画笔" high=22 wide=56
+  number opacity "Opacity:" "不透明度：" 1..100 in=percent is=100
+  toggle size_pressure "Always use Pressure for Size" "始终对大小使用压力" icon=pressure_size
+  color overlay "Overlay color" "叠加颜色"
+  button select_and_mask "Select and Mask..." "选择并遮住..." opens=ps.select_and_mask
+
+bar ps.options.object_selection "Options" "选项"
+  icons selection "Selection" "选区" bare is=new
+    - new "New selection" "新选区" icon=sel_new
+    - add "Add to selection" "添加到选区" icon=sel_add
+    - subtract "Subtract from selection" "从选区减去" icon=sel_subtract
+    - intersect "Intersect with selection" "与选区交叉" icon=sel_intersect
+  choice mode "Mode:" "模式："
+    - rectangle "Rectangle" "矩形"
+    - lasso "Lasso" "套索"
+  check all_layers "Sample All Layers" "对所有图层取样"
+  check hard_edge "Hard Edge" "硬化边缘"
+  check finder "Object Finder" "对象查找程序" is=on
+  button refresh "Refresh the object finder" "单击以刷新对象查找程序" icon=reset bare
+  toggle show_all "Show all objects" "显示所有对象" icon=object_selection
+  button options "Set additional options" "设置其他选项" icon=Settings bare
+  button select_subject "Select Subject" "选择主体"
+  button select_and_mask "Select and Mask..." "选择并遮住..." opens=ps.select_and_mask
+
+bar ps.options.quick_selection "Options" "选项"
+  icons selection "Selection" "选区" bare is=new
+    - new "New selection" "新选区" icon=sel_new
+    - add "Add to selection" "添加到选区" icon=sel_add
+    - subtract "Subtract from selection" "从选区减去" icon=sel_subtract
+  own tip "Brush" "画笔" high=22 wide=56
+  number angle "Angle" "角度" -180..180 in=angle is=0
+  check all_layers "Sample All Layers" "对所有图层取样"
+  check enhance_edge "Enhance Edge" "增强边缘"
+  button select_subject "Select Subject" "选择主体"
+  button select_and_mask "Select and Mask..." "选择并遮住..." opens=ps.select_and_mask
+
+bar ps.options.magic_wand "Options" "选项"
+  icons selection "Selection" "选区" bare is=new
+    - new "New selection" "新选区" icon=sel_new
+    - add "Add to selection" "添加到选区" icon=sel_add
+    - subtract "Subtract from selection" "从选区减去" icon=sel_subtract
+    - intersect "Intersect with selection" "与选区交叉" icon=sel_intersect
+  choice sample_size "Sample Size:" "取样大小："
+    - point "Point Sample" "取样点"
+    - 3 "3 by 3 Average" "3 x 3 平均"
+    - 5 "5 by 5 Average" "5 x 5 平均"
+    - 11 "11 by 11 Average" "11 x 11 平均"
+    - 31 "31 by 31 Average" "31 x 31 平均"
+    - 51 "51 by 51 Average" "51 x 51 平均"
+    - 101 "101 by 101 Average" "101 x 101 平均"
+  number tolerance "Tolerance:" "容差：" 0..255 is=32
+  check antialias "Anti-alias" "消除锯齿" is=on
+  check contiguous "Contiguous" "连续" is=on
+  check all_layers "Sample All Layers" "对所有图层取样"
+  button select_subject "Select Subject" "选择主体"
+  button select_and_mask "Select and Mask..." "选择并遮住..." opens=ps.select_and_mask
+
+bar ps.options.crop "Options" "选项"
+  choice ratio "Ratio" "比例" bare
+    - ratio "Ratio" "比例"
+    - resolution "W x H x Resolution" "宽 x 高 x 分辨率"
+    - original "Original Ratio" "原始比例"
+    - 1:1 "1:1 (Square)" "1:1（方形）"
+    - 4:5 "4:5 (8:10)" "4:5 (8:10)"
+    - 5:7 "5:7" "5:7"
+    - 2:3 "2:3 (4:6)" "2:3 (4:6)"
+    - 16:9 "16:9" "16:9"
+  number width "Width" "宽度" 0..300000 bare
+  button swap "Swaps height and width" "高度和宽度互换" icon=swap_colors bare
+  number height "Height" "高度" 0..300000 bare
+  button clear "Clear" "清除"
+  toggle straighten "Straighten" "拉直" icon=ruler
+  choice overlay "Overlay" "叠加" bare
+    - thirds "Rule of Thirds" "三等分"
+    - grid "Grid" "网格"
+    - diagonal "Diagonal" "对角"
+    - triangle "Triangle" "三角形"
+    - golden_ratio "Golden Ratio" "黄金比例"
+    - golden_spiral "Golden Spiral" "金色螺线"
+  check delete_pixels "Delete Cropped Pixels" "删除裁剪的像素" is=on
+  choice fill "Fill:" "填充："
+    - background "Background (default)" "背景（默认）"
+    - transparent "Transparent" "透明"
+    - content "Content-Aware Fill" "内容识别填充"
+
+bar ps.options.crop_perspective "Options" "选项"
+  number width "W:" "W：" 0..300000
+  button swap "Swaps height and width" "高度和宽度互换" icon=swap_colors bare
+  number height "H:" "H：" 0..300000
+  number resolution "Resolution:" "分辨率：" 0..9999 in=ppi
+  button front_image "Front Image" "前面的图像"
+  button clear "Clear" "清除"
+  check grid "Show Grid" "显示网格" is=on
+
+bar ps.options.slice "Options" "选项"
+  choice style "Style:" "样式："
+    - normal "Normal" "正常"
+    - ratio "Fixed Ratio" "固定比例"
+    - size "Fixed Size" "固定大小"
+  number width "Width:" "宽度：" 0.001..30000 is=1 when=!style:normal
+  button swap "Swaps height and width" "高度和宽度互换" icon=swap_colors bare when=!style:normal
+  number height "Height:" "高度：" 0.001..30000 is=1 when=!style:normal
+  button from_guides "Slices From Guides" "基于参考线的切片"
+
+bar ps.options.slice_select "Options" "选项"
+  button to_front "Bring to front" "置为顶层" bare
+  button forward "Bring forward" "前移一层" bare
+  button backward "Send backward" "后移一层" bare
+  button to_back "Send to back" "置为底层" bare
+  button promote "Promote" "提升"
+  button divide "Divide..." "划分..."
+  button hide_auto "Hide Auto Slices" "隐藏自动切片"
+  button options "Set options for the current slice" "为当前切片设置选项" icon=Settings bare opens=ps.slice_options
+
+bar ps.options.frame "Options" "选项"
+  icons shape "Frame" "图框" bare is=rectangle
+    - rectangle "Create a new frame using a rectangle" "使用鼠标创建新的矩形画框" icon=frame
+    - ellipse "Create a new frame using an ellipse" "使用鼠标创建新的椭圆画框" icon=Ellipse
+
+bar ps.options.eyedropper "Options" "选项"
+  choice sample_size "Sample Size:" "取样大小："
+    - point "Point Sample" "取样点"
+    - 3 "3 by 3 Average" "3 x 3 平均"
+    - 5 "5 by 5 Average" "5 x 5 平均"
+    - 11 "11 by 11 Average" "11 x 11 平均"
+    - 31 "31 by 31 Average" "31 x 31 平均"
+    - 51 "51 by 51 Average" "51 x 51 平均"
+    - 101 "101 by 101 Average" "101 x 101 平均"
+  choice sample "Sample:" "样本："
+    - current "Current Layer" "当前图层"
+    - below "Current & Below" "当前和下方图层"
+    - all "All Layers" "所有图层"
+    - all_plain "All Layers no Adjustments" "所有无调整图层"
+    - below_plain "Current & Below no Adjustments" "当前和下一个无调整图层"
+  check ring "Show Sampling Ring" "显示取样环" is=on
+
+bar ps.options.color_sampler "Options" "选项"
+  choice sample_size "Sample Size:" "取样大小："
+    - point "Point Sample" "取样点"
+    - 3 "3 by 3 Average" "3 x 3 平均"
+    - 5 "5 by 5 Average" "5 x 5 平均"
+  button clear_all "Clear All" "清除全部"
+
+bar ps.options.ruler "Options" "选项"
+  own readout "X, Y, W, H, A, L1, L2" "X、Y、W、H、A、L1、L2" high=22 wide=360
+  check use_scale "Use Measurement Scale" "使用测量比例"
+  button straighten "Straighten Layer" "拉直图层"
+  button clear "Clear" "清除"
+
+bar ps.options.note "Options" "选项"
+  text author "Author:" "作者："
+  color color "Color:" "颜色："
+  button clear_all "Clear All" "清除全部"
+  button panel "Show or hide the notes panel" "显示或隐藏注释面板" icon=note bare opens=panel:ps.notes
+
+bar ps.options.count "Options" "选项"
+  own total "Count:" "计数：" high=22 wide=60
+  choice group "Count Group" "计数组" bare
+  toggle visible "Toggle visibility of the count group" "切换计数组的可见性" icon=Eye
+  button new_group "Create new count group" "创建新的计数组" icon=group_folder bare
+  button delete_group "Delete current count group" "删除当前计数组" icon=Trash bare
+  button clear "Clear" "清除"
+  color color "Count Group Color" "计数组颜色"
+  number marker_size "Marker Size:" "标记大小：" 1..10 is=2
+  number label_size "Label Size:" "标签大小：" 8..72 is=12
+
+bar ps.options.healing_spot "Options" "选项"
+  own tip "Brush" "画笔" high=22 wide=56
+  choice mode "Mode:" "模式："
+    - normal "Normal" "正常"
+    - replace "Replace" "替换"
+    - multiply "Multiply" "正片叠底"
+    - screen "Screen" "滤色"
+    - darken "Darken" "变暗"
+    - lighten "Lighten" "变亮"
+    - color "Color" "颜色"
+    - luminosity "Luminosity" "明度"
+  radio type "Type:" "类型：" is=content
+    - content "Content-Aware" "内容识别"
+    - texture "Create Texture" "创建纹理"
+    - proximity "Proximity Match" "近似匹配"
+  check all_layers "Sample All Layers" "对所有图层取样"
+  number angle "Angle" "角度" -180..180 in=angle is=0
+  toggle size_pressure "Always use Pressure for Size" "始终对大小使用压力" icon=pressure_size
+
+bar ps.options.remove "Options" "选项"
+  number size "Size:" "大小：" 1..5000 in=px slider is=100
+  toggle size_pressure "Always use Pressure for Size" "始终对大小使用压力" icon=pressure_size
+  check all_layers "Sample All Layers" "对所有图层取样"
+  check after_each "Remove after each stroke" "每次描边后移除" is=on
+
+bar ps.options.healing "Options" "选项"
+  own tip "Brush" "画笔" high=22 wide=56
+  button clone_source "Toggle the Clone Source panel" "切换仿制源面板" icon=CloneStamp bare opens=panel:ps.clone_source
+  choice mode "Mode:" "模式："
+    - normal "Normal" "正常"
+    - replace "Replace" "替换"
+    - multiply "Multiply" "正片叠底"
+    - screen "Screen" "滤色"
+    - darken "Darken" "变暗"
+    - lighten "Lighten" "变亮"
+    - color "Color" "颜色"
+    - luminosity "Luminosity" "明度"
+  radio source "Source:" "源：" is=sampled
+    - sampled "Sampled" "取样"
+    - pattern "Pattern" "图案"
+  own pattern "Pattern" "图案" high=22 wide=36
+  check aligned "Aligned" "对齐"
+  check legacy "Use Legacy" "使用旧版"
+  choice sample "Sample:" "样本："
+    - current "Current Layer" "当前图层"
+    - below "Current & Below" "当前和下方图层"
+    - all "All Layers" "所有图层"
+  number angle "Angle" "角度" -180..180 in=angle is=0
+  toggle size_pressure "Always use Pressure for Size" "始终对大小使用压力" icon=pressure_size
+  number diffusion "Diffusion:" "扩散：" 1..7 is=5
+
+bar ps.options.patch "Options" "选项"
+  icons selection "Selection" "选区" bare is=new
+    - new "New selection" "新选区" icon=sel_new
+    - add "Add to selection" "添加到选区" icon=sel_add
+    - subtract "Subtract from selection" "从选区减去" icon=sel_subtract
+    - intersect "Intersect with selection" "与选区交叉" icon=sel_intersect
+  choice patch "Patch:" "修补："
+    - normal "Normal" "正常"
+    - content "Content-Aware" "内容识别"
+  radio direction "Patch" "修补" bare is=source when=patch:normal
+    - source "Source" "源"
+    - destination "Destination" "目标"
+  check transparent "Transparent" "透明" when=patch:normal
+  button use_pattern "Use Pattern" "使用图案" when=patch:normal
+  number structure "Structure:" "结构：" 1..7 is=4 when=patch:content
+  number color "Color:" "颜色：" 0..10 is=0 when=patch:content
+  number diffusion "Diffusion:" "扩散：" 1..7 is=5 when=patch:normal
+
+bar ps.options.content_move "Options" "选项"
+  icons selection "Selection" "选区" bare is=new
+    - new "New selection" "新选区" icon=sel_new
+    - add "Add to selection" "添加到选区" icon=sel_add
+    - subtract "Subtract from selection" "从选区减去" icon=sel_subtract
+    - intersect "Intersect with selection" "与选区交叉" icon=sel_intersect
+  choice mode "Mode:" "模式："
+    - move "Move" "移动"
+    - extend "Extend" "扩展"
+  number structure "Structure:" "结构：" 1..7 is=4
+  number color "Color:" "颜色：" 0..10 is=0
+  check all_layers "Sample All Layers" "对所有图层取样"
+  check transform "Transform On Drop" "投影时变换" is=on
+
+bar ps.options.red_eye "Options" "选项"
+  number pupil "Pupil Size:" "瞳孔大小：" 1..100 in=percent is=50
+  number darken "Darken Amount:" "变暗量：" 1..100 in=percent is=50
+
+bar ps.options.brush "Options" "选项"
+  own tip "Brush" "画笔" high=22 wide=56
+  button brush_settings "Toggle the Brush Settings panel" "切换画笔设置面板" icon=Settings bare opens=panel:ps.brush_settings
+  choice mode "Mode:" "模式："
+    - normal "Normal" "正常"
+    - dissolve "Dissolve" "溶解"
+    - behind "Behind" "背后"
+    - clear "Clear" "清除"
+    line
+    - darken "Darken" "变暗"
+    - multiply "Multiply" "正片叠底"
+    - color_burn "Color Burn" "颜色加深"
+    - linear_burn "Linear Burn" "线性加深"
+    - darker_color "Darker Color" "深色"
+    line
+    - lighten "Lighten" "变亮"
+    - screen "Screen" "滤色"
+    - color_dodge "Color Dodge" "颜色减淡"
+    - linear_dodge "Linear Dodge (Add)" "线性减淡（添加）"
+    - lighter_color "Lighter Color" "浅色"
+    line
+    - overlay "Overlay" "叠加"
+    - soft_light "Soft Light" "柔光"
+    - hard_light "Hard Light" "强光"
+    - vivid_light "Vivid Light" "亮光"
+    - linear_light "Linear Light" "线性光"
+    - pin_light "Pin Light" "点光"
+    - hard_mix "Hard Mix" "实色混合"
+    line
+    - difference "Difference" "差值"
+    - exclusion "Exclusion" "排除"
+    - subtract "Subtract" "减去"
+    - divide "Divide" "划分"
+    line
+    - hue "Hue" "色相"
+    - saturation "Saturation" "饱和度"
+    - color "Color" "颜色"
+    - luminosity "Luminosity" "明度"
+  number opacity "Opacity:" "不透明度：" 1..100 in=percent is=100
+  toggle opacity_pressure "Always use Pressure for Opacity" "始终对不透明度使用压力" icon=pressure_opacity
+  number flow "Flow:" "流量：" 1..100 in=percent is=100
+  toggle airbrush "Enable airbrush-style build-up effects" "启用喷枪样式的建立效果" icon=airbrush
+  number smoothing "Smoothing:" "平滑：" 0..100 in=percent is=10
+  button smoothing_options "Set additional smoothing options" "设置其他平滑选项" icon=smoothing bare
+  number angle "Angle" "角度" -180..180 in=angle is=0
+  toggle size_pressure "Always use Pressure for Size" "始终对大小使用压力" icon=pressure_size
+  own symmetry "Symmetry" "对称选项" high=22 wide=26
+
+bar ps.options.pencil "Options" "选项"
+  own tip "Brush" "画笔" high=22 wide=56
+  button brush_settings "Toggle the Brush Settings panel" "切换画笔设置面板" icon=Settings bare opens=panel:ps.brush_settings
+  choice mode "Mode:" "模式："
+    - normal "Normal" "正常"
+    - dissolve "Dissolve" "溶解"
+    - behind "Behind" "背后"
+    - clear "Clear" "清除"
+    line
+    - darken "Darken" "变暗"
+    - multiply "Multiply" "正片叠底"
+    - color_burn "Color Burn" "颜色加深"
+    - linear_burn "Linear Burn" "线性加深"
+    - darker_color "Darker Color" "深色"
+    line
+    - lighten "Lighten" "变亮"
+    - screen "Screen" "滤色"
+    - color_dodge "Color Dodge" "颜色减淡"
+    - linear_dodge "Linear Dodge (Add)" "线性减淡（添加）"
+    - lighter_color "Lighter Color" "浅色"
+    line
+    - overlay "Overlay" "叠加"
+    - soft_light "Soft Light" "柔光"
+    - hard_light "Hard Light" "强光"
+    - vivid_light "Vivid Light" "亮光"
+    - linear_light "Linear Light" "线性光"
+    - pin_light "Pin Light" "点光"
+    - hard_mix "Hard Mix" "实色混合"
+    line
+    - difference "Difference" "差值"
+    - exclusion "Exclusion" "排除"
+    - subtract "Subtract" "减去"
+    - divide "Divide" "划分"
+    line
+    - hue "Hue" "色相"
+    - saturation "Saturation" "饱和度"
+    - color "Color" "颜色"
+    - luminosity "Luminosity" "明度"
+  number opacity "Opacity:" "不透明度：" 1..100 in=percent is=100
+  toggle opacity_pressure "Always use Pressure for Opacity" "始终对不透明度使用压力" icon=pressure_opacity
+  number smoothing "Smoothing:" "平滑：" 0..100 in=percent is=10
+  button smoothing_options "Set additional smoothing options" "设置其他平滑选项" icon=smoothing bare
+  number angle "Angle" "角度" -180..180 in=angle is=0
+  check auto_erase "Auto Erase" "自动抹除"
+  toggle size_pressure "Always use Pressure for Size" "始终对大小使用压力" icon=pressure_size
+  own symmetry "Symmetry" "对称选项" high=22 wide=26
+
+bar ps.options.color_replacement "Options" "选项"
+  own tip "Brush" "画笔" high=22 wide=56
+  choice mode "Mode:" "模式："
+    - hue "Hue" "色相"
+    - saturation "Saturation" "饱和度"
+    - color "Color" "颜色"
+    - luminosity "Luminosity" "明度"
+  icons sampling "Sampling" "取样" bare is=continuous
+    - continuous "Sampling: Continuous" "取样：连续" icon=Eyedropper
+    - once "Sampling: Once" "取样：一次" icon=sampler
+    - swatch "Sampling: Background Swatch" "取样：背景色板" icon=default_colors
+  choice limits "Limits:" "限制："
+    - discontiguous "Discontiguous" "不连续"
+    - contiguous "Contiguous" "连续"
+    - edges "Find Edges" "查找边缘"
+  number tolerance "Tolerance:" "容差：" 1..100 in=percent is=30
+  check antialias "Anti-alias" "消除锯齿" is=on
+  number angle "Angle" "角度" -180..180 in=angle is=0
+  toggle size_pressure "Always use Pressure for Size" "始终对大小使用压力" icon=pressure_size
+
+bar ps.options.mixer "Options" "选项"
+  own tip "Brush" "画笔" high=22 wide=56
+  button brush_settings "Toggle the Brush Settings panel" "切换画笔设置面板" icon=Settings bare opens=panel:ps.brush_settings
+  own load "Current brush load" "当前画笔载入" high=22 wide=40
+  toggle load_each "Load the brush after each stroke" "每次描边后载入画笔" icon=Brush
+  toggle clean_each "Clean the brush after each stroke" "每次描边后清理画笔" icon=reset
+  choice combination "Useful mixer brush combinations" "有用的混合画笔组合" bare
+    - custom "Custom" "自定"
+    - dry "Dry" "干燥"
+    - moist "Moist" "湿润"
+    - wet "Wet" "潮湿"
+    - very_wet "Very Wet" "非常潮湿"
+  number wet "Wet:" "潮湿：" 0..100 in=percent is=80
+  number load_amount "Load:" "载入：" 1..100 in=percent is=75
+  number mix "Mix:" "混合：" 0..100 in=percent is=90
+  number flow "Flow:" "流量：" 1..100 in=percent is=100
+  toggle airbrush "Enable airbrush-style build-up effects" "启用喷枪样式的建立效果" icon=airbrush
+  number smoothing "Smoothing:" "平滑：" 0..100 in=percent is=10
+  button smoothing_options "Set additional smoothing options" "设置其他平滑选项" icon=smoothing bare
+  number angle "Angle" "角度" -180..180 in=angle is=0
+  check all_layers "Sample All Layers" "对所有图层取样"
+  toggle size_pressure "Always use Pressure for Size" "始终对大小使用压力" icon=pressure_size
+
+bar ps.options.clone "Options" "选项"
+  own tip "Brush" "画笔" high=22 wide=56
+  button brush_settings "Toggle the Brush Settings panel" "切换画笔设置面板" icon=Settings bare opens=panel:ps.brush_settings
+  button clone_source "Toggle the Clone Source panel" "切换仿制源面板" icon=CloneStamp bare opens=panel:ps.clone_source
+  choice mode "Mode:" "模式："
+    - normal "Normal" "正常"
+    - dissolve "Dissolve" "溶解"
+    - behind "Behind" "背后"
+    - clear "Clear" "清除"
+    line
+    - darken "Darken" "变暗"
+    - multiply "Multiply" "正片叠底"
+    - color_burn "Color Burn" "颜色加深"
+    - linear_burn "Linear Burn" "线性加深"
+    - darker_color "Darker Color" "深色"
+    line
+    - lighten "Lighten" "变亮"
+    - screen "Screen" "滤色"
+    - color_dodge "Color Dodge" "颜色减淡"
+    - linear_dodge "Linear Dodge (Add)" "线性减淡（添加）"
+    - lighter_color "Lighter Color" "浅色"
+    line
+    - overlay "Overlay" "叠加"
+    - soft_light "Soft Light" "柔光"
+    - hard_light "Hard Light" "强光"
+    - vivid_light "Vivid Light" "亮光"
+    - linear_light "Linear Light" "线性光"
+    - pin_light "Pin Light" "点光"
+    - hard_mix "Hard Mix" "实色混合"
+    line
+    - difference "Difference" "差值"
+    - exclusion "Exclusion" "排除"
+    - subtract "Subtract" "减去"
+    - divide "Divide" "划分"
+    line
+    - hue "Hue" "色相"
+    - saturation "Saturation" "饱和度"
+    - color "Color" "颜色"
+    - luminosity "Luminosity" "明度"
+  number opacity "Opacity:" "不透明度：" 1..100 in=percent is=100
+  toggle opacity_pressure "Always use Pressure for Opacity" "始终对不透明度使用压力" icon=pressure_opacity
+  number flow "Flow:" "流量：" 1..100 in=percent is=100
+  toggle airbrush "Enable airbrush-style build-up effects" "启用喷枪样式的建立效果" icon=airbrush
+  number angle "Angle" "角度" -180..180 in=angle is=0
+  check aligned "Aligned" "对齐" is=on
+  choice sample "Sample:" "样本："
+    - current "Current Layer" "当前图层"
+    - below "Current & Below" "当前和下方图层"
+    - all "All Layers" "所有图层"
+  toggle size_pressure "Always use Pressure for Size" "始终对大小使用压力" icon=pressure_size
+
+bar ps.options.pattern_stamp "Options" "选项"
+  own tip "Brush" "画笔" high=22 wide=56
+  button brush_settings "Toggle the Brush Settings panel" "切换画笔设置面板" icon=Settings bare opens=panel:ps.brush_settings
+  choice mode "Mode:" "模式："
+    - normal "Normal" "正常"
+    - dissolve "Dissolve" "溶解"
+    - behind "Behind" "背后"
+    - clear "Clear" "清除"
+    line
+    - darken "Darken" "变暗"
+    - multiply "Multiply" "正片叠底"
+    - color_burn "Color Burn" "颜色加深"
+    - linear_burn "Linear Burn" "线性加深"
+    - darker_color "Darker Color" "深色"
+    line
+    - lighten "Lighten" "变亮"
+    - screen "Screen" "滤色"
+    - color_dodge "Color Dodge" "颜色减淡"
+    - linear_dodge "Linear Dodge (Add)" "线性减淡（添加）"
+    - lighter_color "Lighter Color" "浅色"
+    line
+    - overlay "Overlay" "叠加"
+    - soft_light "Soft Light" "柔光"
+    - hard_light "Hard Light" "强光"
+    - vivid_light "Vivid Light" "亮光"
+    - linear_light "Linear Light" "线性光"
+    - pin_light "Pin Light" "点光"
+    - hard_mix "Hard Mix" "实色混合"
+    line
+    - difference "Difference" "差值"
+    - exclusion "Exclusion" "排除"
+    - subtract "Subtract" "减去"
+    - divide "Divide" "划分"
+    line
+    - hue "Hue" "色相"
+    - saturation "Saturation" "饱和度"
+    - color "Color" "颜色"
+    - luminosity "Luminosity" "明度"
+  number opacity "Opacity:" "不透明度：" 1..100 in=percent is=100
+  toggle opacity_pressure "Always use Pressure for Opacity" "始终对不透明度使用压力" icon=pressure_opacity
+  number flow "Flow:" "流量：" 1..100 in=percent is=100
+  toggle airbrush "Enable airbrush-style build-up effects" "启用喷枪样式的建立效果" icon=airbrush
+  number angle "Angle" "角度" -180..180 in=angle is=0
+  own pattern "Pattern" "图案" high=22 wide=36
+  check aligned "Aligned" "对齐" is=on
+  check impressionist "Impressionist" "印象派效果"
+  toggle size_pressure "Always use Pressure for Size" "始终对大小使用压力" icon=pressure_size
+
+bar ps.options.history_brush "Options" "选项"
+  own tip "Brush" "画笔" high=22 wide=56
+  button brush_settings "Toggle the Brush Settings panel" "切换画笔设置面板" icon=Settings bare opens=panel:ps.brush_settings
+  choice mode "Mode:" "模式："
+    - normal "Normal" "正常"
+    - dissolve "Dissolve" "溶解"
+    line
+    - darken "Darken" "变暗"
+    - multiply "Multiply" "正片叠底"
+    - color_burn "Color Burn" "颜色加深"
+    - linear_burn "Linear Burn" "线性加深"
+    - darker_color "Darker Color" "深色"
+    line
+    - lighten "Lighten" "变亮"
+    - screen "Screen" "滤色"
+    - color_dodge "Color Dodge" "颜色减淡"
+    - linear_dodge "Linear Dodge (Add)" "线性减淡（添加）"
+    - lighter_color "Lighter Color" "浅色"
+    line
+    - overlay "Overlay" "叠加"
+    - soft_light "Soft Light" "柔光"
+    - hard_light "Hard Light" "强光"
+    - vivid_light "Vivid Light" "亮光"
+    - linear_light "Linear Light" "线性光"
+    - pin_light "Pin Light" "点光"
+    - hard_mix "Hard Mix" "实色混合"
+    line
+    - difference "Difference" "差值"
+    - exclusion "Exclusion" "排除"
+    - subtract "Subtract" "减去"
+    - divide "Divide" "划分"
+    line
+    - hue "Hue" "色相"
+    - saturation "Saturation" "饱和度"
+    - color "Color" "颜色"
+    - luminosity "Luminosity" "明度"
+  number opacity "Opacity:" "不透明度：" 1..100 in=percent is=100
+  toggle opacity_pressure "Always use Pressure for Opacity" "始终对不透明度使用压力" icon=pressure_opacity
+  number flow "Flow:" "流量：" 1..100 in=percent is=100
+  toggle airbrush "Enable airbrush-style build-up effects" "启用喷枪样式的建立效果" icon=airbrush
+  number angle "Angle" "角度" -180..180 in=angle is=0
+  toggle size_pressure "Always use Pressure for Size" "始终对大小使用压力" icon=pressure_size
+
+bar ps.options.art_history "Options" "选项"
+  own tip "Brush" "画笔" high=22 wide=56
+  button brush_settings "Toggle the Brush Settings panel" "切换画笔设置面板" icon=Settings bare opens=panel:ps.brush_settings
+  choice mode "Mode:" "模式："
+    - normal "Normal" "正常"
+    - darken "Darken" "变暗"
+    - lighten "Lighten" "变亮"
+    - hue "Hue" "色相"
+    - saturation "Saturation" "饱和度"
+    - color "Color" "颜色"
+    - luminosity "Luminosity" "明度"
+  number opacity "Opacity:" "不透明度：" 1..100 in=percent is=100
+  choice style "Style:" "样式："
+    - tight_short "Tight Short" "绷紧短"
+    - tight_medium "Tight Medium" "绷紧中"
+    - tight_long "Tight Long" "绷紧长"
+    - loose_medium "Loose Medium" "松散中等"
+    - loose_long "Loose Long" "松散长"
+    - dab "Dab" "轻涂"
+    - tight_curl "Tight Curl" "绷紧卷曲"
+    - tight_curl_long "Tight Curl Long" "绷紧卷曲长"
+    - loose_curl "Loose Curl" "松散卷曲"
+    - loose_curl_long "Loose Curl Long" "松散卷曲长"
+  number area "Area:" "区域：" 0..500 in=px is=50
+  number tolerance "Tolerance:" "容差：" 0..100 in=percent is=0
+  number angle "Angle" "角度" -180..180 in=angle is=0
+  toggle size_pressure "Always use Pressure for Size" "始终对大小使用压力" icon=pressure_size
+
+bar ps.options.eraser "Options" "选项"
+  own tip "Brush" "画笔" high=22 wide=56
+  button brush_settings "Toggle the Brush Settings panel" "切换画笔设置面板" icon=Settings bare opens=panel:ps.brush_settings
+  choice mode "Mode:" "模式："
+    - brush "Brush" "画笔"
+    - pencil "Pencil" "铅笔"
+    - block "Block" "块"
+  number opacity "Opacity:" "不透明度：" 1..100 in=percent is=100
+  toggle opacity_pressure "Always use Pressure for Opacity" "始终对不透明度使用压力" icon=pressure_opacity
+  number flow "Flow:" "流量：" 1..100 in=percent is=100
+  toggle airbrush "Enable airbrush-style build-up effects" "启用喷枪样式的建立效果" icon=airbrush
+  number smoothing "Smoothing:" "平滑：" 0..100 in=percent is=10
+  button smoothing_options "Set additional smoothing options" "设置其他平滑选项" icon=smoothing bare
+  number angle "Angle" "角度" -180..180 in=angle is=0
+  check to_history "Erase to History" "抹到历史记录"
+  toggle size_pressure "Always use Pressure for Size" "始终对大小使用压力" icon=pressure_size
+  own symmetry "Symmetry" "对称选项" high=22 wide=26
+
+bar ps.options.eraser_background "Options" "选项"
+  own tip "Brush" "画笔" high=22 wide=56
+  icons sampling "Sampling" "取样" bare is=continuous
+    - continuous "Sampling: Continuous" "取样：连续" icon=Eyedropper
+    - once "Sampling: Once" "取样：一次" icon=sampler
+    - swatch "Sampling: Background Swatch" "取样：背景色板" icon=default_colors
+  choice limits "Limits:" "限制："
+    - discontiguous "Discontiguous" "不连续"
+    - contiguous "Contiguous" "连续"
+    - edges "Find Edges" "查找边缘"
+  number tolerance "Tolerance:" "容差：" 1..100 in=percent is=50
+  check protect "Protect Foreground Color" "保护前景色"
+  number angle "Angle" "角度" -180..180 in=angle is=0
+  toggle size_pressure "Always use Pressure for Size" "始终对大小使用压力" icon=pressure_size
+
+bar ps.options.eraser_magic "Options" "选项"
+  number tolerance "Tolerance:" "容差：" 0..255 is=32
+  check antialias "Anti-alias" "消除锯齿" is=on
+  check contiguous "Contiguous" "连续" is=on
+  check all_layers "Sample All Layers" "对所有图层取样"
+  number opacity "Opacity:" "不透明度：" 1..100 in=percent is=100
+
+bar ps.options.gradient "Options" "选项"
+  choice kind "Kind" "种类" bare
+    - gradient "Gradient" "渐变"
+    - classic "Classic gradient" "经典渐变"
+  own gradient "Click to edit the gradient" "点按可编辑渐变" high=22 wide=110
+  icons style "Style" "样式" bare is=linear
+    - linear "Linear Gradient" "线性渐变" icon=grad_linear
+    - radial "Radial Gradient" "径向渐变" icon=grad_radial
+    - angle "Angle Gradient" "角度渐变" icon=grad_angle
+    - reflected "Reflected Gradient" "对称渐变" icon=grad_reflected
+    - diamond "Diamond Gradient" "菱形渐变" icon=grad_diamond
+  choice mode "Mode:" "模式：" when=kind:classic
+    - normal "Normal" "正常"
+    - dissolve "Dissolve" "溶解"
+    - behind "Behind" "背后"
+    - clear "Clear" "清除"
+    line
+    - darken "Darken" "变暗"
+    - multiply "Multiply" "正片叠底"
+    - color_burn "Color Burn" "颜色加深"
+    - linear_burn "Linear Burn" "线性加深"
+    - darker_color "Darker Color" "深色"
+    line
+    - lighten "Lighten" "变亮"
+    - screen "Screen" "滤色"
+    - color_dodge "Color Dodge" "颜色减淡"
+    - linear_dodge "Linear Dodge (Add)" "线性减淡（添加）"
+    - lighter_color "Lighter Color" "浅色"
+    line
+    - overlay "Overlay" "叠加"
+    - soft_light "Soft Light" "柔光"
+    - hard_light "Hard Light" "强光"
+    - vivid_light "Vivid Light" "亮光"
+    - linear_light "Linear Light" "线性光"
+    - pin_light "Pin Light" "点光"
+    - hard_mix "Hard Mix" "实色混合"
+    line
+    - difference "Difference" "差值"
+    - exclusion "Exclusion" "排除"
+    - subtract "Subtract" "减去"
+    - divide "Divide" "划分"
+    line
+    - hue "Hue" "色相"
+    - saturation "Saturation" "饱和度"
+    - color "Color" "颜色"
+    - luminosity "Luminosity" "明度"
+  number opacity "Opacity:" "不透明度：" 1..100 in=percent is=100 when=kind:classic
+  check reverse "Reverse" "反向"
+  check dither "Dither" "仿色" is=on
+  check transparency "Transparency" "透明区域" is=on when=kind:classic
+  choice method "Method:" "方法："
+    - perceptual "Perceptual" "可感知"
+    - linear "Linear" "线性"
+    - classic "Classic" "古典"
+    - smooth "Smooth" "平滑"
+    - stripes "Stripes" "条纹"
+
+bar ps.options.bucket "Options" "选项"
+  choice source "Fill" "填充" bare
+    - foreground "Foreground" "前景"
+    - pattern "Pattern" "图案"
+  own pattern "Pattern" "图案" high=22 wide=36
+  choice mode "Mode:" "模式："
+    - normal "Normal" "正常"
+    - dissolve "Dissolve" "溶解"
+    - behind "Behind" "背后"
+    - clear "Clear" "清除"
+    line
+    - darken "Darken" "变暗"
+    - multiply "Multiply" "正片叠底"
+    - color_burn "Color Burn" "颜色加深"
+    - linear_burn "Linear Burn" "线性加深"
+    - darker_color "Darker Color" "深色"
+    line
+    - lighten "Lighten" "变亮"
+    - screen "Screen" "滤色"
+    - color_dodge "Color Dodge" "颜色减淡"
+    - linear_dodge "Linear Dodge (Add)" "线性减淡（添加）"
+    - lighter_color "Lighter Color" "浅色"
+    line
+    - overlay "Overlay" "叠加"
+    - soft_light "Soft Light" "柔光"
+    - hard_light "Hard Light" "强光"
+    - vivid_light "Vivid Light" "亮光"
+    - linear_light "Linear Light" "线性光"
+    - pin_light "Pin Light" "点光"
+    - hard_mix "Hard Mix" "实色混合"
+    line
+    - difference "Difference" "差值"
+    - exclusion "Exclusion" "排除"
+    - subtract "Subtract" "减去"
+    - divide "Divide" "划分"
+    line
+    - hue "Hue" "色相"
+    - saturation "Saturation" "饱和度"
+    - color "Color" "颜色"
+    - luminosity "Luminosity" "明度"
+  number opacity "Opacity:" "不透明度：" 1..100 in=percent is=100
+  number tolerance "Tolerance:" "容差：" 0..255 is=32
+  check antialias "Anti-alias" "消除锯齿" is=on
+  check contiguous "Contiguous" "连续的" is=on
+  check all_layers "All Layers" "所有图层"
+
+bar ps.options.blur "Options" "选项"
+  own tip "Brush" "画笔" high=22 wide=56
+  button brush_settings "Toggle the Brush Settings panel" "切换画笔设置面板" icon=Settings bare opens=panel:ps.brush_settings
+  choice mode "Mode:" "模式："
+    - normal "Normal" "正常"
+    - darken "Darken" "变暗"
+    - lighten "Lighten" "变亮"
+    - hue "Hue" "色相"
+    - saturation "Saturation" "饱和度"
+    - color "Color" "颜色"
+    - luminosity "Luminosity" "明度"
+  number strength "Strength:" "强度：" 1..100 in=percent is=50
+  number angle "Angle" "角度" -180..180 in=angle is=0
+  check all_layers "Sample All Layers" "对所有图层取样"
+  toggle size_pressure "Always use Pressure for Size" "始终对大小使用压力" icon=pressure_size
+
+bar ps.options.sharpen "Options" "选项"
+  own tip "Brush" "画笔" high=22 wide=56
+  button brush_settings "Toggle the Brush Settings panel" "切换画笔设置面板" icon=Settings bare opens=panel:ps.brush_settings
+  choice mode "Mode:" "模式："
+    - normal "Normal" "正常"
+    - darken "Darken" "变暗"
+    - lighten "Lighten" "变亮"
+    - hue "Hue" "色相"
+    - saturation "Saturation" "饱和度"
+    - color "Color" "颜色"
+    - luminosity "Luminosity" "明度"
+  number strength "Strength:" "强度：" 1..100 in=percent is=50
+  number angle "Angle" "角度" -180..180 in=angle is=0
+  check all_layers "Sample All Layers" "对所有图层取样"
+  check protect_detail "Protect Detail" "保护细节" is=on
+  toggle size_pressure "Always use Pressure for Size" "始终对大小使用压力" icon=pressure_size
+
+bar ps.options.smudge "Options" "选项"
+  own tip "Brush" "画笔" high=22 wide=56
+  button brush_settings "Toggle the Brush Settings panel" "切换画笔设置面板" icon=Settings bare opens=panel:ps.brush_settings
+  choice mode "Mode:" "模式："
+    - normal "Normal" "正常"
+    - darken "Darken" "变暗"
+    - lighten "Lighten" "变亮"
+    - hue "Hue" "色相"
+    - saturation "Saturation" "饱和度"
+    - color "Color" "颜色"
+    - luminosity "Luminosity" "明度"
+  number strength "Strength:" "强度：" 1..100 in=percent is=50
+  number angle "Angle" "角度" -180..180 in=angle is=0
+  check all_layers "Sample All Layers" "对所有图层取样"
+  check finger "Finger Painting" "手指绘画"
+  toggle size_pressure "Always use Pressure for Size" "始终对大小使用压力" icon=pressure_size
+
+bar ps.options.adjustment_brush "Options" "选项"
+  own tip "Brush" "画笔" high=22 wide=56
+  icons selection "Selection" "选区" bare is=add
+    - add "Add" "添加" icon=sel_add
+    - subtract "Subtract" "减去" icon=sel_subtract
+  choice adjustment "Adjustment:" "调整："
+    - brightness "Brightness/Contrast" "亮度/对比度"
+    - levels "Levels" "色阶"
+    - curves "Curves" "曲线"
+    - exposure "Exposure" "曝光度"
+    - vibrance "Color and Vibrance" "颜色和自然饱和度"
+    - hue "Hue/Saturation" "色相/饱和度"
+    - balance "Color Balance" "色彩平衡"
+    - black_white "Black & White" "黑白"
+  button new "New adjustment" "新建调整" icon=new_layer bare
+  check overlay "Overlay" "叠加"
+  number opacity "Opacity:" "不透明度：" 1..100 in=percent is=100
+  toggle size_pressure "Always use Pressure for Size" "始终对大小使用压力" icon=pressure_size
+
+bar ps.options.dodge "Options" "选项"
+  own tip "Brush" "画笔" high=22 wide=56
+  button brush_settings "Toggle the Brush Settings panel" "切换画笔设置面板" icon=Settings bare opens=panel:ps.brush_settings
+  choice range "Range:" "范围："
+    - shadows "Shadows" "阴影"
+    - midtones "Midtones" "中间调"
+    - highlights "Highlights" "高光"
+  number exposure "Exposure:" "曝光度：" 1..100 in=percent is=50
+  toggle airbrush "Enable airbrush-style build-up effects" "启用喷枪样式的建立效果" icon=airbrush
+  number angle "Angle" "角度" -180..180 in=angle is=0
+  check protect_tones "Protect Tones" "保护色调" is=on
+  toggle size_pressure "Always use Pressure for Size" "始终对大小使用压力" icon=pressure_size
+
+bar ps.options.sponge "Options" "选项"
+  own tip "Brush" "画笔" high=22 wide=56
+  button brush_settings "Toggle the Brush Settings panel" "切换画笔设置面板" icon=Settings bare opens=panel:ps.brush_settings
+  choice mode "Mode:" "模式："
+    - desaturate "Desaturate" "去色"
+    - saturate "Saturate" "加色"
+  number flow "Flow:" "流量：" 1..100 in=percent is=100
+  toggle airbrush "Enable airbrush-style build-up effects" "启用喷枪样式的建立效果" icon=airbrush
+  number angle "Angle" "角度" -180..180 in=angle is=0
+  check vibrance "Vibrance" "自然饱和度" is=on
+  toggle size_pressure "Always use Pressure for Size" "始终对大小使用压力" icon=pressure_size
+
+bar ps.options.pen "Options" "选项"
+  choice kind "Kind" "种类" bare
+    - shape "Shape" "形状"
+    - path "Path" "路径"
+  button make_selection "Selection..." "选区..." opens=ps.make_selection
+  button make_mask "Mask" "蒙版"
+  button make_shape "Shape" "形状"
+  check rubber_band "Rubber Band" "橡皮带"
+  check auto_add "Auto Add/Delete" "自动添加/删除" is=on
+  check align_edges "Align Edges" "对齐边缘" is=on
+
+bar ps.options.pen_free "Options" "选项"
+  choice kind "Kind" "种类" bare
+    - shape "Shape" "形状"
+    - path "Path" "路径"
+  button make_selection "Selection..." "选区..." opens=ps.make_selection
+  button make_mask "Mask" "蒙版"
+  button make_shape "Shape" "形状"
+  check magnetic "Magnetic" "磁性的"
+  check align_edges "Align Edges" "对齐边缘" is=on
+
+bar ps.options.type "Options" "选项"
+  button orientation "Toggle text orientation" "切换文本取向" icon=TypeVertical bare
+  own font "Font" "字体" high=22 wide=170
+  choice style "Style" "样式" bare
+  number size "Size" "字号" 0.01..1296 in=pt decimals=2 is=12 bare
+  choice antialias "Anti-aliasing" "消除锯齿" bare
+    - none "None" "无"
+    - sharp "Sharp" "锐利"
+    - crisp "Crisp" "犀利"
+    - strong "Strong" "浑厚"
+    - smooth "Smooth" "平滑"
+  icons align "Alignment" "对齐" bare is=left
+    - left "Left align text" "左对齐文本" icon=TextAlignLeft
+    - center "Center text" "居中对齐文本" icon=TextAlignCenter
+    - right "Right align text" "右对齐文本" icon=TextAlignRight
+  color color "Text color" "文本颜色"
+  button warp "Create warped text" "创建文字变形" icon=transform_box bare opens=ps.warp_text
+  button panels "Toggle the Character and Paragraph panels" "切换字符和段落面板" icon=Settings bare opens=panel:ps.character
+
+bar ps.options.path_selection "Options" "选项"
+  choice select "Select:" "选择："
+    - active "Active Layers" "现用图层"
+    - all "All Layers" "所有图层"
+  color fill "Fill:" "填充："
+  color stroke "Stroke:" "描边："
+  number stroke_width "Stroke width" "描边宽度" 0..1200 in=px bare
+  own stroke_style "Stroke options" "描边选项" high=22 wide=56
+  number width "W:" "W：" 0..300000 in=px
+  toggle link "Link width and height" "链接形状的宽度和高度" icon=chain
+  number height "H:" "H：" 0..300000 in=px
+  check align_edges "Align Edges" "对齐边缘" is=on
+  check constrain "Constrain Path Dragging" "约束路径拖动"
+
+bar ps.options.rectangle "Options" "选项"
+  choice kind "Kind" "种类" bare
+    - shape "Shape" "形状"
+    - path "Path" "路径"
+    - pixels "Pixels" "像素"
+  color fill "Fill:" "填充："
+  color stroke "Stroke:" "描边："
+  number stroke_width "Stroke width" "描边宽度" 0..1200 in=px is=1 bare
+  own stroke_style "Stroke options" "描边选项" high=22 wide=56
+  number width "W:" "W：" 0..300000 in=px
+  toggle link "Link width and height" "链接形状的宽度和高度" icon=chain
+  number height "H:" "H：" 0..300000 in=px
+  choice operation "Path operations" "路径操作" bare
+    - new "New Layer" "新建图层"
+    - add "Combine Shapes" "合并形状"
+    - subtract "Subtract Front Shape" "减去顶层形状"
+    - intersect "Intersect Shape Areas" "与形状区域相交"
+    - exclude "Exclude Overlapping Shapes" "排除重叠形状"
+  number radius "Radius of rounded corners" "圆角半径" 0..100000 in=px is=0
+  check align_edges "Align Edges" "对齐边缘" is=on
+
+bar ps.options.ellipse "Options" "选项"
+  choice kind "Kind" "种类" bare
+    - shape "Shape" "形状"
+    - path "Path" "路径"
+    - pixels "Pixels" "像素"
+  color fill "Fill:" "填充："
+  color stroke "Stroke:" "描边："
+  number stroke_width "Stroke width" "描边宽度" 0..1200 in=px is=1 bare
+  own stroke_style "Stroke options" "描边选项" high=22 wide=56
+  number width "W:" "W：" 0..300000 in=px
+  toggle link "Link width and height" "链接形状的宽度和高度" icon=chain
+  number height "H:" "H：" 0..300000 in=px
+  choice operation "Path operations" "路径操作" bare
+    - new "New Layer" "新建图层"
+    - add "Combine Shapes" "合并形状"
+    - subtract "Subtract Front Shape" "减去顶层形状"
+    - intersect "Intersect Shape Areas" "与形状区域相交"
+    - exclude "Exclude Overlapping Shapes" "排除重叠形状"
+  check align_edges "Align Edges" "对齐边缘" is=on
+
+bar ps.options.triangle "Options" "选项"
+  choice kind "Kind" "种类" bare
+    - shape "Shape" "形状"
+    - path "Path" "路径"
+    - pixels "Pixels" "像素"
+  color fill "Fill:" "填充："
+  color stroke "Stroke:" "描边："
+  number stroke_width "Stroke width" "描边宽度" 0..1200 in=px is=1 bare
+  own stroke_style "Stroke options" "描边选项" high=22 wide=56
+  number width "W:" "W：" 0..300000 in=px
+  toggle link "Link width and height" "链接形状的宽度和高度" icon=chain
+  number height "H:" "H：" 0..300000 in=px
+  choice operation "Path operations" "路径操作" bare
+    - new "New Layer" "新建图层"
+    - add "Combine Shapes" "合并形状"
+    - subtract "Subtract Front Shape" "减去顶层形状"
+    - intersect "Intersect Shape Areas" "与形状区域相交"
+    - exclude "Exclude Overlapping Shapes" "排除重叠形状"
+  number radius "Radius of rounded corners" "圆角半径" 0..100000 in=px is=0
+  check align_edges "Align Edges" "对齐边缘" is=on
+
+bar ps.options.polygon "Options" "选项"
+  choice kind "Kind" "种类" bare
+    - shape "Shape" "形状"
+    - path "Path" "路径"
+    - pixels "Pixels" "像素"
+  color fill "Fill:" "填充："
+  color stroke "Stroke:" "描边："
+  number stroke_width "Stroke width" "描边宽度" 0..1200 in=px is=1 bare
+  own stroke_style "Stroke options" "描边选项" high=22 wide=56
+  number width "W:" "W：" 0..300000 in=px
+  toggle link "Link width and height" "链接形状的宽度和高度" icon=chain
+  number height "H:" "H：" 0..300000 in=px
+  choice operation "Path operations" "路径操作" bare
+    - new "New Layer" "新建图层"
+    - add "Combine Shapes" "合并形状"
+    - subtract "Subtract Front Shape" "减去顶层形状"
+    - intersect "Intersect Shape Areas" "与形状区域相交"
+    - exclude "Exclude Overlapping Shapes" "排除重叠形状"
+  number sides "Number of sides" "边数" 3..100 is=5
+  number radius "Radius of rounded corners" "圆角半径" 0..100000 in=px is=0
+  check align_edges "Align Edges" "对齐边缘" is=on
+
+bar ps.options.star "Options" "选项"
+  choice kind "Kind" "种类" bare
+    - shape "Shape" "形状"
+    - path "Path" "路径"
+    - pixels "Pixels" "像素"
+  color fill "Fill:" "填充："
+  color stroke "Stroke:" "描边："
+  number stroke_width "Stroke width" "描边宽度" 0..1200 in=px is=1 bare
+  own stroke_style "Stroke options" "描边选项" high=22 wide=56
+  number width "W:" "W：" 0..300000 in=px
+  toggle link "Link width and height" "链接形状的宽度和高度" icon=chain
+  number height "H:" "H：" 0..300000 in=px
+  choice operation "Path operations" "路径操作" bare
+    - new "New Layer" "新建图层"
+    - add "Combine Shapes" "合并形状"
+    - subtract "Subtract Front Shape" "减去顶层形状"
+    - intersect "Intersect Shape Areas" "与形状区域相交"
+    - exclude "Exclude Overlapping Shapes" "排除重叠形状"
+  number sides "Number of points" "角数" 3..100 is=5
+  number ratio "Star ratio" "星形比例" 1..99 in=percent is=50
+  number radius "Radius of rounded corners" "圆角半径" 0..100000 in=px is=0
+  number inner_radius "Inner radius" "内圆角半径" 0..100000 in=px is=0
+  check align_edges "Align Edges" "对齐边缘" is=on
+
+bar ps.options.line "Options" "选项"
+  choice kind "Kind" "种类" bare
+    - shape "Shape" "形状"
+    - path "Path" "路径"
+    - pixels "Pixels" "像素"
+  color fill "Fill:" "填充："
+  color stroke "Stroke:" "描边："
+  number stroke_width "Stroke width" "描边宽度" 0..1200 in=px is=1 bare
+  own stroke_style "Stroke options" "描边选项" high=22 wide=56
+  number width "W:" "W：" 0..300000 in=px
+  toggle link "Link width and height" "链接形状的宽度和高度" icon=chain
+  number height "H:" "H：" 0..300000 in=px
+  choice operation "Path operations" "路径操作" bare
+    - new "New Layer" "新建图层"
+    - add "Combine Shapes" "合并形状"
+    - subtract "Subtract Front Shape" "减去顶层形状"
+    - intersect "Intersect Shape Areas" "与形状区域相交"
+    - exclude "Exclude Overlapping Shapes" "排除重叠形状"
+  number weight "Weight:" "粗细：" 0.01..1000 in=px is=1
+  check align_edges "Align Edges" "对齐边缘" is=on
+
+bar ps.options.custom_shape "Options" "选项"
+  choice kind "Kind" "种类" bare
+    - shape "Shape" "形状"
+    - path "Path" "路径"
+    - pixels "Pixels" "像素"
+  color fill "Fill:" "填充："
+  color stroke "Stroke:" "描边："
+  number stroke_width "Stroke width" "描边宽度" 0..1200 in=px is=1 bare
+  own stroke_style "Stroke options" "描边选项" high=22 wide=56
+  number width "W:" "W：" 0..300000 in=px
+  toggle link "Link width and height" "链接形状的宽度和高度" icon=chain
+  number height "H:" "H：" 0..300000 in=px
+  choice operation "Path operations" "路径操作" bare
+    - new "New Layer" "新建图层"
+    - add "Combine Shapes" "合并形状"
+    - subtract "Subtract Front Shape" "减去顶层形状"
+    - intersect "Intersect Shape Areas" "与形状区域相交"
+    - exclude "Exclude Overlapping Shapes" "排除重叠形状"
+  own shape "Shape:" "形状：" high=22 wide=56
+  check align_edges "Align Edges" "对齐边缘" is=on
+
+bar ps.options.hand "Options" "选项"
+  check all_windows "Scroll All Windows" "滚动所有窗口"
+  button actual "100%" "100%"
+  button fit "Fit Screen" "适合屏幕"
+  button fill "Fill Screen" "填充屏幕"
+
+bar ps.options.rotate_view "Options" "选项"
+  number angle "Rotation Angle:" "旋转角度：" -180..180 in=angle is=0
+  button reset "Reset View" "复位视图"
+  check all_windows "Rotate All Windows" "旋转所有窗口"
+
+bar ps.options.zoom "Options" "选项"
+  icons direction "Zoom" "缩放" bare is=in
+    - in "Zoom In" "放大" icon=Zoom
+    - out "Zoom Out" "缩小" icon=Search
+  check resize "Resize Windows to Fit" "调整窗口大小以满屏显示"
+  check all_windows "Zoom All Windows" "缩放所有窗口"
+  check scrubby "Scrubby Zoom" "细微缩放" is=on
+  button actual "100%" "100%"
+  button fit "Fit Screen" "适合屏幕"
+  button fill "Fill Screen" "填充屏幕"
+
+bar ps.options.none "Options" "选项"
+  note "No options for this tool" "此工具没有选项"

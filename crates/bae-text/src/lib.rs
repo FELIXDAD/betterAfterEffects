@@ -31,6 +31,7 @@ pub mod outline;
 pub mod path;
 #[cfg(feature = "render")]
 pub mod render;
+mod style_change;
 
 pub use fonts::{
     DEFAULT_LOCALE, FOLDERS as FONT_FOLDERS, FontAxis, FontDetails, FontFace, FontInstance,
@@ -44,6 +45,7 @@ pub use layout::{
 };
 pub use named::name_fonts;
 pub use outline::{CharOutline, char_outlines, layout_layer};
+pub use style_change::{TextStyleChange, stored_font};
 
 /// [`bae_render::SourceProvider`] ID for text layers. `CustomContent::data` holds
 /// an `Arc<bae_anim::EvaluatedLayer>` (the text layer as 03 evaluated it), an

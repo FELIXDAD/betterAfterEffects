@@ -38,6 +38,11 @@ ps:menu/filter-8820	Neural Filters 靠 Adobe 的服务器下载和计算
 ps:menu/window-15200	Adobe Exchange 商店
 ps:menu/window-7785	Adobe 的内容凭据服务
 ps:menu/window-d875	Adobe 的库，靠它的服务器
+ps:menu/file-1520	Adobe Bridge，另一个 Adobe 程序
+ps:menu/file-1530	Adobe Bridge，另一个 Adobe 程序
+ps:menu/filter-1777	合作方的 AI 模型，靠 Adobe 的服务器
+ps:menu/filter-1778	合作方的 AI 模型，靠 Adobe 的服务器
+ps:menu/help-15203	Adobe 的教程，靠它的服务器
 ps:filter/filter-8820	Neural Filters 靠 Adobe 的服务器下载和计算
 ps:panel/dynamic.uxp/com.adobe.cai.uxp/panel	Adobe 的内容凭据服务
 ps:panel/dynamic.uxp/com.adobe.cclibrariespanel/ccLibrariesPanel	Adobe 的库，靠它的服务器

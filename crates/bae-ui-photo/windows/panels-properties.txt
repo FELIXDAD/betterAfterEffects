@@ -1,0 +1,783 @@
+# The Properties panel, for each kind of thing that is selected; ps.properties itself is the
+# document's. First values as Photoshop 27.3.1 has them (docs/reference/ps/interaction/properties*).
+# Not measured: how far a number goes (as the handbook says) and what a menu has beside what it is
+# at first.
+
+panel ps.properties_pixel "Pixel Layer" "像素图层"
+  fold "Transform" "变换"
+    row
+      number w "W" "宽度 W" 0.001..300000 in=length decimals=3 is=1280
+      number x "X" "X" -300000..300000 in=length decimals=3 is=0
+    row
+      number h "H" "高度 H" 0.001..300000 in=length decimals=3 is=900
+      number y "Y" "Y" -300000..300000 in=length decimals=3 is=0
+    row
+      toggle link "Link width and height" "链接宽度和高度" icon=chain is=on
+      number angle "Angle" "旋转角度" -180..180 in=angle decimals=2 is=0 bare
+      button flip_h "Flip horizontal" "水平翻转" icon=flip_h bare
+      button flip_v "Flip vertical" "垂直翻转" icon=flip_v bare
+  fold "Align and Distribute" "对齐并分布"
+    row
+      button left "Align left edges" "左对齐" icon=AlignLeft bare
+      button center "Align horizontal centers" "水平居中对齐" icon=AlignCenter bare
+      button right "Align right edges" "右对齐" icon=AlignRight bare
+      button top "Align top edges" "顶对齐" icon=AlignTop bare
+      button middle "Align vertical centers" "垂直居中对齐" icon=AlignMiddle bare
+      button bottom "Align bottom edges" "底对齐" icon=AlignBottom bare
+  fold "Quick Actions" "快速操作"
+    row
+      button remove_background "Remove Background" "移除背景"
+      button select_subject "Select Subject" "选择主体"
+
+panel ps.properties_type "Type Layer" "文字图层"
+  menu
+    item variable_fonts "Show when Using Variable Fonts" "使用可变字体时显示"
+  fold "Transform" "变换" closed
+    row
+      number w "W" "宽度 W" 0.001..300000 in=length decimals=3 is=1280
+      number x "X" "X" -300000..300000 in=length decimals=3 is=0
+    row
+      number h "H" "高度 H" 0.001..300000 in=length decimals=3 is=900
+      number y "Y" "Y" -300000..300000 in=length decimals=3 is=0
+    row
+      toggle link "Link width and height" "链接宽度和高度" icon=chain is=on
+      number angle "Angle" "旋转角度" -180..180 in=angle decimals=2 is=0 bare
+      button flip_h "Flip horizontal" "水平翻转" icon=flip_h bare
+      button flip_v "Flip vertical" "垂直翻转" icon=flip_v bare
+  fold "Character" "字符"
+    choice font "Font" "字体" bare
+    choice style "Font style" "样式" bare
+    row
+      number size "Font size" "字号" 0.01..1296 in=pt decimals=2 is=48
+      choice leading "Leading" "行距"
+        - auto "(Auto)" "(自动)"
+    row
+      choice kerning "Kerning" "字偶间距"
+        - metrics "Metrics" "度量标准"
+        - optical "Optical" "视觉"
+        - 0 "0" "0"
+      number tracking "Tracking" "字符间距" -1000..10000 is=0
+    row
+      color color "Color" "颜色"
+      button more_character "More..." "更多..." opens=panel:ps.character
+  fold "Paragraph" "段落"
+    icons align "Alignment" "对齐方式" bare
+      - left "Left align text" "左对齐文本" icon=TextAlignLeft
+      - center "Center text" "居中对齐文本" icon=TextAlignCenter
+      - right "Right align text" "右对齐文本" icon=TextAlignRight
+      - justify "Justify" "两端对齐" icon=TextAlignJustify
+    button more_paragraph "More..." "更多段落选项..." opens=panel:ps.paragraph
+  fold "Type Options" "文字选项"
+    icons direction "Text orientation" "文本取向" bare
+      - horizontal "Horizontal" "横排" icon=Type
+      - vertical "Vertical" "直排" icon=TypeVertical
+    choice smooth "Anti-aliasing" "消除锯齿方法" is=sharp
+      - none "None" "无"
+      - sharp "Sharp" "锐利"
+      - crisp "Crisp" "犀利"
+      - strong "Strong" "浑厚"
+      - gentle "Smooth" "平滑"
+  fold "Quick Actions" "快速操作"
+    button to_frame "Convert to Frame" "转换为图框"
+    button to_shape "Convert to Shape" "转换为形状"
+
+panel ps.properties_shape "Live Shape Properties" "实时形状属性"
+  menu
+    item on_create "Show on Shape Creation" "创建形状时显示"
+  fold "Transform" "变换"
+    row
+      number w "W" "宽度 W" 0.001..300000 in=length decimals=3 is=640
+      number x "X" "X" -300000..300000 in=length decimals=3 is=200
+    row
+      number h "H" "高度 H" 0.001..300000 in=length decimals=3 is=360
+      number y "Y" "Y" -300000..300000 in=length decimals=3 is=120
+    row
+      toggle link "Link width and height" "链接宽度和高度" icon=chain
+      number angle "Angle" "旋转角度" -180..180 in=angle decimals=2 is=0 bare
+      button flip_h "Flip horizontal" "水平翻转" icon=flip_h bare
+      button flip_v "Flip vertical" "垂直翻转" icon=flip_v bare
+  fold "Appearance" "外观"
+    row
+      color fill "Fill" "填色"
+      color stroke "Stroke" "描边颜色"
+      number stroke_width "Stroke width" "描边宽度" 0..1200 in=px decimals=2 is=1 bare
+    row
+      choice stroke_style "Stroke options" "描边选项" bare
+        - solid "Solid" "实线"
+        - dashed "Dashed" "虚线"
+        - dotted "Dotted" "点线"
+      icons stroke_align "Align" "对齐" bare
+        - inside "Inside" "内部" icon=stroke_inside
+        - center "Center" "居中" icon=stroke_center
+        - outside "Outside" "外部" icon=stroke_outside
+    row
+      icons cap "Caps" "端点" bare
+        - butt "Butt" "端面" icon=LineCapButt
+        - round "Round" "圆形" icon=LineCapRound
+        - square "Square" "方形" icon=LineCapProjecting
+      icons join "Corners" "角点" bare
+        - miter "Miter" "斜接" icon=LineJoinMiter
+        - round "Round" "圆形" icon=LineJoinRound
+        - bevel "Bevel" "斜面" icon=LineJoinBevel
+    row
+      number top_left "Top left corner" "左上角半径" 0..100000 in=px decimals=2 is=0 bare
+      number top_right "Top right corner" "右上角半径" 0..100000 in=px decimals=2 is=0 bare
+    row
+      number bottom_left "Bottom left corner" "左下角半径" 0..100000 in=px decimals=2 is=0 bare
+      number bottom_right "Bottom right corner" "右下角半径" 0..100000 in=px decimals=2 is=0 bare
+    toggle link_corners "Link corner radii" "链接角半径值" icon=chain is=on
+  fold "Pathfinder" "路径查找器"
+    row
+      button unite "Combine shapes" "合并形状" icon=sel_add bare
+      button minus "Subtract front shape" "减去顶层形状" icon=sel_subtract bare
+      button intersect "Intersect shape areas" "与形状区域相交" icon=sel_intersect bare
+      button exclude "Exclude overlapping shapes" "排除重叠形状" icon=sel_exclude bare
+
+panel ps.properties_smart_object "Smart Object" "智能对象"
+  fold "Transform" "变换"
+    row
+      number w "W" "宽度 W" 0.001..300000 in=length decimals=3 is=1280
+      number x "X" "X" -300000..300000 in=length decimals=3 is=0
+    row
+      number h "H" "高度 H" 0.001..300000 in=length decimals=3 is=900
+      number y "Y" "Y" -300000..300000 in=length decimals=3 is=0
+    row
+      toggle link "Link width and height" "链接宽度和高度" icon=chain is=on
+      number angle "Angle" "旋转角度" -180..180 in=angle decimals=2 is=0 bare
+      button flip_h "Flip horizontal" "水平翻转" icon=flip_h bare
+      button flip_v "Flip vertical" "垂直翻转" icon=flip_v bare
+  note name "Contents" "对象名称"
+  choice comp "Layer Comp" "图层复合" bare
+    - none "Don't Apply Layer Comp" "不应用图层复合"
+  button edit_contents "Edit Contents" "编辑内容"
+  # Of these two, the one that fits what it is.
+  button convert_linked "Convert to Linked..." "转换为链接对象..."
+  button embed "Embed" "嵌入"
+  button convert_layers "Convert to Layers" "转换为图层"
+
+panel ps.properties_artboard "Artboard" "画板"
+  menu
+    item on_create "Show on Artboard Creation" "创建画板时显示"
+  row
+    number w "W" "宽度 W" 1..300000 in=length is=1280
+    number x "X" "X" -300000..300000 in=length is=0
+  row
+    number h "H" "高度 H" 1..300000 in=length is=900
+    number y "Y" "Y" -300000..300000 in=length is=0
+  choice preset "Set Artboard to Preset:" "将画板设置为预设："
+    - custom "Custom" "自定"
+    line
+    - web1920 "Web 1920" "Web 1920"
+    - web1366 "Web 1366" "Web 1366"
+    - web1280 "Web 1280" "Web 1280"
+    - phone "Phone 1080 x 1920" "手机 1080 x 1920"
+    - tablet "Tablet 1536 x 2048" "平板电脑 1536 x 2048"
+    - hd "HD 1920 x 1080" "HD 1920 x 1080"
+    - 4k "4K UHD 3840 x 2160" "4K UHD 3840 x 2160"
+    - a4 "A4" "A4"
+  note "Artboard Background Color:" "画板背景颜色："
+  row
+    choice background "Background" "背景" bare
+      - white "White" "白色"
+      - black "Black" "黑色"
+      - transparent "Transparent" "透明"
+      - custom "Custom..." "自定..."
+    color background_color "Color" "颜色" bare
+
+panel ps.properties_mask "Masks" "蒙版"
+  menu
+    item mask_options "Mask Options..." "蒙版选项..."
+    line
+    item add_to_selection "Add Mask to Selection" "添加蒙版到选区"
+    item subtract_from_selection "Subtract Mask from Selection" "从选区中减去蒙版"
+    item intersect_with_selection "Intersect Mask with Selection" "蒙版与选区交叉"
+  row
+    own preview "Layer Mask" "图层蒙版" high=34
+    button pixel_mask "Select or add a layer mask" "选择或添加图层蒙版" icon=mask bare
+    button vector_mask "Select or add a vector mask" "选择或添加矢量蒙版" icon=Pen bare
+  number density "Density:" "密度：" 0..100 in=percent is=100 slider
+  number feather "Feather:" "羽化：" 0..1000 in=px decimals=1 is=0 slider
+  group "Refine:" "调整："
+    button select_and_mask "Select and Mask..." "选择并遮住..." opens=ps.select_and_mask
+    button color_range "Color Range..." "颜色范围..." opens=ps.color_range
+    button invert "Invert" "反相"
+  row
+    space
+    button load "Load selection from mask" "从蒙版中载入选区" icon=load_selection bare
+    button apply "Apply mask" "应用蒙版" icon=apply_mask bare
+    toggle on "Disable or enable mask" "停用/启用蒙版" icon=Eye is=on
+    button delete "Delete mask" "删除蒙版" icon=Trash bare
+
+panel ps.properties_multi "Several Layers" "多个图层"
+  fold "Transform" "变换"
+    row
+      number w "W" "宽度 W" 0.001..300000 in=length decimals=3 is=1280
+      number x "X" "X" -300000..300000 in=length decimals=3 is=0
+    row
+      number h "H" "高度 H" 0.001..300000 in=length decimals=3 is=900
+      number y "Y" "Y" -300000..300000 in=length decimals=3 is=0
+    row
+      toggle link "Link width and height" "链接宽度和高度" icon=chain is=on
+      number angle "Angle" "旋转角度" -180..180 in=angle decimals=2 is=0 bare
+      button flip_h "Flip horizontal" "水平翻转" icon=flip_h bare
+      button flip_v "Flip vertical" "垂直翻转" icon=flip_v bare
+  fold "Align and Distribute" "对齐并分布"
+    row
+      button left "Align left edges" "左对齐" icon=AlignLeft bare
+      button center "Align horizontal centers" "水平居中对齐" icon=AlignCenter bare
+      button right "Align right edges" "右对齐" icon=AlignRight bare
+      button top "Align top edges" "顶对齐" icon=AlignTop bare
+      button middle "Align vertical centers" "垂直居中对齐" icon=AlignMiddle bare
+      button bottom "Align bottom edges" "底对齐" icon=AlignBottom bare
+    row
+      button distribute_top "Distribute top edges" "按顶分布" icon=DistributeTopEdge bare
+      button distribute_middle "Distribute vertical centers" "垂直居中分布" icon=DistributeVerticalCenter bare
+      button distribute_bottom "Distribute bottom edges" "按底分布" icon=DistributeBottomEdge bare
+      button distribute_left "Distribute left edges" "按左分布" icon=DistributeLeftEdge bare
+      button distribute_center "Distribute horizontal centers" "水平居中分布" icon=DistributeHorizontalCenter bare
+      button distribute_right "Distribute right edges" "按右分布" icon=DistributeRightEdge bare
+
+panel ps.properties_vibrance "Color and Vibrance" "颜色和自然饱和度"
+  menu
+    item auto_parameter "Auto-Select Parameter" "自动选择参数"
+    line
+    item reset_kind "Reset Color and Vibrance" "复位颜色和自然饱和度"
+  row
+    choice white_balance "White Balance" "白平衡" bare
+      - default "Default" "默认值"
+      - auto "Auto" "自动"
+      - custom "Custom" "自定"
+    toggle pick "White balance tool" "白平衡吸管" icon=Eyedropper
+  number temperature "Temperature:" "色温：" -100..100 is=0 slider
+  number tint "Tint:" "色调：" -100..100 is=0 slider
+  number vibrance "Vibrance:" "自然饱和度：" -100..100 is=0 slider
+  number saturation "Saturation:" "饱和度：" -100..100 is=0 slider
+  check legacy "Use Legacy" "使用旧版"
+  row
+    space
+    toggle clip "Clip to the layer below" "剪切到下一图层" icon=clip_layer
+    button before "Hold to see how it was" "按住查看上一状态" icon=before bare
+    button reset_all "Reset" "复位到调整默认值" icon=reset bare
+    toggle visible "Toggle visibility" "切换图层可见性" icon=Eye is=on
+    button delete "Delete this adjustment" "删除此调整图层" icon=Trash bare
+
+panel ps.properties_clarity "Clarity and Dehaze" "清晰度和去除薄雾"
+  menu
+    item auto_parameter "Auto-Select Parameter" "自动选择参数"
+    line
+    item reset_kind "Reset Clarity and Dehaze" "复位清晰度和去除薄雾"
+  number clarity "Clarity:" "清晰度：" -100..100 is=0 slider
+  number dehaze "Dehaze:" "去除薄雾：" -100..100 is=0 slider
+  row
+    space
+    toggle clip "Clip to the layer below" "剪切到下一图层" icon=clip_layer
+    button before "Hold to see how it was" "按住查看上一状态" icon=before bare
+    button reset_all "Reset" "复位到调整默认值" icon=reset bare
+    toggle visible "Toggle visibility" "切换图层可见性" icon=Eye is=on
+    button delete "Delete this adjustment" "删除此调整图层" icon=Trash bare
+
+panel ps.properties_grain "Grain" "颗粒"
+  menu
+    item auto_parameter "Auto-Select Parameter" "自动选择参数"
+    line
+    item reset_kind "Reset Grain" "复位颗粒"
+  number amount "Amount:" "数量：" 0..100 is=0 slider
+  # Empty and grey, as long as there is no grain.
+  number size "Size:" "大小：" 0..100 is=25 slider
+  number roughness "Roughness:" "粗糙度：" 0..100 is=50 slider
+  row
+    space
+    toggle clip "Clip to the layer below" "剪切到下一图层" icon=clip_layer
+    button before "Hold to see how it was" "按住查看上一状态" icon=before bare
+    button reset_all "Reset" "复位到调整默认值" icon=reset bare
+    toggle visible "Toggle visibility" "切换图层可见性" icon=Eye is=on
+    button delete "Delete this adjustment" "删除此调整图层" icon=Trash bare
+
+panel ps.properties_invert "Invert" "反相"
+  menu
+    item auto_parameter "Auto-Select Parameter" "自动选择参数"
+    line
+    item reset_kind "Reset Invert" "复位反相"
+  note "It has no settings." "反相没有可调的参数。"
+  row
+    space
+    toggle clip "Clip to the layer below" "剪切到下一图层" icon=clip_layer
+    button before "Hold to see how it was" "按住查看上一状态" icon=before bare
+    button reset_all "Reset" "复位到调整默认值" icon=reset bare
+    toggle visible "Toggle visibility" "切换图层可见性" icon=Eye is=on
+    button delete "Delete this adjustment" "删除此调整图层" icon=Trash bare
+
+panel ps.properties_brightness_contrast "Brightness/Contrast" "亮度/对比度"
+  menu
+    item auto_parameter "Auto-Select Parameter" "自动选择参数"
+    line
+    item reset_kind "Reset Brightness/Contrast" "复位亮度/对比度"
+  number brightness "Brightness:" "亮度：" -150..150 is=0 slider
+  number contrast "Contrast:" "对比度：" -50..100 is=0 slider
+  row
+    button auto "Auto" "自动"
+    space
+    check legacy "Use Legacy" "使用旧版"
+  row
+    space
+    toggle clip "Clip to the layer below" "剪切到下一图层" icon=clip_layer
+    button before "Hold to see how it was" "按住查看上一状态" icon=before bare
+    button reset_all "Reset" "复位到调整默认值" icon=reset bare
+    toggle visible "Toggle visibility" "切换图层可见性" icon=Eye is=on
+    button delete "Delete this adjustment" "删除此调整图层" icon=Trash bare
+
+panel ps.properties_levels "Levels" "色阶"
+  menu
+    item auto_parameter "Auto-Select Parameter" "自动选择参数"
+    line
+    item save_preset "Save Levels Preset..." "存储色阶预设..."
+    item load_preset "Load Levels Preset..." "载入色阶预设..."
+    item delete_preset "Delete Current Preset" "删除当前预设"
+    line
+    item auto_options "Auto Options..." "自动选项..." opens=ps.auto_color
+    item show_clipping "Show Clipping for Black/White Points" "显示黑白场的修剪"
+    line
+    item reset_kind "Reset Levels" "复位色阶"
+  choice preset "Preset:" "预设："
+    - default "Default" "默认值"
+    - darker "Darker" "较暗"
+    - contrast1 "Increase Contrast 1" "增加对比度 1"
+    - contrast2 "Increase Contrast 2" "增加对比度 2"
+    - contrast3 "Increase Contrast 3" "增加对比度 3"
+    - shadows "Lighten Shadows" "加亮阴影"
+    - lighter "Lighter" "较亮"
+    - mid_bright "Midtones Brighter" "中间调较亮"
+    - mid_dark "Midtones Darker" "中间调较暗"
+    - custom "Custom" "自定"
+  choice channel "Channel:" "通道："
+    - rgb "RGB" "RGB"
+    - red "Red" "红"
+    - green "Green" "绿"
+    - blue "Blue" "蓝"
+  group "Input Levels:" "输入色阶："
+    own histogram "Histogram" "直方图" high=120
+    row
+      number in_black "Black" "输入黑点" 0..253 is=0 bare
+      number in_gamma "Midtones" "输入中间调" 0.01..9.99 decimals=2 is=1 bare
+      number in_white "White" "输入白点" 2..255 is=255 bare
+  group "Output Levels:" "输出色阶："
+    own ramp "Output" "输出" high=22
+    row
+      number out_black "Black" "输出黑点" 0..255 is=0 bare
+      space
+      number out_white "White" "输出白点" 0..255 is=255 bare
+  row
+    button auto "Auto" "自动"
+    button options "Options..." "选项..." opens=ps.auto_color
+    space
+    toggle pick_black "Set Black Point" "设置黑场" icon=Eyedropper
+    toggle pick_gray "Set Gray Point" "设置灰场" icon=Eyedropper
+    toggle pick_white "Set White Point" "设置白场" icon=Eyedropper
+  row
+    space
+    toggle clip "Clip to the layer below" "剪切到下一图层" icon=clip_layer
+    button before "Hold to see how it was" "按住查看上一状态" icon=before bare
+    button reset_all "Reset" "复位到调整默认值" icon=reset bare
+    toggle visible "Toggle visibility" "切换图层可见性" icon=Eye is=on
+    button delete "Delete this adjustment" "删除此调整图层" icon=Trash bare
+
+panel ps.properties_curves "Curves" "曲线"
+  menu
+    item auto_parameter "Auto-Select Parameter" "自动选择参数"
+    item auto_target "Auto-Select Targeted Adjustment Tool" "自动选择目标调整工具"
+    line
+    item save_preset "Save Curves Preset..." "存储曲线预设..."
+    item load_preset "Load Curves Preset..." "载入曲线预设..."
+    item delete_preset "Delete Current Preset" "删除当前预设"
+    line
+    item display_options "Curves Display Options..." "曲线显示选项..."
+    item show_clipping "Show Clipping for Black/White Points" "显示黑白场的修剪"
+    item auto_options "Auto Options..." "自动选项..." opens=ps.auto_color
+    line
+    item reset_kind "Reset Curves" "复位曲线"
+  choice preset "Preset:" "预设："
+    - default "Default" "默认值"
+    - negative_color "Color Negative" "彩色负片"
+    - cross "Cross Process" "反冲"
+    - darker "Darker" "较暗"
+    - contrast "Increase Contrast" "增加对比度"
+    - lighter "Lighter" "较亮"
+    - linear "Linear Contrast" "线性对比度"
+    - medium "Medium Contrast" "中对比度"
+    - negative "Negative" "负片"
+    - strong "Strong Contrast" "强对比度"
+    - custom "Custom" "自定"
+  row
+    toggle on_image "On-image adjustment" "图像调整工具" icon=Hand
+    choice channel "Channel" "通道" bare
+      - rgb "RGB" "RGB"
+      - red "Red" "红"
+      - green "Green" "绿"
+      - blue "Blue" "蓝"
+    button auto "Auto" "自动"
+  row
+    column wide=26
+      icons draw "Draw" "绘制方式" bare
+        - points "Edit points" "编辑点" icon=CurveTool
+        - pencil "Draw curve" "绘制曲线" icon=CurvePencil
+      toggle pick_black "Set Black Point" "设置黑场" icon=Eyedropper
+      toggle pick_gray "Set Gray Point" "设置灰场" icon=Eyedropper
+      toggle pick_white "Set White Point" "设置白场" icon=Eyedropper
+    column
+      own curve "Curve" "曲线" high=220
+  row
+    # Empty, as long as no point is selected.
+    number input "Input:" "输入：" 0..255
+    number output "Output:" "输出：" 0..255
+  row
+    space
+    toggle clip "Clip to the layer below" "剪切到下一图层" icon=clip_layer
+    button before "Hold to see how it was" "按住查看上一状态" icon=before bare
+    button reset_all "Reset" "复位到调整默认值" icon=reset bare
+    toggle visible "Toggle visibility" "切换图层可见性" icon=Eye is=on
+    button delete "Delete this adjustment" "删除此调整图层" icon=Trash bare
+
+panel ps.properties_exposure "Exposure" "曝光度"
+  menu
+    item auto_parameter "Auto-Select Parameter" "自动选择参数"
+    line
+    item save_preset "Save Exposure Preset..." "存储曝光度预设..."
+    item load_preset "Load Exposure Preset..." "载入曝光度预设..."
+    item delete_preset "Delete Current Preset" "删除当前预设"
+    line
+    item reset_kind "Reset Exposure" "复位曝光度"
+  choice preset "Preset:" "预设："
+    - default "Default" "默认值"
+    - minus1 "Minus 1.0" "减 1.0"
+    - minus2 "Minus 2.0" "减 2.0"
+    - plus1 "Plus 1.0" "加 1.0"
+    - plus2 "Plus 2.0" "加 2.0"
+    - custom "Custom" "自定"
+  number exposure "Exposure:" "曝光度：" -20..20 decimals=2 is=0 slider
+  number offset "Offset:" "位移：" -0.5..0.5 decimals=4 is=0 slider
+  number gamma "Gamma Correction:" "灰度系数校正：" 0.01..9.99 decimals=2 is=1 slider
+  row
+    toggle pick_black "Set Black Point" "设置黑场" icon=Eyedropper
+    toggle pick_gray "Set Gray Point" "设置灰场" icon=Eyedropper
+    toggle pick_white "Set White Point" "设置白场" icon=Eyedropper
+  row
+    space
+    toggle clip "Clip to the layer below" "剪切到下一图层" icon=clip_layer
+    button before "Hold to see how it was" "按住查看上一状态" icon=before bare
+    button reset_all "Reset" "复位到调整默认值" icon=reset bare
+    toggle visible "Toggle visibility" "切换图层可见性" icon=Eye is=on
+    button delete "Delete this adjustment" "删除此调整图层" icon=Trash bare
+
+panel ps.properties_hue_saturation "Hue/Saturation" "色相/饱和度"
+  menu
+    item auto_parameter "Auto-Select Parameter" "自动选择参数"
+    item auto_target "Auto-Select Targeted Adjustment Tool" "自动选择目标调整工具"
+    line
+    item save_preset "Save Hue/Saturation Preset..." "存储色相/饱和度预设..."
+    item load_preset "Load Hue/Saturation Preset..." "载入色相/饱和度预设..."
+    item delete_preset "Delete Current Preset" "删除当前预设"
+    line
+    item refresh "Refresh Highlighted Colors" "刷新突出的色彩"
+    item reset_kind "Reset Hue/Saturation" "复位色相/饱和度"
+  choice preset "Preset:" "预设："
+    - default "Default" "默认值"
+    - cyanotype "Cyanotype" "氰版照相"
+    - boost_more "Increase Saturation More" "进一步增加饱和度"
+    - boost "Increase Saturation" "增加饱和度"
+    - old "Old Style" "旧样式"
+    - red_boost "Red Boost" "红色提升"
+    - sepia "Sepia" "深褐"
+    - strong "Strong Saturation" "强饱和度"
+    - yellow_boost "Yellow Boost" "黄色提升"
+    - custom "Custom" "自定"
+  choice range "Range:" "范围："
+    - master "Master" "全图"
+    - reds "Reds" "红色"
+    - yellows "Yellows" "黄色"
+    - greens "Greens" "绿色"
+    - cyans "Cyans" "青色"
+    - blues "Blues" "蓝色"
+    - magentas "Magentas" "洋红"
+  number hue "Hue:" "色相：" -180..180 is=0 slider
+  number saturation "Saturation:" "饱和度：" -100..100 is=0 slider
+  number lightness "Lightness:" "明度：" -100..100 is=0 slider
+  row
+    toggle on_image "On-image adjustment" "图像调整工具" icon=Hand
+    toggle pick "Eyedropper" "吸管工具" icon=Eyedropper
+    toggle pick_add "Add to Sample" "添加到取样" icon=Eyedropper
+    toggle pick_less "Subtract from Sample" "从取样中减去" icon=Eyedropper
+    space
+    check colorize "Colorize" "着色"
+  own ranges "Ranges" "颜色范围" high=44
+  row
+    space
+    toggle clip "Clip to the layer below" "剪切到下一图层" icon=clip_layer
+    button before "Hold to see how it was" "按住查看上一状态" icon=before bare
+    button reset_all "Reset" "复位到调整默认值" icon=reset bare
+    toggle visible "Toggle visibility" "切换图层可见性" icon=Eye is=on
+    button delete "Delete this adjustment" "删除此调整图层" icon=Trash bare
+
+panel ps.properties_color_balance "Color Balance" "色彩平衡"
+  menu
+    item auto_parameter "Auto-Select Parameter" "自动选择参数"
+    line
+    item reset_kind "Reset Color Balance" "复位色彩平衡"
+  group "Color Balance" "色彩平衡"
+    number cyan_red "Cyan - Red:" "青转红：" -100..100 is=0 slider
+    number magenta_green "Magenta - Green:" "洋红转绿：" -100..100 is=0 slider
+    number yellow_blue "Yellow - Blue:" "黄转蓝：" -100..100 is=0 slider
+  group "Tone Balance" "色调平衡"
+    radio tone "Tone" "色调" bare is=midtones down
+      - shadows "Shadows" "阴影"
+      - midtones "Midtones" "中间调"
+      - highlights "Highlights" "高光"
+    check luminosity "Preserve Luminosity" "保持明度" is=on
+  row
+    space
+    toggle clip "Clip to the layer below" "剪切到下一图层" icon=clip_layer
+    button before "Hold to see how it was" "按住查看上一状态" icon=before bare
+    button reset_all "Reset" "复位到调整默认值" icon=reset bare
+    toggle visible "Toggle visibility" "切换图层可见性" icon=Eye is=on
+    button delete "Delete this adjustment" "删除此调整图层" icon=Trash bare
+
+panel ps.properties_black_white "Black & White" "黑白"
+  menu
+    item auto_parameter "Auto-Select Parameter" "自动选择参数"
+    item auto_target "Auto-Select Targeted Adjustment Tool" "自动选择目标调整工具"
+    line
+    item save_preset "Save Black & White Preset..." "存储黑白预设..."
+    item load_preset "Load Black & White Preset..." "载入黑白预设..."
+    item delete_preset "Delete Current Preset" "删除当前预设"
+    line
+    item reset_kind "Reset Black & White" "复位黑白"
+  choice preset "Preset:" "预设："
+    - default "Default" "默认值"
+    - blue "Blue Filter" "蓝色滤镜"
+    - darker "Darker" "较暗"
+    - green "Green Filter" "绿色滤镜"
+    - high_blue "High Contrast Blue Filter" "高对比度蓝色滤镜"
+    - high_red "High Contrast Red Filter" "高对比度红色滤镜"
+    - infrared "Infrared" "红外线"
+    - lighter "Lighter" "较亮"
+    - black "Maximum Black" "最黑"
+    - white "Maximum White" "最白"
+    - neutral "Neutral Density" "中灰密度"
+    - red "Red Filter" "红色滤镜"
+    - yellow "Yellow Filter" "黄色滤镜"
+    - custom "Custom" "自定"
+  number reds "Reds:" "红：" -200..300 in=percent is=40 slider
+  number yellows "Yellows:" "黄：" -200..300 in=percent is=60 slider
+  number greens "Greens:" "绿：" -200..300 in=percent is=40 slider
+  number cyans "Cyans:" "青：" -200..300 in=percent is=60 slider
+  number blues "Blues:" "蓝：" -200..300 in=percent is=20 slider
+  number magentas "Magentas:" "洋红：" -200..300 in=percent is=80 slider
+  check tint "Tint" "色调"
+  row
+    number hue "Hue:" "色相：" 0..360 in=angle is=42 when=tint
+    color tint_color "Tint Color" "色调颜色" bare when=tint
+  number saturation "Saturation:" "饱和度：" 0..100 in=percent is=20 slider when=tint
+  button auto "Auto" "自动"
+  row
+    space
+    toggle clip "Clip to the layer below" "剪切到下一图层" icon=clip_layer
+    button before "Hold to see how it was" "按住查看上一状态" icon=before bare
+    button reset_all "Reset" "复位到调整默认值" icon=reset bare
+    toggle visible "Toggle visibility" "切换图层可见性" icon=Eye is=on
+    button delete "Delete this adjustment" "删除此调整图层" icon=Trash bare
+
+panel ps.properties_photo_filter "Photo Filter" "照片滤镜"
+  menu
+    item auto_parameter "Auto-Select Parameter" "自动选择参数"
+    line
+    item reset_kind "Reset Photo Filter" "复位照片滤镜"
+  radio use "Use" "使用" bare
+    - filter "Filter" "滤镜"
+    - color "Color" "颜色"
+  choice filter "Filter:" "滤镜：" when=use:filter
+    - warm85 "Warming Filter (85)" "加温滤镜 (85)"
+    - warmlba "Warming Filter (LBA)" "加温滤镜 (LBA)"
+    - warm81 "Warming Filter (81)" "加温滤镜 (81)"
+    - cool80 "Cooling Filter (80)" "冷却滤镜 (80)"
+    - coollbb "Cooling Filter (LBB)" "冷却滤镜 (LBB)"
+    - cool82 "Cooling Filter (82)" "冷却滤镜 (82)"
+    - red "Red" "红"
+    - orange "Orange" "橙"
+    - yellow "Yellow" "黄"
+    - green "Green" "绿"
+    - cyan "Cyan" "青"
+    - blue "Blue" "蓝"
+    - violet "Violet" "紫"
+    - magenta "Magenta" "洋红"
+    - sepia "Sepia" "深褐"
+    - deep_red "Deep Red" "深红"
+    - deep_blue "Deep Blue" "深蓝"
+    - deep_emerald "Deep Emerald" "深祖母绿"
+    - deep_yellow "Deep Yellow" "深黄"
+    - underwater "Underwater" "水下"
+  color color "Color:" "颜色：" when=use:color
+  number density "Density:" "浓度：" 1..100 in=percent is=25 slider
+  check luminosity "Preserve Luminosity" "保留明度" is=on
+  row
+    space
+    toggle clip "Clip to the layer below" "剪切到下一图层" icon=clip_layer
+    button before "Hold to see how it was" "按住查看上一状态" icon=before bare
+    button reset_all "Reset" "复位到调整默认值" icon=reset bare
+    toggle visible "Toggle visibility" "切换图层可见性" icon=Eye is=on
+    button delete "Delete this adjustment" "删除此调整图层" icon=Trash bare
+
+panel ps.properties_channel_mixer "Channel Mixer" "通道混合器"
+  menu
+    item auto_parameter "Auto-Select Parameter" "自动选择参数"
+    line
+    item save_preset "Save Channel Mixer Preset..." "存储通道混合器预设..."
+    item load_preset "Load Channel Mixer Preset..." "载入通道混合器预设..."
+    item delete_preset "Delete Current Preset" "删除当前预设"
+    line
+    item reset_kind "Reset Channel Mixer" "复位通道混合器"
+  choice preset "Preset:" "预设："
+    - default "Default" "默认值"
+    - infrared "Black & White Infrared (RGB)" "红外线的黑白 (RGB)"
+    - blue "Black & White with Blue Filter (RGB)" "使用蓝色滤镜的黑白 (RGB)"
+    - green "Black & White with Green Filter (RGB)" "使用绿色滤镜的黑白 (RGB)"
+    - orange "Black & White with Orange Filter (RGB)" "使用橙色滤镜的黑白 (RGB)"
+    - red "Black & White with Red Filter (RGB)" "使用红色滤镜的黑白 (RGB)"
+    - yellow "Black & White with Yellow Filter (RGB)" "使用黄色滤镜的黑白 (RGB)"
+    - custom "Custom" "自定"
+  choice channel "Output Channel:" "输出通道："
+    - red "Red" "红"
+    - green "Green" "绿"
+    - blue "Blue" "蓝"
+  group "Source Channels" "源通道"
+    number red "Red:" "红：" -200..200 in=percent is=100 slider
+    number green "Green:" "绿：" -200..200 in=percent is=0 slider
+    number blue "Blue:" "蓝：" -200..200 in=percent is=0 slider
+    note total "Total:" "总计："
+    number constant "Constant:" "常量：" -200..200 in=percent is=0 slider
+  check monochrome "Monochrome" "单色"
+  row
+    space
+    toggle clip "Clip to the layer below" "剪切到下一图层" icon=clip_layer
+    button before "Hold to see how it was" "按住查看上一状态" icon=before bare
+    button reset_all "Reset" "复位到调整默认值" icon=reset bare
+    toggle visible "Toggle visibility" "切换图层可见性" icon=Eye is=on
+    button delete "Delete this adjustment" "删除此调整图层" icon=Trash bare
+
+panel ps.properties_color_lookup "Color Lookup" "颜色查找"
+  menu
+    item auto_parameter "Auto-Select Parameter" "自动选择参数"
+    line
+    item reset_kind "Reset Color Lookup" "复位颜色查找"
+  # The lists are what is in the folders of looks.
+  radio kind "Kind" "种类" bare down
+    - file "3DLUT File" "3DLUT 文件"
+    - abstract "Abstract" "摘要"
+    - link "Device Link" "设备链接"
+  choice table "Look:" "查找表："
+    - load "Load 3D LUT..." "载入 3D LUT..."
+  check dither "Dither" "仿色" is=on
+  radio format "Data Order" "数据顺序"
+    - rgb "RGB" "RGB"
+    - bgr "BGR" "BGR"
+  radio order "Table Order" "表顺序" is=bgr
+    - rgb "RGB" "RGB"
+    - bgr "BGR" "BGR"
+  row
+    space
+    toggle clip "Clip to the layer below" "剪切到下一图层" icon=clip_layer
+    button before "Hold to see how it was" "按住查看上一状态" icon=before bare
+    button reset_all "Reset" "复位到调整默认值" icon=reset bare
+    toggle visible "Toggle visibility" "切换图层可见性" icon=Eye is=on
+    button delete "Delete this adjustment" "删除此调整图层" icon=Trash bare
+
+panel ps.properties_selective_color "Selective Color" "可选颜色"
+  menu
+    item auto_parameter "Auto-Select Parameter" "自动选择参数"
+    line
+    item save_preset "Save Selective Color Preset..." "存储可选颜色预设..."
+    item load_preset "Load Selective Color Preset..." "载入可选颜色预设..."
+    item delete_preset "Delete Current Preset" "删除当前预设"
+    line
+    item reset_kind "Reset Selective Color" "复位可选颜色"
+  choice preset "Preset:" "预设："
+    - default "Default" "默认值"
+    - custom "Custom" "自定"
+  choice colors "Colors:" "颜色："
+    - reds "Reds" "红色"
+    - yellows "Yellows" "黄色"
+    - greens "Greens" "绿色"
+    - cyans "Cyans" "青色"
+    - blues "Blues" "蓝色"
+    - magentas "Magentas" "洋红"
+    line
+    - whites "Whites" "白色"
+    - neutrals "Neutrals" "中性色"
+    - blacks "Blacks" "黑色"
+  number cyan "Cyan:" "青：" -100..100 in=percent is=0 slider
+  number magenta "Magenta:" "洋红：" -100..100 in=percent is=0 slider
+  number yellow "Yellow:" "黄：" -100..100 in=percent is=0 slider
+  number black "Black:" "黑：" -100..100 in=percent is=0 slider
+  radio method "Method:" "方法："
+    - relative "Relative" "相对"
+    - absolute "Absolute" "绝对"
+  row
+    space
+    toggle clip "Clip to the layer below" "剪切到下一图层" icon=clip_layer
+    button before "Hold to see how it was" "按住查看上一状态" icon=before bare
+    button reset_all "Reset" "复位到调整默认值" icon=reset bare
+    toggle visible "Toggle visibility" "切换图层可见性" icon=Eye is=on
+    button delete "Delete this adjustment" "删除此调整图层" icon=Trash bare
+
+panel ps.properties_posterize "Posterize" "色调分离"
+  menu
+    item auto_parameter "Auto-Select Parameter" "自动选择参数"
+    line
+    item reset_kind "Reset Posterize" "复位色调分离"
+  number levels "Levels:" "色阶：" 2..255 is=4 slider
+  row
+    space
+    toggle clip "Clip to the layer below" "剪切到下一图层" icon=clip_layer
+    button before "Hold to see how it was" "按住查看上一状态" icon=before bare
+    button reset_all "Reset" "复位到调整默认值" icon=reset bare
+    toggle visible "Toggle visibility" "切换图层可见性" icon=Eye is=on
+    button delete "Delete this adjustment" "删除此调整图层" icon=Trash bare
+
+panel ps.properties_threshold "Threshold" "阈值"
+  menu
+    item auto_parameter "Auto-Select Parameter" "自动选择参数"
+    line
+    item reset_kind "Reset Threshold" "复位阈值"
+  number level "Threshold Level:" "阈值色阶：" 1..255 is=128
+  own histogram "Histogram" "直方图" high=110
+  row
+    space
+    toggle clip "Clip to the layer below" "剪切到下一图层" icon=clip_layer
+    button before "Hold to see how it was" "按住查看上一状态" icon=before bare
+    button reset_all "Reset" "复位到调整默认值" icon=reset bare
+    toggle visible "Toggle visibility" "切换图层可见性" icon=Eye is=on
+    button delete "Delete this adjustment" "删除此调整图层" icon=Trash bare
+
+panel ps.properties_gradient_map "Gradient Map" "渐变映射"
+  menu
+    item auto_parameter "Auto-Select Parameter" "自动选择参数"
+    line
+    item reset_kind "Reset Gradient Map" "复位渐变映射"
+  group "Gradient Used for Grayscale Mapping" "灰度映射所用的渐变"
+    row
+      own gradient "Gradient" "渐变" high=26
+      button edit "Edit..." "编辑..." opens=ps.gradient_editor
+  group "Gradient Options" "渐变选项"
+    check dither "Dither" "仿色"
+    check reverse "Reverse" "反向"
+  choice method "Method:" "方法：" is=smooth
+    - perceptual "Perceptual" "可感知"
+    - linear "Linear" "线性"
+    - classic "Classic" "古典"
+    - smooth "Smooth" "平滑"
+    - stripes "Stripes" "条纹"
+  row
+    space
+    toggle clip "Clip to the layer below" "剪切到下一图层" icon=clip_layer
+    button before "Hold to see how it was" "按住查看上一状态" icon=before bare
+    button reset_all "Reset" "复位到调整默认值" icon=reset bare
+    toggle visible "Toggle visibility" "切换图层可见性" icon=Eye is=on
+    button delete "Delete this adjustment" "删除此调整图层" icon=Trash bare

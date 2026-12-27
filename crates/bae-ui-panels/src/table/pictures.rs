@@ -77,7 +77,7 @@ fn picture(window: &'static Window, dialogs: &TableDialogs, side: &mut dyn Side)
     let resources = Resources::new();
     let id = PanelId::new("picture");
     // (Room for the largest.)
-    let screen = Rect::from_min_size(Pos2::ZERO, vec2(1400.0, 1400.0));
+    let screen = Rect::from_min_size(Pos2::ZERO, vec2(1600.0, 1400.0));
     let mut camera = Camera::default();
     if window.place == Place::Dialog {
         dialogs.open(window.id);

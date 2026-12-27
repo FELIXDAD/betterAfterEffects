@@ -1,0 +1,211 @@
+# Type. Menus and first values as in Photoshop 27.3.1.
+
+panel ps.character "Character" "字符"
+  menu
+    item orientation "Change Text Orientation" "更改文本方向"
+    item vertical_roman "Standard Vertical Roman Alignment" "标准垂直罗马对齐方式"
+    item tate_chu_yoko "Tate-Chu-Yoko" "直排内横排"
+    line
+    menu character_alignment "Character Alignment" "字符对齐"
+      item align_baseline "Roman Baseline" "罗马基线"
+      item align_embox_top "Em Box Top" "全角字框，上"
+      item align_embox_center "Em Box Center" "全角字框，居中"
+      item align_embox_bottom "Em Box Bottom" "全角字框，下"
+      item align_icf_top "ICF Box Top" "表意字框，上"
+      item align_icf_bottom "ICF Box Bottom" "表意字框，下"
+    line
+    menu opentype "OpenType" "OpenType"
+      item ligatures "Standard Ligatures" "标准连字"
+      item contextual "Contextual Alternates" "上下文替代字"
+      item discretionary "Discretionary Ligatures" "自由连字"
+      item swash "Swash" "花饰字"
+      item oldstyle "Oldstyle" "旧样式"
+      item stylistic "Stylistic Alternates" "文体替代字"
+      item titling "Titling Alternates" "标题替代字"
+      item ornaments "Ornaments" "花饰"
+      item ordinals "Ordinals" "序数字"
+      item fractions "Fractions" "分数字"
+      item justification "Justification Alternates" "对齐替代字"
+    item faux_bold "Faux Bold" "仿粗体" key=Cmd+Shift+B
+    item faux_italic "Faux Italic" "仿斜体" key=Cmd+Shift+I
+    item all_caps "All Caps" "全部大写字母" key=Cmd+Shift+K
+    item small_caps "Small Caps" "小型大写字母"
+    item superscript "Superscript" "上标"
+    item subscript "Subscript" "下标"
+    line
+    item underline "Underline" "下划线" key=Cmd+Shift+U
+    item strikethrough "Strikethrough" "删除线" key=Cmd+Shift+/
+    line
+    item fractional_widths "Fractional Widths" "分数宽度"
+    item system_layout "System Layout" "系统版面"
+    line
+    item no_break "No Break" "无间断"
+    line
+    menu middle_east "Middle Eastern Features" "中东语言功能"
+    line
+    item reset "Reset Character" "复位字符"
+  row
+    own font "Font" "字体" high=22
+    choice style "Style" "样式" bare
+  row
+    number size "Size" "字号" 0.01..1296 in=pt decimals=2 is=12
+    text leading "Leading" "行距" is="(Auto)" wide=64
+  row
+    text kerning "Kerning" "字距微调" is=0 wide=64
+    number tracking "Tracking" "字距" -1000..10000 is=0
+  number tsume "Tsume" "比例间距" 0..100 in=percent is=0
+  row
+    number vertical_scale "Vertical Scale" "垂直缩放" 0..1000 in=percent is=100
+    number horizontal_scale "Horizontal Scale" "水平缩放" 0..1000 in=percent is=100
+  row
+    number baseline "Baseline Shift" "基线偏移" -1296..1296 in=pt decimals=2 is=0
+    color color "Color:" "颜色："
+  row
+    toggle faux_bold "Faux Bold" "仿粗体" icon=TextBold
+    toggle faux_italic "Faux Italic" "仿斜体" icon=TextItalic
+    toggle all_caps "All Caps" "全部大写字母" icon=TextSize
+    toggle small_caps "Small Caps" "小型大写字母" icon=SmallCaps
+    toggle superscript "Superscript" "上标" icon=TextSuperscript
+    toggle subscript "Subscript" "下标" icon=TextSubscript
+    toggle underline "Underline" "下划线" icon=TextStroke
+    toggle strikethrough "Strikethrough" "删除线" icon=TextTracking
+  row
+    choice language "Language" "语言" bare
+    choice antialias "Anti-aliasing" "消除锯齿" bare
+      - none "None" "无"
+      - sharp "Sharp" "锐利"
+      - crisp "Crisp" "犀利"
+      - strong "Strong" "浑厚"
+      - smooth "Smooth" "平滑"
+      - platform_lcd "Windows LCD" "Windows LCD"
+      - platform "Windows" "Windows"
+
+panel ps.paragraph "Paragraph" "段落"
+  menu
+    menu burasagari "Burasagari" "中文溢出标点"
+      item burasagari_none "None" "无"
+      item burasagari_standard "Standard" "标准"
+      item burasagari_strong "Strong" "强"
+    menu kinsoku_type "Kinsoku Shori Type" "避头尾法则类型"
+      item push_in "Push In First" "先推入"
+      item push_out "Push Out First" "先推出"
+      item push_out_only "Push Out Only" "只推出"
+    line
+    item hanging "Roman Hanging Punctuation" "罗马式溢出标点"
+    line
+    item top_to_top "Top-to-Top Leading" "顶到顶行距"
+    item bottom_to_bottom "Bottom-to-Bottom Leading" "底到底行距"
+    line
+    item justification "Justification..." "对齐..." opens=ps.justification
+    item hyphenation "Hyphenation..." "连字符连接..." opens=ps.hyphenation
+    line
+    item layout_east_asian "Latin and East Asian Layout" "拉丁和东亚版面"
+    item layout_world "World-Ready Layout" "全球通用版面"
+    line
+    item features_default "Default Features" "默认功能"
+    item features_east_asian "East Asian Features" "东亚语言功能"
+    item features_middle_east "Middle Eastern Features" "中东语言功能"
+    line
+    item single_line "Single-line Composer" "单行书写器"
+    item every_line "Every-line Composer" "多行书写器"
+    line
+    item reset "Reset Paragraph" "复位段落"
+  icons align "Alignment" "对齐" bare is=left
+    - left "Left align text" "左对齐文本" icon=TextAlignLeft
+    - center "Center text" "居中对齐文本" icon=TextAlignCenter
+    - right "Right align text" "右对齐文本" icon=TextAlignRight
+    - justify_left "Justify last left" "最后一行左对齐" icon=TextAlignJustify
+    - justify_center "Justify last centered" "最后一行居中对齐" icon=TextAlignJustify
+    - justify_right "Justify last right" "最后一行右对齐" icon=TextAlignJustify
+    - justify_all "Justify all" "全部对齐" icon=TextAlignJustify
+  row
+    number indent_left "Left Indent" "左缩进" -1296..1296 in=pt decimals=2 is=0
+    number indent_right "Right Indent" "右缩进" -1296..1296 in=pt decimals=2 is=0
+  number indent_first "First Line" "首行缩进" -1296..1296 in=pt decimals=2 is=0
+  row
+    number space_before "Space Before" "段前添加空格" -1296..1296 in=pt decimals=2 is=0
+    number space_after "Space After" "段后添加空格" -1296..1296 in=pt decimals=2 is=0
+  choice kinsoku "Kinsoku:" "避头尾法则设置："
+    - none "None" "无"
+    - weak "Simplified Chinese" "简体中文避头尾"
+    - traditional "Traditional Chinese" "繁体中文避头尾"
+    - hong_kong "Hong Kong Chinese" "香港繁体避头尾"
+  choice mojikumi "Mojikumi:" "间距组合设置："
+    - none "None" "无"
+    - half "Spacing set 1" "间距组合 1"
+    - mixed "Spacing set 2" "间距组合 2"
+    - full "Spacing set 3" "间距组合 3"
+    - full_two "Spacing set 4" "间距组合 4"
+  check hyphenate "Hyphenate" "连字" is=on
+
+panel ps.character_styles "Character Styles" "字符样式"
+  menu
+    item new "New Character Style" "新建字符样式"
+    item options "Style Options..." "样式选项..."
+    line
+    item duplicate "Duplicate Style" "复制样式"
+    item delete "Delete Style" "删除样式"
+    item rename "Rename Style..." "重命名样式..."
+    item redefine "Redefine Style" "重新定义样式"
+    item load "Load Character Styles..." "载入字符样式..."
+    line
+    item clear "Clear Override" "清除覆盖"
+    line
+    item load_default "Load Default Type Styles" "载入默认文字样式"
+    item save_default "Save Default Type Styles" "存储默认文字样式"
+  own list "Character Styles" "字符样式" high=0
+  row
+    space
+    button clear "Clear Override" "清除覆盖" icon=reset bare
+    button redefine "Redefine Character Style" "通过合并覆盖重新定义字符样式" icon=Checkmark bare
+    button new "Create new Character Style" "创建新的字符样式" icon=new_layer bare
+    button delete "Delete current Character Style" "删除当前字符样式" icon=Trash bare
+
+panel ps.paragraph_styles "Paragraph Styles" "段落样式"
+  menu
+    item new "New Paragraph Style" "新建段落样式"
+    item options "Style Options..." "样式选项..."
+    line
+    item rename "Rename Style..." "重命名样式..."
+    item duplicate "Duplicate Style" "复制样式"
+    item delete "Delete Style" "删除样式"
+    item redefine "Redefine Style" "重新定义样式"
+    item load "Load Paragraph Styles..." "载入段落样式..."
+    line
+    item clear "Clear Override" "清除覆盖"
+    line
+    item load_default "Load Default Type Styles" "载入默认文字样式"
+    item save_default "Save Default Type Styles" "存储默认文字样式"
+  own list "Paragraph Styles" "段落样式" high=0
+  row
+    space
+    button clear "Clear Override" "清除覆盖" icon=reset bare
+    button redefine "Redefine Paragraph Style" "通过合并覆盖重新定义段落样式" icon=Checkmark bare
+    button new "Create new Paragraph Style" "创建新的段落样式" icon=new_layer bare
+    button delete "Delete current Paragraph Style" "删除当前段落样式" icon=Trash bare
+
+panel ps.glyphs "Glyphs" "字形"
+  menu
+    item sort_gid "Sort Glyphs by GID/CID" "按 GID/CID 排列字形"
+    item sort_unicode "Sort Glyphs by Unicode" "按 Unicode 排列字形"
+    line
+    item clear_recent "Clear Recent Glyphs" "清除近期字形"
+  own recent "Recently used" "近期使用的字形" high=24
+  row
+    own font "Font" "字体" high=22
+    choice style "Style" "样式" bare
+  row
+    choice show "Show" "显示" bare
+      - entire "Entire Font" "完整字体"
+      - alternates "Alternates for Selection" "所选字体的替代字"
+      - latin "Basic Latin" "基本拉丁文"
+      - punctuation "Punctuation" "标点"
+      - currency "Currency" "货币"
+      - symbols "Symbols" "符号"
+      - numbers "Numbers" "数字"
+    choice script "Script" "文字系统" bare
+  own grid "Glyphs" "字形" high=0
+  row
+    button zoom_out "Smaller" "缩小" bare icon=MountainSmall
+    number zoom "Size" "大小" 0..100 slider bare
+    button zoom_in "Larger" "放大" bare icon=MountainLarge

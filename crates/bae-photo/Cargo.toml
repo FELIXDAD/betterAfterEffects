@@ -15,6 +15,7 @@ workspace = true
 bae-app.workspace = true
 bae-blocks.workspace = true
 bae-model.workspace = true
+rayon.workspace = true
 rustc-hash.workspace = true
 schemars.workspace = true
 serde.workspace = true
@@ -26,7 +27,6 @@ bytemuck.workspace = true
 flate2.workspace = true
 # In the program already, through Loro.
 lz4_flex = { version = "0.11.7", default-features = false }
-rayon.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 
@@ -42,6 +42,10 @@ winit.workspace = true
 
 [[bench]]
 name = "brush"
+harness = false
+
+[[bench]]
+name = "compose"
 harness = false
 
 [[bench]]

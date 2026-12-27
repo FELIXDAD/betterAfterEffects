@@ -22,6 +22,7 @@ use rayon::prelude::*;
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 use crate::memory::{BATCH, Memory, Queue, Ready, TeamQueue};
+use crate::originals::{self, Originals};
 use crate::pack::{Part, Place, Writer};
 use crate::record::Record;
 use crate::shelf::{self, Amended, Kind, Listed, Shelf, Stamp, files_in};
@@ -101,6 +102,7 @@ pub(crate) struct Inner {
     /// One at a time looks through what was left; the next one has what it found.
     left: Mutex<()>,
     me: Weak<Inner>,
+    originals: Originals,
 }
 
 /// What is where.
@@ -197,7 +199,13 @@ impl Blocks {
             disks: Mutex::default(),
             left: Mutex::default(),
             me: me.clone(),
+            originals: Originals::new(root, project),
         }))
+    }
+
+    /// The files that documents of this project were opened from.
+    pub fn originals(&self) -> &Originals {
+        &self.0.originals
     }
 
     /// So many bytes of them may stay in memory. (Those not written yet do in any case.)
@@ -446,6 +454,7 @@ impl Blocks {
 
     /// This project is a copy of the one at `project`: what it does not have may be there.
     pub fn also_in(&self, project: &Path) {
+        self.0.originals.also_in(project);
         let mut disks = self.0.disks.lock();
         disks.also_in.push(project.to_owned());
         disks.searched_left = false;
@@ -481,6 +490,7 @@ impl Blocks {
 
     /// The project is at `path` now, written or not: its blocks are read from there.
     pub fn saved(&self, path: Option<&Path>) {
+        self.0.originals.saved(path);
         let mut memory = self.0.memory();
         memory.project = path.map(Arc::from);
         memory.said += 1;
@@ -505,6 +515,7 @@ impl Blocks {
     /// The team folder of the project: what others painted is looked for there. (Also if nobody is
     /// there now: they may have left without saving it.)
     pub fn look_in(&self, team: &Path) {
+        self.0.originals.look_in(team);
         self.0.disks.lock().team_folder = Some(team.join(FOLDER));
     }
 
@@ -516,6 +527,7 @@ impl Blocks {
     /// What was put before they do not have: count what the project needs after this, and
     /// [`Blocks::send`] it.
     pub fn share(&self, team: Option<(&Path, &str)>) {
+        self.0.originals.others(team.is_some());
         let Some((folder, who)) = team else {
             let team = self.0.memory().team.take();
             self.0.disks.lock().team = None;
@@ -525,6 +537,7 @@ impl Blocks {
             }
             return;
         };
+        self.0.originals.look_in(folder);
         let folder = folder.join(FOLDER);
         let is_same = |d: &Disks| d.team.as_ref().is_some_and(|t| t.folder == folder);
         if is_same(&self.0.disks.lock()) {
@@ -600,6 +613,7 @@ impl Blocks {
     /// own, though nobody painted in it for weeks.
     pub fn clean(root: &Path) {
         Self::clean_older(root, KEPT);
+        Originals::clean(root);
     }
 
     fn clean_older(root: &Path, than: Duration) {
@@ -1352,7 +1366,7 @@ fn spawn(
     }
 }
 
-/// The files of blocks in the team folder `team`, with their length and time: whether somebody
+/// The files of blocks in the team folder `team`, and the originals, with their length and time: whether somebody
 /// wrote into it since.
 pub fn team_files(team: &Path) -> Vec<(String, u64, Option<SystemTime>)> {
     let one = |path: PathBuf| {
@@ -1360,7 +1374,8 @@ pub fn team_files(team: &Path) -> Vec<(String, u64, Option<SystemTime>)> {
         Some((path.file_name()?.to_string_lossy().into_owned(), len, time))
     };
     let files = files_in(&team.join(FOLDER)).into_iter();
-    files.filter_map(one).collect()
+    let blocks = files.filter_map(one);
+    blocks.chain(originals::in_team(team)).collect()
 }
 
 /// What whoever closes the project `file` last takes into it from its team folder `team`: the

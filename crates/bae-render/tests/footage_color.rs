@@ -34,11 +34,18 @@ const PATCHES: [[f32; 4]; 14] = [
 ];
 
 fn image(path: &Path, codec: VideoCodec, bits: u8) {
-    let size = [PATCHES.len() as u32, 1];
+    picture(path, codec, bits, &PATCHES);
+}
+
+fn picture(path: &Path, codec: VideoCodec, bits: u8, patches: &[[f32; 4]]) {
+    let size = [patches.len() as u32, 1];
     let mut settings = EncodeSettings::new(path, codec, size[0], size[1], FrameRate::FPS_30);
     settings.bit_depth = bits;
     settings.alpha = AlphaMode::Premultiplied;
-    let samples = PATCHES.map(|[r, g, b, a]| [r * a, g * a, b * a, a]);
+    let samples = patches.iter();
+    let samples: Vec<_> = samples
+        .map(|[r, g, b, a]| [r * a, g * a, b * a, *a])
+        .collect();
     let frame = CpuFrame {
         width: size[0],
         height: size[1],
@@ -487,6 +494,115 @@ impl InSpace {
                 }
             }
         }
+    }
+}
+
+/// A project OCIO manages the colours of (ACES 1.2, working in ACEScg, 32 bits per channel), as
+/// `sampleImage` of After Effects 26.2.1 reads it: an EXR in the space it gives every file
+/// (ACES2065-1), a PNG called an sRGB texture, and two solids, the upper at 50 %: numbers of the
+/// working space.
+#[test]
+fn ocio_projects_are_after_effects() {
+    const FLOATS: [[f32; 4]; 8] = [
+        [0.18, 0.18, 0.18, 1.0],
+        [1.0, 1.0, 1.0, 1.0],
+        [4.0, 0.5, 0.1, 1.0],
+        [0.02, 0.3, 2.5, 1.0],
+        [0.35, 0.6, 0.25, 1.0],
+        [0.0, 0.0, 0.0, 1.0],
+        [-0.1, 0.5, 0.2, 1.0],
+        [16.0, 16.0, 16.0, 1.0],
+    ];
+    const NUMBERS: [[f32; 4]; 8] = [
+        [0.18, 0.18, 0.18, 1.0],
+        [1.0, 1.0, 1.0, 1.0],
+        [0.9, 0.2, 0.05, 1.0],
+        [0.05, 0.5, 0.8, 1.0],
+        [0.35, 0.6, 0.25, 1.0],
+        [0.0, 0.0, 0.0, 1.0],
+        [0.5, 0.5, 0.5, 1.0],
+        [1.0, 0.0, 0.0, 1.0],
+    ];
+    const LIGHT: [[f32; 3]; 8] = [
+        [0.18, 0.18, 0.18],
+        [1.0, 1.0, 1.0],
+        [5.666, 0.2719, 0.13],
+        [-0.5792, 0.1021, 2.4926],
+        [0.3124, 0.654, 0.2487],
+        [0.0, 0.0, 0.0],
+        [-0.3064, 0.5758, 0.1957],
+        [16.0, 16.0, 16.0],
+    ];
+    const TEXTURE: [[f32; 3]; 8] = [
+        [0.0273, 0.0273, 0.0273],
+        [1.0, 1.0, 1.0],
+        [0.4966, 0.0859, 0.0234],
+        [0.1044, 0.2062, 0.5489],
+        [0.1718, 0.2996, 0.0816],
+        [0.0, 0.0, 0.0],
+        [0.2159, 0.2159, 0.2159],
+        [0.6131, 0.0702, 0.0206],
+    ];
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let file = |name: &str| dir.path().join(name);
+    let exr = VideoCodec::Exr(ExrCompression::Zip);
+    picture(&file("light.exr"), exr, 32, &FLOATS);
+    picture(&file("texture.png"), VideoCodec::Png, 8, &NUMBERS);
+    let mut renderer = Renderer::new(gpu);
+    let cases: [(&str, &str, [[f32; 3]; 8]); 3] = [
+        ("light.exr", "", LIGHT),
+        ("texture.png", "Utility/Utility - sRGB - Texture", TEXTURE),
+        ("", "", [[0.59, 0.25, 0.45]; 8]),
+    ];
+    for (name, space, ae) in cases {
+        let mut scene = SceneBuilder::new();
+        let rate = FrameRate::FPS_30;
+        let project = scene.prim("/project", "Project").unwrap();
+        for (attr, value) in [
+            ("working_space", "ACES/ACES - ACEScg"),
+            (
+                "ae:colorManagement",
+                r#"{"colorManagementSystem":1,"ocioConfigurationFile":"ACES 1.2"}"#,
+            ),
+        ] {
+            let value = Value::String(value.into());
+            scene.set(&project, attr, value).unwrap();
+        }
+        let comp = scene
+            .comp("main", 8, 1, rate, rate.frame_to_time(1))
+            .unwrap();
+        if name.is_empty() {
+            let half = scene.solid_layer(&comp, "half", [1.0, 0.0, 0.0, 1.0], [8, 1], [0.0; 2]);
+            let opacity = Value::Float(50.0);
+            scene
+                .set(&half.unwrap(), "transform:opacity", opacity)
+                .unwrap();
+            scene
+                .solid_layer(&comp, "solid", [0.18, 0.5, 0.9, 1.0], [8, 1], [0.0; 2])
+                .unwrap();
+        } else {
+            let asset = scene
+                .footage_asset("source", &file(name), None, Some([8, 1]))
+                .unwrap();
+            let space = Value::String(space.into());
+            scene.set(&asset, "color_space", space).unwrap();
+            scene
+                .layer(&comp, "source", "footage", Some(&asset))
+                .unwrap();
+        }
+        let got = shown(&mut renderer, &scene, &comp, BitDepth::Float32);
+        for (i, (got, ae)) in got.iter().zip(ae).enumerate() {
+            for (got, ae) in got.iter().zip(ae) {
+                let near = (got - ae).abs() <= 0.0008 * ae.abs().max(1.0);
+                assert!(near, "{name}, colour {i}: {got}, AE {ae}");
+            }
+        }
+        // Exports have the working space's own numbers.
+        assert_eq!(bae_render::export::output_color(scene.stage(), true), None);
+        assert_eq!(bae_render::export::output_color(scene.stage(), false), None);
     }
 }
 

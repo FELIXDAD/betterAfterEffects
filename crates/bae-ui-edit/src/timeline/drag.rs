@@ -10,6 +10,9 @@ use bae_model::{PrimPath, Stage, Time};
 use egui::Pos2;
 use serde_json::{Value, json};
 
+use super::lines::Bending;
+use crate::monitor::Pair;
+
 /// Something held.
 #[derive(Clone, Debug)]
 pub(crate) enum Drag {
@@ -28,10 +31,25 @@ pub(crate) enum Drag {
     Slide {
         clip: PrimPath,
     },
-    /// A rectangle. With `more` what was selected before stays with it.
+    /// An end of a transition, the one before the cut or the one behind it.
+    Fade {
+        transition: PrimPath,
+        before: bool,
+    },
+    /// A rectangle. What was selected before stays with it, where that is asked for; `linked`:
+    /// what the clips in it are linked with comes too. `cuts`: it takes cuts instead of clips.
+    /// All that was held when it began: what is pressed later changes nothing (PR-TIMELINE-191
+    /// to 193).
     Frame {
         before: HashSet<PrimPath>,
-        more: bool,
+        linked: bool,
+        cuts: bool,
+    },
+    /// The line of a clip, or a keyframe on it.
+    Line(Bending),
+    /// A rectangle that is looked at closer, a click on it, or with `out` farther away.
+    Zoom {
+        out: bool,
     },
     /// Something from elsewhere, one behind the other.
     Guests(Vec<Guest>),
@@ -57,6 +75,8 @@ pub(crate) struct Held {
     pub apart: bool,
     /// Of guests: the tracks for the picture and for the sound.
     pub onto: [Option<usize>; 2],
+    /// Beyond the last track: on a new one of this kind, which is behind all others in `onto`.
+    pub fresh: Option<TrackKind>,
 }
 
 /// Something held, from the press on: what it needs to know of the other clips is worked
@@ -64,6 +84,8 @@ pub(crate) struct Held {
 pub(crate) struct Grip {
     pub drag: Drag,
     pub start: Pos2,
+    /// What it is linked with goes along.
+    pub linked: bool,
     /// The times of it that stick to edges, as they were, and the edges of the clips that
     /// stay: both in their order.
     own: Vec<Time>,
@@ -117,8 +139,10 @@ impl Grip {
         }
         let mut links: HashMap<String, Vec<PrimPath>> = HashMap::new();
         if matches!(drag, Drag::Frame { .. }) {
-            for (_, c) in t.clips() {
-                if let Some(link) = &c.link {
+            for (track, c) in t.clips() {
+                if let Some(link) = &c.link
+                    && !t.tracks[track].info.locked
+                {
                     let all = links.entry(link.clone()).or_default();
                     all.push(c.path.clone());
                 }
@@ -127,11 +151,17 @@ impl Grip {
         Grip {
             drag,
             start,
+            linked: false,
             own,
             edges,
             links,
             last: None,
         }
+    }
+
+    /// What it is linked with goes along, or does not.
+    pub fn linked(self, linked: bool) -> Self {
+        Grip { linked, ..self }
     }
 
     /// `by` so that something of it lies on an edge of another clip, on the playhead or at
@@ -193,6 +223,70 @@ impl Grip {
         self.last.as_ref()?.2.clone()
     }
 
+    /// How far it went, and how long that is now which it makes longer or shorter: what is shown
+    /// beside the pointer.
+    pub fn said(&self, t: &Timeline) -> Option<(Time, Option<Time>)> {
+        let (held, _, shown) = self.last.as_ref()?;
+        let shown = shown.as_deref().unwrap_or(t);
+        let place = |t: &Timeline, clip: &PrimPath| Some(t.clip(clip)?.1.place);
+        Some(match &self.drag {
+            Drag::Move { .. } if held.copy => (held.by, None),
+            Drag::Move { clips, .. } => {
+                let first = clips.first()?;
+                let was = place(t, first)?.start();
+                (place(shown, first)?.start() - was, None)
+            }
+            Drag::Trim { ends, .. } => {
+                let (clip, edge) = ends.first()?;
+                let (was, now) = (place(t, clip)?.duration(), place(shown, clip)?.duration());
+                let by = if *edge == Edge::In {
+                    was - now
+                } else {
+                    now - was
+                };
+                (by, Some(now))
+            }
+            Drag::Slip { clip } => {
+                // (To the right what was there earlier comes.)
+                let (was, now) = (place(t, clip)?, place(shown, clip)?);
+                let own = |p: &bae_edit::Place| p.clip_time(p.start());
+                let by = (own(&was) - own(&now)).0 as f64 * 100.0 / was.speed;
+                (Time(by.round() as i64), None)
+            }
+            Drag::Slide { clip } => (place(shown, clip)?.start() - place(t, clip)?.start(), None),
+            Drag::Fade { transition, before } => {
+                let own = |t: &Timeline| {
+                    let (_, clip) = t.clip(&transition.parent()?)?;
+                    let all = [&clip.transition_in, &clip.transition_out];
+                    let own = all.into_iter().flatten().find(|f| f.path == *transition)?;
+                    Some((own.before, own.after))
+                };
+                let (was, now) = (own(t)?, own(shown)?);
+                let by = match before {
+                    true => was.0 - now.0,
+                    false => now.1 - was.1,
+                };
+                (by, Some(now.0 + now.1))
+            }
+            _ => return None,
+        })
+    }
+
+    /// The pictures at the ends of what is trimmed, slipped or slid, as it is now.
+    pub fn pair(&self, t: &Timeline) -> Option<Pair> {
+        let shown = self.last.as_ref()?.2.as_deref().unwrap_or(t);
+        match &self.drag {
+            // (Of what is stretched the monitor shows nothing: PR-TOOLS-152.)
+            Drag::Trim { ends, how } if *how != Trim::Stretch => {
+                let (clip, edge) = ends.first()?;
+                Pair::at(shown, clip, *edge)
+            }
+            Drag::Slip { clip } => Pair::slipped(shown, clip),
+            Drag::Slide { clip } => Pair::slid(shown, clip),
+            _ => None,
+        }
+    }
+
     /// What writes down what was shown last, and that.
     pub fn done(self, t: &Timeline) -> Option<(Arc<Timeline>, &'static str, Value)> {
         let (held, _, shown) = self.last?;
@@ -216,6 +310,11 @@ fn kind(t: &Timeline, track: usize, held: Held) -> Option<TrackKind> {
     own.map(|t| t.info.kind)
 }
 
+/// How much further from the cut an end of a transition is, that went `by`.
+fn outwards(before: bool, by: Time) -> Time {
+    if before { -by } else { by }
+}
+
 fn paths(t: &Timeline, onto: [Option<usize>; 2]) -> [Option<&PrimPath>; 2] {
     onto.map(|track| Some(&t.tracks.get(track?)?.info.path))
 }
@@ -231,6 +330,12 @@ impl Drag {
         if held.by == Time::ZERO && held.up == 0 && !comes {
             return None;
         }
+        if let Drag::Fade { transition, before } = self {
+            let laid = bae_edit::grown(t, transition, outwards(*before, held.by))?;
+            return Some(t.with_transition(&laid));
+        }
+        let with = held.fresh.map(|kind| t.with_track(kind));
+        let t = with.as_ref().unwrap_or(t);
         let mut draft = Draft::new(stage, t);
         let (by, linked) = (held.by, held.linked);
         let way = match held.insert {
@@ -261,7 +366,12 @@ impl Drag {
                 draft.slip(std::slice::from_ref(clip), linked, by).map(drop)
             }
             Drag::Slide { clip } => draft.slide(clip, linked, by).map(drop),
-            Drag::Frame { .. } | Drag::Playhead | Drag::Pan { .. } => return None,
+            Drag::Fade { .. }
+            | Drag::Frame { .. }
+            | Drag::Zoom { .. }
+            | Drag::Line(_)
+            | Drag::Playhead
+            | Drag::Pan { .. } => return None,
         };
         done.ok()?;
         Some(draft.plan().on(t))
@@ -279,11 +389,13 @@ impl Drag {
                 let (first, then) = all.split_first()?;
                 let then: Vec<_> = then.iter().map(part).collect();
                 let [video, audio] = paths(t, held.onto);
+                let new: Vec<_> = held.fresh.iter().map(|kind| kind.as_str()).collect();
                 let params = json!({
                     "source": first.source, "source_in": first.source_in,
                     "source_out": first.source_in + first.duration,
                     "then": then, "at": by, "mode": mode,
                     "video": video, "audio": audio,
+                    "new_tracks": new, "sequence": t.sequence.path,
                 });
                 ("clip.place", params)
             }
@@ -291,7 +403,7 @@ impl Drag {
                 let of = kind(t, *track, held).map(TrackKind::as_str);
                 let params = json!({
                     "clips": clips, "by": by, "up": held.up, "up_only": of, "mode": mode,
-                    "copy": held.copy, "linked": linked,
+                    "copy": held.copy, "linked": linked, "new_tracks": held.fresh.is_some(),
                 });
                 ("clip.move", params)
             }
@@ -300,6 +412,7 @@ impl Drag {
                     Trim::Regular => "regular",
                     Trim::Ripple => "ripple",
                     Trim::Roll => "roll",
+                    Trim::Stretch => "stretch",
                 };
                 let end = |e: &Edge| match e {
                     Edge::In => "in",
@@ -321,7 +434,15 @@ impl Drag {
                 "clip.slide",
                 json!({"clip": clip, "by": by, "linked": linked}),
             ),
-            Drag::Frame { .. } | Drag::Playhead | Drag::Pan { .. } => return None,
+            Drag::Fade { transition, before } => (
+                "transition.set",
+                json!({"transition": transition, "grow": outwards(*before, by)}),
+            ),
+            Drag::Frame { .. }
+            | Drag::Zoom { .. }
+            | Drag::Line(_)
+            | Drag::Playhead
+            | Drag::Pan { .. } => return None,
         })
     }
 }

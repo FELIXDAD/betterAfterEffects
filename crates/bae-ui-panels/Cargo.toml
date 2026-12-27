@@ -18,6 +18,8 @@ bae-anim.workspace = true
 bae-app.workspace = true
 # What After Effects' effects are called; the tables stay out of programs that do not ask.
 bae-catalog.workspace = true
+# What the numbers of a file mean, for its small picture.
+bae-color.workspace = true
 bae-effects.workspace = true
 bae-gpu.workspace = true
 bae-host.workspace = true

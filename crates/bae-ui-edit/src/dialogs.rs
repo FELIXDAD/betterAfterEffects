@@ -8,13 +8,14 @@ use bae_edit::{Fit, Timeline};
 use bae_model::{FrameRate, PrimPath, Time};
 use bae_ui::theme::color as colors;
 use bae_ui::{Invocation, PanelContext, tr};
-use bae_ui_panels::table::{DialogSide, Part, Value, Values, Window};
+use bae_ui_panels::table::{DialogSide, Listed, Part, Row, Value, Values, Window};
 use egui::{Sense, Stroke, StrokeKind, Ui, vec2};
 use serde_json::{Map, Value as Json, json};
 
 use crate::actions;
 use crate::markers;
 use crate::session::SharedEdit;
+use crate::still;
 use crate::timecode::{timecode, typed};
 
 pub(crate) const NEW_SEQUENCE: &str = "pr.new_sequence";
@@ -43,6 +44,7 @@ fn missing(window: &str) -> &'static [&'static str] {
             "+video_tracks",
             "+audio_tracks",
             "+name",
+            "+presets",
         ],
         "pr.sequence_settings" => &["*", "+rate", "+width", "+height", "+pixels", "+sample_rate"],
         "pr.add_tracks" => &["audio_kind", "submix_at", "submix_kind"],
@@ -119,6 +121,78 @@ fn name_of(rate: FrameRate) -> String {
 }
 
 const PIXELS: &[(&str, f64)] = &[("square", 1.0)];
+
+/// Its name, how large it is, and its rate, as the list says it.
+type Preset = (&'static str, [f64; 2], &'static str);
+/// What new sequences can be like, in their groups. (The first is what
+/// Premiere has open at first; how those of the other groups are was not read.)
+const PRESETS: &[(&str, &[Preset])] = &[
+    ("Broadcast", &[]),
+    (
+        "HD 1080p",
+        &[
+            ("HD 1080p 23.976 fps", [1920.0, 1080.0], "23.976"),
+            ("HD 1080p 25 fps", [1920.0, 1080.0], "25"),
+            ("HD 1080p 29.97 fps", [1920.0, 1080.0], "29.97"),
+            ("HD 1080p 50 fps", [1920.0, 1080.0], "50"),
+            ("HD 1080p 59.94 fps", [1920.0, 1080.0], "59.94"),
+        ],
+    ),
+    (
+        "Social",
+        &[
+            ("Social 9x16 30 fps", [1080.0, 1920.0], "30"),
+            ("Social 1x1 30 fps", [1080.0, 1080.0], "30"),
+            ("Social 4x5 30 fps", [1080.0, 1350.0], "30"),
+        ],
+    ),
+    ("UHD (4K) HDR", &[]),
+    (
+        "UHD (4K)",
+        &[
+            ("UHD (4K) 23.976 fps", [3840.0, 2160.0], "23.976"),
+            ("UHD (4K) 25 fps", [3840.0, 2160.0], "25"),
+            ("UHD (4K) 29.97 fps", [3840.0, 2160.0], "29.97"),
+            ("UHD (4K) 50 fps", [3840.0, 2160.0], "50"),
+            ("UHD (4K) 59.94 fps", [3840.0, 2160.0], "59.94"),
+        ],
+    ),
+    ("Legacy", &[]),
+];
+/// The groups that are open, and the one that is chosen, as values of the dialog.
+const OPEN: &str = "presets_open";
+const CHOSEN: &str = "presets";
+
+/// The rows of the presets: the groups, and what is in those that are open.
+fn presets(values: &Values) -> Vec<Row> {
+    let text = |key| values.get(key).and_then(Value::text).unwrap_or_default();
+    let (opened, chosen) = (text(OPEN), text(CHOSEN));
+    let mut out = Vec::new();
+    for (group, all) in PRESETS {
+        let open = opened.split('|').any(|o| o == *group);
+        out.push(Row {
+            id: (*group).to_owned(),
+            cells: vec![tr(group).into()],
+            open: Some(open && !all.is_empty()),
+            off: all.is_empty(),
+            ..Row::default()
+        });
+        for (name, ..) in all.iter().filter(|_| open) {
+            out.push(Row {
+                id: (*name).to_owned(),
+                cells: vec![(*name).into()],
+                deep: 1,
+                selected: chosen == *name,
+                ..Row::default()
+            });
+        }
+    }
+    out
+}
+
+fn is_presets(part: &Part) -> bool {
+    part.id == CHOSEN && part.name.en == "Available Presets"
+}
 
 /// The one value all have; `None`: they have several, or there are none.
 fn one<T: PartialEq>(mut all: impl Iterator<Item = T>) -> Option<T> {
@@ -269,7 +343,12 @@ impl DialogSide for Dialogs {
                 }
             }
             "pr.nest" => _ = values.insert("name", numbered("Nested Sequence")),
-            "pr.new_sequence" => _ = values.insert("name", numbered("Sequence")),
+            "pr.new_sequence" => {
+                values.insert("name", numbered("Sequence"));
+                values
+                    .entry(OPEN)
+                    .or_insert_with(|| Value::Text("HD 1080p".into()));
+            }
             "pr.add_tracks" => {
                 let Some(t) = t else { return };
                 for (at, kind) in [
@@ -608,7 +687,52 @@ impl DialogSide for Dialogs {
                 });
                 true
             }
-            _ => false,
+            _ => still::own(ui, self.program.lock().habits, part),
+        }
+    }
+
+    fn rows(&self, _: &PanelContext<'_>, part: &Part, values: &Values) -> usize {
+        match is_presets(part) {
+            true => presets(values).len(),
+            false => still::rows(part).len(),
+        }
+    }
+
+    fn row(&self, _: &PanelContext<'_>, part: &Part, i: usize, values: &Values) -> Row {
+        match is_presets(part) {
+            true => presets(values).swap_remove(i),
+            false => still::rows(part).swap_remove(i),
+        }
+    }
+
+    fn listed(&self, _: &mut PanelContext<'_>, part: &Part, did: Listed, values: &mut Values) {
+        if !is_presets(part) {
+            return;
+        }
+        match did {
+            Listed::Open { row, open } => {
+                let was = values.get(OPEN).and_then(Value::text).unwrap_or_default();
+                let mut all: Vec<&str> = was.split('|').filter(|o| *o != row).collect();
+                if open {
+                    all.push(&row);
+                }
+                let all = all.join("|");
+                values.insert(OPEN, Value::Text(all));
+            }
+            Listed::Select(rows) => {
+                let known = PRESETS.iter().flat_map(|(_, all)| all.iter());
+                let mut known = known.filter(|(name, ..)| rows.iter().any(|r| r == name));
+                if let Some((name, size, rate)) = known.next() {
+                    values.extend([
+                        (CHOSEN, Value::Text((*name).to_owned())),
+                        ("mode", Value::Text("custom".into())),
+                        ("rate", Value::Text((*rate).to_owned())),
+                        ("width", Value::Number(size[0])),
+                        ("height", Value::Number(size[1])),
+                    ]);
+                }
+            }
+            _ => {}
         }
     }
 

@@ -1,6 +1,5 @@
 //! What a workspace's library has to do with the program as a whole, whichever workspace is in
-//! front: where sound goes, the screen's colors, installed fonts, what is said of a file that
-//! was opened.
+//! front: where sound goes, the screen's colors, what is said of a file that was opened.
 //! What goes by the workspace in front (selection, playing, menus) is [`crate::Craft`]'s.
 //!
 //! A module registers its part in `bae_app::Registry<dyn ShellPart>`; the shell calls all of
@@ -64,9 +63,6 @@ pub trait ShellPart: Send + Sync + 'static {
     fn screen(&self, space: Option<ExtendedDisplay>) {
         let _ = space;
     }
-
-    /// Fonts were installed or removed, and are read. (On a thread of its own.)
-    fn fonts_changed(&self) {}
 
     /// The project that was just opened is an After Effects one: `report`, a
     /// `bae_interop_ae::ImportReport`, says what of it was not read. `true`: the user hears of

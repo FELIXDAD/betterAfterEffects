@@ -17,7 +17,7 @@ use bae_ui_panels::table::{
 use serde_json::{Map, Value as Json, json};
 
 use crate::selected::SelectedPanel;
-use crate::{WORKSPACE, appearance, documents, state, tools};
+use crate::{WORKSPACE, appearance, documents, state, tools, type_panels};
 
 bae_ui_panels::tables!(tables);
 
@@ -258,6 +258,9 @@ pub fn register(app: &mut AppBuilder) {
             id if SELECTED.contains(&id) => {
                 let without = (id == crate::PROPERTIES).then(|| tables().get(DOCUMENT));
                 Box::new(SelectedPanel::new(spawn, window, without.flatten()))
+            }
+            type_panels::CHARACTER | type_panels::PARAGRAPH => {
+                Box::new(type_panels::TypePanel::new(spawn, window))
             }
             appearance::APPEARANCE => Box::new(appearance::AppearancePanel::new(spawn, window)),
             _ => Box::new(TablePanel::new(window, NotYet)),
