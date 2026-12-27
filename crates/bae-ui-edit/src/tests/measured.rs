@@ -1038,6 +1038,7 @@ fn clips_are_replaced_and_copied() {
     assert_eq!(b.picture(), four().picture());
 }
 
+#[derive(Debug)]
 struct Dropped(std::path::PathBuf);
 
 impl egui::DroppedFile for Dropped {
