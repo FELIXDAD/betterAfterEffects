@@ -284,6 +284,12 @@ fn a_clip_is_moved_with_its_sound() {
     // Up a track; the sound stays on its own.
     b.drag(at("V1", 3.0), at("V2", 3.0));
     assert_eq!(b.picture(), ["V1 0-2@4", "V2 2-4@4", "A1 0-2@4 2-4@4"]);
+    // Beyond the last there is a new one, for a sound below them.
+    b.drag(at("V2", 3.0), pos2(at("V2", 3.0).x, 90.0));
+    assert_eq!(b.picture(), ["V1 0-2@4", "V3 2-4@4", "A1 0-2@4 2-4@4"]);
+    b.drag(at("A1", 1.0), pos2(at("A1", 1.0).x, 365.0));
+    let there = ["V1 0-2@4", "V3 2-4@4", "A1 2-4@4", "A3 0-2@4"];
+    assert_eq!(b.picture(), there);
 }
 
 /// Items of the project: covered is what is there, with Ctrl it makes room.
@@ -328,6 +334,12 @@ fn items_come_from_the_project() {
     drop(&mut b, &["/film"], at("A1", 1.0));
     assert_eq!(b.picture()[0], "V1 0-1@4 1-21@0 21-24@5");
     b.keys = Modifiers::NONE;
+    assert!(b.stage.undo(&b.author).is_some());
+    // Above all of them it is on a new one, one step too.
+    drop(&mut b, &["/still"], pos2(ZERO + 100.0, 90.0));
+    assert_eq!(b.picture(), ["V1 0-4@4", "V3 1-6@0", "A1 0-4@4"]);
+    assert!(b.stage.undo(&b.author).is_some());
+    assert_eq!(b.timeline().tracks.len(), 4);
     // Itself it does not take.
     let own = b.timeline().sequence.path.to_string();
     egui::DragAndDrop::set_payload(&b.ctx, items(&[&own]));

@@ -110,6 +110,26 @@ fn a_source_on_the_tracks() {
     assert_eq!(picture(&t), ["v1: 2-6@1", "a1: 2-6@1"]);
     let own = t.clip(&p(&names(&t, "v1")[0])).unwrap().1.path.clone();
     assert_eq!(t.linked(&own).len(), 2);
+    // Its picture on a new track, and then moved to one more.
+    let new = json!({"video": null, "new_tracks": ["video"], "at": s(9.0), "source_out": s(1.0)});
+    let done = put(&mut stage, new).unwrap();
+    let kinds = |stage: &Stage| read(stage).tracks.len();
+    let tracks = kinds(&stage);
+    let new = p(done["clips"][0].as_str().unwrap());
+    let number = |stage: &Stage| {
+        let t = read(stage);
+        let all = t.clips().filter(|(_, c)| c.place.start() == s(9.0));
+        let info = all.map(|(i, _)| &t.tracks[i].info);
+        info.map(|i| (i.kind.as_str(), i.number))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(number(&stage), [("video", 2), ("audio", 1)]);
+    let up = json!({"clips": [new], "up": 1, "linked": false, "new_tracks": true});
+    run(&mut stage, "clip.move", up);
+    assert_eq!(number(&stage)[0], ("video", 3));
+    assert_eq!(kinds(&stage), tracks + 1);
+    let author = AuthorId::new("user:test").unwrap();
+    assert!(stage.undo(&author).is_some() && stage.undo(&author).is_some());
     // Over the middle: what goes on behind it goes on as it did.
     let still = json!({"source": "/still", "at": s(3.0), "source_out": s(1.0), "audio": null});
     put(&mut stage, still).unwrap();

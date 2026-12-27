@@ -576,6 +576,12 @@ pub struct PlaceParams {
     /// The sequence's in and out points have been used: they go.
     #[serde(default)]
     pub clear_marks: bool,
+    /// "video", "audio": that half of it goes on a new track beyond the others, instead of on
+    /// `video` or `audio`.
+    #[serde(default)]
+    pub new_tracks: Vec<String>,
+    /// The sequence, where neither of the tracks says which one it is.
+    pub sequence: Option<PrimPath>,
 }
 
 impl Command for PlaceClip {
@@ -585,8 +591,21 @@ impl Command for PlaceClip {
     const TITLE: &'static str = "Insert / Overwrite";
     const DESCRIPTION: &'static str = "Put a source, or a part of it, on a sequence's tracks: its picture on a video track and its sound on an audio track, linked. A comp is shown live, without rendering it first.";
 
-    fn run(&self, tx: &mut Transaction<'_>, p: PlaceParams) -> Result<Edited, CommandError> {
+    fn run(&self, tx: &mut Transaction<'_>, mut p: PlaceParams) -> Result<Edited, CommandError> {
         let failed = |e: String| Err(CommandError::Failed(e));
+        for kind in &p.new_tracks {
+            let there = p.video.as_ref().or(p.audio.as_ref());
+            let own = there.and_then(|t| query::sequence_of(tx.stage(), t));
+            let Some(sequence) = own.or_else(|| p.sequence.clone()) else {
+                return failed("no sequence to put it in".into());
+            };
+            let kind = kind_of(kind)?;
+            let new = add_tracks(tx, &sequence, kind, 1, None)?.pop();
+            match kind {
+                TrackKind::Audio => p.audio = new,
+                _ => p.video = new,
+            }
+        }
         let Some(source) = query::source(tx.stage(), &p.source) else {
             return failed(format!("{} cannot be a clip", p.source));
         };
@@ -661,6 +680,9 @@ pub struct MoveParams {
     /// What they are linked with goes along.
     #[serde(default = "yes")]
     pub linked: bool,
+    /// Where there is no track to move to one is added.
+    #[serde(default)]
+    pub new_tracks: bool,
 }
 
 impl Command for MoveClips {
@@ -685,6 +707,24 @@ impl Command for MoveClips {
             copies: p.copy,
         };
         let first = first(&p.clips)?.clone();
+        if p.new_tracks {
+            let t = sequence_with(tx.stage(), &first)?;
+            for kind in [TrackKind::Video, TrackKind::Audio] {
+                if of.is_some_and(|of| of != kind) {
+                    continue;
+                }
+                let own = p
+                    .clips
+                    .iter()
+                    .filter_map(|c| Some(&t.tracks[t.clip(c)?.0].info));
+                let own = own.filter(|i| i.kind == kind).map(|i| i.number as i32);
+                let there = t.tracks.iter().filter(|t| t.info.kind == kind).count() as i32;
+                let missing = own.max().map_or(0, |n| n + p.up - there);
+                if missing > 0 {
+                    add_tracks(tx, &t.sequence.path, kind, missing as u32, None)?;
+                }
+            }
+        }
         let (clips, by) = edit(tx, &first, |draft| draft.move_clips(&goes))?;
         if p.copy {
             regroup(tx, &clips)?;

@@ -343,6 +343,11 @@ impl TimelinePanel {
         }
         let settling = self.settling.as_ref().map(|s| &s.shown);
         let shown = held.as_ref().or(settling).unwrap_or(&t);
+        // (With a new track there is a row more.)
+        let more = (shown.tracks.len() != t.tracks.len())
+            .then(|| session.view().map(|view| Rows::of(shown, view, tracks)));
+        let more = more.flatten();
+        let drawn = more.as_ref().unwrap_or(&rows);
 
         // (Worked out once for what is shown.)
         if !std::ptr::eq(self.apart.0.as_ptr(), Arc::as_ptr(shown)) {
@@ -358,14 +363,14 @@ impl TimelinePanel {
             session,
         };
         if let Some((track, gap)) = session.gap() {
-            look.gap(&ui.painter_at(tracks), &rows, track, gap);
+            look.gap(&ui.painter_at(tracks), drawn, track, gap);
         }
-        look.tracks(&ui.painter_at(tracks), shown, &rows);
+        look.tracks(&ui.painter_at(tracks), shown, drawn);
         if shows.pictures {
             let of = (cx.stage, cx.resources);
             let clips = waves::Shown {
                 timeline: shown,
-                rows: &rows,
+                rows: drawn,
                 scale,
             };
             thumbs::draw(
@@ -380,7 +385,7 @@ impl TimelinePanel {
             let color = |clip: &Clip| look.sound(clip);
             let sounds = waves::Shown {
                 timeline: shown,
-                rows: &rows,
+                rows: drawn,
                 scale,
             };
             let p = ui.painter_at(rows.halves[1]);
@@ -390,11 +395,11 @@ impl TimelinePanel {
             &ui.painter_at(tracks),
             (cx.stage, session),
             shown,
-            (&scale, &rows),
+            (&scale, drawn),
         );
         look.ruler(&ui.painter_at(ruler), ruler, shown);
         if let Some(points) = &session.points {
-            look.points(&ui.painter_at(tracks), shown, &rows, points);
+            look.points(&ui.painter_at(tracks), shown, drawn, points);
         }
         if let Some(grip) = &self.grip
             && matches!(grip.drag, Drag::Frame { .. } | Drag::Zoom { out: false })
@@ -539,7 +544,13 @@ impl TimelinePanel {
         let onto = row.map_or([None; 2], |row| pair(t, row.track));
         // (Of what comes without its picture or its sound the tracks for that stay out of it.)
         let [video, audio] = onto;
-        let onto = [video.filter(|_| parts.0), audio.filter(|_| parts.1)];
+        let mut onto = [video.filter(|_| parts.0), audio.filter(|_| parts.1)];
+        // Beyond all of them it is on a new one.
+        let fresh = rows.beyond(at.y).filter(|half| [parts.0, parts.1][*half]);
+        if let Some(half) = fresh {
+            onto[half] = Some(t.tracks.len());
+        }
+        let fresh = fresh.map(|half| [TrackKind::Video, TrackKind::Audio][half]);
         let mut by = scale.time(at.x).max(Time::ZERO);
         let mut edge = None;
         if session.snap {
@@ -548,6 +559,7 @@ impl TimelinePanel {
         let held = Held {
             by,
             onto,
+            fresh,
             insert: session.habits.held.insert.on(ui.input(|i| i.modifiers)),
             ..Held::default()
         };
@@ -649,10 +661,20 @@ impl TimelinePanel {
         } else if session.snap {
             (by, edge) = grip.snapped(session.playhead(), by, scale.long(STICKS));
         }
-        let up = match &grip.drag {
+        let mut up = match &grip.drag {
             Drag::Move { track, .. } => tracks_up(t, *track, rows, now.y),
             _ => 0,
         };
+        // Beyond the last track of its kind there is a new one.
+        let mut fresh = None;
+        if let Drag::Move { track, .. } = &grip.drag
+            && let Some(half) = rows.beyond(now.y)
+            && let kind = [TrackKind::Video, TrackKind::Audio][half]
+            && t.tracks.get(*track).is_some_and(|t| t.info.kind == kind)
+        {
+            up += 1;
+            fresh = Some(kind);
+        }
         let held = Held {
             by,
             up,
@@ -661,6 +683,7 @@ impl TimelinePanel {
             // (What is moved is selected with all that goes along.)
             linked: grip.linked && !matches!(grip.drag, Drag::Move { .. }),
             apart: session.habits.tracks_apart,
+            fresh,
             ..Held::default()
         };
         ui.ctx().set_cursor_icon(match &grip.drag {

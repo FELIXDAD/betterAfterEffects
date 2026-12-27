@@ -75,6 +75,8 @@ pub(crate) struct Held {
     pub apart: bool,
     /// Of guests: the tracks for the picture and for the sound.
     pub onto: [Option<usize>; 2],
+    /// Beyond the last track: on a new one of this kind, which is behind all others in `onto`.
+    pub fresh: Option<TrackKind>,
 }
 
 /// Something held, from the press on: what it needs to know of the other clips is worked
@@ -332,6 +334,8 @@ impl Drag {
             let laid = bae_edit::grown(t, transition, outwards(*before, held.by))?;
             return Some(t.with_transition(&laid));
         }
+        let with = held.fresh.map(|kind| t.with_track(kind));
+        let t = with.as_ref().unwrap_or(t);
         let mut draft = Draft::new(stage, t);
         let (by, linked) = (held.by, held.linked);
         let way = match held.insert {
@@ -385,11 +389,13 @@ impl Drag {
                 let (first, then) = all.split_first()?;
                 let then: Vec<_> = then.iter().map(part).collect();
                 let [video, audio] = paths(t, held.onto);
+                let new: Vec<_> = held.fresh.iter().map(|kind| kind.as_str()).collect();
                 let params = json!({
                     "source": first.source, "source_in": first.source_in,
                     "source_out": first.source_in + first.duration,
                     "then": then, "at": by, "mode": mode,
                     "video": video, "audio": audio,
+                    "new_tracks": new, "sequence": t.sequence.path,
                 });
                 ("clip.place", params)
             }
@@ -397,7 +403,7 @@ impl Drag {
                 let of = kind(t, *track, held).map(TrackKind::as_str);
                 let params = json!({
                     "clips": clips, "by": by, "up": held.up, "up_only": of, "mode": mode,
-                    "copy": held.copy, "linked": linked,
+                    "copy": held.copy, "linked": linked, "new_tracks": held.fresh.is_some(),
                 });
                 ("clip.move", params)
             }
