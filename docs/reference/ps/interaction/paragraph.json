@@ -6,7 +6,7 @@
     "locale": "zh_CN",
     "date": "2026-12-27"
   },
-  "summary": "基本功能副本，右侧图标栏弹出面板。从窗口菜单调出后向左展开。顶部是标签、收回箭头、分隔线和菜单。拖动区没出现水平缩放指针，最窄和拉宽没看清。自绘控件的精确字高、独立浮窗尺寸和焦点操作尚未测。",
+  "summary": "基本功能副本，右侧图标栏弹出面板。从窗口菜单调出后向左展开。顶部是标签、收回箭头、分隔线和菜单。另测独立浮窗、双击收起、重开及折成图标。右边缘内外拖均未改变宽度。未确认其他调整宽度的手势。自绘文字实际字体与输入焦点切换没看清。",
   "cases": [
     {
       "id": "PS-PARAGRAPH-001",
@@ -29,6 +29,92 @@
       "action": "单击组右边缘向左 12 px、顶边向下 14.67 px 处",
       "result": "显示 17 项。弹层折算 135.33 × 414.0 px。按 Esc 收起。",
       "screenshot": "paragraph-menu.png"
+    },
+    {
+      "id": "PS-PARAGRAPH-003",
+      "covers": [
+        "ps:panel/static.textparagraph",
+        "ps:menu/window-3350"
+      ],
+      "start": "普通像素层，右侧图标栏弹出段落",
+      "action": "按住标签，从 (2991, 238) 拖到 (1080, 486) 后松开",
+      "result": "独立浮窗 333 × 446。顶部新增一条窄栏，折叠箭头在关闭按钮左边。面板内容区与原面板对应区域像素一致。",
+      "screenshot": "paragraph-frame.png",
+      "dragPx": [
+        2991,
+        238,
+        1080,
+        486
+      ]
+    },
+    {
+      "id": "PS-PARAGRAPH-004",
+      "covers": [
+        "ps:panel/static.textparagraph",
+        "ps:menu/window-3350"
+      ],
+      "start": "段落浮窗，右边缘向里 2 像素，垂直居中",
+      "action": "从 (1382, 669)向右拖 258 像素后放开",
+      "result": "按下前是普通箭头。窗口位置和宽高未变，移开指针后与拖动前的截图像素一致。",
+      "screenshot": "paragraph-float-out.png",
+      "dragPx": [
+        1382,
+        669,
+        1640,
+        669
+      ],
+      "layoutRef": "paragraph-frame.png"
+    },
+    {
+      "id": "PS-PARAGRAPH-005",
+      "covers": [
+        "ps:panel/static.textparagraph",
+        "ps:menu/window-3350"
+      ],
+      "start": "段落浮窗，右边缘向里 2 像素，垂直居中",
+      "action": "从 (1382, 669)向左拖 171 像素后放开",
+      "result": "按下前是普通箭头。窗口位置和宽高未变，移开指针后与拖动前的截图像素一致。",
+      "screenshot": "paragraph-float-in.png",
+      "dragPx": [
+        1382,
+        669,
+        1211,
+        669
+      ],
+      "layoutRef": "paragraph-frame.png"
+    },
+    {
+      "id": "PS-PARAGRAPH-006",
+      "covers": [
+        "ps:panel/static.textparagraph",
+        "ps:menu/window-3350"
+      ],
+      "start": "独立浮窗，正文可见",
+      "action": "双击标签 (1080, 486)",
+      "result": "隐藏正文，仍可见标签、面板菜单、折叠箭头和关闭按钮。外窗 333 × 67。",
+      "screenshot": "paragraph-float-fold.png"
+    },
+    {
+      "id": "PS-PARAGRAPH-007",
+      "covers": [
+        "ps:panel/static.textparagraph",
+        "ps:menu/window-3350"
+      ],
+      "start": "标签仍可见，正文已收起",
+      "action": "再次双击 (1080, 486)",
+      "result": "恢复正文。外窗 333 × 446。标签组顶部相对外窗从首次展开的 20 变为 19。",
+      "screenshot": "paragraph-float-restored.png"
+    },
+    {
+      "id": "PS-PARAGRAPH-008",
+      "covers": [
+        "ps:panel/static.textparagraph",
+        "ps:menu/window-3350"
+      ],
+      "start": "独立浮窗，正文可见",
+      "action": "单击窄栏双箭头 (1344, 457)",
+      "result": "左上角不动，变成 59 × 83 的图标栏。保留反向双箭头、关闭按钮、拖动条和一个面板图标，隐藏标签文字与面板菜单。",
+      "screenshot": "paragraph-float-icon.png"
     }
   ],
   "layout": [
@@ -333,6 +419,883 @@
           ]
         }
       ]
+    },
+    {
+      "sizePx": [
+        333,
+        446
+      ],
+      "size": [
+        222.0,
+        297.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "项目符号和编号",
+          "rect": [
+            4.67,
+            252.0,
+            91.33,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          },
+          "name": "项目符号和编号",
+          "en": "Bullets and Numbering"
+        },
+        {
+          "kind": "Static",
+          "label": "标点挤压",
+          "rect": [
+            22.0,
+            196.0,
+            54.0,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -11,
+            "px": 7.33
+          },
+          "name": "标点挤压",
+          "en": "Mojikumi"
+        },
+        {
+          "kind": "ComboBox",
+          "label": null,
+          "rect": [
+            79.33,
+            193.33,
+            132.0,
+            21.33
+          ],
+          "enabled": true,
+          "name": "标点挤压",
+          "en": "Mojikumi",
+          "display": "间距组合 2"
+        },
+        {
+          "kind": "Static",
+          "label": "避头尾设置",
+          "rect": [
+            9.33,
+            174.0,
+            66.0,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -11,
+            "px": 7.33
+          },
+          "name": "避头尾设置",
+          "en": "Kinsoku Shori"
+        },
+        {
+          "kind": "ComboBox",
+          "label": null,
+          "rect": [
+            79.33,
+            171.33,
+            132.0,
+            21.33
+          ],
+          "enabled": true,
+          "name": "避头尾设置",
+          "en": "Kinsoku Shori",
+          "display": "JIS 严格"
+        },
+        {
+          "kind": "Edit",
+          "label": "0 点",
+          "rect": [
+            141.33,
+            145.33,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          },
+          "name": "段后间距",
+          "en": "Space After Paragraph",
+          "display": "0 点"
+        },
+        {
+          "kind": "Edit",
+          "label": "0 点",
+          "rect": [
+            32.67,
+            145.33,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          },
+          "name": "段前间距",
+          "en": "Space Before Paragraph",
+          "display": "0 点"
+        },
+        {
+          "kind": "Edit",
+          "label": "0 点",
+          "rect": [
+            32.67,
+            115.33,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          },
+          "name": "首行缩进",
+          "en": "First Line Indent",
+          "display": "0 点"
+        },
+        {
+          "kind": "Edit",
+          "label": "0 点",
+          "rect": [
+            141.33,
+            90.0,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          },
+          "name": "右缩进",
+          "en": "Right Indent",
+          "display": "0 点"
+        },
+        {
+          "kind": "Edit",
+          "label": "0 点",
+          "rect": [
+            32.67,
+            90.0,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          },
+          "name": "左缩进",
+          "en": "Left Indent",
+          "display": "0 点"
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#262626",
+        "#212121",
+        "#474747",
+        "#4D4D4D",
+        "#D6D6D6"
+      ],
+      "screenshot": "paragraph-frame.png",
+      "case": "PS-PARAGRAPH-003",
+      "originPx": [
+        1051,
+        446
+      ],
+      "containers": [
+        {
+          "kind": "OWL.TabPane",
+          "label": null,
+          "rect": [
+            0.0,
+            13.33,
+            222.0,
+            284.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.TabGroup",
+          "label": null,
+          "rect": [
+            0.0,
+            13.33,
+            222.0,
+            284.0
+          ],
+          "enabled": true
+        }
+      ],
+      "ink": [
+        {
+          "label": "折叠为图标",
+          "rect": [
+            192.0,
+            5.33,
+            6.67,
+            4.67
+          ]
+        },
+        {
+          "label": "关闭",
+          "rect": [
+            209.33,
+            4.67,
+            6.0,
+            6.0
+          ]
+        },
+        {
+          "label": "段落标签文字",
+          "rect": [
+            10.0,
+            20.67,
+            22.67,
+            10.67
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "rect": [
+            205.33,
+            24.67,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "左对齐",
+          "rect": [
+            17.33,
+            52.67,
+            23.33,
+            23.33
+          ]
+        },
+        {
+          "label": "对齐按钮 2",
+          "rect": [
+            46.0,
+            57.33,
+            14.0,
+            14.0
+          ]
+        },
+        {
+          "label": "对齐按钮 3",
+          "rect": [
+            70.0,
+            57.33,
+            14.0,
+            14.0
+          ]
+        },
+        {
+          "label": "对齐按钮 4",
+          "rect": [
+            104.0,
+            57.33,
+            14.0,
+            14.0
+          ]
+        },
+        {
+          "label": "对齐按钮 5",
+          "rect": [
+            128.0,
+            57.33,
+            14.0,
+            14.0
+          ]
+        },
+        {
+          "label": "对齐按钮 6",
+          "rect": [
+            152.0,
+            57.33,
+            14.0,
+            14.0
+          ]
+        },
+        {
+          "label": "对齐按钮 7",
+          "rect": [
+            186.0,
+            57.33,
+            14.0,
+            14.0
+          ]
+        },
+        {
+          "label": "连字",
+          "rect": [
+            11.33,
+            224.67,
+            41.33,
+            12.0
+          ]
+        },
+        {
+          "label": "项目符号",
+          "rect": [
+            5.33,
+            274.67,
+            15.33,
+            12.0
+          ]
+        },
+        {
+          "label": "编号",
+          "rect": [
+            34.0,
+            273.33,
+            15.33,
+            14.67
+          ]
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        333,
+        67
+      ],
+      "size": [
+        222.0,
+        44.67
+      ],
+      "controls": [],
+      "frequentColors": [
+        "#262626",
+        "#323232",
+        "#212121",
+        "#232323",
+        "#242424",
+        "#282828",
+        "#272727"
+      ],
+      "screenshot": "paragraph-float-fold.png",
+      "case": "PS-PARAGRAPH-006",
+      "originPx": [
+        1051,
+        446
+      ],
+      "containers": [
+        {
+          "kind": "OWL.TabPane",
+          "label": null,
+          "rect": [
+            0.0,
+            12.67,
+            222.0,
+            31.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.TabGroup",
+          "label": null,
+          "rect": [
+            0.0,
+            12.67,
+            222.0,
+            31.33
+          ],
+          "enabled": true
+        }
+      ],
+      "ink": [
+        {
+          "label": "折叠为图标",
+          "rect": [
+            192.0,
+            5.33,
+            6.67,
+            4.67
+          ]
+        },
+        {
+          "label": "关闭",
+          "rect": [
+            209.33,
+            4.67,
+            6.0,
+            6.0
+          ]
+        },
+        {
+          "label": "段落标签文字",
+          "rect": [
+            10.0,
+            20.0,
+            22.67,
+            10.67
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "rect": [
+            205.33,
+            24.0,
+            10.0,
+            7.33
+          ]
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        333,
+        446
+      ],
+      "size": [
+        222.0,
+        297.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "项目符号和编号",
+          "rect": [
+            4.67,
+            251.33,
+            91.33,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          },
+          "name": "项目符号和编号",
+          "en": "Bullets and Numbering"
+        },
+        {
+          "kind": "Static",
+          "label": "标点挤压",
+          "rect": [
+            22.0,
+            195.33,
+            54.0,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -11,
+            "px": 7.33
+          },
+          "name": "标点挤压",
+          "en": "Mojikumi"
+        },
+        {
+          "kind": "ComboBox",
+          "label": null,
+          "rect": [
+            79.33,
+            192.67,
+            132.0,
+            21.33
+          ],
+          "enabled": true,
+          "name": "标点挤压",
+          "en": "Mojikumi",
+          "display": "间距组合 2"
+        },
+        {
+          "kind": "Static",
+          "label": "避头尾设置",
+          "rect": [
+            9.33,
+            173.33,
+            66.0,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -11,
+            "px": 7.33
+          },
+          "name": "避头尾设置",
+          "en": "Kinsoku Shori"
+        },
+        {
+          "kind": "ComboBox",
+          "label": null,
+          "rect": [
+            79.33,
+            170.67,
+            132.0,
+            21.33
+          ],
+          "enabled": true,
+          "name": "避头尾设置",
+          "en": "Kinsoku Shori",
+          "display": "JIS 严格"
+        },
+        {
+          "kind": "Edit",
+          "label": "0 点",
+          "rect": [
+            141.33,
+            144.67,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          },
+          "name": "段后间距",
+          "en": "Space After Paragraph",
+          "display": "0 点"
+        },
+        {
+          "kind": "Edit",
+          "label": "0 点",
+          "rect": [
+            32.67,
+            144.67,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          },
+          "name": "段前间距",
+          "en": "Space Before Paragraph",
+          "display": "0 点"
+        },
+        {
+          "kind": "Edit",
+          "label": "0 点",
+          "rect": [
+            32.67,
+            114.67,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          },
+          "name": "首行缩进",
+          "en": "First Line Indent",
+          "display": "0 点"
+        },
+        {
+          "kind": "Edit",
+          "label": "0 点",
+          "rect": [
+            141.33,
+            89.33,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          },
+          "name": "右缩进",
+          "en": "Right Indent",
+          "display": "0 点"
+        },
+        {
+          "kind": "Edit",
+          "label": "0 点",
+          "rect": [
+            32.67,
+            89.33,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          },
+          "name": "左缩进",
+          "en": "Left Indent",
+          "display": "0 点"
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#262626",
+        "#212121",
+        "#474747",
+        "#4D4D4D",
+        "#D6D6D6"
+      ],
+      "screenshot": "paragraph-float-restored.png",
+      "case": "PS-PARAGRAPH-007",
+      "originPx": [
+        1051,
+        446
+      ],
+      "containers": [
+        {
+          "kind": "OWL.TabPane",
+          "label": null,
+          "rect": [
+            0.0,
+            12.67,
+            222.0,
+            284.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.TabGroup",
+          "label": null,
+          "rect": [
+            0.0,
+            12.67,
+            222.0,
+            284.0
+          ],
+          "enabled": true
+        }
+      ],
+      "ink": [
+        {
+          "label": "折叠为图标",
+          "rect": [
+            192.0,
+            5.33,
+            6.67,
+            4.67
+          ]
+        },
+        {
+          "label": "关闭",
+          "rect": [
+            209.33,
+            4.67,
+            6.0,
+            6.0
+          ]
+        },
+        {
+          "label": "段落标签文字",
+          "rect": [
+            10.0,
+            20.0,
+            22.67,
+            10.67
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "rect": [
+            205.33,
+            24.0,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "左对齐",
+          "rect": [
+            17.33,
+            52.0,
+            23.33,
+            23.33
+          ]
+        },
+        {
+          "label": "对齐按钮 2",
+          "rect": [
+            46.0,
+            56.67,
+            14.0,
+            14.0
+          ]
+        },
+        {
+          "label": "对齐按钮 3",
+          "rect": [
+            70.0,
+            56.67,
+            14.0,
+            14.0
+          ]
+        },
+        {
+          "label": "对齐按钮 4",
+          "rect": [
+            104.0,
+            56.67,
+            14.0,
+            14.0
+          ]
+        },
+        {
+          "label": "对齐按钮 5",
+          "rect": [
+            128.0,
+            56.67,
+            14.0,
+            14.0
+          ]
+        },
+        {
+          "label": "对齐按钮 6",
+          "rect": [
+            152.0,
+            56.67,
+            14.0,
+            14.0
+          ]
+        },
+        {
+          "label": "对齐按钮 7",
+          "rect": [
+            186.0,
+            56.67,
+            14.0,
+            14.0
+          ]
+        },
+        {
+          "label": "连字",
+          "rect": [
+            11.33,
+            224.0,
+            41.33,
+            12.0
+          ]
+        },
+        {
+          "label": "项目符号",
+          "rect": [
+            5.33,
+            274.0,
+            15.33,
+            12.0
+          ]
+        },
+        {
+          "label": "编号",
+          "rect": [
+            34.0,
+            272.67,
+            15.33,
+            14.67
+          ]
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        59,
+        83
+      ],
+      "size": [
+        39.33,
+        55.33
+      ],
+      "controls": [],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#212121",
+        "#282828",
+        "#D6D6D6",
+        "#242424",
+        "#272727"
+      ],
+      "screenshot": "paragraph-float-icon.png",
+      "case": "PS-PARAGRAPH-008",
+      "originPx": [
+        1051,
+        446
+      ],
+      "containers": [
+        {
+          "kind": "OWL.TabPane",
+          "label": null,
+          "rect": [
+            0.0,
+            12.67,
+            39.33,
+            42.0
+          ],
+          "enabled": true
+        }
+      ],
+      "ink": [
+        {
+          "label": "展开面板",
+          "rect": [
+            9.33,
+            5.33,
+            6.67,
+            4.67
+          ]
+        },
+        {
+          "label": "关闭",
+          "rect": [
+            26.67,
+            4.67,
+            6.0,
+            6.0
+          ]
+        },
+        {
+          "label": "拖动条",
+          "rect": [
+            10.0,
+            16.67,
+            18.67,
+            4.0
+          ]
+        },
+        {
+          "label": "段落图标",
+          "rect": [
+            13.33,
+            29.33,
+            11.33,
+            15.33
+          ]
+        }
+      ]
     }
   ],
   "menuGroups": [
@@ -456,5 +1419,42 @@
         "submenu": false
       }
     ]
+  ],
+  "floatEdgeProbesPx": [
+    {
+      "point": [
+        1382,
+        890
+      ],
+      "cursor": "arrow"
+    },
+    {
+      "point": [
+        1380,
+        888
+      ],
+      "cursor": "arrow"
+    },
+    {
+      "point": [
+        1377,
+        885
+      ],
+      "cursor": "arrow"
+    },
+    {
+      "point": [
+        1073,
+        890
+      ],
+      "cursor": "arrow"
+    },
+    {
+      "point": [
+        1053,
+        669
+      ],
+      "cursor": "arrow"
+    }
   ]
 }
