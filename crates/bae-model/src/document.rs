@@ -136,8 +136,8 @@ pub fn photo(stage: &Stage, source: &PrimPath) -> Option<Photo> {
     if !of_layer && !view.is_a(&PrimType::PHOTO) {
         return None;
     }
-    let photo = (source.self_and_ancestors())
-        .find(|p| stage.prim(p).is_some_and(|v| v.is_a(&PrimType::PHOTO)))?;
+    let is = |path: &PrimPath| (stage.prim(path)).is_some_and(|v| v.is_a(&PrimType::PHOTO));
+    let photo = std::iter::successors(Some(source.clone()), PrimPath::parent).find(is)?;
     let of = stage.prim(&photo)?;
     let number = |attr: &str, or: f64| match of.value(attr) {
         Some(Value::Float(v)) if v.is_finite() => *v,
