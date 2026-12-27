@@ -1299,3 +1299,38 @@ fn guides_hold_and_go() {
     assert_eq!(look(&mut hand).len(), 0);
     assert!(!hand.desk.stage.has_prim(&line));
 }
+
+/// On a locked layer nobody takes hold of them and Clear Guides leaves them; a lock further in does
+/// not keep them from being cleared (measured in Illustrator 30.4).
+#[test]
+fn guides_on_locked_layers() {
+    let mut hand = hand(Tool::Selection);
+    let first = query::layers(&hand.desk.stage, &hand.desk.drawing)[0].clone();
+    let drawing = hand.desk.drawing.clone();
+    let layer = json!({"within": drawing});
+    hand.desk.go(|cx| cx.invoke_with("art.create_layer", layer));
+    let ruled = query::layers(&hand.desk.stage, &drawing).remove(0);
+    assert_ne!(ruled, first);
+    for (layer, name, y) in [(&ruled, "kept", 330.0), (&first, "own", 500.0)] {
+        let line = json!({"within": layer, "prims": [name], "objects": [{"kind": "path",
+            "outline": [{"anchors": [[-9000.0, y], [9000.0, y]]}],
+            "set": {"guide": Value::Bool(true)}}]});
+        hand.desk.go(|cx| cx.invoke_with("art.create", line));
+    }
+    let kept = ruled.child("kept").unwrap();
+    let own = first.child("own").unwrap();
+    let lock = json!({"objects": [ruled, own], "locked": true});
+    hand.desk.go(|cx| cx.invoke_with("art.update", lock));
+    let state = hand.desk.state.clone();
+    state.lock().guide_lines.locked = false;
+    state.lock().lines.look(&hand.desk.stage, &drawing);
+    assert_eq!(state.lock().lines.all.len(), 2);
+    for y in [330.0, 500.0] {
+        hand.click([60.0, y], NONE);
+        assert_eq!(hand.selected(), "");
+    }
+    hand.desk
+        .go(|cx| super::ruled::act(cx, &mut state.lock(), super::ids::GUIDES_CLEAR));
+    let there = [&kept, &own].map(|path| hand.desk.stage.has_prim(path));
+    assert_eq!(there, [true, false]);
+}

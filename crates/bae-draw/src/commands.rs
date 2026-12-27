@@ -7,6 +7,7 @@ mod artboard;
 mod builder;
 mod cut;
 mod drawing;
+mod guides;
 mod live;
 mod look;
 mod order;
@@ -65,6 +66,7 @@ pub fn register_commands(to: &mut CommandRegistry) -> Result<(), CommandError> {
     to.register(path::SetPath)?;
     to.register(points::DeletePoints)?;
     to.register(points::CutPath)?;
+    to.register(guides::ClearGuides)?;
     to.register(text::SetArtText)?;
     to.register(text::SetArtTextStyle)?;
     to.register(paths::JoinPaths)?;
