@@ -54,6 +54,10 @@ pub struct Move<'a> {
     pub way: Way,
     /// They stay, and copies go.
     pub copies: bool,
+    /// They are taken out first and what follows moves up, as far as the tracks in step let it;
+    /// where they go is meant as it was before that. (A drag that begins with Ctrl:
+    /// PR-TIMELINE-215, 222 and 231.)
+    pub extract: bool,
 }
 
 /// A source put on tracks.
@@ -198,6 +202,8 @@ impl Draft<'_> {
             return refuse("no clip");
         };
         let by = self.snap(first + by).max(Time::ZERO) - first;
+        let last = chosen.iter().map(|c| place(c).end()).max();
+        let last = last.unwrap_or(first);
         let to = |track: usize| -> Result<usize, Refused> {
             let info = &timeline.tracks[track].info;
             if m.of.is_some_and(|kind| kind != info.kind) {
@@ -228,6 +234,19 @@ impl Draft<'_> {
         } else {
             self.take(&chosen)
         };
+        let mut by = by;
+        if m.extract && !m.copies {
+            let from: Vec<usize> = chosen.iter().map(|c| c.0).collect();
+            let along = self.in_sync(&from, true).into_iter();
+            let gaps: Vec<_> = along.map(|track| (track, first, last)).collect();
+            let closed = self.close(&gaps);
+            if closed > Time::ZERO {
+                by = match first + by >= last {
+                    true => by - closed,
+                    false => by.min(Time::ZERO),
+                };
+            }
+        }
         for p in &mut pieces {
             p.place = p.place.moved(by);
         }
@@ -418,6 +437,7 @@ impl Draft<'_> {
         let longer = (edge == Edge::Out) == (by > Time::ZERO);
         let long = Time(by.0.abs());
         if longer {
+            self.rippled(first, long);
             for (track, t) in &along {
                 self.shift(*track, *t, long);
             }
@@ -585,6 +605,9 @@ impl Draft<'_> {
             };
             let ends = |t: &usize| own.get(t).copied().unwrap_or((first.end(), was));
             if by > Time::ZERO {
+                if !along.is_empty() {
+                    self.rippled(was, by);
+                }
                 for t in &along {
                     self.shift(*t, ends(t).1, by);
                 }

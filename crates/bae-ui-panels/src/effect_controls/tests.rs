@@ -561,6 +561,8 @@ impl ControlsSide for Premiere {
             key_buttons: true,
             reset_buttons: true,
             starts_closed: true,
+            right: 6.0,
+            well: 140.0,
         }
     }
     fn value(&mut self, _: &Stage, _: &PrimPath, _: &str, _: Time) -> Option<Value> {
@@ -621,6 +623,8 @@ fn premieres_rows_keep_their_columns() {
                 p.name = format!("{name} {k}");
                 p.match_name = Some((*attr).to_owned());
                 p.flags = Default::default();
+                // (That can be reset, too.)
+                p.flags.cannot_animate = *attr == "blend";
                 p
             })
             .collect();
@@ -716,7 +720,8 @@ fn premieres_rows_keep_their_columns() {
         assert_eq!(place.height(), 21.0);
     }
     assert!((side.beside[0].top() - 21.0 - title.center().y).abs() < 15.0);
-    let ends = side.beside[0].left() - GUTTER;
+    // (PR-EFFECT-CONTROLS-101 to 104: the middle of the arrow is 14 points before the line.)
+    let ends = side.beside[0].left() - 6.0;
     for name in [
         "Motion",
         "Motion 0",

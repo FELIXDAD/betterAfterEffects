@@ -18,6 +18,7 @@ use serde_json::Value as Json;
 
 use crate::WORKSPACE;
 use crate::dialogs::Dialogs;
+use crate::effects;
 use crate::export::{self, Exports};
 use crate::habits::{Habits, params};
 use crate::mixer;
@@ -260,7 +261,17 @@ pub(crate) fn register(
     menu_bar().register(app, &|id, mut item: MenuItemSpec| {
         let id = id.strip_prefix(prefix).unwrap_or(id);
         if let Some((action, json)) = habits.line(id) {
-            (item.action, item.params) = (action.to_owned(), params(json));
+            let how = params(json);
+            let of = (action == "edit.transition").then(|| how.get("of")?.as_str());
+            (item.action, item.params) = (action.to_owned(), how.clone());
+            if program.lock().switched(action).is_some() {
+                let session = program.clone();
+                item = item.checked_when(move |_| session.lock().switched(action) == Some(true));
+            } else if let Some(of) = of.flatten() {
+                let (session, sound) = (program.clone(), of == "audio");
+                item = item
+                    .and_when(move |_| !effects::meant(&session.lock(), sound, true).is_empty());
+            }
         }
         item
     });
@@ -291,6 +302,26 @@ mod tests {
             );
             params(json);
         }
+    }
+
+    /// Every key the menus show does what its line does.
+    #[test]
+    fn the_keys_of_the_menus_are_there() {
+        let (menus, keys) = (menu_bar(), PREMIERE.keymap());
+        let mut wrong = Vec::new();
+        for shown in menus.bindings() {
+            let id = shown.action.strip_prefix(menus.prefix);
+            let id = id.unwrap_or(&shown.action);
+            let Some((action, json)) = PREMIERE.line(id) else {
+                continue;
+            };
+            let mut own = keys.bindings.iter().filter(|k| k.chord == shown.chord);
+            let does = own.any(|k| k.action == action && k.params == params(json));
+            if !does {
+                wrong.push(format!("{id}: {:?}", shown.chord));
+            }
+        }
+        assert_eq!(wrong, Vec::<String>::new());
     }
 
     /// Every menu a right click opens has its lines. (For a morning all of them were empty.)
