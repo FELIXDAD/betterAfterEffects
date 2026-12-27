@@ -68,7 +68,8 @@
             829.33,
             46.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Address Bar"
         },
         {
           "kind": "UpBand",
@@ -79,7 +80,8 @@
             36.67,
             36.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Up One Level"
         },
         {
           "kind": "TravelBand",
@@ -90,7 +92,8 @@
             101.33,
             34.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Back and Forward"
         },
         {
           "kind": "Search Box",
@@ -101,7 +104,8 @@
             204.0,
             36.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Search Box"
         },
         {
           "kind": "SysTreeView32",
@@ -112,7 +116,8 @@
             154.0,
             657.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Navigation Tree"
         },
         {
           "kind": "SHELLDLL_DefView",
@@ -123,7 +128,8 @@
             1025.33,
             657.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "File List"
         },
         {
           "kind": "Edit",
@@ -139,7 +145,8 @@
             "face": "Microsoft YaHei UI",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Folder Text"
         },
         {
           "kind": "Button",
@@ -155,7 +162,15 @@
             "face": "Microsoft YaHei UI",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Select Folder",
+          "textRect": [
+            996.0,
+            820.0,
+            60.0,
+            12.0
+          ],
+          "fill": "#333333"
         },
         {
           "kind": "Button",
@@ -171,7 +186,15 @@
             "face": "Microsoft YaHei UI",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel",
+          "textRect": [
+            1118.67,
+            820.67,
+            23.33,
+            11.33
+          ],
+          "fill": "#333333"
         },
         {
           "kind": "ScrollBar",
@@ -182,7 +205,8 @@
             17.33,
             17.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Scroll Bar or Resize Handle"
         }
       ],
       "screenshot": "dicom-files.png",
@@ -194,7 +218,16 @@
         "#E5E5E5",
         "#8B8B8B",
         "#337FC1"
-      ]
+      ],
+      "buttonLayout": {
+        "accept": "选择文件夹",
+        "buttonGap": 12.0,
+        "cancelRightInset": 25.33,
+        "cancelBottomInset": 24.67,
+        "nameTypeGapPx": null,
+        "nameTypeAxis": null,
+        "showFileList": true
+      }
     },
     {
       "sizePx": [
@@ -215,7 +248,8 @@
             1082.67,
             46.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Address Bar"
         },
         {
           "kind": "UpBand",
@@ -226,7 +260,8 @@
             36.67,
             36.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Up One Level"
         },
         {
           "kind": "TravelBand",
@@ -237,7 +272,8 @@
             101.33,
             34.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Back and Forward"
         },
         {
           "kind": "Search Box",
@@ -248,7 +284,8 @@
             204.0,
             36.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Search Box"
         },
         {
           "kind": "SysTreeView32",
@@ -259,7 +296,8 @@
             154.0,
             804.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Navigation Tree"
         },
         {
           "kind": "SHELLDLL_DefView",
@@ -270,7 +308,8 @@
             1278.67,
             804.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "File List"
         },
         {
           "kind": "Edit",
@@ -286,7 +325,8 @@
             "face": "Microsoft YaHei UI",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Folder Text"
         },
         {
           "kind": "Button",
@@ -302,7 +342,15 @@
             "face": "Microsoft YaHei UI",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Select Folder",
+          "textRect": [
+            1249.33,
+            966.67,
+            60.0,
+            12.0
+          ],
+          "fill": "#333333"
         },
         {
           "kind": "Button",
@@ -318,7 +366,15 @@
             "face": "Microsoft YaHei UI",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel",
+          "textRect": [
+            1372.0,
+            967.33,
+            23.33,
+            11.33
+          ],
+          "fill": "#333333"
         },
         {
           "kind": "ScrollBar",
@@ -329,7 +385,8 @@
             17.33,
             17.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Scroll Bar or Resize Handle"
         }
       ],
       "screenshot": "dicom-files-wide.png",
@@ -341,7 +398,16 @@
         "#E5E5E5",
         "#8B8B8B",
         "#337FC1"
-      ]
+      ],
+      "buttonLayout": {
+        "accept": "选择文件夹",
+        "buttonGap": 12.0,
+        "cancelRightInset": 25.33,
+        "cancelBottomInset": 24.67,
+        "nameTypeGapPx": null,
+        "nameTypeAxis": null,
+        "showFileList": true
+      }
     },
     {
       "sizePx": [
@@ -362,7 +428,8 @@
             254.67,
             46.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Address Bar"
         },
         {
           "kind": "UpBand",
@@ -373,7 +440,8 @@
             36.67,
             36.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Up One Level"
         },
         {
           "kind": "TravelBand",
@@ -384,7 +452,8 @@
             101.33,
             34.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Back and Forward"
         },
         {
           "kind": "Search Box",
@@ -395,7 +464,8 @@
             204.0,
             36.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Search Box"
         },
         {
           "kind": "SysTreeView32",
@@ -406,7 +476,8 @@
             154.0,
             99.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Navigation Tree"
         },
         {
           "kind": "SHELLDLL_DefView",
@@ -417,7 +488,8 @@
             450.67,
             99.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "File List"
         },
         {
           "kind": "ScrollBar",
@@ -428,7 +500,8 @@
             17.33,
             82.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Scroll Bar or Resize Handle"
         },
         {
           "kind": "ScrollBar",
@@ -439,7 +512,8 @@
             433.33,
             17.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Scroll Bar or Resize Handle"
         },
         {
           "kind": "Edit",
@@ -455,7 +529,8 @@
             "face": "Microsoft YaHei UI",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Folder Text"
         },
         {
           "kind": "Button",
@@ -471,7 +546,15 @@
             "face": "Microsoft YaHei UI",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Select Folder",
+          "textRect": [
+            421.33,
+            262.0,
+            60.0,
+            12.0
+          ],
+          "fill": "#333333"
         },
         {
           "kind": "Button",
@@ -487,7 +570,15 @@
             "face": "Microsoft YaHei UI",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel",
+          "textRect": [
+            544.0,
+            262.67,
+            23.33,
+            11.33
+          ],
+          "fill": "#333333"
         },
         {
           "kind": "ScrollBar",
@@ -498,7 +589,8 @@
             17.33,
             17.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Scroll Bar or Resize Handle"
         }
       ],
       "screenshot": "dicom-files-min.png",
@@ -510,7 +602,16 @@
         "#E5E5E5",
         "#8B8B8B",
         "#337FC1"
-      ]
+      ],
+      "buttonLayout": {
+        "accept": "选择文件夹",
+        "buttonGap": 12.0,
+        "cancelRightInset": 25.33,
+        "cancelBottomInset": 24.67,
+        "nameTypeGapPx": null,
+        "nameTypeAxis": null,
+        "showFileList": true
+      }
     }
   ]
 }
