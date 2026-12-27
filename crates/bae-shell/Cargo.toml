@@ -93,6 +93,10 @@ cc.workspace = true
 bae-cep = { workspace = true, features = ["test-signing"] }
 # Two documents sharing a project through a running hub (document tests).
 bae-hub = { path = "../../services/bae-hub" }
+# The packs, in one program with BAE.
+bae-ui-draw.workspace = true
+bae-ui-edit.workspace = true
+bae-ui-photo.workspace = true
 png.workspace = true
 # Unpacks the .aep test fixtures of bae-interop-ae (already a workspace dependency).
 flate2.workspace = true

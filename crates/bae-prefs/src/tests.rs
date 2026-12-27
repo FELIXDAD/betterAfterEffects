@@ -24,6 +24,7 @@ fn pages_in_ae_order() {
             "3D",
             "Scripting & Expressions",
             "Plug-in & Script Folders",
+            "Packs",
         ]
     );
 }
@@ -40,8 +41,8 @@ fn keys_unique_and_defaults_valid() {
     // automatic snapshot settings, the two collaborators' pointer switches,
     // the cleanup of a shared folder's logs of collaborators who left (on, days),
     // the UI skin, whether BAE draws Deep Glow and LaForge's slow effects, and the
-    // folders added for plug-ins and scripts.
-    assert_eq!(schema::all().len(), 227);
+    // folders added for plug-ins and scripts, the three packs.
+    assert_eq!(schema::all().len(), 230);
     for p in schema::all() {
         assert!(seen.insert(p.key), "duplicate key {}", p.key);
         let v = defaults.get(p.key).unwrap();

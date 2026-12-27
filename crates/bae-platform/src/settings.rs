@@ -102,6 +102,13 @@ impl<T: VersionedSettings> SettingsFile<T> {
         &self.path
     }
 
+    /// What the file says, `None` if that is nothing. Nothing is moved or told: whoever needs one
+    /// value before the program is put together looks, and the program reads it later.
+    pub fn peek(&self) -> Option<T> {
+        let text = std::fs::read_to_string(&self.path).ok()?;
+        self.decode(&text).ok().map(|loaded| loaded.value)
+    }
+
     /// Loads the settings, falling back to defaults (never fails).
     pub fn load(&self) -> Loaded<T> {
         let text = match std::fs::read_to_string(&self.path) {

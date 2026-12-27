@@ -313,3 +313,23 @@ fn skins_duplicate_export_import_and_delete() {
     assert!(draft.custom_skin(&second).is_none());
     assert!(draft.custom_skin(&id).is_some());
 }
+
+/// A page this program has nothing for is not in the list, and Previous and Next pass it over.
+#[test]
+fn a_page_left_out_is_passed_over() {
+    let at = |id: &str| PAGES.iter().position(|p| p.id == id).unwrap();
+    let mut dialog = SettingsDialog::default().without_page("packs");
+    dialog.open(Some("packs"), &Preferences::default());
+    assert_eq!(dialog.page(), PAGES[0].id);
+    let round: Vec<_> = PAGES
+        .iter()
+        .map(|_| {
+            dialog.page = dialog.next_page(1);
+            dialog.page()
+        })
+        .collect();
+    assert!(!round.contains(&"packs") && round.contains(&"folders"));
+    dialog.page = (at("packs") + 1) % PAGES.len();
+    dialog.page = dialog.next_page(PAGES.len() - 1);
+    assert_eq!(dialog.page(), "folders");
+}

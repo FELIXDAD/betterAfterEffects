@@ -10,5 +10,6 @@ fn main() -> std::process::ExitCode {
         modules: |app| {
             app.add_module(bae_ui_photo::PhotoUiModule);
         },
+        packs: &[],
     })
 }
