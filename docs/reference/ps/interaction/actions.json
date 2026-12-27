@@ -84,7 +84,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "ScrollBar",
@@ -95,7 +96,8 @@
             16.0,
             88.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Vertical Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -133,7 +135,8 @@
             129.33,
             6.67,
             6.67
-          ]
+          ],
+          "en": "Stop"
         },
         {
           "label": "记录",
@@ -142,7 +145,8 @@
             128.0,
             9.33,
             9.33
-          ]
+          ],
+          "en": "Record"
         },
         {
           "label": "播放",
@@ -151,7 +155,8 @@
             128.0,
             8.67,
             9.33
-          ]
+          ],
+          "en": "Play"
         },
         {
           "label": "新建组",
@@ -160,7 +165,8 @@
             127.33,
             12.0,
             10.67
-          ]
+          ],
+          "en": "New Set"
         },
         {
           "label": "新建动作",
@@ -169,7 +175,8 @@
             126.67,
             11.33,
             12.0
-          ]
+          ],
+          "en": "New Action"
         },
         {
           "label": "删除",
@@ -178,9 +185,254 @@
             126.67,
             10.67,
             12.0
+          ],
+          "en": "Delete"
+        }
+      ],
+      "ink": [
+        {
+          "label": "历史记录文字",
+          "en": "History Tab",
+          "rect": [
+            10.0,
+            7.33,
+            44.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "动作文字",
+          "en": "Actions Tab",
+          "rect": [
+            72.0,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "注释文字",
+          "en": "Notes Tab",
+          "rect": [
+            110.67,
+            6.67,
+            22.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            205.33,
+            11.33,
+            9.33,
+            7.33
+          ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            224.0,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            235.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "默认动作组启用",
+          "en": "Default Actions Enabled",
+          "rect": [
+            8.0,
+            38.0,
+            9.33,
+            8.0
+          ],
+          "checked": true
+        },
+        {
+          "label": "默认动作组对话框",
+          "en": "Default Actions Dialog",
+          "rect": [
+            28.0,
+            36.0,
+            11.33,
+            11.33
+          ]
+        },
+        {
+          "label": "默认动作组箭头",
+          "en": "Default Actions Disclosure",
+          "rect": [
+            48.67,
+            39.33,
+            8.67,
+            4.67
+          ],
+          "expanded": true
+        },
+        {
+          "label": "组文件夹",
+          "en": "Set Folder",
+          "rect": [
+            64.67,
+            36.0,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "默认动作组文字",
+          "en": "Default Actions Label",
+          "rect": [
+            88.67,
+            36.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "动作 1启用",
+          "en": "Action 1 Enabled",
+          "rect": [
+            8.0,
+            58.0,
+            9.33,
+            8.0
+          ],
+          "checked": true
+        },
+        {
+          "label": "动作 1对话框",
+          "en": "Action 1 Dialog",
+          "rect": [
+            28.0,
+            56.0,
+            11.33,
+            11.33
+          ]
+        },
+        {
+          "label": "动作 1箭头",
+          "en": "Action 1 Disclosure",
+          "rect": [
+            66.67,
+            57.33,
+            3.33,
+            10.0
+          ],
+          "expanded": false
+        },
+        {
+          "label": "动作 1文字",
+          "en": "Action 1 Label",
+          "rect": [
+            82.0,
+            56.0,
+            89.33,
+            11.33
+          ]
+        },
+        {
+          "label": "动作 2启用",
+          "en": "Action 2 Enabled",
+          "rect": [
+            8.0,
+            78.0,
+            9.33,
+            8.0
+          ],
+          "checked": true
+        },
+        {
+          "label": "动作 2对话框",
+          "en": "Action 2 Dialog",
+          "rect": [
+            28.0,
+            76.0,
+            11.33,
+            11.33
+          ]
+        },
+        {
+          "label": "动作 2箭头",
+          "en": "Action 2 Disclosure",
+          "rect": [
+            66.67,
+            77.33,
+            3.33,
+            10.0
+          ],
+          "expanded": false
+        },
+        {
+          "label": "动作 2文字",
+          "en": "Action 2 Label",
+          "rect": [
+            82.0,
+            76.0,
+            100.0,
+            11.33
+          ]
+        },
+        {
+          "label": "动作 3启用",
+          "en": "Action 3 Enabled",
+          "rect": [
+            8.0,
+            98.0,
+            9.33,
+            8.0
+          ],
+          "checked": true
+        },
+        {
+          "label": "动作 3对话框",
+          "en": "Action 3 Dialog",
+          "rect": [
+            26.67,
+            96.0,
+            13.33,
+            12.67
+          ]
+        },
+        {
+          "label": "动作 3箭头",
+          "en": "Action 3 Disclosure",
+          "rect": [
+            66.67,
+            97.33,
+            3.33,
+            10.0
+          ],
+          "expanded": false
+        },
+        {
+          "label": "动作 3文字",
+          "en": "Action 3 Label",
+          "rect": [
+            82.0,
+            96.0,
+            100.0,
+            11.33
           ]
         }
-      ]
+      ],
+      "containers": []
     },
     {
       "sizePx": [
@@ -201,7 +453,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "ScrollBar",
@@ -212,7 +465,8 @@
             16.0,
             88.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Vertical Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -250,7 +504,8 @@
             129.33,
             6.67,
             6.67
-          ]
+          ],
+          "en": "Stop"
         },
         {
           "label": "记录",
@@ -259,7 +514,8 @@
             128.0,
             9.33,
             9.33
-          ]
+          ],
+          "en": "Record"
         },
         {
           "label": "播放",
@@ -268,7 +524,8 @@
             128.0,
             8.67,
             9.33
-          ]
+          ],
+          "en": "Play"
         },
         {
           "label": "新建组",
@@ -277,7 +534,8 @@
             127.33,
             12.0,
             10.67
-          ]
+          ],
+          "en": "New Set"
         },
         {
           "label": "新建动作",
@@ -286,7 +544,8 @@
             126.67,
             11.33,
             12.0
-          ]
+          ],
+          "en": "New Action"
         },
         {
           "label": "删除",
@@ -295,9 +554,254 @@
             126.67,
             10.67,
             12.0
+          ],
+          "en": "Delete"
+        }
+      ],
+      "ink": [
+        {
+          "label": "历史记录文字",
+          "en": "History Tab",
+          "rect": [
+            10.0,
+            7.33,
+            44.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "动作文字",
+          "en": "Actions Tab",
+          "rect": [
+            72.0,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "注释文字",
+          "en": "Notes Tab",
+          "rect": [
+            110.67,
+            6.67,
+            22.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            205.33,
+            11.33,
+            9.33,
+            7.33
+          ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            224.0,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            235.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "默认动作组启用",
+          "en": "Default Actions Enabled",
+          "rect": [
+            8.0,
+            38.0,
+            9.33,
+            8.0
+          ],
+          "checked": true
+        },
+        {
+          "label": "默认动作组对话框",
+          "en": "Default Actions Dialog",
+          "rect": [
+            28.0,
+            36.0,
+            11.33,
+            11.33
+          ]
+        },
+        {
+          "label": "默认动作组箭头",
+          "en": "Default Actions Disclosure",
+          "rect": [
+            48.67,
+            39.33,
+            8.67,
+            4.67
+          ],
+          "expanded": true
+        },
+        {
+          "label": "组文件夹",
+          "en": "Set Folder",
+          "rect": [
+            64.67,
+            36.0,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "默认动作组文字",
+          "en": "Default Actions Label",
+          "rect": [
+            88.67,
+            36.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "动作 1启用",
+          "en": "Action 1 Enabled",
+          "rect": [
+            8.0,
+            58.0,
+            9.33,
+            8.0
+          ],
+          "checked": true
+        },
+        {
+          "label": "动作 1对话框",
+          "en": "Action 1 Dialog",
+          "rect": [
+            28.0,
+            56.0,
+            11.33,
+            11.33
+          ]
+        },
+        {
+          "label": "动作 1箭头",
+          "en": "Action 1 Disclosure",
+          "rect": [
+            66.67,
+            57.33,
+            3.33,
+            10.0
+          ],
+          "expanded": false
+        },
+        {
+          "label": "动作 1文字",
+          "en": "Action 1 Label",
+          "rect": [
+            82.0,
+            56.0,
+            89.33,
+            11.33
+          ]
+        },
+        {
+          "label": "动作 2启用",
+          "en": "Action 2 Enabled",
+          "rect": [
+            8.0,
+            78.0,
+            9.33,
+            8.0
+          ],
+          "checked": true
+        },
+        {
+          "label": "动作 2对话框",
+          "en": "Action 2 Dialog",
+          "rect": [
+            28.0,
+            76.0,
+            11.33,
+            11.33
+          ]
+        },
+        {
+          "label": "动作 2箭头",
+          "en": "Action 2 Disclosure",
+          "rect": [
+            66.67,
+            77.33,
+            3.33,
+            10.0
+          ],
+          "expanded": false
+        },
+        {
+          "label": "动作 2文字",
+          "en": "Action 2 Label",
+          "rect": [
+            82.0,
+            76.0,
+            100.0,
+            11.33
+          ]
+        },
+        {
+          "label": "动作 3启用",
+          "en": "Action 3 Enabled",
+          "rect": [
+            8.0,
+            98.0,
+            9.33,
+            8.0
+          ],
+          "checked": true
+        },
+        {
+          "label": "动作 3对话框",
+          "en": "Action 3 Dialog",
+          "rect": [
+            26.67,
+            96.0,
+            13.33,
+            12.67
+          ]
+        },
+        {
+          "label": "动作 3箭头",
+          "en": "Action 3 Disclosure",
+          "rect": [
+            66.67,
+            97.33,
+            3.33,
+            10.0
+          ],
+          "expanded": false
+        },
+        {
+          "label": "动作 3文字",
+          "en": "Action 3 Label",
+          "rect": [
+            82.0,
+            96.0,
+            100.0,
+            11.33
           ]
         }
-      ]
+      ],
+      "containers": []
     },
     {
       "sizePx": [
@@ -318,7 +822,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "ScrollBar",
@@ -329,7 +834,8 @@
             16.0,
             88.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Vertical Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -367,7 +873,8 @@
             129.33,
             6.67,
             6.67
-          ]
+          ],
+          "en": "Stop"
         },
         {
           "label": "记录",
@@ -376,7 +883,8 @@
             128.0,
             9.33,
             9.33
-          ]
+          ],
+          "en": "Record"
         },
         {
           "label": "播放",
@@ -385,7 +893,8 @@
             128.0,
             8.67,
             9.33
-          ]
+          ],
+          "en": "Play"
         },
         {
           "label": "新建组",
@@ -394,7 +903,8 @@
             127.33,
             12.0,
             10.67
-          ]
+          ],
+          "en": "New Set"
         },
         {
           "label": "新建动作",
@@ -403,7 +913,8 @@
             126.67,
             11.33,
             12.0
-          ]
+          ],
+          "en": "New Action"
         },
         {
           "label": "删除",
@@ -412,9 +923,254 @@
             126.67,
             10.67,
             12.0
+          ],
+          "en": "Delete"
+        }
+      ],
+      "ink": [
+        {
+          "label": "历史记录文字",
+          "en": "History Tab",
+          "rect": [
+            10.0,
+            7.33,
+            44.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "动作文字",
+          "en": "Actions Tab",
+          "rect": [
+            72.0,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "注释文字",
+          "en": "Notes Tab",
+          "rect": [
+            110.67,
+            6.67,
+            22.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            476.0,
+            11.33,
+            9.33,
+            7.33
+          ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            494.67,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            505.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "默认动作组启用",
+          "en": "Default Actions Enabled",
+          "rect": [
+            8.0,
+            38.0,
+            9.33,
+            8.0
+          ],
+          "checked": true
+        },
+        {
+          "label": "默认动作组对话框",
+          "en": "Default Actions Dialog",
+          "rect": [
+            28.0,
+            36.0,
+            11.33,
+            11.33
+          ]
+        },
+        {
+          "label": "默认动作组箭头",
+          "en": "Default Actions Disclosure",
+          "rect": [
+            48.67,
+            39.33,
+            8.67,
+            4.67
+          ],
+          "expanded": true
+        },
+        {
+          "label": "组文件夹",
+          "en": "Set Folder",
+          "rect": [
+            64.67,
+            36.0,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "默认动作组文字",
+          "en": "Default Actions Label",
+          "rect": [
+            88.67,
+            36.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "动作 1启用",
+          "en": "Action 1 Enabled",
+          "rect": [
+            8.0,
+            58.0,
+            9.33,
+            8.0
+          ],
+          "checked": true
+        },
+        {
+          "label": "动作 1对话框",
+          "en": "Action 1 Dialog",
+          "rect": [
+            28.0,
+            56.0,
+            11.33,
+            11.33
+          ]
+        },
+        {
+          "label": "动作 1箭头",
+          "en": "Action 1 Disclosure",
+          "rect": [
+            66.67,
+            57.33,
+            3.33,
+            10.0
+          ],
+          "expanded": false
+        },
+        {
+          "label": "动作 1文字",
+          "en": "Action 1 Label",
+          "rect": [
+            82.0,
+            56.0,
+            89.33,
+            11.33
+          ]
+        },
+        {
+          "label": "动作 2启用",
+          "en": "Action 2 Enabled",
+          "rect": [
+            8.0,
+            78.0,
+            9.33,
+            8.0
+          ],
+          "checked": true
+        },
+        {
+          "label": "动作 2对话框",
+          "en": "Action 2 Dialog",
+          "rect": [
+            28.0,
+            76.0,
+            11.33,
+            11.33
+          ]
+        },
+        {
+          "label": "动作 2箭头",
+          "en": "Action 2 Disclosure",
+          "rect": [
+            66.67,
+            77.33,
+            3.33,
+            10.0
+          ],
+          "expanded": false
+        },
+        {
+          "label": "动作 2文字",
+          "en": "Action 2 Label",
+          "rect": [
+            82.0,
+            76.0,
+            100.0,
+            11.33
+          ]
+        },
+        {
+          "label": "动作 3启用",
+          "en": "Action 3 Enabled",
+          "rect": [
+            8.0,
+            98.0,
+            9.33,
+            8.0
+          ],
+          "checked": true
+        },
+        {
+          "label": "动作 3对话框",
+          "en": "Action 3 Dialog",
+          "rect": [
+            26.67,
+            96.0,
+            13.33,
+            12.67
+          ]
+        },
+        {
+          "label": "动作 3箭头",
+          "en": "Action 3 Disclosure",
+          "rect": [
+            66.67,
+            97.33,
+            3.33,
+            10.0
+          ],
+          "expanded": false
+        },
+        {
+          "label": "动作 3文字",
+          "en": "Action 3 Label",
+          "rect": [
+            82.0,
+            96.0,
+            100.0,
+            11.33
           ]
         }
-      ]
+      ],
+      "containers": []
     },
     {
       "sizePx": [
