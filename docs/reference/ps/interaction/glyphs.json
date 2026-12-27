@@ -84,7 +84,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "ScrollBar",
@@ -95,7 +96,8 @@
             16.0,
             110.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "ComboBox",
@@ -106,7 +108,11 @@
             204.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Glyph Range",
+          "field": "字形范围",
+          "display": "完整字体",
+          "displayEn": "Entire Font"
         },
         {
           "kind": "Edit",
@@ -122,7 +128,11 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Font Style",
+          "field": "样式",
+          "display": "-",
+          "displayEn": "-"
         },
         {
           "kind": "Edit",
@@ -138,7 +148,11 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Font Family",
+          "field": "字体",
+          "display": "Adobe 黑体 Std",
+          "displayEn": "Adobe Heiti Std"
         }
       ],
       "frequentColors": [
@@ -186,7 +200,8 @@
             242.0,
             10.0,
             5.33
-          ]
+          ],
+          "en": "Zoom Out"
         },
         {
           "label": "滑块",
@@ -195,7 +210,8 @@
             238.0,
             98.67,
             12.67
-          ]
+          ],
+          "en": "Zoom Slider"
         },
         {
           "label": "放大",
@@ -204,7 +220,8 @@
             239.33,
             16.67,
             7.33
-          ]
+          ],
+          "en": "Zoom In"
         },
         {
           "label": "减小字号",
@@ -213,7 +230,8 @@
             238.67,
             13.33,
             9.33
-          ]
+          ],
+          "en": "Decrease Font Size"
         },
         {
           "label": "增大字号",
@@ -222,7 +240,178 @@
             238.67,
             13.33,
             9.33
+          ],
+          "en": "Increase Font Size"
+        }
+      ],
+      "grid": {
+        "columns": 8,
+        "completeRows": 3,
+        "step": [
+          36.0,
+          36.0
+        ],
+        "dividerWidth": 0.67,
+        "dividerColor": "#8F8F8F",
+        "firstVerticalLine": 35.33,
+        "firstHorizontalLine": 154.67
+      },
+      "ink": [
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            290.67,
+            11.33,
+            10.0,
+            7.33
           ]
+        },
+        {
+          "label": "字形标签",
+          "en": "Glyphs Tab",
+          "rect": [
+            10.0,
+            7.33,
+            22.67,
+            10.0
+          ]
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            261.33,
+            11.33,
+            9.33,
+            7.33
+          ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            280.0,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "字体文字",
+          "en": "Font Family Value",
+          "rect": [
+            8.0,
+            74.67,
+            74.0,
+            10.67
+          ]
+        },
+        {
+          "label": "字体下拉箭头",
+          "en": "Font Family Arrow",
+          "rect": [
+            136.0,
+            80.0,
+            6.0,
+            4.0
+          ]
+        },
+        {
+          "label": "样式文字",
+          "en": "Font Style Value",
+          "rect": [
+            161.33,
+            80.0,
+            4.0,
+            0.67
+          ]
+        },
+        {
+          "label": "样式下拉箭头",
+          "en": "Font Style Arrow",
+          "rect": [
+            290.0,
+            80.0,
+            6.0,
+            4.0
+          ]
+        },
+        {
+          "label": "字形范围文字",
+          "en": "Glyph Range Value",
+          "rect": [
+            14.67,
+            100.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "字形范围下拉箭头",
+          "en": "Glyph Range Arrow",
+          "rect": [
+            198.67,
+            105.33,
+            6.67,
+            4.0
+          ]
+        },
+        {
+          "label": "滑块手柄",
+          "en": "Zoom Thumb",
+          "rect": [
+            36.67,
+            241.33,
+            10.0,
+            9.33
+          ]
+        }
+      ],
+      "containers": [
+        {
+          "label": "最近字形区",
+          "en": "Recent Glyphs",
+          "rect": [
+            0.67,
+            30.67,
+            288.67,
+            35.33
+          ],
+          "background": "#E2E2E2"
+        },
+        {
+          "label": "字形网格区",
+          "en": "Glyph Grid",
+          "rect": [
+            0.67,
+            120.0,
+            288.67,
+            110.67
+          ],
+          "background": "#E2E2E2"
+        },
+        {
+          "label": "首格黑色标记",
+          "en": "First Cell Black Mark",
+          "rect": [
+            32.0,
+            151.33,
+            3.33,
+            3.33
+          ],
+          "background": "#000000"
+        },
+        {
+          "label": "滑轨",
+          "en": "Zoom Track",
+          "rect": [
+            32.67,
+            238.0,
+            98.67,
+            3.33
+          ],
+          "background": "#575757"
         }
       ]
     },
@@ -245,7 +434,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "ScrollBar",
@@ -256,7 +446,8 @@
             16.0,
             110.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "ComboBox",
@@ -267,7 +458,11 @@
             204.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Glyph Range",
+          "field": "字形范围",
+          "display": "完整字体",
+          "displayEn": "Entire Font"
         },
         {
           "kind": "Edit",
@@ -283,7 +478,11 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Font Style",
+          "field": "样式",
+          "display": "-",
+          "displayEn": "-"
         },
         {
           "kind": "Edit",
@@ -299,7 +498,11 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Font Family",
+          "field": "字体",
+          "display": "Adobe 黑体 Std",
+          "displayEn": "Adobe Heiti Std"
         }
       ],
       "frequentColors": [
@@ -347,7 +550,8 @@
             242.0,
             10.0,
             5.33
-          ]
+          ],
+          "en": "Zoom Out"
         },
         {
           "label": "滑块",
@@ -356,7 +560,8 @@
             238.0,
             98.67,
             12.67
-          ]
+          ],
+          "en": "Zoom Slider"
         },
         {
           "label": "放大",
@@ -365,7 +570,8 @@
             239.33,
             16.67,
             7.33
-          ]
+          ],
+          "en": "Zoom In"
         },
         {
           "label": "减小字号",
@@ -374,7 +580,8 @@
             238.67,
             13.33,
             9.33
-          ]
+          ],
+          "en": "Decrease Font Size"
         },
         {
           "label": "增大字号",
@@ -383,7 +590,178 @@
             238.67,
             13.33,
             9.33
+          ],
+          "en": "Increase Font Size"
+        }
+      ],
+      "grid": {
+        "columns": 8,
+        "completeRows": 3,
+        "step": [
+          36.0,
+          36.0
+        ],
+        "dividerWidth": 0.67,
+        "dividerColor": "#8F8F8F",
+        "firstVerticalLine": 35.33,
+        "firstHorizontalLine": 154.67
+      },
+      "ink": [
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            290.67,
+            11.33,
+            10.0,
+            7.33
           ]
+        },
+        {
+          "label": "字形标签",
+          "en": "Glyphs Tab",
+          "rect": [
+            10.0,
+            7.33,
+            22.67,
+            10.0
+          ]
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            261.33,
+            11.33,
+            9.33,
+            7.33
+          ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            280.0,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "字体文字",
+          "en": "Font Family Value",
+          "rect": [
+            8.0,
+            74.67,
+            74.0,
+            10.67
+          ]
+        },
+        {
+          "label": "字体下拉箭头",
+          "en": "Font Family Arrow",
+          "rect": [
+            136.0,
+            80.0,
+            6.0,
+            4.0
+          ]
+        },
+        {
+          "label": "样式文字",
+          "en": "Font Style Value",
+          "rect": [
+            161.33,
+            80.0,
+            4.0,
+            0.67
+          ]
+        },
+        {
+          "label": "样式下拉箭头",
+          "en": "Font Style Arrow",
+          "rect": [
+            290.0,
+            80.0,
+            6.0,
+            4.0
+          ]
+        },
+        {
+          "label": "字形范围文字",
+          "en": "Glyph Range Value",
+          "rect": [
+            14.67,
+            100.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "字形范围下拉箭头",
+          "en": "Glyph Range Arrow",
+          "rect": [
+            198.67,
+            105.33,
+            6.67,
+            4.0
+          ]
+        },
+        {
+          "label": "滑块手柄",
+          "en": "Zoom Thumb",
+          "rect": [
+            36.67,
+            241.33,
+            10.0,
+            9.33
+          ]
+        }
+      ],
+      "containers": [
+        {
+          "label": "最近字形区",
+          "en": "Recent Glyphs",
+          "rect": [
+            0.67,
+            30.67,
+            288.67,
+            35.33
+          ],
+          "background": "#E2E2E2"
+        },
+        {
+          "label": "字形网格区",
+          "en": "Glyph Grid",
+          "rect": [
+            0.67,
+            120.0,
+            288.67,
+            110.67
+          ],
+          "background": "#E2E2E2"
+        },
+        {
+          "label": "首格黑色标记",
+          "en": "First Cell Black Mark",
+          "rect": [
+            32.0,
+            151.33,
+            3.33,
+            3.33
+          ],
+          "background": "#000000"
+        },
+        {
+          "label": "滑轨",
+          "en": "Zoom Track",
+          "rect": [
+            32.67,
+            238.0,
+            98.67,
+            3.33
+          ],
+          "background": "#575757"
         }
       ]
     },
@@ -406,7 +784,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "ScrollBar",
@@ -417,7 +796,8 @@
             16.0,
             110.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "ComboBox",
@@ -428,7 +808,11 @@
             204.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Glyph Range",
+          "field": "字形范围",
+          "display": "完整字体",
+          "displayEn": "Entire Font"
         },
         {
           "kind": "Edit",
@@ -444,7 +828,11 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Font Style",
+          "field": "样式",
+          "display": "-",
+          "displayEn": "-"
         },
         {
           "kind": "Edit",
@@ -460,7 +848,11 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Font Family",
+          "field": "字体",
+          "display": "Adobe 黑体 Std",
+          "displayEn": "Adobe Heiti Std"
         }
       ],
       "frequentColors": [
@@ -508,7 +900,8 @@
             242.0,
             10.0,
             5.33
-          ]
+          ],
+          "en": "Zoom Out"
         },
         {
           "label": "滑块",
@@ -517,7 +910,8 @@
             238.0,
             98.67,
             12.67
-          ]
+          ],
+          "en": "Zoom Slider"
         },
         {
           "label": "放大",
@@ -526,7 +920,8 @@
             239.33,
             16.67,
             7.33
-          ]
+          ],
+          "en": "Zoom In"
         },
         {
           "label": "减小字号",
@@ -535,7 +930,8 @@
             238.67,
             13.33,
             9.33
-          ]
+          ],
+          "en": "Decrease Font Size"
         },
         {
           "label": "增大字号",
@@ -544,7 +940,178 @@
             238.67,
             13.33,
             9.33
+          ],
+          "en": "Increase Font Size"
+        }
+      ],
+      "grid": {
+        "columns": 14,
+        "completeRows": 3,
+        "step": [
+          36.0,
+          36.0
+        ],
+        "dividerWidth": 0.67,
+        "dividerColor": "#8F8F8F",
+        "firstVerticalLine": 35.33,
+        "firstHorizontalLine": 154.67
+      },
+      "ink": [
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            505.33,
+            11.33,
+            10.0,
+            7.33
           ]
+        },
+        {
+          "label": "字形标签",
+          "en": "Glyphs Tab",
+          "rect": [
+            10.0,
+            7.33,
+            22.67,
+            10.0
+          ]
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            476.0,
+            11.33,
+            9.33,
+            7.33
+          ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            494.67,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "字体文字",
+          "en": "Font Family Value",
+          "rect": [
+            8.0,
+            74.67,
+            74.0,
+            10.67
+          ]
+        },
+        {
+          "label": "字体下拉箭头",
+          "en": "Font Family Arrow",
+          "rect": [
+            136.0,
+            80.0,
+            6.0,
+            4.0
+          ]
+        },
+        {
+          "label": "样式文字",
+          "en": "Font Style Value",
+          "rect": [
+            161.33,
+            80.0,
+            4.0,
+            0.67
+          ]
+        },
+        {
+          "label": "样式下拉箭头",
+          "en": "Font Style Arrow",
+          "rect": [
+            290.0,
+            80.0,
+            6.0,
+            4.0
+          ]
+        },
+        {
+          "label": "字形范围文字",
+          "en": "Glyph Range Value",
+          "rect": [
+            14.67,
+            100.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "字形范围下拉箭头",
+          "en": "Glyph Range Arrow",
+          "rect": [
+            198.67,
+            105.33,
+            6.67,
+            4.0
+          ]
+        },
+        {
+          "label": "滑块手柄",
+          "en": "Zoom Thumb",
+          "rect": [
+            36.67,
+            241.33,
+            10.0,
+            9.33
+          ]
+        }
+      ],
+      "containers": [
+        {
+          "label": "最近字形区",
+          "en": "Recent Glyphs",
+          "rect": [
+            0.67,
+            30.67,
+            504.0,
+            35.33
+          ],
+          "background": "#E2E2E2"
+        },
+        {
+          "label": "字形网格区",
+          "en": "Glyph Grid",
+          "rect": [
+            0.67,
+            120.0,
+            504.0,
+            110.67
+          ],
+          "background": "#E2E2E2"
+        },
+        {
+          "label": "首格黑色标记",
+          "en": "First Cell Black Mark",
+          "rect": [
+            32.0,
+            151.33,
+            3.33,
+            3.33
+          ],
+          "background": "#000000"
+        },
+        {
+          "label": "滑轨",
+          "en": "Zoom Track",
+          "rect": [
+            32.67,
+            238.0,
+            98.67,
+            3.33
+          ],
+          "background": "#575757"
         }
       ]
     },
