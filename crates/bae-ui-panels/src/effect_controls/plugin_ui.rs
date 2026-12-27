@@ -24,7 +24,7 @@ const LEFT: f32 = 47.0;
 
 /// What a drawing depends on.
 #[derive(Clone, PartialEq)]
-pub(crate) struct Look {
+pub struct Look {
     /// Every value of the effect, and what the plug-in keeps besides them: it
     /// may draw any of them.
     pub values: Vec<Option<Value>>,
@@ -39,7 +39,7 @@ pub(crate) struct Look {
 
 /// One control, or an effect's handles, from one frame to the next.
 #[derive(Default)]
-pub(crate) struct Own {
+pub struct Own {
     texture: Option<TextureHandle>,
     /// Where the texture is, in the coordinates of the frame.
     region: Rect2,
@@ -102,7 +102,7 @@ impl Pass {
 type Rect2 = [i32; 4];
 
 /// What is asked about, in this frame.
-pub(crate) struct Asked<'a> {
+pub struct Asked<'a> {
     pub effect: &'a PrimPath,
     /// The parameter's disk id, or [`drawn::HANDLES`].
     pub param: u32,
@@ -119,7 +119,7 @@ pub(crate) struct Asked<'a> {
 }
 
 /// What BAE looks like now, with the skin or the Color Theme.
-pub(crate) fn interface() -> Interface {
+pub fn interface() -> Interface {
     let now = |c: Color32| {
         let [r, g, b, _] = theme::shade(c).to_array();
         [r, g, b]
@@ -153,7 +153,7 @@ pub(super) fn show(ui: &mut Ui, cx: &mut PanelContext<'_>, own: &mut Own, contro
     let height = if own.empty { 0.0 } else { control.height };
     let (area, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     let left = ui.max_rect().left() + LEFT;
-    let right = (ui.max_rect().right() - super::controls::GUTTER).max(left + 40.0);
+    let right = (ui.max_rect().right() - super::GUTTER).max(left + 40.0);
     let rect = Rect::from_min_max(pos2(left, area.top()), pos2(right, area.bottom()));
     // No rule between the row and its control.
     let rule = Rect::from_min_max(area.min - vec2(0.0, 1.0), area.right_top());
@@ -191,24 +191,18 @@ pub(super) fn show(ui: &mut Ui, cx: &mut PanelContext<'_>, own: &mut Own, contro
 
 impl Own {
     /// The plug-in draws no handles, whatever the values are.
-    pub(crate) fn is_never(&self) -> bool {
+    pub fn is_never(&self) -> bool {
         self.never
     }
 
     /// The button is down on it.
-    pub(crate) fn is_held(&self) -> bool {
+    pub fn is_held(&self) -> bool {
         self.held
     }
 
     /// Takes the plug-in's answer, and tells it what the user does. `takes`: a
     /// press now is for it.
-    pub(crate) fn step(
-        &mut self,
-        ui: &Ui,
-        cx: &mut PanelContext<'_>,
-        asked: Asked<'_>,
-        takes: bool,
-    ) {
+    pub fn step(&mut self, ui: &Ui, cx: &mut PanelContext<'_>, asked: Asked<'_>, takes: bool) {
         let panel = {
             use std::hash::{BuildHasher as _, BuildHasherDefault, DefaultHasher};
             BuildHasherDefault::<DefaultHasher>::default().hash_one(cx.panel.as_str())
@@ -283,13 +277,7 @@ impl Own {
 
     /// Draws it at `origin`. `over`: how the panel shows the composition now;
     /// until the plug-in has drawn its handles again they go along with it.
-    pub(crate) fn paint(
-        &self,
-        painter: &egui::Painter,
-        origin: Pos2,
-        over: Option<Over>,
-        tint: Color32,
-    ) {
+    pub fn paint(&self, painter: &egui::Painter, origin: Pos2, over: Option<Over>, tint: Color32) {
         let Some(texture) = self.texture.as_ref().filter(|_| !self.empty) else {
             return;
         };
@@ -315,7 +303,7 @@ impl Own {
     /// Whether the plug-in would take hold of something at `at`, in the
     /// coordinates of the frame: it said so, or something is drawn within a few
     /// points.
-    pub(crate) fn is_near(&self, at: egui::Vec2) -> bool {
+    pub fn is_near(&self, at: egui::Vec2) -> bool {
         const NEAR: i32 = 5;
         if self.on
             && let Some(([x, y], _)) = self.hovered
@@ -368,9 +356,8 @@ impl Own {
             (self.undrawn, self.empty) = (None, true);
             return;
         };
-        let image = crate::ae_panels::character::with_fonts(|fonts| {
-            rasterize(&answer.drawing, region, scale, fonts)
-        });
+        let image =
+            crate::fonts::with_fonts(|fonts| rasterize(&answer.drawing, region, scale, fonts));
         let Some(image) = image else {
             // The fonts are being read, right after BAE started.
             ui.ctx().request_repaint_after(Duration::from_millis(100));
@@ -478,7 +465,7 @@ impl Own {
 
 /// The colour picker a plug-in asked for. In every frame Effect Controls is
 /// open, whichever effect it shows.
-pub(crate) fn color_picker(ui: &Ui) {
+pub fn color_picker(ui: &Ui) {
     let Some((number, title, from)) = drawn::picking() else {
         return;
     };

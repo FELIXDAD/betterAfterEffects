@@ -299,8 +299,14 @@ fn particle_world(id: u32, read: Read<'_>) -> bool {
 /// AE's name for a row another parameter renames: Transform's first scale
 /// row is Scale while Uniform Scale is on.
 pub(super) fn label(match_name: &str, id: u32, read: Read<'_>) -> Option<String> {
-    (match_name == "ADBE Geometry2" && id == 3 && on(read, 11))
-        .then(|| if super::chinese() { "缩放" } else { "Scale" }.into())
+    (match_name == "ADBE Geometry2" && id == 3 && on(read, 11)).then(|| {
+        if crate::effects::chinese() {
+            "缩放"
+        } else {
+            "Scale"
+        }
+        .into()
+    })
 }
 
 /// Whether AE leaves the row's name blank: Transform's second scale row while

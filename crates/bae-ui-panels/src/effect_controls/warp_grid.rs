@@ -1,5 +1,5 @@
 //! Editable normalized displacement lattice for Mesh Warp.
-use crate::common::Edit;
+use crate::values::Edit;
 use bae_model::Value;
 use bae_ui::theme::color;
 use egui::{Pos2, Sense, Ui, Vec2, pos2, vec2};

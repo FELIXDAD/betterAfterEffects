@@ -243,6 +243,7 @@ pub(crate) fn all() -> Vec<(&'static str, &'static str)> {
         crate::actions::ZH,
         crate::timeline::ZH,
         crate::project::ZH,
+        bae_ui_panels::values::ZH,
         crate::menus::ZH,
         crate::render_queue::ZH,
         crate::context_menu::ZH,

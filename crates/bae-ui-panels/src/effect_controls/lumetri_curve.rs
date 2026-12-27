@@ -2,7 +2,7 @@
 use bae_model::ColdSort as _;
 use std::sync::Arc;
 
-use crate::common::Edit;
+use crate::values::Edit;
 use bae_effects::LumetriCurve;
 use bae_model::Value;
 use bae_ui::a11y::Accessible as _;
@@ -41,7 +41,7 @@ pub(super) fn graph(
 ) -> Edit {
     // AE 26: a 180 × 120 box under the value column.
     let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 128.), Sense::hover());
-    let left = row.left() + super::lumetri_ui::AREA_INSET;
+    let left = row.left() + super::lumetri::AREA_INSET;
     let rect = egui::Rect::from_min_size(pos2(left, row.top() + 4.), vec2(180., 120.));
     let response = ui.interact(rect, id, Sense::click_and_drag())
         .labeled(egui::WidgetType::Other, label)

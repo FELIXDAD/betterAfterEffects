@@ -23,7 +23,7 @@ use bae_ui::theme::{self, color};
 use bae_ui::{Accessible as _, tr};
 use egui::{Color32, Id, Pos2, Rect, Sense, Shape, Stroke, Ui, pos2, vec2};
 
-use crate::common::Edit;
+use crate::values::Edit;
 
 /// The graph's frame side for the small, medium and large sizes.
 const SIDES: [f32; 3] = [240.0, 431.0, 625.0];

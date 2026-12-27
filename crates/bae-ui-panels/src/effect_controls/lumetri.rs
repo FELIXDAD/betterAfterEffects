@@ -3,7 +3,7 @@
 //! with their luminance sliders, the RGB Curve editor and the HSL Sliders.
 //! The hue and saturation curves are in `lumetri_curve`.
 
-use crate::common::Edit;
+use crate::values::Edit;
 use bae_model::ColdSort as _;
 use bae_model::Value;
 use bae_ui::a11y::Accessible as _;

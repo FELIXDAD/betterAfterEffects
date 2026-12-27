@@ -11,13 +11,16 @@
 pub mod catalog;
 pub mod columns;
 pub mod dates;
+pub mod effect_controls;
 pub mod effects;
 pub mod fields;
+pub mod fonts;
 pub mod footage_status;
 pub mod import;
 pub mod media_library;
 pub mod people;
 pub mod presets;
 pub mod project;
+pub mod values;
 
 pub use project::{ItemKind, ProjectPanel, ProjectSide};

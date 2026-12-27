@@ -10,6 +10,12 @@ use bae_render::effect::registry_id;
 
 use crate::presets::{Parts, PresetSource};
 
+mod ae_effect;
+mod names;
+
+pub use ae_effect::AeEffect;
+pub use names::*;
+
 /// The app's effect registries (definitions and catalog entries), as an app
 /// resource for the panels and menus.
 #[derive(Clone)]
@@ -124,4 +130,21 @@ impl EffectDrag {
             _ => None,
         }
     }
+}
+
+/// `effect.reorder`'s index for dropping `moved` before `target` (`None`:
+/// after the last): among the other effects of `on`.
+pub fn reorder_index(
+    stage: &Stage,
+    on: &PrimPath,
+    moved: &[PrimPath],
+    target: Option<&PrimPath>,
+) -> usize {
+    let rest: Vec<PrimPath> = effects_of(stage, on)
+        .into_iter()
+        .filter(|e| !moved.contains(e))
+        .collect();
+    target
+        .and_then(|t| rest.iter().position(|e| e == t))
+        .unwrap_or(rest.len())
 }

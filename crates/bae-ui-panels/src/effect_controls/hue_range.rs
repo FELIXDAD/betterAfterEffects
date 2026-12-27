@@ -14,7 +14,7 @@ use bae_ui::theme::color;
 use bae_ui::{Accessible as _, tr};
 use egui::{Color32, Id, Rect, Sense, Shape, Stroke, Ui, pos2, vec2};
 
-use crate::common::Edit;
+use crate::values::Edit;
 
 /// From the panel's left edge to the bars.
 const INSET: f32 = 47.0;

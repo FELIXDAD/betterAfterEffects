@@ -38,6 +38,7 @@ pub use menu::{EFFECT_CATEGORIES, MAC_APP_MENU, MENUS};
 pub(crate) use zh::MENU_ZH;
 
 mod types;
+pub use bae_ui_panels::effects::AeEffect;
 pub use types::*;
 
 /// The top-level menus in AE's order: `(English title, entries)`.

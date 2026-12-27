@@ -1,7 +1,7 @@
 //! Import diagnostics. Decode requested sequence frames sequentially off the UI thread.
 use super::{Probed, formats};
-use bae_import::ranges;
 use crate::dialogs::{Dialog, SharedDialogs};
+use bae_import::ranges;
 use bae_media::SequenceMode;
 use bae_ui::{PanelContext, tr};
 use std::collections::VecDeque;

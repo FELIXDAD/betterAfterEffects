@@ -16,7 +16,7 @@ use bae_ui::{Accessible as _, tr};
 use egui::epaint::{Vertex, WHITE_UV};
 use egui::{Color32, Id, Pos2, Rect, Sense, Shape, Stroke, Ui, pos2, vec2};
 
-use crate::common::Edit;
+use crate::values::Edit;
 
 /// Height under the Output Cycle row.
 const AREA_H: f32 = 209.0;

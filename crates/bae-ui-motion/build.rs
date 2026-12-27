@@ -9,6 +9,8 @@
 use std::io::Write as _;
 use std::path::PathBuf;
 
+#[path = "../bae-ui-panels/src/effects/ae_effect.rs"]
+mod ae_effect;
 #[path = "../bae-gpu/build_pack.rs"]
 mod build_pack;
 #[path = "src/catalog/encode.rs"]
@@ -22,6 +24,7 @@ mod types;
 #[path = "src/catalog/zh.rs"]
 mod zh;
 
+use ae_effect::AeEffect;
 use types::*;
 
 // Win32 menu handles and ExtendScript command IDs are different namespaces.
@@ -112,6 +115,7 @@ fn main() {
     script_command_ids(&PathBuf::from(
         std::env::var_os("OUT_DIR").expect("OUT_DIR"),
     ));
+    println!("cargo:rerun-if-changed=../bae-ui-panels/src/effects/ae_effect.rs");
     for file in SOURCES {
         println!("cargo:rerun-if-changed=src/catalog/{file}");
     }
