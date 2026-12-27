@@ -8,6 +8,9 @@
 
 pub(crate) mod browser;
 mod colorama_ui;
+#[cfg(test)]
+#[allow(dead_code, clippy::all)]
+mod old_browser;
 pub(crate) mod controls;
 mod curves_ui;
 mod eq_response;
