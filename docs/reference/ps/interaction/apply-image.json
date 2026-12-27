@@ -1,0 +1,400 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-APPLYIMAGE-001",
+      "covers": [
+        "ps:menu/image-1153"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "图像 → 应用图像",
+      "result": "窗口 758 × 440 物理像素，折算 505.33 × 293.33 px。源和目标均为当前图像。源图层为背景，RGB，反相关。混合为正片叠底，不透明度 100%，保留透明区域灰显，蒙版关，预览开。",
+      "screenshot": "apply-image.png"
+    },
+    {
+      "id": "PS-APPLYIMAGE-002",
+      "covers": [
+        "ps:menu/image-1153"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        758,
+        440
+      ],
+      "size": [
+        505.33,
+        293.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "源",
+          "rect": [
+            38.0,
+            42.67,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "当前图像",
+          "rect": [
+            88.67,
+            40.0,
+            175.33,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "图层",
+          "rect": [
+            58.0,
+            73.33,
+            59.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "背景",
+          "rect": [
+            121.33,
+            70.0,
+            261.33,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "通道",
+          "rect": [
+            56.67,
+            97.33,
+            60.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "RGB",
+          "rect": [
+            121.33,
+            94.67,
+            174.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "反相",
+          "rect": [
+            304.67,
+            95.33,
+            78.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "目标",
+          "rect": [
+            80.67,
+            133.33,
+            36.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "当前图像",
+          "rect": [
+            125.33,
+            133.33,
+            168.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "混合",
+          "rect": [
+            38.0,
+            158.67,
+            60.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "正片叠底",
+          "rect": [
+            102.67,
+            155.33,
+            137.33,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "不透明度",
+          "rect": [
+            27.33,
+            192.67,
+            90.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "不透明度 100",
+          "rect": [
+            124.0,
+            192.67,
+            36.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "%",
+          "rect": [
+            171.33,
+            192.67,
+            16.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "保留透明区域",
+          "rect": [
+            27.33,
+            219.33,
+            194.0,
+            18.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "蒙版...",
+          "rect": [
+            27.33,
+            244.0,
+            355.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            408.0,
+            50.0,
+            80.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            408.0,
+            84.67,
+            80.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            408.0,
+            126.0,
+            80.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#262626",
+        "#3C3C3C",
+        "#171717",
+        "#313131"
+      ],
+      "ink": [
+        {
+          "label": "源组",
+          "rect": [
+            18.67,
+            40.67,
+            372.0,
+            82.67
+          ]
+        },
+        {
+          "label": "混合组",
+          "rect": [
+            18.67,
+            156.0,
+            372.0,
+            118.67
+          ]
+        }
+      ],
+      "screenshot": "apply-image.png",
+      "fields": [
+        {
+          "label": "不透明度",
+          "display": "100"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 225743
+        },
+        {
+          "color": "#292929",
+          "pixels": 30514
+        },
+        {
+          "color": "#262626",
+          "pixels": 2100
+        },
+        {
+          "color": "#313131",
+          "pixels": 1231
+        },
+        {
+          "color": "#2F2F2F",
+          "pixels": 1201
+        },
+        {
+          "color": "#3F3F3F",
+          "pixels": 1200
+        },
+        {
+          "color": "#474747",
+          "pixels": 1181
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 1064
+        }
+      ]
+    }
+  ]
+}

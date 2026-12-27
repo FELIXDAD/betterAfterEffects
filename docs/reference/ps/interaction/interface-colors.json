@@ -1,0 +1,457 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "用动作管理器读取当前程序的颜色字段。字段名为编程接口标识，中文说明按用途标注。没有切换主题或改首选项。只比对有对应截图取样的区域，未确认的颜色不指定到具体控件。",
+  "cases": [
+    {
+      "id": "PS-UICOLOR-001",
+      "covers": [
+        "ps:menu/edit-2323"
+      ],
+      "start": "无文档，界面第一档深灰，界面字号中，中文",
+      "action": "读 interfaceBevelHighlight 下的两套 RGB 分量",
+      "result": "斜面亮边 #494949。两套分量相同。",
+      "key": "interfaceBevelHighlight",
+      "label": "斜面亮边",
+      "rgb": [
+        73,
+        73,
+        73
+      ],
+      "hex": "#494949"
+    },
+    {
+      "id": "PS-UICOLOR-002",
+      "covers": [
+        "ps:menu/edit-2323"
+      ],
+      "start": "无文档，界面第一档深灰，界面字号中，中文",
+      "action": "读 interfaceBevelShadow 下的两套 RGB 分量",
+      "result": "斜面暗边 #262626。两套分量相同。",
+      "key": "interfaceBevelShadow",
+      "label": "斜面暗边",
+      "rgb": [
+        38,
+        38,
+        38
+      ],
+      "hex": "#262626"
+    },
+    {
+      "id": "PS-UICOLOR-003",
+      "covers": [
+        "ps:menu/edit-2323"
+      ],
+      "start": "无文档，界面第一档深灰，界面字号中，中文",
+      "action": "读 interfaceBlack 下的两套 RGB 分量",
+      "result": "黑 #000000。两套分量相同。",
+      "key": "interfaceBlack",
+      "label": "黑",
+      "rgb": [
+        0,
+        0,
+        0
+      ],
+      "hex": "#000000"
+    },
+    {
+      "id": "PS-UICOLOR-004",
+      "covers": [
+        "ps:menu/edit-2323"
+      ],
+      "start": "无文档，界面第一档深灰，界面字号中，中文",
+      "action": "读 interfaceBorder 下的两套 RGB 分量",
+      "result": "边框 #FFFFFF。两套分量相同。",
+      "key": "interfaceBorder",
+      "label": "边框",
+      "rgb": [
+        255,
+        255,
+        255
+      ],
+      "hex": "#FFFFFF"
+    },
+    {
+      "id": "PS-UICOLOR-005",
+      "covers": [
+        "ps:menu/edit-2323"
+      ],
+      "start": "无文档，界面第一档深灰，界面字号中，中文",
+      "action": "读 interfaceButtonDarkShadow 下的两套 RGB 分量",
+      "result": "按钮深阴影 #323232。两套分量相同。",
+      "key": "interfaceButtonDarkShadow",
+      "label": "按钮深阴影",
+      "rgb": [
+        50,
+        50,
+        50
+      ],
+      "hex": "#323232"
+    },
+    {
+      "id": "PS-UICOLOR-006",
+      "covers": [
+        "ps:menu/edit-2323"
+      ],
+      "start": "无文档，界面第一档深灰，界面字号中，中文",
+      "action": "读 interfaceButtonDownFill 下的两套 RGB 分量",
+      "result": "按钮按下填色 #242424。两套分量相同。",
+      "key": "interfaceButtonDownFill",
+      "label": "按钮按下填色",
+      "rgb": [
+        36,
+        36,
+        36
+      ],
+      "hex": "#242424"
+    },
+    {
+      "id": "PS-UICOLOR-007",
+      "covers": [
+        "ps:menu/edit-2323"
+      ],
+      "start": "无文档，界面第一档深灰，界面字号中，中文",
+      "action": "读 interfaceButtonShadow 下的两套 RGB 分量",
+      "result": "按钮阴影 #FFFFFF。两套分量相同。",
+      "key": "interfaceButtonShadow",
+      "label": "按钮阴影",
+      "rgb": [
+        255,
+        255,
+        255
+      ],
+      "hex": "#FFFFFF"
+    },
+    {
+      "id": "PS-UICOLOR-008",
+      "covers": [
+        "ps:menu/edit-2323"
+      ],
+      "start": "无文档，界面第一档深灰，界面字号中，中文",
+      "action": "读 interfaceButtonText 下的两套 RGB 分量",
+      "result": "按钮文字 #E1E1E1。两套分量相同。",
+      "key": "interfaceButtonText",
+      "label": "按钮文字",
+      "rgb": [
+        225,
+        225,
+        225
+      ],
+      "hex": "#E1E1E1"
+    },
+    {
+      "id": "PS-UICOLOR-009",
+      "covers": [
+        "ps:menu/edit-2323"
+      ],
+      "start": "无文档，界面第一档深灰，界面字号中，中文",
+      "action": "读 interfaceButtonUpFill 下的两套 RGB 分量",
+      "result": "按钮抬起填色 #2D2D2D。两套分量相同。",
+      "key": "interfaceButtonUpFill",
+      "label": "按钮抬起填色",
+      "rgb": [
+        45,
+        45,
+        45
+      ],
+      "hex": "#2D2D2D"
+    },
+    {
+      "id": "PS-UICOLOR-010",
+      "covers": [
+        "ps:menu/edit-2323"
+      ],
+      "start": "无文档，界面第一档深灰，界面字号中，中文",
+      "action": "读 interfaceCanvasColor 下的两套 RGB 分量",
+      "result": "画布外底色 #191919。两套分量相同。",
+      "key": "interfaceCanvasColor",
+      "label": "画布外底色",
+      "rgb": [
+        25,
+        25,
+        25
+      ],
+      "hex": "#191919"
+    },
+    {
+      "id": "PS-UICOLOR-011",
+      "covers": [
+        "ps:menu/edit-2323"
+      ],
+      "start": "无文档，界面第一档深灰，界面字号中，中文",
+      "action": "读 interfaceIconFillActive 下的两套 RGB 分量",
+      "result": "图标常态填色 #242424。两套分量相同。",
+      "key": "interfaceIconFillActive",
+      "label": "图标常态填色",
+      "rgb": [
+        36,
+        36,
+        36
+      ],
+      "hex": "#242424"
+    },
+    {
+      "id": "PS-UICOLOR-012",
+      "covers": [
+        "ps:menu/edit-2323"
+      ],
+      "start": "无文档，界面第一档深灰，界面字号中，中文",
+      "action": "读 interfaceIconFillDimmed 下的两套 RGB 分量",
+      "result": "图标灰显填色 #292929。两套分量相同。",
+      "key": "interfaceIconFillDimmed",
+      "label": "图标灰显填色",
+      "rgb": [
+        41,
+        41,
+        41
+      ],
+      "hex": "#292929"
+    },
+    {
+      "id": "PS-UICOLOR-013",
+      "covers": [
+        "ps:menu/edit-2323"
+      ],
+      "start": "无文档，界面第一档深灰，界面字号中，中文",
+      "action": "读 interfaceIconFillSelected 下的两套 RGB 分量",
+      "result": "图标选中填色 #242424。两套分量相同。",
+      "key": "interfaceIconFillSelected",
+      "label": "图标选中填色",
+      "rgb": [
+        36,
+        36,
+        36
+      ],
+      "hex": "#242424"
+    },
+    {
+      "id": "PS-UICOLOR-014",
+      "covers": [
+        "ps:menu/edit-2323"
+      ],
+      "start": "无文档，界面第一档深灰，界面字号中，中文",
+      "action": "读 interfaceIconFrameActive 下的两套 RGB 分量",
+      "result": "图标常态轮廓 #FFFFFF。两套分量相同。",
+      "key": "interfaceIconFrameActive",
+      "label": "图标常态轮廓",
+      "rgb": [
+        255,
+        255,
+        255
+      ],
+      "hex": "#FFFFFF"
+    },
+    {
+      "id": "PS-UICOLOR-015",
+      "covers": [
+        "ps:menu/edit-2323"
+      ],
+      "start": "无文档，界面第一档深灰，界面字号中，中文",
+      "action": "读 interfaceIconFrameDimmed 下的两套 RGB 分量",
+      "result": "图标灰显轮廓 #3E3E3E。两套分量相同。",
+      "key": "interfaceIconFrameDimmed",
+      "label": "图标灰显轮廓",
+      "rgb": [
+        62,
+        62,
+        62
+      ],
+      "hex": "#3E3E3E"
+    },
+    {
+      "id": "PS-UICOLOR-016",
+      "covers": [
+        "ps:menu/edit-2323"
+      ],
+      "start": "无文档，界面第一档深灰，界面字号中，中文",
+      "action": "读 interfaceIconFrameSelected 下的两套 RGB 分量",
+      "result": "图标选中轮廓 #FFFFFF。两套分量相同。",
+      "key": "interfaceIconFrameSelected",
+      "label": "图标选中轮廓",
+      "rgb": [
+        255,
+        255,
+        255
+      ],
+      "hex": "#FFFFFF"
+    },
+    {
+      "id": "PS-UICOLOR-017",
+      "covers": [
+        "ps:menu/edit-2323"
+      ],
+      "start": "无文档，界面第一档深灰，界面字号中，中文",
+      "action": "读 interfaceOWLPaletteFill 下的两套 RGB 分量",
+      "result": "OWL 面板底色 #323232。两套分量相同。",
+      "key": "interfaceOWLPaletteFill",
+      "label": "OWL 面板底色",
+      "rgb": [
+        50,
+        50,
+        50
+      ],
+      "hex": "#323232"
+    },
+    {
+      "id": "PS-UICOLOR-018",
+      "covers": [
+        "ps:menu/edit-2323"
+      ],
+      "start": "无文档，界面第一档深灰，界面字号中，中文",
+      "action": "读 interfacePaletteFill 下的两套 RGB 分量",
+      "result": "面板底色 #323232。两套分量相同。",
+      "key": "interfacePaletteFill",
+      "label": "面板底色",
+      "rgb": [
+        50,
+        50,
+        50
+      ],
+      "hex": "#323232"
+    },
+    {
+      "id": "PS-UICOLOR-019",
+      "covers": [
+        "ps:menu/edit-2323"
+      ],
+      "start": "无文档，界面第一档深灰，界面字号中，中文",
+      "action": "读 interfaceRed 下的两套 RGB 分量",
+      "result": "红 #EE0000。两套分量相同。",
+      "key": "interfaceRed",
+      "label": "红",
+      "rgb": [
+        238,
+        0,
+        0
+      ],
+      "hex": "#EE0000"
+    },
+    {
+      "id": "PS-UICOLOR-020",
+      "covers": [
+        "ps:menu/edit-2323"
+      ],
+      "start": "无文档，界面第一档深灰，界面字号中，中文",
+      "action": "读 interfaceStaticText 下的两套 RGB 分量",
+      "result": "静态文字 #ADADAD。两套分量相同。",
+      "key": "interfaceStaticText",
+      "label": "静态文字",
+      "rgb": [
+        173,
+        173,
+        173
+      ],
+      "hex": "#ADADAD"
+    },
+    {
+      "id": "PS-UICOLOR-021",
+      "covers": [
+        "ps:menu/edit-2323"
+      ],
+      "start": "无文档，界面第一档深灰，界面字号中，中文",
+      "action": "读 interfaceToolTipBackground 下的两套 RGB 分量",
+      "result": "工具提示背景 #FFFFCD。两套分量相同。",
+      "key": "interfaceToolTipBackground",
+      "label": "工具提示背景",
+      "rgb": [
+        255,
+        255,
+        205
+      ],
+      "hex": "#FFFFCD"
+    },
+    {
+      "id": "PS-UICOLOR-022",
+      "covers": [
+        "ps:menu/edit-2323"
+      ],
+      "start": "无文档，界面第一档深灰，界面字号中，中文",
+      "action": "读 interfaceToolTipText 下的两套 RGB 分量",
+      "result": "工具提示文字 #000000。两套分量相同。",
+      "key": "interfaceToolTipText",
+      "label": "工具提示文字",
+      "rgb": [
+        0,
+        0,
+        0
+      ],
+      "hex": "#000000"
+    },
+    {
+      "id": "PS-UICOLOR-023",
+      "covers": [
+        "ps:menu/edit-2323"
+      ],
+      "start": "无文档，界面第一档深灰，界面字号中，中文",
+      "action": "读 interfaceTransparencyBackground 下的两套 RGB 分量",
+      "result": "透明棋盘背景 #CCCCCC。两套分量相同。",
+      "key": "interfaceTransparencyBackground",
+      "label": "透明棋盘背景",
+      "rgb": [
+        204,
+        204,
+        204
+      ],
+      "hex": "#CCCCCC"
+    },
+    {
+      "id": "PS-UICOLOR-024",
+      "covers": [
+        "ps:menu/edit-2323"
+      ],
+      "start": "无文档，界面第一档深灰，界面字号中，中文",
+      "action": "读 interfaceTransparencyForeground 下的两套 RGB 分量",
+      "result": "透明棋盘前景 #FFFFFF。两套分量相同。",
+      "key": "interfaceTransparencyForeground",
+      "label": "透明棋盘前景",
+      "rgb": [
+        255,
+        255,
+        255
+      ],
+      "hex": "#FFFFFF"
+    },
+    {
+      "id": "PS-UICOLOR-025",
+      "covers": [
+        "ps:menu/edit-2323"
+      ],
+      "start": "无文档，界面第一档深灰，界面字号中，中文",
+      "action": "读 interfaceWhite 下的两套 RGB 分量",
+      "result": "白 #FFFFFF。两套分量相同。",
+      "key": "interfaceWhite",
+      "label": "白",
+      "rgb": [
+        255,
+        255,
+        255
+      ],
+      "hex": "#FFFFFF"
+    }
+  ],
+  "verifiedWorkspacePixels": [
+    [
+      "interfacePaletteFill",
+      "菜单",
+      "[984, 12]",
+      "#323232"
+    ],
+    [
+      "interfaceOWLPaletteFill",
+      "选项栏",
+      "[1395, 60]",
+      "#323232"
+    ],
+    [
+      "interfaceCanvasColor",
+      "画布外",
+      "[984, 761]",
+      "#191919"
+    ]
+  ]
+}

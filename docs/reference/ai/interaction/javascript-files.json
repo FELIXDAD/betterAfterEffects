@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "panel": "JavaScript 文件",
+  "english": "JavaScript Files",
+  "method": "坐标和尺寸均为系统缩放 100% 的 px，由实测物理像素除以 1.5，保留至多两位小数。矩形为左、上、宽、高。以各截图左上角为原点。画布缩放不影响界面读数。",
+  "status": "已测打开、初始界面和 Esc 退出。未添加、读取或执行脚本。尚未测试输入边界、快捷键焦点、确认后的结果和撤销。",
+  "states": {
+    "normal": {
+      "label": "打开",
+      "screenshot": "javascript-files.png",
+      "contentAreas": [],
+      "editorFaces": [],
+      "size": [490.0, 313.33],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#CDCDCD",
+        "#46A0F5",
+        "#3C6994",
+        "#B7B7B7"
+      ],
+      "edges": [
+        [78.0, "#464646"],
+        [78.67, "#3C3C3C"],
+        [226.67, "#3C3C3C"],
+        [227.33, "#464646"]
+      ],
+      "textHeights": [],
+      "editBoxes": [],
+      "visibleGroups": [
+        [22.67, 54.0, 90.67, 12.0],
+        [119.33, 54.0, 124.0, 12.67],
+        [250.0, 54.0, 26.0, 12.0],
+        [281.33, 58.0, 2.0, 6.67],
+        [22.0, 78.0, 446.67, 150.0],
+        [22.0, 250.0, 95.33, 26.0],
+        [127.33, 250.0, 92.0, 26.0],
+        [229.33, 250.0, 92.0, 26.0],
+        [376.0, 250.0, 92.67, 26.0]
+      ]
+    }
+  },
+  "controls": [
+    {
+      "label": "关联对象说明",
+      "rect": [22.67, 53.33, 262.67, 13.33],
+      "value": "列出 JavaScript、SVG、HTML 三类"
+    },
+    {
+      "label": "文件列表",
+      "rect": [22.67, 78.0, 446.0, 150.0],
+      "value": "空，蓝框"
+    },
+    {
+      "label": "添加…",
+      "rect": [22.0, 250.0, 95.33, 26.0],
+      "value": "描边"
+    },
+    {
+      "label": "移去",
+      "rect": [127.33, 250.0, 92.0, 26.0],
+      "value": "亮字"
+    },
+    {
+      "label": "清除",
+      "rect": [229.33, 250.0, 92.0, 26.0],
+      "value": "亮字"
+    },
+    {
+      "label": "完成",
+      "rect": [376.0, 250.0, 92.67, 26.0],
+      "value": "粗框"
+    }
+  ],
+  "layout": [
+    "入口见[SVG 交互面板](svg-interactivity.md)。点标签栏右端的面板菜单。菜单中的该条命令没有单独的清单 ID。",
+    "没有独立取消按钮。列表左右边距约 22。底行前三个按钮靠左，完成靠右。空列表中移去和清除没有明显的灰显效果，未验证能否点击。"
+  ],
+  "hasResizeStyle": false,
+  "cases": [
+    {
+      "id": "AI-SVGJS-001",
+      "covers": [
+        "ai:panel/Adobe SVG Interactivity Palette",
+        "ai:menu/Adobe SVG Interactivity Palette"
+      ],
+      "before": "RGB，1200 × 720 pt，画布 47.06%。选中无描边的红色矩形，160 × 100 pt",
+      "action": "点窗口 ▸ SVG 交互 ▸ 面板菜单 ▸ JavaScript 文件",
+      "result": "JavaScript 文件，外框 490 × 313.33。先开关联文件列表。空列表为蓝框，底部有四个亮字按钮。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-SVGJS-002",
+      "covers": [
+        "ai:panel/Adobe SVG Interactivity Palette",
+        "ai:menu/Adobe SVG Interactivity Palette"
+      ],
+      "before": "对话框打开",
+      "action": "按 Esc",
+      "result": "对话框关闭，回到同一文档。",
+      "status": "实测"
+    }
+  ]
+}

@@ -1,0 +1,932 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "9 个输入框，9 个读到范围。RGB 8 位，1280 × 900 px，白底蓝色矩形，测试文档已拼合，无选区。用菜单命令打开窗口，对应字段依次测试。点输入框，按 Ctrl+A 全选，输入后用 Tab 移走焦点。每项读回并核对原值。整窗用 Esc 取消。未提交到图层。\n\n“提示”表示从越界警告直接读取两端。“双向输入”表示分别输入大正数和大负数，记录移走焦点后自动改写的值。仅测试当前选项组合与单位。初始显示值可能受本次打开状态影响。单位未标明的保留空值。\n\n方法为局部适应，平滑边缘关闭。半径的提示为 1 至 500 像素。强度和灰度系数均保留两位小数，允许范围不同。细节可以到 +300%，阴影、高光、自然饱和度和饱和度最高只到 +100%。本次只测试已拼合文档，取消后回到拼合前的两层历史状态。",
+  "cases": [
+    {
+      "id": "PS-HDRRANGE-001",
+      "covers": [
+        "ps:filter/image-d485",
+        "ps:menu/image-d485"
+      ],
+      "start": "HDR 色调，半径为 27",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 1 至 500 px，Enter 确认后显示 500。",
+      "field": "半径",
+      "before": "27",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "500",
+      "restored": "27",
+      "screenshot": "range-hdr-toning-1-post.png",
+      "prompt": {
+        "screenshot": "range-hdr-toning-1.png",
+        "rangeText": [
+          "1",
+          "500"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/image-d485",
+        "label": "半径",
+        "minimum": 1,
+        "maximum": 500,
+        "unit": "px",
+        "method": "提示",
+        "tests": [
+          "PS-HDRRANGE-001"
+        ]
+      }
+    },
+    {
+      "id": "PS-HDRRANGE-002",
+      "covers": [
+        "ps:filter/image-d485",
+        "ps:menu/image-d485"
+      ],
+      "start": "HDR 色调，强度为 0.52",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0.10 至 4.00，Enter 确认后显示 4.00。",
+      "field": "强度",
+      "before": "0.52",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "4.00",
+      "restored": "0.52",
+      "screenshot": "range-hdr-toning-2-post.png",
+      "prompt": {
+        "screenshot": "range-hdr-toning-2.png",
+        "rangeText": [
+          "0.10",
+          "4.00"
+        ],
+        "integer": false
+      },
+      "filterRange": {
+        "filterId": "ps:filter/image-d485",
+        "label": "强度",
+        "minimum": 0.1,
+        "maximum": 4.0,
+        "unit": null,
+        "method": "提示",
+        "tests": [
+          "PS-HDRRANGE-002"
+        ]
+      }
+    },
+    {
+      "id": "PS-HDRRANGE-003",
+      "covers": [
+        "ps:filter/image-d485",
+        "ps:menu/image-d485"
+      ],
+      "start": "HDR 色调，灰度系数为 1.00",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0.01 至 9.99，Enter 确认后显示 9.99。",
+      "field": "灰度系数",
+      "before": "1.00",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "9.99",
+      "restored": "1.00",
+      "screenshot": "range-hdr-toning-3-post.png",
+      "prompt": {
+        "screenshot": "range-hdr-toning-3.png",
+        "rangeText": [
+          "0.01",
+          "9.99"
+        ],
+        "integer": false
+      },
+      "filterRange": {
+        "filterId": "ps:filter/image-d485",
+        "label": "灰度系数",
+        "minimum": 0.01,
+        "maximum": 9.99,
+        "unit": null,
+        "method": "提示",
+        "tests": [
+          "PS-HDRRANGE-003"
+        ]
+      }
+    },
+    {
+      "id": "PS-HDRRANGE-004",
+      "covers": [
+        "ps:filter/image-d485",
+        "ps:menu/image-d485"
+      ],
+      "start": "HDR 色调，曝光度为 0.00",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 -5.00 至 5.00，Enter 确认后显示 +5.00。",
+      "field": "曝光度",
+      "before": "0.00",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "+5.00",
+      "restored": "0.00",
+      "screenshot": "range-hdr-toning-4-post.png",
+      "prompt": {
+        "screenshot": "range-hdr-toning-4.png",
+        "rangeText": [
+          "-5.00",
+          "5.00"
+        ],
+        "integer": false
+      },
+      "filterRange": {
+        "filterId": "ps:filter/image-d485",
+        "label": "曝光度",
+        "minimum": -5.0,
+        "maximum": 5.0,
+        "unit": null,
+        "method": "提示",
+        "tests": [
+          "PS-HDRRANGE-004"
+        ]
+      }
+    },
+    {
+      "id": "PS-HDRRANGE-005",
+      "covers": [
+        "ps:filter/image-d485",
+        "ps:menu/image-d485"
+      ],
+      "start": "HDR 色调，细节为 +30",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 -100 至 300 %，Enter 确认后显示 +300。",
+      "field": "细节",
+      "before": "+30",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "+300",
+      "restored": "+30",
+      "screenshot": "range-hdr-toning-5-post.png",
+      "prompt": {
+        "screenshot": "range-hdr-toning-5.png",
+        "rangeText": [
+          "-100",
+          "300"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/image-d485",
+        "label": "细节",
+        "minimum": -100,
+        "maximum": 300,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-HDRRANGE-005"
+        ]
+      }
+    },
+    {
+      "id": "PS-HDRRANGE-006",
+      "covers": [
+        "ps:filter/image-d485",
+        "ps:menu/image-d485"
+      ],
+      "start": "HDR 色调，阴影为 0",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 -100 至 100 %，Enter 确认后显示 +100。",
+      "field": "阴影",
+      "before": "0",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "+100",
+      "restored": "0",
+      "screenshot": "range-hdr-toning-6-post.png",
+      "prompt": {
+        "screenshot": "range-hdr-toning-6.png",
+        "rangeText": [
+          "-100",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/image-d485",
+        "label": "阴影",
+        "minimum": -100,
+        "maximum": 100,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-HDRRANGE-006"
+        ]
+      }
+    },
+    {
+      "id": "PS-HDRRANGE-007",
+      "covers": [
+        "ps:filter/image-d485",
+        "ps:menu/image-d485"
+      ],
+      "start": "HDR 色调，高光为 0",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 -100 至 100 %，Enter 确认后显示 +100。",
+      "field": "高光",
+      "before": "0",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "+100",
+      "restored": "0",
+      "screenshot": "range-hdr-toning-7-post.png",
+      "prompt": {
+        "screenshot": "range-hdr-toning-7.png",
+        "rangeText": [
+          "-100",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/image-d485",
+        "label": "高光",
+        "minimum": -100,
+        "maximum": 100,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-HDRRANGE-007"
+        ]
+      }
+    },
+    {
+      "id": "PS-HDRRANGE-008",
+      "covers": [
+        "ps:filter/image-d485",
+        "ps:menu/image-d485"
+      ],
+      "start": "HDR 色调，自然饱和度为 0",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 -100 至 100 %，Enter 确认后显示 +100。",
+      "field": "自然饱和度",
+      "before": "0",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "+100",
+      "restored": "0",
+      "screenshot": "range-hdr-toning-8-post.png",
+      "prompt": {
+        "screenshot": "range-hdr-toning-8.png",
+        "rangeText": [
+          "-100",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/image-d485",
+        "label": "自然饱和度",
+        "minimum": -100,
+        "maximum": 100,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-HDRRANGE-008"
+        ]
+      }
+    },
+    {
+      "id": "PS-HDRRANGE-009",
+      "covers": [
+        "ps:filter/image-d485",
+        "ps:menu/image-d485"
+      ],
+      "start": "HDR 色调，饱和度为 +20",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 -100 至 100 %，Enter 确认后显示 +100。",
+      "field": "饱和度",
+      "before": "+20",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "+100",
+      "restored": "+20",
+      "screenshot": "range-hdr-toning-9-post.png",
+      "prompt": {
+        "screenshot": "range-hdr-toning-9.png",
+        "rangeText": [
+          "-100",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/image-d485",
+        "label": "饱和度",
+        "minimum": -100,
+        "maximum": 100,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-HDRRANGE-009"
+        ]
+      }
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        512,
+        191
+      ],
+      "size": [
+        341.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            260.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            132.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#252525",
+        "#262626",
+        "#2B2B2B"
+      ],
+      "case": "PS-HDRRANGE-001",
+      "screenshot": "range-hdr-toning-1.png"
+    },
+    {
+      "sizePx": [
+        527,
+        191
+      ],
+      "size": [
+        351.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            270.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            137.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#252525",
+        "#4A4A4A",
+        "#2B2B2B"
+      ],
+      "case": "PS-HDRRANGE-002",
+      "screenshot": "range-hdr-toning-2.png"
+    },
+    {
+      "sizePx": [
+        527,
+        191
+      ],
+      "size": [
+        351.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            270.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            137.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#252525",
+        "#4A4A4A",
+        "#2B2B2B"
+      ],
+      "case": "PS-HDRRANGE-003",
+      "screenshot": "range-hdr-toning-3.png"
+    },
+    {
+      "sizePx": [
+        533,
+        191
+      ],
+      "size": [
+        355.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            274.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#252525",
+        "#4A4A4A",
+        "#2B2B2B"
+      ],
+      "case": "PS-HDRRANGE-004",
+      "screenshot": "range-hdr-toning-4.png"
+    },
+    {
+      "sizePx": [
+        539,
+        191
+      ],
+      "size": [
+        359.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            278.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            141.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#252525",
+        "#4A4A4A",
+        "#262626"
+      ],
+      "case": "PS-HDRRANGE-005",
+      "screenshot": "range-hdr-toning-5.png"
+    },
+    {
+      "sizePx": [
+        539,
+        191
+      ],
+      "size": [
+        359.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            278.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            141.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#252525",
+        "#4A4A4A",
+        "#262626"
+      ],
+      "case": "PS-HDRRANGE-006",
+      "screenshot": "range-hdr-toning-6.png"
+    },
+    {
+      "sizePx": [
+        539,
+        191
+      ],
+      "size": [
+        359.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            278.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            141.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#252525",
+        "#4A4A4A",
+        "#262626"
+      ],
+      "case": "PS-HDRRANGE-007",
+      "screenshot": "range-hdr-toning-7.png"
+    },
+    {
+      "sizePx": [
+        539,
+        191
+      ],
+      "size": [
+        359.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            278.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            141.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#252525",
+        "#4A4A4A",
+        "#262626"
+      ],
+      "case": "PS-HDRRANGE-008",
+      "screenshot": "range-hdr-toning-8.png"
+    },
+    {
+      "sizePx": [
+        539,
+        191
+      ],
+      "size": [
+        359.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            278.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            141.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#252525",
+        "#4A4A4A",
+        "#262626"
+      ],
+      "case": "PS-HDRRANGE-009",
+      "screenshot": "range-hdr-toning-9.png"
+    }
+  ]
+}

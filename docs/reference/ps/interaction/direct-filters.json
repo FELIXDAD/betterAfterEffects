@@ -1,0 +1,188 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "实测菜单是否进入需要确认的参数窗口。两层 RGB 8 位测试副本，1280 × 900，普通像素层覆盖全画布，无选区。每次下发命令后等 1.48 秒，核对前台窗口、文档、当前层和活动历史项，然后回到同一初始历史项。未测滤镜算法、智能对象和再次执行。短暂的进度窗可能未被采到。",
+  "cases": [
+    {
+      "id": "PS-DIRECT-001",
+      "covers": [
+        "ps:menu/image-1701",
+        "ps:filter/image-1701"
+      ],
+      "start": "活动历史项为复制图像，普通像素层激活",
+      "action": "图像 → 调整 → 反相 / Invert",
+      "result": "没有等待输入的对话框。历史项变为“反相”。活动层和层数不变。",
+      "history": "反相"
+    },
+    {
+      "id": "PS-DIRECT-002",
+      "covers": [
+        "ps:menu/image-1809",
+        "ps:filter/image-1809"
+      ],
+      "start": "活动历史项为复制图像，普通像素层激活",
+      "action": "图像 → 调整 → 去色 / Desaturate",
+      "result": "没有等待输入的对话框。历史项变为“去色”。活动层和层数不变。",
+      "history": "去色"
+    },
+    {
+      "id": "PS-DIRECT-003",
+      "covers": [
+        "ps:menu/filter-d493",
+        "ps:filter/filter-d493"
+      ],
+      "start": "活动历史项为复制图像，普通像素层激活",
+      "action": "滤镜 → 风格化 → 查找边缘 / Find Edges",
+      "result": "没有等待输入的对话框。历史项变为“查找边缘”。活动层和层数不变。",
+      "history": "查找边缘"
+    },
+    {
+      "id": "PS-DIRECT-004",
+      "covers": [
+        "ps:menu/filter-d499",
+        "ps:filter/filter-d499"
+      ],
+      "start": "活动历史项为复制图像，普通像素层激活",
+      "action": "滤镜 → 风格化 → 曝光过度 / Solarize",
+      "result": "没有等待输入的对话框。历史项变为“曝光过度”。活动层和层数不变。",
+      "history": "曝光过度"
+    },
+    {
+      "id": "PS-DIRECT-005",
+      "covers": [
+        "ps:menu/filter-d517",
+        "ps:filter/filter-d517"
+      ],
+      "start": "活动历史项为复制图像，普通像素层激活",
+      "action": "滤镜 → 模糊 → 进一步模糊 / Blur More",
+      "result": "没有等待输入的对话框。历史项变为“进一步模糊”。活动层和层数不变。",
+      "history": "进一步模糊"
+    },
+    {
+      "id": "PS-DIRECT-006",
+      "covers": [
+        "ps:menu/filter-d520",
+        "ps:filter/filter-d520"
+      ],
+      "start": "活动历史项为复制图像，普通像素层激活",
+      "action": "滤镜 → 模糊 → 模糊 / Blur",
+      "result": "没有等待输入的对话框。历史项变为“模糊”。活动层和层数不变。",
+      "history": "模糊"
+    },
+    {
+      "id": "PS-DIRECT-007",
+      "covers": [
+        "ps:menu/filter-d521",
+        "ps:filter/filter-d521"
+      ],
+      "start": "活动历史项为复制图像，普通像素层激活",
+      "action": "滤镜 → 模糊 → 平均 / Average",
+      "result": "没有等待输入的对话框。历史项变为“平均”。活动层和层数不变。",
+      "history": "平均"
+    },
+    {
+      "id": "PS-DIRECT-008",
+      "covers": [
+        "ps:menu/filter-d540",
+        "ps:filter/filter-d540"
+      ],
+      "start": "活动历史项为复制图像，普通像素层激活",
+      "action": "滤镜 → 锐化 → 进一步锐化 / Sharpen More",
+      "result": "没有等待输入的对话框。历史项变为“进一步锐化”。活动层和层数不变。",
+      "history": "进一步锐化"
+    },
+    {
+      "id": "PS-DIRECT-009",
+      "covers": [
+        "ps:menu/filter-d541",
+        "ps:filter/filter-d541"
+      ],
+      "start": "活动历史项为复制图像，普通像素层激活",
+      "action": "滤镜 → 锐化 → 锐化 / Sharpen",
+      "result": "没有等待输入的对话框。历史项变为“锐化”。活动层和层数不变。",
+      "history": "锐化"
+    },
+    {
+      "id": "PS-DIRECT-010",
+      "covers": [
+        "ps:menu/filter-d542",
+        "ps:filter/filter-d542"
+      ],
+      "start": "活动历史项为复制图像，普通像素层激活",
+      "action": "滤镜 → 锐化 → 锐化边缘 / Sharpen Edges",
+      "result": "没有等待输入的对话框。历史项变为“锐化边缘”。活动层和层数不变。",
+      "history": "锐化边缘"
+    },
+    {
+      "id": "PS-DIRECT-011",
+      "covers": [
+        "ps:menu/filter-d545",
+        "ps:filter/filter-d545"
+      ],
+      "start": "活动历史项为复制图像，普通像素层激活",
+      "action": "滤镜 → 视频 → NTSC 颜色 / NTSC Colors",
+      "result": "没有等待输入的对话框。历史项变为“NTSC 颜色”。活动层和层数不变。",
+      "history": "NTSC 颜色"
+    },
+    {
+      "id": "PS-DIRECT-012",
+      "covers": [
+        "ps:menu/filter-d570",
+        "ps:filter/filter-d570"
+      ],
+      "start": "活动历史项为复制图像，普通像素层激活",
+      "action": "滤镜 → 像素化 → 彩块化 / Facet",
+      "result": "没有等待输入的对话框。历史项变为“彩块化”。活动层和层数不变。",
+      "history": "彩块化"
+    },
+    {
+      "id": "PS-DIRECT-013",
+      "covers": [
+        "ps:menu/filter-d575",
+        "ps:filter/filter-d575"
+      ],
+      "start": "活动历史项为复制图像，普通像素层激活",
+      "action": "滤镜 → 像素化 → 碎片 / Fragment",
+      "result": "没有等待输入的对话框。历史项变为“碎片”。活动层和层数不变。",
+      "history": "碎片"
+    },
+    {
+      "id": "PS-DIRECT-014",
+      "covers": [
+        "ps:menu/filter-d578",
+        "ps:filter/filter-d578"
+      ],
+      "start": "活动历史项为复制图像，普通像素层激活",
+      "action": "滤镜 → 渲染 → 分层云彩 / Difference Clouds",
+      "result": "没有等待输入的对话框。历史项变为“分层云彩”。活动层和层数不变。",
+      "history": "分层云彩"
+    },
+    {
+      "id": "PS-DIRECT-015",
+      "covers": [
+        "ps:menu/filter-d581",
+        "ps:filter/filter-d581"
+      ],
+      "start": "活动历史项为复制图像，普通像素层激活",
+      "action": "滤镜 → 渲染 → 云彩 / Clouds",
+      "result": "没有等待输入的对话框。历史项变为“云彩”。活动层和层数不变。",
+      "history": "云彩"
+    },
+    {
+      "id": "PS-DIRECT-016",
+      "covers": [
+        "ps:menu/filter-d601",
+        "ps:filter/filter-d601"
+      ],
+      "start": "活动历史项为复制图像，普通像素层激活",
+      "action": "滤镜 → 杂色 → 去斑 / Despeckle",
+      "result": "没有等待输入的对话框。历史项变为“去斑”。活动层和层数不变。",
+      "history": "去斑"
+    }
+  ]
+}

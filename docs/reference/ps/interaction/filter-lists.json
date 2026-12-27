@@ -1,0 +1,1651 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "11 个窗口，12 个下拉框。RGB 8 位，普通像素层，无选区。逐项读展开前、展开时和 Esc 收起后的索引，三次一致。整窗取消，历史不变。下表按点击顺序排列。通道里的四个 Alt 键位来自窗口提示，本次没有按。下拉项英文为对照译名。预设、用户内容及依选中对象变化的其他列表未测。\n\n以屏幕左上角记录点击点、框与弹层位置。行框、文字边界和选中色块相对弹层。按 144 DPI 折算为 100% 像素。边框 #0078D7，底色 #FFFFFF。系统字体度量见 JSON，实际中文替补字体没看清。\n\n- 001 至 006 的列表紧贴输入框底部，左右对齐。行高 16 px，字体接口返回 NSimSun-18030，高 12 px。选中底色 #0F64D2，首行选中高 15.33 px，其他实测行高 16 px。\n- 007 至 012 的列表比原框左缘向右偏 0.67 px，顶边比原框下沿高 1.33 px。行高 17.33 px，字体接口返回 Tahoma，高 8 px。选中底色 #0078D4，高 16 px，最后一个行框下沿到弹层外缘为 4 px，含边框。",
+  "cases": [
+    {
+      "id": "PS-FILTERLIST-001",
+      "covers": [
+        "ps:menu/filter-d522",
+        "ps:filter/filter-d522"
+      ],
+      "start": "特殊模糊 · Smart Blur，品质 · Quality",
+      "action": "单击屏幕 (1346.0, 724.0)，按 Esc 收起",
+      "result": "3 项，选中原始第 1 行“低”。收起后索引不变。",
+      "screenshot": "choices-smart-blur-1.png",
+      "filterList": {
+        "filterId": "ps:filter/filter-d522",
+        "label": "品质",
+        "en": "Quality"
+      },
+      "index": 0
+    },
+    {
+      "id": "PS-FILTERLIST-002",
+      "covers": [
+        "ps:menu/filter-d522",
+        "ps:filter/filter-d522"
+      ],
+      "start": "特殊模糊 · Smart Blur，模式 · Mode",
+      "action": "单击屏幕 (1346.0, 762.0)，按 Esc 收起",
+      "result": "3 项，选中原始第 1 行“正常”。收起后索引不变。",
+      "screenshot": "choices-smart-blur-2.png",
+      "filterList": {
+        "filterId": "ps:filter/filter-d522",
+        "label": "模式",
+        "en": "Mode"
+      },
+      "index": 0
+    },
+    {
+      "id": "PS-FILTERLIST-003",
+      "covers": [
+        "ps:menu/filter-d527",
+        "ps:filter/filter-d527"
+      ],
+      "start": "波纹 · Ripple，大小 · Size",
+      "action": "单击屏幕 (1270.0, 702.67)，按 Esc 收起",
+      "result": "3 项，选中原始第 2 行“中”。收起后索引不变。",
+      "screenshot": "choices-ripple-1.png",
+      "filterList": {
+        "filterId": "ps:filter/filter-d527",
+        "label": "大小",
+        "en": "Size"
+      },
+      "index": 1
+    },
+    {
+      "id": "PS-FILTERLIST-004",
+      "covers": [
+        "ps:menu/filter-d534",
+        "ps:filter/filter-d534"
+      ],
+      "start": "球面化 · Spherize，模式 · Mode",
+      "action": "单击屏幕 (1258.0, 702.67)，按 Esc 收起",
+      "result": "3 项，选中原始第 1 行“正常”。收起后索引不变。",
+      "screenshot": "choices-spherize-1.png",
+      "filterList": {
+        "filterId": "ps:filter/filter-d534",
+        "label": "模式",
+        "en": "Mode"
+      },
+      "index": 0
+    },
+    {
+      "id": "PS-FILTERLIST-005",
+      "covers": [
+        "ps:menu/filter-d535",
+        "ps:filter/filter-d535"
+      ],
+      "start": "水波 · ZigZag，样式 · Style",
+      "action": "单击屏幕 (1276.0, 736.67)，按 Esc 收起",
+      "result": "3 项，选中原始第 3 行“水池波纹”。收起后索引不变。",
+      "screenshot": "choices-zigzag-1.png",
+      "filterList": {
+        "filterId": "ps:filter/filter-d535",
+        "label": "样式",
+        "en": "Style"
+      },
+      "index": 2
+    },
+    {
+      "id": "PS-FILTERLIST-006",
+      "covers": [
+        "ps:menu/filter-d576",
+        "ps:filter/filter-d576"
+      ],
+      "start": "铜版雕刻 · Mezzotint，类型 · Type",
+      "action": "单击屏幕 (1322.0, 669.33)，按 Esc 收起",
+      "result": "10 项，选中原始第 1 行“精细点”。收起后索引不变。",
+      "screenshot": "choices-mezzotint-1.png",
+      "filterList": {
+        "filterId": "ps:filter/filter-d576",
+        "label": "类型",
+        "en": "Type"
+      },
+      "index": 0
+    },
+    {
+      "id": "PS-FILTERLIST-007",
+      "covers": [
+        "ps:menu/filter-d609",
+        "ps:filter/filter-d609"
+      ],
+      "start": "最大值 · Maximum，保留 · Preserve",
+      "action": "单击屏幕 (1234.0, 666.67)，按 Esc 收起",
+      "result": "2 项，选中原始第 1 行“方形”。收起后索引不变。",
+      "screenshot": "choices-maximum-1.png",
+      "filterList": {
+        "filterId": "ps:filter/filter-d609",
+        "label": "保留",
+        "en": "Preserve"
+      },
+      "index": 0
+    },
+    {
+      "id": "PS-FILTERLIST-008",
+      "covers": [
+        "ps:menu/filter-d610",
+        "ps:filter/filter-d610"
+      ],
+      "start": "最小值 · Minimum，保留 · Preserve",
+      "action": "单击屏幕 (1234.0, 666.67)，按 Esc 收起",
+      "result": "2 项，选中原始第 1 行“方形”。收起后索引不变。",
+      "screenshot": "choices-minimum-1.png",
+      "filterList": {
+        "filterId": "ps:filter/filter-d610",
+        "label": "保留",
+        "en": "Preserve"
+      },
+      "index": 0
+    },
+    {
+      "id": "PS-FILTERLIST-009",
+      "covers": [
+        "ps:menu/filter-d543",
+        "ps:filter/filter-d543"
+      ],
+      "start": "智能锐化 · Smart Sharpen，移去 · Remove",
+      "action": "单击屏幕 (1390.0, 537.33)，按 Esc 收起",
+      "result": "3 项，选中原始第 2 行“镜头模糊”。收起后索引不变。",
+      "screenshot": "choices-smart-sharpen-1.png",
+      "filterList": {
+        "filterId": "ps:filter/filter-d543",
+        "label": "移去",
+        "en": "Remove"
+      },
+      "index": 1
+    },
+    {
+      "id": "PS-FILTERLIST-010",
+      "covers": [
+        "ps:menu/image-1801",
+        "ps:filter/image-1801"
+      ],
+      "start": "色阶 · Levels，通道 · Channel",
+      "action": "单击屏幕 (1246.0, 397.33)，按 Esc 收起",
+      "result": "4 项，选中原始第 1 行“RGB”。收起后索引不变。",
+      "screenshot": "choices-levels-1.png",
+      "filterList": {
+        "filterId": "ps:filter/image-1801",
+        "label": "通道",
+        "en": "Channel"
+      },
+      "index": 0
+    },
+    {
+      "id": "PS-FILTERLIST-011",
+      "covers": [
+        "ps:menu/image-1802",
+        "ps:filter/image-1802"
+      ],
+      "start": "曲线 · Curves，通道 · Channel",
+      "action": "单击屏幕 (1132.0, 371.33)，按 Esc 收起",
+      "result": "4 项，选中原始第 1 行“RGB”。收起后索引不变。",
+      "screenshot": "choices-curves-1.png",
+      "filterList": {
+        "filterId": "ps:filter/image-1802",
+        "label": "通道",
+        "en": "Channel"
+      },
+      "index": 0
+    },
+    {
+      "id": "PS-FILTERLIST-012",
+      "covers": [
+        "ps:menu/image-3062",
+        "ps:filter/image-3062"
+      ],
+      "start": "渐变映射 · Gradient Map，方法 · Method",
+      "action": "单击屏幕 (1186.0, 553.33)，按 Esc 收起",
+      "result": "5 项，选中原始第 4 行“平滑”。收起后索引不变。",
+      "screenshot": "choices-gradient-map-1.png",
+      "filterList": {
+        "filterId": "ps:filter/image-3062",
+        "label": "方法",
+        "en": "Method"
+      },
+      "index": 3
+    }
+  ],
+  "layout": [
+    {
+      "case": "PS-FILTERLIST-001",
+      "screenshot": "choices-smart-blur-1.png",
+      "sizePx": [
+        303,
+        74
+      ],
+      "size": [
+        202.0,
+        49.33
+      ],
+      "origin": [
+        1151.33,
+        734.0
+      ],
+      "box": [
+        1151.33,
+        714.0,
+        202.0,
+        20.0
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "低",
+          "en": "Low",
+          "rect": [
+            0.67,
+            0.67,
+            200.67,
+            16.0
+          ],
+          "selected": true
+        },
+        {
+          "kind": "ListItem",
+          "label": "中",
+          "en": "Medium",
+          "rect": [
+            0.67,
+            16.67,
+            200.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "高",
+          "en": "High",
+          "rect": [
+            0.67,
+            32.67,
+            200.67,
+            16.0
+          ],
+          "selected": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            1.33,
+            2.0,
+            11.33,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            2.67,
+            18.0,
+            10.0,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            2.0,
+            34.0,
+            11.33,
+            11.33
+          ]
+        }
+      ],
+      "selectedRect": [
+        0.67,
+        0.67,
+        200.0,
+        15.33
+      ],
+      "font": {
+        "face": "NSimSun-18030",
+        "lfHeight": -18,
+        "px": 12.0
+      }
+    },
+    {
+      "case": "PS-FILTERLIST-002",
+      "screenshot": "choices-smart-blur-2.png",
+      "sizePx": [
+        303,
+        74
+      ],
+      "size": [
+        202.0,
+        49.33
+      ],
+      "origin": [
+        1151.33,
+        772.0
+      ],
+      "box": [
+        1151.33,
+        752.0,
+        202.0,
+        20.0
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "正常",
+          "en": "Normal",
+          "rect": [
+            0.67,
+            0.67,
+            200.67,
+            16.0
+          ],
+          "selected": true
+        },
+        {
+          "kind": "ListItem",
+          "label": "仅限边缘",
+          "en": "Edge Only",
+          "rect": [
+            0.67,
+            16.67,
+            200.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "叠加边缘",
+          "en": "Overlay Edge",
+          "rect": [
+            0.67,
+            32.67,
+            200.67,
+            16.0
+          ],
+          "selected": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            2.0,
+            2.0,
+            22.67,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            1.33,
+            18.0,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            2.0,
+            34.0,
+            47.33,
+            11.33
+          ]
+        }
+      ],
+      "selectedRect": [
+        0.67,
+        0.67,
+        200.0,
+        15.33
+      ],
+      "font": {
+        "face": "NSimSun-18030",
+        "lfHeight": -18,
+        "px": 12.0
+      }
+    },
+    {
+      "case": "PS-FILTERLIST-003",
+      "screenshot": "choices-ripple-1.png",
+      "sizePx": [
+        195,
+        74
+      ],
+      "size": [
+        130.0,
+        49.33
+      ],
+      "origin": [
+        1147.33,
+        712.67
+      ],
+      "box": [
+        1147.33,
+        692.67,
+        130.0,
+        20.0
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "小",
+          "en": "Small",
+          "rect": [
+            0.67,
+            0.67,
+            128.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "中",
+          "en": "Medium",
+          "rect": [
+            0.67,
+            16.67,
+            128.67,
+            16.0
+          ],
+          "selected": true
+        },
+        {
+          "kind": "ListItem",
+          "label": "大",
+          "en": "Large",
+          "rect": [
+            0.67,
+            32.67,
+            128.67,
+            16.0
+          ],
+          "selected": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            2.0,
+            2.0,
+            10.67,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            2.67,
+            18.0,
+            10.0,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            1.33,
+            34.0,
+            12.0,
+            11.33
+          ]
+        }
+      ],
+      "selectedRect": [
+        0.67,
+        16.0,
+        128.0,
+        16.0
+      ],
+      "font": {
+        "face": "NSimSun-18030",
+        "lfHeight": -18,
+        "px": 12.0
+      }
+    },
+    {
+      "case": "PS-FILTERLIST-004",
+      "screenshot": "choices-spherize-1.png",
+      "sizePx": [
+        225,
+        74
+      ],
+      "size": [
+        150.0,
+        49.33
+      ],
+      "origin": [
+        1115.33,
+        712.67
+      ],
+      "box": [
+        1115.33,
+        692.67,
+        150.0,
+        20.0
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "正常",
+          "en": "Normal",
+          "rect": [
+            0.67,
+            0.67,
+            148.67,
+            16.0
+          ],
+          "selected": true
+        },
+        {
+          "kind": "ListItem",
+          "label": "水平优先",
+          "en": "Horizontal Only",
+          "rect": [
+            0.67,
+            16.67,
+            148.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "垂直优先",
+          "en": "Vertical Only",
+          "rect": [
+            0.67,
+            32.67,
+            148.67,
+            16.0
+          ],
+          "selected": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            2.0,
+            2.0,
+            22.67,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            2.0,
+            18.0,
+            46.67,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            1.33,
+            34.0,
+            47.33,
+            11.33
+          ]
+        }
+      ],
+      "selectedRect": [
+        0.67,
+        0.67,
+        148.0,
+        15.33
+      ],
+      "font": {
+        "face": "NSimSun-18030",
+        "lfHeight": -18,
+        "px": 12.0
+      }
+    },
+    {
+      "case": "PS-FILTERLIST-005",
+      "screenshot": "choices-zigzag-1.png",
+      "sizePx": [
+        225,
+        74
+      ],
+      "size": [
+        150.0,
+        49.33
+      ],
+      "origin": [
+        1133.33,
+        746.67
+      ],
+      "box": [
+        1133.33,
+        726.67,
+        150.0,
+        20.0
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "围绕中心",
+          "en": "Around Center",
+          "rect": [
+            0.67,
+            0.67,
+            148.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "从中心向外",
+          "en": "Out From Center",
+          "rect": [
+            0.67,
+            16.67,
+            148.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "水池波纹",
+          "en": "Pond Ripples",
+          "rect": [
+            0.67,
+            32.67,
+            148.67,
+            16.0
+          ],
+          "selected": true
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            2.67,
+            2.0,
+            46.0,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            2.0,
+            18.0,
+            58.67,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            2.0,
+            34.0,
+            47.33,
+            11.33
+          ]
+        }
+      ],
+      "selectedRect": [
+        0.67,
+        32.0,
+        148.0,
+        16.0
+      ],
+      "font": {
+        "face": "NSimSun-18030",
+        "lfHeight": -18,
+        "px": 12.0
+      }
+    },
+    {
+      "case": "PS-FILTERLIST-006",
+      "screenshot": "choices-mezzotint-1.png",
+      "sizePx": [
+        300,
+        290
+      ],
+      "size": [
+        200.0,
+        193.33
+      ],
+      "origin": [
+        1129.33,
+        679.33
+      ],
+      "box": [
+        1129.33,
+        659.33,
+        200.0,
+        20.0
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "精细点",
+          "en": "Fine Dots",
+          "rect": [
+            0.67,
+            0.67,
+            198.67,
+            16.0
+          ],
+          "selected": true
+        },
+        {
+          "kind": "ListItem",
+          "label": "中等点",
+          "en": "Medium Dots",
+          "rect": [
+            0.67,
+            16.67,
+            198.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "粒状点",
+          "en": "Grainy Dots",
+          "rect": [
+            0.67,
+            32.67,
+            198.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "粗网点",
+          "en": "Coarse Dots",
+          "rect": [
+            0.67,
+            48.67,
+            198.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            0.67,
+            64.67,
+            198.67,
+            16.0
+          ]
+        },
+        {
+          "kind": "ListItem",
+          "label": "短直线",
+          "en": "Short Lines",
+          "rect": [
+            0.67,
+            80.67,
+            198.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "中长直线",
+          "en": "Medium Lines",
+          "rect": [
+            0.67,
+            96.67,
+            198.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "长直线",
+          "en": "Long Lines",
+          "rect": [
+            0.67,
+            112.67,
+            198.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            0.67,
+            128.67,
+            198.67,
+            16.0
+          ]
+        },
+        {
+          "kind": "ListItem",
+          "label": "短描边",
+          "en": "Short Strokes",
+          "rect": [
+            0.67,
+            144.67,
+            198.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "中长描边",
+          "en": "Medium Strokes",
+          "rect": [
+            0.67,
+            160.67,
+            198.67,
+            16.0
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "长描边",
+          "en": "Long Strokes",
+          "rect": [
+            0.67,
+            176.67,
+            198.67,
+            16.0
+          ],
+          "selected": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            1.33,
+            2.0,
+            35.33,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            2.67,
+            18.0,
+            34.0,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            1.33,
+            34.0,
+            35.33,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            1.33,
+            50.0,
+            35.33,
+            11.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            0.67,
+            72.0,
+            198.0,
+            0.67
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            1.33,
+            82.0,
+            35.33,
+            11.33
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            2.67,
+            98.0,
+            46.0,
+            11.33
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            1.33,
+            114.0,
+            35.33,
+            11.33
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            0.67,
+            136.0,
+            198.0,
+            0.67
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            1.33,
+            146.0,
+            35.33,
+            11.33
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            2.67,
+            162.0,
+            46.0,
+            11.33
+          ]
+        },
+        {
+          "index": 11,
+          "rect": [
+            1.33,
+            178.0,
+            35.33,
+            11.33
+          ]
+        }
+      ],
+      "selectedRect": [
+        0.67,
+        0.67,
+        198.0,
+        15.33
+      ],
+      "font": {
+        "face": "NSimSun-18030",
+        "lfHeight": -18,
+        "px": 12.0
+      }
+    },
+    {
+      "case": "PS-FILTERLIST-007",
+      "screenshot": "choices-maximum-1.png",
+      "sizePx": [
+        84,
+        59
+      ],
+      "size": [
+        56.0,
+        39.33
+      ],
+      "origin": [
+        1186.0,
+        676.0
+      ],
+      "box": [
+        1185.33,
+        656.0,
+        56.0,
+        21.33
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "方形",
+          "en": "Squareness",
+          "rect": [
+            0.67,
+            0.67,
+            54.67,
+            17.33
+          ],
+          "selected": true
+        },
+        {
+          "kind": "ListItem",
+          "label": "圆度",
+          "en": "Roundness",
+          "rect": [
+            0.67,
+            18.0,
+            54.67,
+            17.33
+          ],
+          "selected": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            5.33,
+            4.67,
+            23.33,
+            10.67
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            5.33,
+            20.67,
+            23.33,
+            11.33
+          ]
+        }
+      ],
+      "selectedRect": [
+        0.67,
+        0.67,
+        54.67,
+        16.0
+      ],
+      "font": {
+        "face": "Tahoma",
+        "lfHeight": -12,
+        "px": 8.0
+      }
+    },
+    {
+      "case": "PS-FILTERLIST-008",
+      "screenshot": "choices-minimum-1.png",
+      "sizePx": [
+        84,
+        59
+      ],
+      "size": [
+        56.0,
+        39.33
+      ],
+      "origin": [
+        1186.0,
+        676.0
+      ],
+      "box": [
+        1185.33,
+        656.0,
+        56.0,
+        21.33
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "方形",
+          "en": "Squareness",
+          "rect": [
+            0.67,
+            0.67,
+            54.67,
+            17.33
+          ],
+          "selected": true
+        },
+        {
+          "kind": "ListItem",
+          "label": "圆度",
+          "en": "Roundness",
+          "rect": [
+            0.67,
+            18.0,
+            54.67,
+            17.33
+          ],
+          "selected": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            5.33,
+            4.67,
+            23.33,
+            10.67
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            5.33,
+            20.67,
+            23.33,
+            11.33
+          ]
+        }
+      ],
+      "selectedRect": [
+        0.67,
+        0.67,
+        54.67,
+        16.0
+      ],
+      "font": {
+        "face": "Tahoma",
+        "lfHeight": -12,
+        "px": 8.0
+      }
+    },
+    {
+      "case": "PS-FILTERLIST-009",
+      "screenshot": "choices-smart-sharpen-1.png",
+      "sizePx": [
+        124,
+        85
+      ],
+      "size": [
+        82.67,
+        56.67
+      ],
+      "origin": [
+        1315.33,
+        546.67
+      ],
+      "box": [
+        1314.67,
+        526.67,
+        82.67,
+        21.33
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "高斯模糊",
+          "en": "Gaussian Blur",
+          "rect": [
+            0.67,
+            0.67,
+            81.33,
+            17.33
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "镜头模糊",
+          "en": "Lens Blur",
+          "rect": [
+            0.67,
+            18.0,
+            81.33,
+            17.33
+          ],
+          "selected": true
+        },
+        {
+          "kind": "ListItem",
+          "label": "动感模糊",
+          "en": "Motion Blur",
+          "rect": [
+            0.67,
+            35.33,
+            81.33,
+            17.33
+          ],
+          "selected": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            5.33,
+            4.0,
+            46.67,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            5.33,
+            20.67,
+            46.67,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            4.67,
+            38.0,
+            47.33,
+            11.33
+          ]
+        }
+      ],
+      "selectedRect": [
+        0.67,
+        18.0,
+        81.33,
+        16.0
+      ],
+      "font": {
+        "face": "Tahoma",
+        "lfHeight": -12,
+        "px": 8.0
+      }
+    },
+    {
+      "case": "PS-FILTERLIST-010",
+      "screenshot": "choices-levels-1.png",
+      "sizePx": [
+        147,
+        111
+      ],
+      "size": [
+        98.0,
+        74.0
+      ],
+      "origin": [
+        1156.0,
+        406.67
+      ],
+      "box": [
+        1155.33,
+        386.67,
+        98.0,
+        21.33
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "RGB",
+          "en": "RGB",
+          "rect": [
+            0.67,
+            0.67,
+            96.67,
+            17.33
+          ],
+          "selected": true,
+          "keys": "Alt+2"
+        },
+        {
+          "kind": "ListItem",
+          "label": "红",
+          "en": "Red",
+          "rect": [
+            0.67,
+            18.0,
+            96.67,
+            17.33
+          ],
+          "selected": false,
+          "keys": "Alt+3"
+        },
+        {
+          "kind": "ListItem",
+          "label": "绿",
+          "en": "Green",
+          "rect": [
+            0.67,
+            35.33,
+            96.67,
+            17.33
+          ],
+          "selected": false,
+          "keys": "Alt+4"
+        },
+        {
+          "kind": "ListItem",
+          "label": "蓝",
+          "en": "Blue",
+          "rect": [
+            0.67,
+            52.67,
+            96.67,
+            17.33
+          ],
+          "selected": false,
+          "keys": "Alt+5"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            5.33,
+            4.67,
+            88.67,
+            9.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            5.33,
+            21.33,
+            88.67,
+            10.0
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            4.67,
+            38.0,
+            89.33,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            4.67,
+            56.0,
+            89.33,
+            10.67
+          ]
+        }
+      ],
+      "selectedRect": [
+        0.67,
+        0.67,
+        96.67,
+        16.0
+      ],
+      "font": {
+        "face": "Tahoma",
+        "lfHeight": -12,
+        "px": 8.0
+      }
+    },
+    {
+      "case": "PS-FILTERLIST-011",
+      "screenshot": "choices-curves-1.png",
+      "sizePx": [
+        163,
+        111
+      ],
+      "size": [
+        108.67,
+        74.0
+      ],
+      "origin": [
+        1031.33,
+        380.67
+      ],
+      "box": [
+        1030.67,
+        360.67,
+        108.67,
+        21.33
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "RGB",
+          "en": "RGB",
+          "rect": [
+            0.67,
+            0.67,
+            107.33,
+            17.33
+          ],
+          "selected": true,
+          "keys": "Alt+2"
+        },
+        {
+          "kind": "ListItem",
+          "label": "红",
+          "en": "Red",
+          "rect": [
+            0.67,
+            18.0,
+            107.33,
+            17.33
+          ],
+          "selected": false,
+          "keys": "Alt+3"
+        },
+        {
+          "kind": "ListItem",
+          "label": "绿",
+          "en": "Green",
+          "rect": [
+            0.67,
+            35.33,
+            107.33,
+            17.33
+          ],
+          "selected": false,
+          "keys": "Alt+4"
+        },
+        {
+          "kind": "ListItem",
+          "label": "蓝",
+          "en": "Blue",
+          "rect": [
+            0.67,
+            52.67,
+            107.33,
+            17.33
+          ],
+          "selected": false,
+          "keys": "Alt+5"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            5.33,
+            4.67,
+            100.0,
+            9.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            5.33,
+            21.33,
+            100.0,
+            10.0
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            4.67,
+            38.0,
+            100.67,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            4.67,
+            56.0,
+            100.67,
+            10.67
+          ]
+        }
+      ],
+      "selectedRect": [
+        0.67,
+        0.67,
+        107.33,
+        16.0
+      ],
+      "font": {
+        "face": "Tahoma",
+        "lfHeight": -12,
+        "px": 8.0
+      }
+    },
+    {
+      "case": "PS-FILTERLIST-012",
+      "screenshot": "choices-gradient-map-1.png",
+      "sizePx": [
+        104,
+        137
+      ],
+      "size": [
+        69.33,
+        91.33
+      ],
+      "origin": [
+        1124.67,
+        562.67
+      ],
+      "box": [
+        1124.0,
+        542.67,
+        69.33,
+        21.33
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "可感知",
+          "en": "Perceptual",
+          "rect": [
+            0.67,
+            0.67,
+            68.0,
+            17.33
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "线性",
+          "en": "Linear",
+          "rect": [
+            0.67,
+            18.0,
+            68.0,
+            17.33
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "古典",
+          "en": "Classic",
+          "rect": [
+            0.67,
+            35.33,
+            68.0,
+            17.33
+          ],
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "label": "平滑",
+          "en": "Smooth",
+          "rect": [
+            0.67,
+            52.67,
+            68.0,
+            17.33
+          ],
+          "selected": true
+        },
+        {
+          "kind": "ListItem",
+          "label": "条纹",
+          "en": "Stripes",
+          "rect": [
+            0.67,
+            70.0,
+            68.0,
+            17.33
+          ],
+          "selected": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            4.67,
+            4.0,
+            35.33,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            4.67,
+            20.67,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            5.33,
+            38.0,
+            22.67,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            5.33,
+            56.67,
+            22.67,
+            10.67
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            4.67,
+            72.67,
+            24.0,
+            11.33
+          ]
+        }
+      ],
+      "selectedRect": [
+        0.67,
+        52.67,
+        68.0,
+        16.0
+      ],
+      "font": {
+        "face": "Tahoma",
+        "lfHeight": -12,
+        "px": 8.0
+      }
+    }
+  ]
+}

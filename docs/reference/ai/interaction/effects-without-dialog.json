@@ -1,0 +1,519 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "status": "17 个入口，逐条记录执行和还原。共 34 条实测。无独立选项窗，不测浮窗尺寸。未核对所有选择类型和实际像素结果。",
+  "setup": [
+    "单画板 RGB 1200 × 720 pt，画布 47.06%，高级工具栏。文档里有九条路径。使用选择工具的对象选择状态，绘图没有焦点输入框。",
+    "路径 A 为红色闭合矩形，160 × 100 pt，无描边。D 同尺寸，无填色，黑描边 2 pt。组包含三条不同填色的 90 × 100 pt 矩形，前两条另有内层编组。三个矩形在一行，左右间距各 30 pt。",
+    "本表验证弹窗、菜单、对象结构和一次还原。读数用点击前后的脚本对象选择、锚点、几何边界与路径总数。显示轮廓或渲染像素的变化不在这组读数内。菜单项上有快捷键不表示实按过。"
+  ],
+  "findings": [
+    "第一次进入效果菜单时，应用上一个效果、上一个效果均灰。执行轮廓化对象，两行都换名。还原后它们仍保留刚才的效果名，能再次执行。",
+    "以轮廓化对象为上次效果时，点第一行和点第二行都不弹窗。这里没有用带参数的上次效果验证第二行。",
+    "同一个路径查找器命令在效果菜单顶两行和编辑菜单使用不同粒度的名字。效果菜单保留具体操作，编辑菜单用路径查找器。",
+    "每条都只用一次 Ctrl+Z。还原后重做从灰变亮，重做项名称见表。"
+  ],
+  "cases": [
+    {
+      "id": "AI-FXNOW-001",
+      "covers": [
+        "ai:effect/Live Outline Object",
+        "ai:menu/Live Outline Object"
+      ],
+      "before": "选中红色路径 A",
+      "action": "点效果 ▸ 路径 ▸ 轮廓化对象",
+      "result": "不弹窗。效果菜单顶两行变成应用“轮廓化对象”、轮廓化对象。编辑菜单为还原“轮廓化对象”。",
+      "status": "实测",
+      "command": "轮廓化对象",
+      "undo": "还原“轮廓化对象”",
+      "geometryUnchanged": true
+    },
+    {
+      "id": "AI-FXNOW-002",
+      "covers": [
+        "ai:effect/Live Outline Object",
+        "ai:menu/Live Outline Object",
+        "ai:menu/undo",
+        "ai:menu/redo"
+      ],
+      "before": "执行上条命令后",
+      "action": "按 Ctrl+Z 一次",
+      "result": "重做可用，显示重做“轮廓化对象”。选择和路径几何读数与执行前相同。",
+      "status": "实测",
+      "redo": "重做“轮廓化对象”",
+      "undoSteps": 1
+    },
+    {
+      "id": "AI-FXNOW-003",
+      "covers": [
+        "ai:effect/Adobe Apply Last Effect",
+        "ai:menu/Adobe Apply Last Effect"
+      ],
+      "before": "选中红色路径 A，上次为轮廓化对象",
+      "action": "点效果 ▸ 应用“轮廓化对象”",
+      "result": "不弹窗。效果菜单顶两行变成应用“轮廓化对象”、轮廓化对象。编辑菜单为还原“轮廓化对象”。",
+      "status": "实测",
+      "command": "应用上一个效果",
+      "undo": "还原“轮廓化对象”",
+      "geometryUnchanged": true
+    },
+    {
+      "id": "AI-FXNOW-004",
+      "covers": [
+        "ai:effect/Adobe Apply Last Effect",
+        "ai:menu/Adobe Apply Last Effect",
+        "ai:menu/undo",
+        "ai:menu/redo"
+      ],
+      "before": "执行上条命令后",
+      "action": "按 Ctrl+Z 一次",
+      "result": "重做可用，显示重做“轮廓化对象”。选择和路径几何读数与执行前相同。",
+      "status": "实测",
+      "redo": "重做“轮廓化对象”",
+      "undoSteps": 1
+    },
+    {
+      "id": "AI-FXNOW-005",
+      "covers": [
+        "ai:effect/Adobe Last Effect",
+        "ai:menu/Adobe Last Effect"
+      ],
+      "before": "选中红色路径 A，上次为轮廓化对象",
+      "action": "点效果 ▸ 轮廓化对象",
+      "result": "不弹窗。效果菜单顶两行变成应用“轮廓化对象”、轮廓化对象。编辑菜单为还原“轮廓化对象”。",
+      "status": "实测",
+      "command": "上一个效果",
+      "undo": "还原“轮廓化对象”",
+      "geometryUnchanged": true
+    },
+    {
+      "id": "AI-FXNOW-006",
+      "covers": [
+        "ai:effect/Adobe Last Effect",
+        "ai:menu/Adobe Last Effect",
+        "ai:menu/undo",
+        "ai:menu/redo"
+      ],
+      "before": "执行上条命令后",
+      "action": "按 Ctrl+Z 一次",
+      "result": "重做可用，显示重做“轮廓化对象”。选择和路径几何读数与执行前相同。",
+      "status": "实测",
+      "redo": "重做“轮廓化对象”",
+      "undoSteps": 1
+    },
+    {
+      "id": "AI-FXNOW-007",
+      "covers": [
+        "ai:effect/Live Outline Stroke",
+        "ai:menu/Live Outline Stroke"
+      ],
+      "before": "选中描边路径 D",
+      "action": "点效果 ▸ 路径 ▸ 轮廓化描边",
+      "result": "不弹窗。效果菜单顶两行变成应用“轮廓化描边”、轮廓化描边。编辑菜单为还原“轮廓化描边”。",
+      "status": "实测",
+      "command": "轮廓化描边",
+      "undo": "还原“轮廓化描边”",
+      "geometryUnchanged": true
+    },
+    {
+      "id": "AI-FXNOW-008",
+      "covers": [
+        "ai:effect/Live Outline Stroke",
+        "ai:menu/Live Outline Stroke",
+        "ai:menu/undo",
+        "ai:menu/redo"
+      ],
+      "before": "执行上条命令后",
+      "action": "按 Ctrl+Z 一次",
+      "result": "重做可用，显示重做“轮廓化描边”。选择和路径几何读数与执行前相同。",
+      "status": "实测",
+      "redo": "重做“轮廓化描边”",
+      "undoSteps": 1
+    },
+    {
+      "id": "AI-FXNOW-009",
+      "covers": [
+        "ai:effect/Live Trim Marks",
+        "ai:menu/Live Trim Marks"
+      ],
+      "before": "选中红色路径 A",
+      "action": "点效果 ▸ 裁剪标记",
+      "result": "不弹窗。效果菜单顶两行变成应用“裁剪标记”、裁剪标记。编辑菜单为还原“裁剪标记”。",
+      "status": "实测",
+      "command": "裁剪标记",
+      "undo": "还原“裁剪标记”",
+      "geometryUnchanged": true
+    },
+    {
+      "id": "AI-FXNOW-010",
+      "covers": [
+        "ai:effect/Live Trim Marks",
+        "ai:menu/Live Trim Marks",
+        "ai:menu/undo",
+        "ai:menu/redo"
+      ],
+      "before": "执行上条命令后",
+      "action": "按 Ctrl+Z 一次",
+      "result": "重做可用，显示重做“裁剪标记”。选择和路径几何读数与执行前相同。",
+      "status": "实测",
+      "redo": "重做“裁剪标记”",
+      "undoSteps": 1
+    },
+    {
+      "id": "AI-FXNOW-011",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_NTSC",
+        "ai:menu/Live PSAdapter_plugin_NTSC"
+      ],
+      "before": "选中红色路径 A",
+      "action": "点效果 ▸ 视频 ▸ NTSC 颜色",
+      "result": "不弹窗。效果菜单顶两行变成应用“NTSC 颜色”、NTSC 颜色。编辑菜单为还原“NTSC 颜色”。",
+      "status": "实测",
+      "command": "NTSC 颜色",
+      "undo": "还原“NTSC 颜色”",
+      "geometryUnchanged": true
+    },
+    {
+      "id": "AI-FXNOW-012",
+      "covers": [
+        "ai:effect/Live PSAdapter_plugin_NTSC",
+        "ai:menu/Live PSAdapter_plugin_NTSC",
+        "ai:menu/undo",
+        "ai:menu/redo"
+      ],
+      "before": "执行上条命令后",
+      "action": "按 Ctrl+Z 一次",
+      "result": "重做可用，显示重做“NTSC 颜色”。选择和路径几何读数与执行前相同。",
+      "status": "实测",
+      "redo": "重做“NTSC 颜色”",
+      "undoSteps": 1
+    },
+    {
+      "id": "AI-FXNOW-013",
+      "covers": [
+        "ai:effect/Live Pathfinder Add",
+        "ai:menu/Live Pathfinder Add"
+      ],
+      "before": "选中外层组",
+      "action": "点效果 ▸ 路径查找器 ▸ 相加",
+      "result": "不弹窗。效果菜单顶两行变成应用“相加”、相加。编辑菜单为还原“路径查找器”。",
+      "status": "实测",
+      "command": "相加",
+      "undo": "还原“路径查找器”",
+      "geometryUnchanged": true
+    },
+    {
+      "id": "AI-FXNOW-014",
+      "covers": [
+        "ai:effect/Live Pathfinder Add",
+        "ai:menu/Live Pathfinder Add",
+        "ai:menu/undo",
+        "ai:menu/redo"
+      ],
+      "before": "执行上条命令后",
+      "action": "按 Ctrl+Z 一次",
+      "result": "重做可用，显示重做“路径查找器”。选择和路径几何读数与执行前相同。",
+      "status": "实测",
+      "redo": "重做“路径查找器”",
+      "undoSteps": 1
+    },
+    {
+      "id": "AI-FXNOW-015",
+      "covers": [
+        "ai:effect/Live Pathfinder Intersect",
+        "ai:menu/Live Pathfinder Intersect"
+      ],
+      "before": "选中外层组",
+      "action": "点效果 ▸ 路径查找器 ▸ 交集",
+      "result": "不弹窗。效果菜单顶两行变成应用“交集”、交集。编辑菜单为还原“路径查找器”。",
+      "status": "实测",
+      "command": "交集",
+      "undo": "还原“路径查找器”",
+      "geometryUnchanged": true
+    },
+    {
+      "id": "AI-FXNOW-016",
+      "covers": [
+        "ai:effect/Live Pathfinder Intersect",
+        "ai:menu/Live Pathfinder Intersect",
+        "ai:menu/undo",
+        "ai:menu/redo"
+      ],
+      "before": "执行上条命令后",
+      "action": "按 Ctrl+Z 一次",
+      "result": "重做可用，显示重做“路径查找器”。选择和路径几何读数与执行前相同。",
+      "status": "实测",
+      "redo": "重做“路径查找器”",
+      "undoSteps": 1
+    },
+    {
+      "id": "AI-FXNOW-017",
+      "covers": [
+        "ai:effect/Live Pathfinder Exclude",
+        "ai:menu/Live Pathfinder Exclude"
+      ],
+      "before": "选中外层组",
+      "action": "点效果 ▸ 路径查找器 ▸ 差集",
+      "result": "不弹窗。效果菜单顶两行变成应用“差集”、差集。编辑菜单为还原“路径查找器”。",
+      "status": "实测",
+      "command": "差集",
+      "undo": "还原“路径查找器”",
+      "geometryUnchanged": true
+    },
+    {
+      "id": "AI-FXNOW-018",
+      "covers": [
+        "ai:effect/Live Pathfinder Exclude",
+        "ai:menu/Live Pathfinder Exclude",
+        "ai:menu/undo",
+        "ai:menu/redo"
+      ],
+      "before": "执行上条命令后",
+      "action": "按 Ctrl+Z 一次",
+      "result": "重做可用，显示重做“路径查找器”。选择和路径几何读数与执行前相同。",
+      "status": "实测",
+      "redo": "重做“路径查找器”",
+      "undoSteps": 1
+    },
+    {
+      "id": "AI-FXNOW-019",
+      "covers": [
+        "ai:effect/Live Pathfinder Subtract",
+        "ai:menu/Live Pathfinder Subtract"
+      ],
+      "before": "选中外层组",
+      "action": "点效果 ▸ 路径查找器 ▸ 相减",
+      "result": "不弹窗。效果菜单顶两行变成应用“相减”、相减。编辑菜单为还原“路径查找器”。",
+      "status": "实测",
+      "command": "相减",
+      "undo": "还原“路径查找器”",
+      "geometryUnchanged": true
+    },
+    {
+      "id": "AI-FXNOW-020",
+      "covers": [
+        "ai:effect/Live Pathfinder Subtract",
+        "ai:menu/Live Pathfinder Subtract",
+        "ai:menu/undo",
+        "ai:menu/redo"
+      ],
+      "before": "执行上条命令后",
+      "action": "按 Ctrl+Z 一次",
+      "result": "重做可用，显示重做“路径查找器”。选择和路径几何读数与执行前相同。",
+      "status": "实测",
+      "redo": "重做“路径查找器”",
+      "undoSteps": 1
+    },
+    {
+      "id": "AI-FXNOW-021",
+      "covers": [
+        "ai:effect/Live Pathfinder Minus Back",
+        "ai:menu/Live Pathfinder Minus Back"
+      ],
+      "before": "选中外层组",
+      "action": "点效果 ▸ 路径查找器 ▸ 减去后方对象",
+      "result": "不弹窗。效果菜单顶两行变成应用“减去后方对象”、减去后方对象。编辑菜单为还原“路径查找器”。",
+      "status": "实测",
+      "command": "减去后方对象",
+      "undo": "还原“路径查找器”",
+      "geometryUnchanged": true
+    },
+    {
+      "id": "AI-FXNOW-022",
+      "covers": [
+        "ai:effect/Live Pathfinder Minus Back",
+        "ai:menu/Live Pathfinder Minus Back",
+        "ai:menu/undo",
+        "ai:menu/redo"
+      ],
+      "before": "执行上条命令后",
+      "action": "按 Ctrl+Z 一次",
+      "result": "重做可用，显示重做“路径查找器”。选择和路径几何读数与执行前相同。",
+      "status": "实测",
+      "redo": "重做“路径查找器”",
+      "undoSteps": 1
+    },
+    {
+      "id": "AI-FXNOW-023",
+      "covers": [
+        "ai:effect/Live Pathfinder Divide",
+        "ai:menu/Live Pathfinder Divide"
+      ],
+      "before": "选中外层组",
+      "action": "点效果 ▸ 路径查找器 ▸ 分割",
+      "result": "不弹窗。效果菜单顶两行变成应用“分割”、分割。编辑菜单为还原“路径查找器”。",
+      "status": "实测",
+      "command": "分割",
+      "undo": "还原“路径查找器”",
+      "geometryUnchanged": true
+    },
+    {
+      "id": "AI-FXNOW-024",
+      "covers": [
+        "ai:effect/Live Pathfinder Divide",
+        "ai:menu/Live Pathfinder Divide",
+        "ai:menu/undo",
+        "ai:menu/redo"
+      ],
+      "before": "执行上条命令后",
+      "action": "按 Ctrl+Z 一次",
+      "result": "重做可用，显示重做“路径查找器”。选择和路径几何读数与执行前相同。",
+      "status": "实测",
+      "redo": "重做“路径查找器”",
+      "undoSteps": 1
+    },
+    {
+      "id": "AI-FXNOW-025",
+      "covers": [
+        "ai:effect/Live Pathfinder Trim",
+        "ai:menu/Live Pathfinder Trim"
+      ],
+      "before": "选中外层组",
+      "action": "点效果 ▸ 路径查找器 ▸ 修边",
+      "result": "不弹窗。效果菜单顶两行变成应用“修边”、修边。编辑菜单为还原“路径查找器”。",
+      "status": "实测",
+      "command": "修边",
+      "undo": "还原“路径查找器”",
+      "geometryUnchanged": true
+    },
+    {
+      "id": "AI-FXNOW-026",
+      "covers": [
+        "ai:effect/Live Pathfinder Trim",
+        "ai:menu/Live Pathfinder Trim",
+        "ai:menu/undo",
+        "ai:menu/redo"
+      ],
+      "before": "执行上条命令后",
+      "action": "按 Ctrl+Z 一次",
+      "result": "重做可用，显示重做“路径查找器”。选择和路径几何读数与执行前相同。",
+      "status": "实测",
+      "redo": "重做“路径查找器”",
+      "undoSteps": 1
+    },
+    {
+      "id": "AI-FXNOW-027",
+      "covers": [
+        "ai:effect/Live Pathfinder Merge",
+        "ai:menu/Live Pathfinder Merge"
+      ],
+      "before": "选中外层组",
+      "action": "点效果 ▸ 路径查找器 ▸ 合并",
+      "result": "不弹窗。效果菜单顶两行变成应用“合并”、合并。编辑菜单为还原“路径查找器”。",
+      "status": "实测",
+      "command": "合并",
+      "undo": "还原“路径查找器”",
+      "geometryUnchanged": true
+    },
+    {
+      "id": "AI-FXNOW-028",
+      "covers": [
+        "ai:effect/Live Pathfinder Merge",
+        "ai:menu/Live Pathfinder Merge",
+        "ai:menu/undo",
+        "ai:menu/redo"
+      ],
+      "before": "执行上条命令后",
+      "action": "按 Ctrl+Z 一次",
+      "result": "重做可用，显示重做“路径查找器”。选择和路径几何读数与执行前相同。",
+      "status": "实测",
+      "redo": "重做“路径查找器”",
+      "undoSteps": 1
+    },
+    {
+      "id": "AI-FXNOW-029",
+      "covers": [
+        "ai:effect/Live Pathfinder Crop",
+        "ai:menu/Live Pathfinder Crop"
+      ],
+      "before": "选中外层组",
+      "action": "点效果 ▸ 路径查找器 ▸ 裁剪",
+      "result": "不弹窗。效果菜单顶两行变成应用“裁剪”、裁剪。编辑菜单为还原“路径查找器”。",
+      "status": "实测",
+      "command": "裁剪",
+      "undo": "还原“路径查找器”",
+      "geometryUnchanged": true
+    },
+    {
+      "id": "AI-FXNOW-030",
+      "covers": [
+        "ai:effect/Live Pathfinder Crop",
+        "ai:menu/Live Pathfinder Crop",
+        "ai:menu/undo",
+        "ai:menu/redo"
+      ],
+      "before": "执行上条命令后",
+      "action": "按 Ctrl+Z 一次",
+      "result": "重做可用，显示重做“路径查找器”。选择和路径几何读数与执行前相同。",
+      "status": "实测",
+      "redo": "重做“路径查找器”",
+      "undoSteps": 1
+    },
+    {
+      "id": "AI-FXNOW-031",
+      "covers": [
+        "ai:effect/Live Pathfinder Outline",
+        "ai:menu/Live Pathfinder Outline"
+      ],
+      "before": "选中外层组",
+      "action": "点效果 ▸ 路径查找器 ▸ 轮廓",
+      "result": "不弹窗。效果菜单顶两行变成应用“轮廓”、轮廓。编辑菜单为还原“路径查找器”。",
+      "status": "实测",
+      "command": "轮廓",
+      "undo": "还原“路径查找器”",
+      "geometryUnchanged": true
+    },
+    {
+      "id": "AI-FXNOW-032",
+      "covers": [
+        "ai:effect/Live Pathfinder Outline",
+        "ai:menu/Live Pathfinder Outline",
+        "ai:menu/undo",
+        "ai:menu/redo"
+      ],
+      "before": "执行上条命令后",
+      "action": "按 Ctrl+Z 一次",
+      "result": "重做可用，显示重做“路径查找器”。选择和路径几何读数与执行前相同。",
+      "status": "实测",
+      "redo": "重做“路径查找器”",
+      "undoSteps": 1
+    },
+    {
+      "id": "AI-FXNOW-033",
+      "covers": [
+        "ai:effect/Live Pathfinder Hard Mix",
+        "ai:menu/Live Pathfinder Hard Mix"
+      ],
+      "before": "选中外层组",
+      "action": "点效果 ▸ 路径查找器 ▸ 实色混合",
+      "result": "不弹窗。效果菜单顶两行变成应用“实色混合”、实色混合。编辑菜单为还原“路径查找器”。",
+      "status": "实测",
+      "command": "实色混合",
+      "undo": "还原“路径查找器”",
+      "geometryUnchanged": true
+    },
+    {
+      "id": "AI-FXNOW-034",
+      "covers": [
+        "ai:effect/Live Pathfinder Hard Mix",
+        "ai:menu/Live Pathfinder Hard Mix",
+        "ai:menu/undo",
+        "ai:menu/redo"
+      ],
+      "before": "执行上条命令后",
+      "action": "按 Ctrl+Z 一次",
+      "result": "重做可用，显示重做“路径查找器”。选择和路径几何读数与执行前相同。",
+      "status": "实测",
+      "redo": "重做“路径查找器”",
+      "undoSteps": 1
+    }
+  ]
+}

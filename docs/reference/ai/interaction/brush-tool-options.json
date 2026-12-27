@@ -11,9 +11,9 @@
   },
   "title": "画笔、斑点画笔、铅笔、平滑、橡皮擦的双击选项",
   "coverage": {
-    "total": 5,
-    "observed": 5,
-    "remaining": "已量八条滑条的两端。未测手输边界、压感设备和保真度内部数值。"
+    "total": 73,
+    "observed": 73,
+    "remaining": "另有 44 条随机模式和输入联动记录。未连接压感笔测试，也没有读出保真度的内部值。"
   },
   "setup": [
     "- 实机在单画板 RGB 文档中双击。高级工具栏双列停靠在左边。先切到目标工具，确认高亮，再在同一按钮连续单击两次，间隔约 70 ms。模态选项用 Esc 退出。",
@@ -85,6 +85,1232 @@
       "action": "在高级工具栏双击橡皮擦工具 (55.33, 198.67)",
       "result": "橡皮擦工具选项。角度 0°，圆度 100%，大小 10 pt。",
       "status": "实测"
+    },
+    {
+      "id": "AI-BRUSHINPUT-001",
+      "tool": "画笔",
+      "dialog": "画笔工具选项",
+      "field": "范围 / Within",
+      "initial": "12 px",
+      "editorCenter": [
+        271.33,
+        240.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Brush Tool"
+      ],
+      "before": "范围 12 px",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "20 px",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-BRUSHINPUT-002",
+      "tool": "画笔",
+      "dialog": "画笔工具选项",
+      "field": "范围 / Within",
+      "initial": "12 px",
+      "editorCenter": [
+        271.33,
+        240.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Brush Tool"
+      ],
+      "before": "范围 20 px",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "2 px",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-BRUSHINPUT-003",
+      "tool": "斑点画笔",
+      "dialog": "斑点画笔工具选项",
+      "field": "大小 / Size",
+      "initial": "10 pt",
+      "editorCenter": [
+        244.0,
+        332.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Blob Brush Tool"
+      ],
+      "before": "大小 10 pt",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "1296 pt",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-BRUSHINPUT-004",
+      "tool": "斑点画笔",
+      "dialog": "斑点画笔工具选项",
+      "field": "大小 / Size",
+      "initial": "10 pt",
+      "editorCenter": [
+        244.0,
+        332.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Blob Brush Tool"
+      ],
+      "before": "大小 1296 pt",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1 pt",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-BRUSHINPUT-005",
+      "tool": "斑点画笔",
+      "dialog": "斑点画笔工具选项",
+      "field": "角度 / Angle",
+      "initial": "0°",
+      "editorCenter": [
+        244.0,
+        364.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Blob Brush Tool"
+      ],
+      "before": "角度 0°",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "180°",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-BRUSHINPUT-006",
+      "tool": "斑点画笔",
+      "dialog": "斑点画笔工具选项",
+      "field": "角度 / Angle",
+      "initial": "0°",
+      "editorCenter": [
+        244.0,
+        364.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Blob Brush Tool"
+      ],
+      "before": "角度 180°",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "-180°",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-BRUSHINPUT-007",
+      "tool": "斑点画笔",
+      "dialog": "斑点画笔工具选项",
+      "field": "圆度 / Roundness",
+      "initial": "100%",
+      "editorCenter": [
+        244.0,
+        394.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Blob Brush Tool"
+      ],
+      "before": "圆度 100%",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "100%",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-BRUSHINPUT-008",
+      "tool": "斑点画笔",
+      "dialog": "斑点画笔工具选项",
+      "field": "圆度 / Roundness",
+      "initial": "100%",
+      "editorCenter": [
+        244.0,
+        394.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Blob Brush Tool"
+      ],
+      "before": "圆度 100%",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "0%",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-BRUSHINPUT-009",
+      "tool": "铅笔",
+      "dialog": "铅笔工具选项",
+      "field": "闭合距离 / Close paths within",
+      "initial": "15 px",
+      "editorCenter": [
+        282.0,
+        240.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Freehand Tool"
+      ],
+      "before": "闭合距离 15 px",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "20 px",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-BRUSHINPUT-010",
+      "tool": "铅笔",
+      "dialog": "铅笔工具选项",
+      "field": "闭合距离 / Close paths within",
+      "initial": "15 px",
+      "editorCenter": [
+        282.0,
+        240.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Freehand Tool"
+      ],
+      "before": "闭合距离 20 px",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "0 px",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-BRUSHINPUT-011",
+      "tool": "铅笔",
+      "dialog": "铅笔工具选项",
+      "field": "范围 / Within",
+      "initial": "6 px",
+      "editorCenter": [
+        282.0,
+        296.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Freehand Tool"
+      ],
+      "before": "范围 6 px",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "20 px",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-BRUSHINPUT-012",
+      "tool": "铅笔",
+      "dialog": "铅笔工具选项",
+      "field": "范围 / Within",
+      "initial": "6 px",
+      "editorCenter": [
+        282.0,
+        296.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Freehand Tool"
+      ],
+      "before": "范围 20 px",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "0 px",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-BRUSHINPUT-013",
+      "tool": "橡皮擦",
+      "dialog": "橡皮擦工具选项",
+      "field": "角度 / Angle",
+      "initial": "0°",
+      "editorCenter": [
+        234.0,
+        172.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Eraser Tool"
+      ],
+      "before": "角度 0°",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "180°",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-BRUSHINPUT-014",
+      "tool": "橡皮擦",
+      "dialog": "橡皮擦工具选项",
+      "field": "角度 / Angle",
+      "initial": "0°",
+      "editorCenter": [
+        234.0,
+        172.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Eraser Tool"
+      ],
+      "before": "角度 180°",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "-180°",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-BRUSHINPUT-015",
+      "tool": "橡皮擦",
+      "dialog": "橡皮擦工具选项",
+      "field": "圆度 / Roundness",
+      "initial": "100%",
+      "editorCenter": [
+        234.0,
+        214.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Eraser Tool"
+      ],
+      "before": "圆度 100%",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "100%",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-BRUSHINPUT-016",
+      "tool": "橡皮擦",
+      "dialog": "橡皮擦工具选项",
+      "field": "圆度 / Roundness",
+      "initial": "100%",
+      "editorCenter": [
+        234.0,
+        214.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Eraser Tool"
+      ],
+      "before": "圆度 100%",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "0%",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-BRUSHINPUT-017",
+      "tool": "橡皮擦",
+      "dialog": "橡皮擦工具选项",
+      "field": "大小 / Size",
+      "initial": "10 pt",
+      "editorCenter": [
+        234.0,
+        258.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Eraser Tool"
+      ],
+      "before": "大小 10 pt",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "1296 pt",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-BRUSHINPUT-018",
+      "tool": "橡皮擦",
+      "dialog": "橡皮擦工具选项",
+      "field": "大小 / Size",
+      "initial": "10 pt",
+      "editorCenter": [
+        234.0,
+        258.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Eraser Tool"
+      ],
+      "before": "大小 1296 pt",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "0 pt",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-BRUSHMENU-001",
+      "tool": "斑点画笔",
+      "covers": [
+        "ai:tool/Adobe Blob Brush Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "before": "打开斑点画笔工具选项",
+      "action": "点大小下拉 (343.33, 333.33)",
+      "result": "7 项。固定 打勾。灰显 5 项。",
+      "status": "实测",
+      "screenshot": "tool-blob-brush-menus-size.png"
+    },
+    {
+      "id": "AI-BRUSHMENU-002",
+      "tool": "斑点画笔",
+      "covers": [
+        "ai:tool/Adobe Blob Brush Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "before": "打开斑点画笔工具选项",
+      "action": "点角度下拉 (343.33, 364)",
+      "result": "7 项。固定 打勾。灰显 5 项。",
+      "status": "实测",
+      "screenshot": "tool-blob-brush-menus-angle.png"
+    },
+    {
+      "id": "AI-BRUSHMENU-003",
+      "tool": "斑点画笔",
+      "covers": [
+        "ai:tool/Adobe Blob Brush Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "before": "打开斑点画笔工具选项",
+      "action": "点圆度下拉 (343.33, 395.33)",
+      "result": "7 项。固定 打勾。灰显 5 项。",
+      "status": "实测",
+      "screenshot": "tool-blob-brush-menus-roundness.png"
+    },
+    {
+      "id": "AI-BRUSHMENU-004",
+      "tool": "橡皮擦",
+      "covers": [
+        "ai:tool/Adobe Eraser Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "before": "打开橡皮擦工具选项",
+      "action": "点角度下拉 (333.33, 171.33)",
+      "result": "7 项。固定 打勾。灰显 5 项。",
+      "status": "实测",
+      "screenshot": "tool-eraser-menus-angle.png"
+    },
+    {
+      "id": "AI-BRUSHMENU-005",
+      "tool": "橡皮擦",
+      "covers": [
+        "ai:tool/Adobe Eraser Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "before": "打开橡皮擦工具选项",
+      "action": "点圆度下拉 (333.33, 216)",
+      "result": "7 项。固定 打勾。灰显 5 项。",
+      "status": "实测",
+      "screenshot": "tool-eraser-menus-roundness.png"
+    },
+    {
+      "id": "AI-BRUSHMENU-006",
+      "tool": "橡皮擦",
+      "covers": [
+        "ai:tool/Adobe Eraser Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "before": "打开橡皮擦工具选项",
+      "action": "点大小下拉 (333.33, 259.33)",
+      "result": "7 项。固定 打勾。灰显 5 项。",
+      "status": "实测",
+      "screenshot": "tool-eraser-menus-size.png"
+    },
+    {
+      "id": "AI-BRUSHRANDOM-001",
+      "tool": "斑点画笔",
+      "before": "大小 10 pt，模式固定",
+      "action": "展开模式，点随机 (318.67, 376.67)",
+      "result": "大小变量亮起，显示 0 pt。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Blob Brush Tool"
+      ]
+    },
+    {
+      "id": "AI-BRUSHRANDOM-002",
+      "tool": "斑点画笔",
+      "before": "角度 0°，模式固定",
+      "action": "展开模式，点随机 (318.67, 408)",
+      "result": "角度变量亮起，显示 0°。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Blob Brush Tool"
+      ]
+    },
+    {
+      "id": "AI-BRUSHRANDOM-003",
+      "tool": "斑点画笔",
+      "before": "圆度 100%，模式固定",
+      "action": "展开模式，点随机 (318.67, 438.67)",
+      "result": "圆度变量仍为灰色，显示 0%。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Blob Brush Tool"
+      ]
+    },
+    {
+      "id": "AI-BRUSHRANDOM-004",
+      "tool": "斑点画笔",
+      "before": "第一组，大小 10 pt，变量 0 pt",
+      "action": "大小变量输入 99999，按 Tab",
+      "result": "大小变量 10 pt。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Blob Brush Tool"
+      ],
+      "fieldIndex": 1,
+      "measurement": {
+        "initial": "0 pt",
+        "input": "99999",
+        "edited": "99999",
+        "after": "10 pt",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-005",
+      "tool": "斑点画笔",
+      "before": "第一组，大小 10 pt，变量 10 pt",
+      "action": "大小变量输入 -99，按 Tab",
+      "result": "大小变量 0 pt。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Blob Brush Tool"
+      ],
+      "fieldIndex": 1,
+      "measurement": {
+        "initial": "10 pt",
+        "input": "-99",
+        "edited": "-99",
+        "after": "0 pt",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-006",
+      "tool": "斑点画笔",
+      "before": "第一组，角度 0°，变量 0°",
+      "action": "角度变量输入 99999，按 Tab",
+      "result": "角度变量 180°。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Blob Brush Tool"
+      ],
+      "fieldIndex": 3,
+      "measurement": {
+        "initial": "0°",
+        "input": "99999",
+        "edited": "99999",
+        "after": "180°",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-007",
+      "tool": "斑点画笔",
+      "before": "第一组，角度 0°，变量 180°",
+      "action": "角度变量输入 -99，按 Tab",
+      "result": "角度变量 0°。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Blob Brush Tool"
+      ],
+      "fieldIndex": 3,
+      "measurement": {
+        "initial": "180°",
+        "input": "-99",
+        "edited": "-99",
+        "after": "0°",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-008",
+      "tool": "斑点画笔",
+      "before": "第一组，圆度 100%，变量 0%",
+      "action": "圆度输入 50，按 Tab",
+      "result": "圆度 50%。变量可输入。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Blob Brush Tool"
+      ],
+      "fieldIndex": 4,
+      "measurement": {
+        "initial": "100%",
+        "input": "50",
+        "edited": "50",
+        "after": "50%",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-009",
+      "tool": "斑点画笔",
+      "before": "第一组，圆度 50%，变量 0%",
+      "action": "圆度变量输入 99999，按 Tab",
+      "result": "圆度变量 50%。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Blob Brush Tool"
+      ],
+      "fieldIndex": 5,
+      "measurement": {
+        "initial": "0%",
+        "input": "99999",
+        "edited": "99999",
+        "after": "50%",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-010",
+      "tool": "斑点画笔",
+      "before": "第一组，圆度 50%，变量 50%",
+      "action": "圆度变量输入 -99，按 Tab",
+      "result": "圆度变量 0%。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Blob Brush Tool"
+      ],
+      "fieldIndex": 5,
+      "measurement": {
+        "initial": "50%",
+        "input": "-99",
+        "edited": "-99",
+        "after": "0%",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-011",
+      "tool": "斑点画笔",
+      "before": "第一组，圆度 50%，变量 0%",
+      "action": "圆度输入 20，按 Tab",
+      "result": "圆度 20%。变量可输入。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Blob Brush Tool"
+      ],
+      "fieldIndex": 4,
+      "measurement": {
+        "initial": "50%",
+        "input": "20",
+        "edited": "20",
+        "after": "20%",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-012",
+      "tool": "斑点画笔",
+      "before": "第一组，圆度 20%，变量 0%",
+      "action": "圆度变量输入 99999，按 Tab",
+      "result": "圆度变量 20%。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Blob Brush Tool"
+      ],
+      "fieldIndex": 5,
+      "measurement": {
+        "initial": "0%",
+        "input": "99999",
+        "edited": "99999",
+        "after": "20%",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-013",
+      "tool": "斑点画笔",
+      "before": "第一组，大小 10 pt，变量 0 pt",
+      "action": "大小输入 34，按 Tab",
+      "result": "大小 34 pt。变量可输入。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Blob Brush Tool"
+      ],
+      "fieldIndex": 0,
+      "measurement": {
+        "initial": "10 pt",
+        "input": "34",
+        "edited": "34",
+        "after": "34 pt",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-014",
+      "tool": "斑点画笔",
+      "before": "第一组，大小 34 pt，变量 0 pt",
+      "action": "大小变量输入 99999，按 Tab",
+      "result": "大小变量 34 pt。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Blob Brush Tool"
+      ],
+      "fieldIndex": 1,
+      "measurement": {
+        "initial": "0 pt",
+        "input": "99999",
+        "edited": "99999",
+        "after": "34 pt",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-015",
+      "tool": "斑点画笔",
+      "before": "第一组，角度 0°，变量 0°",
+      "action": "角度输入 45，按 Tab",
+      "result": "角度 45°。变量可输入。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Blob Brush Tool"
+      ],
+      "fieldIndex": 2,
+      "measurement": {
+        "initial": "0°",
+        "input": "45",
+        "edited": "45",
+        "after": "45°",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-016",
+      "tool": "斑点画笔",
+      "before": "第一组，角度 45°，变量 0°",
+      "action": "角度变量输入 99999，按 Tab",
+      "result": "角度变量 180°。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Blob Brush Tool"
+      ],
+      "fieldIndex": 3,
+      "measurement": {
+        "initial": "0°",
+        "input": "99999",
+        "edited": "99999",
+        "after": "180°",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-017",
+      "tool": "斑点画笔",
+      "before": "第二组，圆度 100%，变量 0%",
+      "action": "圆度输入 80，按 Tab",
+      "result": "圆度 80%。变量可输入。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Blob Brush Tool"
+      ],
+      "fieldIndex": 4,
+      "measurement": {
+        "initial": "100%",
+        "input": "80",
+        "edited": "80",
+        "after": "80%",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-018",
+      "tool": "斑点画笔",
+      "before": "第二组，圆度 80%，变量 0%",
+      "action": "圆度变量输入 99999，按 Tab",
+      "result": "圆度变量 20%。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Blob Brush Tool"
+      ],
+      "fieldIndex": 5,
+      "measurement": {
+        "initial": "0%",
+        "input": "99999",
+        "edited": "99999",
+        "after": "20%",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-019",
+      "tool": "斑点画笔",
+      "before": "第二组，大小 10 pt，变量 0 pt",
+      "action": "大小输入 1200，按 Tab",
+      "result": "大小 1200 pt。变量可输入。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Blob Brush Tool"
+      ],
+      "fieldIndex": 0,
+      "measurement": {
+        "initial": "10 pt",
+        "input": "1200",
+        "edited": "1200",
+        "after": "1200 pt",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-020",
+      "tool": "斑点画笔",
+      "before": "第二组，大小 1200 pt，变量 0 pt",
+      "action": "大小变量输入 99999，按 Tab",
+      "result": "大小变量 96 pt。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Blob Brush Tool"
+      ],
+      "fieldIndex": 1,
+      "measurement": {
+        "initial": "0 pt",
+        "input": "99999",
+        "edited": "99999",
+        "after": "96 pt",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-021",
+      "tool": "斑点画笔",
+      "before": "第二组，角度 0°，变量 0°",
+      "action": "角度输入 -175，按 Tab",
+      "result": "角度 -175°。变量可输入。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Blob Brush Tool"
+      ],
+      "fieldIndex": 2,
+      "measurement": {
+        "initial": "0°",
+        "input": "-175",
+        "edited": "-175",
+        "after": "-175°",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-022",
+      "tool": "斑点画笔",
+      "before": "第二组，角度 -175°，变量 0°",
+      "action": "角度变量输入 99999，按 Tab",
+      "result": "角度变量 180°。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Blob Brush Tool"
+      ],
+      "fieldIndex": 3,
+      "measurement": {
+        "initial": "0°",
+        "input": "99999",
+        "edited": "99999",
+        "after": "180°",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-023",
+      "tool": "橡皮擦",
+      "before": "角度 0°，模式固定",
+      "action": "展开模式，点随机 (308.67, 216)",
+      "result": "角度变化亮起，显示 0°。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Eraser Tool"
+      ]
+    },
+    {
+      "id": "AI-BRUSHRANDOM-024",
+      "tool": "橡皮擦",
+      "before": "圆度 100%，模式固定",
+      "action": "展开模式，点随机 (308.67, 258.67)",
+      "result": "圆度变化仍为灰色，显示 0%。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Eraser Tool"
+      ]
+    },
+    {
+      "id": "AI-BRUSHRANDOM-025",
+      "tool": "橡皮擦",
+      "before": "大小 10 pt，模式固定",
+      "action": "展开模式，点随机 (308.67, 302)",
+      "result": "大小变化亮起，显示 0 pt。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Eraser Tool"
+      ]
+    },
+    {
+      "id": "AI-BRUSHRANDOM-026",
+      "tool": "橡皮擦",
+      "before": "第一组，角度 0°，变化 0°",
+      "action": "角度变化输入 99999，按 Tab",
+      "result": "角度变化 180°。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Eraser Tool"
+      ],
+      "fieldIndex": 1,
+      "measurement": {
+        "initial": "0°",
+        "input": "99999",
+        "edited": "99999",
+        "after": "180°",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-027",
+      "tool": "橡皮擦",
+      "before": "第一组，角度 0°，变化 180°",
+      "action": "角度变化输入 -99，按 Tab",
+      "result": "角度变化 0°。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Eraser Tool"
+      ],
+      "fieldIndex": 1,
+      "measurement": {
+        "initial": "180°",
+        "input": "-99",
+        "edited": "-99",
+        "after": "0°",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-028",
+      "tool": "橡皮擦",
+      "before": "第一组，大小 10 pt，变化 0 pt",
+      "action": "大小变化输入 99999，按 Tab",
+      "result": "大小变化 10 pt。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Eraser Tool"
+      ],
+      "fieldIndex": 5,
+      "measurement": {
+        "initial": "0 pt",
+        "input": "99999",
+        "edited": "99999",
+        "after": "10 pt",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-029",
+      "tool": "橡皮擦",
+      "before": "第一组，大小 10 pt，变化 10 pt",
+      "action": "大小变化输入 -99，按 Tab",
+      "result": "大小变化 0 pt。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Eraser Tool"
+      ],
+      "fieldIndex": 5,
+      "measurement": {
+        "initial": "10 pt",
+        "input": "-99",
+        "edited": "-99",
+        "after": "0 pt",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-030",
+      "tool": "橡皮擦",
+      "before": "第一组，圆度 100%，变化 0%",
+      "action": "圆度输入 50，按 Tab",
+      "result": "圆度 50%。变化可输入。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Eraser Tool"
+      ],
+      "fieldIndex": 2,
+      "measurement": {
+        "initial": "100%",
+        "input": "50",
+        "edited": "50",
+        "after": "50%",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-031",
+      "tool": "橡皮擦",
+      "before": "第一组，圆度 50%，变化 0%",
+      "action": "圆度变化输入 99999，按 Tab",
+      "result": "圆度变化 50%。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Eraser Tool"
+      ],
+      "fieldIndex": 3,
+      "measurement": {
+        "initial": "0%",
+        "input": "99999",
+        "edited": "99999",
+        "after": "50%",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-032",
+      "tool": "橡皮擦",
+      "before": "第一组，圆度 50%，变化 50%",
+      "action": "圆度变化输入 -99，按 Tab",
+      "result": "圆度变化 0%。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Eraser Tool"
+      ],
+      "fieldIndex": 3,
+      "measurement": {
+        "initial": "50%",
+        "input": "-99",
+        "edited": "-99",
+        "after": "0%",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-033",
+      "tool": "橡皮擦",
+      "before": "第一组，圆度 50%，变化 0%",
+      "action": "圆度输入 20，按 Tab",
+      "result": "圆度 20%。变化可输入。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Eraser Tool"
+      ],
+      "fieldIndex": 2,
+      "measurement": {
+        "initial": "50%",
+        "input": "20",
+        "edited": "20",
+        "after": "20%",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-034",
+      "tool": "橡皮擦",
+      "before": "第一组，圆度 20%，变化 0%",
+      "action": "圆度变化输入 99999，按 Tab",
+      "result": "圆度变化 20%。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Eraser Tool"
+      ],
+      "fieldIndex": 3,
+      "measurement": {
+        "initial": "0%",
+        "input": "99999",
+        "edited": "99999",
+        "after": "20%",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-035",
+      "tool": "橡皮擦",
+      "before": "第一组，大小 10 pt，变化 0 pt",
+      "action": "大小输入 34，按 Tab",
+      "result": "大小 34 pt。变化可输入。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Eraser Tool"
+      ],
+      "fieldIndex": 4,
+      "measurement": {
+        "initial": "10 pt",
+        "input": "34",
+        "edited": "34",
+        "after": "34 pt",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-036",
+      "tool": "橡皮擦",
+      "before": "第一组，大小 34 pt，变化 0 pt",
+      "action": "大小变化输入 99999，按 Tab",
+      "result": "大小变化 34 pt。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Eraser Tool"
+      ],
+      "fieldIndex": 5,
+      "measurement": {
+        "initial": "0 pt",
+        "input": "99999",
+        "edited": "99999",
+        "after": "34 pt",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-037",
+      "tool": "橡皮擦",
+      "before": "第一组，角度 0°，变化 0°",
+      "action": "角度输入 45，按 Tab",
+      "result": "角度 45°。变化可输入。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Eraser Tool"
+      ],
+      "fieldIndex": 0,
+      "measurement": {
+        "initial": "0°",
+        "input": "45",
+        "edited": "45",
+        "after": "45°",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-038",
+      "tool": "橡皮擦",
+      "before": "第一组，角度 45°，变化 0°",
+      "action": "角度变化输入 99999，按 Tab",
+      "result": "角度变化 180°。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Eraser Tool"
+      ],
+      "fieldIndex": 1,
+      "measurement": {
+        "initial": "0°",
+        "input": "99999",
+        "edited": "99999",
+        "after": "180°",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-039",
+      "tool": "橡皮擦",
+      "before": "第二组，圆度 100%，变化 0%",
+      "action": "圆度输入 80，按 Tab",
+      "result": "圆度 80%。变化可输入。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Eraser Tool"
+      ],
+      "fieldIndex": 2,
+      "measurement": {
+        "initial": "100%",
+        "input": "80",
+        "edited": "80",
+        "after": "80%",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-040",
+      "tool": "橡皮擦",
+      "before": "第二组，圆度 80%，变化 0%",
+      "action": "圆度变化输入 99999，按 Tab",
+      "result": "圆度变化 20%。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Eraser Tool"
+      ],
+      "fieldIndex": 3,
+      "measurement": {
+        "initial": "0%",
+        "input": "99999",
+        "edited": "99999",
+        "after": "20%",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-041",
+      "tool": "橡皮擦",
+      "before": "第二组，大小 10 pt，变化 0 pt",
+      "action": "大小输入 1200，按 Tab",
+      "result": "大小 1200 pt。变化可输入。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Eraser Tool"
+      ],
+      "fieldIndex": 4,
+      "measurement": {
+        "initial": "10 pt",
+        "input": "1200",
+        "edited": "1200",
+        "after": "1200 pt",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-042",
+      "tool": "橡皮擦",
+      "before": "第二组，大小 1200 pt，变化 0 pt",
+      "action": "大小变化输入 99999，按 Tab",
+      "result": "大小变化 96 pt。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Eraser Tool"
+      ],
+      "fieldIndex": 5,
+      "measurement": {
+        "initial": "0 pt",
+        "input": "99999",
+        "edited": "99999",
+        "after": "96 pt",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-043",
+      "tool": "橡皮擦",
+      "before": "第二组，角度 0°，变化 0°",
+      "action": "角度输入 -175，按 Tab",
+      "result": "角度 -175°。变化可输入。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Eraser Tool"
+      ],
+      "fieldIndex": 0,
+      "measurement": {
+        "initial": "0°",
+        "input": "-175",
+        "edited": "-175",
+        "after": "-175°",
+        "warning": []
+      }
+    },
+    {
+      "id": "AI-BRUSHRANDOM-044",
+      "tool": "橡皮擦",
+      "before": "第二组，角度 -175°，变化 0°",
+      "action": "角度变化输入 99999，按 Tab",
+      "result": "角度变化 180°。",
+      "status": "实测",
+      "covers": [
+        "ai:tool/Adobe Eraser Tool"
+      ],
+      "fieldIndex": 1,
+      "measurement": {
+        "initial": "0°",
+        "input": "99999",
+        "edited": "99999",
+        "after": "180°",
+        "warning": []
+      }
     }
   ],
   "layouts": [
@@ -319,5 +1545,1608 @@
       "unit": "",
       "method": "滑条两端"
     }
-  ]
+  ],
+  "inputChecks": {
+    "method": "本组另用单列高级工具栏。画布 47.06%，未选图稿。切到目标工具后双击同一按钮。下表双击点相对主窗，字段点击点相对选项窗左上角。两者均为系统 100% 的 px，由 150% 实测值除以 1.5。英文为对照译名。",
+    "steps": "依次点入各框，核对文本框焦点，按 Ctrl+A 后输入，不带单位。失焦前读回键入的全部字符，再按 Tab 读回显示值。各框先试正数，再试负数。未弹出提示。最后按 Esc 取消整个窗口。结果适用于本次失焦，不推断提交后精度。",
+    "findings": "画笔范围下限为 2 px。铅笔的闭合距离和编辑范围下限都是 0 px，三框上限同为 20 px。斑点画笔大小下限 1 pt，橡皮擦最小显示 0 pt。两窗角度都回到 ±180°，圆度均在 0% 至 100% 内。八项可拖数值的失焦结果和原滑条端点一致。",
+    "screens": [
+      {
+        "tool": "画笔",
+        "button": [
+          24.0,
+          328.0
+        ],
+        "opening": "tool-brush-input.png",
+        "last": "tool-brush-input-after.png"
+      },
+      {
+        "tool": "斑点画笔",
+        "button": [
+          24.0,
+          328.0
+        ],
+        "opening": "tool-blob-brush-input.png",
+        "last": "tool-blob-brush-input-after.png"
+      },
+      {
+        "tool": "铅笔",
+        "button": [
+          24.0,
+          352.0
+        ],
+        "opening": "tool-freehand-input.png",
+        "last": "tool-freehand-input-after.png"
+      },
+      {
+        "tool": "橡皮擦",
+        "button": [
+          24.0,
+          376.0
+        ],
+        "opening": "tool-eraser-input.png",
+        "last": "tool-eraser-input-after.png"
+      }
+    ]
+  },
+  "popupMeasurements": {
+    "tool-blob-brush-menus": {
+      "tool": "斑点画笔",
+      "toolId": "ai:tool/Adobe Blob Brush Tool",
+      "button": [24.0, 328.0],
+      "dialog": {
+        "screenshot": "tool-blob-brush-menus.png",
+        "contentAreas": [],
+        "editorFaces": [
+          "宋体"
+        ],
+        "size": [530.67, 506.67],
+        "colors": [
+          "#323232",
+          "#FFFFFF",
+          "#F3F3F3",
+          "#2A2A2A",
+          "#393939",
+          "#262626"
+        ],
+        "edges": [
+          [120.67, "#2E2E2E"],
+          [121.33, "#2A2A2A"],
+          [144.67, "#424242"],
+          [146.67, "#424242"],
+          [176.67, "#2E2E2E"],
+          [177.33, "#2A2A2A"],
+          [206.67, "#2E2E2E"],
+          [207.33, "#2A2A2A"],
+          [420.0, "#2A2A2A"],
+          [420.67, "#2E2E2E"]
+        ],
+        "textHeights": [
+          13.33
+        ],
+        "editBoxes": [
+          [224.67, 325.33, 38.67, 15.33],
+          [424.67, 325.33, 52.67, 15.33],
+          [224.67, 356.0, 38.67, 16.0],
+          [424.67, 356.0, 52.67, 16.0],
+          [224.67, 387.33, 38.67, 15.33],
+          [424.67, 387.33, 52.67, 15.33]
+        ],
+        "visibleGroups": [
+          [23.33, 52.67, 12.67, 12.67],
+          [40.67, 53.33, 52.0, 12.0],
+          [98.0, 53.33, 15.33, 12.0],
+          [23.33, 78.0, 12.0, 12.0],
+          [40.67, 78.0, 78.0, 12.0],
+          [124.0, 78.0, 15.33, 12.0],
+          [32.67, 116.0, 38.67, 12.0],
+          [32.67, 140.0, 465.33, 23.33],
+          [32.67, 202.67, 77.33, 12.0],
+          [125.33, 242.0, 70.0, 70.0],
+          [207.33, 242.0, 198.0, 70.0],
+          [33.33, 327.33, 25.33, 12.0],
+          [64.67, 327.33, 15.33, 12.0],
+          [84.0, 331.33, 2.0, 6.67],
+          [92.67, 326.67, 122.67, 12.67],
+          [226.67, 327.33, 12.67, 9.33],
+          [246.0, 328.67, 12.67, 10.0],
+          [284.0, 328.67, 25.33, 12.0],
+          [340.0, 331.33, 8.0, 4.67],
+          [366.0, 329.33, 23.33, 11.33],
+          [396.0, 328.67, 14.67, 12.0],
+          [426.67, 327.33, 5.33, 9.33],
+          [440.0, 330.0, 11.33, 8.67],
+          [486.0, 330.0, 4.0, 6.67],
+          [33.33, 358.67, 26.0, 12.0],
+          [64.67, 358.67, 15.33, 12.0],
+          [84.0, 362.67, 2.0, 6.67],
+          [92.67, 358.0, 122.67, 12.0],
+          [226.0, 357.33, 12.0, 10.0],
+          [284.0, 359.33, 25.33, 12.0],
+          [340.0, 362.67, 8.0, 4.0],
+          [366.0, 360.0, 23.33, 11.33],
+          [396.0, 359.33, 14.67, 12.0],
+          [426.67, 358.0, 5.33, 9.33],
+          [486.0, 361.33, 4.0, 6.67],
+          [34.0, 389.33, 25.33, 12.0],
+          [64.67, 389.33, 15.33, 12.0],
+          [84.0, 393.33, 2.0, 6.67],
+          [92.67, 388.67, 124.0, 12.67],
+          [226.67, 389.33, 26.0, 9.33],
+          [284.0, 390.0, 25.33, 12.0],
+          [340.0, 393.33, 8.0, 4.67],
+          [366.0, 390.67, 23.33, 11.33],
+          [396.0, 390.0, 14.67, 12.0],
+          [426.67, 389.33, 12.0, 9.33],
+          [486.0, 392.0, 4.0, 6.67],
+          [319.33, 442.67, 92.0, 26.67],
+          [416.0, 442.67, 92.67, 26.67]
+        ]
+      },
+      "menus": {
+        "size": {
+          "screenshot": "tool-blob-brush-menus-size.png",
+          "contentAreas": [],
+          "editorFaces": [],
+          "size": [78.0, 154.67],
+          "colors": [
+            "#323232",
+            "#3E3E3E",
+            "#333232",
+            "#434343"
+          ],
+          "edges": [],
+          "textHeights": [],
+          "editBoxes": [],
+          "visibleGroups": [
+            [5.33, 8.0, 10.67, 8.0],
+            [22.67, 6.0, 22.67, 11.33],
+            [22.67, 28.0, 23.33, 11.33],
+            [23.33, 50.67, 21.33, 10.0],
+            [24.67, 72.0, 32.0, 10.67],
+            [22.67, 94.0, 21.33, 11.33],
+            [25.33, 116.0, 20.0, 11.33],
+            [23.33, 138.0, 22.0, 11.33]
+          ],
+          "click": [343.33, 333.33],
+          "offset": [276.67, 344.0],
+          "label": "大小 / Size",
+          "options": [
+            {
+              "label": "固定",
+              "english": "Fixed",
+              "checked": true,
+              "dimmed": false,
+              "text": [22.67, 6.0, 22.67, 11.33]
+            },
+            {
+              "label": "随机",
+              "english": "Random",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 28.0, 23.33, 11.33]
+            },
+            {
+              "label": "压力",
+              "english": "Pressure",
+              "checked": false,
+              "dimmed": true,
+              "text": [22.67, 50.0, 22.0, 11.33]
+            },
+            {
+              "label": "光笔轮",
+              "english": "Stylus Wheel",
+              "checked": false,
+              "dimmed": true,
+              "text": [22.67, 72.0, 34.67, 11.33]
+            },
+            {
+              "label": "倾斜",
+              "english": "Tilt",
+              "checked": false,
+              "dimmed": true,
+              "text": [22.67, 94.0, 22.0, 11.33]
+            },
+            {
+              "label": "方位",
+              "english": "Bearing",
+              "checked": false,
+              "dimmed": true,
+              "text": [22.67, 116.0, 22.67, 11.33]
+            },
+            {
+              "label": "旋转",
+              "english": "Rotation",
+              "checked": false,
+              "dimmed": true,
+              "text": [22.67, 138.0, 22.67, 11.33]
+            }
+          ],
+          "separatorY": []
+        },
+        "angle": {
+          "screenshot": "tool-blob-brush-menus-angle.png",
+          "contentAreas": [],
+          "editorFaces": [],
+          "size": [78.0, 154.0],
+          "colors": [
+            "#323232",
+            "#3E3E3E",
+            "#333232",
+            "#434343"
+          ],
+          "edges": [],
+          "textHeights": [],
+          "editBoxes": [],
+          "visibleGroups": [
+            [5.33, 8.0, 10.67, 8.0],
+            [22.67, 6.0, 22.67, 11.33],
+            [22.67, 28.0, 23.33, 11.33],
+            [23.33, 50.67, 21.33, 10.0],
+            [24.67, 72.0, 32.0, 10.67],
+            [22.67, 94.0, 21.33, 11.33],
+            [25.33, 116.0, 20.0, 11.33],
+            [23.33, 138.0, 22.0, 11.33]
+          ],
+          "click": [343.33, 364.0],
+          "offset": [276.67, 375.33],
+          "label": "角度 / Angle",
+          "options": [
+            {
+              "label": "固定",
+              "english": "Fixed",
+              "checked": true,
+              "dimmed": false,
+              "text": [22.67, 6.0, 22.67, 11.33]
+            },
+            {
+              "label": "随机",
+              "english": "Random",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 28.0, 23.33, 11.33]
+            },
+            {
+              "label": "压力",
+              "english": "Pressure",
+              "checked": false,
+              "dimmed": true,
+              "text": [22.67, 50.0, 22.0, 11.33]
+            },
+            {
+              "label": "光笔轮",
+              "english": "Stylus Wheel",
+              "checked": false,
+              "dimmed": true,
+              "text": [22.67, 72.0, 34.67, 11.33]
+            },
+            {
+              "label": "倾斜",
+              "english": "Tilt",
+              "checked": false,
+              "dimmed": true,
+              "text": [22.67, 94.0, 22.0, 11.33]
+            },
+            {
+              "label": "方位",
+              "english": "Bearing",
+              "checked": false,
+              "dimmed": true,
+              "text": [22.67, 116.0, 22.67, 11.33]
+            },
+            {
+              "label": "旋转",
+              "english": "Rotation",
+              "checked": false,
+              "dimmed": true,
+              "text": [22.67, 138.0, 22.67, 11.33]
+            }
+          ],
+          "separatorY": []
+        },
+        "roundness": {
+          "screenshot": "tool-blob-brush-menus-roundness.png",
+          "contentAreas": [],
+          "editorFaces": [],
+          "size": [78.0, 154.67],
+          "colors": [
+            "#323232",
+            "#3E3E3E",
+            "#333232",
+            "#434343"
+          ],
+          "edges": [],
+          "textHeights": [],
+          "editBoxes": [],
+          "visibleGroups": [
+            [5.33, 8.0, 10.67, 8.0],
+            [22.67, 6.0, 22.67, 11.33],
+            [22.67, 28.0, 23.33, 11.33],
+            [23.33, 50.67, 21.33, 10.0],
+            [24.67, 72.0, 32.0, 10.67],
+            [22.67, 94.0, 21.33, 11.33],
+            [25.33, 116.0, 20.0, 11.33],
+            [23.33, 138.0, 22.0, 11.33]
+          ],
+          "click": [343.33, 395.33],
+          "offset": [276.67, 406.0],
+          "label": "圆度 / Roundness",
+          "options": [
+            {
+              "label": "固定",
+              "english": "Fixed",
+              "checked": true,
+              "dimmed": false,
+              "text": [22.67, 6.0, 22.67, 11.33]
+            },
+            {
+              "label": "随机",
+              "english": "Random",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 28.0, 23.33, 11.33]
+            },
+            {
+              "label": "压力",
+              "english": "Pressure",
+              "checked": false,
+              "dimmed": true,
+              "text": [22.67, 50.0, 22.0, 11.33]
+            },
+            {
+              "label": "光笔轮",
+              "english": "Stylus Wheel",
+              "checked": false,
+              "dimmed": true,
+              "text": [22.67, 72.0, 34.67, 11.33]
+            },
+            {
+              "label": "倾斜",
+              "english": "Tilt",
+              "checked": false,
+              "dimmed": true,
+              "text": [22.67, 94.0, 22.0, 11.33]
+            },
+            {
+              "label": "方位",
+              "english": "Bearing",
+              "checked": false,
+              "dimmed": true,
+              "text": [22.67, 116.0, 22.67, 11.33]
+            },
+            {
+              "label": "旋转",
+              "english": "Rotation",
+              "checked": false,
+              "dimmed": true,
+              "text": [22.67, 138.0, 22.67, 11.33]
+            }
+          ],
+          "separatorY": []
+        }
+      },
+      "variationStates": {
+        "random": {
+          "screenshot": "tool-blob-brush-menus-random.png",
+          "contentAreas": [],
+          "editorFaces": [
+            "宋体"
+          ],
+          "size": [530.67, 506.67],
+          "colors": [
+            "#323232",
+            "#FFFFFF",
+            "#F3F3F3",
+            "#2A2A2A",
+            "#262626",
+            "#393939"
+          ],
+          "edges": [
+            [120.67, "#2E2E2E"],
+            [121.33, "#2A2A2A"],
+            [144.67, "#424242"],
+            [146.67, "#424242"],
+            [176.67, "#2E2E2E"],
+            [177.33, "#2A2A2A"],
+            [206.67, "#2E2E2E"],
+            [207.33, "#2A2A2A"],
+            [420.0, "#2A2A2A"],
+            [420.67, "#2E2E2E"]
+          ],
+          "textHeights": [
+            13.33
+          ],
+          "editBoxes": [
+            [224.67, 325.33, 38.67, 15.33],
+            [424.67, 325.33, 52.67, 15.33],
+            [224.67, 356.0, 38.67, 16.0],
+            [424.67, 356.0, 52.67, 16.0],
+            [224.67, 387.33, 38.67, 15.33],
+            [424.67, 387.33, 52.67, 15.33]
+          ],
+          "visibleGroups": [
+            [23.33, 52.67, 12.0, 12.67],
+            [40.67, 53.33, 52.0, 12.0],
+            [98.0, 53.33, 15.33, 12.0],
+            [23.33, 78.0, 12.0, 12.0],
+            [40.67, 78.0, 78.0, 12.0],
+            [124.0, 78.0, 15.33, 12.0],
+            [32.67, 116.0, 38.67, 12.0],
+            [32.67, 140.0, 465.33, 23.33],
+            [32.67, 202.67, 77.33, 12.0],
+            [125.33, 242.0, 70.0, 70.0],
+            [207.33, 242.0, 198.0, 70.0],
+            [33.33, 327.33, 25.33, 12.0],
+            [64.67, 327.33, 15.33, 12.0],
+            [84.0, 331.33, 2.0, 6.67],
+            [92.67, 326.67, 122.67, 12.67],
+            [226.67, 327.33, 12.67, 9.33],
+            [246.0, 328.67, 12.67, 10.0],
+            [284.0, 328.67, 26.0, 12.0],
+            [340.0, 331.33, 8.0, 4.67],
+            [364.0, 328.67, 26.0, 12.0],
+            [395.33, 328.67, 15.33, 12.0],
+            [414.67, 332.67, 2.67, 6.67],
+            [426.0, 327.33, 6.67, 9.33],
+            [439.33, 328.67, 12.67, 10.0],
+            [486.0, 329.33, 4.0, 8.0],
+            [33.33, 358.67, 26.0, 12.0],
+            [64.67, 358.67, 15.33, 12.0],
+            [84.0, 362.67, 2.0, 6.67],
+            [92.67, 358.0, 122.67, 12.0],
+            [226.0, 357.33, 12.0, 10.0],
+            [284.0, 359.33, 26.0, 12.0],
+            [340.0, 362.67, 8.0, 4.0],
+            [364.0, 359.33, 26.0, 12.0],
+            [395.33, 359.33, 15.33, 12.0],
+            [414.67, 363.33, 2.67, 6.67],
+            [426.0, 357.33, 12.0, 10.0],
+            [486.0, 360.67, 4.0, 8.0],
+            [34.0, 389.33, 25.33, 12.0],
+            [64.67, 389.33, 15.33, 12.0],
+            [84.0, 393.33, 2.0, 6.67],
+            [92.67, 388.67, 124.0, 12.67],
+            [226.67, 389.33, 26.0, 9.33],
+            [276.0, 384.67, 78.0, 21.33],
+            [366.0, 390.67, 23.33, 11.33],
+            [396.0, 390.0, 14.67, 12.0],
+            [426.67, 389.33, 12.0, 9.33],
+            [486.0, 392.0, 4.0, 6.67],
+            [319.33, 442.67, 92.0, 26.67],
+            [416.0, 442.67, 92.67, 26.67]
+          ],
+          "values": [
+            "10 pt",
+            "0 pt",
+            "0°",
+            "0°",
+            "100%",
+            "0%"
+          ]
+        },
+        "maxima": {
+          "screenshot": "tool-blob-brush-menus-maxima.png",
+          "contentAreas": [],
+          "editorFaces": [
+            "宋体"
+          ],
+          "size": [530.67, 506.67],
+          "colors": [
+            "#323232",
+            "#FFFFFF",
+            "#F3F3F3",
+            "#2A2A2A",
+            "#262626",
+            "#2E2E2E"
+          ],
+          "edges": [
+            [120.67, "#2E2E2E"],
+            [121.33, "#2A2A2A"],
+            [144.67, "#424242"],
+            [146.67, "#424242"],
+            [176.67, "#2E2E2E"],
+            [177.33, "#2A2A2A"],
+            [206.67, "#2E2E2E"],
+            [207.33, "#2A2A2A"],
+            [420.0, "#2A2A2A"],
+            [420.67, "#2E2E2E"]
+          ],
+          "textHeights": [
+            13.33
+          ],
+          "editBoxes": [
+            [224.67, 325.33, 38.67, 15.33],
+            [424.67, 325.33, 52.67, 15.33],
+            [224.67, 356.0, 38.67, 16.0],
+            [424.67, 356.0, 52.67, 16.0],
+            [224.67, 387.33, 38.67, 15.33],
+            [424.67, 387.33, 52.67, 15.33]
+          ],
+          "visibleGroups": [
+            [23.33, 52.67, 12.0, 12.67],
+            [40.67, 53.33, 52.0, 12.0],
+            [98.0, 53.33, 15.33, 12.0],
+            [23.33, 78.0, 12.0, 12.0],
+            [40.67, 78.0, 78.0, 12.0],
+            [124.0, 78.0, 15.33, 12.0],
+            [32.67, 116.0, 38.67, 12.0],
+            [32.67, 140.0, 465.33, 23.33],
+            [32.67, 202.67, 77.33, 12.0],
+            [125.33, 242.0, 70.0, 70.0],
+            [207.33, 231.33, 198.0, 80.67],
+            [33.33, 327.33, 25.33, 12.0],
+            [64.67, 327.33, 15.33, 12.0],
+            [84.0, 331.33, 2.0, 6.67],
+            [92.67, 326.67, 122.67, 12.67],
+            [226.0, 327.33, 13.33, 9.33],
+            [246.0, 328.67, 12.67, 10.0],
+            [284.0, 328.67, 26.0, 12.0],
+            [340.0, 331.33, 8.0, 4.67],
+            [364.0, 328.67, 26.0, 12.0],
+            [395.33, 328.67, 15.33, 12.0],
+            [414.67, 332.67, 2.67, 6.67],
+            [426.0, 327.33, 13.33, 9.33],
+            [446.0, 328.67, 12.67, 10.0],
+            [486.0, 329.33, 4.0, 8.0],
+            [33.33, 358.67, 26.0, 12.0],
+            [64.67, 358.67, 15.33, 12.0],
+            [84.0, 362.67, 2.0, 6.67],
+            [92.67, 358.0, 122.67, 12.0],
+            [226.0, 357.33, 18.67, 10.0],
+            [284.0, 359.33, 26.0, 12.0],
+            [340.0, 362.67, 8.0, 4.0],
+            [364.0, 359.33, 26.0, 12.0],
+            [395.33, 359.33, 15.33, 12.0],
+            [414.67, 363.33, 2.67, 6.67],
+            [426.67, 357.33, 24.67, 10.0],
+            [486.0, 360.67, 4.0, 8.0],
+            [34.0, 389.33, 25.33, 12.0],
+            [64.67, 389.33, 15.33, 12.0],
+            [84.0, 393.33, 2.0, 6.67],
+            [92.67, 388.67, 122.67, 12.67],
+            [221.33, 384.67, 45.33, 20.67],
+            [284.0, 390.0, 26.0, 12.0],
+            [340.0, 393.33, 8.0, 4.67],
+            [364.0, 390.0, 26.0, 12.0],
+            [395.33, 390.0, 15.33, 12.0],
+            [414.67, 394.0, 2.67, 6.67],
+            [426.0, 389.33, 20.0, 9.33],
+            [486.0, 391.33, 4.0, 8.0],
+            [319.33, 442.67, 92.0, 26.67],
+            [416.0, 442.67, 92.67, 26.67]
+          ],
+          "values": [
+            "34 pt",
+            "34 pt",
+            "45°",
+            "180°",
+            "20%",
+            "20%"
+          ]
+        },
+        "fixed": {
+          "screenshot": "tool-blob-brush-menus-fixed.png",
+          "contentAreas": [],
+          "editorFaces": [
+            "宋体"
+          ],
+          "size": [530.67, 506.67],
+          "colors": [
+            "#323232",
+            "#FFFFFF",
+            "#F3F3F3",
+            "#393939",
+            "#2A2A2A",
+            "#262626"
+          ],
+          "edges": [
+            [120.67, "#2E2E2E"],
+            [121.33, "#2A2A2A"],
+            [144.67, "#424242"],
+            [146.67, "#424242"],
+            [176.67, "#2E2E2E"],
+            [177.33, "#2A2A2A"],
+            [206.67, "#2E2E2E"],
+            [207.33, "#2A2A2A"],
+            [420.0, "#2A2A2A"],
+            [420.67, "#2E2E2E"]
+          ],
+          "textHeights": [
+            13.33
+          ],
+          "editBoxes": [
+            [224.67, 325.33, 38.67, 15.33],
+            [424.67, 325.33, 52.67, 15.33],
+            [224.67, 356.0, 38.67, 16.0],
+            [424.67, 356.0, 52.67, 16.0],
+            [224.67, 387.33, 38.67, 15.33],
+            [424.67, 387.33, 52.67, 15.33]
+          ],
+          "visibleGroups": [
+            [23.33, 52.67, 12.0, 12.67],
+            [40.67, 53.33, 52.0, 12.0],
+            [98.0, 53.33, 15.33, 12.0],
+            [23.33, 78.0, 12.0, 12.0],
+            [40.67, 78.0, 78.0, 12.0],
+            [124.0, 78.0, 15.33, 12.0],
+            [32.67, 116.0, 38.67, 12.0],
+            [32.67, 140.0, 465.33, 23.33],
+            [32.67, 202.67, 77.33, 12.0],
+            [125.33, 242.0, 70.0, 70.0],
+            [207.33, 242.0, 198.0, 70.0],
+            [33.33, 327.33, 25.33, 12.0],
+            [64.67, 327.33, 15.33, 12.0],
+            [84.0, 331.33, 2.0, 6.67],
+            [92.67, 326.67, 122.67, 12.67],
+            [226.67, 327.33, 12.67, 9.33],
+            [246.0, 328.67, 12.67, 10.0],
+            [284.0, 328.67, 25.33, 12.0],
+            [340.0, 331.33, 8.0, 4.67],
+            [366.0, 329.33, 23.33, 11.33],
+            [396.0, 328.67, 14.67, 12.0],
+            [426.67, 327.33, 5.33, 9.33],
+            [440.0, 330.0, 11.33, 8.67],
+            [486.0, 330.0, 4.0, 6.67],
+            [33.33, 358.67, 26.0, 12.0],
+            [64.67, 358.67, 15.33, 12.0],
+            [84.0, 362.67, 2.0, 6.67],
+            [92.67, 358.0, 122.67, 12.0],
+            [226.0, 357.33, 12.0, 10.0],
+            [284.0, 359.33, 25.33, 12.0],
+            [340.0, 362.67, 8.0, 4.0],
+            [366.0, 360.0, 23.33, 11.33],
+            [396.0, 359.33, 14.67, 12.0],
+            [426.67, 358.0, 5.33, 9.33],
+            [486.0, 361.33, 4.0, 6.67],
+            [34.0, 389.33, 25.33, 12.0],
+            [64.67, 389.33, 15.33, 12.0],
+            [84.0, 393.33, 2.0, 6.67],
+            [92.67, 388.67, 124.0, 12.67],
+            [226.67, 389.33, 26.0, 9.33],
+            [276.0, 384.67, 78.0, 21.33],
+            [366.0, 390.67, 23.33, 11.33],
+            [396.0, 390.0, 14.67, 12.0],
+            [426.67, 389.33, 12.0, 9.33],
+            [486.0, 392.0, 4.0, 6.67],
+            [319.33, 442.67, 92.0, 26.67],
+            [416.0, 442.67, 92.67, 26.67]
+          ],
+          "values": [
+            "10 pt",
+            "0 pt",
+            "0°",
+            "0°",
+            "100%",
+            "0%"
+          ]
+        },
+        "upper": {
+          "screenshot": "tool-blob-brush-menus-upper.png",
+          "contentAreas": [],
+          "editorFaces": [
+            "宋体"
+          ],
+          "size": [530.67, 506.67],
+          "colors": [
+            "#323232",
+            "#FFFFFF",
+            "#F3F3F3",
+            "#2A2A2A",
+            "#262626",
+            "#2E2E2E"
+          ],
+          "edges": [
+            [120.67, "#2E2E2E"],
+            [121.33, "#2A2A2A"],
+            [144.67, "#424242"],
+            [146.67, "#424242"],
+            [176.67, "#2E2E2E"],
+            [177.33, "#2A2A2A"],
+            [206.67, "#2E2E2E"],
+            [207.33, "#2A2A2A"],
+            [420.0, "#2A2A2A"],
+            [420.67, "#2E2E2E"]
+          ],
+          "textHeights": [
+            13.33
+          ],
+          "editBoxes": [
+            [224.67, 325.33, 38.67, 15.33],
+            [424.67, 325.33, 52.67, 15.33],
+            [224.67, 356.0, 38.67, 16.0],
+            [424.67, 356.0, 52.67, 16.0],
+            [224.67, 387.33, 38.67, 15.33],
+            [424.67, 387.33, 52.67, 15.33]
+          ],
+          "visibleGroups": [
+            [23.33, 52.67, 12.0, 12.67],
+            [40.67, 53.33, 52.0, 12.0],
+            [98.0, 53.33, 15.33, 12.0],
+            [23.33, 78.0, 12.0, 12.0],
+            [40.67, 78.0, 78.0, 12.0],
+            [124.0, 78.0, 15.33, 12.0],
+            [32.67, 116.0, 38.67, 12.0],
+            [32.67, 140.0, 465.33, 23.33],
+            [32.67, 202.67, 77.33, 12.0],
+            [125.33, 242.0, 70.0, 70.0],
+            [207.33, 231.33, 198.0, 80.67],
+            [33.33, 327.33, 25.33, 12.0],
+            [64.67, 327.33, 15.33, 12.0],
+            [84.0, 331.33, 2.0, 6.67],
+            [92.67, 326.67, 124.0, 12.67],
+            [226.67, 327.33, 26.0, 9.33],
+            [259.33, 330.67, 4.0, 8.0],
+            [284.0, 328.67, 26.0, 12.0],
+            [340.0, 331.33, 8.0, 4.67],
+            [364.0, 328.67, 26.0, 12.0],
+            [395.33, 328.67, 15.33, 12.0],
+            [414.67, 332.67, 2.67, 6.67],
+            [426.0, 327.33, 13.33, 9.33],
+            [446.0, 328.67, 12.67, 10.0],
+            [486.0, 329.33, 4.0, 8.0],
+            [33.33, 358.67, 26.0, 12.0],
+            [64.67, 358.67, 15.33, 12.0],
+            [84.0, 362.67, 2.0, 6.67],
+            [93.33, 358.0, 122.0, 12.0],
+            [226.0, 357.33, 32.0, 10.0],
+            [284.0, 359.33, 26.0, 12.0],
+            [340.0, 362.67, 8.0, 4.0],
+            [364.0, 359.33, 26.0, 12.0],
+            [395.33, 359.33, 15.33, 12.0],
+            [414.67, 363.33, 2.67, 6.67],
+            [426.67, 357.33, 24.67, 10.0],
+            [486.0, 360.67, 4.0, 8.0],
+            [34.0, 389.33, 25.33, 12.0],
+            [64.67, 389.33, 15.33, 12.0],
+            [84.0, 393.33, 2.0, 6.67],
+            [92.67, 388.67, 122.67, 12.67],
+            [221.33, 384.67, 45.33, 20.67],
+            [284.0, 390.0, 26.0, 12.0],
+            [340.0, 393.33, 8.0, 4.67],
+            [364.0, 390.0, 26.0, 12.0],
+            [395.33, 390.0, 15.33, 12.0],
+            [414.67, 394.0, 2.67, 6.67],
+            [426.0, 389.33, 20.0, 9.33],
+            [486.0, 391.33, 4.0, 8.0],
+            [319.33, 442.67, 92.0, 26.67],
+            [416.0, 442.67, 92.67, 26.67]
+          ],
+          "values": [
+            "1200 pt",
+            "96 pt",
+            "-175°",
+            "180°",
+            "80%",
+            "20%"
+          ]
+        },
+        "fixed-upper": {
+          "screenshot": "tool-blob-brush-menus-fixed-upper.png",
+          "contentAreas": [],
+          "editorFaces": [
+            "宋体"
+          ],
+          "size": [530.67, 506.67],
+          "colors": [
+            "#323232",
+            "#FFFFFF",
+            "#F3F3F3",
+            "#393939",
+            "#2A2A2A",
+            "#262626"
+          ],
+          "edges": [
+            [120.67, "#2E2E2E"],
+            [121.33, "#2A2A2A"],
+            [144.67, "#424242"],
+            [146.67, "#424242"],
+            [176.67, "#2E2E2E"],
+            [177.33, "#2A2A2A"],
+            [206.67, "#2E2E2E"],
+            [207.33, "#2A2A2A"],
+            [420.0, "#2A2A2A"],
+            [420.67, "#2E2E2E"]
+          ],
+          "textHeights": [
+            13.33
+          ],
+          "editBoxes": [
+            [224.67, 325.33, 38.67, 15.33],
+            [424.67, 325.33, 52.67, 15.33],
+            [224.67, 356.0, 38.67, 16.0],
+            [424.67, 356.0, 52.67, 16.0],
+            [224.67, 387.33, 38.67, 15.33],
+            [424.67, 387.33, 52.67, 15.33]
+          ],
+          "visibleGroups": [
+            [23.33, 52.67, 12.0, 12.67],
+            [40.67, 53.33, 52.0, 12.0],
+            [98.0, 53.33, 15.33, 12.0],
+            [23.33, 78.0, 12.0, 12.0],
+            [40.67, 78.0, 78.0, 12.0],
+            [124.0, 78.0, 15.33, 12.0],
+            [32.67, 116.0, 38.67, 12.0],
+            [32.67, 140.0, 465.33, 23.33],
+            [32.67, 202.67, 77.33, 12.0],
+            [125.33, 242.0, 70.0, 70.0],
+            [207.33, 242.0, 198.0, 70.0],
+            [33.33, 327.33, 25.33, 12.0],
+            [64.67, 327.33, 15.33, 12.0],
+            [84.0, 331.33, 2.0, 6.67],
+            [92.67, 326.67, 122.67, 12.67],
+            [226.67, 327.33, 12.67, 9.33],
+            [246.0, 328.67, 12.67, 10.0],
+            [284.0, 328.67, 25.33, 12.0],
+            [340.0, 331.33, 8.0, 4.67],
+            [366.0, 329.33, 23.33, 11.33],
+            [396.0, 328.67, 14.67, 12.0],
+            [426.67, 327.33, 5.33, 9.33],
+            [440.0, 330.0, 11.33, 8.67],
+            [486.0, 330.0, 4.0, 6.67],
+            [33.33, 358.67, 26.0, 12.0],
+            [64.67, 358.67, 15.33, 12.0],
+            [84.0, 362.67, 2.0, 6.67],
+            [92.67, 358.0, 122.67, 12.0],
+            [226.0, 357.33, 12.0, 10.0],
+            [284.0, 359.33, 25.33, 12.0],
+            [340.0, 362.67, 8.0, 4.0],
+            [366.0, 360.0, 23.33, 11.33],
+            [396.0, 359.33, 14.67, 12.0],
+            [426.67, 358.0, 5.33, 9.33],
+            [486.0, 361.33, 4.0, 6.67],
+            [34.0, 389.33, 25.33, 12.0],
+            [64.67, 389.33, 15.33, 12.0],
+            [84.0, 393.33, 2.0, 6.67],
+            [92.67, 388.67, 124.0, 12.67],
+            [226.67, 389.33, 26.0, 9.33],
+            [276.0, 384.67, 78.0, 21.33],
+            [366.0, 390.67, 23.33, 11.33],
+            [396.0, 390.0, 14.67, 12.0],
+            [426.67, 389.33, 12.0, 9.33],
+            [486.0, 392.0, 4.0, 6.67],
+            [319.33, 442.67, 92.0, 26.67],
+            [416.0, 442.67, 92.67, 26.67]
+          ],
+          "values": [
+            "10 pt",
+            "0 pt",
+            "0°",
+            "0°",
+            "100%",
+            "0%"
+          ]
+        }
+      },
+      "randomEnabled": [
+        true,
+        true,
+        true,
+        true,
+        true,
+        false
+      ]
+    },
+    "tool-eraser-menus": {
+      "tool": "橡皮擦",
+      "toolId": "ai:tool/Adobe Eraser Tool",
+      "button": [24.0, 376.0],
+      "dialog": {
+        "screenshot": "tool-eraser-menus.png",
+        "contentAreas": [],
+        "editorFaces": [
+          "宋体"
+        ],
+        "size": [510.67, 354.67],
+        "colors": [
+          "#323232",
+          "#FFFFFF",
+          "#F3F3F3",
+          "#393939",
+          "#2A2A2A",
+          "#262626"
+        ],
+        "edges": [],
+        "textHeights": [
+          13.33
+        ],
+        "editBoxes": [
+          [214.67, 164.0, 38.67, 16.0],
+          [414.67, 164.0, 52.67, 16.0],
+          [214.67, 207.33, 38.67, 15.33],
+          [414.67, 207.33, 52.67, 15.33],
+          [214.67, 250.0, 38.67, 16.0],
+          [414.67, 250.0, 52.67, 16.0]
+        ],
+        "visibleGroups": [
+          [115.33, 68.67, 70.0, 70.67],
+          [197.33, 68.67, 198.0, 70.67],
+          [23.33, 166.67, 26.0, 12.0],
+          [54.67, 166.67, 15.33, 12.0],
+          [74.0, 170.67, 2.0, 6.67],
+          [82.67, 166.0, 122.67, 12.0],
+          [211.33, 162.0, 45.33, 20.0],
+          [274.0, 167.33, 25.33, 12.0],
+          [330.0, 170.67, 8.0, 4.0],
+          [356.0, 168.0, 24.0, 11.33],
+          [386.0, 167.33, 14.67, 12.0],
+          [416.67, 166.0, 5.33, 9.33],
+          [476.0, 169.33, 4.0, 6.67],
+          [24.0, 209.33, 25.33, 12.0],
+          [54.67, 209.33, 15.33, 12.0],
+          [74.0, 213.33, 2.0, 6.67],
+          [82.67, 208.67, 124.0, 12.67],
+          [216.67, 209.33, 26.0, 9.33],
+          [274.0, 210.67, 25.33, 12.0],
+          [330.0, 213.33, 8.0, 4.67],
+          [356.0, 211.33, 24.0, 11.33],
+          [386.0, 210.67, 14.67, 12.0],
+          [416.67, 209.33, 12.0, 9.33],
+          [476.0, 212.0, 4.0, 6.67],
+          [23.33, 252.67, 25.33, 12.0],
+          [54.67, 252.67, 15.33, 12.0],
+          [74.0, 256.67, 2.0, 6.67],
+          [82.67, 252.0, 122.67, 12.0],
+          [216.67, 252.0, 12.67, 9.33],
+          [236.0, 253.33, 12.67, 10.0],
+          [274.0, 253.33, 25.33, 12.0],
+          [330.0, 256.67, 8.0, 4.0],
+          [356.0, 254.0, 24.0, 11.33],
+          [386.0, 253.33, 14.67, 12.0],
+          [416.67, 252.0, 5.33, 9.33],
+          [430.0, 254.67, 11.33, 8.67],
+          [476.0, 255.33, 4.0, 6.67],
+          [22.0, 290.67, 92.67, 26.67],
+          [299.33, 290.67, 92.0, 26.67],
+          [396.0, 290.67, 92.67, 26.67]
+        ]
+      },
+      "menus": {
+        "angle": {
+          "screenshot": "tool-eraser-menus-angle.png",
+          "contentAreas": [],
+          "editorFaces": [],
+          "size": [78.0, 154.0],
+          "colors": [
+            "#323232",
+            "#3E3E3E",
+            "#333232",
+            "#434343"
+          ],
+          "edges": [],
+          "textHeights": [],
+          "editBoxes": [],
+          "visibleGroups": [
+            [5.33, 8.0, 10.67, 8.0],
+            [22.67, 6.0, 22.67, 11.33],
+            [22.67, 28.0, 23.33, 11.33],
+            [23.33, 50.67, 21.33, 10.0],
+            [24.67, 72.0, 32.0, 10.67],
+            [22.67, 94.0, 21.33, 11.33],
+            [25.33, 116.0, 20.0, 11.33],
+            [23.33, 138.0, 22.0, 11.33]
+          ],
+          "click": [333.33, 171.33],
+          "offset": [266.67, 183.33],
+          "label": "角度 / Angle",
+          "options": [
+            {
+              "label": "固定",
+              "english": "Fixed",
+              "checked": true,
+              "dimmed": false,
+              "text": [22.67, 6.0, 22.67, 11.33]
+            },
+            {
+              "label": "随机",
+              "english": "Random",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 28.0, 23.33, 11.33]
+            },
+            {
+              "label": "压力",
+              "english": "Pressure",
+              "checked": false,
+              "dimmed": true,
+              "text": [22.67, 50.0, 22.0, 11.33]
+            },
+            {
+              "label": "光笔轮",
+              "english": "Stylus Wheel",
+              "checked": false,
+              "dimmed": true,
+              "text": [22.67, 72.0, 34.67, 11.33]
+            },
+            {
+              "label": "倾斜",
+              "english": "Tilt",
+              "checked": false,
+              "dimmed": true,
+              "text": [22.67, 94.0, 22.0, 11.33]
+            },
+            {
+              "label": "方位",
+              "english": "Bearing",
+              "checked": false,
+              "dimmed": true,
+              "text": [22.67, 116.0, 22.67, 11.33]
+            },
+            {
+              "label": "旋转",
+              "english": "Rotation",
+              "checked": false,
+              "dimmed": true,
+              "text": [22.67, 138.0, 22.67, 11.33]
+            }
+          ],
+          "separatorY": []
+        },
+        "roundness": {
+          "screenshot": "tool-eraser-menus-roundness.png",
+          "contentAreas": [],
+          "editorFaces": [],
+          "size": [78.0, 154.67],
+          "colors": [
+            "#323232",
+            "#3E3E3E",
+            "#333232",
+            "#434343"
+          ],
+          "edges": [],
+          "textHeights": [],
+          "editBoxes": [],
+          "visibleGroups": [
+            [5.33, 8.0, 10.67, 8.0],
+            [22.67, 6.0, 22.67, 11.33],
+            [22.67, 28.0, 23.33, 11.33],
+            [23.33, 50.67, 21.33, 10.0],
+            [24.67, 72.0, 32.0, 10.67],
+            [22.67, 94.0, 21.33, 11.33],
+            [25.33, 116.0, 20.0, 11.33],
+            [23.33, 138.0, 22.0, 11.33]
+          ],
+          "click": [333.33, 216.0],
+          "offset": [266.67, 226.0],
+          "label": "圆度 / Roundness",
+          "options": [
+            {
+              "label": "固定",
+              "english": "Fixed",
+              "checked": true,
+              "dimmed": false,
+              "text": [22.67, 6.0, 22.67, 11.33]
+            },
+            {
+              "label": "随机",
+              "english": "Random",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 28.0, 23.33, 11.33]
+            },
+            {
+              "label": "压力",
+              "english": "Pressure",
+              "checked": false,
+              "dimmed": true,
+              "text": [22.67, 50.0, 22.0, 11.33]
+            },
+            {
+              "label": "光笔轮",
+              "english": "Stylus Wheel",
+              "checked": false,
+              "dimmed": true,
+              "text": [22.67, 72.0, 34.67, 11.33]
+            },
+            {
+              "label": "倾斜",
+              "english": "Tilt",
+              "checked": false,
+              "dimmed": true,
+              "text": [22.67, 94.0, 22.0, 11.33]
+            },
+            {
+              "label": "方位",
+              "english": "Bearing",
+              "checked": false,
+              "dimmed": true,
+              "text": [22.67, 116.0, 22.67, 11.33]
+            },
+            {
+              "label": "旋转",
+              "english": "Rotation",
+              "checked": false,
+              "dimmed": true,
+              "text": [22.67, 138.0, 22.67, 11.33]
+            }
+          ],
+          "separatorY": []
+        },
+        "size": {
+          "screenshot": "tool-eraser-menus-size.png",
+          "contentAreas": [],
+          "editorFaces": [],
+          "size": [78.0, 154.0],
+          "colors": [
+            "#323232",
+            "#3E3E3E",
+            "#333232",
+            "#434343"
+          ],
+          "edges": [],
+          "textHeights": [],
+          "editBoxes": [],
+          "visibleGroups": [
+            [5.33, 8.0, 10.67, 8.0],
+            [22.67, 6.0, 22.67, 11.33],
+            [22.67, 28.0, 23.33, 11.33],
+            [23.33, 50.67, 21.33, 10.0],
+            [24.67, 72.0, 32.0, 10.67],
+            [22.67, 94.0, 21.33, 11.33],
+            [25.33, 116.0, 20.0, 11.33],
+            [23.33, 138.0, 22.0, 11.33]
+          ],
+          "click": [333.33, 259.33],
+          "offset": [266.67, 269.33],
+          "label": "大小 / Size",
+          "options": [
+            {
+              "label": "固定",
+              "english": "Fixed",
+              "checked": true,
+              "dimmed": false,
+              "text": [22.67, 6.0, 22.67, 11.33]
+            },
+            {
+              "label": "随机",
+              "english": "Random",
+              "checked": false,
+              "dimmed": false,
+              "text": [22.67, 28.0, 23.33, 11.33]
+            },
+            {
+              "label": "压力",
+              "english": "Pressure",
+              "checked": false,
+              "dimmed": true,
+              "text": [22.67, 50.0, 22.0, 11.33]
+            },
+            {
+              "label": "光笔轮",
+              "english": "Stylus Wheel",
+              "checked": false,
+              "dimmed": true,
+              "text": [22.67, 72.0, 34.67, 11.33]
+            },
+            {
+              "label": "倾斜",
+              "english": "Tilt",
+              "checked": false,
+              "dimmed": true,
+              "text": [22.67, 94.0, 22.0, 11.33]
+            },
+            {
+              "label": "方位",
+              "english": "Bearing",
+              "checked": false,
+              "dimmed": true,
+              "text": [22.67, 116.0, 22.67, 11.33]
+            },
+            {
+              "label": "旋转",
+              "english": "Rotation",
+              "checked": false,
+              "dimmed": true,
+              "text": [22.67, 138.0, 22.67, 11.33]
+            }
+          ],
+          "separatorY": []
+        }
+      },
+      "variationStates": {
+        "random": {
+          "screenshot": "tool-eraser-menus-random.png",
+          "contentAreas": [],
+          "editorFaces": [
+            "宋体"
+          ],
+          "size": [510.67, 354.67],
+          "colors": [
+            "#323232",
+            "#FFFFFF",
+            "#F3F3F3",
+            "#262626",
+            "#2A2A2A",
+            "#393939"
+          ],
+          "edges": [],
+          "textHeights": [
+            13.33
+          ],
+          "editBoxes": [
+            [214.67, 164.0, 38.67, 16.0],
+            [414.67, 164.0, 52.67, 16.0],
+            [214.67, 207.33, 38.67, 15.33],
+            [414.67, 207.33, 52.67, 15.33],
+            [214.67, 250.0, 38.67, 16.0],
+            [414.67, 250.0, 52.67, 16.0]
+          ],
+          "visibleGroups": [
+            [115.33, 68.67, 70.0, 70.67],
+            [197.33, 68.67, 198.0, 70.67],
+            [23.33, 166.67, 26.0, 12.0],
+            [54.67, 166.67, 15.33, 12.0],
+            [74.0, 170.67, 2.0, 6.67],
+            [82.67, 166.0, 122.67, 12.0],
+            [216.0, 165.33, 12.0, 10.0],
+            [274.0, 167.33, 26.0, 12.0],
+            [330.0, 170.67, 8.0, 4.0],
+            [354.0, 167.33, 26.0, 12.0],
+            [385.33, 167.33, 15.33, 12.0],
+            [404.67, 171.33, 2.67, 6.67],
+            [416.0, 165.33, 12.0, 10.0],
+            [476.0, 168.67, 4.0, 8.0],
+            [24.0, 209.33, 25.33, 12.0],
+            [54.67, 209.33, 15.33, 12.0],
+            [74.0, 213.33, 2.0, 6.67],
+            [82.67, 208.67, 124.0, 12.67],
+            [216.67, 209.33, 26.0, 9.33],
+            [274.0, 210.67, 26.0, 12.0],
+            [330.0, 213.33, 8.0, 4.67],
+            [356.0, 211.33, 24.0, 11.33],
+            [386.0, 210.67, 14.67, 12.0],
+            [416.67, 209.33, 12.0, 9.33],
+            [476.0, 212.0, 4.0, 6.67],
+            [23.33, 252.67, 25.33, 12.0],
+            [54.67, 252.67, 15.33, 12.0],
+            [74.0, 256.67, 2.0, 6.67],
+            [82.67, 252.0, 122.67, 12.0],
+            [216.67, 252.0, 12.67, 9.33],
+            [236.0, 253.33, 12.67, 10.0],
+            [266.0, 248.0, 77.33, 21.33],
+            [354.0, 253.33, 26.0, 12.0],
+            [385.33, 253.33, 15.33, 12.0],
+            [404.67, 257.33, 2.67, 6.67],
+            [416.0, 252.0, 6.67, 9.33],
+            [429.33, 253.33, 12.67, 10.0],
+            [476.0, 254.67, 4.0, 8.0],
+            [22.0, 290.67, 92.67, 26.67],
+            [299.33, 290.67, 92.0, 26.67],
+            [396.0, 290.67, 92.67, 26.67]
+          ],
+          "values": [
+            "0°",
+            "0°",
+            "100%",
+            "0%",
+            "10 pt",
+            "0 pt"
+          ]
+        },
+        "maxima": {
+          "screenshot": "tool-eraser-menus-maxima.png",
+          "contentAreas": [],
+          "editorFaces": [
+            "宋体"
+          ],
+          "size": [510.67, 354.67],
+          "colors": [
+            "#323232",
+            "#FFFFFF",
+            "#F3F3F3",
+            "#2A2A2A",
+            "#262626",
+            "#3E3E3E"
+          ],
+          "edges": [],
+          "textHeights": [
+            13.33
+          ],
+          "editBoxes": [
+            [214.67, 164.0, 38.67, 16.0],
+            [414.67, 164.0, 52.67, 16.0],
+            [214.67, 207.33, 38.67, 15.33],
+            [414.67, 207.33, 52.67, 15.33],
+            [214.67, 250.0, 38.67, 16.0],
+            [414.67, 250.0, 52.67, 16.0]
+          ],
+          "visibleGroups": [
+            [115.33, 68.67, 70.0, 70.67],
+            [197.33, 58.0, 198.0, 81.33],
+            [23.33, 166.67, 26.0, 12.0],
+            [54.67, 166.67, 15.33, 12.0],
+            [74.0, 170.67, 2.0, 6.67],
+            [82.67, 166.0, 122.67, 12.0],
+            [216.0, 165.33, 18.67, 10.0],
+            [274.0, 167.33, 26.0, 12.0],
+            [330.0, 170.67, 8.0, 4.0],
+            [354.0, 167.33, 26.0, 12.0],
+            [385.33, 167.33, 15.33, 12.0],
+            [404.67, 171.33, 2.67, 6.67],
+            [416.67, 165.33, 24.67, 10.0],
+            [476.0, 168.67, 4.0, 8.0],
+            [24.0, 209.33, 25.33, 12.0],
+            [54.67, 209.33, 15.33, 12.0],
+            [74.0, 213.33, 2.0, 6.67],
+            [82.67, 208.67, 122.67, 12.67],
+            [211.33, 204.67, 45.33, 20.67],
+            [274.0, 210.67, 26.0, 12.0],
+            [330.0, 213.33, 8.0, 4.67],
+            [354.0, 210.67, 26.0, 12.0],
+            [385.33, 210.67, 15.33, 12.0],
+            [404.67, 214.67, 2.67, 6.67],
+            [416.0, 209.33, 20.0, 9.33],
+            [476.0, 211.33, 4.0, 8.0],
+            [23.33, 252.67, 25.33, 12.0],
+            [54.67, 252.67, 15.33, 12.0],
+            [74.0, 256.67, 2.0, 6.67],
+            [82.67, 252.0, 122.67, 12.0],
+            [216.0, 252.0, 13.33, 9.33],
+            [236.0, 253.33, 12.67, 10.0],
+            [274.0, 253.33, 26.0, 12.0],
+            [330.0, 256.67, 8.0, 4.0],
+            [354.0, 253.33, 26.0, 12.0],
+            [385.33, 253.33, 15.33, 12.0],
+            [404.67, 257.33, 2.67, 6.67],
+            [416.0, 252.0, 13.33, 9.33],
+            [436.0, 253.33, 12.67, 10.0],
+            [476.0, 254.67, 4.0, 8.0],
+            [22.0, 290.67, 92.67, 26.67],
+            [299.33, 290.67, 92.0, 26.67],
+            [396.0, 290.67, 92.67, 26.67]
+          ],
+          "values": [
+            "45°",
+            "180°",
+            "20%",
+            "20%",
+            "34 pt",
+            "34 pt"
+          ]
+        },
+        "fixed": {
+          "screenshot": "tool-eraser-menus-fixed.png",
+          "contentAreas": [],
+          "editorFaces": [
+            "宋体"
+          ],
+          "size": [510.67, 354.67],
+          "colors": [
+            "#323232",
+            "#FFFFFF",
+            "#F3F3F3",
+            "#393939",
+            "#2A2A2A",
+            "#262626"
+          ],
+          "edges": [],
+          "textHeights": [
+            13.33
+          ],
+          "editBoxes": [
+            [214.67, 164.0, 38.67, 16.0],
+            [414.67, 164.0, 52.67, 16.0],
+            [214.67, 207.33, 38.67, 15.33],
+            [414.67, 207.33, 52.67, 15.33],
+            [214.67, 250.0, 38.67, 16.0],
+            [414.67, 250.0, 52.67, 16.0]
+          ],
+          "visibleGroups": [
+            [115.33, 68.67, 70.0, 70.67],
+            [197.33, 68.67, 198.0, 70.67],
+            [23.33, 166.67, 26.0, 12.0],
+            [54.67, 166.67, 15.33, 12.0],
+            [74.0, 170.67, 2.0, 6.67],
+            [82.67, 166.0, 122.67, 12.0],
+            [216.0, 165.33, 12.0, 10.0],
+            [274.0, 167.33, 25.33, 12.0],
+            [330.0, 170.67, 8.0, 4.0],
+            [356.0, 168.0, 24.0, 11.33],
+            [386.0, 167.33, 14.67, 12.0],
+            [416.67, 166.0, 5.33, 9.33],
+            [476.0, 169.33, 4.0, 6.67],
+            [24.0, 209.33, 25.33, 12.0],
+            [54.67, 209.33, 15.33, 12.0],
+            [74.0, 213.33, 2.0, 6.67],
+            [82.67, 208.67, 124.0, 12.67],
+            [216.67, 209.33, 26.0, 9.33],
+            [274.0, 210.67, 25.33, 12.0],
+            [330.0, 213.33, 8.0, 4.67],
+            [356.0, 211.33, 24.0, 11.33],
+            [386.0, 210.67, 14.67, 12.0],
+            [416.67, 209.33, 12.0, 9.33],
+            [476.0, 212.0, 4.0, 6.67],
+            [23.33, 252.67, 25.33, 12.0],
+            [54.67, 252.67, 15.33, 12.0],
+            [74.0, 256.67, 2.0, 6.67],
+            [82.67, 252.0, 122.67, 12.0],
+            [216.67, 252.0, 12.67, 9.33],
+            [236.0, 253.33, 12.67, 10.0],
+            [266.0, 248.0, 77.33, 21.33],
+            [356.0, 254.0, 24.0, 11.33],
+            [386.0, 253.33, 14.67, 12.0],
+            [416.67, 252.0, 5.33, 9.33],
+            [430.0, 254.67, 11.33, 8.67],
+            [476.0, 255.33, 4.0, 6.67],
+            [22.0, 290.67, 92.67, 26.67],
+            [299.33, 290.67, 92.0, 26.67],
+            [396.0, 290.67, 92.67, 26.67]
+          ],
+          "values": [
+            "0°",
+            "0°",
+            "100%",
+            "0%",
+            "10 pt",
+            "0 pt"
+          ]
+        },
+        "upper": {
+          "screenshot": "tool-eraser-menus-upper.png",
+          "contentAreas": [],
+          "editorFaces": [
+            "宋体"
+          ],
+          "size": [510.67, 354.67],
+          "colors": [
+            "#323232",
+            "#FFFFFF",
+            "#F3F3F3",
+            "#2A2A2A",
+            "#262626",
+            "#B4B4B4"
+          ],
+          "edges": [],
+          "textHeights": [
+            13.33
+          ],
+          "editBoxes": [
+            [214.67, 164.0, 38.67, 16.0],
+            [414.67, 164.0, 52.67, 16.0],
+            [214.67, 207.33, 38.67, 15.33],
+            [414.67, 207.33, 52.67, 15.33],
+            [214.67, 250.0, 38.67, 16.0],
+            [414.67, 250.0, 52.67, 16.0]
+          ],
+          "visibleGroups": [
+            [115.33, 68.67, 70.0, 70.67],
+            [197.33, 58.0, 198.0, 81.33],
+            [23.33, 166.67, 26.0, 12.0],
+            [54.67, 166.67, 15.33, 12.0],
+            [74.0, 170.67, 2.0, 6.67],
+            [83.33, 166.0, 122.0, 12.0],
+            [216.0, 165.33, 32.0, 10.0],
+            [274.0, 167.33, 26.0, 12.0],
+            [330.0, 170.67, 8.0, 4.0],
+            [354.0, 167.33, 26.0, 12.0],
+            [385.33, 167.33, 15.33, 12.0],
+            [404.67, 171.33, 2.67, 6.67],
+            [416.67, 165.33, 24.67, 10.0],
+            [476.0, 168.67, 4.0, 8.0],
+            [24.0, 209.33, 25.33, 12.0],
+            [54.67, 209.33, 15.33, 12.0],
+            [74.0, 213.33, 2.0, 6.67],
+            [82.67, 208.67, 122.67, 12.67],
+            [211.33, 204.67, 45.33, 20.67],
+            [274.0, 210.67, 26.0, 12.0],
+            [330.0, 213.33, 8.0, 4.67],
+            [354.0, 210.67, 26.0, 12.0],
+            [385.33, 210.67, 15.33, 12.0],
+            [404.67, 214.67, 2.67, 6.67],
+            [416.0, 209.33, 20.0, 9.33],
+            [476.0, 211.33, 4.0, 8.0],
+            [23.33, 252.67, 25.33, 12.0],
+            [54.67, 252.67, 15.33, 12.0],
+            [74.0, 256.67, 2.0, 6.67],
+            [82.67, 252.0, 124.0, 12.0],
+            [216.67, 252.0, 26.0, 9.33],
+            [249.33, 255.33, 4.0, 8.0],
+            [274.0, 253.33, 26.0, 12.0],
+            [330.0, 256.67, 8.0, 4.0],
+            [354.0, 253.33, 26.0, 12.0],
+            [385.33, 253.33, 15.33, 12.0],
+            [404.67, 257.33, 2.67, 6.67],
+            [416.0, 252.0, 13.33, 9.33],
+            [436.0, 253.33, 12.67, 10.0],
+            [476.0, 254.67, 4.0, 8.0],
+            [22.0, 290.67, 92.67, 26.67],
+            [299.33, 290.67, 92.0, 26.67],
+            [396.0, 290.67, 92.67, 26.67]
+          ],
+          "values": [
+            "-175°",
+            "180°",
+            "80%",
+            "20%",
+            "1200 pt",
+            "96 pt"
+          ]
+        },
+        "fixed-upper": {
+          "screenshot": "tool-eraser-menus-fixed-upper.png",
+          "contentAreas": [],
+          "editorFaces": [
+            "宋体"
+          ],
+          "size": [510.67, 354.67],
+          "colors": [
+            "#323232",
+            "#FFFFFF",
+            "#F3F3F3",
+            "#393939",
+            "#2A2A2A",
+            "#262626"
+          ],
+          "edges": [],
+          "textHeights": [
+            13.33
+          ],
+          "editBoxes": [
+            [214.67, 164.0, 38.67, 16.0],
+            [414.67, 164.0, 52.67, 16.0],
+            [214.67, 207.33, 38.67, 15.33],
+            [414.67, 207.33, 52.67, 15.33],
+            [214.67, 250.0, 38.67, 16.0],
+            [414.67, 250.0, 52.67, 16.0]
+          ],
+          "visibleGroups": [
+            [115.33, 68.67, 70.0, 70.67],
+            [197.33, 68.67, 198.0, 70.67],
+            [23.33, 166.67, 26.0, 12.0],
+            [54.67, 166.67, 15.33, 12.0],
+            [74.0, 170.67, 2.0, 6.67],
+            [82.67, 166.0, 122.67, 12.0],
+            [216.0, 165.33, 12.0, 10.0],
+            [274.0, 167.33, 25.33, 12.0],
+            [330.0, 170.67, 8.0, 4.0],
+            [356.0, 168.0, 24.0, 11.33],
+            [386.0, 167.33, 14.67, 12.0],
+            [416.67, 166.0, 5.33, 9.33],
+            [476.0, 169.33, 4.0, 6.67],
+            [24.0, 209.33, 25.33, 12.0],
+            [54.67, 209.33, 15.33, 12.0],
+            [74.0, 213.33, 2.0, 6.67],
+            [82.67, 208.67, 124.0, 12.67],
+            [216.67, 209.33, 26.0, 9.33],
+            [274.0, 210.67, 25.33, 12.0],
+            [330.0, 213.33, 8.0, 4.67],
+            [356.0, 211.33, 24.0, 11.33],
+            [386.0, 210.67, 14.67, 12.0],
+            [416.67, 209.33, 12.0, 9.33],
+            [476.0, 212.0, 4.0, 6.67],
+            [23.33, 252.67, 25.33, 12.0],
+            [54.67, 252.67, 15.33, 12.0],
+            [74.0, 256.67, 2.0, 6.67],
+            [82.67, 252.0, 122.67, 12.0],
+            [216.67, 252.0, 12.67, 9.33],
+            [236.0, 253.33, 12.67, 10.0],
+            [266.0, 248.0, 77.33, 21.33],
+            [356.0, 254.0, 24.0, 11.33],
+            [386.0, 253.33, 14.67, 12.0],
+            [416.67, 252.0, 5.33, 9.33],
+            [430.0, 254.67, 11.33, 8.67],
+            [476.0, 255.33, 4.0, 6.67],
+            [22.0, 290.67, 92.67, 26.67],
+            [299.33, 290.67, 92.0, 26.67],
+            [396.0, 290.67, 92.67, 26.67]
+          ],
+          "values": [
+            "0°",
+            "0°",
+            "100%",
+            "0%",
+            "10 pt",
+            "0 pt"
+          ]
+        }
+      },
+      "randomEnabled": [
+        true,
+        true,
+        true,
+        false,
+        true,
+        true
+      ]
+    }
+  }
 }

@@ -1,0 +1,224 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-NEWGROUP-001",
+      "covers": [
+        "ps:menu/layer-2976"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "图层 → 新建 → 组",
+      "result": "窗口 943 × 206 物理像素，折算 628.67 × 137.33 px。名称为组 1 且全选，颜色为无，模式穿透，不透明度 100%。相比新建图层，不透明度输入框上移 43 物理像素，不显示剪贴和中性色两行。",
+      "screenshot": "new-group.png"
+    },
+    {
+      "id": "PS-NEWGROUP-002",
+      "covers": [
+        "ps:menu/layer-2976"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        943,
+        206
+      ],
+      "size": [
+        628.67,
+        137.33
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "不透明度 100%",
+          "rect": [
+            345.33,
+            91.33,
+            30.67,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "名称",
+          "rect": [
+            92.67,
+            55.33,
+            163.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#0F64D2",
+        "#B7B7B7",
+        "#B6B6B6",
+        "#5A5A5A"
+      ],
+      "ink": [
+        {
+          "label": "名称标签",
+          "rect": [
+            30.0,
+            56.67,
+            43.33,
+            12.67
+          ]
+        },
+        {
+          "label": "名称框",
+          "rect": [
+            82.0,
+            48.67,
+            184.67,
+            26.67
+          ]
+        },
+        {
+          "label": "颜色标签",
+          "rect": [
+            284.0,
+            56.0,
+            42.0,
+            13.33
+          ]
+        },
+        {
+          "label": "颜色下拉",
+          "rect": [
+            336.0,
+            50.0,
+            160.67,
+            24.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            508.0,
+            50.0,
+            93.33,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            508.67,
+            86.0,
+            92.67,
+            24.0
+          ]
+        },
+        {
+          "label": "模式标签",
+          "rect": [
+            28.0,
+            92.67,
+            45.33,
+            12.67
+          ]
+        },
+        {
+          "label": "模式下拉",
+          "rect": [
+            83.33,
+            86.0,
+            160.0,
+            24.0
+          ]
+        },
+        {
+          "label": "不透明度标签",
+          "rect": [
+            256.0,
+            92.67,
+            70.67,
+            12.67
+          ]
+        },
+        {
+          "label": "不透明度输入和下拉",
+          "rect": [
+            336.0,
+            86.0,
+            69.33,
+            24.0
+          ]
+        }
+      ],
+      "screenshot": "new-group.png",
+      "fields": [
+        {
+          "label": "名称",
+          "display": null
+        },
+        {
+          "label": "不透明度",
+          "display": "100%"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 110566
+        },
+        {
+          "color": "#292929",
+          "pixels": 10026
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 1219
+        },
+        {
+          "color": "#5A5A5A",
+          "pixels": 1052
+        },
+        {
+          "color": "#3F3F3F",
+          "pixels": 1043
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 691
+        },
+        {
+          "color": "#214B82",
+          "pixels": 583
+        },
+        {
+          "color": "#1C467D",
+          "pixels": 583
+        }
+      ]
+    }
+  ]
+}

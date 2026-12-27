@@ -1,0 +1,255 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-TRIM-001",
+      "covers": [
+        "ps:menu/image-1080"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "图像 → 裁切",
+      "result": "窗口 413 × 377 物理像素，折算 275.33 × 251.33 px。按左上角像素颜色裁切。透明像素灰显，右下角像素颜色未选。顶左底右均已勾选。",
+      "screenshot": "trim.png"
+    },
+    {
+      "id": "PS-TRIM-002",
+      "covers": [
+        "ps:menu/image-1080"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        413,
+        377
+      ],
+      "size": [
+        275.33,
+        251.33
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "透明像素",
+          "rect": [
+            27.33,
+            62.0,
+            110.67,
+            18.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "左上角像素颜色",
+          "rect": [
+            27.33,
+            88.0,
+            152.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "右下角像素颜色",
+          "rect": [
+            27.33,
+            114.67,
+            153.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "顶",
+          "rect": [
+            27.33,
+            179.33,
+            66.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "底",
+          "rect": [
+            27.33,
+            205.33,
+            66.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "左",
+          "rect": [
+            112.67,
+            179.33,
+            66.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "右",
+          "rect": [
+            112.67,
+            205.33,
+            67.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            205.33,
+            46.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            205.33,
+            80.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#262626",
+        "#171717",
+        "#E1E1E1",
+        "#CCCCCC",
+        "#161616"
+      ],
+      "ink": [
+        {
+          "label": "取样组",
+          "rect": [
+            18.0,
+            41.33,
+            172.0,
+            101.33
+          ]
+        },
+        {
+          "label": "方向组",
+          "rect": [
+            18.0,
+            152.67,
+            172.0,
+            80.67
+          ]
+        }
+      ],
+      "screenshot": "trim.png",
+      "fields": [],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 109941
+        },
+        {
+          "color": "#262626",
+          "pixels": 1412
+        },
+        {
+          "color": "#CCCCCC",
+          "pixels": 1045
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 1027
+        },
+        {
+          "color": "#955732",
+          "pixels": 313
+        },
+        {
+          "color": "#323257",
+          "pixels": 286
+        },
+        {
+          "color": "#AF7832",
+          "pixels": 250
+        },
+        {
+          "color": "#5795C9",
+          "pixels": 244
+        }
+      ]
+    }
+  ]
+}

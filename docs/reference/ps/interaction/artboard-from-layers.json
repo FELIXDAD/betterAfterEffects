@@ -1,0 +1,260 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-ARTBOARDFROMLAYERS-001",
+      "covers": [
+        "ps:menu/layer-9222"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "图层 → 新建 → 来自图层的画板",
+      "result": "窗口 569 × 257 物理像素，折算 379.33 × 171.33 px。名称为画板 1 且全选。预设为自定，宽度 1280 像素，高度 900 像素。两个入口在本例的字段位置一致。",
+      "screenshot": "artboard-from-layers.png"
+    },
+    {
+      "id": "PS-ARTBOARDFROMLAYERS-002",
+      "covers": [
+        "ps:menu/layer-9222"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        569,
+        257
+      ],
+      "size": [
+        379.33,
+        171.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "名称",
+          "rect": [
+            17.33,
+            44.0,
+            62.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "名称",
+          "rect": [
+            86.67,
+            44.0,
+            204.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "将画板设置为预设",
+          "rect": [
+            17.33,
+            80.67,
+            118.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "画板预设",
+          "rect": [
+            17.33,
+            103.33,
+            277.33,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "宽度",
+          "rect": [
+            17.33,
+            135.33,
+            62.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "宽度 1280 像素",
+          "rect": [
+            86.67,
+            135.33,
+            64.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "高度",
+          "rect": [
+            158.0,
+            135.33,
+            62.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "高度 900 像素",
+          "rect": [
+            227.33,
+            135.33,
+            64.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            309.33,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            309.33,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#F3F3F3",
+        "#3C3C3C",
+        "#474747",
+        "#171717",
+        "#0078D4"
+      ],
+      "ink": [],
+      "screenshot": "artboard-from-layers.png",
+      "fields": [
+        {
+          "label": "名称",
+          "display": null
+        },
+        {
+          "label": "宽度",
+          "display": "1280 像素"
+        },
+        {
+          "label": "高度",
+          "display": "900 像素"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 70238
+        },
+        {
+          "color": "#292929",
+          "pixels": 24875
+        },
+        {
+          "color": "#474747",
+          "pixels": 978
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 756
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 693
+        },
+        {
+          "color": "#ADADAD",
+          "pixels": 609
+        },
+        {
+          "color": "#313131",
+          "pixels": 443
+        },
+        {
+          "color": "#3F3F3F",
+          "pixels": 435
+        }
+      ]
+    }
+  ]
+}

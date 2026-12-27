@@ -1,0 +1,934 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "title": "选择与变换工具的双击窗口（Transform Tools）",
+  "coverage": {
+    "total": 35,
+    "observed": 35,
+    "remaining": "测量了选中矩形时的初值和失焦限制。未提交变换。未测图案填色、旋转中心和复制后的撤销。"
+  },
+  "setup": [
+    "- 实机在单画板 RGB 文档中双击。高级工具栏双列停靠在左边。先切到目标工具，确认高亮，再在同一按钮连续单击两次，间隔约 70 ms。模态选项用 Esc 退出。",
+    "- 以下位置和大小都是系统显示缩放 100% 的 px，用 150% 实测值除以 1.5。双击点相对应用窗口左上角。对话框内部坐标相对系统窗口外接框，含透明边缘。画布显示 47.06%，只影响画布。",
+    "- 记录的是这次打开时的初值，保留本机原有设置。工具关闭后没有提交参数。清单提供工具 ID 和槽位，开窗结果来自实机。"
+  ],
+  "cases": [
+    {
+      "id": "AI-DBL-001",
+      "covers": [
+        "ai:tool/Adobe Select Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "选择",
+      "slot": "0",
+      "before": "选中矩形 A",
+      "action": "切到选择工具，再双击已高亮的工具栏按钮。",
+      "result": "移动。",
+      "status": "实测",
+      "shortcutFromCatalog": "V",
+      "button": [
+        25.33,
+        78.67
+      ],
+      "statusBar": "tool-select-before.png",
+      "dialogTitle": "移动",
+      "evidence": [
+        "tool-select.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-002",
+      "covers": [
+        "ai:tool/Adobe Direct Select Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "直接选择",
+      "slot": "1",
+      "before": "选中矩形 A",
+      "action": "切到直接选择工具，再双击已高亮的工具栏按钮。",
+      "result": "移动。",
+      "status": "实测",
+      "shortcutFromCatalog": "A",
+      "button": [
+        55.33,
+        78.67
+      ],
+      "statusBar": "tool-direct-select-before.png",
+      "dialogTitle": "移动",
+      "evidence": [
+        "tool-direct-select.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-003",
+      "covers": [
+        "ai:tool/Adobe Direct Object Select Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "编组选择",
+      "slot": "1.1",
+      "before": "选中矩形 A",
+      "action": "切到编组选择工具，再双击已高亮的工具栏按钮。",
+      "result": "移动。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        55.33,
+        78.67
+      ],
+      "statusBar": "tool-direct-object-select-before.png",
+      "dialogTitle": "移动",
+      "evidence": [
+        "tool-direct-object-select.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-040",
+      "covers": [
+        "ai:tool/Adobe Rotate Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "旋转",
+      "slot": "12",
+      "before": "选中矩形 A",
+      "action": "在高级工具栏双击旋转工具 (25.33, 222.67)",
+      "result": "旋转。",
+      "status": "实测",
+      "shortcutFromCatalog": "R",
+      "button": [
+        25.33,
+        222.67
+      ],
+      "statusBar": "tool-rotate-before.png",
+      "dialogTitle": "旋转",
+      "evidence": [
+        "tool-rotate.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-041",
+      "covers": [
+        "ai:tool/Adobe Reflect Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "镜像",
+      "slot": "12.1",
+      "before": "选中矩形 A",
+      "action": "展开第 12 槽，点第 2 项。在高级工具栏双击镜像工具 (25.33, 222.67)",
+      "result": "镜像。",
+      "status": "实测",
+      "shortcutFromCatalog": "O",
+      "button": [
+        25.33,
+        222.67
+      ],
+      "statusBar": "tool-reflect-before.png",
+      "dialogTitle": "镜像",
+      "evidence": [
+        "tool-reflect.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-042",
+      "covers": [
+        "ai:tool/Adobe Scale Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "比例缩放",
+      "slot": "13",
+      "before": "选中矩形 A",
+      "action": "在高级工具栏双击比例缩放工具 (55.33, 222.67)",
+      "result": "比例缩放。",
+      "status": "实测",
+      "shortcutFromCatalog": "S",
+      "button": [
+        55.33,
+        222.67
+      ],
+      "statusBar": "tool-scale-before.png",
+      "dialogTitle": "比例缩放",
+      "evidence": [
+        "tool-scale.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-043",
+      "covers": [
+        "ai:tool/Adobe Shear Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "倾斜",
+      "slot": "13.1",
+      "before": "选中矩形 A",
+      "action": "展开第 13 槽，点第 2 项。在高级工具栏双击倾斜工具 (55.33, 222.67)",
+      "result": "倾斜。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        55.33,
+        222.67
+      ],
+      "statusBar": "tool-shear-before.png",
+      "dialogTitle": "倾斜",
+      "evidence": [
+        "tool-shear.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-044",
+      "covers": [
+        "ai:tool/Adobe Reshape Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "整形",
+      "slot": "13.2",
+      "before": "选中矩形 A",
+      "action": "展开第 13 槽，点第 3 项。在高级工具栏双击整形工具 (55.33, 222.67)",
+      "result": "没看到新窗口。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        55.33,
+        222.67
+      ],
+      "statusBar": "tool-reshape-before.png",
+      "evidence": [
+        "tool-reshape-after.png"
+      ],
+      "kind": "none"
+    },
+    {
+      "id": "AI-TRANSFORMFIELDS-001",
+      "tool": "选择",
+      "dialog": "移动",
+      "field": "水平",
+      "covers": [
+        "ai:tool/Adobe Select Tool"
+      ],
+      "before": "关闭预览，水平 为 -16383 pt",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "16383 pt",
+      "status": "实测",
+      "input": "99999",
+      "initial": "0 pt"
+    },
+    {
+      "id": "AI-TRANSFORMFIELDS-002",
+      "tool": "选择",
+      "dialog": "移动",
+      "field": "水平",
+      "covers": [
+        "ai:tool/Adobe Select Tool"
+      ],
+      "before": "关闭预览，水平 为 16383 pt",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "-16383 pt",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "0 pt"
+    },
+    {
+      "id": "AI-TRANSFORMFIELDS-003",
+      "tool": "选择",
+      "dialog": "移动",
+      "field": "垂直",
+      "covers": [
+        "ai:tool/Adobe Select Tool"
+      ],
+      "before": "关闭预览，垂直 为 0 pt",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "16383 pt",
+      "status": "实测",
+      "input": "99999",
+      "initial": "0 pt"
+    },
+    {
+      "id": "AI-TRANSFORMFIELDS-004",
+      "tool": "选择",
+      "dialog": "移动",
+      "field": "垂直",
+      "covers": [
+        "ai:tool/Adobe Select Tool"
+      ],
+      "before": "关闭预览，垂直 为 16383 pt",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "-16383 pt",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "0 pt"
+    },
+    {
+      "id": "AI-TRANSFORMFIELDS-005",
+      "tool": "选择",
+      "dialog": "移动",
+      "field": "距离",
+      "covers": [
+        "ai:tool/Adobe Select Tool"
+      ],
+      "before": "关闭预览，距离 为 0 pt",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "12219 pt",
+      "status": "实测",
+      "input": "99999",
+      "initial": "0 pt"
+    },
+    {
+      "id": "AI-TRANSFORMFIELDS-006",
+      "tool": "选择",
+      "dialog": "移动",
+      "field": "距离",
+      "covers": [
+        "ai:tool/Adobe Select Tool"
+      ],
+      "before": "关闭预览，距离 为 12219 pt",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "-12219 pt",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "0 pt"
+    },
+    {
+      "id": "AI-TRANSFORMFIELDS-007",
+      "tool": "选择",
+      "dialog": "移动",
+      "field": "角度",
+      "covers": [
+        "ai:tool/Adobe Select Tool"
+      ],
+      "before": "关闭预览，角度 为 0°",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "360°",
+      "status": "实测",
+      "input": "99999",
+      "initial": "0°"
+    },
+    {
+      "id": "AI-TRANSFORMFIELDS-008",
+      "tool": "选择",
+      "dialog": "移动",
+      "field": "角度",
+      "covers": [
+        "ai:tool/Adobe Select Tool"
+      ],
+      "before": "关闭预览，角度 为 360°",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "-360°",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "0°"
+    },
+    {
+      "id": "AI-TRANSFORMFIELDS-009",
+      "tool": "旋转",
+      "dialog": "旋转",
+      "field": "角度",
+      "covers": [
+        "ai:tool/Adobe Rotate Tool"
+      ],
+      "before": "角度 为 0°",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "360°",
+      "status": "实测",
+      "input": "99999",
+      "initial": "0°"
+    },
+    {
+      "id": "AI-TRANSFORMFIELDS-010",
+      "tool": "旋转",
+      "dialog": "旋转",
+      "field": "角度",
+      "covers": [
+        "ai:tool/Adobe Rotate Tool"
+      ],
+      "before": "角度 为 360°",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "-360°",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "0°"
+    },
+    {
+      "id": "AI-TRANSFORMFIELDS-011",
+      "tool": "镜像",
+      "dialog": "镜像",
+      "field": "角度",
+      "covers": [
+        "ai:tool/Adobe Reflect Tool"
+      ],
+      "before": "角度 为 90°",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "360°",
+      "status": "实测",
+      "input": "99999",
+      "initial": "90°"
+    },
+    {
+      "id": "AI-TRANSFORMFIELDS-012",
+      "tool": "镜像",
+      "dialog": "镜像",
+      "field": "角度",
+      "covers": [
+        "ai:tool/Adobe Reflect Tool"
+      ],
+      "before": "角度 为 360°",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "-360°",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "90°"
+    },
+    {
+      "id": "AI-TRANSFORMFIELDS-013",
+      "tool": "比例缩放",
+      "dialog": "比例缩放",
+      "field": "等比",
+      "covers": [
+        "ai:tool/Adobe Scale Tool"
+      ],
+      "before": "等比 为 100%",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "20000%",
+      "status": "实测",
+      "input": "99999",
+      "initial": "100%"
+    },
+    {
+      "id": "AI-TRANSFORMFIELDS-014",
+      "tool": "比例缩放",
+      "dialog": "比例缩放",
+      "field": "等比",
+      "covers": [
+        "ai:tool/Adobe Scale Tool"
+      ],
+      "before": "等比 为 20000%",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "-20000%",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "100%"
+    },
+    {
+      "id": "AI-TRANSFORMFIELDS-015",
+      "tool": "比例缩放",
+      "dialog": "比例缩放",
+      "field": "水平",
+      "covers": [
+        "ai:tool/Adobe Scale Tool"
+      ],
+      "before": "水平 为 -20000%",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "20000%",
+      "status": "实测",
+      "input": "99999",
+      "initial": "100%"
+    },
+    {
+      "id": "AI-TRANSFORMFIELDS-016",
+      "tool": "比例缩放",
+      "dialog": "比例缩放",
+      "field": "水平",
+      "covers": [
+        "ai:tool/Adobe Scale Tool"
+      ],
+      "before": "水平 为 20000%",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "-20000%",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "100%"
+    },
+    {
+      "id": "AI-TRANSFORMFIELDS-017",
+      "tool": "比例缩放",
+      "dialog": "比例缩放",
+      "field": "垂直",
+      "covers": [
+        "ai:tool/Adobe Scale Tool"
+      ],
+      "before": "垂直 为 -20000%",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "20000%",
+      "status": "实测",
+      "input": "99999",
+      "initial": "100%"
+    },
+    {
+      "id": "AI-TRANSFORMFIELDS-018",
+      "tool": "比例缩放",
+      "dialog": "比例缩放",
+      "field": "垂直",
+      "covers": [
+        "ai:tool/Adobe Scale Tool"
+      ],
+      "before": "垂直 为 20000%",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "-20000%",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "100%"
+    },
+    {
+      "id": "AI-TRANSFORMFIELDS-019",
+      "tool": "倾斜",
+      "dialog": "倾斜",
+      "field": "倾斜角度",
+      "covers": [
+        "ai:tool/Adobe Shear Tool"
+      ],
+      "before": "倾斜角度 为 0°",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "360°",
+      "status": "实测",
+      "input": "99999",
+      "initial": "0°"
+    },
+    {
+      "id": "AI-TRANSFORMFIELDS-020",
+      "tool": "倾斜",
+      "dialog": "倾斜",
+      "field": "倾斜角度",
+      "covers": [
+        "ai:tool/Adobe Shear Tool"
+      ],
+      "before": "倾斜角度 为 360°",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "-360°",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "0°"
+    },
+    {
+      "id": "AI-TRANSFORMFIELDS-021",
+      "tool": "倾斜",
+      "dialog": "倾斜",
+      "field": "轴角度",
+      "covers": [
+        "ai:tool/Adobe Shear Tool"
+      ],
+      "before": "轴角度 为 0°",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "360°",
+      "status": "实测",
+      "input": "99999",
+      "initial": "0°"
+    },
+    {
+      "id": "AI-TRANSFORMFIELDS-022",
+      "tool": "倾斜",
+      "dialog": "倾斜",
+      "field": "轴角度",
+      "covers": [
+        "ai:tool/Adobe Shear Tool"
+      ],
+      "before": "轴角度 为 360°",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "-360°",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "0°"
+    },
+    {
+      "id": "AI-MOVEWARN-001",
+      "before": "选中 A。双击选择工具，预览勾选。",
+      "action": "在水平框中全选，输入 99999，按 Tab。",
+      "result": "显示 16383 pt。",
+      "covers": [
+        "ai:tool/Adobe Select Tool"
+      ],
+      "status": "实测"
+    },
+    {
+      "id": "AI-MOVEWARN-002",
+      "before": "同一窗口，预览勾选。",
+      "action": "再次全选水平值，输入 −99999，按 Tab。",
+      "result": "警告提示对象将越出绘图区域。关掉警告后水平 −16383 pt、垂直 0 pt、距离 12219 pt、角度 180°。",
+      "covers": [
+        "ai:tool/Adobe Select Tool"
+      ],
+      "status": "实测"
+    },
+    {
+      "id": "AI-MOVEWARN-003",
+      "before": "仍在移动窗。",
+      "action": "点预览方框取消勾选。",
+      "result": "保持当前字段值，后续按表中数值试验执行。",
+      "covers": [
+        "ai:tool/Adobe Select Tool"
+      ],
+      "status": "实测"
+    },
+    {
+      "id": "AI-MOVEWARN-004",
+      "before": "数值试验后水平仍显示 −12219 pt。",
+      "action": "将水平改回 0，按 Tab。",
+      "result": "水平、垂直、距离均为 0 pt，角度 −90°。",
+      "covers": [
+        "ai:tool/Adobe Select Tool"
+      ],
+      "status": "实测"
+    },
+    {
+      "id": "AI-MOVEWARN-005",
+      "before": "三项长度都是 0 pt。",
+      "action": "勾回预览，按 Esc。",
+      "result": "对话框关闭，A 的左、上、宽、高仍为 180、140、160、100 pt。",
+      "covers": [
+        "ai:tool/Adobe Select Tool"
+      ],
+      "status": "实测"
+    }
+  ],
+  "layouts": [
+    {
+      "tool": "选择",
+      "dialog": "移动",
+      "size": [
+        340.67,
+        418.67
+      ],
+      "screenshot": "tool-select.png",
+      "nativeEditBoxes": [
+        [
+          94.67,
+          79.33,
+          90.67,
+          15.33
+        ],
+        [
+          94.67,
+          110.0,
+          90.67,
+          16.0
+        ],
+        [
+          94.67,
+          153.33,
+          90.67,
+          15.33
+        ],
+        [
+          135.33,
+          192.0,
+          52.0,
+          16.0
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ],
+      "editorFaces": [
+        "宋体"
+      ],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#262626",
+        "#FCFCFC",
+        "#2A2A2A",
+        "#2E2E2E"
+      ],
+      "hasResizeStyle": false,
+      "hasMinimizeStyle": false,
+      "hasMaximizeStyle": false
+    },
+    {
+      "tool": "直接选择",
+      "dialog": "移动",
+      "size": [
+        340.67,
+        418.67
+      ],
+      "screenshot": "tool-direct-select.png",
+      "nativeEditBoxes": [
+        [
+          94.67,
+          79.33,
+          90.67,
+          15.33
+        ],
+        [
+          94.67,
+          110.0,
+          90.67,
+          16.0
+        ],
+        [
+          94.67,
+          153.33,
+          90.67,
+          15.33
+        ],
+        [
+          135.33,
+          192.0,
+          52.0,
+          16.0
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ],
+      "editorFaces": [
+        "宋体"
+      ],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#262626",
+        "#FCFCFC",
+        "#2A2A2A",
+        "#2E2E2E"
+      ]
+    },
+    {
+      "tool": "编组选择",
+      "dialog": "移动",
+      "size": [
+        340.67,
+        418.67
+      ],
+      "screenshot": "tool-direct-object-select.png",
+      "nativeEditBoxes": [
+        [
+          94.67,
+          79.33,
+          90.67,
+          15.33
+        ],
+        [
+          94.67,
+          110.0,
+          90.67,
+          16.0
+        ],
+        [
+          94.67,
+          153.33,
+          90.67,
+          15.33
+        ],
+        [
+          135.33,
+          192.0,
+          52.0,
+          16.0
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ],
+      "editorFaces": [
+        "宋体"
+      ],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#262626",
+        "#FCFCFC",
+        "#2A2A2A",
+        "#2E2E2E"
+      ]
+    },
+    {
+      "tool": "旋转",
+      "dialog": "旋转",
+      "size": [
+        340.67,
+        264.67
+      ],
+      "screenshot": "tool-rotate.png",
+      "nativeEditBoxes": [
+        [
+          135.33,
+          87.33,
+          52.0,
+          15.33
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ],
+      "editorFaces": [
+        "宋体"
+      ],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#FCFCFC",
+        "#CDCDCD",
+        "#2A2A2A",
+        "#2E2E2E"
+      ],
+      "hasResizeStyle": false,
+      "hasMinimizeStyle": false,
+      "hasMaximizeStyle": false
+    },
+    {
+      "tool": "镜像",
+      "dialog": "镜像",
+      "size": [
+        340.67,
+        369.33
+      ],
+      "screenshot": "tool-reflect.png",
+      "nativeEditBoxes": [
+        [
+          153.33,
+          143.33,
+          52.0,
+          15.33
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ],
+      "editorFaces": [
+        "宋体"
+      ],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#2A2A2A",
+        "#2E2E2E",
+        "#262626",
+        "#CDCDCD"
+      ],
+      "hasResizeStyle": false,
+      "hasMinimizeStyle": false,
+      "hasMaximizeStyle": false
+    },
+    {
+      "tool": "比例缩放",
+      "dialog": "比例缩放",
+      "size": [
+        340.67,
+        435.33
+      ],
+      "screenshot": "tool-scale.png",
+      "nativeEditBoxes": [
+        [
+          112.67,
+          79.33,
+          58.67,
+          15.33
+        ],
+        [
+          112.67,
+          135.33,
+          58.67,
+          15.33
+        ],
+        [
+          112.67,
+          166.0,
+          58.67,
+          16.0
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ],
+      "editorFaces": [
+        "宋体"
+      ],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#262626",
+        "#2A2A2A",
+        "#2E2E2E",
+        "#FCFCFC"
+      ],
+      "hasResizeStyle": false,
+      "hasMinimizeStyle": false,
+      "hasMaximizeStyle": false
+    },
+    {
+      "tool": "倾斜",
+      "dialog": "倾斜",
+      "size": [
+        340.67,
+        414.67
+      ],
+      "screenshot": "tool-shear.png",
+      "nativeEditBoxes": [
+        [
+          151.33,
+          62.0,
+          52.0,
+          16.0
+        ],
+        [
+          153.33,
+          188.0,
+          52.0,
+          16.0
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ],
+      "editorFaces": [
+        "宋体"
+      ],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#2A2A2A",
+        "#2E2E2E",
+        "#262626",
+        "#FCFCFC"
+      ],
+      "hasResizeStyle": false,
+      "hasMinimizeStyle": false,
+      "hasMaximizeStyle": false
+    }
+  ],
+  "sections": [
+    {
+      "heading": "复测条件",
+      "body": [
+        "用无描边的 160 × 100 pt 填色矩形 A，画板左上角为原点，矩形左上 (180,140) pt。选择类三项的无选区对照见[双击索引](tool-double-click.md)末三行。整形没看到新窗。",
+        "窗口标题条高约 30，#F3F3F3 底，正文 #323232，编辑区 #262626。文字可见高度约 12。底部先预览，再一排复制、确定、取消。预览勾选，方框左 23.33，边长约 12。三个按钮左约 22、129.33、226，宽约 92，高 26，确定边框较粗。选项中的变换对象勾选、变换图案未勾，两项均灰。"
+      ]
+    },
+    {
+      "heading": "移动（Move）",
+      "body": [
+        "选择、直接选择、编组选择打开的是同一个移动窗口。位置组约 (22.67,59.33,295.33,173.33)。水平、垂直、距离三框 x≈91.33，宽约 96.67、高 21.33，顶 77.33、108、151.33，初值都为 0 pt。首行文字全选。分隔线 y≈140.67。角度盘 (92,182.67,34,34)，右边 0°。",
+        "开预览，水平框输入 99999 后 Tab，框中变为 16383 pt。再输入 −99999 并按 Tab，出现绘图区域不足的警告。关闭警告后对话框仍在，水平为 −16383 pt，垂直为 0 pt，距离 12219 pt，角度 180°。本机截图 tool-select-range0min.png。",
+        "取消勾选预览再测。水平、垂直失焦限在 ±16383 pt，距离在 ±12219 pt，角度在 ±360°。测试每行后先把这一行写回 0，再换下一行。末次水平垂直都回到 0 pt 时角度显示 −90°。恢复预览勾选并 Esc，核对 A 的几何边界没变。"
+      ]
+    },
+    {
+      "heading": "旋转与镜像（Rotate / Reflect）",
+      "body": [
+        "旋转只有角度盘和单个 0° 框。圆盘约 (92,77.33,34,34)，右侧文字已全选。盘下两项变换目标 y≈130，预览中心 y≈171。",
+        "镜像的轴组有水平、垂直、角度三个单选，中心 x≈39.33、y≈85.33、113.33、150.67。垂直选中，角度 90°，圆盘左 110、顶 133.33。旋转和镜像的角度框实测都可到 ±360°。"
+      ]
+    },
+    {
+      "heading": "比例缩放与倾斜（Scale / Shear）",
+      "body": [
+        "比例缩放初始等比，100% 全选。不等比未选，下方水平、垂直各 100%。单选中心 x≈39.33、y≈87.33、115.33。输入框左 109.33，宽约 64.67。缩放圆角、比例缩放描边和效果两框左 33.33、顶约 241.33、266，均未勾。",
+        "三个百分比字段都能收回到 ±20000%。把等比改到 −20000% 后，点入水平时也读到 −20000%。表内按键前的数值按测试顺序读取。",
+        "倾斜最上方为倾斜角度，0° 全选，圆盘 (108,52.67,34,34)。轴组在下方，有水平、垂直、角度三项，中心约 x=39.33、y=135.33、160.67、195.33。水平选中，轴角度显示 0°。倾斜角和轴角两个框失焦后均限在 ±360°。"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,182 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-PSDOPTIONS-001",
+      "covers": [
+        "ps:menu/file-33"
+      ],
+      "start": "RGB 8 位 1280 × 900 px，普通像素层在背景上，未存储的新文档",
+      "action": "文件 → 存储副本，保存类型初始为 Photoshop。通过系统消息尝试改为 JPEG，填写测试目标后按保存。程序仍打开 Photoshop 格式选项",
+      "result": "窗口 778 × 314 物理像素，折算 518.67 × 209.33 px。最大兼容勾选，不再显示未勾。提示区位于两项之间，说明旧版本读取与兼容选项的关系。右列为确定和取消。",
+      "screenshot": "psd-options.png"
+    },
+    {
+      "id": "PS-PSDOPTIONS-002",
+      "covers": [
+        "ps:menu/file-33"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        778,
+        314
+      ],
+      "size": [
+        518.67,
+        209.33
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "最大兼容",
+          "rect": [
+            17.33,
+            40.0,
+            110.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "兼容性提示",
+          "rect": [
+            67.33,
+            76.0,
+            356.0,
+            80.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "不再显示",
+          "rect": [
+            17.33,
+            174.0,
+            82.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            448.67,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            448.67,
+            81.33,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#ADADAD",
+        "#3C3C3C",
+        "#171717",
+        "#161616",
+        "#B9B9B9"
+      ],
+      "ink": [
+        {
+          "label": "说明标记",
+          "rect": [
+            30.0,
+            103.33,
+            25.33,
+            25.33
+          ]
+        }
+      ],
+      "screenshot": "psd-options.png",
+      "fields": [],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 177091
+        },
+        {
+          "color": "#ADADAD",
+          "pixels": 1416
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 431
+        },
+        {
+          "color": "#324B76",
+          "pixels": 406
+        },
+        {
+          "color": "#323262",
+          "pixels": 394
+        },
+        {
+          "color": "#896232",
+          "pixels": 380
+        },
+        {
+          "color": "#623232",
+          "pixels": 379
+        },
+        {
+          "color": "#4B3232",
+          "pixels": 362
+        }
+      ]
+    }
+  ]
+}

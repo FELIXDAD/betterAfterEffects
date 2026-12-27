@@ -1,0 +1,2140 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "RGB 8 位，1280 × 900 px，普通像素层，蓝色矩形，无选区。首次打开窗口时的设置沿用各自的首屏记录。坐标为屏幕物理像素，3840 × 2160，150% 显示，滤镜窗口左上角在 (3, 3)。表中七次切换均没有移动现有控件，改变的是可用状态和当前值。JSON 的控件矩形相对窗口，按 100% 像素记录。\n\n数值范围见[大窗口滤镜](workspace-filter-ranges.md)。网格及背景开关、当前工具和深度映射源在取消前切回。消失点的临时平面随取消丢弃。未将滤镜应用到图层。",
+  "cases": [
+    {
+      "id": "PS-FILTERSTATE-001",
+      "covers": [
+        "ps:menu/filter-d489",
+        "ps:filter/filter-d489"
+      ],
+      "start": "镜头校正 · Lens Correction，自动校正页，显示网格未选",
+      "action": "单击显示网格 (554, 2044)",
+      "result": "网格大小由灰转亮，值仍为 64。",
+      "screenshot": "lens-correction-grid.png"
+    },
+    {
+      "id": "PS-FILTERSTATE-002",
+      "covers": [
+        "ps:menu/filter-d490",
+        "ps:filter/filter-d490"
+      ],
+      "start": "液化 · Liquify，视图选项展开，网格关",
+      "action": "单击显示网格 (3455, 494)",
+      "result": "网格大小和网格颜色由灰转亮，分别仍是中和灰色。",
+      "screenshot": "liquify-grid.png"
+    },
+    {
+      "id": "PS-FILTERSTATE-003",
+      "covers": [
+        "ps:menu/filter-d490",
+        "ps:filter/filter-d490"
+      ],
+      "start": "液化，网格开，背景关",
+      "action": "单击显示背景 (3242, 686)",
+      "result": "使用、模式和不透明度一起启用，分别为所有图层、前面、50。",
+      "screenshot": "liquify-background.png"
+    },
+    {
+      "id": "PS-FILTERSTATE-004",
+      "covers": [
+        "ps:menu/filter-d490",
+        "ps:filter/filter-d490"
+      ],
+      "start": "液化，当前为向前变形，网格与背景关",
+      "action": "单击左列第 4 个工具 (46, 202)",
+      "result": "速率从灰显的 0 变为可编辑的 80。大小 100、密度 50、压力 100 不变。",
+      "screenshot": "liquify-twirl.png"
+    },
+    {
+      "id": "PS-FILTERSTATE-005",
+      "covers": [
+        "ps:menu/filter-d519",
+        "ps:filter/filter-d519"
+      ],
+      "start": "镜头模糊 · Lens Blur，深度映射源为无",
+      "action": "单击源 (3777, 290)，再点透明度 (3698, 342)",
+      "result": "模糊焦距和反相启用，焦距仍是 0，反相保持未勾选。",
+      "screenshot": "lens-blur-depth.png"
+    },
+    {
+      "id": "PS-FILTERSTATE-006",
+      "covers": [
+        "ps:menu/filter-d491",
+        "ps:filter/filter-d491"
+      ],
+      "start": "消失点 · Vanishing Point，创建平面工具选中",
+      "action": "依次点 (1600, 870)、(2140, 870)、(2140, 1250)、(1600, 1250)",
+      "result": "形成矩形平面，确定启用。网格大小仍为 100，角度灰显为 0。",
+      "screenshot": "vanishing-point-plane.png"
+    },
+    {
+      "id": "PS-FILTERSTATE-007",
+      "covers": [
+        "ps:menu/filter-d491",
+        "ps:filter/filter-d491"
+      ],
+      "start": "保留上一矩形平面",
+      "action": "在右边中点 (2140, 1060) 按住 Ctrl，向右拖 210 px，先松鼠标再松 Ctrl",
+      "result": "角度框从灰显变成可用，显示 90。",
+      "screenshot": "vanishing-point-extend.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        3834,
+        2082
+      ],
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "controls": [
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            283.33,
+            1304.0,
+            1909.33,
+            16.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            2192.67,
+            63.33,
+            16.0,
+            1240.67
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            360.67,
+            1330.67,
+            68.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "显示网格",
+          "rect": [
+            360.67,
+            1352.67,
+            92.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": true
+        },
+        {
+          "kind": "Edit",
+          "label": "网格大小 64",
+          "rect": [
+            526.67,
+            1352.67,
+            62.67,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "display": "64"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            2308.67,
+            43.33,
+            140.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            2308.67,
+            77.33,
+            140.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "几何扭曲",
+          "rect": [
+            2236.67,
+            174.0,
+            92.67,
+            16.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "色差",
+          "rect": [
+            2236.67,
+            195.33,
+            68.67,
+            16.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "晕影",
+          "rect": [
+            2236.67,
+            216.0,
+            68.67,
+            16.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "自动缩放图像",
+          "rect": [
+            2236.67,
+            247.33,
+            116.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "透明度",
+          "rect": [
+            2342.67,
+            272.0,
+            174.67,
+            20.0
+          ],
+          "enabled": true,
+          "selectedIndex": 1
+        },
+        {
+          "kind": "ComboBox",
+          "label": "选择制造商",
+          "rect": [
+            2342.67,
+            336.0,
+            174.67,
+            20.0
+          ],
+          "enabled": true,
+          "selectedIndex": 0
+        },
+        {
+          "kind": "ComboBox",
+          "label": "选择型号",
+          "rect": [
+            2342.67,
+            371.33,
+            174.67,
+            20.0
+          ],
+          "enabled": true,
+          "selectedIndex": 0
+        },
+        {
+          "kind": "ComboBox",
+          "label": "选择镜头型号",
+          "rect": [
+            2342.67,
+            406.0,
+            174.67,
+            20.0
+          ],
+          "enabled": true,
+          "selectedIndex": 0
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            2505.33,
+            466.0,
+            16.0,
+            247.33
+          ],
+          "enabled": false
+        }
+      ],
+      "frequentColors": [
+        "#2B2B2B",
+        "#323232",
+        "#CCCCCC",
+        "#FFFFFF",
+        "#4979AA",
+        "#F3F3F3",
+        "#2C2C2C"
+      ],
+      "screenshot": "lens-correction-grid.png",
+      "case": "PS-FILTERSTATE-001"
+    },
+    {
+      "sizePx": [
+        3834,
+        2082
+      ],
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "controls": [
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            283.33,
+            1356.0,
+            1835.33,
+            16.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            2118.67,
+            39.33,
+            16.0,
+            1316.67
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Liquify_D3D12Window",
+          "label": null,
+          "rect": [
+            51.33,
+            39.33,
+            2067.33,
+            1316.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "大小 100",
+          "rect": [
+            2257.33,
+            98.0,
+            62.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "display": "100"
+        },
+        {
+          "kind": "Edit",
+          "label": "压力 100",
+          "rect": [
+            2257.33,
+            134.0,
+            62.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "display": "100"
+        },
+        {
+          "kind": "Edit",
+          "label": "密度 50",
+          "rect": [
+            2439.33,
+            98.0,
+            62.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "display": "50"
+        },
+        {
+          "kind": "Edit",
+          "label": "速率 0",
+          "rect": [
+            2439.33,
+            134.0,
+            62.0,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "display": "0"
+        },
+        {
+          "kind": "Button",
+          "label": "光笔压力",
+          "rect": [
+            2154.67,
+            171.33,
+            75.33,
+            16.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "固定边缘",
+          "rect": [
+            2444.0,
+            171.33,
+            74.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "显示参考线",
+          "rect": [
+            2152.67,
+            297.33,
+            140.0,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "显示面部叠加",
+          "rect": [
+            2294.67,
+            297.33,
+            117.33,
+            16.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "显示图像",
+          "rect": [
+            2152.67,
+            319.33,
+            140.0,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": true
+        },
+        {
+          "kind": "Button",
+          "label": "显示网格",
+          "rect": [
+            2294.67,
+            319.33,
+            93.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "中",
+          "rect": [
+            2276.67,
+            339.33,
+            244.0,
+            20.0
+          ],
+          "enabled": true,
+          "selectedIndex": 1
+        },
+        {
+          "kind": "ComboBox",
+          "label": "灰色",
+          "rect": [
+            2276.67,
+            365.33,
+            244.0,
+            20.0
+          ],
+          "enabled": true,
+          "selectedIndex": 6
+        },
+        {
+          "kind": "Button",
+          "label": "显示蒙版",
+          "rect": [
+            2152.67,
+            396.0,
+            93.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "红色",
+          "rect": [
+            2276.67,
+            416.0,
+            244.0,
+            20.0
+          ],
+          "enabled": true,
+          "selectedIndex": 0
+        },
+        {
+          "kind": "Button",
+          "label": "显示背景",
+          "rect": [
+            2152.67,
+            447.33,
+            93.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": false
+        },
+        {
+          "kind": "ComboBox",
+          "label": "所有图层",
+          "rect": [
+            2276.67,
+            467.33,
+            244.0,
+            20.0
+          ],
+          "enabled": false,
+          "selectedIndex": 0
+        },
+        {
+          "kind": "ComboBox",
+          "label": "前面",
+          "rect": [
+            2276.67,
+            493.33,
+            244.0,
+            20.0
+          ],
+          "enabled": false,
+          "selectedIndex": 0
+        },
+        {
+          "kind": "Edit",
+          "label": "背景不透明度 50",
+          "rect": [
+            2318.0,
+            522.0,
+            62.0,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "display": "50"
+        },
+        {
+          "kind": "Button",
+          "label": "重建...",
+          "rect": [
+            2156.67,
+            586.0,
+            173.33,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "恢复全部",
+          "rect": [
+            2338.0,
+            586.0,
+            178.67,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            2306.67,
+            1298.0,
+            69.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            2236.67,
+            1328.0,
+            100.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            2346.67,
+            1328.0,
+            100.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#2B2B2B",
+        "#323232",
+        "#FFFFFF",
+        "#CCCCCC",
+        "#4979AA",
+        "#F3F3F3",
+        "#2C2C2C"
+      ],
+      "screenshot": "liquify-grid.png",
+      "case": "PS-FILTERSTATE-002"
+    },
+    {
+      "sizePx": [
+        3834,
+        2082
+      ],
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "controls": [
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            283.33,
+            1356.0,
+            1835.33,
+            16.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            2118.67,
+            39.33,
+            16.0,
+            1316.67
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Liquify_D3D12Window",
+          "label": null,
+          "rect": [
+            51.33,
+            39.33,
+            2067.33,
+            1316.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "大小 100",
+          "rect": [
+            2257.33,
+            98.0,
+            62.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "display": "100"
+        },
+        {
+          "kind": "Edit",
+          "label": "压力 100",
+          "rect": [
+            2257.33,
+            134.0,
+            62.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "display": "100"
+        },
+        {
+          "kind": "Edit",
+          "label": "密度 50",
+          "rect": [
+            2439.33,
+            98.0,
+            62.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "display": "50"
+        },
+        {
+          "kind": "Edit",
+          "label": "速率 0",
+          "rect": [
+            2439.33,
+            134.0,
+            62.0,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "display": "0"
+        },
+        {
+          "kind": "Button",
+          "label": "光笔压力",
+          "rect": [
+            2154.67,
+            171.33,
+            75.33,
+            16.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "固定边缘",
+          "rect": [
+            2444.0,
+            171.33,
+            74.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "显示参考线",
+          "rect": [
+            2152.67,
+            297.33,
+            140.0,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "显示面部叠加",
+          "rect": [
+            2294.67,
+            297.33,
+            117.33,
+            16.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "显示图像",
+          "rect": [
+            2152.67,
+            319.33,
+            140.0,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": true
+        },
+        {
+          "kind": "Button",
+          "label": "显示网格",
+          "rect": [
+            2294.67,
+            319.33,
+            93.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "中",
+          "rect": [
+            2276.67,
+            339.33,
+            244.0,
+            20.0
+          ],
+          "enabled": true,
+          "selectedIndex": 1
+        },
+        {
+          "kind": "ComboBox",
+          "label": "灰色",
+          "rect": [
+            2276.67,
+            365.33,
+            244.0,
+            20.0
+          ],
+          "enabled": true,
+          "selectedIndex": 6
+        },
+        {
+          "kind": "Button",
+          "label": "显示蒙版",
+          "rect": [
+            2152.67,
+            396.0,
+            93.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "红色",
+          "rect": [
+            2276.67,
+            416.0,
+            244.0,
+            20.0
+          ],
+          "enabled": true,
+          "selectedIndex": 0
+        },
+        {
+          "kind": "Button",
+          "label": "显示背景",
+          "rect": [
+            2152.67,
+            447.33,
+            93.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "所有图层",
+          "rect": [
+            2276.67,
+            467.33,
+            244.0,
+            20.0
+          ],
+          "enabled": true,
+          "selectedIndex": 0
+        },
+        {
+          "kind": "ComboBox",
+          "label": "前面",
+          "rect": [
+            2276.67,
+            493.33,
+            244.0,
+            20.0
+          ],
+          "enabled": true,
+          "selectedIndex": 0
+        },
+        {
+          "kind": "Edit",
+          "label": "背景不透明度 50",
+          "rect": [
+            2318.0,
+            522.0,
+            62.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "display": "50"
+        },
+        {
+          "kind": "Button",
+          "label": "重建...",
+          "rect": [
+            2156.67,
+            586.0,
+            173.33,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "恢复全部",
+          "rect": [
+            2338.0,
+            586.0,
+            178.67,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            2306.67,
+            1298.0,
+            69.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            2236.67,
+            1328.0,
+            100.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            2346.67,
+            1328.0,
+            100.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#2B2B2B",
+        "#323232",
+        "#FFFFFF",
+        "#E6E6E6",
+        "#4979AA",
+        "#F3F3F3",
+        "#2C2C2C"
+      ],
+      "screenshot": "liquify-background.png",
+      "case": "PS-FILTERSTATE-003"
+    },
+    {
+      "sizePx": [
+        3834,
+        2082
+      ],
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "controls": [
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            283.33,
+            1356.0,
+            1835.33,
+            16.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            2118.67,
+            39.33,
+            16.0,
+            1316.67
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Liquify_D3D12Window",
+          "label": null,
+          "rect": [
+            51.33,
+            39.33,
+            2067.33,
+            1316.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "大小 100",
+          "rect": [
+            2257.33,
+            98.0,
+            62.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "display": "100"
+        },
+        {
+          "kind": "Edit",
+          "label": "压力 100",
+          "rect": [
+            2257.33,
+            134.0,
+            62.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "display": "100"
+        },
+        {
+          "kind": "Edit",
+          "label": "密度 50",
+          "rect": [
+            2439.33,
+            98.0,
+            62.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "display": "50"
+        },
+        {
+          "kind": "Edit",
+          "label": "速率 80",
+          "rect": [
+            2439.33,
+            134.0,
+            62.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "display": "80"
+        },
+        {
+          "kind": "Button",
+          "label": "光笔压力",
+          "rect": [
+            2154.67,
+            171.33,
+            75.33,
+            16.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "固定边缘",
+          "rect": [
+            2444.0,
+            171.33,
+            74.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "显示参考线",
+          "rect": [
+            2152.67,
+            297.33,
+            140.0,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "显示面部叠加",
+          "rect": [
+            2294.67,
+            297.33,
+            117.33,
+            16.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "显示图像",
+          "rect": [
+            2152.67,
+            319.33,
+            140.0,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": true
+        },
+        {
+          "kind": "Button",
+          "label": "显示网格",
+          "rect": [
+            2294.67,
+            319.33,
+            93.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": false
+        },
+        {
+          "kind": "ComboBox",
+          "label": "中",
+          "rect": [
+            2276.67,
+            339.33,
+            244.0,
+            20.0
+          ],
+          "enabled": false,
+          "selectedIndex": 1
+        },
+        {
+          "kind": "ComboBox",
+          "label": "灰色",
+          "rect": [
+            2276.67,
+            365.33,
+            244.0,
+            20.0
+          ],
+          "enabled": false,
+          "selectedIndex": 6
+        },
+        {
+          "kind": "Button",
+          "label": "显示蒙版",
+          "rect": [
+            2152.67,
+            396.0,
+            93.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "红色",
+          "rect": [
+            2276.67,
+            416.0,
+            244.0,
+            20.0
+          ],
+          "enabled": true,
+          "selectedIndex": 0
+        },
+        {
+          "kind": "Button",
+          "label": "显示背景",
+          "rect": [
+            2152.67,
+            447.33,
+            93.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": false
+        },
+        {
+          "kind": "ComboBox",
+          "label": "所有图层",
+          "rect": [
+            2276.67,
+            467.33,
+            244.0,
+            20.0
+          ],
+          "enabled": false,
+          "selectedIndex": 0
+        },
+        {
+          "kind": "ComboBox",
+          "label": "前面",
+          "rect": [
+            2276.67,
+            493.33,
+            244.0,
+            20.0
+          ],
+          "enabled": false,
+          "selectedIndex": 0
+        },
+        {
+          "kind": "Edit",
+          "label": "背景不透明度 50",
+          "rect": [
+            2318.0,
+            522.0,
+            62.0,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "display": "50"
+        },
+        {
+          "kind": "Button",
+          "label": "重建...",
+          "rect": [
+            2156.67,
+            586.0,
+            173.33,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "恢复全部",
+          "rect": [
+            2338.0,
+            586.0,
+            178.67,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            2306.67,
+            1298.0,
+            69.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            2236.67,
+            1328.0,
+            100.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            2346.67,
+            1328.0,
+            100.0,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#2B2B2B",
+        "#323232",
+        "#CCCCCC",
+        "#FFFFFF",
+        "#4979AA",
+        "#F3F3F3",
+        "#2C2C2C"
+      ],
+      "screenshot": "liquify-twirl.png",
+      "case": "PS-FILTERSTATE-004"
+    },
+    {
+      "sizePx": [
+        3834,
+        2082
+      ],
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "controls": [
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            248.67,
+            1356.0,
+            2032.0,
+            16.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            2280.67,
+            39.33,
+            16.0,
+            1316.67
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            2355.33,
+            43.33,
+            135.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            2355.33,
+            77.33,
+            135.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            2329.33,
+            113.33,
+            69.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "更快",
+          "rect": [
+            2322.67,
+            135.33,
+            68.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "更加准确",
+          "rect": [
+            2399.33,
+            135.33,
+            93.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "透明度",
+          "rect": [
+            2403.33,
+            181.33,
+            120.0,
+            20.0
+          ],
+          "enabled": true,
+          "selectedIndex": 1
+        },
+        {
+          "kind": "Edit",
+          "label": "模糊焦距 0",
+          "rect": [
+            2470.0,
+            249.33,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "display": "0"
+        },
+        {
+          "kind": "Button",
+          "label": "反相",
+          "rect": [
+            2318.67,
+            290.0,
+            68.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "六边形",
+          "rect": [
+            2403.33,
+            338.0,
+            120.0,
+            20.0
+          ],
+          "enabled": true,
+          "selectedIndex": 3
+        },
+        {
+          "kind": "Edit",
+          "label": "半径 15",
+          "rect": [
+            2470.0,
+            371.33,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "display": "15"
+        },
+        {
+          "kind": "Edit",
+          "label": "叶片弯度 0",
+          "rect": [
+            2470.0,
+            409.33,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "display": "0"
+        },
+        {
+          "kind": "Edit",
+          "label": "旋转 0",
+          "rect": [
+            2470.0,
+            447.33,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "display": "0"
+        },
+        {
+          "kind": "Edit",
+          "label": "亮度 0",
+          "rect": [
+            2470.0,
+            511.33,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "display": "0"
+        },
+        {
+          "kind": "Edit",
+          "label": "阈值 255",
+          "rect": [
+            2470.0,
+            549.33,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "display": "255"
+        },
+        {
+          "kind": "Edit",
+          "label": "数量 0",
+          "rect": [
+            2470.0,
+            613.33,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "display": "0"
+        },
+        {
+          "kind": "Button",
+          "label": "平均",
+          "rect": [
+            2328.67,
+            668.0,
+            100.0,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "高斯分布",
+          "rect": [
+            2328.67,
+            684.0,
+            100.0,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "单色",
+          "rect": [
+            2316.67,
+            710.0,
+            68.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#2B2B2B",
+        "#323232",
+        "#CCCCCC",
+        "#FFFFFF",
+        "#4979AA",
+        "#F3F3F3",
+        "#2C2C2C"
+      ],
+      "screenshot": "lens-blur-depth.png",
+      "case": "PS-FILTERSTATE-005"
+    },
+    {
+      "sizePx": [
+        3834,
+        2082
+      ],
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "网格大小 100",
+          "rect": [
+            173.33,
+            42.0,
+            87.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "display": "100"
+        },
+        {
+          "kind": "Edit",
+          "label": "角度 0",
+          "rect": [
+            354.67,
+            42.0,
+            86.67,
+            15.33
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "display": "0"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            2404.0,
+            35.33,
+            140.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            2404.0,
+            69.33,
+            140.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            281.33,
+            1363.33,
+            2250.67,
+            16.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            2532.0,
+            106.0,
+            16.0,
+            1257.33
+          ],
+          "enabled": false
+        }
+      ],
+      "frequentColors": [
+        "#2B2B2B",
+        "#FFFFFF",
+        "#323232",
+        "#4979AA",
+        "#F3F3F3",
+        "#2C2C2C",
+        "#262626"
+      ],
+      "screenshot": "vanishing-point-plane.png",
+      "case": "PS-FILTERSTATE-006"
+    },
+    {
+      "sizePx": [
+        3834,
+        2082
+      ],
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "网格大小 100",
+          "rect": [
+            173.33,
+            42.0,
+            87.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "display": "100"
+        },
+        {
+          "kind": "Edit",
+          "label": "角度 90",
+          "rect": [
+            354.67,
+            42.0,
+            86.67,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "display": "90"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            2404.0,
+            35.33,
+            140.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            2404.0,
+            69.33,
+            140.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            281.33,
+            1363.33,
+            2250.67,
+            16.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            2532.0,
+            106.0,
+            16.0,
+            1257.33
+          ],
+          "enabled": false
+        }
+      ],
+      "frequentColors": [
+        "#2B2B2B",
+        "#FFFFFF",
+        "#323232",
+        "#4979AA",
+        "#F3F3F3",
+        "#2C2C2C",
+        "#262626"
+      ],
+      "screenshot": "vanishing-point-extend.png",
+      "case": "PS-FILTERSTATE-007"
+    }
+  ]
+}

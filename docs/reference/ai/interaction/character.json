@@ -481,6 +481,569 @@
       "action": "单击顶条双箭头",
       "result": "面板重新展开。",
       "status": "实测"
+    },
+    {
+      "id": "AI-CHARACTER-007",
+      "covers": [
+        "ai:panel/internal palettes posing as plug-in menus-character",
+        "ai:menu/internal palettes posing as plug-in menus-character"
+      ],
+      "before": "字符，未选图稿",
+      "action": "单击菜单按钮 (220, 27.33)",
+      "result": "212.67 × 513.33，19 项。0 项灰显，4 项勾选。",
+      "status": "实测",
+      "menuState": "character-panel-menu"
+    },
+    {
+      "id": "AI-CHARACTER-008",
+      "covers": [
+        "ai:panel/internal palettes posing as plug-in menus-character",
+        "ai:menu/internal palettes posing as plug-in menus-character"
+      ],
+      "before": "面板菜单打开",
+      "action": "在菜单内移至「字符对齐方式」 (198.67, 283.33)",
+      "result": "178.67 × 144，6 项。0 项灰显，1 项勾选。",
+      "status": "实测",
+      "menuState": "character-panel-menu-16"
+    },
+    {
+      "id": "AI-CHARACTER-009",
+      "covers": [
+        "ai:panel/internal palettes posing as plug-in menus-character",
+        "ai:menu/internal palettes posing as plug-in menus-character"
+      ],
+      "before": "字符为活动标签，已收起菜单",
+      "action": "右击当前标签 (25.33, 28)",
+      "result": "185.33 × 174.67，7 项。0 项灰显，1 项勾选。",
+      "status": "实测",
+      "menuState": "character-tab-menu"
     }
-  ]
+  ],
+  "menuMeasurements": {
+    "method": "单画板 RGB，1200 × 720 pt，画布 47.06%，未选图稿。浮窗外框 232 × 257.33。按系统 150% 实测值除以 1.5，以下单位均为 100% 下的 px。点击位置和菜单起点相对浮窗左上角。行矩形相对各自菜单，依次为左、上、宽、高。",
+    "style": "系统菜单字体 Microsoft YaHei UI，Windows 在 144 dpi 下返回高度 18 物理 px，折合 12 px，字重 400。底色 #F9F9F9，主字 #000000，灰字 #9F9F9F，分隔线 #D7D7D7，外边 #E5E5E5。",
+    "states": {
+      "character-panel-menu": {
+        "screenshot": "character-panel-menu.png",
+        "offset": [229.33, 20.0],
+        "size": [212.67, 513.33],
+        "rows": [
+          {
+            "role": "item",
+            "label": "显示选项",
+            "english": "Show Options",
+            "rect": [2.0, 2.0, 208.67, 23.33],
+            "visible": [
+              [37.33, 8.0, 65.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "O",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 25.33, 208.67, 7.33],
+            "visible": [
+              [8.67, 28.67, 195.33, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "显示对齐字形选项",
+            "english": "Show Align to Glyph Options",
+            "rect": [2.0, 32.67, 208.67, 23.33],
+            "visible": [
+              [12.67, 41.33, 9.33, 6.0],
+              [37.33, 38.0, 96.0, 12.0]
+            ],
+            "checked": true,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 56.0, 208.67, 7.33],
+            "visible": [
+              [8.67, 59.33, 195.33, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "显示字体高度选项",
+            "english": "Show Font Height Options",
+            "rect": [2.0, 63.33, 208.67, 23.33],
+            "visible": [
+              [37.33, 68.67, 96.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 86.67, 208.67, 7.33],
+            "visible": [
+              [8.67, 90.0, 195.33, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "标准垂直罗马对齐方式",
+            "english": "Standard Vertical Roman Alignment",
+            "rect": [2.0, 94.0, 208.67, 23.33],
+            "visible": [
+              [12.67, 102.67, 9.33, 6.0],
+              [37.33, 99.33, 120.0, 12.67]
+            ],
+            "checked": true,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 117.33, 208.67, 7.33],
+            "visible": [
+              [8.67, 120.67, 195.33, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "修饰文字工具",
+            "english": "Touch Type Tool",
+            "rect": [2.0, 124.67, 208.67, 23.33],
+            "visible": [
+              [37.33, 130.0, 72.0, 12.67]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "启用菜单内字体预览",
+            "english": "Enable In-Menu Font Previews",
+            "rect": [2.0, 148.0, 208.67, 23.33],
+            "visible": [
+              [12.67, 156.67, 9.33, 6.0],
+              [37.33, 153.33, 122.67, 12.67]
+            ],
+            "checked": true,
+            "disabled": false,
+            "mnemonic": "P",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "直排内横排",
+            "english": "Tate-chu-yoko",
+            "rect": [2.0, 171.33, 208.67, 23.33],
+            "visible": [
+              [37.33, 177.33, 60.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "直排内横排设置...",
+            "english": "Tate-chu-yoko Settings...",
+            "rect": [2.0, 194.67, 208.67, 23.33],
+            "visible": [
+              [37.33, 200.67, 92.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "分行缩排",
+            "english": "Warichu",
+            "rect": [2.0, 218.0, 208.67, 23.33],
+            "visible": [
+              [37.33, 223.33, 48.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "分行缩排设置...",
+            "english": "Warichu Settings...",
+            "rect": [2.0, 241.33, 208.67, 23.33],
+            "visible": [
+              [37.33, 246.67, 80.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 264.67, 208.67, 7.33],
+            "visible": [
+              [8.67, 268.0, 195.33, 0.67]
+            ]
+          },
+          {
+            "role": "submenu",
+            "label": "字符对齐方式",
+            "english": "Character Alignment",
+            "rect": [2.0, 272.0, 208.67, 23.33],
+            "visible": [
+              [37.33, 277.33, 72.0, 12.0],
+              [193.33, 279.33, 4.0, 8.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 295.33, 208.67, 7.33],
+            "visible": [
+              [8.67, 298.67, 195.33, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "全部大写字母",
+            "english": "All Caps",
+            "rect": [2.0, 302.67, 208.67, 23.33],
+            "visible": [
+              [37.33, 308.0, 72.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "小型大写字母",
+            "english": "Small Caps",
+            "rect": [2.0, 326.0, 208.67, 23.33],
+            "visible": [
+              [37.33, 331.33, 72.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "上标",
+            "english": "Superscript",
+            "rect": [2.0, 349.33, 208.67, 23.33],
+            "visible": [
+              [37.33, 355.33, 24.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "下标",
+            "english": "Subscript",
+            "rect": [2.0, 372.67, 208.67, 23.33],
+            "visible": [
+              [37.33, 378.67, 24.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 396.0, 208.67, 7.33],
+            "visible": [
+              [8.67, 399.33, 195.33, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "比例宽度",
+            "english": "Proportional Widths",
+            "rect": [2.0, 403.33, 208.67, 23.33],
+            "visible": [
+              [12.67, 412.0, 9.33, 6.0],
+              [38.0, 409.33, 47.33, 11.33]
+            ],
+            "checked": true,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "系统版面",
+            "english": "System Layout",
+            "rect": [2.0, 426.67, 208.67, 23.33],
+            "visible": [
+              [37.33, 432.0, 48.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 450.0, 208.67, 7.33],
+            "visible": [
+              [8.67, 453.33, 195.33, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "不断字",
+            "english": "No Break",
+            "rect": [2.0, 457.33, 208.67, 23.33],
+            "visible": [
+              [37.33, 462.67, 36.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 480.67, 208.67, 7.33],
+            "visible": [
+              [8.67, 484.0, 195.33, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "重置面板",
+            "english": "Reset Panel",
+            "rect": [2.0, 488.0, 208.67, 23.33],
+            "visible": [
+              [37.33, 494.67, 48.0, 10.67]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          }
+        ],
+        "click": [220.0, 27.33],
+        "title": "面板菜单 / Panel Menu"
+      },
+      "character-panel-menu-16": {
+        "screenshot": "character-panel-menu-16.png",
+        "offset": [438.0, 290.0],
+        "size": [178.67, 144.0],
+        "rows": [
+          {
+            "role": "item",
+            "label": "罗马字基线",
+            "english": "Roman Baseline",
+            "rect": [2.0, 2.0, 174.67, 23.33],
+            "visible": [
+              [12.67, 10.67, 9.33, 6.0],
+              [37.33, 7.33, 60.0, 12.67]
+            ],
+            "checked": true,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "全角字框，上/右",
+            "english": "Em Box Top/Right",
+            "rect": [2.0, 25.33, 174.67, 23.33],
+            "visible": [
+              [37.33, 30.67, 89.33, 12.67]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "全角字框，居中",
+            "english": "Em Box Center",
+            "rect": [2.0, 48.67, 174.67, 23.33],
+            "visible": [
+              [37.33, 54.0, 83.33, 12.67]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "全角字框，下/左",
+            "english": "Em Box Bottom/Left",
+            "rect": [2.0, 72.0, 174.67, 23.33],
+            "visible": [
+              [37.33, 77.33, 89.33, 12.67]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "表意字框，上/右",
+            "english": "ICF Box Top/Right",
+            "rect": [2.0, 95.33, 174.67, 23.33],
+            "visible": [
+              [37.33, 100.67, 89.33, 12.67]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "表意字框，下/左",
+            "english": "ICF Box Bottom/Left",
+            "rect": [2.0, 118.67, 174.67, 23.33],
+            "visible": [
+              [37.33, 124.0, 89.33, 12.67]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          }
+        ],
+        "parentRow": 16,
+        "hoverInParent": [198.67, 283.33],
+        "title": "字符对齐方式 / Character Alignment"
+      },
+      "character-tab-menu": {
+        "screenshot": "character-tab-menu.png",
+        "offset": [25.33, 28.0],
+        "size": [185.33, 174.67],
+        "rows": [
+          {
+            "role": "item",
+            "label": "关闭",
+            "english": "Close",
+            "rect": [2.0, 2.0, 181.33, 23.33],
+            "visible": [
+              [37.33, 8.0, 23.33, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "关闭选项卡组",
+            "english": "Close Tab Group",
+            "rect": [2.0, 25.33, 181.33, 23.33],
+            "visible": [
+              [37.33, 31.33, 72.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "最小化",
+            "english": "Minimize",
+            "rect": [2.0, 48.67, 181.33, 23.33],
+            "visible": [
+              [37.33, 54.67, 36.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 72.0, 181.33, 7.33],
+            "visible": [
+              [8.67, 75.33, 168.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "折叠为图标",
+            "english": "Collapse to Icons",
+            "rect": [2.0, 79.33, 181.33, 23.33],
+            "visible": [
+              [37.33, 85.33, 60.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "自动折叠图标面板",
+            "english": "Auto-Collapse Iconic Panels",
+            "rect": [2.0, 102.67, 181.33, 23.33],
+            "visible": [
+              [38.67, 108.67, 94.67, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "自动显示隐藏面板",
+            "english": "Auto-Show Hidden Panels",
+            "rect": [2.0, 126.0, 181.33, 23.33],
+            "visible": [
+              [12.67, 134.67, 9.33, 6.0],
+              [38.67, 132.0, 94.67, 12.0]
+            ],
+            "checked": true,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "用户界面首选项...",
+            "english": "User Interface Preferences...",
+            "rect": [2.0, 149.33, 181.33, 23.33],
+            "visible": [
+              [37.33, 155.33, 92.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          }
+        ],
+        "click": [25.33, 28.0],
+        "title": "标签右键菜单 / Tab Menu"
+      }
+    }
+  }
 }

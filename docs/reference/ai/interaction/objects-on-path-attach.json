@@ -1,0 +1,156 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "panel": "路径上的对象 · 附加",
+  "english": "Objects on Path · Attach",
+  "method": "坐标和尺寸均为系统缩放 100% 的 px，由实测物理像素除以 1.5，保留至多两位小数。矩形为左、上、宽、高。以各截图左上角为原点。画布缩放不影响界面读数。",
+  "status": "实测进入、悬停、附加及撤销。另有一个 300 × 194 的浮层，内部窗口归属未通过检查，内容没看清，未点。未测拖动控件和不同路径方向。",
+  "states": {
+    "normal": {
+      "label": "点菜单后",
+      "screenshot": "objects-on-path-attach.png",
+      "contentAreas": [],
+      "editorFaces": [],
+      "size": [506.67, 322.67],
+      "colors": [
+        "#FFFFFF",
+        "#323232",
+        "#DC3723",
+        "#195FD2",
+        "#0AAA5A",
+        "#0555AA"
+      ],
+      "edges": [
+        [162.0, "#4C4C4C"],
+        [162.67, "#2D2D2D"],
+        [196.67, "#2D2D2D"],
+        [197.33, "#4C4C4C"]
+      ],
+      "textHeights": [],
+      "editBoxes": [],
+      "visibleGroups": [
+        [0.0, 0.0, 506.67, 322.67]
+      ]
+    },
+    "hover": {
+      "label": "悬停到目标路径",
+      "screenshot": "objects-on-path-attach-hover.png",
+      "contentAreas": [],
+      "editorFaces": [],
+      "size": [506.67, 322.67],
+      "colors": [
+        "#FFFFFF",
+        "#323232",
+        "#DC3723",
+        "#195FD2",
+        "#0AAA5A",
+        "#0555AA"
+      ],
+      "edges": [
+        [162.0, "#4C4C4C"],
+        [162.67, "#2D2D2D"],
+        [196.67, "#2D2D2D"],
+        [197.33, "#4C4C4C"]
+      ],
+      "textHeights": [],
+      "editBoxes": [],
+      "visibleGroups": [
+        [0.0, 0.0, 506.67, 322.67]
+      ]
+    },
+    "attached": {
+      "label": "附加后",
+      "screenshot": "objects-on-path-attach-attached.png",
+      "contentAreas": [],
+      "editorFaces": [],
+      "size": [506.67, 366.67],
+      "colors": [
+        "#FFFFFF",
+        "#DC3723",
+        "#195FD2",
+        "#0AAA5A",
+        "#0555AA",
+        "#A046AA"
+      ],
+      "edges": [],
+      "textHeights": [],
+      "editBoxes": [],
+      "visibleGroups": [
+        [0.0, 0.0, 506.67, 366.67]
+      ]
+    }
+  },
+  "pathBoundsPt": [
+    {
+      "path": "A",
+      "before": [180, 140, 160, 100],
+      "after": [88.0761, 398.0761, 183.8478, 183.8478],
+      "center": [180, 490]
+    },
+    {
+      "path": "B",
+      "before": [480, 140, 100, 140],
+      "after": [255.1472, 305.1472, 169.7056, 169.7056],
+      "center": [340, 390]
+    },
+    {
+      "path": "D",
+      "before": [180, 390, 160, 100],
+      "after": [180, 390, 160, 100],
+      "center": [260, 440]
+    }
+  ],
+  "hitPt": [180, 450],
+  "zoomPercent": 47.06,
+  "hitAt100PhysicalPx": [382.5, 956.25],
+  "cases": [
+    {
+      "id": "AI-ATTACHPATH-001",
+      "covers": [
+        "ai:menu/Attach Objects on Path"
+      ],
+      "before": "选中红矩形 A 和蓝矩形 B，目标为无填色的黑框 D",
+      "action": "点对象 ▸ 路径上的对象 ▸ 附加",
+      "result": "没有出现数值对话框。两个矩形四角各自有红点，原地等待选路径。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-ATTACHPATH-002",
+      "covers": [
+        "ai:menu/Attach Objects on Path"
+      ],
+      "before": "上述状态",
+      "action": "移到 D 左边线上 (180,450) pt，停 0.66 秒",
+      "result": "矩形仍在原位。尚未附加。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-ATTACHPATH-003",
+      "covers": [
+        "ai:menu/Attach Objects on Path"
+      ],
+      "before": "鼠标在 D 边线上",
+      "action": "单击一次",
+      "result": "选区变成一个组。A 的中心落在 D 左下角，B 的中心落在右上角。两者分别旋转，D 路径框未变。编辑菜单有还原创建路径上的对象。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-ATTACHPATH-004",
+      "covers": [
+        "ai:menu/Attach Objects on Path"
+      ],
+      "before": "已附加，仍选中该组",
+      "action": "按 Ctrl+Z 一次",
+      "result": "选区恢复成 B、A 两条独立路径，两个矩形回到原位。编辑菜单出现重做创建路径上的对象。",
+      "status": "实测"
+    }
+  ]
+}

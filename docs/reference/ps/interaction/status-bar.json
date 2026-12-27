@@ -1,0 +1,279 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "文档窗口底部的状态栏 / Status Bar。当前清单没有独立 ID。横向空间随文档停靠区分配。缩到最窄时的省略规则、编辑缩放值和切换显示项未测。",
+  "cases": [
+    {
+      "id": "PS-STATUSBAR-001",
+      "covers": [],
+      "start": "1280 × 900 px、72 ppi 文档，视图 100%",
+      "action": "右栏展开，再单击右栏双箭头收起",
+      "result": "左侧缩放框和文档信息占 232 × 16 px。底边横向滚动条由 1904.67 增至 2152 px，起点仍为屏幕 x = 274 px。"
+    },
+    {
+      "id": "PS-STATUSBAR-002",
+      "covers": [],
+      "start": "状态栏显示文档尺寸",
+      "action": "单击相对状态栏 (223.33, 8) px 的箭头",
+      "result": "展开 14 行单选菜单。仅第 3 行文档尺寸有勾。所有行启用，无子菜单。按 Esc 关闭。"
+    }
+  ],
+  "dpi": 144,
+  "unlisted": [
+    "状态栏",
+    "文档信息菜单"
+  ],
+  "layout": [
+    {
+      "state": "常规",
+      "screenshot": "status-bar.png",
+      "sizePx": [
+        348,
+        24
+      ],
+      "ink": [
+        {
+          "label": "缩放值",
+          "rect": [
+            8.67,
+            4.0,
+            31.33,
+            8.67
+          ]
+        },
+        {
+          "label": "文档尺寸文本",
+          "rect": [
+            58.67,
+            2.0,
+            149.33,
+            12.0
+          ]
+        },
+        {
+          "label": "箭头",
+          "rect": [
+            222.67,
+            4.0,
+            3.33,
+            9.33
+          ]
+        }
+      ],
+      "controls": [
+        {
+          "label": "缩放框",
+          "rect": [
+            0.67,
+            0.67,
+            46.0,
+            14.0
+          ]
+        },
+        {
+          "label": "文档信息底色",
+          "rect": [
+            48.0,
+            0.0,
+            170.0,
+            15.33
+          ]
+        }
+      ],
+      "size": [
+        232.0,
+        16.0
+      ]
+    },
+    {
+      "state": "菜单",
+      "screenshot": "status-bar-menu.png",
+      "sizePx": [
+        161,
+        440
+      ],
+      "ink": [
+        {
+          "label": "文档大小",
+          "checked": false,
+          "enabled": true,
+          "rect": [
+            19.33,
+            5.33,
+            48.0,
+            12.0
+          ]
+        },
+        {
+          "label": "文档配置文件",
+          "checked": false,
+          "enabled": true,
+          "rect": [
+            19.33,
+            26.67,
+            72.0,
+            12.0
+          ]
+        },
+        {
+          "label": "文档尺寸",
+          "checked": true,
+          "enabled": true,
+          "rect": [
+            19.33,
+            47.33,
+            48.0,
+            12.0
+          ]
+        },
+        {
+          "label": "GPU模式",
+          "checked": false,
+          "enabled": true,
+          "rect": [
+            19.33,
+            68.0,
+            50.0,
+            11.33
+          ]
+        },
+        {
+          "label": "合成模式",
+          "checked": false,
+          "enabled": true,
+          "rect": [
+            19.33,
+            89.33,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "label": "测量比例",
+          "checked": false,
+          "enabled": true,
+          "rect": [
+            19.33,
+            110.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "暂存盘大小",
+          "checked": false,
+          "enabled": true,
+          "rect": [
+            19.33,
+            129.33,
+            60.0,
+            12.0
+          ]
+        },
+        {
+          "label": "效率",
+          "checked": false,
+          "enabled": true,
+          "rect": [
+            19.33,
+            150.67,
+            24.0,
+            12.0
+          ]
+        },
+        {
+          "label": "计时",
+          "checked": false,
+          "enabled": true,
+          "rect": [
+            19.33,
+            172.0,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "label": "当前工具",
+          "checked": false,
+          "enabled": true,
+          "rect": [
+            20.0,
+            192.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "32位曝光",
+          "checked": false,
+          "enabled": true,
+          "rect": [
+            20.0,
+            213.33,
+            52.0,
+            11.33
+          ]
+        },
+        {
+          "label": "存储进度",
+          "checked": false,
+          "enabled": true,
+          "rect": [
+            19.33,
+            234.0,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "label": "智能对象",
+          "checked": false,
+          "enabled": true,
+          "rect": [
+            19.33,
+            253.33,
+            48.0,
+            12.67
+          ]
+        },
+        {
+          "label": "图层计数",
+          "checked": false,
+          "enabled": true,
+          "rect": [
+            20.0,
+            275.33,
+            47.33,
+            12.0
+          ]
+        },
+        {
+          "label": "文档尺寸勾号",
+          "rect": [
+            7.33,
+            49.33,
+            6.67,
+            7.33
+          ]
+        }
+      ],
+      "size": [
+        107.33,
+        293.33
+      ]
+    }
+  ],
+  "colors": {
+    "bar": "#292929",
+    "info": "#323232",
+    "line": "#262626",
+    "menu": "#F0F0F0",
+    "label": "#000000",
+    "border": "#A0A0A0"
+  }
+}

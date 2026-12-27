@@ -1,0 +1,3129 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "实测窗口和左侧本地元数据分类。主界面是简体中文，元数据面板内同时出现中文和英文标签。AEM 属性涉及 Adobe 服务，不进入。只记录可见控件和状态，没有复制文件内容、时间、设备或个人信息。各页继续向下滚动后的字段和编辑限制待核。",
+  "cases": [
+    {
+      "id": "PS-FILEINFO-001",
+      "covers": [
+        "ps:menu/file-1137"
+      ],
+      "start": "合成测试文档，无元数据输入",
+      "action": "文件 → 文件简介",
+      "result": "982 × 1053 物理像素。标题和作者各一行。描述与关键词为多行。评级为五颗空星。版权状态为未知。底部有首选项、模板文件夹、确定、取消。",
+      "screenshot": "file-info.png"
+    },
+    {
+      "id": "PS-FILEINFO-002",
+      "covers": [
+        "ps:menu/file-1137"
+      ],
+      "start": "基本页",
+      "action": "拖右下角向右 380、向下 220 物理像素",
+      "result": "1362 × 1273 物理像素。标题框左边不动，右移的是右边缘。文本区域宽度从 476 增至 869 物理像素。",
+      "screenshot": "file-info-wide.png"
+    },
+    {
+      "id": "PS-FILEINFO-003",
+      "covers": [
+        "ps:menu/file-1137"
+      ],
+      "start": "拉宽状态",
+      "action": "拖右下角向左上到最小",
+      "result": "982 × 776 物理像素。宽度与打开时相同。垂直滚动条出现，版权声明和网址输入框移出可见区域。",
+      "screenshot": "file-info-min.png"
+    },
+    {
+      "id": "PS-FILEINFO-004",
+      "covers": [
+        "ps:menu/file-1137"
+      ],
+      "start": "恢复打开尺寸，左侧分类可用",
+      "action": "单击摄像机数据，窗口内 (76, 126) 物理像素",
+      "result": "982 × 1053 物理像素。右侧只显示摄像机信息和拍摄信息两组，合成文档无相机参数。",
+      "screenshot": "file-info-camera.png"
+    },
+    {
+      "id": "PS-FILEINFO-005",
+      "covers": [
+        "ps:menu/file-1137"
+      ],
+      "start": "恢复打开尺寸，左侧分类可用",
+      "action": "单击原点，窗口内 (76, 162) 物理像素",
+      "result": "982 × 1053 物理像素。从创建日期开始，下方是地名、来源及三行多行编辑框。优先级为下拉框。",
+      "screenshot": "file-info-origin.png"
+    },
+    {
+      "id": "PS-FILEINFO-006",
+      "covers": [
+        "ps:menu/file-1137"
+      ],
+      "start": "恢复打开尺寸，左侧分类可用",
+      "action": "单击IPTC，窗口内 (76, 198) 物理像素",
+      "result": "982 × 1053 物理像素。右侧按分组列出元数据字段。",
+      "screenshot": "file-info-iptc.png"
+    },
+    {
+      "id": "PS-FILEINFO-007",
+      "covers": [
+        "ps:menu/file-1137"
+      ],
+      "start": "恢复打开尺寸，左侧分类可用",
+      "action": "单击IPTC 扩展，窗口内 (76, 234) 物理像素",
+      "result": "982 × 1053 物理像素。有人员、地点、组织和事件区域，右侧带滚动条。",
+      "screenshot": "file-info-iptc-extension.png"
+    },
+    {
+      "id": "PS-FILEINFO-008",
+      "covers": [
+        "ps:menu/file-1137"
+      ],
+      "start": "恢复打开尺寸，左侧分类可用",
+      "action": "单击GPS 数据，窗口内 (76, 270) 物理像素",
+      "result": "982 × 1053 物理像素。按摄像机位置、对象位置、时间和定位相关参数纵向分组。",
+      "screenshot": "file-info-gps.png"
+    },
+    {
+      "id": "PS-FILEINFO-009",
+      "covers": [
+        "ps:menu/file-1137"
+      ],
+      "start": "恢复打开尺寸，左侧分类可用",
+      "action": "单击音频数据，窗口内 (76, 306) 物理像素",
+      "result": "982 × 1053 物理像素。上方是曲目资料，下方是版权、多行注释及采样信息。",
+      "screenshot": "file-info-audio.png"
+    },
+    {
+      "id": "PS-FILEINFO-010",
+      "covers": [
+        "ps:menu/file-1137"
+      ],
+      "start": "恢复打开尺寸，左侧分类可用",
+      "action": "单击视频数据，窗口内 (76, 342) 物理像素",
+      "result": "982 × 1053 物理像素。上方是编码和尺寸信息，下面是磁带、场景、镜头、日期与时间码等字段。",
+      "screenshot": "file-info-video.png"
+    },
+    {
+      "id": "PS-FILEINFO-011",
+      "covers": [
+        "ps:menu/file-1137"
+      ],
+      "start": "恢复打开尺寸，左侧分类可用",
+      "action": "单击Photoshop，窗口内 (76, 378) 物理像素",
+      "result": "982 × 1053 物理像素。历史记录占一个高多行框。",
+      "screenshot": "file-info-photoshop.png"
+    },
+    {
+      "id": "PS-FILEINFO-012",
+      "covers": [
+        "ps:menu/file-1137"
+      ],
+      "start": "恢复打开尺寸，左侧分类可用",
+      "action": "单击DICOM，窗口内 (76, 414) 物理像素",
+      "result": "982 × 1053 物理像素。患者、研究、系列和设备信息分段显示。测试文件没有患者数据。",
+      "screenshot": "file-info-dicom.png"
+    },
+    {
+      "id": "PS-FILEINFO-013",
+      "covers": [
+        "ps:menu/file-1137"
+      ],
+      "start": "恢复打开尺寸，左侧分类可用",
+      "action": "单击原始数据，窗口内 (76, 486) 物理像素",
+      "result": "982 × 1053 物理像素。顶部搜索框和下方数据区分开。不抄录元数据。",
+      "screenshot": "file-info-raw.png"
+    },
+    {
+      "id": "PS-FILEINFO-014",
+      "covers": [
+        "ps:menu/file-1137"
+      ],
+      "start": "各页均未编辑",
+      "action": "切回基本，按 Esc",
+      "result": "关闭文件简介，返回主界面。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        982,
+        1053
+      ],
+      "size": [
+        654.67,
+        702.0
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "版权网址",
+          "rect": [
+            292.67,
+            515.33,
+            295.33,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "版权声明",
+          "rect": [
+            292.67,
+            449.33,
+            317.33,
+            43.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "关键词",
+          "rect": [
+            292.67,
+            307.33,
+            317.33,
+            43.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "描述编写者",
+          "rect": [
+            292.67,
+            277.33,
+            317.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "描述",
+          "rect": [
+            292.67,
+            170.0,
+            317.33,
+            44.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "作者头衔",
+          "rect": [
+            292.67,
+            140.0,
+            317.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "作者",
+          "rect": [
+            292.67,
+            82.0,
+            317.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "文档标题",
+          "rect": [
+            292.67,
+            51.33,
+            317.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#F3F3F3",
+        "#595959",
+        "#6A6A6A",
+        "#575757",
+        "#3C3C3C"
+      ],
+      "ink": [
+        {
+          "label": "首选项",
+          "rect": [
+            173.33,
+            660.0,
+            80.0,
+            24.0
+          ]
+        },
+        {
+          "label": "模板文件夹",
+          "rect": [
+            265.33,
+            660.0,
+            160.0,
+            24.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            459.33,
+            660.0,
+            80.0,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            551.33,
+            660.0,
+            80.0,
+            24.0
+          ]
+        },
+        {
+          "label": "五颗星",
+          "rect": [
+            286.67,
+            240.0,
+            113.33,
+            18.0
+          ]
+        },
+        {
+          "label": "版权状态",
+          "rect": [
+            280.0,
+            406.0,
+            172.67,
+            32.0
+          ]
+        }
+      ],
+      "screenshot": "file-info.png",
+      "fields": [
+        {
+          "label": "文档标题",
+          "display": null
+        },
+        {
+          "label": "作者",
+          "display": null
+        },
+        {
+          "label": "作者头衔",
+          "display": null
+        },
+        {
+          "label": "描述",
+          "display": null
+        },
+        {
+          "label": "描述编写者",
+          "display": null
+        },
+        {
+          "label": "关键词",
+          "display": null
+        },
+        {
+          "label": "版权声明",
+          "display": null
+        },
+        {
+          "label": "版权网址",
+          "display": null
+        }
+      ],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 498939
+        },
+        {
+          "color": "#292929",
+          "pixels": 355906
+        },
+        {
+          "color": "#595959",
+          "pixels": 11615
+        },
+        {
+          "color": "#6A6A6A",
+          "pixels": 10236
+        },
+        {
+          "color": "#575757",
+          "pixels": 8548
+        },
+        {
+          "color": "#373737",
+          "pixels": 6225
+        },
+        {
+          "color": "#3C3C3C",
+          "pixels": 4499
+        },
+        {
+          "color": "#F0F0F0",
+          "pixels": 4438
+        }
+      ],
+      "selectedRow": [
+        48.0,
+        22.67
+      ],
+      "page": "基本"
+    },
+    {
+      "sizePx": [
+        1362,
+        1273
+      ],
+      "size": [
+        908.0,
+        848.67
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "版权网址",
+          "rect": [
+            292.67,
+            515.33,
+            557.33,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "版权声明",
+          "rect": [
+            292.67,
+            449.33,
+            579.33,
+            43.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "关键词",
+          "rect": [
+            292.67,
+            307.33,
+            579.33,
+            43.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "描述编写者",
+          "rect": [
+            292.67,
+            277.33,
+            579.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "描述",
+          "rect": [
+            292.67,
+            170.0,
+            579.33,
+            44.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "作者头衔",
+          "rect": [
+            292.67,
+            140.0,
+            579.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "作者",
+          "rect": [
+            292.67,
+            82.0,
+            579.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "文档标题",
+          "rect": [
+            292.67,
+            51.33,
+            579.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#F3F3F3",
+        "#575757",
+        "#595959",
+        "#3C3C3C",
+        "#393939"
+      ],
+      "ink": [
+        {
+          "label": "首选项",
+          "rect": [
+            173.33,
+            806.67,
+            80.0,
+            24.67
+          ]
+        },
+        {
+          "label": "模板文件夹",
+          "rect": [
+            265.33,
+            806.67,
+            160.0,
+            24.67
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            713.33,
+            806.67,
+            80.0,
+            24.67
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            805.33,
+            806.67,
+            80.0,
+            24.67
+          ]
+        },
+        {
+          "label": "五颗星",
+          "rect": [
+            286.67,
+            240.0,
+            113.33,
+            18.0
+          ]
+        },
+        {
+          "label": "版权状态",
+          "rect": [
+            280.0,
+            406.0,
+            172.67,
+            32.0
+          ]
+        }
+      ],
+      "screenshot": "file-info-wide.png",
+      "fields": [
+        {
+          "label": "文档标题",
+          "display": null
+        },
+        {
+          "label": "作者",
+          "display": null
+        },
+        {
+          "label": "作者头衔",
+          "display": null
+        },
+        {
+          "label": "描述",
+          "display": null
+        },
+        {
+          "label": "描述编写者",
+          "display": null
+        },
+        {
+          "label": "关键词",
+          "display": null
+        },
+        {
+          "label": "版权声明",
+          "display": null
+        },
+        {
+          "label": "版权网址",
+          "display": null
+        }
+      ],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 956402
+        },
+        {
+          "color": "#292929",
+          "pixels": 561027
+        },
+        {
+          "color": "#575757",
+          "pixels": 14842
+        },
+        {
+          "color": "#595959",
+          "pixels": 11444
+        },
+        {
+          "color": "#3C3C3C",
+          "pixels": 8038
+        },
+        {
+          "color": "#393939",
+          "pixels": 6865
+        },
+        {
+          "color": "#373737",
+          "pixels": 6231
+        },
+        {
+          "color": "#F0F0F0",
+          "pixels": 4438
+        }
+      ],
+      "selectedRow": [
+        48.0,
+        22.67
+      ],
+      "page": "基本"
+    },
+    {
+      "sizePx": [
+        982,
+        776
+      ],
+      "size": [
+        654.67,
+        517.33
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "关键词",
+          "rect": [
+            292.67,
+            307.33,
+            317.33,
+            43.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "描述编写者",
+          "rect": [
+            292.67,
+            277.33,
+            317.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "描述",
+          "rect": [
+            292.67,
+            170.0,
+            317.33,
+            44.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "作者头衔",
+          "rect": [
+            292.67,
+            140.0,
+            317.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "作者",
+          "rect": [
+            292.67,
+            82.0,
+            317.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "文档标题",
+          "rect": [
+            292.67,
+            51.33,
+            317.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#F3F3F3",
+        "#595959",
+        "#575757",
+        "#373737",
+        "#3C3C3C"
+      ],
+      "ink": [
+        {
+          "label": "首选项",
+          "rect": [
+            173.33,
+            474.67,
+            80.0,
+            24.67
+          ]
+        },
+        {
+          "label": "模板文件夹",
+          "rect": [
+            265.33,
+            474.67,
+            160.0,
+            24.67
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            459.33,
+            474.67,
+            80.0,
+            24.67
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            551.33,
+            474.67,
+            80.0,
+            24.67
+          ]
+        },
+        {
+          "label": "五颗星",
+          "rect": [
+            286.67,
+            240.0,
+            113.33,
+            18.0
+          ]
+        },
+        {
+          "label": "版权状态",
+          "rect": [
+            280.0,
+            406.0,
+            172.67,
+            32.0
+          ]
+        }
+      ],
+      "screenshot": "file-info-min.png",
+      "fields": [
+        {
+          "label": "文档标题",
+          "display": null
+        },
+        {
+          "label": "作者",
+          "display": null
+        },
+        {
+          "label": "作者头衔",
+          "display": null
+        },
+        {
+          "label": "描述",
+          "display": null
+        },
+        {
+          "label": "描述编写者",
+          "display": null
+        },
+        {
+          "label": "关键词",
+          "display": null
+        }
+      ],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 358879
+        },
+        {
+          "color": "#292929",
+          "pixels": 250943
+        },
+        {
+          "color": "#595959",
+          "pixels": 12800
+        },
+        {
+          "color": "#575757",
+          "pixels": 6932
+        },
+        {
+          "color": "#373737",
+          "pixels": 6225
+        },
+        {
+          "color": "#6A6A6A",
+          "pixels": 4800
+        },
+        {
+          "color": "#3C3C3C",
+          "pixels": 3542
+        },
+        {
+          "color": "#393939",
+          "pixels": 3466
+        }
+      ],
+      "selectedRow": [
+        48.0,
+        22.67
+      ],
+      "page": "基本"
+    },
+    {
+      "sizePx": [
+        982,
+        1053
+      ],
+      "size": [
+        654.67,
+        702.0
+      ],
+      "controls": [],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#F3F3F3",
+        "#595959",
+        "#373737",
+        "#121212",
+        "#E1E1E1"
+      ],
+      "ink": [
+        {
+          "label": "首选项",
+          "rect": [
+            173.33,
+            660.0,
+            80.0,
+            24.0
+          ]
+        },
+        {
+          "label": "模板文件夹",
+          "rect": [
+            265.33,
+            660.0,
+            160.0,
+            24.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            459.33,
+            660.0,
+            80.0,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            551.33,
+            660.0,
+            80.0,
+            24.0
+          ]
+        }
+      ],
+      "screenshot": "file-info-camera.png",
+      "fields": [],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 745915
+        },
+        {
+          "color": "#292929",
+          "pixels": 155003
+        },
+        {
+          "color": "#595959",
+          "pixels": 10820
+        },
+        {
+          "color": "#373737",
+          "pixels": 5679
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 2539
+        },
+        {
+          "color": "#1858AB",
+          "pixels": 2106
+        },
+        {
+          "color": "#263B57",
+          "pixels": 1915
+        },
+        {
+          "color": "#505050",
+          "pixels": 1656
+        }
+      ],
+      "selectedRow": [
+        71.33,
+        23.33
+      ],
+      "page": "摄像机数据"
+    },
+    {
+      "sizePx": [
+        982,
+        1053
+      ],
+      "size": [
+        654.67,
+        702.0
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "传输参考",
+          "rect": [
+            314.67,
+            404.0,
+            303.33,
+            44.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "说明",
+          "rect": [
+            314.67,
+            337.33,
+            303.33,
+            43.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "标题",
+          "rect": [
+            314.67,
+            270.0,
+            303.33,
+            44.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "来源",
+          "rect": [
+            314.67,
+            223.33,
+            303.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "署名",
+          "rect": [
+            314.67,
+            192.0,
+            303.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "国家",
+          "rect": [
+            314.67,
+            144.0,
+            303.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "省州",
+          "rect": [
+            314.67,
+            113.33,
+            303.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "城市",
+          "rect": [
+            314.67,
+            82.0,
+            303.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "创建日期",
+          "rect": [
+            314.67,
+            51.33,
+            287.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#F3F3F3",
+        "#595959",
+        "#575757",
+        "#393939",
+        "#373737"
+      ],
+      "ink": [
+        {
+          "label": "首选项",
+          "rect": [
+            173.33,
+            660.0,
+            80.0,
+            24.0
+          ]
+        },
+        {
+          "label": "模板文件夹",
+          "rect": [
+            265.33,
+            660.0,
+            160.0,
+            24.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            459.33,
+            660.0,
+            80.0,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            551.33,
+            660.0,
+            80.0,
+            24.0
+          ]
+        }
+      ],
+      "screenshot": "file-info-origin.png",
+      "fields": [
+        {
+          "label": "创建日期",
+          "display": null
+        },
+        {
+          "label": "城市",
+          "display": null
+        },
+        {
+          "label": "省州",
+          "display": null
+        },
+        {
+          "label": "国家",
+          "display": null
+        },
+        {
+          "label": "署名",
+          "display": null
+        },
+        {
+          "label": "来源",
+          "display": null
+        },
+        {
+          "label": "标题",
+          "display": null
+        },
+        {
+          "label": "说明",
+          "display": null
+        },
+        {
+          "label": "传输参考",
+          "display": null
+        }
+      ],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 507872
+        },
+        {
+          "color": "#292929",
+          "pixels": 365071
+        },
+        {
+          "color": "#595959",
+          "pixels": 11217
+        },
+        {
+          "color": "#575757",
+          "pixels": 9288
+        },
+        {
+          "color": "#373737",
+          "pixels": 6361
+        },
+        {
+          "color": "#393939",
+          "pixels": 5480
+        },
+        {
+          "color": "#F0F0F0",
+          "pixels": 4463
+        },
+        {
+          "color": "#3C3C3C",
+          "pixels": 3791
+        }
+      ],
+      "selectedRow": [
+        95.33,
+        23.33
+      ],
+      "page": "原点"
+    },
+    {
+      "sizePx": [
+        982,
+        1053
+      ],
+      "size": [
+        654.67,
+        702.0
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "内容类型",
+          "rect": [
+            301.33,
+            619.33,
+            308.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "创建日期",
+          "rect": [
+            301.33,
+            588.0,
+            292.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "网站",
+          "rect": [
+            301.33,
+            502.0,
+            308.67,
+            24.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "邮箱",
+          "rect": [
+            301.33,
+            455.33,
+            308.67,
+            23.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "电话",
+          "rect": [
+            301.33,
+            408.0,
+            308.67,
+            24.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "国家",
+          "rect": [
+            301.33,
+            378.0,
+            308.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "邮编",
+          "rect": [
+            301.33,
+            347.33,
+            308.67,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "省州",
+          "rect": [
+            301.33,
+            316.0,
+            308.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "城市",
+          "rect": [
+            301.33,
+            285.33,
+            308.67,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "地址",
+          "rect": [
+            301.33,
+            217.33,
+            308.67,
+            43.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "创建者职务",
+          "rect": [
+            301.33,
+            187.33,
+            308.67,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "创建者",
+          "rect": [
+            301.33,
+            129.33,
+            308.67,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#F3F3F3",
+        "#595959",
+        "#575757",
+        "#393939",
+        "#3C3C3C"
+      ],
+      "ink": [
+        {
+          "label": "首选项",
+          "rect": [
+            173.33,
+            660.0,
+            80.0,
+            24.0
+          ]
+        },
+        {
+          "label": "模板文件夹",
+          "rect": [
+            265.33,
+            660.0,
+            160.0,
+            24.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            459.33,
+            660.0,
+            80.0,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            551.33,
+            660.0,
+            80.0,
+            24.0
+          ]
+        }
+      ],
+      "screenshot": "file-info-iptc.png",
+      "fields": [
+        {
+          "label": "创建者",
+          "display": null
+        },
+        {
+          "label": "创建者职务",
+          "display": null
+        },
+        {
+          "label": "地址",
+          "display": null
+        },
+        {
+          "label": "城市",
+          "display": null
+        },
+        {
+          "label": "省州",
+          "display": null
+        },
+        {
+          "label": "邮编",
+          "display": null
+        },
+        {
+          "label": "国家",
+          "display": null
+        },
+        {
+          "label": "电话",
+          "display": null
+        },
+        {
+          "label": "邮箱",
+          "display": null
+        },
+        {
+          "label": "网站",
+          "display": null
+        },
+        {
+          "label": "创建日期",
+          "display": null
+        },
+        {
+          "label": "内容类型",
+          "display": null
+        }
+      ],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 454336
+        },
+        {
+          "color": "#292929",
+          "pixels": 396361
+        },
+        {
+          "color": "#595959",
+          "pixels": 18252
+        },
+        {
+          "color": "#575757",
+          "pixels": 11883
+        },
+        {
+          "color": "#393939",
+          "pixels": 6653
+        },
+        {
+          "color": "#373737",
+          "pixels": 6453
+        },
+        {
+          "color": "#3C3C3C",
+          "pixels": 5212
+        },
+        {
+          "color": "#F0F0F0",
+          "pixels": 3882
+        }
+      ],
+      "selectedRow": [
+        119.33,
+        23.33
+      ],
+      "page": "IPTC"
+    },
+    {
+      "sizePx": [
+        982,
+        1053
+      ],
+      "size": [
+        654.67,
+        702.0
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "事件ID",
+          "rect": [
+            352.67,
+            503.33,
+            257.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "事件",
+          "rect": [
+            352.67,
+            472.0,
+            257.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "组织代码",
+          "rect": [
+            352.67,
+            441.33,
+            257.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "组织名称",
+          "rect": [
+            352.67,
+            410.0,
+            257.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "图中人物",
+          "rect": [
+            352.67,
+            169.33,
+            257.33,
+            43.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#F3F3F3",
+        "#595959",
+        "#373737",
+        "#E1E1E1",
+        "#121212"
+      ],
+      "ink": [
+        {
+          "label": "首选项",
+          "rect": [
+            173.33,
+            660.0,
+            80.0,
+            24.0
+          ]
+        },
+        {
+          "label": "模板文件夹",
+          "rect": [
+            265.33,
+            660.0,
+            160.0,
+            24.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            459.33,
+            660.0,
+            80.0,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            551.33,
+            660.0,
+            80.0,
+            24.0
+          ]
+        }
+      ],
+      "screenshot": "file-info-iptc-extension.png",
+      "fields": [
+        {
+          "label": "图中人物",
+          "display": null
+        },
+        {
+          "label": "组织名称",
+          "display": null
+        },
+        {
+          "label": "组织代码",
+          "display": null
+        },
+        {
+          "label": "事件",
+          "display": null
+        },
+        {
+          "label": "事件ID",
+          "display": null
+        }
+      ],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 500143
+        },
+        {
+          "color": "#292929",
+          "pixels": 359174
+        },
+        {
+          "color": "#595959",
+          "pixels": 17407
+        },
+        {
+          "color": "#373737",
+          "pixels": 6162
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 4744
+        },
+        {
+          "color": "#575757",
+          "pixels": 4418
+        },
+        {
+          "color": "#6A6A6A",
+          "pixels": 4212
+        },
+        {
+          "color": "#505050",
+          "pixels": 3940
+        }
+      ],
+      "selectedRow": [
+        143.33,
+        23.33
+      ],
+      "page": "IPTC 扩展"
+    },
+    {
+      "sizePx": [
+        982,
+        1053
+      ],
+      "size": [
+        654.67,
+        702.0
+      ],
+      "controls": [],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#F3F3F3",
+        "#595959",
+        "#373737",
+        "#121212",
+        "#E1E1E1"
+      ],
+      "ink": [
+        {
+          "label": "首选项",
+          "rect": [
+            173.33,
+            660.0,
+            80.0,
+            24.0
+          ]
+        },
+        {
+          "label": "模板文件夹",
+          "rect": [
+            265.33,
+            660.0,
+            160.0,
+            24.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            459.33,
+            660.0,
+            80.0,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            551.33,
+            660.0,
+            80.0,
+            24.0
+          ]
+        }
+      ],
+      "screenshot": "file-info-gps.png",
+      "fields": [],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 739379
+        },
+        {
+          "color": "#292929",
+          "pixels": 154632
+        },
+        {
+          "color": "#595959",
+          "pixels": 11501
+        },
+        {
+          "color": "#373737",
+          "pixels": 6050
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 3176
+        },
+        {
+          "color": "#505050",
+          "pixels": 3018
+        },
+        {
+          "color": "#1858AB",
+          "pixels": 2106
+        },
+        {
+          "color": "#3B3B3B",
+          "pixels": 1974
+        }
+      ],
+      "selectedRow": [
+        167.33,
+        23.33
+      ],
+      "page": "GPS 数据"
+    },
+    {
+      "sizePx": [
+        982,
+        1053
+      ],
+      "size": [
+        654.67,
+        702.0
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "注释",
+          "rect": [
+            292.67,
+            417.33,
+            317.33,
+            43.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "版权声明",
+          "rect": [
+            292.67,
+            324.0,
+            317.33,
+            44.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "发布日期",
+          "rect": [
+            292.67,
+            268.0,
+            301.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "录音师",
+          "rect": [
+            292.67,
+            237.33,
+            317.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "作曲",
+          "rect": [
+            292.67,
+            206.0,
+            317.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "流派",
+          "rect": [
+            292.67,
+            175.33,
+            317.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "专辑",
+          "rect": [
+            292.67,
+            113.33,
+            317.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "艺术家",
+          "rect": [
+            292.67,
+            82.0,
+            317.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "标题",
+          "rect": [
+            292.67,
+            51.33,
+            317.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#F3F3F3",
+        "#595959",
+        "#575757",
+        "#6A6A6A",
+        "#393939"
+      ],
+      "ink": [
+        {
+          "label": "首选项",
+          "rect": [
+            173.33,
+            660.0,
+            80.0,
+            24.0
+          ]
+        },
+        {
+          "label": "模板文件夹",
+          "rect": [
+            265.33,
+            660.0,
+            160.0,
+            24.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            459.33,
+            660.0,
+            80.0,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            551.33,
+            660.0,
+            80.0,
+            24.0
+          ]
+        }
+      ],
+      "screenshot": "file-info-audio.png",
+      "fields": [
+        {
+          "label": "标题",
+          "display": null
+        },
+        {
+          "label": "艺术家",
+          "display": null
+        },
+        {
+          "label": "专辑",
+          "display": null
+        },
+        {
+          "label": "流派",
+          "display": null
+        },
+        {
+          "label": "作曲",
+          "display": null
+        },
+        {
+          "label": "录音师",
+          "display": null
+        },
+        {
+          "label": "发布日期",
+          "display": null
+        },
+        {
+          "label": "版权声明",
+          "display": null
+        },
+        {
+          "label": "注释",
+          "display": null
+        }
+      ],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 510932
+        },
+        {
+          "color": "#292929",
+          "pixels": 349871
+        },
+        {
+          "color": "#595959",
+          "pixels": 14134
+        },
+        {
+          "color": "#575757",
+          "pixels": 9556
+        },
+        {
+          "color": "#6A6A6A",
+          "pixels": 7632
+        },
+        {
+          "color": "#373737",
+          "pixels": 5905
+        },
+        {
+          "color": "#393939",
+          "pixels": 5582
+        },
+        {
+          "color": "#3C3C3C",
+          "pixels": 3955
+        }
+      ],
+      "selectedRow": [
+        191.33,
+        23.33
+      ],
+      "page": "音频数据"
+    },
+    {
+      "sizePx": [
+        982,
+        1053
+      ],
+      "size": [
+        654.67,
+        702.0
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "备用时间码",
+          "rect": [
+            304.67,
+            515.33,
+            313.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "备用磁带名称",
+          "rect": [
+            304.67,
+            458.0,
+            313.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "日志注释",
+          "rect": [
+            304.67,
+            373.33,
+            313.33,
+            43.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "拍摄日期",
+          "rect": [
+            304.67,
+            343.33,
+            297.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "拍摄/拍照",
+          "rect": [
+            304.67,
+            312.0,
+            313.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "场景",
+          "rect": [
+            304.67,
+            281.33,
+            313.33,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "磁带名称",
+          "rect": [
+            304.67,
+            250.0,
+            313.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#F3F3F3",
+        "#595959",
+        "#575757",
+        "#373737",
+        "#3C3C3C"
+      ],
+      "ink": [
+        {
+          "label": "首选项",
+          "rect": [
+            173.33,
+            660.0,
+            80.0,
+            24.0
+          ]
+        },
+        {
+          "label": "模板文件夹",
+          "rect": [
+            265.33,
+            660.0,
+            160.0,
+            24.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            459.33,
+            660.0,
+            80.0,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            551.33,
+            660.0,
+            80.0,
+            24.0
+          ]
+        }
+      ],
+      "screenshot": "file-info-video.png",
+      "fields": [
+        {
+          "label": "磁带名称",
+          "display": null
+        },
+        {
+          "label": "场景",
+          "display": null
+        },
+        {
+          "label": "拍摄/拍照",
+          "display": null
+        },
+        {
+          "label": "拍摄日期",
+          "display": null
+        },
+        {
+          "label": "日志注释",
+          "display": null
+        },
+        {
+          "label": "备用磁带名称",
+          "display": null
+        },
+        {
+          "label": "备用时间码",
+          "display": null
+        }
+      ],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 586431
+        },
+        {
+          "color": "#292929",
+          "pixels": 291051
+        },
+        {
+          "color": "#595959",
+          "pixels": 11894
+        },
+        {
+          "color": "#575757",
+          "pixels": 7290
+        },
+        {
+          "color": "#373737",
+          "pixels": 5861
+        },
+        {
+          "color": "#3C3C3C",
+          "pixels": 3905
+        },
+        {
+          "color": "#393939",
+          "pixels": 3370
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 2882
+        }
+      ],
+      "selectedRow": [
+        215.33,
+        23.33
+      ],
+      "page": "视频数据"
+    },
+    {
+      "sizePx": [
+        982,
+        1053
+      ],
+      "size": [
+        654.67,
+        702.0
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "历史记录",
+          "rect": [
+            292.67,
+            50.0,
+            325.33,
+            392.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#F3F3F3",
+        "#F0F0F0",
+        "#595959",
+        "#373737",
+        "#121212"
+      ],
+      "ink": [
+        {
+          "label": "首选项",
+          "rect": [
+            173.33,
+            660.0,
+            80.0,
+            24.0
+          ]
+        },
+        {
+          "label": "模板文件夹",
+          "rect": [
+            265.33,
+            660.0,
+            160.0,
+            24.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            459.33,
+            660.0,
+            80.0,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            551.33,
+            660.0,
+            80.0,
+            24.0
+          ]
+        }
+      ],
+      "screenshot": "file-info-photoshop.png",
+      "fields": [
+        {
+          "label": "历史记录",
+          "display": null
+        }
+      ],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#292929",
+          "pixels": 444427
+        },
+        {
+          "color": "#323232",
+          "pixels": 444420
+        },
+        {
+          "color": "#F0F0F0",
+          "pixels": 14546
+        },
+        {
+          "color": "#595959",
+          "pixels": 10521
+        },
+        {
+          "color": "#373737",
+          "pixels": 6111
+        },
+        {
+          "color": "#575757",
+          "pixels": 2190
+        },
+        {
+          "color": "#393939",
+          "pixels": 2190
+        },
+        {
+          "color": "#1858AB",
+          "pixels": 2106
+        }
+      ],
+      "selectedRow": [
+        239.33,
+        23.33
+      ],
+      "page": "Photoshop"
+    },
+    {
+      "sizePx": [
+        982,
+        1053
+      ],
+      "size": [
+        654.67,
+        702.0
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "制造商",
+          "rect": [
+            329.33,
+            488.0,
+            280.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "设备机构",
+          "rect": [
+            329.33,
+            457.33,
+            280.67,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "序列说明",
+          "rect": [
+            329.33,
+            409.33,
+            280.67,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "序列日期",
+          "rect": [
+            329.33,
+            378.0,
+            264.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "模式",
+          "rect": [
+            329.33,
+            347.33,
+            280.67,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "序列号",
+          "rect": [
+            329.33,
+            316.0,
+            280.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "研究说明",
+          "rect": [
+            329.33,
+            285.33,
+            280.67,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "研究日期",
+          "rect": [
+            329.33,
+            254.0,
+            264.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "转诊医生",
+          "rect": [
+            329.33,
+            223.33,
+            280.67,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "研究ID",
+          "rect": [
+            329.33,
+            192.0,
+            280.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "出生日期",
+          "rect": [
+            329.33,
+            113.33,
+            264.67,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "ID",
+          "rect": [
+            329.33,
+            82.0,
+            280.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "姓名",
+          "rect": [
+            329.33,
+            51.33,
+            280.67,
+            15.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#F3F3F3",
+        "#595959",
+        "#575757",
+        "#6A6A6A",
+        "#393939"
+      ],
+      "ink": [
+        {
+          "label": "首选项",
+          "rect": [
+            173.33,
+            660.0,
+            80.0,
+            24.0
+          ]
+        },
+        {
+          "label": "模板文件夹",
+          "rect": [
+            265.33,
+            660.0,
+            160.0,
+            24.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            459.33,
+            660.0,
+            80.0,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            551.33,
+            660.0,
+            80.0,
+            24.0
+          ]
+        }
+      ],
+      "screenshot": "file-info-dicom.png",
+      "fields": [
+        {
+          "label": "姓名",
+          "display": null
+        },
+        {
+          "label": "ID",
+          "display": null
+        },
+        {
+          "label": "出生日期",
+          "display": null
+        },
+        {
+          "label": "研究ID",
+          "display": null
+        },
+        {
+          "label": "转诊医生",
+          "display": null
+        },
+        {
+          "label": "研究日期",
+          "display": null
+        },
+        {
+          "label": "研究说明",
+          "display": null
+        },
+        {
+          "label": "序列号",
+          "display": null
+        },
+        {
+          "label": "模式",
+          "display": null
+        },
+        {
+          "label": "序列日期",
+          "display": null
+        },
+        {
+          "label": "序列说明",
+          "display": null
+        },
+        {
+          "label": "设备机构",
+          "display": null
+        },
+        {
+          "label": "制造商",
+          "display": null
+        }
+      ],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 512194
+        },
+        {
+          "color": "#292929",
+          "pixels": 338355
+        },
+        {
+          "color": "#595959",
+          "pixels": 12244
+        },
+        {
+          "color": "#575757",
+          "pixels": 12043
+        },
+        {
+          "color": "#6A6A6A",
+          "pixels": 10201
+        },
+        {
+          "color": "#393939",
+          "pixels": 6450
+        },
+        {
+          "color": "#373737",
+          "pixels": 6283
+        },
+        {
+          "color": "#3C3C3C",
+          "pixels": 5569
+        }
+      ],
+      "selectedRow": [
+        263.33,
+        23.33
+      ],
+      "page": "DICOM"
+    },
+    {
+      "sizePx": [
+        982,
+        1053
+      ],
+      "size": [
+        654.67,
+        702.0
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "原始数据区",
+          "rect": [
+            182.67,
+            75.33,
+            435.33,
+            553.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "搜索",
+          "rect": [
+            323.33,
+            49.33,
+            280.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Adobe Clean",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#292929",
+        "#323232",
+        "#F3F3F3",
+        "#F0F0F0",
+        "#595959",
+        "#373737",
+        "#E1E1E1"
+      ],
+      "ink": [
+        {
+          "label": "首选项",
+          "rect": [
+            173.33,
+            660.0,
+            80.0,
+            24.0
+          ]
+        },
+        {
+          "label": "模板文件夹",
+          "rect": [
+            265.33,
+            660.0,
+            160.0,
+            24.0
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            459.33,
+            660.0,
+            80.0,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            551.33,
+            660.0,
+            80.0,
+            24.0
+          ]
+        }
+      ],
+      "screenshot": "file-info-raw.png",
+      "fields": [
+        {
+          "label": "搜索",
+          "display": null
+        },
+        {
+          "label": "原始数据区",
+          "display": null
+        }
+      ],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#292929",
+          "pixels": 662068
+        },
+        {
+          "color": "#323232",
+          "pixels": 164213
+        },
+        {
+          "color": "#F0F0F0",
+          "pixels": 34192
+        },
+        {
+          "color": "#595959",
+          "pixels": 10523
+        },
+        {
+          "color": "#373737",
+          "pixels": 5905
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 4865
+        },
+        {
+          "color": "#575757",
+          "pixels": 4023
+        },
+        {
+          "color": "#4C2828",
+          "pixels": 2884
+        }
+      ],
+      "selectedRow": [
+        311.33,
+        23.33
+      ],
+      "page": "原始数据"
+    }
+  ]
+}

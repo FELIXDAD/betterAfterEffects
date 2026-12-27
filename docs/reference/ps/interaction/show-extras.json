@@ -1,0 +1,348 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-SHOWEXTRAS-001",
+      "covers": [
+        "ps:menu/view-3510"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "视图 → 显示 → 显示额外选项",
+      "result": "窗口 542 × 400 物理像素，折算 361.33 × 266.67 px。两列各七项，全部勾选。左下和右列倒数第二项在中文界面均显示网格，括号中的字母分别为 G 和 H。未改选。",
+      "screenshot": "show-extras.png"
+    },
+    {
+      "id": "PS-SHOWEXTRAS-002",
+      "covers": [
+        "ps:menu/view-3510"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        542,
+        400
+      ],
+      "size": [
+        361.33,
+        266.67
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "选区边缘",
+          "rect": [
+            27.33,
+            62.0,
+            107.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "目标路径",
+          "rect": [
+            27.33,
+            88.0,
+            107.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "注释",
+          "rect": [
+            27.33,
+            114.67,
+            82.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "图层边缘",
+          "rect": [
+            27.33,
+            141.33,
+            107.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "数量",
+          "rect": [
+            27.33,
+            167.33,
+            80.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "编辑图钉",
+          "rect": [
+            27.33,
+            194.0,
+            82.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "网格（G）",
+          "rect": [
+            27.33,
+            220.67,
+            81.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "画布参考线",
+          "rect": [
+            142.67,
+            62.0,
+            96.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "画板参考线",
+          "rect": [
+            142.67,
+            88.0,
+            96.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "画板名称",
+          "rect": [
+            142.67,
+            114.67,
+            82.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "智能参考线",
+          "rect": [
+            142.67,
+            141.33,
+            123.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "切片",
+          "rect": [
+            142.67,
+            167.33,
+            79.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "网格（H）",
+          "rect": [
+            142.67,
+            194.0,
+            81.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "像素网格",
+          "rect": [
+            142.67,
+            220.67,
+            107.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            291.33,
+            46.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            291.33,
+            80.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#CCCCCC",
+        "#E1E1E1",
+        "#262626",
+        "#3C3C3C",
+        "#171717"
+      ],
+      "ink": [],
+      "screenshot": "show-extras.png",
+      "fields": [],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 155269
+        },
+        {
+          "color": "#CCCCCC",
+          "pixels": 2954
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 2127
+        },
+        {
+          "color": "#262626",
+          "pixels": 1307
+        },
+        {
+          "color": "#955732",
+          "pixels": 570
+        },
+        {
+          "color": "#C99557",
+          "pixels": 516
+        },
+        {
+          "color": "#5795C9",
+          "pixels": 511
+        },
+        {
+          "color": "#325795",
+          "pixels": 505
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,247 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-WIND-001",
+      "covers": [
+        "ps:menu/filter-d495",
+        "ps:filter/filter-d495"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "滤镜 → 风格化 → 风",
+      "result": "窗口 631 × 707 物理像素，折算 420.67 × 471.33 px。左上为预览与缩放，下面两组单选。方法选风，其他为大风和飓风。方向选从右。左上为 100% 预览，右边和下边各有滚动条。",
+      "screenshot": "wind.png"
+    },
+    {
+      "id": "PS-WIND-002",
+      "covers": [
+        "ps:menu/filter-d495",
+        "ps:filter/filter-d495"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        631,
+        707
+      ],
+      "size": [
+        420.67,
+        471.33
+      ],
+      "controls": [
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            126.67,
+            295.33,
+            146.0,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            272.67,
+            39.33,
+            16.0,
+            256.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "风",
+          "rect": [
+            19.33,
+            344.0,
+            57.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "大风",
+          "rect": [
+            19.33,
+            360.0,
+            69.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "飓风",
+          "rect": [
+            19.33,
+            376.0,
+            69.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "从右",
+          "rect": [
+            19.33,
+            416.0,
+            69.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "从左",
+          "rect": [
+            19.33,
+            432.0,
+            69.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            301.33,
+            42.0,
+            100.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            301.33,
+            76.0,
+            100.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#FFFFFF",
+        "#F3F3F3",
+        "#262626",
+        "#3669AD",
+        "#3E3E3E",
+        "#171717"
+      ],
+      "ink": [
+        {
+          "label": "预览区和滚动条",
+          "rect": [
+            15.33,
+            38.0,
+            274.0,
+            274.0
+          ]
+        },
+        {
+          "label": "缩放区",
+          "rect": [
+            21.33,
+            296.0,
+            104.0,
+            15.33
+          ]
+        }
+      ],
+      "screenshot": "wind.png",
+      "fields": [],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 215143
+        },
+        {
+          "color": "#FFFFFF",
+          "pixels": 114863
+        },
+        {
+          "color": "#262626",
+          "pixels": 12536
+        },
+        {
+          "color": "#3669AD",
+          "pixels": 10627
+        },
+        {
+          "color": "#3E3E3E",
+          "pixels": 4804
+        },
+        {
+          "color": "#FEFEFF",
+          "pixels": 915
+        },
+        {
+          "color": "#FDFEFE",
+          "pixels": 612
+        },
+        {
+          "color": "#A1A1A1",
+          "pixels": 530
+        }
+      ]
+    }
+  ]
+}

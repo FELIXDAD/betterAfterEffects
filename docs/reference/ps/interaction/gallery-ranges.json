@@ -1,0 +1,9059 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "在 [滤镜库参数](gallery-effects.md) 同一组 47 项中实测全部 129 个滑块。用 1280 × 900 的 RGB 8 位文档，普通像素层，无选区。每个滤镜刚选中时逐项读数，均与首次记录一致。下拉项、复选框和手输越界时的行为另计。未标单位的数值按界面原样记录。\n\n屏幕 3840 × 2160，缩放 150%，滤镜库左上角在屏幕 (3, 3)。以下操作给出屏幕物理像素。每项先按从上到下的顺序，在各自 y 从 x=3467 向左拖 13 px。整组读完再按同样顺序从表中给定位置向右拖 13 px。每次松开读数并与同组操作结束后的读数核对。两端均未发现后调的滑块改变先前的值。每批点取消退出，活动图层、历史状态及步骤总数不变。\n\n粗糙蜡笔的缩放初测停在 199%，截图中滑块比右端少走 2 个物理像素。改从 x=3768 向右拖后显示 200%，取后一次。喷色描边的喷色半径、阴影线的强度、彩色铅笔的纸张亮度也复测到贴边，读数分别仍为 25、3、50。",
+  "cases": [
+    {
+      "id": "PS-GALLERYLIMIT-001",
+      "covers": [
+        "ps:filter/filter-d502",
+        "ps:menu/filter-d502",
+        "ps:menu/filter-d486"
+      ],
+      "start": "照亮边缘 · Glowing Edges，边缘宽度 2",
+      "action": "y=268，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 1，右端 14。",
+      "filter": "照亮边缘",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d502",
+        "label": "边缘宽度",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 14,
+        "method": "slider"
+      },
+      "current": 2,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-1-01-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-1-01-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-002",
+      "covers": [
+        "ps:filter/filter-d502",
+        "ps:menu/filter-d502",
+        "ps:menu/filter-d486"
+      ],
+      "start": "照亮边缘 · Glowing Edges，边缘亮度 6",
+      "action": "y=331，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 20。",
+      "filter": "照亮边缘",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d502",
+        "label": "边缘亮度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 20,
+        "method": "slider"
+      },
+      "current": 6,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-1-01-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-1-01-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-003",
+      "covers": [
+        "ps:filter/filter-d502",
+        "ps:menu/filter-d502",
+        "ps:menu/filter-d486"
+      ],
+      "start": "照亮边缘 · Glowing Edges，平滑度 5",
+      "action": "y=394，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 1，右端 15。",
+      "filter": "照亮边缘",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d502",
+        "label": "平滑度",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 15,
+        "method": "slider"
+      },
+      "current": 5,
+      "yPx": 394,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-1-01-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-1-01-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-004",
+      "covers": [
+        "ps:filter/filter-d504",
+        "ps:menu/filter-d504",
+        "ps:menu/filter-d486"
+      ],
+      "start": "成角的线条 · Angled Strokes，方向平衡 50",
+      "action": "y=268，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 100。",
+      "filter": "成角的线条",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d504",
+        "label": "方向平衡",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 100,
+        "method": "slider"
+      },
+      "current": 50,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-2-01-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-2-01-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-005",
+      "covers": [
+        "ps:filter/filter-d504",
+        "ps:menu/filter-d504",
+        "ps:menu/filter-d486"
+      ],
+      "start": "成角的线条 · Angled Strokes，描边长度 15",
+      "action": "y=331，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 3，右端 50。",
+      "filter": "成角的线条",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d504",
+        "label": "描边长度",
+        "unit": null,
+        "minimum": 3,
+        "maximum": 50,
+        "method": "slider"
+      },
+      "current": 15,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-2-01-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-2-01-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-006",
+      "covers": [
+        "ps:filter/filter-d504",
+        "ps:menu/filter-d504",
+        "ps:menu/filter-d486"
+      ],
+      "start": "成角的线条 · Angled Strokes，锐化程度 3",
+      "action": "y=394，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 10。",
+      "filter": "成角的线条",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d504",
+        "label": "锐化程度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 10,
+        "method": "slider"
+      },
+      "current": 3,
+      "yPx": 394,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-2-01-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-2-01-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-007",
+      "covers": [
+        "ps:filter/filter-d505",
+        "ps:menu/filter-d505",
+        "ps:menu/filter-d486"
+      ],
+      "start": "墨水轮廓 · Ink Outlines，描边长度 4",
+      "action": "y=268，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 1，右端 50。",
+      "filter": "墨水轮廓",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d505",
+        "label": "描边长度",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 50,
+        "method": "slider"
+      },
+      "current": 4,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-2-02-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-2-02-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-008",
+      "covers": [
+        "ps:filter/filter-d505",
+        "ps:menu/filter-d505",
+        "ps:menu/filter-d486"
+      ],
+      "start": "墨水轮廓 · Ink Outlines，深色强度 20",
+      "action": "y=331，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 50。",
+      "filter": "墨水轮廓",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d505",
+        "label": "深色强度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 50,
+        "method": "slider"
+      },
+      "current": 20,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-2-02-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-2-02-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-009",
+      "covers": [
+        "ps:filter/filter-d505",
+        "ps:menu/filter-d505",
+        "ps:menu/filter-d486"
+      ],
+      "start": "墨水轮廓 · Ink Outlines，光照强度 10",
+      "action": "y=394，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 50。",
+      "filter": "墨水轮廓",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d505",
+        "label": "光照强度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 50,
+        "method": "slider"
+      },
+      "current": 10,
+      "yPx": 394,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-2-02-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-2-02-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-010",
+      "covers": [
+        "ps:filter/filter-d506",
+        "ps:menu/filter-d506",
+        "ps:menu/filter-d486"
+      ],
+      "start": "喷溅 · Spatter，喷色半径 10",
+      "action": "y=268，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 25。",
+      "filter": "喷溅",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d506",
+        "label": "喷色半径",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 25,
+        "method": "slider"
+      },
+      "current": 10,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-2-03-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-2-03-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-011",
+      "covers": [
+        "ps:filter/filter-d506",
+        "ps:menu/filter-d506",
+        "ps:menu/filter-d486"
+      ],
+      "start": "喷溅 · Spatter，平滑度 5",
+      "action": "y=331，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 1，右端 15。",
+      "filter": "喷溅",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d506",
+        "label": "平滑度",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 15,
+        "method": "slider"
+      },
+      "current": 5,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-2-03-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-2-03-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-012",
+      "covers": [
+        "ps:filter/filter-d507",
+        "ps:menu/filter-d507",
+        "ps:menu/filter-d486"
+      ],
+      "start": "喷色描边 · Sprayed Strokes，描边长度 12",
+      "action": "y=268，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 0，右端 20。",
+      "filter": "喷色描边",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d507",
+        "label": "描边长度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 20,
+        "method": "slider"
+      },
+      "current": 12,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "confirm-gallery-2-04-low.png"
+        },
+        "high": {
+          "screenshot": "confirm-gallery-2-04-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-013",
+      "covers": [
+        "ps:filter/filter-d507",
+        "ps:menu/filter-d507",
+        "ps:menu/filter-d486"
+      ],
+      "start": "喷色描边 · Sprayed Strokes，喷色半径 7",
+      "action": "y=331，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 0，右端 25。",
+      "filter": "喷色描边",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d507",
+        "label": "喷色半径",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 25,
+        "method": "slider"
+      },
+      "current": 7,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "confirm-gallery-2-04-low.png"
+        },
+        "high": {
+          "screenshot": "confirm-gallery-2-04-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-014",
+      "covers": [
+        "ps:filter/filter-d508",
+        "ps:menu/filter-d508",
+        "ps:menu/filter-d486"
+      ],
+      "start": "强化的边缘 · Accented Edges，边缘宽度 2",
+      "action": "y=268，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 1，右端 14。",
+      "filter": "强化的边缘",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d508",
+        "label": "边缘宽度",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 14,
+        "method": "slider"
+      },
+      "current": 2,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-2-05-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-2-05-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-015",
+      "covers": [
+        "ps:filter/filter-d508",
+        "ps:menu/filter-d508",
+        "ps:menu/filter-d486"
+      ],
+      "start": "强化的边缘 · Accented Edges，边缘亮度 38",
+      "action": "y=331，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 50。",
+      "filter": "强化的边缘",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d508",
+        "label": "边缘亮度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 50,
+        "method": "slider"
+      },
+      "current": 38,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-2-05-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-2-05-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-016",
+      "covers": [
+        "ps:filter/filter-d508",
+        "ps:menu/filter-d508",
+        "ps:menu/filter-d486"
+      ],
+      "start": "强化的边缘 · Accented Edges，平滑度 5",
+      "action": "y=394，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 1，右端 15。",
+      "filter": "强化的边缘",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d508",
+        "label": "平滑度",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 15,
+        "method": "slider"
+      },
+      "current": 5,
+      "yPx": 394,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-2-05-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-2-05-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-017",
+      "covers": [
+        "ps:filter/filter-d509",
+        "ps:menu/filter-d509",
+        "ps:menu/filter-d486"
+      ],
+      "start": "深色线条 · Dark Strokes，平衡 5",
+      "action": "y=268，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 10。",
+      "filter": "深色线条",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d509",
+        "label": "平衡",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 10,
+        "method": "slider"
+      },
+      "current": 5,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-2-06-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-2-06-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-018",
+      "covers": [
+        "ps:filter/filter-d509",
+        "ps:menu/filter-d509",
+        "ps:menu/filter-d486"
+      ],
+      "start": "深色线条 · Dark Strokes，黑色强度 6",
+      "action": "y=331，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 10。",
+      "filter": "深色线条",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d509",
+        "label": "黑色强度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 10,
+        "method": "slider"
+      },
+      "current": 6,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-2-06-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-2-06-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-019",
+      "covers": [
+        "ps:filter/filter-d509",
+        "ps:menu/filter-d509",
+        "ps:menu/filter-d486"
+      ],
+      "start": "深色线条 · Dark Strokes，白色强度 2",
+      "action": "y=394，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 10。",
+      "filter": "深色线条",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d509",
+        "label": "白色强度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 10,
+        "method": "slider"
+      },
+      "current": 2,
+      "yPx": 394,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-2-06-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-2-06-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-020",
+      "covers": [
+        "ps:filter/filter-d510",
+        "ps:menu/filter-d510",
+        "ps:menu/filter-d486"
+      ],
+      "start": "烟灰墨 · Sumi-e，描边宽度 10",
+      "action": "y=268，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 3，右端 15。",
+      "filter": "烟灰墨",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d510",
+        "label": "描边宽度",
+        "unit": null,
+        "minimum": 3,
+        "maximum": 15,
+        "method": "slider"
+      },
+      "current": 10,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-2-07-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-2-07-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-021",
+      "covers": [
+        "ps:filter/filter-d510",
+        "ps:menu/filter-d510",
+        "ps:menu/filter-d486"
+      ],
+      "start": "烟灰墨 · Sumi-e，描边压力 2",
+      "action": "y=331，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 15。",
+      "filter": "烟灰墨",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d510",
+        "label": "描边压力",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 15,
+        "method": "slider"
+      },
+      "current": 2,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-2-07-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-2-07-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-022",
+      "covers": [
+        "ps:filter/filter-d510",
+        "ps:menu/filter-d510",
+        "ps:menu/filter-d486"
+      ],
+      "start": "烟灰墨 · Sumi-e，对比度 16",
+      "action": "y=394，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 40。",
+      "filter": "烟灰墨",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d510",
+        "label": "对比度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 40,
+        "method": "slider"
+      },
+      "current": 16,
+      "yPx": 394,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-2-07-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-2-07-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-023",
+      "covers": [
+        "ps:filter/filter-d511",
+        "ps:menu/filter-d511",
+        "ps:menu/filter-d486"
+      ],
+      "start": "阴影线 · Crosshatch，描边长度 9",
+      "action": "y=268，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 3，右端 50。",
+      "filter": "阴影线",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d511",
+        "label": "描边长度",
+        "unit": null,
+        "minimum": 3,
+        "maximum": 50,
+        "method": "slider"
+      },
+      "current": 9,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "confirm-gallery-2-08-low.png"
+        },
+        "high": {
+          "screenshot": "confirm-gallery-2-08-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-024",
+      "covers": [
+        "ps:filter/filter-d511",
+        "ps:menu/filter-d511",
+        "ps:menu/filter-d486"
+      ],
+      "start": "阴影线 · Crosshatch，锐化程度 6",
+      "action": "y=331，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 0，右端 20。",
+      "filter": "阴影线",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d511",
+        "label": "锐化程度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 20,
+        "method": "slider"
+      },
+      "current": 6,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "confirm-gallery-2-08-low.png"
+        },
+        "high": {
+          "screenshot": "confirm-gallery-2-08-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-025",
+      "covers": [
+        "ps:filter/filter-d511",
+        "ps:menu/filter-d511",
+        "ps:menu/filter-d486"
+      ],
+      "start": "阴影线 · Crosshatch，强度 1",
+      "action": "y=394，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 1，右端 3。",
+      "filter": "阴影线",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d511",
+        "label": "强度",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 3,
+        "method": "slider"
+      },
+      "current": 1,
+      "yPx": 394,
+      "images": {
+        "low": {
+          "screenshot": "confirm-gallery-2-08-low.png"
+        },
+        "high": {
+          "screenshot": "confirm-gallery-2-08-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-026",
+      "covers": [
+        "ps:filter/filter-d528",
+        "ps:menu/filter-d528",
+        "ps:menu/filter-d486"
+      ],
+      "start": "玻璃 · Glass，扭曲度 5",
+      "action": "y=268，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 20。",
+      "filter": "玻璃",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d528",
+        "label": "扭曲度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 20,
+        "method": "slider"
+      },
+      "current": 5,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-3-01-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-3-01-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-027",
+      "covers": [
+        "ps:filter/filter-d528",
+        "ps:menu/filter-d528",
+        "ps:menu/filter-d486"
+      ],
+      "start": "玻璃 · Glass，平滑度 3",
+      "action": "y=331，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 1，右端 15。",
+      "filter": "玻璃",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d528",
+        "label": "平滑度",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 15,
+        "method": "slider"
+      },
+      "current": 3,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-3-01-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-3-01-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-028",
+      "covers": [
+        "ps:filter/filter-d528",
+        "ps:menu/filter-d528",
+        "ps:menu/filter-d486"
+      ],
+      "start": "玻璃 · Glass，缩放 100%",
+      "action": "y=445，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 50%，右端 200%。",
+      "filter": "玻璃",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d528",
+        "label": "缩放",
+        "unit": "%",
+        "minimum": 50,
+        "maximum": 200,
+        "method": "slider"
+      },
+      "current": 100,
+      "yPx": 445,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-3-01-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-3-01-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-029",
+      "covers": [
+        "ps:filter/filter-d529",
+        "ps:menu/filter-d529",
+        "ps:menu/filter-d486"
+      ],
+      "start": "海洋波纹 · Ocean Ripple，波纹大小 9",
+      "action": "y=268，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 1，右端 15。",
+      "filter": "海洋波纹",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d529",
+        "label": "波纹大小",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 15,
+        "method": "slider"
+      },
+      "current": 9,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-3-02-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-3-02-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-030",
+      "covers": [
+        "ps:filter/filter-d529",
+        "ps:menu/filter-d529",
+        "ps:menu/filter-d486"
+      ],
+      "start": "海洋波纹 · Ocean Ripple，波纹幅度 9",
+      "action": "y=331，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 20。",
+      "filter": "海洋波纹",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d529",
+        "label": "波纹幅度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 20,
+        "method": "slider"
+      },
+      "current": 9,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-3-02-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-3-02-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-031",
+      "covers": [
+        "ps:filter/filter-d532",
+        "ps:menu/filter-d532",
+        "ps:menu/filter-d486"
+      ],
+      "start": "扩散亮光 · Diffuse Glow，粒度 6",
+      "action": "y=268，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 10。",
+      "filter": "扩散亮光",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d532",
+        "label": "粒度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 10,
+        "method": "slider"
+      },
+      "current": 6,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-3-03-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-3-03-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-032",
+      "covers": [
+        "ps:filter/filter-d532",
+        "ps:menu/filter-d532",
+        "ps:menu/filter-d486"
+      ],
+      "start": "扩散亮光 · Diffuse Glow，发光量 10",
+      "action": "y=331，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 20。",
+      "filter": "扩散亮光",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d532",
+        "label": "发光量",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 20,
+        "method": "slider"
+      },
+      "current": 10,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-3-03-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-3-03-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-033",
+      "covers": [
+        "ps:filter/filter-d532",
+        "ps:menu/filter-d532",
+        "ps:menu/filter-d486"
+      ],
+      "start": "扩散亮光 · Diffuse Glow，清除数量 15",
+      "action": "y=394，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 20。",
+      "filter": "扩散亮光",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d532",
+        "label": "清除数量",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 20,
+        "method": "slider"
+      },
+      "current": 15,
+      "yPx": 394,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-3-03-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-3-03-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-034",
+      "covers": [
+        "ps:filter/filter-d548",
+        "ps:menu/filter-d548",
+        "ps:menu/filter-d486"
+      ],
+      "start": "半调图案 · Halftone Pattern，大小 1",
+      "action": "y=268，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 1，右端 12。",
+      "filter": "半调图案",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d548",
+        "label": "大小",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 12,
+        "method": "slider"
+      },
+      "current": 1,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-01-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-01-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-035",
+      "covers": [
+        "ps:filter/filter-d548",
+        "ps:menu/filter-d548",
+        "ps:menu/filter-d486"
+      ],
+      "start": "半调图案 · Halftone Pattern，对比度 5",
+      "action": "y=331，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 50。",
+      "filter": "半调图案",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d548",
+        "label": "对比度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 50,
+        "method": "slider"
+      },
+      "current": 5,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-01-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-01-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-036",
+      "covers": [
+        "ps:filter/filter-d549",
+        "ps:menu/filter-d549",
+        "ps:menu/filter-d486"
+      ],
+      "start": "便条纸 · Note Paper，图像平衡 25",
+      "action": "y=268，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 50。",
+      "filter": "便条纸",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d549",
+        "label": "图像平衡",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 50,
+        "method": "slider"
+      },
+      "current": 25,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-02-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-02-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-037",
+      "covers": [
+        "ps:filter/filter-d549",
+        "ps:menu/filter-d549",
+        "ps:menu/filter-d486"
+      ],
+      "start": "便条纸 · Note Paper，粒度 10",
+      "action": "y=331，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 20。",
+      "filter": "便条纸",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d549",
+        "label": "粒度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 20,
+        "method": "slider"
+      },
+      "current": 10,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-02-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-02-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-038",
+      "covers": [
+        "ps:filter/filter-d549",
+        "ps:menu/filter-d549",
+        "ps:menu/filter-d486"
+      ],
+      "start": "便条纸 · Note Paper，凸现 11",
+      "action": "y=394，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 25。",
+      "filter": "便条纸",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d549",
+        "label": "凸现",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 25,
+        "method": "slider"
+      },
+      "current": 11,
+      "yPx": 394,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-02-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-02-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-039",
+      "covers": [
+        "ps:filter/filter-d550",
+        "ps:menu/filter-d550",
+        "ps:menu/filter-d486"
+      ],
+      "start": "粉笔和炭笔 · Chalk  Charcoal，炭笔区 6",
+      "action": "y=268，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 20。",
+      "filter": "粉笔和炭笔",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d550",
+        "label": "炭笔区",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 20,
+        "method": "slider"
+      },
+      "current": 6,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-03-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-03-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-040",
+      "covers": [
+        "ps:filter/filter-d550",
+        "ps:menu/filter-d550",
+        "ps:menu/filter-d486"
+      ],
+      "start": "粉笔和炭笔 · Chalk  Charcoal，粉笔区 6",
+      "action": "y=331，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 20。",
+      "filter": "粉笔和炭笔",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d550",
+        "label": "粉笔区",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 20,
+        "method": "slider"
+      },
+      "current": 6,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-03-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-03-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-041",
+      "covers": [
+        "ps:filter/filter-d550",
+        "ps:menu/filter-d550",
+        "ps:menu/filter-d486"
+      ],
+      "start": "粉笔和炭笔 · Chalk  Charcoal，描边压力 1",
+      "action": "y=394，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 5。",
+      "filter": "粉笔和炭笔",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d550",
+        "label": "描边压力",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 5,
+        "method": "slider"
+      },
+      "current": 1,
+      "yPx": 394,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-03-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-03-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-042",
+      "covers": [
+        "ps:filter/filter-d551",
+        "ps:menu/filter-d551",
+        "ps:menu/filter-d486"
+      ],
+      "start": "铬黄渐变 · Chrome，细节 4",
+      "action": "y=268，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 10。",
+      "filter": "铬黄渐变",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d551",
+        "label": "细节",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 10,
+        "method": "slider"
+      },
+      "current": 4,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-04-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-04-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-043",
+      "covers": [
+        "ps:filter/filter-d551",
+        "ps:menu/filter-d551",
+        "ps:menu/filter-d486"
+      ],
+      "start": "铬黄渐变 · Chrome，平滑度 7",
+      "action": "y=331，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 10。",
+      "filter": "铬黄渐变",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d551",
+        "label": "平滑度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 10,
+        "method": "slider"
+      },
+      "current": 7,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-04-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-04-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-044",
+      "covers": [
+        "ps:filter/filter-d552",
+        "ps:menu/filter-d552",
+        "ps:menu/filter-d486"
+      ],
+      "start": "绘图笔 · Graphic Pen，描边长度 15",
+      "action": "y=268，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 1，右端 15。",
+      "filter": "绘图笔",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d552",
+        "label": "描边长度",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 15,
+        "method": "slider"
+      },
+      "current": 15,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-05-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-05-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-045",
+      "covers": [
+        "ps:filter/filter-d552",
+        "ps:menu/filter-d552",
+        "ps:menu/filter-d486"
+      ],
+      "start": "绘图笔 · Graphic Pen，明/暗平衡 50",
+      "action": "y=331，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 100。",
+      "filter": "绘图笔",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d552",
+        "label": "明/暗平衡",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 100,
+        "method": "slider"
+      },
+      "current": 50,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-05-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-05-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-046",
+      "covers": [
+        "ps:filter/filter-d553",
+        "ps:menu/filter-d553",
+        "ps:menu/filter-d486"
+      ],
+      "start": "基底凸现 · Bas Relief，细节 13",
+      "action": "y=268，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 1，右端 15。",
+      "filter": "基底凸现",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d553",
+        "label": "细节",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 15,
+        "method": "slider"
+      },
+      "current": 13,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-06-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-06-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-047",
+      "covers": [
+        "ps:filter/filter-d553",
+        "ps:menu/filter-d553",
+        "ps:menu/filter-d486"
+      ],
+      "start": "基底凸现 · Bas Relief，平滑度 3",
+      "action": "y=331，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 1，右端 15。",
+      "filter": "基底凸现",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d553",
+        "label": "平滑度",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 15,
+        "method": "slider"
+      },
+      "current": 3,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-06-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-06-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-048",
+      "covers": [
+        "ps:filter/filter-d554",
+        "ps:menu/filter-d554",
+        "ps:menu/filter-d486"
+      ],
+      "start": "石膏效果 · Plaster，图像平衡 20",
+      "action": "y=268，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 50。",
+      "filter": "石膏效果",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d554",
+        "label": "图像平衡",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 50,
+        "method": "slider"
+      },
+      "current": 20,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-07-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-07-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-049",
+      "covers": [
+        "ps:filter/filter-d554",
+        "ps:menu/filter-d554",
+        "ps:menu/filter-d486"
+      ],
+      "start": "石膏效果 · Plaster，平滑度 2",
+      "action": "y=331，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 1，右端 15。",
+      "filter": "石膏效果",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d554",
+        "label": "平滑度",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 15,
+        "method": "slider"
+      },
+      "current": 2,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-07-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-07-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-050",
+      "covers": [
+        "ps:filter/filter-d555",
+        "ps:menu/filter-d555",
+        "ps:menu/filter-d486"
+      ],
+      "start": "水彩画纸 · Water Paper，纤维长度 15",
+      "action": "y=268，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 3，右端 50。",
+      "filter": "水彩画纸",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d555",
+        "label": "纤维长度",
+        "unit": null,
+        "minimum": 3,
+        "maximum": 50,
+        "method": "slider"
+      },
+      "current": 15,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-08-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-08-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-051",
+      "covers": [
+        "ps:filter/filter-d555",
+        "ps:menu/filter-d555",
+        "ps:menu/filter-d486"
+      ],
+      "start": "水彩画纸 · Water Paper，亮度 60",
+      "action": "y=331，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 100。",
+      "filter": "水彩画纸",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d555",
+        "label": "亮度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 100,
+        "method": "slider"
+      },
+      "current": 60,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-08-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-08-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-052",
+      "covers": [
+        "ps:filter/filter-d555",
+        "ps:menu/filter-d555",
+        "ps:menu/filter-d486"
+      ],
+      "start": "水彩画纸 · Water Paper，对比度 80",
+      "action": "y=394，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 100。",
+      "filter": "水彩画纸",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d555",
+        "label": "对比度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 100,
+        "method": "slider"
+      },
+      "current": 80,
+      "yPx": 394,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-08-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-08-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-053",
+      "covers": [
+        "ps:filter/filter-d556",
+        "ps:menu/filter-d556",
+        "ps:menu/filter-d486"
+      ],
+      "start": "撕边 · Torn Edges，图像平衡 25",
+      "action": "y=268，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 50。",
+      "filter": "撕边",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d556",
+        "label": "图像平衡",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 50,
+        "method": "slider"
+      },
+      "current": 25,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-09-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-09-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-054",
+      "covers": [
+        "ps:filter/filter-d556",
+        "ps:menu/filter-d556",
+        "ps:menu/filter-d486"
+      ],
+      "start": "撕边 · Torn Edges，平滑度 11",
+      "action": "y=331，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 1，右端 15。",
+      "filter": "撕边",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d556",
+        "label": "平滑度",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 15,
+        "method": "slider"
+      },
+      "current": 11,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-09-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-09-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-055",
+      "covers": [
+        "ps:filter/filter-d556",
+        "ps:menu/filter-d556",
+        "ps:menu/filter-d486"
+      ],
+      "start": "撕边 · Torn Edges，对比度 17",
+      "action": "y=394，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 1，右端 25。",
+      "filter": "撕边",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d556",
+        "label": "对比度",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 25,
+        "method": "slider"
+      },
+      "current": 17,
+      "yPx": 394,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-09-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-09-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-056",
+      "covers": [
+        "ps:filter/filter-d557",
+        "ps:menu/filter-d557",
+        "ps:menu/filter-d486"
+      ],
+      "start": "炭笔 · Charcoal，炭笔粗细 1",
+      "action": "y=268，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 1，右端 7。",
+      "filter": "炭笔",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d557",
+        "label": "炭笔粗细",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 7,
+        "method": "slider"
+      },
+      "current": 1,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-10-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-10-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-057",
+      "covers": [
+        "ps:filter/filter-d557",
+        "ps:menu/filter-d557",
+        "ps:menu/filter-d486"
+      ],
+      "start": "炭笔 · Charcoal，细节 5",
+      "action": "y=331，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 5。",
+      "filter": "炭笔",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d557",
+        "label": "细节",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 5,
+        "method": "slider"
+      },
+      "current": 5,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-10-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-10-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-058",
+      "covers": [
+        "ps:filter/filter-d557",
+        "ps:menu/filter-d557",
+        "ps:menu/filter-d486"
+      ],
+      "start": "炭笔 · Charcoal，明/暗平衡 50",
+      "action": "y=394，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 100。",
+      "filter": "炭笔",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d557",
+        "label": "明/暗平衡",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 100,
+        "method": "slider"
+      },
+      "current": 50,
+      "yPx": 394,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-10-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-10-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-059",
+      "covers": [
+        "ps:filter/filter-d558",
+        "ps:menu/filter-d558",
+        "ps:menu/filter-d486"
+      ],
+      "start": "炭精笔 · Conté Crayon，前景色阶 11",
+      "action": "y=268，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 1，右端 15。",
+      "filter": "炭精笔",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d558",
+        "label": "前景色阶",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 15,
+        "method": "slider"
+      },
+      "current": 11,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-11-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-11-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-060",
+      "covers": [
+        "ps:filter/filter-d558",
+        "ps:menu/filter-d558",
+        "ps:menu/filter-d486"
+      ],
+      "start": "炭精笔 · Conté Crayon，背景色阶 7",
+      "action": "y=331，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 1，右端 15。",
+      "filter": "炭精笔",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d558",
+        "label": "背景色阶",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 15,
+        "method": "slider"
+      },
+      "current": 7,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-11-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-11-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-061",
+      "covers": [
+        "ps:filter/filter-d558",
+        "ps:menu/filter-d558",
+        "ps:menu/filter-d486"
+      ],
+      "start": "炭精笔 · Conté Crayon，缩放 100%",
+      "action": "y=445，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 50%，右端 200%。",
+      "filter": "炭精笔",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d558",
+        "label": "缩放",
+        "unit": "%",
+        "minimum": 50,
+        "maximum": 200,
+        "method": "slider"
+      },
+      "current": 100,
+      "yPx": 445,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-11-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-11-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-062",
+      "covers": [
+        "ps:filter/filter-d558",
+        "ps:menu/filter-d558",
+        "ps:menu/filter-d486"
+      ],
+      "start": "炭精笔 · Conté Crayon，凸现 4",
+      "action": "y=508，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 50。",
+      "filter": "炭精笔",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d558",
+        "label": "凸现",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 50,
+        "method": "slider"
+      },
+      "current": 4,
+      "yPx": 508,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-11-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-11-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-063",
+      "covers": [
+        "ps:filter/filter-d559",
+        "ps:menu/filter-d559",
+        "ps:menu/filter-d486"
+      ],
+      "start": "图章 · Stamp，明/暗平衡 25",
+      "action": "y=268，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 50。",
+      "filter": "图章",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d559",
+        "label": "明/暗平衡",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 50,
+        "method": "slider"
+      },
+      "current": 25,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-12-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-12-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-064",
+      "covers": [
+        "ps:filter/filter-d559",
+        "ps:menu/filter-d559",
+        "ps:menu/filter-d486"
+      ],
+      "start": "图章 · Stamp，平滑度 5",
+      "action": "y=331，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 1，右端 50。",
+      "filter": "图章",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d559",
+        "label": "平滑度",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 50,
+        "method": "slider"
+      },
+      "current": 5,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-12-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-12-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-065",
+      "covers": [
+        "ps:filter/filter-d560",
+        "ps:menu/filter-d560",
+        "ps:menu/filter-d486"
+      ],
+      "start": "网状 · Reticulation，密度 12",
+      "action": "y=268，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 50。",
+      "filter": "网状",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d560",
+        "label": "密度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 50,
+        "method": "slider"
+      },
+      "current": 12,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-13-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-13-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-066",
+      "covers": [
+        "ps:filter/filter-d560",
+        "ps:menu/filter-d560",
+        "ps:menu/filter-d486"
+      ],
+      "start": "网状 · Reticulation，前景色阶 40",
+      "action": "y=331，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 50。",
+      "filter": "网状",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d560",
+        "label": "前景色阶",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 50,
+        "method": "slider"
+      },
+      "current": 40,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-13-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-13-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-067",
+      "covers": [
+        "ps:filter/filter-d560",
+        "ps:menu/filter-d560",
+        "ps:menu/filter-d486"
+      ],
+      "start": "网状 · Reticulation，背景色阶 5",
+      "action": "y=394，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 50。",
+      "filter": "网状",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d560",
+        "label": "背景色阶",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 50,
+        "method": "slider"
+      },
+      "current": 5,
+      "yPx": 394,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-13-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-13-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-068",
+      "covers": [
+        "ps:filter/filter-d561",
+        "ps:menu/filter-d561",
+        "ps:menu/filter-d486"
+      ],
+      "start": "影印 · Photocopy，细节 7",
+      "action": "y=268，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 1，右端 24。",
+      "filter": "影印",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d561",
+        "label": "细节",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 24,
+        "method": "slider"
+      },
+      "current": 7,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-14-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-14-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-069",
+      "covers": [
+        "ps:filter/filter-d561",
+        "ps:menu/filter-d561",
+        "ps:menu/filter-d486"
+      ],
+      "start": "影印 · Photocopy，暗度 8",
+      "action": "y=331，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 1，右端 50。",
+      "filter": "影印",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d561",
+        "label": "暗度",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 50,
+        "method": "slider"
+      },
+      "current": 8,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-4-14-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-4-14-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-070",
+      "covers": [
+        "ps:filter/filter-d563",
+        "ps:menu/filter-d563",
+        "ps:menu/filter-d486"
+      ],
+      "start": "龟裂缝 · Craquelure，裂缝间距 15",
+      "action": "y=268，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 2，右端 100。",
+      "filter": "龟裂缝",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d563",
+        "label": "裂缝间距",
+        "unit": null,
+        "minimum": 2,
+        "maximum": 100,
+        "method": "slider"
+      },
+      "current": 15,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-5-01-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-5-01-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-071",
+      "covers": [
+        "ps:filter/filter-d563",
+        "ps:menu/filter-d563",
+        "ps:menu/filter-d486"
+      ],
+      "start": "龟裂缝 · Craquelure，裂缝深度 6",
+      "action": "y=331，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 10。",
+      "filter": "龟裂缝",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d563",
+        "label": "裂缝深度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 10,
+        "method": "slider"
+      },
+      "current": 6,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-5-01-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-5-01-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-072",
+      "covers": [
+        "ps:filter/filter-d563",
+        "ps:menu/filter-d563",
+        "ps:menu/filter-d486"
+      ],
+      "start": "龟裂缝 · Craquelure，裂缝亮度 9",
+      "action": "y=394，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 10。",
+      "filter": "龟裂缝",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d563",
+        "label": "裂缝亮度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 10,
+        "method": "slider"
+      },
+      "current": 9,
+      "yPx": 394,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-5-01-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-5-01-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-073",
+      "covers": [
+        "ps:filter/filter-d564",
+        "ps:menu/filter-d564",
+        "ps:menu/filter-d486"
+      ],
+      "start": "颗粒 · Grain，强度 40",
+      "action": "y=268，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 100。",
+      "filter": "颗粒",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d564",
+        "label": "强度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 100,
+        "method": "slider"
+      },
+      "current": 40,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-5-02-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-5-02-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-074",
+      "covers": [
+        "ps:filter/filter-d564",
+        "ps:menu/filter-d564",
+        "ps:menu/filter-d486"
+      ],
+      "start": "颗粒 · Grain，对比度 50",
+      "action": "y=331，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 100。",
+      "filter": "颗粒",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d564",
+        "label": "对比度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 100,
+        "method": "slider"
+      },
+      "current": 50,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-5-02-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-5-02-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-075",
+      "covers": [
+        "ps:filter/filter-d565",
+        "ps:menu/filter-d565",
+        "ps:menu/filter-d486"
+      ],
+      "start": "马赛克拼贴 · Mosaic Tiles，拼贴大小 12",
+      "action": "y=268，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 2，右端 100。",
+      "filter": "马赛克拼贴",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d565",
+        "label": "拼贴大小",
+        "unit": null,
+        "minimum": 2,
+        "maximum": 100,
+        "method": "slider"
+      },
+      "current": 12,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-5-03-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-5-03-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-076",
+      "covers": [
+        "ps:filter/filter-d565",
+        "ps:menu/filter-d565",
+        "ps:menu/filter-d486"
+      ],
+      "start": "马赛克拼贴 · Mosaic Tiles，缝隙宽度 3",
+      "action": "y=331，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 1，右端 15。",
+      "filter": "马赛克拼贴",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d565",
+        "label": "缝隙宽度",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 15,
+        "method": "slider"
+      },
+      "current": 3,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-5-03-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-5-03-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-077",
+      "covers": [
+        "ps:filter/filter-d565",
+        "ps:menu/filter-d565",
+        "ps:menu/filter-d486"
+      ],
+      "start": "马赛克拼贴 · Mosaic Tiles，加亮缝隙 9",
+      "action": "y=394，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 10。",
+      "filter": "马赛克拼贴",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d565",
+        "label": "加亮缝隙",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 10,
+        "method": "slider"
+      },
+      "current": 9,
+      "yPx": 394,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-5-03-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-5-03-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-078",
+      "covers": [
+        "ps:filter/filter-d566",
+        "ps:menu/filter-d566",
+        "ps:menu/filter-d486"
+      ],
+      "start": "拼缀图 · Patchwork，方形大小 4",
+      "action": "y=268，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 10。",
+      "filter": "拼缀图",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d566",
+        "label": "方形大小",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 10,
+        "method": "slider"
+      },
+      "current": 4,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-5-04-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-5-04-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-079",
+      "covers": [
+        "ps:filter/filter-d566",
+        "ps:menu/filter-d566",
+        "ps:menu/filter-d486"
+      ],
+      "start": "拼缀图 · Patchwork，凸现 8",
+      "action": "y=331，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 25。",
+      "filter": "拼缀图",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d566",
+        "label": "凸现",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 25,
+        "method": "slider"
+      },
+      "current": 8,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-5-04-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-5-04-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-080",
+      "covers": [
+        "ps:filter/filter-d567",
+        "ps:menu/filter-d567",
+        "ps:menu/filter-d486"
+      ],
+      "start": "染色玻璃 · Stained Glass，单元格大小 10",
+      "action": "y=268，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 2，右端 50。",
+      "filter": "染色玻璃",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d567",
+        "label": "单元格大小",
+        "unit": null,
+        "minimum": 2,
+        "maximum": 50,
+        "method": "slider"
+      },
+      "current": 10,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-5-05-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-5-05-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-081",
+      "covers": [
+        "ps:filter/filter-d567",
+        "ps:menu/filter-d567",
+        "ps:menu/filter-d486"
+      ],
+      "start": "染色玻璃 · Stained Glass，边框粗细 4",
+      "action": "y=331，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 1，右端 20。",
+      "filter": "染色玻璃",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d567",
+        "label": "边框粗细",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 20,
+        "method": "slider"
+      },
+      "current": 4,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-5-05-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-5-05-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-082",
+      "covers": [
+        "ps:filter/filter-d567",
+        "ps:menu/filter-d567",
+        "ps:menu/filter-d486"
+      ],
+      "start": "染色玻璃 · Stained Glass，光照强度 3",
+      "action": "y=394，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 10。",
+      "filter": "染色玻璃",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d567",
+        "label": "光照强度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 10,
+        "method": "slider"
+      },
+      "current": 3,
+      "yPx": 394,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-5-05-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-5-05-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-083",
+      "covers": [
+        "ps:filter/filter-d568",
+        "ps:menu/filter-d568",
+        "ps:menu/filter-d486"
+      ],
+      "start": "纹理化 · Texturizer，缩放 100%",
+      "action": "y=319，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 50%，右端 200%。",
+      "filter": "纹理化",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d568",
+        "label": "缩放",
+        "unit": "%",
+        "minimum": 50,
+        "maximum": 200,
+        "method": "slider"
+      },
+      "current": 100,
+      "yPx": 319,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-5-06-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-5-06-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-084",
+      "covers": [
+        "ps:filter/filter-d568",
+        "ps:menu/filter-d568",
+        "ps:menu/filter-d486"
+      ],
+      "start": "纹理化 · Texturizer，凸现 4",
+      "action": "y=382，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 50。",
+      "filter": "纹理化",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d568",
+        "label": "凸现",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 50,
+        "method": "slider"
+      },
+      "current": 4,
+      "yPx": 382,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-5-06-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-5-06-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-085",
+      "covers": [
+        "ps:filter/filter-d583",
+        "ps:menu/filter-d583",
+        "ps:menu/filter-d486"
+      ],
+      "start": "壁画 · Fresco，画笔大小 2",
+      "action": "y=268，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 10。",
+      "filter": "壁画",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d583",
+        "label": "画笔大小",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 10,
+        "method": "slider"
+      },
+      "current": 2,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-01-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-01-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-086",
+      "covers": [
+        "ps:filter/filter-d583",
+        "ps:menu/filter-d583",
+        "ps:menu/filter-d486"
+      ],
+      "start": "壁画 · Fresco，画笔细节 8",
+      "action": "y=331，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 10。",
+      "filter": "壁画",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d583",
+        "label": "画笔细节",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 10,
+        "method": "slider"
+      },
+      "current": 8,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-01-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-01-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-087",
+      "covers": [
+        "ps:filter/filter-d583",
+        "ps:menu/filter-d583",
+        "ps:menu/filter-d486"
+      ],
+      "start": "壁画 · Fresco，纹理 1",
+      "action": "y=394，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 1，右端 3。",
+      "filter": "壁画",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d583",
+        "label": "纹理",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 3,
+        "method": "slider"
+      },
+      "current": 1,
+      "yPx": 394,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-01-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-01-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-088",
+      "covers": [
+        "ps:filter/filter-d584",
+        "ps:menu/filter-d584",
+        "ps:menu/filter-d486"
+      ],
+      "start": "彩色铅笔 · Colored Pencil，铅笔宽度 4",
+      "action": "y=268，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 1，右端 24。",
+      "filter": "彩色铅笔",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d584",
+        "label": "铅笔宽度",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 24,
+        "method": "slider"
+      },
+      "current": 4,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "confirm-gallery-6-02-low.png"
+        },
+        "high": {
+          "screenshot": "confirm-gallery-6-02-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-089",
+      "covers": [
+        "ps:filter/filter-d584",
+        "ps:menu/filter-d584",
+        "ps:menu/filter-d486"
+      ],
+      "start": "彩色铅笔 · Colored Pencil，描边压力 8",
+      "action": "y=331，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 0，右端 15。",
+      "filter": "彩色铅笔",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d584",
+        "label": "描边压力",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 15,
+        "method": "slider"
+      },
+      "current": 8,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "confirm-gallery-6-02-low.png"
+        },
+        "high": {
+          "screenshot": "confirm-gallery-6-02-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-090",
+      "covers": [
+        "ps:filter/filter-d584",
+        "ps:menu/filter-d584",
+        "ps:menu/filter-d486"
+      ],
+      "start": "彩色铅笔 · Colored Pencil，纸张亮度 25",
+      "action": "y=394，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 0，右端 50。",
+      "filter": "彩色铅笔",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d584",
+        "label": "纸张亮度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 50,
+        "method": "slider"
+      },
+      "current": 25,
+      "yPx": 394,
+      "images": {
+        "low": {
+          "screenshot": "confirm-gallery-6-02-low.png"
+        },
+        "high": {
+          "screenshot": "confirm-gallery-6-02-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-091",
+      "covers": [
+        "ps:filter/filter-d585",
+        "ps:menu/filter-d585",
+        "ps:menu/filter-d486"
+      ],
+      "start": "粗糙蜡笔 · Rough Pastels，描边长度 6",
+      "action": "y=268，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 0，右端 40。",
+      "filter": "粗糙蜡笔",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d585",
+        "label": "描边长度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 40,
+        "method": "slider"
+      },
+      "current": 6,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "confirm-gallery-6-03-low.png"
+        },
+        "high": {
+          "screenshot": "confirm-gallery-6-03-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-092",
+      "covers": [
+        "ps:filter/filter-d585",
+        "ps:menu/filter-d585",
+        "ps:menu/filter-d486"
+      ],
+      "start": "粗糙蜡笔 · Rough Pastels，描边细节 4",
+      "action": "y=331，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 1，右端 20。",
+      "filter": "粗糙蜡笔",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d585",
+        "label": "描边细节",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 20,
+        "method": "slider"
+      },
+      "current": 4,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "confirm-gallery-6-03-low.png"
+        },
+        "high": {
+          "screenshot": "confirm-gallery-6-03-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-093",
+      "covers": [
+        "ps:filter/filter-d585",
+        "ps:menu/filter-d585",
+        "ps:menu/filter-d486"
+      ],
+      "start": "粗糙蜡笔 · Rough Pastels，缩放 100%",
+      "action": "y=445，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 50%，右端 200%。",
+      "filter": "粗糙蜡笔",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d585",
+        "label": "缩放",
+        "unit": "%",
+        "minimum": 50,
+        "maximum": 200,
+        "method": "slider"
+      },
+      "current": 100,
+      "yPx": 445,
+      "images": {
+        "low": {
+          "screenshot": "confirm-gallery-6-03-low.png"
+        },
+        "high": {
+          "screenshot": "confirm-gallery-6-03-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-094",
+      "covers": [
+        "ps:filter/filter-d585",
+        "ps:menu/filter-d585",
+        "ps:menu/filter-d486"
+      ],
+      "start": "粗糙蜡笔 · Rough Pastels，凸现 20",
+      "action": "y=508，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 0，右端 50。",
+      "filter": "粗糙蜡笔",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d585",
+        "label": "凸现",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 50,
+        "method": "slider"
+      },
+      "current": 20,
+      "yPx": 508,
+      "images": {
+        "low": {
+          "screenshot": "confirm-gallery-6-03-low.png"
+        },
+        "high": {
+          "screenshot": "confirm-gallery-6-03-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-095",
+      "covers": [
+        "ps:filter/filter-d586",
+        "ps:menu/filter-d586",
+        "ps:menu/filter-d486"
+      ],
+      "start": "底纹效果 · Underpainting，画笔大小 6",
+      "action": "y=268，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 40。",
+      "filter": "底纹效果",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d586",
+        "label": "画笔大小",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 40,
+        "method": "slider"
+      },
+      "current": 6,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-04-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-04-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-096",
+      "covers": [
+        "ps:filter/filter-d586",
+        "ps:menu/filter-d586",
+        "ps:menu/filter-d486"
+      ],
+      "start": "底纹效果 · Underpainting，纹理覆盖 16",
+      "action": "y=331，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 40。",
+      "filter": "底纹效果",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d586",
+        "label": "纹理覆盖",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 40,
+        "method": "slider"
+      },
+      "current": 16,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-04-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-04-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-097",
+      "covers": [
+        "ps:filter/filter-d586",
+        "ps:menu/filter-d586",
+        "ps:menu/filter-d486"
+      ],
+      "start": "底纹效果 · Underpainting，缩放 100%",
+      "action": "y=445，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 50%，右端 200%。",
+      "filter": "底纹效果",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d586",
+        "label": "缩放",
+        "unit": "%",
+        "minimum": 50,
+        "maximum": 200,
+        "method": "slider"
+      },
+      "current": 100,
+      "yPx": 445,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-04-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-04-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-098",
+      "covers": [
+        "ps:filter/filter-d586",
+        "ps:menu/filter-d586",
+        "ps:menu/filter-d486"
+      ],
+      "start": "底纹效果 · Underpainting，凸现 4",
+      "action": "y=508，x=3467 左拖 13 px，x=3765 右拖 13 px",
+      "result": "左端 0，右端 50。",
+      "filter": "底纹效果",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d586",
+        "label": "凸现",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 50,
+        "method": "slider"
+      },
+      "current": 4,
+      "yPx": 508,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-04-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-04-high.png"
+        }
+      },
+      "rightStartPx": 3765
+    },
+    {
+      "id": "PS-GALLERYLIMIT-099",
+      "covers": [
+        "ps:filter/filter-d587",
+        "ps:menu/filter-d587",
+        "ps:menu/filter-d486"
+      ],
+      "start": "调色刀 · Palette Knife，描边大小 25",
+      "action": "y=268，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 1，右端 50。",
+      "filter": "调色刀",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d587",
+        "label": "描边大小",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 50,
+        "method": "slider"
+      },
+      "current": 25,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-05-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-05-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-100",
+      "covers": [
+        "ps:filter/filter-d587",
+        "ps:menu/filter-d587",
+        "ps:menu/filter-d486"
+      ],
+      "start": "调色刀 · Palette Knife，描边细节 3",
+      "action": "y=331，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 1，右端 3。",
+      "filter": "调色刀",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d587",
+        "label": "描边细节",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 3,
+        "method": "slider"
+      },
+      "current": 3,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-05-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-05-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-101",
+      "covers": [
+        "ps:filter/filter-d587",
+        "ps:menu/filter-d587",
+        "ps:menu/filter-d486"
+      ],
+      "start": "调色刀 · Palette Knife，软化度 0",
+      "action": "y=394，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 0，右端 10。",
+      "filter": "调色刀",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d587",
+        "label": "软化度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 10,
+        "method": "slider"
+      },
+      "current": 0,
+      "yPx": 394,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-05-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-05-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-102",
+      "covers": [
+        "ps:filter/filter-d588",
+        "ps:menu/filter-d588",
+        "ps:menu/filter-d486"
+      ],
+      "start": "干画笔 · Dry Brush，画笔大小 2",
+      "action": "y=268，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 0，右端 10。",
+      "filter": "干画笔",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d588",
+        "label": "画笔大小",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 10,
+        "method": "slider"
+      },
+      "current": 2,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-06-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-06-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-103",
+      "covers": [
+        "ps:filter/filter-d588",
+        "ps:menu/filter-d588",
+        "ps:menu/filter-d486"
+      ],
+      "start": "干画笔 · Dry Brush，画笔细节 8",
+      "action": "y=331，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 0，右端 10。",
+      "filter": "干画笔",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d588",
+        "label": "画笔细节",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 10,
+        "method": "slider"
+      },
+      "current": 8,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-06-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-06-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-104",
+      "covers": [
+        "ps:filter/filter-d588",
+        "ps:menu/filter-d588",
+        "ps:menu/filter-d486"
+      ],
+      "start": "干画笔 · Dry Brush，纹理 1",
+      "action": "y=394，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 1，右端 3。",
+      "filter": "干画笔",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d588",
+        "label": "纹理",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 3,
+        "method": "slider"
+      },
+      "current": 1,
+      "yPx": 394,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-06-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-06-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-105",
+      "covers": [
+        "ps:filter/filter-d589",
+        "ps:menu/filter-d589",
+        "ps:menu/filter-d486"
+      ],
+      "start": "海报边缘 · Poster Edges，边缘厚度 2",
+      "action": "y=268，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 0，右端 10。",
+      "filter": "海报边缘",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d589",
+        "label": "边缘厚度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 10,
+        "method": "slider"
+      },
+      "current": 2,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-07-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-07-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-106",
+      "covers": [
+        "ps:filter/filter-d589",
+        "ps:menu/filter-d589",
+        "ps:menu/filter-d486"
+      ],
+      "start": "海报边缘 · Poster Edges，边缘强度 1",
+      "action": "y=331，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 0，右端 10。",
+      "filter": "海报边缘",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d589",
+        "label": "边缘强度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 10,
+        "method": "slider"
+      },
+      "current": 1,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-07-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-07-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-107",
+      "covers": [
+        "ps:filter/filter-d589",
+        "ps:menu/filter-d589",
+        "ps:menu/filter-d486"
+      ],
+      "start": "海报边缘 · Poster Edges，海报化 2",
+      "action": "y=394，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 0，右端 6。",
+      "filter": "海报边缘",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d589",
+        "label": "海报化",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 6,
+        "method": "slider"
+      },
+      "current": 2,
+      "yPx": 394,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-07-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-07-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-108",
+      "covers": [
+        "ps:filter/filter-d590",
+        "ps:menu/filter-d590",
+        "ps:menu/filter-d486"
+      ],
+      "start": "海绵 · Sponge，画笔大小 2",
+      "action": "y=268，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 0，右端 10。",
+      "filter": "海绵",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d590",
+        "label": "画笔大小",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 10,
+        "method": "slider"
+      },
+      "current": 2,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-08-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-08-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-109",
+      "covers": [
+        "ps:filter/filter-d590",
+        "ps:menu/filter-d590",
+        "ps:menu/filter-d486"
+      ],
+      "start": "海绵 · Sponge，清晰度 12",
+      "action": "y=331，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 0，右端 25。",
+      "filter": "海绵",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d590",
+        "label": "清晰度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 25,
+        "method": "slider"
+      },
+      "current": 12,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-08-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-08-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-110",
+      "covers": [
+        "ps:filter/filter-d590",
+        "ps:menu/filter-d590",
+        "ps:menu/filter-d486"
+      ],
+      "start": "海绵 · Sponge，平滑度 5",
+      "action": "y=394，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 1，右端 15。",
+      "filter": "海绵",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d590",
+        "label": "平滑度",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 15,
+        "method": "slider"
+      },
+      "current": 5,
+      "yPx": 394,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-08-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-08-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-111",
+      "covers": [
+        "ps:filter/filter-d591",
+        "ps:menu/filter-d591",
+        "ps:menu/filter-d486"
+      ],
+      "start": "绘画涂抹 · Paint Daubs，画笔大小 8",
+      "action": "y=268，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 1，右端 50。",
+      "filter": "绘画涂抹",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d591",
+        "label": "画笔大小",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 50,
+        "method": "slider"
+      },
+      "current": 8,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-09-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-09-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-112",
+      "covers": [
+        "ps:filter/filter-d591",
+        "ps:menu/filter-d591",
+        "ps:menu/filter-d486"
+      ],
+      "start": "绘画涂抹 · Paint Daubs，锐化程度 7",
+      "action": "y=331，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 0，右端 40。",
+      "filter": "绘画涂抹",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d591",
+        "label": "锐化程度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 40,
+        "method": "slider"
+      },
+      "current": 7,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-09-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-09-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-113",
+      "covers": [
+        "ps:filter/filter-d592",
+        "ps:menu/filter-d592",
+        "ps:menu/filter-d486"
+      ],
+      "start": "胶片颗粒 · Film Grain，颗粒 4",
+      "action": "y=268，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 0，右端 20。",
+      "filter": "胶片颗粒",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d592",
+        "label": "颗粒",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 20,
+        "method": "slider"
+      },
+      "current": 4,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-10-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-10-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-114",
+      "covers": [
+        "ps:filter/filter-d592",
+        "ps:menu/filter-d592",
+        "ps:menu/filter-d486"
+      ],
+      "start": "胶片颗粒 · Film Grain，高光区域 0",
+      "action": "y=331，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 0，右端 20。",
+      "filter": "胶片颗粒",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d592",
+        "label": "高光区域",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 20,
+        "method": "slider"
+      },
+      "current": 0,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-10-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-10-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-115",
+      "covers": [
+        "ps:filter/filter-d592",
+        "ps:menu/filter-d592",
+        "ps:menu/filter-d486"
+      ],
+      "start": "胶片颗粒 · Film Grain，强度 10",
+      "action": "y=394，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 0，右端 10。",
+      "filter": "胶片颗粒",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d592",
+        "label": "强度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 10,
+        "method": "slider"
+      },
+      "current": 10,
+      "yPx": 394,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-10-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-10-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-116",
+      "covers": [
+        "ps:filter/filter-d593",
+        "ps:menu/filter-d593",
+        "ps:menu/filter-d486"
+      ],
+      "start": "木刻 · Cutout，色阶数 4",
+      "action": "y=268，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 2，右端 8。",
+      "filter": "木刻",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d593",
+        "label": "色阶数",
+        "unit": null,
+        "minimum": 2,
+        "maximum": 8,
+        "method": "slider"
+      },
+      "current": 4,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-11-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-11-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-117",
+      "covers": [
+        "ps:filter/filter-d593",
+        "ps:menu/filter-d593",
+        "ps:menu/filter-d486"
+      ],
+      "start": "木刻 · Cutout，边缘简化度 4",
+      "action": "y=331，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 0，右端 10。",
+      "filter": "木刻",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d593",
+        "label": "边缘简化度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 10,
+        "method": "slider"
+      },
+      "current": 4,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-11-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-11-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-118",
+      "covers": [
+        "ps:filter/filter-d593",
+        "ps:menu/filter-d593",
+        "ps:menu/filter-d486"
+      ],
+      "start": "木刻 · Cutout，边缘逼真度 2",
+      "action": "y=394，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 1，右端 3。",
+      "filter": "木刻",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d593",
+        "label": "边缘逼真度",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 3,
+        "method": "slider"
+      },
+      "current": 2,
+      "yPx": 394,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-11-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-11-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-119",
+      "covers": [
+        "ps:filter/filter-d594",
+        "ps:menu/filter-d594",
+        "ps:menu/filter-d486"
+      ],
+      "start": "霓虹灯光 · Neon Glow，发光大小 5",
+      "action": "y=268，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 -24，右端 24。",
+      "filter": "霓虹灯光",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d594",
+        "label": "发光大小",
+        "unit": null,
+        "minimum": -24,
+        "maximum": 24,
+        "method": "slider"
+      },
+      "current": 5,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-12-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-12-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-120",
+      "covers": [
+        "ps:filter/filter-d594",
+        "ps:menu/filter-d594",
+        "ps:menu/filter-d486"
+      ],
+      "start": "霓虹灯光 · Neon Glow，发光亮度 15",
+      "action": "y=331，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 0，右端 50。",
+      "filter": "霓虹灯光",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d594",
+        "label": "发光亮度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 50,
+        "method": "slider"
+      },
+      "current": 15,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-12-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-12-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-121",
+      "covers": [
+        "ps:filter/filter-d595",
+        "ps:menu/filter-d595",
+        "ps:menu/filter-d486"
+      ],
+      "start": "水彩 · Watercolor，画笔细节 9",
+      "action": "y=268，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 1，右端 14。",
+      "filter": "水彩",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d595",
+        "label": "画笔细节",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 14,
+        "method": "slider"
+      },
+      "current": 9,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-13-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-13-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-122",
+      "covers": [
+        "ps:filter/filter-d595",
+        "ps:menu/filter-d595",
+        "ps:menu/filter-d486"
+      ],
+      "start": "水彩 · Watercolor，阴影强度 1",
+      "action": "y=331，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 0，右端 10。",
+      "filter": "水彩",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d595",
+        "label": "阴影强度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 10,
+        "method": "slider"
+      },
+      "current": 1,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-13-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-13-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-123",
+      "covers": [
+        "ps:filter/filter-d595",
+        "ps:menu/filter-d595",
+        "ps:menu/filter-d486"
+      ],
+      "start": "水彩 · Watercolor，纹理 1",
+      "action": "y=394，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 1，右端 3。",
+      "filter": "水彩",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d595",
+        "label": "纹理",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 3,
+        "method": "slider"
+      },
+      "current": 1,
+      "yPx": 394,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-13-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-13-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-124",
+      "covers": [
+        "ps:filter/filter-d596",
+        "ps:menu/filter-d596",
+        "ps:menu/filter-d486"
+      ],
+      "start": "塑料包装 · Plastic Wrap，高光强度 15",
+      "action": "y=268，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 0，右端 20。",
+      "filter": "塑料包装",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d596",
+        "label": "高光强度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 20,
+        "method": "slider"
+      },
+      "current": 15,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-14-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-14-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-125",
+      "covers": [
+        "ps:filter/filter-d596",
+        "ps:menu/filter-d596",
+        "ps:menu/filter-d486"
+      ],
+      "start": "塑料包装 · Plastic Wrap，细节 9",
+      "action": "y=331，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 1，右端 15。",
+      "filter": "塑料包装",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d596",
+        "label": "细节",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 15,
+        "method": "slider"
+      },
+      "current": 9,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-14-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-14-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-126",
+      "covers": [
+        "ps:filter/filter-d596",
+        "ps:menu/filter-d596",
+        "ps:menu/filter-d486"
+      ],
+      "start": "塑料包装 · Plastic Wrap，平滑度 7",
+      "action": "y=394，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 1，右端 15。",
+      "filter": "塑料包装",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d596",
+        "label": "平滑度",
+        "unit": null,
+        "minimum": 1,
+        "maximum": 15,
+        "method": "slider"
+      },
+      "current": 7,
+      "yPx": 394,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-14-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-14-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-127",
+      "covers": [
+        "ps:filter/filter-d597",
+        "ps:menu/filter-d597",
+        "ps:menu/filter-d486"
+      ],
+      "start": "涂抹棒 · Smudge Stick，描边长度 2",
+      "action": "y=268，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 0，右端 10。",
+      "filter": "涂抹棒",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d597",
+        "label": "描边长度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 10,
+        "method": "slider"
+      },
+      "current": 2,
+      "yPx": 268,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-15-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-15-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-128",
+      "covers": [
+        "ps:filter/filter-d597",
+        "ps:menu/filter-d597",
+        "ps:menu/filter-d486"
+      ],
+      "start": "涂抹棒 · Smudge Stick，高光区域 0",
+      "action": "y=331，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 0，右端 20。",
+      "filter": "涂抹棒",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d597",
+        "label": "高光区域",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 20,
+        "method": "slider"
+      },
+      "current": 0,
+      "yPx": 331,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-15-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-15-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    },
+    {
+      "id": "PS-GALLERYLIMIT-129",
+      "covers": [
+        "ps:filter/filter-d597",
+        "ps:menu/filter-d597",
+        "ps:menu/filter-d486"
+      ],
+      "start": "涂抹棒 · Smudge Stick，强度 10",
+      "action": "y=394，x=3467 左拖 13 px，x=3768 右拖 13 px",
+      "result": "左端 0，右端 10。",
+      "filter": "涂抹棒",
+      "filterRange": {
+        "filterId": "ps:filter/filter-d597",
+        "label": "强度",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 10,
+        "method": "slider"
+      },
+      "current": 10,
+      "yPx": 394,
+      "images": {
+        "low": {
+          "screenshot": "limits-gallery-6-15-low.png"
+        },
+        "high": {
+          "screenshot": "limits-gallery-6-15-high.png"
+        }
+      },
+      "rightStartPx": 3768
+    }
+  ],
+  "layout": [
+    {
+      "screenshot": "limits-gallery-1-01-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "边缘宽度",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "边缘亮度",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "平滑度",
+          "rect": [
+            30.67,
+            152.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-1-01-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "边缘宽度",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "边缘亮度",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "平滑度",
+          "rect": [
+            33.33,
+            152.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-2-01-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "方向平衡",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "描边长度",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "锐化程度",
+          "rect": [
+            30.67,
+            152.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-2-01-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "方向平衡",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "描边长度",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "锐化程度",
+          "rect": [
+            33.33,
+            152.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-2-02-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "描边长度",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "深色强度",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "光照强度",
+          "rect": [
+            30.67,
+            152.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-2-02-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "描边长度",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "深色强度",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "光照强度",
+          "rect": [
+            33.33,
+            152.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-2-03-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        216
+      ],
+      "size": [
+        268.0,
+        144.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "喷色半径",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "平滑度",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-2-03-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        216
+      ],
+      "size": [
+        268.0,
+        144.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "喷色半径",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "平滑度",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "confirm-gallery-2-04-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        216
+      ],
+      "size": [
+        268.0,
+        144.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "描边长度",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "喷色半径",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "confirm-gallery-2-04-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        216
+      ],
+      "size": [
+        268.0,
+        144.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "描边长度",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "喷色半径",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-2-05-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "边缘宽度",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "边缘亮度",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "平滑度",
+          "rect": [
+            30.67,
+            152.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-2-05-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "边缘宽度",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "边缘亮度",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "平滑度",
+          "rect": [
+            33.33,
+            152.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-2-06-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "平衡",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "黑色强度",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "白色强度",
+          "rect": [
+            30.67,
+            152.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-2-06-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "平衡",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "黑色强度",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "白色强度",
+          "rect": [
+            33.33,
+            152.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-2-07-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "描边宽度",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "描边压力",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "对比度",
+          "rect": [
+            30.67,
+            152.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-2-07-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "描边宽度",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "描边压力",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "对比度",
+          "rect": [
+            33.33,
+            152.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "confirm-gallery-2-08-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "描边长度",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "锐化程度",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "强度",
+          "rect": [
+            30.67,
+            152.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "confirm-gallery-2-08-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "描边长度",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "锐化程度",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "强度",
+          "rect": [
+            33.33,
+            152.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-3-01-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        330
+      ],
+      "size": [
+        268.0,
+        220.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "扭曲度",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "平滑度",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "缩放",
+          "rect": [
+            30.67,
+            186.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-3-01-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        330
+      ],
+      "size": [
+        268.0,
+        220.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "扭曲度",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "平滑度",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "缩放",
+          "rect": [
+            33.33,
+            186.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-3-02-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        216
+      ],
+      "size": [
+        268.0,
+        144.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "波纹大小",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "波纹幅度",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-3-02-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        216
+      ],
+      "size": [
+        268.0,
+        144.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "波纹大小",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "波纹幅度",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-3-03-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "粒度",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "发光量",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "清除数量",
+          "rect": [
+            30.67,
+            152.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-3-03-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "粒度",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "发光量",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "清除数量",
+          "rect": [
+            33.33,
+            152.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-4-01-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        216
+      ],
+      "size": [
+        268.0,
+        144.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "大小",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "对比度",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-4-01-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        216
+      ],
+      "size": [
+        268.0,
+        144.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "大小",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "对比度",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-4-02-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "图像平衡",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "粒度",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "凸现",
+          "rect": [
+            30.67,
+            152.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-4-02-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "图像平衡",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "粒度",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "凸现",
+          "rect": [
+            33.33,
+            152.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-4-03-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "炭笔区",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "粉笔区",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "描边压力",
+          "rect": [
+            30.67,
+            152.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-4-03-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "炭笔区",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "粉笔区",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "描边压力",
+          "rect": [
+            33.33,
+            152.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-4-04-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        216
+      ],
+      "size": [
+        268.0,
+        144.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "细节",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "平滑度",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-4-04-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        216
+      ],
+      "size": [
+        268.0,
+        144.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "细节",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "平滑度",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-4-05-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        216
+      ],
+      "size": [
+        268.0,
+        144.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "描边长度",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "明/暗平衡",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-4-05-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        216
+      ],
+      "size": [
+        268.0,
+        144.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "描边长度",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "明/暗平衡",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-4-06-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        216
+      ],
+      "size": [
+        268.0,
+        144.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "细节",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "平滑度",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-4-06-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        216
+      ],
+      "size": [
+        268.0,
+        144.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "细节",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "平滑度",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-4-07-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        216
+      ],
+      "size": [
+        268.0,
+        144.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "图像平衡",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "平滑度",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-4-07-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        216
+      ],
+      "size": [
+        268.0,
+        144.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "图像平衡",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "平滑度",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-4-08-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "纤维长度",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "亮度",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "对比度",
+          "rect": [
+            30.67,
+            152.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-4-08-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "纤维长度",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "亮度",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "对比度",
+          "rect": [
+            33.33,
+            152.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-4-09-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "图像平衡",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "平滑度",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "对比度",
+          "rect": [
+            30.67,
+            152.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-4-09-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "图像平衡",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "平滑度",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "对比度",
+          "rect": [
+            33.33,
+            152.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-4-10-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "炭笔粗细",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "细节",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "明/暗平衡",
+          "rect": [
+            30.67,
+            152.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-4-10-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "炭笔粗细",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "细节",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "明/暗平衡",
+          "rect": [
+            33.33,
+            152.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-4-11-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        393
+      ],
+      "size": [
+        268.0,
+        262.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "前景色阶",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "背景色阶",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "缩放",
+          "rect": [
+            30.67,
+            186.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "凸现",
+          "rect": [
+            30.67,
+            228.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-4-11-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        393
+      ],
+      "size": [
+        268.0,
+        262.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "前景色阶",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "背景色阶",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "缩放",
+          "rect": [
+            33.33,
+            186.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "凸现",
+          "rect": [
+            33.33,
+            228.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-4-12-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        216
+      ],
+      "size": [
+        268.0,
+        144.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "明/暗平衡",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "平滑度",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-4-12-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        216
+      ],
+      "size": [
+        268.0,
+        144.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "明/暗平衡",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "平滑度",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-4-13-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "密度",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "前景色阶",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "背景色阶",
+          "rect": [
+            30.67,
+            152.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-4-13-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "密度",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "前景色阶",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "背景色阶",
+          "rect": [
+            33.33,
+            152.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-4-14-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        216
+      ],
+      "size": [
+        268.0,
+        144.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "细节",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "暗度",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-4-14-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        216
+      ],
+      "size": [
+        268.0,
+        144.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "细节",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "暗度",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-5-01-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "裂缝间距",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "裂缝深度",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "裂缝亮度",
+          "rect": [
+            30.67,
+            152.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-5-01-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "裂缝间距",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "裂缝深度",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "裂缝亮度",
+          "rect": [
+            33.33,
+            152.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-5-02-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        216
+      ],
+      "size": [
+        268.0,
+        144.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "强度",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "对比度",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-5-02-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        216
+      ],
+      "size": [
+        268.0,
+        144.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "强度",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "对比度",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-5-03-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "拼贴大小",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "缝隙宽度",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "加亮缝隙",
+          "rect": [
+            30.67,
+            152.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-5-03-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "拼贴大小",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "缝隙宽度",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "加亮缝隙",
+          "rect": [
+            33.33,
+            152.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-5-04-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        216
+      ],
+      "size": [
+        268.0,
+        144.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "方形大小",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "凸现",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-5-04-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        216
+      ],
+      "size": [
+        268.0,
+        144.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "方形大小",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "凸现",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-5-05-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "单元格大小",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "边框粗细",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "光照强度",
+          "rect": [
+            30.67,
+            152.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-5-05-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "单元格大小",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "边框粗细",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "光照强度",
+          "rect": [
+            33.33,
+            152.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-5-06-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        267
+      ],
+      "size": [
+        268.0,
+        178.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "缩放",
+          "rect": [
+            30.67,
+            102.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "凸现",
+          "rect": [
+            30.67,
+            144.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-5-06-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        267
+      ],
+      "size": [
+        268.0,
+        178.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "缩放",
+          "rect": [
+            33.33,
+            102.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "凸现",
+          "rect": [
+            33.33,
+            144.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-6-01-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "画笔大小",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "画笔细节",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "纹理",
+          "rect": [
+            30.67,
+            152.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-6-01-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "画笔大小",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "画笔细节",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "纹理",
+          "rect": [
+            33.33,
+            152.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "confirm-gallery-6-02-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "铅笔宽度",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "描边压力",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "纸张亮度",
+          "rect": [
+            30.67,
+            152.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "confirm-gallery-6-02-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "铅笔宽度",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "描边压力",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "纸张亮度",
+          "rect": [
+            33.33,
+            152.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "confirm-gallery-6-03-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        393
+      ],
+      "size": [
+        268.0,
+        262.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "描边长度",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "描边细节",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "缩放",
+          "rect": [
+            30.67,
+            186.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "凸现",
+          "rect": [
+            30.67,
+            228.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "confirm-gallery-6-03-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        393
+      ],
+      "size": [
+        268.0,
+        262.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "描边长度",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "描边细节",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "缩放",
+          "rect": [
+            33.33,
+            186.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "凸现",
+          "rect": [
+            33.33,
+            228.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-6-04-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        393
+      ],
+      "size": [
+        268.0,
+        262.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "画笔大小",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "纹理覆盖",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "缩放",
+          "rect": [
+            30.67,
+            186.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "凸现",
+          "rect": [
+            30.67,
+            228.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-6-04-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        393
+      ],
+      "size": [
+        268.0,
+        262.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "画笔大小",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "纹理覆盖",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "缩放",
+          "rect": [
+            33.33,
+            186.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "凸现",
+          "rect": [
+            33.33,
+            228.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-6-05-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "描边大小",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "描边细节",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "软化度",
+          "rect": [
+            30.67,
+            152.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-6-05-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "描边大小",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "描边细节",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "软化度",
+          "rect": [
+            33.33,
+            152.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-6-06-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "画笔大小",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "画笔细节",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "纹理",
+          "rect": [
+            30.67,
+            152.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-6-06-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "画笔大小",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "画笔细节",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "纹理",
+          "rect": [
+            33.33,
+            152.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-6-07-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "边缘厚度",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "边缘强度",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "海报化",
+          "rect": [
+            30.67,
+            152.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-6-07-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "边缘厚度",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "边缘强度",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "海报化",
+          "rect": [
+            33.33,
+            152.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-6-08-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "画笔大小",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "清晰度",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "平滑度",
+          "rect": [
+            30.67,
+            152.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-6-08-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "画笔大小",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "清晰度",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "平滑度",
+          "rect": [
+            33.33,
+            152.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-6-09-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        216
+      ],
+      "size": [
+        268.0,
+        144.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "画笔大小",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "锐化程度",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-6-09-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        216
+      ],
+      "size": [
+        268.0,
+        144.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "画笔大小",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "锐化程度",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-6-10-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "颗粒",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "高光区域",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "强度",
+          "rect": [
+            30.67,
+            152.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-6-10-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "颗粒",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "高光区域",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "强度",
+          "rect": [
+            33.33,
+            152.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-6-11-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "色阶数",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "边缘简化度",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "边缘逼真度",
+          "rect": [
+            30.67,
+            152.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-6-11-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "色阶数",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "边缘简化度",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "边缘逼真度",
+          "rect": [
+            33.33,
+            152.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-6-12-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        216
+      ],
+      "size": [
+        268.0,
+        144.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "发光大小",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "发光亮度",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-6-12-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        216
+      ],
+      "size": [
+        268.0,
+        144.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "发光大小",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "发光亮度",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-6-13-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "画笔细节",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "阴影强度",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "纹理",
+          "rect": [
+            30.67,
+            152.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-6-13-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "画笔细节",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "阴影强度",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "纹理",
+          "rect": [
+            33.33,
+            152.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-6-14-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "高光强度",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "细节",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "平滑度",
+          "rect": [
+            30.67,
+            152.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-6-14-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "高光强度",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "细节",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "平滑度",
+          "rect": [
+            33.33,
+            152.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-6-15-low.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "low",
+      "ink": [
+        {
+          "label": "描边长度",
+          "rect": [
+            30.67,
+            68.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "高光区域",
+          "rect": [
+            30.67,
+            110.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        },
+        {
+          "label": "强度",
+          "rect": [
+            30.67,
+            152.67,
+            207.33,
+            8.0
+          ],
+          "thumbX": [
+            31.33,
+            39.33
+          ]
+        }
+      ]
+    },
+    {
+      "screenshot": "limits-gallery-6-15-high.png",
+      "originPx": [
+        3415,
+        160
+      ],
+      "sizePx": [
+        402,
+        279
+      ],
+      "size": [
+        268.0,
+        186.0
+      ],
+      "side": "high",
+      "ink": [
+        {
+          "label": "描边长度",
+          "rect": [
+            33.33,
+            68.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "高光区域",
+          "rect": [
+            33.33,
+            110.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        },
+        {
+          "label": "强度",
+          "rect": [
+            33.33,
+            152.67,
+            206.67,
+            8.0
+          ],
+          "thumbX": [
+            231.33,
+            239.33
+          ]
+        }
+      ]
+    }
+  ]
+}

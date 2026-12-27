@@ -1,0 +1,1304 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "Camera Raw 18.1.1.2422。Photoshop 为简体中文，此窗口实际显示英文。实测 6 页和退出。每页 1500 × 1127 物理像素，100% 下 1000 × 751.33 px。没有可调尺寸边框或折叠入口。未改变选项，未进入服务页面。所列初值仅代表本机当前状态。",
+  "cases": [
+    {
+      "id": "PS-ACRPREF-001",
+      "covers": [
+        "ps:menu/edit-2324"
+      ],
+      "start": "RGB 8 位像素文档",
+      "action": "编辑 → 首选项 → Camera Raw",
+      "result": "主题 Default，编辑面板 Multiple。丰富工具提示开，紧凑布局和旧版目标调整关。胶片带水平，文件名和评级关，悬停提示开。单击放大到 100%。Lightroom 式缩放平移、旧版撤销均关。",
+      "screenshot": "camera-raw-preferences.png"
+    },
+    {
+      "id": "PS-ACRPREF-002",
+      "covers": [
+        "ps:menu/edit-2324"
+      ],
+      "start": "当前在常规 · General",
+      "action": "单击左栏文件处理 · File Handling，距窗口左上 (100, 133) 物理像素",
+      "result": "DNG 选内嵌 XMP，更新 JPEG 预览未勾，右边 Medium Size 变灰。JPEG、TIFF、AVIF 均设为带设置时自动打开，JPEG XL 当前值末尾显示省略号。",
+      "screenshot": "camera-raw-preferences-file.png"
+    },
+    {
+      "id": "PS-ACRPREF-003",
+      "covers": [
+        "ps:menu/edit-2324"
+      ],
+      "start": "当前在文件处理 · File Handling",
+      "action": "单击左栏性能 · Performance，距窗口左上 (100, 170) 物理像素",
+      "result": "GPU 为 Auto，提示当前支持有限加速。下方是重置按钮。缓存上限 5.0 GB，右侧有清理按钮，下一行选择位置。没有点击任何按钮。",
+      "screenshot": "camera-raw-preferences-performance.png"
+    },
+    {
+      "id": "PS-ACRPREF-004",
+      "covers": [
+        "ps:menu/edit-2324"
+      ],
+      "start": "当前在性能 · Performance",
+      "action": "单击左栏默认值 · Defaults，距窗口左上 (100, 207) 物理像素",
+      "result": "HDR 默认编辑未勾。全局为 Adobe Default。按相机覆盖未勾。下方相机选择、序列号和建立默认值均变灰，相机列表为空。",
+      "screenshot": "camera-raw-preferences-defaults.png"
+    },
+    {
+      "id": "PS-ACRPREF-005",
+      "covers": [
+        "ps:menu/edit-2324"
+      ],
+      "start": "当前在默认值 · Defaults",
+      "action": "单击左栏工作流程 · Workflow，距窗口左上 (100, 245) 物理像素",
+      "result": "预设 Custom，Display P3，16 位，意图和纸墨模拟灰显。调整尺寸未勾，显示 Default Size，分辨率 300 像素/英寸。输出锐化未勾，灰显 Screen 和 Standard。智能对象未勾。",
+      "screenshot": "camera-raw-preferences-workflow.png"
+    },
+    {
+      "id": "PS-ACRPREF-006",
+      "covers": [
+        "ps:menu/edit-2324"
+      ],
+      "start": "当前在工作流程 · Workflow",
+      "action": "单击左栏技术预览 · Technology Previews，距窗口左上 (100, 283) 物理像素",
+      "result": "仅一组新 AI 功能开关，初始未勾。下方两行说明和一条链接。未点击开关或链接。",
+      "screenshot": "camera-raw-preferences-technology.png"
+    },
+    {
+      "id": "PS-ACRPREF-007",
+      "covers": [
+        "ps:menu/edit-2324"
+      ],
+      "start": "停在技术预览",
+      "action": "点回常规，按 Esc",
+      "result": "回到文档。未改设置。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        1500,
+        1127
+      ],
+      "size": [
+        1000.0,
+        751.33
+      ],
+      "controls": [
+        {
+          "kind": "ComboBox",
+          "label": "编辑面板",
+          "rect": [
+            328.67,
+            183.33,
+            250.0,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "胶片带方向",
+          "rect": [
+            285.33,
+            376.0,
+            250.0,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "单击缩放",
+          "rect": [
+            377.33,
+            545.33,
+            150.0,
+            20.0
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#2B2B2B",
+        "#F3F3F3",
+        "#292929",
+        "#131313",
+        "#E1E1E1",
+        "#151515"
+      ],
+      "ink": [
+        {
+          "label": "确定",
+          "rect": [
+            897.33,
+            50.67,
+            70.0,
+            25.33
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            897.33,
+            86.67,
+            70.0,
+            25.33
+          ]
+        },
+        {
+          "label": "外观",
+          "rect": [
+            200.0,
+            71.33,
+            566.67,
+            11.33
+          ]
+        },
+        {
+          "label": "颜色主题",
+          "rect": [
+            217.33,
+            96.0,
+            331.33,
+            19.33
+          ]
+        },
+        {
+          "label": "面板",
+          "rect": [
+            200.0,
+            158.67,
+            213.33,
+            9.33
+          ]
+        },
+        {
+          "label": "紧凑布局",
+          "rect": [
+            212.0,
+            245.33,
+            122.67,
+            14.0
+          ]
+        },
+        {
+          "label": "丰富工具提示",
+          "rect": [
+            212.0,
+            271.33,
+            113.33,
+            14.0
+          ]
+        },
+        {
+          "label": "旧版目标调整",
+          "rect": [
+            212.0,
+            297.33,
+            204.0,
+            14.0
+          ]
+        },
+        {
+          "label": "胶片带",
+          "rect": [
+            200.0,
+            352.0,
+            206.67,
+            12.0
+          ]
+        },
+        {
+          "label": "文件名",
+          "rect": [
+            212.0,
+            414.67,
+            101.33,
+            13.33
+          ]
+        },
+        {
+          "label": "评级和颜色",
+          "rect": [
+            212.0,
+            440.67,
+            162.0,
+            14.0
+          ]
+        },
+        {
+          "label": "悬停提示",
+          "rect": [
+            212.0,
+            466.67,
+            219.33,
+            13.33
+          ]
+        },
+        {
+          "label": "缩放和平移",
+          "rect": [
+            200.67,
+            520.67,
+            276.67,
+            9.33
+          ]
+        },
+        {
+          "label": "平移方式",
+          "rect": [
+            212.0,
+            583.33,
+            202.67,
+            14.0
+          ]
+        },
+        {
+          "label": "键盘快捷键",
+          "rect": [
+            200.67,
+            638.0,
+            272.67,
+            12.0
+          ]
+        },
+        {
+          "label": "旧版撤销",
+          "rect": [
+            212.0,
+            663.33,
+            158.0,
+            14.0
+          ]
+        }
+      ],
+      "screenshot": "camera-raw-preferences.png",
+      "fields": [],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 1297448
+        },
+        {
+          "color": "#2B2B2B",
+          "pixels": 183328
+        },
+        {
+          "color": "#292929",
+          "pixels": 30876
+        },
+        {
+          "color": "#131313",
+          "pixels": 13219
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 10780
+        },
+        {
+          "color": "#474747",
+          "pixels": 6868
+        },
+        {
+          "color": "#D1D1D1",
+          "pixels": 2795
+        },
+        {
+          "color": "#C1C1C1",
+          "pixels": 2147
+        }
+      ],
+      "selectedRow": [
+        33.33,
+        51.33,
+        130.0,
+        24.67
+      ]
+    },
+    {
+      "sizePx": [
+        1500,
+        1127
+      ],
+      "size": [
+        1000.0,
+        751.33
+      ],
+      "controls": [
+        {
+          "kind": "ComboBox",
+          "label": "DNG附加文件",
+          "rect": [
+            267.33,
+            94.0,
+            250.0,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "嵌入预览",
+          "rect": [
+            435.33,
+            126.0,
+            150.0,
+            20.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ComboBox",
+          "label": "JPEG",
+          "rect": [
+            267.33,
+            212.0,
+            244.0,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "TIFF",
+          "rect": [
+            267.33,
+            244.0,
+            244.0,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "AVIF",
+          "rect": [
+            267.33,
+            276.0,
+            244.0,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "JPEGXL",
+          "rect": [
+            267.33,
+            308.0,
+            244.0,
+            20.0
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#2B2B2B",
+        "#F3F3F3",
+        "#292929",
+        "#151515",
+        "#131313",
+        "#474747"
+      ],
+      "ink": [
+        {
+          "label": "确定",
+          "rect": [
+            897.33,
+            50.67,
+            70.0,
+            25.33
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            897.33,
+            86.67,
+            70.0,
+            25.33
+          ]
+        },
+        {
+          "label": "DNG标题",
+          "rect": [
+            200.0,
+            70.0,
+            270.0,
+            12.0
+          ]
+        },
+        {
+          "label": "更新预览",
+          "rect": [
+            210.67,
+            130.67,
+            199.33,
+            14.0
+          ]
+        },
+        {
+          "label": "各文件格式",
+          "rect": [
+            200.0,
+            188.0,
+            277.33,
+            12.0
+          ]
+        }
+      ],
+      "screenshot": "camera-raw-preferences-file.png",
+      "fields": [],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 1298120
+        },
+        {
+          "color": "#2B2B2B",
+          "pixels": 183348
+        },
+        {
+          "color": "#292929",
+          "pixels": 39540
+        },
+        {
+          "color": "#474747",
+          "pixels": 6827
+        },
+        {
+          "color": "#131313",
+          "pixels": 6811
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 6659
+        },
+        {
+          "color": "#3E3E3E",
+          "pixels": 4324
+        },
+        {
+          "color": "#3A3A3A",
+          "pixels": 4324
+        }
+      ],
+      "selectedRow": [
+        33.33,
+        76.0,
+        130.0,
+        25.33
+      ]
+    },
+    {
+      "sizePx": [
+        1500,
+        1127
+      ],
+      "size": [
+        1000.0,
+        751.33
+      ],
+      "controls": [
+        {
+          "kind": "ComboBox",
+          "label": "图形处理器",
+          "rect": [
+            348.67,
+            94.0,
+            150.0,
+            20.0
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#2B2B2B",
+        "#F3F3F3",
+        "#292929",
+        "#131313",
+        "#E1E1E1",
+        "#151515"
+      ],
+      "ink": [
+        {
+          "label": "确定",
+          "rect": [
+            897.33,
+            50.67,
+            70.0,
+            25.33
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            897.33,
+            86.67,
+            70.0,
+            25.33
+          ]
+        },
+        {
+          "label": "性能标题",
+          "rect": [
+            200.0,
+            70.0,
+            270.0,
+            9.33
+          ]
+        },
+        {
+          "label": "了解更多",
+          "rect": [
+            514.67,
+            100.67,
+            59.33,
+            10.0
+          ]
+        },
+        {
+          "label": "状态图标",
+          "rect": [
+            212.67,
+            155.33,
+            16.67,
+            13.33
+          ]
+        },
+        {
+          "label": "重置GPU支持",
+          "rect": [
+            210.0,
+            216.0,
+            134.67,
+            24.67
+          ]
+        },
+        {
+          "label": "缓存标题",
+          "rect": [
+            200.0,
+            294.0,
+            213.33,
+            9.33
+          ]
+        },
+        {
+          "label": "上限标签",
+          "rect": [
+            214.0,
+            326.67,
+            78.0,
+            8.67
+          ]
+        },
+        {
+          "label": "容量",
+          "rect": [
+            298.67,
+            321.33,
+            62.67,
+            20.0
+          ]
+        },
+        {
+          "label": "单位",
+          "rect": [
+            371.33,
+            326.67,
+            14.0,
+            8.67
+          ]
+        },
+        {
+          "label": "清除缓存",
+          "rect": [
+            413.33,
+            318.67,
+            97.33,
+            24.67
+          ]
+        },
+        {
+          "label": "选择位置",
+          "rect": [
+            210.0,
+            362.0,
+            124.67,
+            24.67
+          ]
+        }
+      ],
+      "screenshot": "camera-raw-preferences-performance.png",
+      "fields": [],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 1315891
+        },
+        {
+          "color": "#2B2B2B",
+          "pixels": 183561
+        },
+        {
+          "color": "#292929",
+          "pixels": 22566
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 10344
+        },
+        {
+          "color": "#131313",
+          "pixels": 8975
+        },
+        {
+          "color": "#474747",
+          "pixels": 8130
+        },
+        {
+          "color": "#D1D1D1",
+          "pixels": 1498
+        },
+        {
+          "color": "#C1C1C1",
+          "pixels": 1353
+        }
+      ],
+      "selectedRow": [
+        33.33,
+        101.33,
+        130.0,
+        24.67
+      ]
+    },
+    {
+      "sizePx": [
+        1500,
+        1127
+      ],
+      "size": [
+        1000.0,
+        751.33
+      ],
+      "controls": [
+        {
+          "kind": "ComboBox",
+          "label": "可用相机",
+          "rect": [
+            316.67,
+            295.33,
+            276.67,
+            20.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            830.67,
+            382.0,
+            16.0,
+            301.33
+          ],
+          "enabled": false
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#2B2B2B",
+        "#F3F3F3",
+        "#292929",
+        "#131313",
+        "#151515",
+        "#474747"
+      ],
+      "ink": [
+        {
+          "label": "确定",
+          "rect": [
+            897.33,
+            50.67,
+            70.0,
+            25.33
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            897.33,
+            86.67,
+            70.0,
+            25.33
+          ]
+        },
+        {
+          "label": "HDR默认值",
+          "rect": [
+            200.0,
+            70.0,
+            270.0,
+            9.33
+          ]
+        },
+        {
+          "label": "HDR开关",
+          "rect": [
+            210.67,
+            97.33,
+            264.0,
+            14.0
+          ]
+        },
+        {
+          "label": "了解更多",
+          "rect": [
+            209.33,
+            126.67,
+            59.33,
+            10.0
+          ]
+        },
+        {
+          "label": "Raw默认值",
+          "rect": [
+            200.0,
+            178.0,
+            256.0,
+            9.33
+          ]
+        },
+        {
+          "label": "全局",
+          "rect": [
+            209.33,
+            205.33,
+            396.0,
+            18.67
+          ]
+        },
+        {
+          "label": "按相机覆盖",
+          "rect": [
+            210.67,
+            244.67,
+            246.0,
+            14.0
+          ]
+        },
+        {
+          "label": "相机默认选项",
+          "rect": [
+            597.33,
+            295.33,
+            250.0,
+            18.67
+          ]
+        },
+        {
+          "label": "显示序列号",
+          "rect": [
+            318.0,
+            326.67,
+            128.0,
+            13.33
+          ]
+        },
+        {
+          "label": "创建默认值",
+          "rect": [
+            739.33,
+            320.67,
+            107.33,
+            24.67
+          ]
+        },
+        {
+          "label": "列表列名",
+          "rect": [
+            249.33,
+            364.0,
+            303.33,
+            9.33
+          ]
+        },
+        {
+          "label": "相机列表",
+          "rect": [
+            209.33,
+            381.33,
+            638.0,
+            302.67
+          ]
+        }
+      ],
+      "screenshot": "camera-raw-preferences-defaults.png",
+      "fields": [],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 883925
+        },
+        {
+          "color": "#2B2B2B",
+          "pixels": 603543
+        },
+        {
+          "color": "#292929",
+          "pixels": 33694
+        },
+        {
+          "color": "#131313",
+          "pixels": 11727
+        },
+        {
+          "color": "#474747",
+          "pixels": 7801
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 5753
+        },
+        {
+          "color": "#424242",
+          "pixels": 2014
+        },
+        {
+          "color": "#737373",
+          "pixels": 1913
+        }
+      ],
+      "selectedRow": [
+        33.33,
+        126.0,
+        130.0,
+        25.33
+      ]
+    },
+    {
+      "sizePx": [
+        1500,
+        1127
+      ],
+      "size": [
+        1000.0,
+        751.33
+      ],
+      "controls": [
+        {
+          "kind": "ComboBox",
+          "label": "预设",
+          "rect": [
+            252.67,
+            67.33,
+            588.67,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "空间",
+          "rect": [
+            274.67,
+            132.0,
+            270.0,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "意图",
+          "rect": [
+            274.67,
+            164.0,
+            270.0,
+            20.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ComboBox",
+          "label": "位深",
+          "rect": [
+            606.67,
+            132.0,
+            150.0,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "图像大小",
+          "rect": [
+            332.67,
+            244.0,
+            260.0,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "尺寸单位",
+          "rect": [
+            538.67,
+            276.0,
+            54.0,
+            20.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ComboBox",
+          "label": "分辨率单位",
+          "rect": [
+            426.0,
+            308.0,
+            166.67,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "锐化目标",
+          "rect": [
+            332.67,
+            388.0,
+            202.0,
+            20.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ComboBox",
+          "label": "数量",
+          "rect": [
+            606.67,
+            388.0,
+            150.0,
+            20.0
+          ],
+          "enabled": false
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#2B2B2B",
+        "#292929",
+        "#F3F3F3",
+        "#131313",
+        "#151515",
+        "#474747"
+      ],
+      "ink": [
+        {
+          "label": "确定",
+          "rect": [
+            897.33,
+            50.67,
+            70.0,
+            25.33
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            897.33,
+            86.67,
+            70.0,
+            25.33
+          ]
+        },
+        {
+          "label": "色彩空间",
+          "rect": [
+            217.33,
+            108.0,
+            244.0,
+            12.0
+          ]
+        },
+        {
+          "label": "模拟纸墨",
+          "rect": [
+            561.33,
+            168.67,
+            131.33,
+            14.0
+          ]
+        },
+        {
+          "label": "图像尺寸",
+          "rect": [
+            217.33,
+            220.67,
+            244.0,
+            11.33
+          ]
+        },
+        {
+          "label": "调整尺寸",
+          "rect": [
+            228.0,
+            248.67,
+            87.33,
+            13.33
+          ]
+        },
+        {
+          "label": "不放大",
+          "rect": [
+            604.0,
+            248.67,
+            90.67,
+            14.0
+          ]
+        },
+        {
+          "label": "宽度",
+          "rect": [
+            309.33,
+            277.33,
+            107.33,
+            20.0
+          ]
+        },
+        {
+          "label": "高度",
+          "rect": [
+            425.33,
+            277.33,
+            108.67,
+            20.0
+          ]
+        },
+        {
+          "label": "分辨率",
+          "rect": [
+            270.0,
+            309.33,
+            150.67,
+            20.0
+          ]
+        },
+        {
+          "label": "输出锐化",
+          "rect": [
+            217.33,
+            364.0,
+            244.0,
+            12.0
+          ]
+        },
+        {
+          "label": "锐化开关",
+          "rect": [
+            228.0,
+            392.67,
+            86.67,
+            14.0
+          ]
+        },
+        {
+          "label": "Photoshop",
+          "rect": [
+            217.33,
+            444.0,
+            244.0,
+            12.0
+          ]
+        },
+        {
+          "label": "智能对象",
+          "rect": [
+            228.0,
+            469.33,
+            209.33,
+            14.0
+          ]
+        }
+      ],
+      "screenshot": "camera-raw-preferences-workflow.png",
+      "fields": [],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 1244242
+        },
+        {
+          "color": "#2B2B2B",
+          "pixels": 183444
+        },
+        {
+          "color": "#292929",
+          "pixels": 83084
+        },
+        {
+          "color": "#131313",
+          "pixels": 12864
+        },
+        {
+          "color": "#474747",
+          "pixels": 7663
+        },
+        {
+          "color": "#3E3E3E",
+          "pixels": 6626
+        },
+        {
+          "color": "#3A3A3A",
+          "pixels": 6626
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 6199
+        }
+      ],
+      "selectedRow": [
+        33.33,
+        151.33,
+        130.0,
+        24.67
+      ]
+    },
+    {
+      "sizePx": [
+        1500,
+        1127
+      ],
+      "size": [
+        1000.0,
+        751.33
+      ],
+      "controls": [],
+      "frequentColors": [
+        "#323232",
+        "#2B2B2B",
+        "#F3F3F3",
+        "#151515",
+        "#474747",
+        "#161616",
+        "#131313"
+      ],
+      "ink": [
+        {
+          "label": "确定",
+          "rect": [
+            897.33,
+            50.67,
+            70.0,
+            25.33
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            897.33,
+            86.67,
+            70.0,
+            25.33
+          ]
+        },
+        {
+          "label": "技术预览标题",
+          "rect": [
+            200.0,
+            70.0,
+            305.33,
+            12.0
+          ]
+        },
+        {
+          "label": "功能开关",
+          "rect": [
+            210.67,
+            100.67,
+            106.67,
+            13.33
+          ]
+        },
+        {
+          "label": "说明",
+          "rect": [
+            209.33,
+            130.0,
+            378.67,
+            41.33
+          ]
+        },
+        {
+          "label": "了解更多",
+          "rect": [
+            209.33,
+            203.33,
+            59.33,
+            10.0
+          ]
+        }
+      ],
+      "screenshot": "camera-raw-preferences-technology.png",
+      "fields": [],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 1356836
+        },
+        {
+          "color": "#2B2B2B",
+          "pixels": 183751
+        },
+        {
+          "color": "#474747",
+          "pixels": 6424
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 5875
+        },
+        {
+          "color": "#131313",
+          "pixels": 4682
+        },
+        {
+          "color": "#D1D1D1",
+          "pixels": 934
+        },
+        {
+          "color": "#C1C1C1",
+          "pixels": 739
+        },
+        {
+          "color": "#B3B3B3",
+          "pixels": 611
+        }
+      ],
+      "selectedRow": [
+        33.33,
+        176.0,
+        130.0,
+        25.33
+      ]
+    }
+  ],
+  "dpi": 144
+}

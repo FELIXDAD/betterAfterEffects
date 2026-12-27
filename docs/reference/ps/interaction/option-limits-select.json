@@ -1,0 +1,1301 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "10 种工具，13 个数值框，13 次读到范围提示。文档见[选项栏](options.md)的同尺寸 RGB 8 位样本。本轮选中有蓝色矩形的像素层 A，无选区。点入对应输入框，Ctrl+A 全选。每项确认后重新输入原数值或核对已相同的值。未重置工具。前值是这次实机显示，未核实出厂默认值。\n\n范围直接读越界提示。上下限保留提示的小数位。标“整数”表示弹窗明确要求整数。上限后的显示取确认后的输入框。没有逐个试下限、小数步长、换单位或混合单位。英文名为对照译名，未切换英文界面。",
+  "cases": [
+    {
+      "id": "PS-LIMITSELECT-001",
+      "covers": [
+        "ps:tool/marqueeRectTool",
+        "ps:panel/static.options"
+      ],
+      "start": "矩形选框工具，羽化为 0 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.0–1000.0 px。按 Enter 确认后显示 1000 像素。",
+      "toolEn": "Rectangular Marquee",
+      "fieldEn": "Feather",
+      "label": "羽化",
+      "before": "0 像素",
+      "typed": "9999999",
+      "after": "1000 像素",
+      "restored": "0 像素",
+      "afterView": {
+        "screenshot": "limit-marqueeRectTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/marqueeRectTool",
+        "label": "羽化",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 1000.0,
+        "display": [
+          "0.0",
+          "1000.0"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-marqueeRectTool-1.png"
+    },
+    {
+      "id": "PS-LIMITSELECT-002",
+      "covers": [
+        "ps:tool/marqueeEllipTool",
+        "ps:panel/static.options"
+      ],
+      "start": "椭圆选框工具，羽化为 0 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.0–1000.0 px。按 Enter 确认后显示 1000 像素。",
+      "toolEn": "Elliptical Marquee",
+      "fieldEn": "Feather",
+      "label": "羽化",
+      "before": "0 像素",
+      "typed": "9999999",
+      "after": "1000 像素",
+      "restored": "0 像素",
+      "afterView": {
+        "screenshot": "limit-marqueeEllipTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/marqueeEllipTool",
+        "label": "羽化",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 1000.0,
+        "display": [
+          "0.0",
+          "1000.0"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-marqueeEllipTool-1.png"
+    },
+    {
+      "id": "PS-LIMITSELECT-003",
+      "covers": [
+        "ps:tool/marqueeSingleRowTool",
+        "ps:panel/static.options"
+      ],
+      "start": "单行选框工具，羽化为 0 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.0–1000.0 px。按 Enter 确认后显示 1000 像素。",
+      "toolEn": "Single Row Marquee",
+      "fieldEn": "Feather",
+      "label": "羽化",
+      "before": "0 像素",
+      "typed": "9999999",
+      "after": "1000 像素",
+      "restored": "0 像素",
+      "afterView": {
+        "screenshot": "limit-marqueeSingleRowTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/marqueeSingleRowTool",
+        "label": "羽化",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 1000.0,
+        "display": [
+          "0.0",
+          "1000.0"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-marqueeSingleRowTool-1.png"
+    },
+    {
+      "id": "PS-LIMITSELECT-004",
+      "covers": [
+        "ps:tool/marqueeSingleColumnTool",
+        "ps:panel/static.options"
+      ],
+      "start": "单列选框工具，羽化为 0 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.0–1000.0 px。按 Enter 确认后显示 1000 像素。",
+      "toolEn": "Single Column Marquee",
+      "fieldEn": "Feather",
+      "label": "羽化",
+      "before": "0 像素",
+      "typed": "9999999",
+      "after": "1000 像素",
+      "restored": "0 像素",
+      "afterView": {
+        "screenshot": "limit-marqueeSingleColumnTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/marqueeSingleColumnTool",
+        "label": "羽化",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 1000.0,
+        "display": [
+          "0.0",
+          "1000.0"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-marqueeSingleColumnTool-1.png"
+    },
+    {
+      "id": "PS-LIMITSELECT-005",
+      "covers": [
+        "ps:tool/selectionBrushTool",
+        "ps:panel/static.options"
+      ],
+      "start": "选区画笔工具，不透明度为 100%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "Selection Brush",
+      "fieldEn": "Opacity",
+      "label": "不透明度",
+      "before": "100%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "100%",
+      "afterView": {
+        "screenshot": "limit-selectionBrushTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/selectionBrushTool",
+        "label": "不透明度",
+        "unit": "%",
+        "minimum": 1,
+        "maximum": 100,
+        "display": [
+          "1",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-selectionBrushTool-1.png"
+    },
+    {
+      "id": "PS-LIMITSELECT-006",
+      "covers": [
+        "ps:tool/lassoTool",
+        "ps:panel/static.options"
+      ],
+      "start": "套索工具，羽化为 0 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.0–1000.0 px。按 Enter 确认后显示 1000 像素。",
+      "toolEn": "Lasso",
+      "fieldEn": "Feather",
+      "label": "羽化",
+      "before": "0 像素",
+      "typed": "9999999",
+      "after": "1000 像素",
+      "restored": "0 像素",
+      "afterView": {
+        "screenshot": "limit-lassoTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/lassoTool",
+        "label": "羽化",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 1000.0,
+        "display": [
+          "0.0",
+          "1000.0"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-lassoTool-1.png"
+    },
+    {
+      "id": "PS-LIMITSELECT-007",
+      "covers": [
+        "ps:tool/polySelTool",
+        "ps:panel/static.options"
+      ],
+      "start": "多边形套索工具，羽化为 0 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.0–1000.0 px。按 Enter 确认后显示 1000 像素。",
+      "toolEn": "Polygonal Lasso",
+      "fieldEn": "Feather",
+      "label": "羽化",
+      "before": "0 像素",
+      "typed": "9999999",
+      "after": "1000 像素",
+      "restored": "0 像素",
+      "afterView": {
+        "screenshot": "limit-polySelTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/polySelTool",
+        "label": "羽化",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 1000.0,
+        "display": [
+          "0.0",
+          "1000.0"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-polySelTool-1.png"
+    },
+    {
+      "id": "PS-LIMITSELECT-008",
+      "covers": [
+        "ps:tool/magneticLassoTool",
+        "ps:panel/static.options"
+      ],
+      "start": "磁性套索工具，羽化为 0 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.0–1000.0 px。按 Enter 确认后显示 1000 像素。",
+      "toolEn": "Magnetic Lasso",
+      "fieldEn": "Feather",
+      "label": "羽化",
+      "before": "0 像素",
+      "typed": "9999999",
+      "after": "1000 像素",
+      "restored": "0 像素",
+      "afterView": {
+        "screenshot": "limit-magneticLassoTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/magneticLassoTool",
+        "label": "羽化",
+        "unit": "px",
+        "minimum": 0.0,
+        "maximum": 1000.0,
+        "display": [
+          "0.0",
+          "1000.0"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-magneticLassoTool-1.png"
+    },
+    {
+      "id": "PS-LIMITSELECT-009",
+      "covers": [
+        "ps:tool/magneticLassoTool",
+        "ps:panel/static.options"
+      ],
+      "start": "磁性套索工具，宽度为 10 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1–256 px，整数。按 Enter 确认后显示 256 像素。",
+      "toolEn": "Magnetic Lasso",
+      "fieldEn": "Width",
+      "label": "宽度",
+      "before": "10 像素",
+      "typed": "9999999",
+      "after": "256 像素",
+      "restored": "10 像素",
+      "afterView": {
+        "screenshot": "limit-magneticLassoTool-2-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/magneticLassoTool",
+        "label": "宽度",
+        "unit": "px",
+        "minimum": 1,
+        "maximum": 256,
+        "display": [
+          "1",
+          "256"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-magneticLassoTool-2.png"
+    },
+    {
+      "id": "PS-LIMITSELECT-010",
+      "covers": [
+        "ps:tool/magneticLassoTool",
+        "ps:panel/static.options"
+      ],
+      "start": "磁性套索工具，对比度为 10%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "Magnetic Lasso",
+      "fieldEn": "Contrast",
+      "label": "对比度",
+      "before": "10%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "10%",
+      "afterView": {
+        "screenshot": "limit-magneticLassoTool-3-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/magneticLassoTool",
+        "label": "对比度",
+        "unit": "%",
+        "minimum": 1,
+        "maximum": 100,
+        "display": [
+          "1",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-magneticLassoTool-3.png"
+    },
+    {
+      "id": "PS-LIMITSELECT-011",
+      "covers": [
+        "ps:tool/magneticLassoTool",
+        "ps:panel/static.options"
+      ],
+      "start": "磁性套索工具，频率为 57",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0–100，整数。按 Enter 确认后显示 100。",
+      "toolEn": "Magnetic Lasso",
+      "fieldEn": "Frequency",
+      "label": "频率",
+      "before": "57",
+      "typed": "9999999",
+      "after": "100",
+      "restored": "57",
+      "afterView": {
+        "screenshot": "limit-magneticLassoTool-4-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/magneticLassoTool",
+        "label": "频率",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 100,
+        "display": [
+          "0",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-magneticLassoTool-4.png"
+    },
+    {
+      "id": "PS-LIMITSELECT-012",
+      "covers": [
+        "ps:tool/quickSelectTool",
+        "ps:panel/static.options"
+      ],
+      "start": "快速选择工具，角度为 0°",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 -180–180 °，整数。按 Enter 确认后显示 180°。",
+      "toolEn": "Quick Selection",
+      "fieldEn": "Angle",
+      "label": "角度",
+      "before": "0°",
+      "typed": "9999999",
+      "after": "180°",
+      "restored": "0°",
+      "afterView": {
+        "screenshot": "limit-quickSelectTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/quickSelectTool",
+        "label": "角度",
+        "unit": "°",
+        "minimum": -180,
+        "maximum": 180,
+        "display": [
+          "-180",
+          "180"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-quickSelectTool-1.png"
+    },
+    {
+      "id": "PS-LIMITSELECT-013",
+      "covers": [
+        "ps:tool/magicWandTool",
+        "ps:panel/static.options"
+      ],
+      "start": "魔棒工具，容差为 32",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0–255，整数。按 Enter 确认后显示 255。",
+      "toolEn": "Magic Wand",
+      "fieldEn": "Tolerance",
+      "label": "容差",
+      "before": "32",
+      "typed": "9999999",
+      "after": "255",
+      "restored": "32",
+      "afterView": {
+        "screenshot": "limit-magicWandTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/magicWandTool",
+        "label": "容差",
+        "unit": null,
+        "minimum": 0,
+        "maximum": 255,
+        "display": [
+          "0",
+          "255"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-magicWandTool-1.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        532,
+        191
+      ],
+      "size": [
+        354.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            272.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "screenshot": "limit-marqueeRectTool-1.png",
+      "case": "PS-LIMITSELECT-001"
+    },
+    {
+      "sizePx": [
+        532,
+        191
+      ],
+      "size": [
+        354.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            272.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#F2F2F2",
+        "#ECECEC",
+        "#3B3B3B",
+        "#B9B9B9"
+      ],
+      "screenshot": "limit-marqueeEllipTool-1.png",
+      "case": "PS-LIMITSELECT-002"
+    },
+    {
+      "sizePx": [
+        532,
+        191
+      ],
+      "size": [
+        354.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            272.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#E7E7E7",
+        "#3A3A3A",
+        "#EBEBEB",
+        "#B9B9B9"
+      ],
+      "screenshot": "limit-marqueeSingleRowTool-1.png",
+      "case": "PS-LIMITSELECT-003"
+    },
+    {
+      "sizePx": [
+        532,
+        191
+      ],
+      "size": [
+        354.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            272.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "screenshot": "limit-marqueeSingleColumnTool-1.png",
+      "case": "PS-LIMITSELECT-004"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#F1F1F1",
+        "#B6B6B6",
+        "#B9B9B9"
+      ],
+      "screenshot": "limit-selectionBrushTool-1.png",
+      "case": "PS-LIMITSELECT-005"
+    },
+    {
+      "sizePx": [
+        532,
+        191
+      ],
+      "size": [
+        354.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            272.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#D5D5D5",
+        "#363636",
+        "#B9B9B9",
+        "#3C3C3C"
+      ],
+      "screenshot": "limit-lassoTool-1.png",
+      "case": "PS-LIMITSELECT-006"
+    },
+    {
+      "sizePx": [
+        532,
+        191
+      ],
+      "size": [
+        354.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            272.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#FEFEFE",
+        "#212121",
+        "#7E7E7E",
+        "#B9B9B9"
+      ],
+      "screenshot": "limit-polySelTool-1.png",
+      "case": "PS-LIMITSELECT-007"
+    },
+    {
+      "sizePx": [
+        532,
+        191
+      ],
+      "size": [
+        354.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            272.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "screenshot": "limit-magneticLassoTool-1.png",
+      "case": "PS-LIMITSELECT-008"
+    },
+    {
+      "sizePx": [
+        506,
+        191
+      ],
+      "size": [
+        337.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            256.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            130.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "screenshot": "limit-magneticLassoTool-2.png",
+      "case": "PS-LIMITSELECT-009"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "screenshot": "limit-magneticLassoTool-3.png",
+      "case": "PS-LIMITSELECT-010"
+    },
+    {
+      "sizePx": [
+        512,
+        191
+      ],
+      "size": [
+        341.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            260.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            132.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#B9B9B9",
+        "#AEAEAE",
+        "#2E2E2E",
+        "#F5F5F5"
+      ],
+      "screenshot": "limit-magneticLassoTool-4.png",
+      "case": "PS-LIMITSELECT-011"
+    },
+    {
+      "sizePx": [
+        533,
+        191
+      ],
+      "size": [
+        355.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            274.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#F1F1F1",
+        "#B6B6B6",
+        "#B9B9B9"
+      ],
+      "screenshot": "limit-quickSelectTool-1.png",
+      "case": "PS-LIMITSELECT-012"
+    },
+    {
+      "sizePx": [
+        512,
+        191
+      ],
+      "size": [
+        341.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            260.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            132.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#292929",
+        "#9A9A9A",
+        "#D6D6D6",
+        "#B9B9B9"
+      ],
+      "screenshot": "limit-magicWandTool-1.png",
+      "case": "PS-LIMITSELECT-013"
+    }
+  ]
+}

@@ -20,9 +20,9 @@ Illustrator 2026 30.1.0（136R） · Windows 11 专业版 26200 x64 · 简体中
 
 | 编号 | 槽 | 工具 | 清单键位 | 开始 | 双击点 | 结果 | 清单 ID |
 |---|---|---|---|---|---|---|---|
-| AI-DBL-001 | 0 | 选择 | V | 选中矩形 A | 25.33, 78.67 | 移动。 | `ai:tool/Adobe Select Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
-| AI-DBL-002 | 1 | 直接选择 | A | 选中矩形 A | 55.33, 78.67 | 移动。 | `ai:tool/Adobe Direct Select Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
-| AI-DBL-003 | 1.1 | 编组选择 | — | 选中矩形 A | 55.33, 78.67 | 移动。 | `ai:tool/Adobe Direct Object Select Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-DBL-001 | 0 | 选择 | V | 选中矩形 A | 25.33, 78.67 | 移动。 [分表](transform-tool-options.md) | `ai:tool/Adobe Select Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-DBL-002 | 1 | 直接选择 | A | 选中矩形 A | 55.33, 78.67 | 移动。 [分表](transform-tool-options.md) | `ai:tool/Adobe Direct Select Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-DBL-003 | 1.1 | 编组选择 | — | 选中矩形 A | 55.33, 78.67 | 移动。 [分表](transform-tool-options.md) | `ai:tool/Adobe Direct Object Select Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
 | AI-DBL-004 | 2 | 魔棒 | Y | 未选对象 | 25.33, 102.67 | 显示魔棒浮面板。 [分表](magic-wand.md) | `ai:tool/Adobe Magic Wand Tool`、`ai:menu/Adobe Advanced Toolbar Menu`、`ai:panel/AI Magic Wand` |
 | AI-DBL-005 | 3 | 套索 | Q | 未选对象 | 55.33, 102.67 | 没看到新窗口。 | `ai:tool/Adobe Direct Lasso Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
 | AI-DBL-006 | 4 | 钢笔 | P | 未选对象 | 25.33, 126.67 | 没看到新窗口。 | `ai:tool/Adobe Pen Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
@@ -38,17 +38,17 @@ Illustrator 2026 30.1.0（136R） · Windows 11 专业版 26200 x64 · 简体中
 | AI-DBL-016 | 6.4 | 直排区域文字 | — | 未选对象 | 25.33, 150.67 | 没看到新窗口。 | `ai:tool/Adobe Vertical Area Type Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
 | AI-DBL-017 | 6.5 | 直排路径文字 | — | 未选对象 | 25.33, 150.67 | 没看到新窗口。 | `ai:tool/Adobe Vertical Path Type Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
 | AI-DBL-018 | 6.6 | 修饰文字 | Shift+T | 未选对象 | 25.33, 150.67 | 没看到新窗口。 | `ai:tool/Adobe Touch Type Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
-| AI-DBL-019 | 7 | 直线段 | \ | 未选对象 | 55.33, 150.67 | 直线段工具选项。 | `ai:tool/Adobe Line Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
-| AI-DBL-020 | 7.1 | 弧形 | — | 未选对象 | 55.33, 150.67 | 弧线段工具选项。 | `ai:tool/Adobe Arc Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
-| AI-DBL-021 | 7.2 | 螺旋线 | — | 未选对象 | 55.33, 150.67 | 没看到新窗口。 | `ai:tool/Adobe Shape Construction Spiral Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
-| AI-DBL-022 | 7.3 | 矩形网格 | — | 未选对象 | 55.33, 150.67 | 矩形网格工具选项。 | `ai:tool/Adobe Rectangular Grid Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
-| AI-DBL-023 | 7.4 | 极坐标网格 | — | 未选对象 | 55.33, 150.67 | 极坐标网格工具选项。 | `ai:tool/Adobe Polar Grid Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-DBL-019 | 7 | 直线段 | \ | 未选对象 | 55.33, 150.67 | 直线段工具选项。 [分表](line-tool-options.md) | `ai:tool/Adobe Line Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-DBL-020 | 7.1 | 弧形 | — | 未选对象 | 55.33, 150.67 | 弧线段工具选项。 [分表](line-tool-options.md) | `ai:tool/Adobe Arc Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-DBL-021 | 7.2 | 螺旋线 | — | 未选对象 | 55.33, 150.67 | 没看到新窗口。 [分表](line-tool-options.md) | `ai:tool/Adobe Shape Construction Spiral Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-DBL-022 | 7.3 | 矩形网格 | — | 未选对象 | 55.33, 150.67 | 矩形网格工具选项。 [分表](line-tool-options.md) | `ai:tool/Adobe Rectangular Grid Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-DBL-023 | 7.4 | 极坐标网格 | — | 未选对象 | 55.33, 150.67 | 极坐标网格工具选项。 [分表](line-tool-options.md) | `ai:tool/Adobe Polar Grid Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
 | AI-DBL-024 | 8 | 矩形 | M | 未选对象 | 25.33, 174.67 | 没看到新窗口。 | `ai:tool/Adobe Rectangle Shape Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
 | AI-DBL-025 | 8.1 | 圆角矩形 | — | 未选对象 | 25.33, 174.67 | 没看到新窗口。 | `ai:tool/Adobe Rounded Rectangle Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
 | AI-DBL-026 | 8.2 | 椭圆 | L | 未选对象 | 25.33, 174.67 | 没看到新窗口。 | `ai:tool/Adobe Ellipse Shape Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
 | AI-DBL-027 | 8.3 | 多边形 | — | 未选对象 | 25.33, 174.67 | 没看到新窗口。 | `ai:tool/Adobe Shape Construction Regular Polygon Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
 | AI-DBL-028 | 8.4 | 星形 | — | 未选对象 | 25.33, 174.67 | 没看到新窗口。 | `ai:tool/Adobe Shape Construction Star Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
-| AI-DBL-029 | 8.5 | 光晕 | — | 未选对象 | 25.33, 174.67 | 光晕工具选项。 | `ai:tool/Adobe Flare Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-DBL-029 | 8.5 | 光晕 | — | 未选对象 | 25.33, 174.67 | 光晕工具选项。 [分表](flare-tool-options.md) | `ai:tool/Adobe Flare Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
 | AI-DBL-030 | 9 | 画笔 | B | 未选对象 | 55.33, 174.67 | 画笔工具选项。 [分表](brush-tool-options.md) | `ai:tool/Adobe Brush Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
 | AI-DBL-031 | 9.1 | 斑点画笔 | Shift+B | 未选对象 | 55.33, 174.67 | 斑点画笔工具选项。 [分表](brush-tool-options.md) | `ai:tool/Adobe Blob Brush Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
 | AI-DBL-032 | 10 | Shaper | Shift+N | 未选对象 | 25.33, 198.67 | 没看到新窗口。 | `ai:tool/Adobe Shaper Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
@@ -59,33 +59,33 @@ Illustrator 2026 30.1.0（136R） · Windows 11 专业版 26200 x64 · 简体中
 | AI-DBL-037 | 11 | 橡皮擦 | Shift+E | 未选对象 | 55.33, 198.67 | 橡皮擦工具选项。 [分表](brush-tool-options.md) | `ai:tool/Adobe Eraser Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
 | AI-DBL-038 | 11.1 | 剪刀 | C | 未选对象 | 55.33, 198.67 | 没看到新窗口。 | `ai:tool/Adobe Scissors Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
 | AI-DBL-039 | 11.2 | 美工刀 | — | 未选对象 | 55.33, 198.67 | 没看到新窗口。 | `ai:tool/Adobe Knife Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
-| AI-DBL-040 | 12 | 旋转 | R | 选中矩形 A | 25.33, 222.67 | 旋转。 | `ai:tool/Adobe Rotate Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
-| AI-DBL-041 | 12.1 | 镜像 | O | 选中矩形 A | 25.33, 222.67 | 镜像。 | `ai:tool/Adobe Reflect Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
-| AI-DBL-042 | 13 | 比例缩放 | S | 选中矩形 A | 55.33, 222.67 | 比例缩放。 | `ai:tool/Adobe Scale Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
-| AI-DBL-043 | 13.1 | 倾斜 | — | 选中矩形 A | 55.33, 222.67 | 倾斜。 | `ai:tool/Adobe Shear Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
-| AI-DBL-044 | 13.2 | 整形 | — | 选中矩形 A | 55.33, 222.67 | 没看到新窗口。 | `ai:tool/Adobe Reshape Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-DBL-040 | 12 | 旋转 | R | 选中矩形 A | 25.33, 222.67 | 旋转。 [分表](transform-tool-options.md) | `ai:tool/Adobe Rotate Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-DBL-041 | 12.1 | 镜像 | O | 选中矩形 A | 25.33, 222.67 | 镜像。 [分表](transform-tool-options.md) | `ai:tool/Adobe Reflect Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-DBL-042 | 13 | 比例缩放 | S | 选中矩形 A | 55.33, 222.67 | 比例缩放。 [分表](transform-tool-options.md) | `ai:tool/Adobe Scale Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-DBL-043 | 13.1 | 倾斜 | — | 选中矩形 A | 55.33, 222.67 | 倾斜。 [分表](transform-tool-options.md) | `ai:tool/Adobe Shear Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-DBL-044 | 13.2 | 整形 | — | 选中矩形 A | 55.33, 222.67 | 没看到新窗口。 [分表](transform-tool-options.md) | `ai:tool/Adobe Reshape Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
 | AI-DBL-045 | 14 | 宽度 | Shift+W | 未选对象 | 25.33, 246.67 | 没看到新窗口。 | `ai:tool/Adobe Width Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
-| AI-DBL-046 | 14.1 | 变形 | Shift+R | 未选对象 | 25.33, 246.67 | 变形工具选项。 | `ai:tool/Adobe Warp Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
-| AI-DBL-047 | 14.2 | 旋转扭曲 | — | 未选对象 | 25.33, 246.67 | 旋转扭曲工具选项。 | `ai:tool/Adobe New Twirl Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
-| AI-DBL-048 | 14.3 | 收缩 | — | 未选对象 | 25.33, 246.67 | 收缩工具选项。 | `ai:tool/Adobe Pucker Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
-| AI-DBL-049 | 14.4 | 膨胀 | — | 未选对象 | 25.33, 246.67 | 膨胀工具选项。 | `ai:tool/Adobe Bloat Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
-| AI-DBL-050 | 14.5 | 扇贝 | — | 未选对象 | 25.33, 246.67 | 扇贝工具选项。 | `ai:tool/Adobe Scallop Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
-| AI-DBL-051 | 14.6 | 晶格化 | — | 未选对象 | 25.33, 246.67 | 晶格化工具选项。 | `ai:tool/Adobe Cyrstallize Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
-| AI-DBL-052 | 14.7 | 皱褶 | — | 未选对象 | 25.33, 246.67 | 皱褶工具选项。 | `ai:tool/Adobe Wrinkle Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-DBL-046 | 14.1 | 变形 | Shift+R | 未选对象 | 25.33, 246.67 | 变形工具选项。 [分表](warp-tool-options.md) | `ai:tool/Adobe Warp Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-DBL-047 | 14.2 | 旋转扭曲 | — | 未选对象 | 25.33, 246.67 | 旋转扭曲工具选项。 [分表](warp-tool-options.md) | `ai:tool/Adobe New Twirl Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-DBL-048 | 14.3 | 收缩 | — | 未选对象 | 25.33, 246.67 | 收缩工具选项。 [分表](warp-tool-options.md) | `ai:tool/Adobe Pucker Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-DBL-049 | 14.4 | 膨胀 | — | 未选对象 | 25.33, 246.67 | 膨胀工具选项。 [分表](warp-tool-options.md) | `ai:tool/Adobe Bloat Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-DBL-050 | 14.5 | 扇贝 | — | 未选对象 | 25.33, 246.67 | 扇贝工具选项。 [分表](warp-tool-options.md) | `ai:tool/Adobe Scallop Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-DBL-051 | 14.6 | 晶格化 | — | 未选对象 | 25.33, 246.67 | 晶格化工具选项。 [分表](warp-tool-options.md) | `ai:tool/Adobe Cyrstallize Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-DBL-052 | 14.7 | 皱褶 | — | 未选对象 | 25.33, 246.67 | 皱褶工具选项。 [分表](warp-tool-options.md) | `ai:tool/Adobe Wrinkle Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
 | AI-DBL-053 | 15 | 自由变换 | E | 未选对象 | 55.33, 246.67 | 没看到新窗口。 | `ai:tool/Adobe Free Transform Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
 | AI-DBL-054 | 15.1 | 操控变形 | — | 未选对象 | 55.33, 246.67 | 没看到新窗口。 | `ai:tool/Adobe Puppet Warp Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
-| AI-DBL-055 | 16 | 形状生成器 | Shift+M | 未选对象 | 25.33, 270.67 | 形状生成器工具选项。 | `ai:tool/Adobe Shape Builder Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
-| AI-DBL-056 | 16.1 | 实时上色 | K | 未选对象 | 25.33, 270.67 | 实时上色工具选项。 | `ai:tool/Adobe Planar Paintbucket Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
-| AI-DBL-057 | 16.2 | 实时上色选择 | Shift+L | 未选对象 | 25.33, 270.67 | 实时上色选择选项。 | `ai:tool/Adobe Planar Face Select Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
-| AI-DBL-058 | 17 | 透视网格 | Shift+P | 未选对象 | 55.33, 270.67 | 透视网格选项。 | `ai:tool/Perspective Grid Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
-| AI-DBL-059 | 17.1 | 透视选区 | Shift+V | 未选对象 | 55.33, 270.67 | 透视网格选项。 | `ai:tool/Perspective Selection Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-DBL-055 | 16 | 形状生成器 | Shift+M | 未选对象 | 25.33, 270.67 | 形状生成器工具选项。 [分表](shape-builder-options.md) | `ai:tool/Adobe Shape Builder Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-DBL-056 | 16.1 | 实时上色 | K | 未选对象 | 25.33, 270.67 | 实时上色工具选项。 [分表](live-paint-options.md) | `ai:tool/Adobe Planar Paintbucket Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-DBL-057 | 16.2 | 实时上色选择 | Shift+L | 未选对象 | 25.33, 270.67 | 实时上色选择选项。 [分表](live-paint-options.md) | `ai:tool/Adobe Planar Face Select Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-DBL-058 | 17 | 透视网格 | Shift+P | 未选对象 | 55.33, 270.67 | 透视网格选项。 [分表](perspective-grid-options.md) | `ai:tool/Perspective Grid Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-DBL-059 | 17.1 | 透视选区 | Shift+V | 未选对象 | 55.33, 270.67 | 透视网格选项。 [分表](perspective-grid-options.md) | `ai:tool/Perspective Selection Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
 | AI-DBL-060 | 18 | 网格 | U | 未选对象 | 25.33, 294.67 | 没看到新窗口。 | `ai:tool/Adobe Mesh Editing Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
 | AI-DBL-061 | 19 | 渐变 | G | 未选对象 | 55.33, 294.67 | 显示渐变浮面板。 [分表](gradient.md) | `ai:tool/Adobe Gradient Vector Tool`、`ai:menu/Adobe Advanced Toolbar Menu`、`ai:panel/Adobe Gradient Palette` |
-| AI-DBL-062 | 20 | 维度 | — | 未选对象 | 25.33, 318.67 | 尺寸工具选项。 | `ai:tool/Adobe Dimension Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
-| AI-DBL-063 | 21 | 吸管 | I | 未选对象 | 55.33, 318.67 | 吸管选项。 | `ai:tool/Adobe Eyedropper Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-DBL-062 | 20 | 维度 | — | 未选对象 | 25.33, 318.67 | 尺寸工具选项。 [分表](dimension-tool-options.md) | `ai:tool/Adobe Dimension Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-DBL-063 | 21 | 吸管 | I | 未选对象 | 55.33, 318.67 | 吸管选项。 [分表](eyedropper-options.md) | `ai:tool/Adobe Eyedropper Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
 | AI-DBL-064 | 21.1 | 拾色器 | — | 未选对象 | — | 本机未见该项，未双击。 | `ai:tool/Adobe Color Picker Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
-| AI-DBL-065 | 21.2 | 度量 | — | 未选对象 | 55.33, 318.67 | 首选项直接定位到参考线和网格，网格线间隔被全选。 | `ai:tool/Adobe Measure Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
-| AI-DBL-066 | 22 | 混合 | W | 未选对象 | 25.33, 342.67 | 混合选项。 | `ai:tool/Adobe Blend Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-DBL-065 | 21.2 | 度量 | — | 未选对象 | 55.33, 318.67 | 首选项直接定位到参考线和网格，网格线间隔被全选。 [分表](preferences-guides-grid.md) | `ai:tool/Adobe Measure Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-DBL-066 | 22 | 混合 | W | 未选对象 | 25.33, 342.67 | 混合选项。 [分表](blend-options.md) | `ai:tool/Adobe Blend Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
 | AI-DBL-067 | 23 | 符号喷枪 | Shift+S | 未选对象 | 55.33, 342.67 | 符号工具选项。 [分表](symbol-tool-options.md) | `ai:tool/Adobe Symbol Sprayer Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
 | AI-DBL-068 | 23.1 | 符号移位器 | — | 未选对象 | 55.33, 342.67 | 符号工具选项。 [分表](symbol-tool-options.md) | `ai:tool/Adobe Symbol Shifter Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
 | AI-DBL-069 | 23.2 | 符号紧缩器 | — | 未选对象 | 55.33, 342.67 | 符号工具选项。 [分表](symbol-tool-options.md) | `ai:tool/Adobe Symbol Scruncher Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
@@ -103,13 +103,13 @@ Illustrator 2026 30.1.0（136R） · Windows 11 专业版 26200 x64 · 简体中
 | AI-DBL-081 | 24.6 | 散点图 | — | 未选对象 | 25.33, 366.67 | 图表类型。 [分表](graph-type.md) | `ai:tool/Adobe Scatter Graph Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
 | AI-DBL-082 | 24.7 | 饼图 | — | 未选对象 | 25.33, 366.67 | 图表类型。 [分表](graph-type.md) | `ai:tool/Adobe Pie Graph Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
 | AI-DBL-083 | 24.8 | 雷达图 | — | 未选对象 | 25.33, 366.67 | 图表类型。 [分表](graph-type.md) | `ai:tool/Adobe Radar Graph Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
-| AI-DBL-084 | 25 | 画板 | Shift+O | 未选对象 | 55.33, 366.67 | 画板选项，画板名称被全选。 | `ai:tool/Adobe Crop Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-DBL-084 | 25 | 画板 | Shift+O | 未选对象 | 55.33, 366.67 | 画板选项，画板名称被全选。 [分表](artboard-options.md) | `ai:tool/Adobe Crop Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
 | AI-DBL-085 | 26 | 切片 | Shift+K | 未选对象 | 25.33, 390.67 | 没看到新窗口。 | `ai:tool/Adobe Slice Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
 | AI-DBL-086 | 26.1 | 切片选择 | — | 未选对象 | 25.33, 390.67 | 没看到新窗口。 | `ai:tool/Adobe Slice Select Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
 | AI-DBL-087 | 27 | 抓手 | H | 未选对象 | 55.33, 390.67 | 画板居中适合窗口。47.06% → 123.76%，脚本缩放值 1 → 2.63。 | `ai:tool/Adobe Scroll Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
 | AI-DBL-088 | 27.1 | 旋转视图 | Shift+H | 未选对象 | 55.33, 390.67 | 没看到新窗口。 | `ai:tool/Adobe Rotate Canvas Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
 | AI-DBL-089 | 27.2 | 打印拼贴 | — | 未选对象 | 55.33, 390.67 | 没看到新窗口。 | `ai:tool/Adobe Page Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
-| AI-DBL-090 | 28 | 路径上的对象 | — | 未选对象 | 25.33, 414.67 | 路径上的对象工具选项，九点框居中、角度 0°。 | `ai:tool/Adobe Constraints Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-DBL-090 | 28 | 路径上的对象 | — | 未选对象 | 25.33, 414.67 | 路径上的对象工具选项，九点框居中、角度 0°。 [分表](objects-on-path-options.md) | `ai:tool/Adobe Constraints Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
 | AI-DBL-091 | 29 | 缩放 | Z | 抓手双击后，画布 123.76% | 55.33, 414.67 | 回到实际大小。123.76% → 100%，脚本缩放值 2.63 → 2.125。 | `ai:tool/Adobe Zoom Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
 
 ## 选择工具的空选区对照

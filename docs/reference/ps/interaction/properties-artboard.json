@@ -1,0 +1,1030 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "实测普通、菜单、拉宽和最窄。未测多选、数值极限和焦点。画板实际尺寸以面板读数为准。",
+  "cases": [
+    {
+      "id": "PS-PROPARTBOARD-001",
+      "covers": [
+        "ps:panel/static.properties"
+      ],
+      "start": "1280 × 900 px 的 RGB 测试文档",
+      "action": "脚本创建画板并选中",
+      "result": "面板组 485 × 551 物理像素，折算 [323.33, 367.33] px。W 1280、H 900、X 0、Y 0 像素。预设自定，画板背景颜色白色，色块中心 #FFFFFF。",
+      "screenshot": "properties-artboard.png"
+    },
+    {
+      "id": "PS-PROPARTBOARD-002",
+      "covers": [
+        "ps:panel/static.properties"
+      ],
+      "start": "面板展开",
+      "action": "点距顶 22、距右边 18 物理像素处的菜单，观察后按 Esc",
+      "result": "弹层 [119.33, 73.33] px。创建画板时显示已勾。分隔线后为关闭和关闭选项卡组。",
+      "screenshot": "properties-artboard-menu.png"
+    },
+    {
+      "id": "PS-PROPARTBOARD-003",
+      "covers": [
+        "ps:panel/static.properties"
+      ],
+      "start": "面板菜单已关闭",
+      "action": "向左拖左边框 292 物理像素",
+      "result": "面板组 780 × 551 物理像素，折算 [520.0, 367.33] px。画板预设和背景颜色两框分别为 486.67 和 462.67 px 宽。",
+      "screenshot": "properties-artboard-wide.png"
+    },
+    {
+      "id": "PS-PROPARTBOARD-004",
+      "covers": [
+        "ps:panel/static.properties"
+      ],
+      "start": "拉宽状态",
+      "action": "向右拖左边框 678 物理像素",
+      "result": "面板组 395 × 551 物理像素，折算 [263.33, 367.33] px。画板预设和背景颜色两框分别为 230.0 和 206.0 px 宽。",
+      "screenshot": "properties-artboard-min.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        485,
+        551
+      ],
+      "size": [
+        323.33,
+        367.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            307.33,
+            351.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "画板背景颜色",
+          "rect": [
+            32.67,
+            207.33,
+            266.0,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画板背景颜色",
+          "rect": [
+            8.67,
+            190.0,
+            83.33,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "画板预设",
+          "rect": [
+            8.67,
+            162.67,
+            290.0,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "将画板设置为预设",
+          "rect": [
+            8.67,
+            146.0,
+            108.0,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "Y 0 像素",
+          "rect": [
+            153.33,
+            107.33,
+            52.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "Y",
+          "rect": [
+            131.33,
+            107.33,
+            14.67,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "X 0 像素",
+          "rect": [
+            34.0,
+            107.33,
+            52.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "X",
+          "rect": [
+            12.0,
+            107.33,
+            14.67,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "高度 900 像素",
+          "rect": [
+            154.67,
+            76.0,
+            52.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "H",
+          "rect": [
+            131.33,
+            76.0,
+            16.0,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "宽度 1280 像素",
+          "rect": [
+            34.0,
+            76.0,
+            52.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "W",
+          "rect": [
+            8.67,
+            76.0,
+            18.67,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            306.0,
+            64.0,
+            16.0,
+            276.67
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Static",
+          "label": "画板",
+          "rect": [
+            38.67,
+            40.0,
+            44.0,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#262626",
+        "#212121",
+        "#474747",
+        "#E1E1E1",
+        "#313131"
+      ],
+      "ink": [
+        {
+          "label": "类型图标",
+          "rect": [
+            11.33,
+            34.67,
+            23.33,
+            23.33
+          ]
+        },
+        {
+          "label": "宽高链接",
+          "rect": [
+            102.67,
+            79.33,
+            15.33,
+            8.0
+          ]
+        },
+        {
+          "label": "背景色块",
+          "rect": [
+            8.67,
+            209.33,
+            16.0,
+            16.0
+          ]
+        }
+      ],
+      "screenshot": "properties-artboard.png",
+      "fields": [
+        {
+          "label": "宽度",
+          "display": "1280 像素"
+        },
+        {
+          "label": "高度",
+          "display": "900 像素"
+        },
+        {
+          "label": "X",
+          "display": "0 像素"
+        },
+        {
+          "label": "Y",
+          "display": "0 像素"
+        }
+      ],
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 174541
+        },
+        {
+          "color": "#292929",
+          "pixels": 35605
+        },
+        {
+          "color": "#474747",
+          "pixels": 1747
+        },
+        {
+          "color": "#262626",
+          "pixels": 910
+        },
+        {
+          "color": "#313131",
+          "pixels": 887
+        },
+        {
+          "color": "#3F3F3F",
+          "pixels": 874
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 856
+        },
+        {
+          "color": "#2F2F2F",
+          "pixels": 849
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        780,
+        551
+      ],
+      "size": [
+        520.0,
+        367.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            504.0,
+            351.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "画板背景颜色",
+          "rect": [
+            32.67,
+            207.33,
+            462.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画板背景颜色",
+          "rect": [
+            8.67,
+            190.0,
+            83.33,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "画板预设",
+          "rect": [
+            8.67,
+            162.67,
+            486.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "将画板设置为预设",
+          "rect": [
+            8.67,
+            146.0,
+            108.0,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "Y 0 像素",
+          "rect": [
+            153.33,
+            107.33,
+            52.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "Y",
+          "rect": [
+            131.33,
+            107.33,
+            14.67,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "X 0 像素",
+          "rect": [
+            34.0,
+            107.33,
+            52.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "X",
+          "rect": [
+            12.0,
+            107.33,
+            14.67,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "高度 900 像素",
+          "rect": [
+            154.67,
+            76.0,
+            52.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "H",
+          "rect": [
+            131.33,
+            76.0,
+            16.0,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "宽度 1280 像素",
+          "rect": [
+            34.0,
+            76.0,
+            52.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "W",
+          "rect": [
+            8.67,
+            76.0,
+            18.67,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            502.67,
+            64.0,
+            16.0,
+            276.67
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Static",
+          "label": "画板",
+          "rect": [
+            38.67,
+            40.0,
+            44.0,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#262626",
+        "#212121",
+        "#474747",
+        "#313131",
+        "#2F2F2F"
+      ],
+      "ink": [
+        {
+          "label": "类型图标",
+          "rect": [
+            11.33,
+            34.67,
+            23.33,
+            23.33
+          ]
+        },
+        {
+          "label": "宽高链接",
+          "rect": [
+            102.67,
+            79.33,
+            15.33,
+            8.0
+          ]
+        },
+        {
+          "label": "背景色块",
+          "rect": [
+            8.67,
+            209.33,
+            16.0,
+            16.0
+          ]
+        }
+      ],
+      "screenshot": "properties-artboard-wide.png",
+      "fields": [
+        {
+          "label": "宽度",
+          "display": "1280 像素"
+        },
+        {
+          "label": "高度",
+          "display": "900 像素"
+        },
+        {
+          "label": "X",
+          "display": "0 像素"
+        },
+        {
+          "label": "Y",
+          "display": "0 像素"
+        }
+      ],
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 299621
+        },
+        {
+          "color": "#292929",
+          "pixels": 52125
+        },
+        {
+          "color": "#474747",
+          "pixels": 2337
+        },
+        {
+          "color": "#262626",
+          "pixels": 1500
+        },
+        {
+          "color": "#313131",
+          "pixels": 1477
+        },
+        {
+          "color": "#3F3F3F",
+          "pixels": 1464
+        },
+        {
+          "color": "#2F2F2F",
+          "pixels": 1439
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 856
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        395,
+        551
+      ],
+      "size": [
+        263.33,
+        367.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            247.33,
+            351.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "画板背景颜色",
+          "rect": [
+            32.67,
+            207.33,
+            206.0,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画板背景颜色",
+          "rect": [
+            8.67,
+            190.0,
+            83.33,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "画板预设",
+          "rect": [
+            8.67,
+            162.67,
+            230.0,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "将画板设置为预设",
+          "rect": [
+            8.67,
+            146.0,
+            108.0,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "Y 0 像素",
+          "rect": [
+            153.33,
+            107.33,
+            52.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "Y",
+          "rect": [
+            131.33,
+            107.33,
+            14.67,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "X 0 像素",
+          "rect": [
+            34.0,
+            107.33,
+            52.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "X",
+          "rect": [
+            12.0,
+            107.33,
+            14.67,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "高度 900 像素",
+          "rect": [
+            154.67,
+            76.0,
+            52.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "H",
+          "rect": [
+            131.33,
+            76.0,
+            16.0,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "宽度 1280 像素",
+          "rect": [
+            34.0,
+            76.0,
+            52.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "W",
+          "rect": [
+            8.67,
+            76.0,
+            18.67,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            246.0,
+            64.0,
+            16.0,
+            276.67
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Static",
+          "label": "画板",
+          "rect": [
+            38.67,
+            40.0,
+            44.0,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#262626",
+        "#212121",
+        "#474747",
+        "#E1E1E1",
+        "#1F1F1F"
+      ],
+      "ink": [
+        {
+          "label": "类型图标",
+          "rect": [
+            11.33,
+            34.67,
+            23.33,
+            23.33
+          ]
+        },
+        {
+          "label": "宽高链接",
+          "rect": [
+            102.67,
+            79.33,
+            15.33,
+            8.0
+          ]
+        },
+        {
+          "label": "背景色块",
+          "rect": [
+            8.67,
+            209.33,
+            16.0,
+            16.0
+          ]
+        }
+      ],
+      "screenshot": "properties-artboard-min.png",
+      "fields": [
+        {
+          "label": "宽度",
+          "display": "1280 像素"
+        },
+        {
+          "label": "高度",
+          "display": "900 像素"
+        },
+        {
+          "label": "X",
+          "display": "0 像素"
+        },
+        {
+          "label": "Y",
+          "display": "0 像素"
+        }
+      ],
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 136381
+        },
+        {
+          "color": "#292929",
+          "pixels": 30565
+        },
+        {
+          "color": "#474747",
+          "pixels": 1567
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 856
+        },
+        {
+          "color": "#1F1F1F",
+          "pixels": 840
+        },
+        {
+          "color": "#262626",
+          "pixels": 730
+        },
+        {
+          "color": "#313131",
+          "pixels": 707
+        },
+        {
+          "color": "#3F3F3F",
+          "pixels": 694
+        }
+      ]
+    }
+  ],
+  "menu": [
+    "创建画板时显示",
+    null,
+    "关闭",
+    "关闭选项卡组"
+  ],
+  "dpi": 144
+}

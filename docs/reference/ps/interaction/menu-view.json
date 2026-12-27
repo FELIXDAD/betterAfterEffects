@@ -1,0 +1,3534 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "校样设置的六个工作色版在英文栏只列色版名。“对齐到”中，网格和切片都灰显且带勾。“显示”中也有此组合。勾选与可用性要独立保存。\n\n菜单栏单击点 (392.67, 11.33)。对能打开的子菜单，指针停在父行右端向左 11.33 px、行高中点，等 860 ms 后量。用 Esc 逐层收起。只记录展开状态，未执行命令或按对应快捷键。\n\n144 DPI。矩形以弹窗左上角为原点，尺寸换算为 100%。命令行高 20.67 px，分隔区高 7.33 px，四边留 2 px。整组菜单测得浅底 #F0F0F0，边框 #A0A0A0，正常文字 #000000，禁用文字 #6D6D6D，分隔线 #C0C0C0。系统菜单字体 Microsoft YaHei UI，lfHeight 为 −18，折合 12 px。自绘行实际字体没看清。JSON 的 ink 是各行可见内容外框，含勾、键位与箭头，按控件下标从 0 起算。\n\n行位置和状态取自 Windows 菜单。短名、键位来自 Photoshop 菜单接口，英文标“译”的是工作译名。菜单项编号见 controls 中的 menu。accessKey 只记接口明确标出的助记键。修饰键统一按 Ctrl、Alt、Shift 排列。被其他程序占用的组合见 [菜单清单](../menus.json) 的 occupied，没有真按过。",
+  "cases": [
+    {
+      "id": "PS-MENUVIEW-001",
+      "covers": [
+        "ps:menu/view"
+      ],
+      "start": "无文档",
+      "action": "单击“视图”",
+      "result": "189.33 × 592.67 px。26 项，7 条分隔线，6 个箭头，23 项灰显，0 项打勾。",
+      "screenshot": "menu-view-empty.png"
+    },
+    {
+      "id": "PS-MENUVIEW-002",
+      "covers": [
+        "ps:menu/view"
+      ],
+      "start": "普通像素层 A，无选区",
+      "action": "单击“视图”",
+      "result": "189.33 × 592.67 px。26 项，7 条分隔线，6 个箭头，4 项灰显，2 项打勾。",
+      "screenshot": "menu-view.png"
+    },
+    {
+      "id": "PS-MENUVIEW-003",
+      "covers": [
+        "ps:menu/view",
+        "ps:menu/view-group-2800"
+      ],
+      "start": "普通像素层 A，无选区",
+      "action": "单击“视图”，逐级悬停到“校样设置”",
+      "result": "250.67 × 274 px。12 项，3 条分隔线，0 个箭头，0 项灰显，1 项打勾。",
+      "screenshot": "menu-view-2800.png"
+    },
+    {
+      "id": "PS-MENUVIEW-004",
+      "covers": [
+        "ps:menu/view",
+        "ps:menu/view-group-1201"
+      ],
+      "start": "普通像素层 A，无选区",
+      "action": "单击“视图”，逐级悬停到“像素长宽比”",
+      "result": "227.33 × 238.67 px。11 项，1 条分隔线，0 个箭头，0 项灰显，1 项打勾。",
+      "screenshot": "menu-view-1201.png"
+    },
+    {
+      "id": "PS-MENUVIEW-005",
+      "covers": [
+        "ps:menu/view",
+        "ps:menu/view-group-5990"
+      ],
+      "start": "普通像素层 A，无选区",
+      "action": "单击“视图”，逐级悬停到“屏幕模式”",
+      "result": "155.33 × 66 px。3 项，0 条分隔线，0 个箭头，0 项灰显，1 项打勾。",
+      "screenshot": "menu-view-5990.png"
+    },
+    {
+      "id": "PS-MENUVIEW-006",
+      "covers": [
+        "ps:menu/view",
+        "ps:menu/view-group-3509"
+      ],
+      "start": "普通像素层 A，无选区",
+      "action": "单击“视图”，逐级悬停到“显示”",
+      "result": "186.67 × 418.67 px。19 项，3 条分隔线，0 个箭头，11 项灰显，5 项打勾。",
+      "screenshot": "menu-view-3509.png"
+    },
+    {
+      "id": "PS-MENUVIEW-007",
+      "covers": [
+        "ps:menu/view",
+        "ps:menu/view-group-3529"
+      ],
+      "start": "普通像素层 A，无选区",
+      "action": "单击“视图”，逐级悬停到“对齐到”",
+      "result": "100.67 × 156 px。7 项，1 条分隔线，0 个箭头，3 项灰显，5 项打勾。",
+      "screenshot": "menu-view-3529.png"
+    },
+    {
+      "id": "PS-MENUVIEW-008",
+      "covers": [
+        "ps:menu/view",
+        "ps:menu/view-group-22005"
+      ],
+      "start": "普通像素层 A，无选区",
+      "action": "单击“视图”，逐级悬停到“参考线”",
+      "result": "184.67 × 190 px。9 项，0 条分隔线，0 个箭头，5 项灰显，0 项打勾。",
+      "screenshot": "menu-view-22005.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        284,
+        889
+      ],
+      "size": [
+        189.33,
+        592.67
+      ],
+      "origin": [
+        372.67,
+        22.67
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            185.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-group-2800",
+          "label": "校样设置",
+          "en": "Proof Setup",
+          "submenu": true,
+          "accessKey": "U"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            185.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-1105",
+          "label": "校样颜色",
+          "en": "Proof Colors",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Y"
+          ],
+          "accessKey": "L"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            43.33,
+            185.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-1106",
+          "label": "色域警告",
+          "en": "Gamut Warning",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Shift+Y"
+          ],
+          "accessKey": "W"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            64.0,
+            185.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-group-1201",
+          "label": "像素长宽比",
+          "en": "Pixel Aspect Ratio",
+          "submenu": true,
+          "accessKey": "S"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            84.67,
+            185.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-1112",
+          "label": "像素长宽比校正",
+          "en": "Pixel Aspect Ratio Correction",
+          "submenu": false,
+          "accessKey": "P"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            105.33,
+            185.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-6400",
+          "label": "32 位预览选项...",
+          "en": "32-bit Preview Options",
+          "submenu": false
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            126.0,
+            185.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            133.33,
+            185.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-1004",
+          "label": "放大",
+          "en": "Zoom In",
+          "submenu": false,
+          "keys": [
+            "Ctrl++"
+          ],
+          "accessKey": "I"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            154.0,
+            185.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-1005",
+          "label": "缩小",
+          "en": "Zoom Out",
+          "submenu": false,
+          "keys": [
+            "Ctrl+-"
+          ],
+          "accessKey": "O"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            174.67,
+            185.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-1192",
+          "label": "按屏幕大小缩放",
+          "en": "Fit on Screen",
+          "submenu": false,
+          "keys": [
+            "Ctrl+0"
+          ],
+          "accessKey": "F"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            195.33,
+            185.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-21001",
+          "label": "按屏幕大小缩放图层",
+          "en": "Fit Layer(s) on Screen",
+          "submenu": false,
+          "accessKey": "F"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            216.0,
+            185.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-1195",
+          "label": "按屏幕大小缩放画板",
+          "en": "Fit Artboard on Screen",
+          "submenu": false,
+          "accessKey": "F"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            236.67,
+            185.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-1190",
+          "label": "100%",
+          "en": "100%",
+          "submenu": false,
+          "keys": [
+            "Ctrl+1"
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            257.33,
+            185.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-1299",
+          "label": "200%",
+          "en": "200%",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            278.0,
+            185.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-1191",
+          "label": "打印尺寸",
+          "en": "Print Size",
+          "submenu": false,
+          "accessKey": "Z"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            298.67,
+            185.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-1217",
+          "label": "实际大小",
+          "en": "Actual Size",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            319.33,
+            185.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-1284",
+          "label": "水平翻转",
+          "en": "Flip Horizontal",
+          "submenu": false,
+          "accessKey": "H"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            340.0,
+            185.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-1285",
+          "label": "图案预览",
+          "en": "Pattern Preview",
+          "submenu": false
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            360.67,
+            185.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            368.0,
+            185.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-group-5990",
+          "label": "屏幕模式",
+          "en": "Screen Mode",
+          "submenu": true,
+          "accessKey": "M"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            388.67,
+            185.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            396.0,
+            185.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-3500",
+          "label": "显示额外内容",
+          "en": "Extras",
+          "submenu": false,
+          "keys": [
+            "Ctrl+H"
+          ],
+          "accessKey": "X"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            416.67,
+            185.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-group-3509",
+          "label": "显示",
+          "en": "Show",
+          "submenu": true,
+          "accessKey": "H"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            437.33,
+            185.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            444.67,
+            185.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-1002",
+          "label": "标尺",
+          "en": "Rulers",
+          "submenu": false,
+          "keys": [
+            "Ctrl+R"
+          ],
+          "accessKey": "R"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            465.33,
+            185.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            472.67,
+            185.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-3520",
+          "label": "对齐",
+          "en": "Snap",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Shift+;"
+          ],
+          "accessKey": "N"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            493.33,
+            185.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-group-3529",
+          "label": "对齐到",
+          "en": "Snap To",
+          "submenu": true,
+          "accessKey": "T"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            514.0,
+            185.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            521.33,
+            185.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-group-22005",
+          "label": "参考线",
+          "en": "Guides",
+          "submenu": true
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            542.0,
+            185.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            549.33,
+            185.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-2967",
+          "label": "锁定切片",
+          "en": "Lock Slices",
+          "submenu": false,
+          "accessKey": "K"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            570.0,
+            185.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-2969",
+          "label": "清除切片",
+          "en": "Clear Slices",
+          "submenu": false,
+          "accessKey": "C"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            6.67,
+            162.67,
+            13.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            26.67,
+            152.67,
+            12.67
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            19.33,
+            47.33,
+            152.67,
+            12.67
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            19.33,
+            68.67,
+            162.67,
+            13.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            19.33,
+            88.67,
+            98.0,
+            12.67
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            20.0,
+            110.0,
+            82.67,
+            11.33
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            2.0,
+            129.33,
+            185.33,
+            0.67
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            19.33,
+            138.0,
+            151.33,
+            12.0
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            18.67,
+            157.33,
+            152.0,
+            12.67
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            19.33,
+            178.67,
+            152.0,
+            12.67
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            19.33,
+            199.33,
+            121.33,
+            12.67
+          ]
+        },
+        {
+          "index": 11,
+          "rect": [
+            19.33,
+            219.33,
+            121.33,
+            12.67
+          ]
+        },
+        {
+          "index": 12,
+          "rect": [
+            20.0,
+            242.0,
+            149.33,
+            9.33
+          ]
+        },
+        {
+          "index": 13,
+          "rect": [
+            19.33,
+            262.67,
+            32.67,
+            9.33
+          ]
+        },
+        {
+          "index": 14,
+          "rect": [
+            19.33,
+            282.0,
+            62.0,
+            12.0
+          ]
+        },
+        {
+          "index": 15,
+          "rect": [
+            19.33,
+            303.33,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "index": 16,
+          "rect": [
+            19.33,
+            324.0,
+            64.0,
+            12.0
+          ]
+        },
+        {
+          "index": 17,
+          "rect": [
+            19.33,
+            344.0,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "index": 18,
+          "rect": [
+            2.0,
+            364.0,
+            185.33,
+            1.33
+          ]
+        },
+        {
+          "index": 19,
+          "rect": [
+            19.33,
+            372.67,
+            162.67,
+            13.33
+          ]
+        },
+        {
+          "index": 20,
+          "rect": [
+            2.0,
+            392.0,
+            185.33,
+            1.33
+          ]
+        },
+        {
+          "index": 21,
+          "rect": [
+            19.33,
+            400.0,
+            151.33,
+            12.0
+          ]
+        },
+        {
+          "index": 22,
+          "rect": [
+            19.33,
+            420.67,
+            162.67,
+            14.67
+          ]
+        },
+        {
+          "index": 23,
+          "rect": [
+            2.0,
+            440.0,
+            185.33,
+            1.33
+          ]
+        },
+        {
+          "index": 24,
+          "rect": [
+            19.33,
+            449.33,
+            152.0,
+            12.0
+          ]
+        },
+        {
+          "index": 25,
+          "rect": [
+            2.0,
+            468.0,
+            185.33,
+            1.33
+          ]
+        },
+        {
+          "index": 26,
+          "rect": [
+            19.33,
+            477.33,
+            152.0,
+            12.0
+          ]
+        },
+        {
+          "index": 27,
+          "rect": [
+            19.33,
+            497.33,
+            162.67,
+            14.67
+          ]
+        },
+        {
+          "index": 28,
+          "rect": [
+            2.0,
+            517.33,
+            185.33,
+            0.67
+          ]
+        },
+        {
+          "index": 29,
+          "rect": [
+            19.33,
+            525.33,
+            162.67,
+            14.0
+          ]
+        },
+        {
+          "index": 30,
+          "rect": [
+            2.0,
+            545.33,
+            185.33,
+            0.67
+          ]
+        },
+        {
+          "index": 31,
+          "rect": [
+            19.33,
+            554.0,
+            62.0,
+            12.0
+          ]
+        },
+        {
+          "index": 32,
+          "rect": [
+            19.33,
+            574.0,
+            63.33,
+            12.0
+          ]
+        }
+      ],
+      "screenshot": "menu-view-empty.png",
+      "menu": "ps:menu/view",
+      "fixture": "empty"
+    },
+    {
+      "sizePx": [
+        284,
+        889
+      ],
+      "size": [
+        189.33,
+        592.67
+      ],
+      "origin": [
+        372.67,
+        22.67
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            185.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-group-2800",
+          "label": "校样设置",
+          "en": "Proof Setup",
+          "submenu": true,
+          "accessKey": "U"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            185.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-1105",
+          "label": "校样颜色",
+          "en": "Proof Colors",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Y"
+          ],
+          "accessKey": "L"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            43.33,
+            185.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-1106",
+          "label": "色域警告",
+          "en": "Gamut Warning",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Shift+Y"
+          ],
+          "accessKey": "W"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            64.0,
+            185.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-group-1201",
+          "label": "像素长宽比",
+          "en": "Pixel Aspect Ratio",
+          "submenu": true,
+          "accessKey": "S"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            84.67,
+            185.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-1112",
+          "label": "像素长宽比校正",
+          "en": "Pixel Aspect Ratio Correction",
+          "submenu": false,
+          "accessKey": "P"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            105.33,
+            185.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-6400",
+          "label": "32 位预览选项...",
+          "en": "32-bit Preview Options",
+          "submenu": false
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            126.0,
+            185.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            133.33,
+            185.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-1004",
+          "label": "放大",
+          "en": "Zoom In",
+          "submenu": false,
+          "keys": [
+            "Ctrl++"
+          ],
+          "accessKey": "I"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            154.0,
+            185.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-1005",
+          "label": "缩小",
+          "en": "Zoom Out",
+          "submenu": false,
+          "keys": [
+            "Ctrl+-"
+          ],
+          "accessKey": "O"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            174.67,
+            185.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-1192",
+          "label": "按屏幕大小缩放",
+          "en": "Fit on Screen",
+          "submenu": false,
+          "keys": [
+            "Ctrl+0"
+          ],
+          "accessKey": "F"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            195.33,
+            185.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-21001",
+          "label": "按屏幕大小缩放图层",
+          "en": "Fit Layer(s) on Screen",
+          "submenu": false,
+          "accessKey": "F"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            216.0,
+            185.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-1195",
+          "label": "按屏幕大小缩放画板",
+          "en": "Fit Artboard on Screen",
+          "submenu": false,
+          "accessKey": "F"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            236.67,
+            185.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-1190",
+          "label": "100%",
+          "en": "100%",
+          "submenu": false,
+          "keys": [
+            "Ctrl+1"
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            257.33,
+            185.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-1299",
+          "label": "200%",
+          "en": "200%",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            278.0,
+            185.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-1191",
+          "label": "打印尺寸",
+          "en": "Print Size",
+          "submenu": false,
+          "accessKey": "Z"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            298.67,
+            185.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-1217",
+          "label": "实际大小",
+          "en": "Actual Size",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            319.33,
+            185.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-1284",
+          "label": "水平翻转",
+          "en": "Flip Horizontal",
+          "submenu": false,
+          "accessKey": "H"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            340.0,
+            185.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-1285",
+          "label": "图案预览",
+          "en": "Pattern Preview",
+          "submenu": false
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            360.67,
+            185.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            368.0,
+            185.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-group-5990",
+          "label": "屏幕模式",
+          "en": "Screen Mode",
+          "submenu": true,
+          "accessKey": "M"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            388.67,
+            185.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            396.0,
+            185.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "menu": "ps:menu/view-3500",
+          "label": "显示额外内容",
+          "en": "Extras",
+          "submenu": false,
+          "keys": [
+            "Ctrl+H"
+          ],
+          "accessKey": "X"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            416.67,
+            185.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-group-3509",
+          "label": "显示",
+          "en": "Show",
+          "submenu": true,
+          "accessKey": "H"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            437.33,
+            185.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            444.67,
+            185.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-1002",
+          "label": "标尺",
+          "en": "Rulers",
+          "submenu": false,
+          "keys": [
+            "Ctrl+R"
+          ],
+          "accessKey": "R"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            465.33,
+            185.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            472.67,
+            185.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "menu": "ps:menu/view-3520",
+          "label": "对齐",
+          "en": "Snap",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Shift+;"
+          ],
+          "accessKey": "N"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            493.33,
+            185.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-group-3529",
+          "label": "对齐到",
+          "en": "Snap To",
+          "submenu": true,
+          "accessKey": "T"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            514.0,
+            185.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            521.33,
+            185.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-group-22005",
+          "label": "参考线",
+          "en": "Guides",
+          "submenu": true
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            542.0,
+            185.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            549.33,
+            185.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-2967",
+          "label": "锁定切片",
+          "en": "Lock Slices",
+          "submenu": false,
+          "accessKey": "K"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            570.0,
+            185.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-2969",
+          "label": "清除切片",
+          "en": "Clear Slices",
+          "submenu": false,
+          "accessKey": "C"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            6.67,
+            162.67,
+            13.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            26.67,
+            152.67,
+            12.67
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            19.33,
+            47.33,
+            152.67,
+            12.67
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            19.33,
+            68.67,
+            162.67,
+            13.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            19.33,
+            88.67,
+            98.0,
+            12.67
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            20.0,
+            110.0,
+            82.67,
+            11.33
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            2.0,
+            129.33,
+            185.33,
+            0.67
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            19.33,
+            138.0,
+            151.33,
+            12.0
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            18.67,
+            157.33,
+            152.0,
+            12.67
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            19.33,
+            178.67,
+            152.0,
+            12.67
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            19.33,
+            199.33,
+            121.33,
+            12.67
+          ]
+        },
+        {
+          "index": 11,
+          "rect": [
+            19.33,
+            219.33,
+            121.33,
+            12.67
+          ]
+        },
+        {
+          "index": 12,
+          "rect": [
+            20.0,
+            242.0,
+            149.33,
+            9.33
+          ]
+        },
+        {
+          "index": 13,
+          "rect": [
+            19.33,
+            262.67,
+            32.67,
+            9.33
+          ]
+        },
+        {
+          "index": 14,
+          "rect": [
+            19.33,
+            282.0,
+            62.0,
+            12.0
+          ]
+        },
+        {
+          "index": 15,
+          "rect": [
+            19.33,
+            303.33,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "index": 16,
+          "rect": [
+            19.33,
+            324.0,
+            64.0,
+            12.0
+          ]
+        },
+        {
+          "index": 17,
+          "rect": [
+            19.33,
+            344.0,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "index": 18,
+          "rect": [
+            2.0,
+            364.0,
+            185.33,
+            1.33
+          ]
+        },
+        {
+          "index": 19,
+          "rect": [
+            19.33,
+            372.67,
+            162.67,
+            13.33
+          ]
+        },
+        {
+          "index": 20,
+          "rect": [
+            2.0,
+            392.0,
+            185.33,
+            1.33
+          ]
+        },
+        {
+          "index": 21,
+          "rect": [
+            7.33,
+            400.0,
+            163.33,
+            12.0
+          ]
+        },
+        {
+          "index": 22,
+          "rect": [
+            19.33,
+            420.67,
+            162.67,
+            14.67
+          ]
+        },
+        {
+          "index": 23,
+          "rect": [
+            2.0,
+            440.0,
+            185.33,
+            1.33
+          ]
+        },
+        {
+          "index": 24,
+          "rect": [
+            19.33,
+            449.33,
+            152.0,
+            12.0
+          ]
+        },
+        {
+          "index": 25,
+          "rect": [
+            2.0,
+            468.0,
+            185.33,
+            1.33
+          ]
+        },
+        {
+          "index": 26,
+          "rect": [
+            7.33,
+            477.33,
+            164.0,
+            12.0
+          ]
+        },
+        {
+          "index": 27,
+          "rect": [
+            19.33,
+            497.33,
+            162.67,
+            14.67
+          ]
+        },
+        {
+          "index": 28,
+          "rect": [
+            2.0,
+            517.33,
+            185.33,
+            0.67
+          ]
+        },
+        {
+          "index": 29,
+          "rect": [
+            19.33,
+            525.33,
+            162.67,
+            14.0
+          ]
+        },
+        {
+          "index": 30,
+          "rect": [
+            2.0,
+            545.33,
+            185.33,
+            0.67
+          ]
+        },
+        {
+          "index": 31,
+          "rect": [
+            19.33,
+            554.0,
+            62.0,
+            12.0
+          ]
+        },
+        {
+          "index": 32,
+          "rect": [
+            19.33,
+            574.0,
+            63.33,
+            12.0
+          ]
+        }
+      ],
+      "screenshot": "menu-view.png",
+      "menu": "ps:menu/view",
+      "fixture": "pixel"
+    },
+    {
+      "sizePx": [
+        376,
+        411
+      ],
+      "size": [
+        250.67,
+        274.0
+      ],
+      "origin": [
+        558.0,
+        22.67
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            246.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-2802",
+          "label": "自定...",
+          "en": "Custom",
+          "submenu": false,
+          "accessKey": "U"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            22.67,
+            246.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            30.0,
+            246.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "menu": "ps:menu/view-2803",
+          "label": "工作中的 CMYK",
+          "en": "CMYK",
+          "submenu": false,
+          "enSource": "色版名",
+          "accessKey": "C"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            50.67,
+            246.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-2804",
+          "label": "工作中的青版",
+          "en": "Cyan Plate",
+          "submenu": false,
+          "enSource": "色版名",
+          "accessKey": "Y"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            71.33,
+            246.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-2805",
+          "label": "工作中的洋红版",
+          "en": "Magenta Plate",
+          "submenu": false,
+          "enSource": "色版名",
+          "accessKey": "M"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            92.0,
+            246.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-2806",
+          "label": "工作中的黄版",
+          "en": "Yellow Plate",
+          "submenu": false,
+          "enSource": "色版名",
+          "accessKey": "W"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            112.67,
+            246.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-2807",
+          "label": "工作中的黑版",
+          "en": "Black Plate",
+          "submenu": false,
+          "enSource": "色版名",
+          "accessKey": "B"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            133.33,
+            246.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-2808",
+          "label": "工作中的 CMY 版",
+          "en": "CMY Plates",
+          "submenu": false,
+          "enSource": "色版名",
+          "accessKey": "P"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            154.0,
+            246.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            161.33,
+            246.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-2809",
+          "label": "旧版 Macintosh RGB (Gamma 1.8)",
+          "en": "Legacy Macintosh RGB (Gamma 1.8)",
+          "submenu": false,
+          "accessKey": "A"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            182.0,
+            246.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-2810",
+          "label": "Internet 标准 RGB (sRGB)",
+          "en": "Internet Standard RGB (sRGB)",
+          "submenu": false,
+          "accessKey": "S"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            202.67,
+            246.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-2811",
+          "label": "显示器 RGB",
+          "en": "Monitor RGB",
+          "submenu": false,
+          "accessKey": "O"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            223.33,
+            246.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            230.67,
+            246.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-2815",
+          "label": "色盲 - 红色盲型",
+          "en": "Color Blindness - Protanopia-type",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            251.33,
+            246.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-2816",
+          "label": "色盲 - 绿色盲型",
+          "en": "Color Blindness - Deuteranopia-type",
+          "submenu": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            20.0,
+            6.0,
+            46.0,
+            12.0
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            2.0,
+            26.0,
+            246.0,
+            1.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            7.33,
+            34.0,
+            112.0,
+            12.0
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            19.33,
+            54.67,
+            86.0,
+            12.67
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            19.33,
+            75.33,
+            103.33,
+            12.67
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            19.33,
+            96.0,
+            91.33,
+            12.0
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            19.33,
+            117.33,
+            86.0,
+            12.0
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            19.33,
+            138.0,
+            107.33,
+            12.0
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            2.0,
+            157.33,
+            246.0,
+            0.67
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            20.0,
+            166.0,
+            199.33,
+            12.0
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            20.0,
+            186.0,
+            148.67,
+            12.0
+          ]
+        },
+        {
+          "index": 11,
+          "rect": [
+            19.33,
+            208.0,
+            79.33,
+            11.33
+          ]
+        },
+        {
+          "index": 12,
+          "rect": [
+            2.0,
+            226.0,
+            246.0,
+            1.33
+          ]
+        },
+        {
+          "index": 13,
+          "rect": [
+            19.33,
+            234.67,
+            82.67,
+            12.0
+          ]
+        },
+        {
+          "index": 14,
+          "rect": [
+            19.33,
+            255.33,
+            82.67,
+            12.0
+          ]
+        }
+      ],
+      "screenshot": "menu-view-2800.png",
+      "menu": "ps:menu/view-group-2800",
+      "fixture": "pixel"
+    },
+    {
+      "sizePx": [
+        341,
+        358
+      ],
+      "size": [
+        227.33,
+        238.67
+      ],
+      "origin": [
+        558.0,
+        84.67
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            223.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-1202",
+          "label": "自定像素长宽比...",
+          "en": "Custom Pixel Aspect Ratio",
+          "submenu": false,
+          "accessKey": "C"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            223.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-1203",
+          "label": "删除像素长宽比...",
+          "en": "Delete Pixel Aspect Ratio",
+          "submenu": false,
+          "accessKey": "D"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            43.33,
+            223.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-1204",
+          "label": "复位像素长宽比...",
+          "en": "Reset Pixel Aspect Ratios",
+          "submenu": false,
+          "accessKey": "R"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            64.0,
+            223.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            71.33,
+            223.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "menu": "ps:menu/view-1205",
+          "label": "方形",
+          "en": "Square",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            92.0,
+            223.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-d677",
+          "label": "D1/DV NTSC(0.91)",
+          "en": "D1/DV NTSC (0.91)",
+          "submenu": false,
+          "enSource": "译名"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            112.67,
+            223.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-d676",
+          "label": "D1/DV PAL(1.09)",
+          "en": "D1/DV PAL (1.09)",
+          "submenu": false,
+          "enSource": "译名"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            133.33,
+            223.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-d675",
+          "label": "D1/DV NTSC 宽银幕(1.21)",
+          "en": "D1/DV NTSC Widescreen (1.21)",
+          "submenu": false,
+          "enSource": "译名"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            154.0,
+            223.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-d674",
+          "label": "HDV 1080/DVCPRO HD 720(1.33)",
+          "en": "HDV 1080/DVCPRO HD 720 (1.33)",
+          "submenu": false,
+          "enSource": "译名"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            174.67,
+            223.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-d673",
+          "label": "D1/DV PAL 宽银幕(1.46)",
+          "en": "D1/DV PAL Widescreen (1.46)",
+          "submenu": false,
+          "enSource": "译名"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            195.33,
+            223.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-d672",
+          "label": "变形 2:1(2)",
+          "en": "Anamorphic 2:1 (2)",
+          "submenu": false,
+          "enSource": "译名"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            216.0,
+            223.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-d671",
+          "label": "DVCPRO HD 1080(1.5)",
+          "en": "DVCPRO HD 1080 (1.5)",
+          "submenu": false,
+          "enSource": "译名"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            20.0,
+            5.33,
+            106.0,
+            12.67
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            18.67,
+            26.67,
+            108.0,
+            12.67
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            19.33,
+            47.33,
+            106.67,
+            12.67
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            2.0,
+            67.33,
+            223.33,
+            0.67
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            7.33,
+            75.33,
+            36.0,
+            12.0
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            20.0,
+            96.67,
+            105.33,
+            11.33
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            20.0,
+            118.0,
+            96.0,
+            11.33
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            20.0,
+            138.0,
+            139.33,
+            12.0
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            20.0,
+            158.67,
+            194.0,
+            11.33
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            20.0,
+            179.33,
+            130.67,
+            12.0
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            19.33,
+            200.0,
+            57.33,
+            12.0
+          ]
+        },
+        {
+          "index": 11,
+          "rect": [
+            20.0,
+            220.67,
+            129.33,
+            11.33
+          ]
+        }
+      ],
+      "screenshot": "menu-view-1201.png",
+      "menu": "ps:menu/view-group-1201",
+      "fixture": "pixel"
+    },
+    {
+      "sizePx": [
+        233,
+        99
+      ],
+      "size": [
+        155.33,
+        66.0
+      ],
+      "origin": [
+        558.0,
+        388.67
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            151.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "menu": "ps:menu/view-5991",
+          "label": "标准屏幕模式",
+          "en": "Standard Screen Mode",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            151.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-5992",
+          "label": "带有菜单栏的全屏模式",
+          "en": "Full Screen Mode With Menu Bar",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            43.33,
+            151.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-5993",
+          "label": "全屏模式",
+          "en": "Full Screen Mode",
+          "submenu": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            7.33,
+            6.0,
+            84.0,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            27.33,
+            120.0,
+            12.0
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            19.33,
+            48.0,
+            48.0,
+            11.33
+          ]
+        }
+      ],
+      "screenshot": "menu-view-5990.png",
+      "menu": "ps:menu/view-group-5990",
+      "fixture": "pixel"
+    },
+    {
+      "sizePx": [
+        280,
+        628
+      ],
+      "size": [
+        186.67,
+        418.67
+      ],
+      "origin": [
+        558.0,
+        437.33
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            182.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-3512",
+          "label": "图层边缘",
+          "en": "Layer Edges",
+          "submenu": false,
+          "accessKey": "E"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            182.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-3501",
+          "label": "选区边缘",
+          "en": "Selection Edges",
+          "submenu": false,
+          "accessKey": "S"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            43.33,
+            182.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-3502",
+          "label": "目标路径",
+          "en": "Target Path",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Shift+H"
+          ],
+          "accessKey": "P"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            64.0,
+            182.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-3504",
+          "label": "网格",
+          "en": "Grid",
+          "submenu": false,
+          "keys": [
+            "Ctrl+'"
+          ],
+          "accessKey": "G"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            84.67,
+            182.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-3503",
+          "label": "参考线",
+          "en": "Guides",
+          "submenu": false,
+          "keys": [
+            "Ctrl+;"
+          ],
+          "accessKey": "U"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            105.33,
+            182.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": true,
+          "menu": "ps:menu/view-3536",
+          "label": "画布参考线",
+          "en": "Canvas Guides",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            126.0,
+            182.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": true,
+          "menu": "ps:menu/view-3533",
+          "label": "画板参考线",
+          "en": "Artboard Guides",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            146.67,
+            182.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": true,
+          "menu": "ps:menu/view-3535",
+          "label": "画板名称",
+          "en": "Artboard Names",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            167.33,
+            182.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-3513",
+          "label": "数量",
+          "en": "Count",
+          "submenu": false,
+          "accessKey": "C"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            188.0,
+            182.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "menu": "ps:menu/view-3511",
+          "label": "智能参考线",
+          "en": "Smart Guides",
+          "submenu": false,
+          "accessKey": "M"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            208.67,
+            182.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-3505",
+          "label": "切片",
+          "en": "Slices",
+          "submenu": false,
+          "accessKey": "L"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            229.33,
+            182.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-3506",
+          "label": "注释",
+          "en": "Notes",
+          "submenu": false,
+          "accessKey": "O"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            250.0,
+            182.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "menu": "ps:menu/view-3514",
+          "label": "像素网格",
+          "en": "Pixel Grid",
+          "submenu": false,
+          "accessKey": "X"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            270.67,
+            182.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-3532",
+          "label": "图案预览拼贴边界",
+          "en": "Pattern Preview Tile Bounds",
+          "submenu": false,
+          "accessKey": "P"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            291.33,
+            182.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            298.67,
+            182.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-3517",
+          "label": "网格",
+          "en": "Mesh",
+          "submenu": false,
+          "accessKey": "H"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            319.33,
+            182.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-3585",
+          "label": "编辑图钉",
+          "en": "Edit Pins",
+          "submenu": false
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            340.0,
+            182.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            347.33,
+            182.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-3507",
+          "label": "全部",
+          "en": "All",
+          "submenu": false,
+          "accessKey": "A"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            368.0,
+            182.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-3508",
+          "label": "无",
+          "en": "None",
+          "submenu": false,
+          "accessKey": "N"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            388.67,
+            182.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            396.0,
+            182.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-3510",
+          "label": "显示额外选项...",
+          "en": "Show Extras Options",
+          "submenu": false,
+          "accessKey": "I"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            6.0,
+            61.33,
+            12.0
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            27.33,
+            61.33,
+            12.0
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            20.67,
+            48.0,
+            146.67,
+            12.0
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            20.0,
+            68.0,
+            147.33,
+            12.0
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            19.33,
+            89.33,
+            148.67,
+            12.0
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            7.33,
+            109.33,
+            72.67,
+            12.0
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            7.33,
+            130.0,
+            72.67,
+            11.33
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            7.33,
+            151.33,
+            60.0,
+            11.33
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            19.33,
+            172.0,
+            39.33,
+            12.0
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            7.33,
+            191.33,
+            91.33,
+            12.67
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            19.33,
+            213.33,
+            37.33,
+            12.0
+          ]
+        },
+        {
+          "index": 11,
+          "rect": [
+            19.33,
+            234.0,
+            41.33,
+            12.0
+          ]
+        },
+        {
+          "index": 12,
+          "rect": [
+            7.33,
+            253.33,
+            75.33,
+            12.67
+          ]
+        },
+        {
+          "index": 13,
+          "rect": [
+            19.33,
+            275.33,
+            110.0,
+            12.0
+          ]
+        },
+        {
+          "index": 14,
+          "rect": [
+            2.0,
+            294.0,
+            182.0,
+            1.33
+          ]
+        },
+        {
+          "index": 15,
+          "rect": [
+            20.0,
+            303.33,
+            39.33,
+            12.0
+          ]
+        },
+        {
+          "index": 16,
+          "rect": [
+            19.33,
+            323.33,
+            48.0,
+            12.0
+          ]
+        },
+        {
+          "index": 17,
+          "rect": [
+            2.0,
+            343.33,
+            182.0,
+            0.67
+          ]
+        },
+        {
+          "index": 18,
+          "rect": [
+            19.33,
+            352.0,
+            39.33,
+            12.0
+          ]
+        },
+        {
+          "index": 19,
+          "rect": [
+            19.33,
+            372.67,
+            29.33,
+            11.33
+          ]
+        },
+        {
+          "index": 20,
+          "rect": [
+            2.0,
+            392.0,
+            182.0,
+            1.33
+          ]
+        },
+        {
+          "index": 21,
+          "rect": [
+            19.33,
+            400.0,
+            89.33,
+            12.0
+          ]
+        }
+      ],
+      "screenshot": "menu-view-3509.png",
+      "menu": "ps:menu/view-group-3509",
+      "fixture": "pixel"
+    },
+    {
+      "sizePx": [
+        151,
+        234
+      ],
+      "size": [
+        100.67,
+        156.0
+      ],
+      "origin": [
+        558.0,
+        514.0
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            96.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "menu": "ps:menu/view-3521",
+          "label": "参考线",
+          "en": "Guides",
+          "submenu": false,
+          "accessKey": "G"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            96.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": true,
+          "menu": "ps:menu/view-3522",
+          "label": "网格",
+          "en": "Grid",
+          "submenu": false,
+          "accessKey": "R"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            43.33,
+            96.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "menu": "ps:menu/view-3530",
+          "label": "图层",
+          "en": "Layers",
+          "submenu": false,
+          "accessKey": "L"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            64.0,
+            96.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": true,
+          "menu": "ps:menu/view-3523",
+          "label": "切片",
+          "en": "Slices",
+          "submenu": false,
+          "accessKey": "S"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            84.67,
+            96.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "menu": "ps:menu/view-3524",
+          "label": "文档边界",
+          "en": "Document Bounds",
+          "submenu": false,
+          "accessKey": "D"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            105.33,
+            96.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            112.67,
+            96.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-3527",
+          "label": "全部",
+          "en": "All",
+          "submenu": false,
+          "accessKey": "A"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            133.33,
+            96.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-3528",
+          "label": "无",
+          "en": "None",
+          "submenu": false,
+          "accessKey": "N"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            7.33,
+            6.0,
+            63.33,
+            12.0
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            7.33,
+            27.33,
+            51.33,
+            12.0
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            7.33,
+            48.67,
+            49.33,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            7.33,
+            68.0,
+            49.33,
+            12.0
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            7.33,
+            88.67,
+            76.0,
+            12.67
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            2.0,
+            108.0,
+            96.0,
+            1.33
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            19.33,
+            117.33,
+            39.33,
+            12.0
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            19.33,
+            138.67,
+            29.33,
+            11.33
+          ]
+        }
+      ],
+      "screenshot": "menu-view-3529.png",
+      "menu": "ps:menu/view-group-3529",
+      "fixture": "pixel"
+    },
+    {
+      "sizePx": [
+        277,
+        285
+      ],
+      "size": [
+        184.67,
+        190.0
+      ],
+      "origin": [
+        558.0,
+        542.0
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            180.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-22003",
+          "label": "编辑所选参考线",
+          "en": "Edit Selected Guides",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            180.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-2940",
+          "label": "锁定参考线",
+          "en": "Lock Guides",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Alt+;"
+          ],
+          "accessKey": "G"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            43.33,
+            180.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-2950",
+          "label": "清除参考线",
+          "en": "Clear Guides",
+          "submenu": false,
+          "accessKey": "D"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            64.0,
+            180.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-22004",
+          "label": "清除所选参考线",
+          "en": "Clear Selected Guides",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            84.67,
+            180.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-2952",
+          "label": "清除所选画板参考线",
+          "en": "Clear Selected Artboard Guides",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            105.33,
+            180.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/view-2953",
+          "label": "清除画布参考线",
+          "en": "Clear Canvas Guides",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            126.0,
+            180.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-5613",
+          "label": "新建参考线...",
+          "en": "New Guide",
+          "submenu": false,
+          "accessKey": "E"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            146.67,
+            180.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-5614",
+          "label": "新建参考线版面...",
+          "en": "New Guide Layout",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            167.33,
+            180.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/view-5615",
+          "label": "通过形状新建参考线",
+          "en": "New Guides From Shape",
+          "submenu": false,
+          "accessKey": "A"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            5.33,
+            84.67,
+            12.0
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            27.33,
+            146.67,
+            12.0
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            19.33,
+            48.0,
+            76.0,
+            12.0
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            19.33,
+            68.0,
+            84.67,
+            11.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            19.33,
+            89.33,
+            108.67,
+            11.33
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            19.33,
+            109.33,
+            84.67,
+            12.0
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            18.67,
+            130.0,
+            81.33,
+            12.0
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            18.67,
+            151.33,
+            91.33,
+            11.33
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            19.33,
+            172.0,
+            123.33,
+            12.0
+          ]
+        }
+      ],
+      "screenshot": "menu-view-22005.png",
+      "menu": "ps:menu/view-group-22005",
+      "fixture": "pixel"
+    }
+  ]
+}
