@@ -84,7 +84,8 @@
             16.0,
             723.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -122,7 +123,8 @@
             765.33,
             9.33,
             9.33
-          ]
+          ],
+          "en": "Fill"
         },
         {
           "label": "描边",
@@ -131,7 +133,8 @@
             765.33,
             9.33,
             9.33
-          ]
+          ],
+          "en": "Stroke"
         },
         {
           "label": "载入选区",
@@ -140,7 +143,8 @@
             764.67,
             10.67,
             10.67
-          ]
+          ],
+          "en": "Load Selection"
         },
         {
           "label": "工作路径",
@@ -149,7 +153,8 @@
             763.33,
             13.33,
             13.33
-          ]
+          ],
+          "en": "Work Path"
         },
         {
           "label": "蒙版",
@@ -158,7 +163,8 @@
             764.67,
             12.67,
             10.0
-          ]
+          ],
+          "en": "Mask"
         },
         {
           "label": "新建",
@@ -167,7 +173,8 @@
             764.0,
             11.33,
             12.0
-          ]
+          ],
+          "en": "New"
         },
         {
           "label": "删除",
@@ -176,6 +183,112 @@
             764.0,
             10.67,
             12.0
+          ],
+          "en": "Delete"
+        }
+      ],
+      "containers": [
+        {
+          "label": "图层标签底色",
+          "en": "Layers Tab Background",
+          "rect": [
+            1.33,
+            1.33,
+            38.67,
+            26.67
+          ],
+          "background": "#262626",
+          "selected": false
+        },
+        {
+          "label": "通道标签底色",
+          "en": "Channels Tab Background",
+          "rect": [
+            41.33,
+            1.33,
+            38.67,
+            26.67
+          ],
+          "background": "#262626",
+          "selected": false
+        },
+        {
+          "label": "路径标签底色",
+          "en": "Paths Tab Background",
+          "rect": [
+            81.33,
+            1.33,
+            38.67,
+            26.67
+          ],
+          "background": "#323232",
+          "selected": true
+        },
+        {
+          "label": "列表空白部分",
+          "en": "Empty List Area",
+          "rect": [
+            0.67,
+            34.0,
+            305.33,
+            723.33
+          ],
+          "background": "#2B2B2B"
+        },
+        {
+          "label": "底栏",
+          "en": "Footer",
+          "rect": [
+            0.67,
+            758.67,
+            321.33,
+            24.0
+          ],
+          "background": "#323232"
+        }
+      ],
+      "ink": [
+        {
+          "label": "图层文字",
+          "en": "Layers Label",
+          "rect": [
+            10.67,
+            8.0,
+            22.0,
+            10.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "通道文字",
+          "en": "Channels Label",
+          "rect": [
+            50.0,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "路径文字",
+          "en": "Paths Label",
+          "rect": [
+            90.0,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            306.67,
+            11.33,
+            10.0,
+            7.33
           ]
         }
       ]
@@ -199,7 +312,8 @@
             16.0,
             723.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -237,7 +351,8 @@
             765.33,
             9.33,
             9.33
-          ]
+          ],
+          "en": "Fill"
         },
         {
           "label": "描边",
@@ -246,7 +361,8 @@
             765.33,
             9.33,
             9.33
-          ]
+          ],
+          "en": "Stroke"
         },
         {
           "label": "载入选区",
@@ -255,7 +371,8 @@
             764.67,
             10.67,
             10.67
-          ]
+          ],
+          "en": "Load Selection"
         },
         {
           "label": "工作路径",
@@ -264,7 +381,8 @@
             763.33,
             13.33,
             13.33
-          ]
+          ],
+          "en": "Work Path"
         },
         {
           "label": "蒙版",
@@ -273,7 +391,8 @@
             764.67,
             12.67,
             10.0
-          ]
+          ],
+          "en": "Mask"
         },
         {
           "label": "新建",
@@ -282,7 +401,8 @@
             764.0,
             11.33,
             12.0
-          ]
+          ],
+          "en": "New"
         },
         {
           "label": "删除",
@@ -291,6 +411,112 @@
             764.0,
             10.67,
             12.0
+          ],
+          "en": "Delete"
+        }
+      ],
+      "containers": [
+        {
+          "label": "图层标签底色",
+          "en": "Layers Tab Background",
+          "rect": [
+            1.33,
+            1.33,
+            38.67,
+            26.67
+          ],
+          "background": "#262626",
+          "selected": false
+        },
+        {
+          "label": "通道标签底色",
+          "en": "Channels Tab Background",
+          "rect": [
+            41.33,
+            1.33,
+            38.67,
+            26.67
+          ],
+          "background": "#262626",
+          "selected": false
+        },
+        {
+          "label": "路径标签底色",
+          "en": "Paths Tab Background",
+          "rect": [
+            81.33,
+            1.33,
+            38.67,
+            26.67
+          ],
+          "background": "#323232",
+          "selected": true
+        },
+        {
+          "label": "列表空白部分",
+          "en": "Empty List Area",
+          "rect": [
+            0.67,
+            34.0,
+            245.33,
+            723.33
+          ],
+          "background": "#2B2B2B"
+        },
+        {
+          "label": "底栏",
+          "en": "Footer",
+          "rect": [
+            0.67,
+            758.67,
+            261.33,
+            24.0
+          ],
+          "background": "#323232"
+        }
+      ],
+      "ink": [
+        {
+          "label": "图层文字",
+          "en": "Layers Label",
+          "rect": [
+            10.67,
+            8.0,
+            22.0,
+            10.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "通道文字",
+          "en": "Channels Label",
+          "rect": [
+            50.0,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "路径文字",
+          "en": "Paths Label",
+          "rect": [
+            90.0,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            246.67,
+            11.33,
+            10.0,
+            7.33
           ]
         }
       ]
@@ -314,7 +540,8 @@
             16.0,
             723.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -352,7 +579,8 @@
             765.33,
             9.33,
             9.33
-          ]
+          ],
+          "en": "Fill"
         },
         {
           "label": "描边",
@@ -361,7 +589,8 @@
             765.33,
             9.33,
             9.33
-          ]
+          ],
+          "en": "Stroke"
         },
         {
           "label": "载入选区",
@@ -370,7 +599,8 @@
             764.67,
             10.67,
             10.67
-          ]
+          ],
+          "en": "Load Selection"
         },
         {
           "label": "工作路径",
@@ -379,7 +609,8 @@
             763.33,
             13.33,
             13.33
-          ]
+          ],
+          "en": "Work Path"
         },
         {
           "label": "蒙版",
@@ -388,7 +619,8 @@
             764.67,
             12.67,
             10.0
-          ]
+          ],
+          "en": "Mask"
         },
         {
           "label": "新建",
@@ -397,7 +629,8 @@
             764.0,
             11.33,
             12.0
-          ]
+          ],
+          "en": "New"
         },
         {
           "label": "删除",
@@ -406,6 +639,112 @@
             764.0,
             10.67,
             12.0
+          ],
+          "en": "Delete"
+        }
+      ],
+      "containers": [
+        {
+          "label": "图层标签底色",
+          "en": "Layers Tab Background",
+          "rect": [
+            1.33,
+            1.33,
+            38.67,
+            26.67
+          ],
+          "background": "#262626",
+          "selected": false
+        },
+        {
+          "label": "通道标签底色",
+          "en": "Channels Tab Background",
+          "rect": [
+            41.33,
+            1.33,
+            38.67,
+            26.67
+          ],
+          "background": "#262626",
+          "selected": false
+        },
+        {
+          "label": "路径标签底色",
+          "en": "Paths Tab Background",
+          "rect": [
+            81.33,
+            1.33,
+            38.67,
+            26.67
+          ],
+          "background": "#323232",
+          "selected": true
+        },
+        {
+          "label": "列表空白部分",
+          "en": "Empty List Area",
+          "rect": [
+            0.67,
+            34.0,
+            547.33,
+            723.33
+          ],
+          "background": "#2B2B2B"
+        },
+        {
+          "label": "底栏",
+          "en": "Footer",
+          "rect": [
+            0.67,
+            758.67,
+            563.33,
+            24.0
+          ],
+          "background": "#323232"
+        }
+      ],
+      "ink": [
+        {
+          "label": "图层文字",
+          "en": "Layers Label",
+          "rect": [
+            10.67,
+            8.0,
+            22.0,
+            10.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "通道文字",
+          "en": "Channels Label",
+          "rect": [
+            50.0,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "路径文字",
+          "en": "Paths Label",
+          "rect": [
+            90.0,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            548.67,
+            11.33,
+            10.0,
+            7.33
           ]
         }
       ]
