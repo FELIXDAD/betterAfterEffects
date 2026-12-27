@@ -1,0 +1,64 @@
+name: tmp photo trial
+on: { push: { branches: ['tmp/photo-trial*'] } }
+permissions: { contents: read }
+env: { CARGO_TERM_COLOR: never, CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: line-tables-only, CARGO_PROFILE_RELEASE_LTO: 'false', CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16' }
+jobs:
+  route:
+    runs-on: windows-latest
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with: { shared-key: tmp-photo-trial, save-if: true }
+      - name: Package
+        run: cargo xtask dist --app bps --trial 2026-12-28
+      - name: A picture
+        run: |
+          cargo run --release -p bae-interop-photo --example samples -- samples
+          cargo build --release -p bae-interop-photo --example through
+          copy target/release/examples/through.exe samples/through.exe
+      - name: The route
+        shell: pwsh
+        run: |
+          $zip = (Get-ChildItem target/dist -Filter 'BPS-*-windows.zip')[0].FullName
+          Expand-Archive -LiteralPath $zip -DestinationPath program
+          Get-Content -Encoding utf8 'program/先看这个.txt'
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          pip install pillow comtypes --quiet
+          $env:PYTHONUTF8 = '1'
+          $bad = 0
+          foreach ($lang in 'en', 'zh') {
+            python -u tools/windows/photo_route.py program/bps.exe out/$lang samples/bps-1-layers.psd --lang $lang 2>&1 | Tee-Object out-$lang.txt
+            if ($LASTEXITCODE -ne 0) { $bad = 1 }
+          }
+          exit $bad
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: bps-route
+          path: |
+            out/**/*.png
+            out/**/*.txt
+            out/*/saved.psd
+            samples/*.psd
+            samples/through.exe
+            out-*.txt
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: bps-trial, path: target/dist/BPS-*-windows.zip, retention-days: 14 }
+      - name: The whole workspace compiles
+        if: ${{ !cancelled() }}
+        run: cargo check --workspace --all-targets --locked
+      - name: Shell, panels, model
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          cargo test --no-fail-fast -p bae-shell -p bae-ui --lib -- own_step undo home says_why not_taken
+          cargo test --no-fail-fast -p bae-ui-panels --lib
+          cargo test -p bae-model --test document
+      - name: BPS, with the shaders of D3D12
+        if: ${{ !cancelled() }}
+        env: { BAE_REQUIRE_GPU: '1' }
+        run: cargo test --no-fail-fast -p bae-ui-photo -p bae-photo -p bps -- --nocapture --test-threads=1 --skip pictures
