@@ -3171,6 +3171,7 @@ fn drawing(fx: &Fx, panel: &mut dyn Panel) -> Vec<String> {
 #[test]
 fn same_picture_as_before() {
     let mut fx = Fx::new();
+    bae_ui::theme::apply(&fx.ctx);
     fx.comp_with_layer();
     let dir = tempfile::tempdir().unwrap();
     let (ae, user) = (dir.path().join("ae"), dir.path().join("user"));
@@ -3210,6 +3211,7 @@ fn same_picture_as_before() {
 #[test]
 fn how_long_a_frame_takes() {
     let mut fx = Fx::new();
+    bae_ui::theme::apply(&fx.ctx);
     fx.comp_with_layer();
     let dir = tempfile::tempdir().unwrap();
     let (ae, user) = (dir.path().join("ae"), dir.path().join("user"));
