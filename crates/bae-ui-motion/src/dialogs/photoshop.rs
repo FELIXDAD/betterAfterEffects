@@ -262,20 +262,6 @@ impl PhotoshopDialog {
     }
 }
 
-/// A script's import of the layered file at `path` as a composition: what
-/// `item.import_photoshop` takes, its layer styles editable.
-pub(crate) fn script_photoshop(
-    path: &std::path::Path,
-    kind: ImportKind,
-) -> Result<serde_json::Value, String> {
-    let document = bae_import::photoshop::read(path)?;
-    let defaults = ImportDefaults::default();
-    Ok(serde_json::json!({
-        "file": path, "document": document, "kind": kind, "editable": true, "ignore_styles": false,
-        "fps": defaults.sequence_fps, "duration": defaults.still_duration, "parent": "/",
-    }))
-}
-
 fn label(kind: ImportKind) -> &'static str {
     match kind {
         ImportKind::Footage => "Footage",

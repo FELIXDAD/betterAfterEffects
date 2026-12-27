@@ -100,6 +100,10 @@ pub fn project_working_space(stage: &bae_model::Stage) -> bae_color::WorkingSpac
         flag("linearize"),
         flag("blend_colors_using_gamma_1"),
     );
+    space.uncompensated = matches!(
+        value("ae:compensateForSceneReferredProfiles"),
+        Some(Value::Bool(false))
+    );
     // AE has 2.2 and 2.4 (a new project's) for a project with no working space;
     // with OCIO color management it takes files' numbers as they are.
     let ocio = matches!(value("ae:colorManagement"),
@@ -1011,6 +1015,10 @@ pub struct FootageColor {
     /// Nothing is clipped in projects of 8 and 16 bits either: the picture of
     /// an environment light (AE 26.2.1).
     pub whole: bool,
+    /// The colours under its transparent pixels are wanted
+    /// ([`crate::Effect::takes_hidden_colors`]): its pictures are not multiplied with
+    /// their alpha.
+    pub hidden: bool,
 }
 
 /// Interpret Footage ▸ Alpha (AE): ignore it, straight (unmatted), or
@@ -1061,6 +1069,7 @@ impl FootageColor {
             invert_alpha,
             matte,
             whole: false,
+            hidden: false,
         })
     }
 

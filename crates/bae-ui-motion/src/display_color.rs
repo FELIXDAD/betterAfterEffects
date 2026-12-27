@@ -132,7 +132,7 @@ fn transform(
         // display colour management off) count as sRGB, as they are shown
         // on an SDR display.
         let buffer = (working.is_managed() && managed)
-            .then(|| working.buffer_space())
+            .then(|| working.profile_space())
             .flatten()
             .unwrap_or(builtin::SRGB);
         let target = space_of(extended);
@@ -158,7 +158,7 @@ fn transform(
             .display_transform()
             .ok()?,
         Some((output, shown_as)) => {
-            let buffer = working.buffer_space()?;
+            let buffer = working.profile_space()?;
             let shown = shown_as.unwrap_or_else(|| output.clone());
             buffer
                 .transform_to(&output)

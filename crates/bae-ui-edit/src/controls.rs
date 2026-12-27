@@ -987,6 +987,45 @@ mod tests {
         }
     }
 
+    /// An effect only clips have shows its parameters and is reset, though no registry has it.
+    #[test]
+    fn effects_only_clips_have_are_known() {
+        let (mut stage, mut session, clip) = cut();
+        let app = &mut bae_app::AppBuilder::new();
+        let known = EffectRegistries {
+            defs: app.registry(),
+            infos: app.registry(),
+        };
+        let mut commands = CommandRegistry::new();
+        bae_motion::effect::register_effect_commands(&mut commands, known.defs.clone());
+        let author = AuthorId::new("user:test").unwrap();
+        for name in bae_interop_edit::AS_PREMIERE {
+            let def = known.def(name).expect(name);
+            let applied = json!({"match_name": name, "layers": [clip], "definition": def});
+            let done = commands.execute(&mut stage, &author, "effect.apply", applied);
+            let effect = done.expect(name).output["effects"][0].clone();
+            session.sync(&stage);
+            let clips = shown(&session).unwrap();
+            let all = parts(&stage, &session, Some(&known), &clips);
+            let of = all[0].all.iter().find(|c| c.match_name == name).unwrap();
+            assert_eq!(json!(of.prim), effect);
+            assert!(!of.def.as_ref().unwrap().params.is_empty(), "{name}");
+
+            let resources = bae_app::Resources::default();
+            let id = PanelId::from("edit_effect_controls");
+            let mut requests = PanelRequests::default();
+            let mut cx = PanelContext::new(&id, "", &stage, &author, &resources, &mut requests);
+            let reset = Do::Reset {
+                of,
+                now: Time::ZERO,
+            };
+            bae_ui_panels::effect_controls::do_it(&mut cx, Time::ZERO, reset);
+            let asked = requests.invocations.remove(0);
+            let done = commands.execute(&mut stage, &author, asked.id.as_str(), asked.params);
+            done.unwrap_or_else(|e| panic!("{name}: {e}"));
+        }
+    }
+
     /// What is reset is not said any more: the clip is in the middle of whatever size the sequence
     /// has. With keyframes the usual value is one of them.
     #[test]

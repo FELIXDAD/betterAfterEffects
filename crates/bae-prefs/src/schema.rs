@@ -347,6 +347,8 @@ pub static HIDDEN: &[Pref] = &[
         "Allow Agents to Connect (MCP)",
         true,
     ),
+    // BAE: the folders added on the page Plug-in & Script Folders, one on each line.
+    text(crate::keys::ADDED_FOLDERS, "Added Folders", ""),
 ];
 
 /// Label names in label order (index 0 is None).

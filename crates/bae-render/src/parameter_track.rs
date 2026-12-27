@@ -286,6 +286,8 @@ mod tests {
             input_opaque: false,
             input_all: None,
             transition: None,
+            hidden_colors: false,
+            input_rect: None,
             layer_kind: crate::effect::LayerKind::Av,
             comp_background: [0.0, 0.0, 0.0, 1.0],
             layer_time_scale: 1.,

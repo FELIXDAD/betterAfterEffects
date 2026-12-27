@@ -89,6 +89,13 @@ panel test.pages "Pages" "分页"
     tab "Glow" "发光" check=glow
       number wide "Wide:" "多宽：" 0..100
 
+panel test.list "Files" "文件"
+  list files "Files" "文件"
+    - seen "Seen" "可见" icon=Eye wide=26 bare
+    - name "Name" "名称"
+    - size "Size" "大小" wide=80
+  button clear "Clear" "清除"
+
 panel test.tools "Tools" "工具" cell=32
   slot
     tool pick "Pick" "选择" icon=Selection
@@ -129,6 +136,7 @@ fn a_table_is_read_as_it_is_written() {
             ("test.all", Place::Panel),
             ("test.columns", Place::Panel),
             ("test.pages", Place::Panel),
+            ("test.list", Place::Panel),
             ("test.tools", Place::Panel),
             ("test.offset", Place::Dialog),
             ("test.bar", Place::Bar)
@@ -269,6 +277,8 @@ struct Seen {
     resources: Resources,
     time: f64,
     named: Vec<(String, Rect, bool)>,
+    /// What is held down.
+    keys: Modifiers,
 }
 
 type Drawn<'d> = &'d mut dyn FnMut(&mut Ui, &mut PanelContext<'_>);
@@ -285,10 +295,12 @@ impl Seen {
             resources: Resources::new(),
             time: 0.0,
             named: Vec::new(),
+            keys: Modifiers::NONE,
         }
     }
 
-    fn frame(&mut self, events: Vec<Event>, draw: Drawn<'_>) -> Vec<Invocation> {
+    fn frame(&mut self, mut events: Vec<Event>, draw: Drawn<'_>) -> Vec<Invocation> {
+        events.insert(0, Event::ModifiersChanged(self.keys));
         let mut requests = PanelRequests::default();
         let id = PanelId::new("test");
         self.time += 0.05;
@@ -914,4 +926,112 @@ fn a_narrow_panel_has_room_for_all() {
     let opened = seen.click("Open...", &mut draw);
     assert_eq!(opened.len(), 1);
     assert_eq!(opened[0].id, "test.narrow");
+}
+
+/// A list with a thousand rows, of which every other one is off.
+#[derive(Default)]
+struct Listing {
+    selected: Vec<String>,
+    did: Vec<Listed>,
+    asked: std::cell::Cell<usize>,
+}
+
+impl Side for Listing {
+    fn is(&self, _: &PanelContext<'_>, _: &Part) -> Is {
+        Is::Now(Value::On(false))
+    }
+
+    fn set(&mut self, _: &mut PanelContext<'_>, _: &Part, _: Value, _: Step) {}
+
+    fn rows(&self, _: &PanelContext<'_>, _: &Part) -> usize {
+        1000
+    }
+
+    fn row(&self, _: &PanelContext<'_>, _: &Part, i: usize) -> Row {
+        self.asked.set(self.asked.get() + 1);
+        let id = format!("r{i}");
+        Row {
+            cells: vec![Cell::On(i == 0), format!("Row {i}").into(), "1 KB".into()],
+            selected: self.selected.contains(&id),
+            open: (i == 1).then_some(false),
+            off: i == 5,
+            id,
+            ..Row::default()
+        }
+    }
+
+    fn listed(&mut self, _: &mut PanelContext<'_>, _: &Part, did: Listed) {
+        if let Listed::Select(ids) = &did {
+            self.selected.clone_from(ids);
+        }
+        self.did.push(did);
+    }
+}
+
+#[test]
+fn a_list_has_rows() {
+    let window = tables().get("test.list").unwrap();
+    let mut seen = Seen::new();
+    let mut side = Listing::default();
+    for _ in 0..3 {
+        side.asked.set(0);
+        seen.frame(vec![], &mut |ui, cx| show(ui, cx, window, &mut side));
+    }
+    // Down to the end of the window, with room for the button; nobody asks for what is not seen.
+    let button = seen.of("Clear").0;
+    assert!(
+        button.bottom() > 860.0 && button.bottom() < 900.0,
+        "{button:?}"
+    );
+    assert!((30..60).contains(&side.asked.get()), "{}", side.asked.get());
+    let click = |seen: &mut Seen, side: &mut Listing, name: &str, keys: Modifiers| {
+        let at = seen.of(name).0.center();
+        // (Two clicks in one place are something else.)
+        seen.time += 1.0;
+        let press = |pressed| Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: keys,
+        };
+        for events in [
+            vec![Event::PointerMoved(at), press(true)],
+            vec![press(false)],
+            vec![],
+        ] {
+            seen.keys = keys;
+            seen.frame(events, &mut |ui, cx| show(ui, cx, window, side));
+        }
+        seen.keys = Modifiers::NONE;
+        std::mem::take(&mut side.did)
+    };
+    let ids = |ids: &[&str]| {
+        vec![Listed::Select(
+            ids.iter().map(|i| (*i).to_owned()).collect(),
+        )]
+    };
+    let row = |i: usize| format!("Row {i}, 1 KB");
+    let none = Modifiers::NONE;
+    assert_eq!(click(&mut seen, &mut side, &row(2), none), ids(&["r2"]));
+    assert_eq!(
+        click(&mut seen, &mut side, &row(4), Modifiers::COMMAND),
+        ids(&["r2", "r4"])
+    );
+    let through = click(&mut seen, &mut side, &row(7), Modifiers::SHIFT);
+    assert_eq!(through, ids(&["r4", "r6", "r7"]));
+    assert_eq!(click(&mut seen, &mut side, &row(5), none), []);
+    let title = click(&mut seen, &mut side, "Name", none);
+    assert_eq!(title, [Listed::Title("name")]);
+    let open = click(&mut seen, &mut side, "Row 1", none);
+    let row = "r1".to_owned();
+    assert_eq!(open, [Listed::Open { row, open: true }]);
+    // The first of the switches, and the row is not selected by it.
+    let at = seen
+        .named
+        .iter()
+        .find(|(n, r, _)| n == "Seen" && r.width() < 40.0 && r.top() > 30.0);
+    let at = at.unwrap().1.center();
+    seen.click_at(at, &mut |ui, cx| show(ui, cx, window, &mut side));
+    let (row, column, on) = ("r0".to_owned(), "seen", false);
+    assert_eq!(side.did, [Listed::Switch { row, column, on }]);
 }

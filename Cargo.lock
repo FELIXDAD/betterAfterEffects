@@ -590,6 +590,7 @@ dependencies = [
  "rayon",
  "serde",
  "serde_json",
+ "tempfile",
  "tracing",
 ]
 
@@ -602,6 +603,7 @@ dependencies = [
  "bae-platform",
  "serde",
  "serde_json",
+ "tempfile",
  "tracing",
 ]
 
@@ -850,6 +852,34 @@ dependencies = [
  "wgpu-hal",
  "wgpu-types",
  "windows",
+]
+
+[[package]]
+name = "bae-host"
+version = "0.2.5"
+dependencies = [
+ "anyhow",
+ "bae-aex",
+ "bae-app",
+ "bae-catalog",
+ "bae-effects",
+ "bae-i18n",
+ "bae-import",
+ "bae-interop-ae",
+ "bae-media",
+ "bae-model",
+ "bae-motion",
+ "bae-package",
+ "bae-platform",
+ "bae-prefs",
+ "bae-sync",
+ "bae-text",
+ "flate2",
+ "libc",
+ "serde_json",
+ "tempfile",
+ "tracing",
+ "zip",
 ]
 
 [[package]]
@@ -1249,6 +1279,7 @@ dependencies = [
  "bae-cep",
  "bae-effects",
  "bae-gpu",
+ "bae-host",
  "bae-hub",
  "bae-import",
  "bae-interop-ae",

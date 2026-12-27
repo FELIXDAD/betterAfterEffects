@@ -5,7 +5,7 @@
 //! [`crate::EffectsModule`] publishes them: a program with the effects has all of this,
 //! whatever else it is made of.
 
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 
 use bae_app::{Registry, Resources};
 use bae_model::{EffectDef, EffectParamDef, ParamKind};
@@ -32,13 +32,32 @@ impl std::fmt::Debug for EffectRegistries {
 impl EffectRegistries {
     /// The definition of `match_name`.
     pub fn def(&self, match_name: &str) -> Option<Arc<EffectDef>> {
-        self.defs.get(&registry_id(match_name))
+        let known = self.defs.get(&registry_id(match_name));
+        known.or_else(|| clip_only(match_name))
     }
 
     /// The catalog entry of `match_name` (built-in effects).
     pub fn info(&self, match_name: &str) -> Option<Arc<EffectInfo>> {
-        self.infos.get(&registry_id(match_name))
+        let known = self.infos.get(&registry_id(match_name));
+        known.or_else(|| Some(own(match_name)?.1.clone()))
     }
+}
+
+/// The definition of an effect only clips have ([`crate::premiere::own`]). One of them is known
+/// wherever its project is opened, but no list of effects for layers has it, so it is not in the
+/// registries.
+pub fn clip_only(match_name: &str) -> Option<Arc<EffectDef>> {
+    Some(own(match_name)?.0.clone())
+}
+
+fn own(match_name: &str) -> Option<&'static (Arc<EffectDef>, Arc<EffectInfo>)> {
+    static OWN: OnceLock<Vec<(Arc<EffectDef>, Arc<EffectInfo>)>> = OnceLock::new();
+    let own = OWN.get_or_init(|| {
+        let own = crate::premiere::own().iter();
+        own.map(|e| (Arc::new(e.def().clone()), Arc::new(e.info.clone())))
+            .collect()
+    });
+    own.iter().find(|(_, info)| info.match_name == match_name)
 }
 
 /// The registries every panel sees; also kept process-wide for code without
@@ -208,4 +227,28 @@ pub fn ae_effect_lookup(
         })?;
         Some((*def).clone())
     }
+}
+
+/// Whether the UI shows Chinese.
+pub fn chinese() -> bool {
+    bae_i18n::lang() == bae_i18n::Lang::Zh
+}
+
+/// Localized label of `param` of effect `match_name`.
+pub fn param_label(match_name: &str, param: &EffectParamDef) -> String {
+    if chinese()
+        && let Some(info) = global().and_then(|r| r.info(match_name))
+        && let Some((_, zh)) = info.param_names_zh.iter().find(|(id, _)| *id == param.id)
+    {
+        return zh.clone();
+    }
+    bae_i18n::tr(&param.name).to_owned()
+}
+
+/// Localized label of parameter `id` of the effect at `effect` (the
+/// timeline's property names); `None` when the effect is unknown.
+pub fn param_label_of(match_name: &str, id: u32) -> Option<String> {
+    let def = global()?.def(match_name)?;
+    let param = def.param(id)?;
+    Some(param_label(match_name, param))
 }

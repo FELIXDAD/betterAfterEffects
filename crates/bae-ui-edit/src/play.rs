@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use bae_app::Resources;
 use bae_media::conform::ConformedAudio;
-use bae_media::mix::AudioMix;
+use bae_media::mix::{AudioMix, Held, Live};
 use bae_media::playback::AudioOutput;
 use bae_model::{PrimPath, Stage, StageSnapshot, Time, TimeRange};
 use bae_render::AssetFiles;
@@ -19,6 +19,8 @@ const PATIENCE: Duration = Duration::from_millis(700);
 pub(crate) struct Transport {
     sound: Sound,
     playing: Option<Playing>,
+    /// What was held was let go then: it is heard until the mix has what was written.
+    let_go: Option<Instant>,
 }
 
 struct Playing {
@@ -81,6 +83,10 @@ impl Transport {
     /// The time it is, from `was`. `None`: it does not play (any more).
     pub fn now(&mut self, was: Time) -> Option<Time> {
         let new = self.sound.take_new();
+        if self.let_go.is_some_and(|at| new || at.elapsed() > PATIENCE) {
+            self.let_go = None;
+            self.sound.live.hold(None);
+        }
         let p = self.playing.as_mut()?;
         let time = |p: &Playing| {
             let (from, at) = p.since?;
@@ -148,6 +154,29 @@ impl Transport {
         peaks.filter(|_| self.playing.is_some()).unwrap_or_default()
     }
 
+    /// As [`Transport::peaks`], of one track; `None`: of the mix. For the mixers, which take
+    /// them from the mix itself: the meters have the device's.
+    pub fn peaks_of(&self, track: Option<&PrimPath>) -> [f32; 2] {
+        let peaks = self.sound.live.peaks(track);
+        let heard = self.speed() == Some(1.0);
+        if heard { peaks } else { [0.0; 2] }
+    }
+
+    /// A fader or a knob is held: that is heard, before it is written.
+    pub fn hold(&mut self, held: Held) {
+        self.let_go = None;
+        self.sound.live.hold(Some(held));
+    }
+
+    /// It was let go, and is written now.
+    pub fn let_go(&mut self) {
+        self.let_go = Some(Instant::now());
+        if self.playing.is_none() {
+            self.let_go = None;
+            self.sound.live.hold(None);
+        }
+    }
+
     /// Has the sound of `sequence` as it is now worked out, once for each version of the
     /// project.
     pub fn listen(&mut self, stage: &Stage, sequence: &PrimPath, resources: &Resources) {
@@ -159,6 +188,8 @@ impl Transport {
 #[derive(Default)]
 struct Sound {
     shared: Arc<Mutex<Shared>>,
+    /// What the mixers do to it while it is heard.
+    live: Arc<Live>,
     /// What the newest mix is of.
     of: Option<(PrimPath, u64)>,
 }
@@ -265,11 +296,13 @@ impl Sound {
             .and_then(|p| p.get());
         let cache = resources.get::<Arc<ConformedAudio>>().cloned();
         let (all, sequence) = (self.shared.clone(), sequence.clone());
+        let live = self.live.clone();
         let work = move || {
             let files = AssetFiles::open(project.as_deref());
             let mix = snapshot.restore().map(|stage| {
                 let place = |asset: &bae_model::PrimView<'_>| files.file(asset).ok().flatten();
-                AudioMix::with_files(&stage, &sequence, &place).with_cache(cache)
+                let mix = AudioMix::with_files(&stage, &sequence, &place);
+                mix.with_cache(cache).with_live(live)
             });
             let mut shared = lock(&all);
             shared.busy = false;

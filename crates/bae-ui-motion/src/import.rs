@@ -713,7 +713,6 @@ pub(crate) fn import_multiple(cx: &mut PanelContext<'_>, session: &SharedSession
 /// Chinese strings of this module (keys are the English text, see
 /// `bae_ui::i18n`).
 pub(crate) const ZH: &[(&str, &str)] = &[
-    ("Unsupported camera codec", "暂不支持这种相机编码"),
     (
         "This media requires the optional FFmpeg decoder component.",
         "素材需要安装可选的 FFmpeg 解码组件。",
@@ -750,7 +749,6 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "Could not locate the image sequence.",
         "找不到完整的图像序列。",
     ),
-    ("Missing frames", "缺少帧"),
     ("Unreadable frames", "无法读取的帧"),
     ("Could not verify the image sequence.", "无法校验图像序列。"),
     // File > Import and dropped files (`import`).

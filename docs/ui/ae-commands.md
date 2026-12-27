@@ -199,6 +199,7 @@
 | Preferences ▸ Video... | 24182801 | `app.settings` | `{"page":"video"}` |  |  | D | ✅ |
 | Preferences ▸ 3D... | 24182803 | `app.settings` | `{"page":"3d"}` |  |  | D | ✅ |
 | Preferences ▸ Scripting & Expressions... | 24182804 | `app.settings` | `{"page":"scripting_expressions"}` |  |  | D | ✅ |
+| Preferences ▸ Plug-in & Script Folders... | 4294967295 | `app.settings` | `{"page":"folders"}` |  |  | D | ✅ |
 | Keyboard Shortcuts | 196643 | `app.keyboard_shortcuts` |  | Ctrl+Alt+' | Cmd+Opt+' | B | ✅ |
 | Paste Mocha Mask | 196644 | `motion.edit.paste_mocha_mask` |  |  |  | B | Ⓐ |
 
@@ -684,6 +685,7 @@
 | Settings ▸ Video... |  | `app.settings` | `{"page":"video"}` |  |  | D | ✅ |
 | Settings ▸ 3D... |  | `app.settings` | `{"page":"3d"}` |  |  | D | ✅ |
 | Settings ▸ Scripting & Expressions... |  | `app.settings` | `{"page":"scripting_expressions"}` |  |  | D | ✅ |
+| Settings ▸ Plug-in & Script Folders... | 4294967295 | `app.settings` | `{"page":"folders"}` |  |  | D | ✅ |
 | Services |  | `app.services` |  |  |  | B | ✅ |
 | Hide BAE |  | `app.hide` |  |  | Cmd+H | B | ✅ |
 | Hide Others |  | `app.hide_others` |  |  | Cmd+Opt+H | B | ✅ |

@@ -19,6 +19,7 @@ bae-app.workspace = true
 bae-blocks.workspace = true
 bae-effects.workspace = true
 bae-gpu.workspace = true
+bae-host.workspace = true
 bae-import.workspace = true
 bae-media.workspace = true
 bae-model.workspace = true

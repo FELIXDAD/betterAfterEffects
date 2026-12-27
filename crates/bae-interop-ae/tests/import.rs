@@ -7121,10 +7121,15 @@ fn working_spaces_go_out() {
         "HDTV (Rec. 709)",
         "Rec.709 Gamma 2.4",
         "Rec.2020 Gamma 2.4",
+        "Rec.2100 PQ",
+        "Rec.2100 HLG W100",
+        "P3 D65 Gamma 2.4",
+        "P3 D65 Gamma 2.6",
         "Adobe RGB (1998)",
         "image P3",
         "ProPhoto RGB",
         "ACEScg ACES Working Space AMPAS S-2014-004",
+        "ACEScct",
     ] {
         for (linearize, blend) in [(false, false), (true, false), (false, true)] {
             stage

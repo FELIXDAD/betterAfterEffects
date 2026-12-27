@@ -290,6 +290,10 @@ enum UserEvent {
     /// The default app for After Effects projects was read (Preferences ▸
     /// File Association).
     AepDefault(crate::file_association::AepDefault),
+    /// Plug-ins and scripts lie where BAE does not look for them.
+    Misplaced(crate::misplaced::Misplaced),
+    /// The plug-in and script folders were read, or searched again (Preferences).
+    Folders(crate::folders::Told),
     AexDialog(Box<Result<bae_aex::effect::dialog::Changes, String>>),
     /// An AE plug-in waits for a script to be run ([`bae_aex::effect::scripts`]): that is
     /// done with the idle time after every event.
@@ -344,6 +348,21 @@ fn measure_cache_volume(proxy: Proxy, dir: std::path::PathBuf) {
                 let _ = proxy.send_event(UserEvent::CacheVolume { dir, free });
             }
         });
+}
+
+/// Looks for plug-ins and scripts in the wrong place, once BAE has started.
+fn look_for_misplaced(proxy: Proxy, dirs: AppDirs) {
+    let looked = std::thread::Builder::new()
+        .name("bae-misplaced".into())
+        .spawn(move || {
+            std::thread::sleep(Duration::from_secs(3));
+            if let Some(found) = crate::misplaced::Misplaced::find_untold(&dirs) {
+                let _ = proxy.send_event(UserEvent::Misplaced(found));
+            }
+        });
+    if let Err(e) = looked {
+        tracing::warn!("not looked for plug-ins in the wrong place: {e}");
+    }
 }
 
 /// A smoke test stops as failed if no frame completes for this long.
@@ -662,8 +681,24 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         workspace.start_without_project();
     }
 
+    let folders = crate::folders::Searcher::new(&app, {
+        let proxy = Proxy::new(proxy.clone());
+        move |told| {
+            let _ = proxy.send_event(UserEvent::Folders(told));
+        }
+    });
+    if let Some(folders) = folders.clone() {
+        prefs.subscribe(move |p| {
+            let now = crate::folders::added(p);
+            if now != bae_aex::added_folders() {
+                folders.search(now);
+            }
+        });
+    }
     let mut shell = Shell {
         aex_dialog: false,
+        folders,
+        folders_tried: false,
         aex_questions: None,
         app,
         proxy: Proxy::new(proxy),
@@ -726,6 +761,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         editing_told: crate::collab::EditingTold::default(),
         editing_notice_at: None,
         plugin_failures: Default::default(),
+        misplaced: None,
         collab_client: None,
         #[cfg(any(target_os = "macos", windows))]
         cep: Default::default(),
@@ -758,6 +794,9 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         // (BAI's and BPR's files are not registered yet.)
         if *bae_platform::product() == bae_platform::BAE {
             crate::file_association::register_open_with();
+        }
+        if let Some(dirs) = shell.app.resource::<AppDirs>() {
+            look_for_misplaced(shell.proxy.clone(), dirs.clone());
         }
         shell.start_agent_endpoint();
         // Illustrator's panel puts artwork into a composition.
@@ -859,6 +898,10 @@ impl SmokeTest {
 
 struct Shell {
     aex_dialog: bool,
+    /// Preferences ▸ Plug-in & Script Folders.
+    folders: Option<crate::folders::Searcher>,
+    /// A search there took folders that are not kept yet.
+    folders_tried: bool,
     /// The thread that asks AE plug-ins about the user's changes.
     aex_questions: Option<std::sync::mpsc::Sender<aex_dialog::Question>>,
     /// File ▸ Collaborate ▸ Join: share the project being read once it is open.
@@ -886,6 +929,8 @@ struct Shell {
     editing_notice_at: Option<Instant>,
     /// Plug-ins that could not be loaded and the user has not looked at.
     plugin_failures: crate::plugin_failures::PluginFailures,
+    /// Plug-ins and scripts in the wrong place that the user was not told of yet.
+    misplaced: Option<crate::misplaced::Misplaced>,
     /// This installation's ID in shared folders (read when first sharing).
     collab_client: Option<bae_sync::ClientId>,
     /// Preferences and the generation last applied.
@@ -1350,6 +1395,16 @@ impl Shell {
                 self.set_notice(String::new());
                 if let Some(alert) = self.plugin_failures.take_alert() {
                     self.workspace.alert(PendingAlert::new(alert));
+                }
+            }
+            crate::misplaced::SHOW => {
+                self.set_notice(String::new());
+                if let Some(folder) = inv.params.get("path").and_then(|p| p.as_str()) {
+                    let folder = std::path::Path::new(folder);
+                    if let Err(e) = std::fs::create_dir_all(folder) {
+                        tracing::warn!("{}: {e}", folder.display());
+                    }
+                    bae_platform::reveal(folder);
                 }
             }
             bae_ui_artwork::unlike::SHOW => {
@@ -2587,7 +2642,20 @@ impl Shell {
         if self.workspace.take_aep_query() {
             requests.push(crate::file_association::QUERY.to_owned());
         }
+        // Cancelled after a search with folders that are not kept.
+        if self.folders_tried && !self.workspace.preferences_open() {
+            self.folders_tried = false;
+            let kept = crate::folders::added(&self.prefs.current());
+            if kept != bae_aex::added_folders()
+                && let Some(folders) = &self.folders
+            {
+                folders.search(kept);
+            }
+        }
         for request in requests {
+            if self.run_folders_request(&request) {
+                continue;
+            }
             #[cfg(windows)]
             let parent = self
                 .view
@@ -2681,6 +2749,49 @@ impl Shell {
                 }
             }
         }
+    }
+
+    /// Runs `request` if it is one of Preferences ▸ Plug-in & Script Folders. Folders added or
+    /// removed count from OK on, or as soon as they are searched.
+    fn run_folders_request(&mut self, request: &str) -> bool {
+        use crate::folders::{self, ADD, AGAIN, LIST, OPEN, REMOVE};
+        let Some(searcher) = self.folders.clone() else {
+            return false;
+        };
+        let draft = self.workspace.settings_draft();
+        let changed = match request {
+            LIST => None,
+            AGAIN => {
+                searcher.search(folders::added(draft));
+                self.folders_tried = true;
+                return true;
+            }
+            OPEN => {
+                if let Some(folder) = self.workspace.chosen_folder() {
+                    searcher.open(&folder);
+                }
+                None
+            }
+            REMOVE => {
+                let folder = self.workspace.chosen_folder();
+                folder.map(|f| folders::without(draft, &f))
+            }
+            ADD => {
+                let mut dialog = rfd::FileDialog::new();
+                if let Some(view) = &self.view {
+                    dialog = dialog.set_parent(&*view.window);
+                }
+                dialog.pick_folder().map(|f| folders::with(draft, &f))
+            }
+            _ => return false,
+        };
+        if let Some(text) = changed {
+            self.workspace
+                .set_setting(bae_prefs::keys::ADDED_FOLDERS, text);
+        }
+        searcher.list(folders::added(self.workspace.settings_draft()));
+        self.request_redraw();
+        true
     }
 
     /// Preferences ▸ Appearance ▸ Skin ▸ Import…: a skin file becomes a
@@ -2800,6 +2911,26 @@ impl Shell {
         } else if let Some(notice) = notices.pop() {
             self.set_notice(ui::plugin_notice(&notice));
         }
+    }
+
+    /// Plug-ins and scripts in the wrong place, once nothing else is said and neither Home nor a
+    /// dialog covers it: it is said only once.
+    fn show_misplaced(&mut self) {
+        let free = self.view.as_ref().is_some_and(|v| v.status.is_free())
+            && !self.workspace.modal_open(self.app.resources());
+        let Some(found) = self.misplaced.take_if(|_| free) else {
+            return;
+        };
+        let (text, action) = found.notice();
+        tracing::info!("{text}");
+        self.set_notice(text);
+        if let Some(view) = &mut self.view {
+            view.status.notice_action = Some(action);
+        }
+        if let Some(dirs) = self.app.resource::<AppDirs>().cloned() {
+            std::thread::spawn(move || found.told(&dirs));
+        }
+        self.request_redraw();
     }
 
     /// A GPU allocation failed (once per run): caches already gave memory
@@ -3717,6 +3848,7 @@ impl Shell {
         }
         self.show_plugin_notices();
         self.free_memory();
+        self.show_misplaced();
         self.show_undrawn_layer();
         self.show_gpu_memory_notice();
         self.show_storage_notice();
@@ -4880,8 +5012,22 @@ impl ApplicationHandler<UserEvent> for Shell {
             UserEvent::Illustrator(ask) => self.answer_illustrator(ask),
             // `about_to_wait` is next: once, also after several of these.
             UserEvent::Sync | UserEvent::AexScript => {}
+            // Said by the idle time that is next, or when nothing else is.
+            UserEvent::Misplaced(found) => self.misplaced = Some(found),
             UserEvent::AepDefault(state) => {
                 self.workspace.set_aep_default(&state);
+                self.request_redraw();
+            }
+            UserEvent::Folders(crate::folders::Told::List(folders)) => {
+                self.workspace.set_folders(&folders);
+                self.request_redraw();
+            }
+            UserEvent::Folders(crate::folders::Told::Searched(text)) => {
+                self.set_notice(text);
+                // (How many there are now.)
+                if self.workspace.preferences_open() {
+                    self.run_folders_request(crate::folders::LIST);
+                }
                 self.request_redraw();
             }
             #[cfg(target_os = "macos")]

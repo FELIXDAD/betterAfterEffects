@@ -319,6 +319,12 @@ mod imp {
                 message: "no video stream".into(),
             })?;
             let still = info.kind == bae_media::MediaKind::Still;
+            let mut request = request_of(&color, still, depth.full_floats);
+            if color.hidden && request.alpha_override.unwrap_or(video.alpha) == AlphaMode::Straight
+            {
+                request.alpha_output = bae_media::AlphaOutput::Straight;
+                request.compact = false;
+            }
             Ok(Self {
                 size: [video.width, video.height],
                 float: video.sample_type != bae_media::SampleType::UInt,
@@ -339,7 +345,7 @@ mod imp {
                 gpu,
                 path: path.to_path_buf(),
                 open,
-                request: request_of(&color, still, depth.full_floats),
+                request,
                 bars: std::sync::OnceLock::new(),
                 color_hash: rustc_hash::FxBuildHasher.hash_one((&color, depth.clips)),
                 color,
@@ -467,7 +473,8 @@ mod imp {
         /// Of a picture that does not move. (Every frame of a sequence or a movie would be
         /// planned otherwise once it is decoded, and drawn a second time for that.)
         fn ink(&self, _: &SourceRequest) -> Ink {
-            if self.opaque || !self.still || self.bars.get().is_some() {
+            let hides = self.request.alpha_output == bae_media::AlphaOutput::Straight;
+            if self.opaque || hides || !self.still || self.bars.get().is_some() {
                 return Ink::Unknown;
             }
             match self.library.picture_ink(&self.source, &self.request) {

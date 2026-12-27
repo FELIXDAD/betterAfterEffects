@@ -74,8 +74,9 @@ bae-artwork = { path = "crates/bae-artwork" }
 bae-ui-artwork = { path = "crates/bae-ui-artwork" }
 bae-app = { path = "crates/bae-app" }
 bae-catalog = { path = "crates/bae-catalog" }
-bae-i18n = { path = "crates/bae-i18n" }
+bae-host = { path = "crates/bae-host" }
 bae-import = { path = "crates/bae-import" }
+bae-i18n = { path = "crates/bae-i18n" }
 bae-platform = { path = "crates/bae-platform" }
 bae-prefs = { path = "crates/bae-prefs" }
 bae-gpu = { path = "crates/bae-gpu" }

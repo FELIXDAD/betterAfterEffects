@@ -157,6 +157,7 @@ const MAC_SETTINGS: &[Node] = &[
     SEP,
     it(0, "3D...", "app.settings", r#"{"page":"3d"}"#, D, Done),
     it(0, "Scripting & Expressions...", "app.settings", r#"{"page":"scripting_expressions"}"#, D, Done),
+    it(super::BAE_ONLY, "Plug-in & Script Folders...", "app.settings", r#"{"page":"folders"}"#, D, Done),
 ];
 
 /// File.
@@ -455,6 +456,7 @@ const EDIT: &[Node] = &[
             SEP,
             it(24182803, "3D...", "app.settings", r#"{"page":"3d"}"#, D, Done),
             it(24182804, "Scripting & Expressions...", "app.settings", r#"{"page":"scripting_expressions"}"#, D, Done),
+            it(super::BAE_ONLY, "Plug-in & Script Folders...", "app.settings", r#"{"page":"folders"}"#, D, Done),
         ],
     ),
     it(196643, "Keyboard Shortcuts", "app.keyboard_shortcuts", "", B, Done),

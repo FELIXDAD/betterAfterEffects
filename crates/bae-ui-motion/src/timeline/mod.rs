@@ -17,6 +17,7 @@ mod header;
 mod keys;
 mod layer_bar;
 mod markers;
+mod mask_row;
 pub(crate) mod menus;
 mod modes;
 pub(crate) mod navigation;
@@ -591,6 +592,9 @@ pub struct TimelinePanel {
     /// Group rows: id, twirl arrow, name.
     #[cfg(test)]
     pub(crate) last_groups: Vec<(String, Pos2, Pos2)>,
+    /// The masks' rows drawn: their mode menus and Inverted boxes.
+    #[cfg(test)]
+    pub(crate) last_mask_controls: Vec<(PrimPath, Pos2, Pos2)>,
 }
 
 /// Comp time ↔ x in the graph.
@@ -1735,6 +1739,7 @@ impl TimelinePanel {
             self.last_lang.clear();
             self.last_bars.clear();
             self.last_groups.clear();
+            self.last_mask_controls.clear();
             self.last_marquee = None;
         }
 

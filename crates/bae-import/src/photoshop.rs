@@ -32,3 +32,17 @@ pub fn merged_footage(path: &std::path::Path) -> Result<bae_motion::ImportFile, 
         markers: Vec::new(),
     })
 }
+
+/// A script's import of the layered file at `path` as a composition: what
+/// `item.import_photoshop` takes, its layer styles editable.
+pub fn script_photoshop(
+    path: &std::path::Path,
+    kind: bae_motion::photoshop::ImportKind,
+) -> Result<serde_json::Value, String> {
+    let document = read(path)?;
+    let defaults = crate::ImportDefaults::default();
+    Ok(serde_json::json!({
+        "file": path, "document": document, "kind": kind, "editable": true, "ignore_styles": false,
+        "fps": defaults.sequence_fps, "duration": defaults.still_duration, "parent": "/",
+    }))
+}

@@ -5106,7 +5106,7 @@ fn transform_value_dialogs_set_every_selected_layer() {
 }
 
 /// Layer ▸ Mask: New Mask fills the layer, Mask Feather… and Inverted change
-/// the masks of the selected layer, Remove All Masks deletes them.
+/// that mask, which is selected then, Remove All Masks deletes the layer's.
 #[test]
 fn layer_mask_menu() {
     use crate::masks::ids;
@@ -5120,6 +5120,8 @@ fn layer_mask_menu() {
     h.apply(r);
     let masks = crate::masks::masks_of(&h.stage, &solid);
     assert_eq!(masks.len(), 1);
+    // (The new mask is selected once it is drawn.)
+    h.frame("composition", &mut viewer, Vec::new());
     h.action(&mut viewer, Invocation::new(ids::MASK_FEATHER));
     assert!(h.dialogs().is_open(), "Mask Feather… opened no dialog");
     let r = h.answer_dialog(egui::Key::Enter);

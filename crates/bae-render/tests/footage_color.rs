@@ -374,36 +374,49 @@ const SPACES_OF_GAMMA_24: [Gamma24; 4] = [
     ),
 ];
 
-/// Footage goes into the working spaces "Rec.709 Gamma 2.4" and "Rec.2020 Gamma
-/// 2.4" and comes out of them as in After Effects, at every depth, linearized
-/// (layers then blend in linear light) and not.
-#[test]
-fn working_spaces_of_gamma_2_4_are_after_effects() {
-    let Some(gpu) = bae_gpu::testing::shared_context() else {
-        return;
-    };
-    let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("colors.png");
-    let size = [COLORS.len() as u32, 1];
-    let mut settings =
-        EncodeSettings::new(&file, VideoCodec::Png, size[0], size[1], FrameRate::FPS_30);
-    settings.bit_depth = 16;
-    let frame = CpuFrame {
-        width: size[0],
-        height: size[1],
-        format: PixelFormat::Rgba16,
-        data: COLORS
-            .iter()
-            .flat_map(|[r, g, b]| [*r, *g, *b, 1.0])
-            .flat_map(|v| ((v * 65535.0).round() as u16).to_ne_bytes())
-            .collect(),
-        alpha: AlphaMode::Straight,
-        color: ColorInfo::srgb(),
-        pixel_aspect: PixelAspect::SQUARE,
-    };
-    bae_media::export::write_image_file(&settings, &file, &frame).unwrap();
-    let mut renderer = Renderer::new(gpu);
-    for (space, linearize, [alone, over]) in SPACES_OF_GAMMA_24 {
+/// A project's picture of `colors` (sRGB's numbers, 16 bits) in a working space, as an
+/// output module writes it: alone, and at 50 % over a solid 0.2, 0.6, 0.9.
+struct InSpace {
+    dir: tempfile::TempDir,
+    size: [u32; 2],
+    /// The colors that have a channel without light.
+    traces: Vec<usize>,
+    renderer: Renderer,
+}
+
+impl InSpace {
+    fn new(gpu: std::sync::Arc<bae_gpu::GpuContext>, colors: &[[f64; 3]]) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("colors.png");
+        let size = [colors.len() as u32, 1];
+        let mut settings =
+            EncodeSettings::new(&file, VideoCodec::Png, size[0], size[1], FrameRate::FPS_30);
+        settings.bit_depth = 16;
+        let frame = CpuFrame {
+            width: size[0],
+            height: size[1],
+            format: PixelFormat::Rgba16,
+            data: colors
+                .iter()
+                .flat_map(|[r, g, b]| [*r, *g, *b, 1.0])
+                .flat_map(|v| ((v * 65535.0).round() as u16).to_ne_bytes())
+                .collect(),
+            alpha: AlphaMode::Straight,
+            color: ColorInfo::srgb(),
+            pixel_aspect: PixelAspect::SQUARE,
+        };
+        bae_media::export::write_image_file(&settings, &file, &frame).unwrap();
+        let pure = |c: &[f64; 3]| c.contains(&0.0) && c.contains(&1.0);
+        Self {
+            traces: (0..colors.len()).filter(|i| pure(&colors[*i])).collect(),
+            dir,
+            size,
+            renderer: Renderer::new(gpu),
+        }
+    }
+
+    /// `ae`: what After Effects writes, by whether the solid is there and the depth.
+    fn compare(&mut self, space: &str, linearize: bool, ae: &[(bool, BitDepth, Vec<[f64; 3]>)]) {
         let mut scene = SceneBuilder::new();
         let rate = FrameRate::FPS_30;
         let project = scene.prim("/project", "Project").unwrap();
@@ -412,48 +425,109 @@ fn working_spaces_of_gamma_2_4_are_after_effects() {
         scene
             .set(&project, "linearize", Value::Bool(linearize))
             .unwrap();
-        let asset = scene
-            .footage_asset("source", &file, None, Some(size))
-            .unwrap();
-        for (comp, half, ae) in [("alone", false, alone), ("over", true, over)] {
-            let comp = scene
-                .comp(comp, size[0], size[1], rate, rate.frame_to_time(1))
-                .unwrap();
-            let layer = scene
-                .layer(&comp, "source", "footage", Some(&asset))
-                .unwrap();
+        let ([w, h], file) = (self.size, self.dir.path().join("colors.png"));
+        let asset = scene.footage_asset("source", &file, None, Some([w, h]));
+        let asset = asset.unwrap();
+        let comps = [("alone", false), ("over", true)].map(|(comp, half)| {
+            let comp = scene.comp(comp, w, h, rate, rate.frame_to_time(1)).unwrap();
+            let layer = scene.layer(&comp, "source", "footage", Some(&asset));
             if half {
+                let half = Value::Float(50.0);
                 scene
-                    .set(&layer, "transform:opacity", Value::Float(50.0))
+                    .set(&layer.unwrap(), "transform:opacity", half)
                     .unwrap();
-                let [w, h] = size;
                 scene
                     .solid_layer(&comp, "solid", [0.2, 0.6, 0.9, 1.0], [w, h], [0.0; 2])
                     .unwrap();
             }
-            let output = bae_render::export::output_color(scene.stage(), false);
-            for depth in [BitDepth::Bpc8, BitDepth::Bpc16, BitDepth::Float32] {
-                let got = shown(&mut renderer, &scene, &comp, depth);
-                for (i, (got, ae)) in got.iter().zip(ae).enumerate() {
-                    let written = output.as_ref().map_or(*got, |t| t.apply(*got));
-                    for (ours, ae) in written.map(f64::from).into_iter().zip(ae) {
-                        // As far apart as a step of the buffer: linear light has few
-                        // steps in the dark.
-                        let light = |v: f64| if linearize { v.max(0.0).powf(2.4) } else { v };
-                        let step = if depth == BitDepth::Bpc8 {
-                            1.0 / 255.0
+            comp
+        });
+        let output = bae_render::export::output_color(scene.stage(), false);
+        let working = bae_color::ae_working_space(space).unwrap();
+        let curve = working.transfer().unwrap();
+        let traces = &self.traces;
+        for (over, depth, ae) in ae {
+            let got = shown(
+                &mut self.renderer,
+                &scene,
+                &comps[usize::from(*over)],
+                *depth,
+            );
+            assert_eq!(got.len(), ae.len());
+            for (i, (got, ae)) in got.iter().zip(ae).enumerate() {
+                let written = output.as_ref().map_or(*got, |t| t.apply(*got));
+                for (ours, ae) in written.map(f64::from).into_iter().zip(ae) {
+                    let step = if *depth == BitDepth::Bpc8 {
+                        1.0 / 255.0
+                    } else {
+                        0.0
+                    };
+                    // As far apart as a step of the buffer: linear light has few
+                    // steps in the dark.
+                    let light = |v: f64| {
+                        if linearize {
+                            curve.decode(v.max(0.0))
                         } else {
-                            0.0
-                        };
-                        let near = (light(ours) - light(ae)).abs() <= step + 0.0015;
-                        assert!(
-                            near,
-                            "{space}, linearized {linearize}, {comp}, {depth:?}, patch {i}: {written:?}, AE {ae:?}"
-                        );
-                    }
+                            v
+                        }
+                    };
+                    // Where a channel has no light, AE's matrices of whole numbers leave a
+                    // trace, which a curve makes visible: up to 0.0096 in P3 D65 Gamma 2.6,
+                    // half of it over the solid.
+                    let trace = if *over { 0.005 } else { 0.01 };
+                    let trace = traces.contains(&i) && (ours - ae).abs() <= trace;
+                    let near = (light(ours) - light(*ae)).abs() <= step + 0.0015
+                        // (Of 8 bits AE writes codes of 8 bits.)
+                        || (ours - ae).abs() <= step * 0.5 + 0.0015
+                        || trace;
+                    assert!(
+                        near,
+                        "{space}, linearized {linearize}, over the solid {over}, {depth:?}, patch {i}: {written:?}, AE {ae:?}"
+                    );
                 }
             }
         }
+    }
+}
+
+/// Footage goes into the working spaces "Rec.709 Gamma 2.4" and "Rec.2020 Gamma
+/// 2.4" and comes out of them as in After Effects, at every depth, linearized
+/// (layers then blend in linear light) and not.
+#[test]
+fn working_spaces_of_gamma_2_4_are_after_effects() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut project = InSpace::new(gpu, &COLORS);
+    for (space, linearize, [alone, over]) in SPACES_OF_GAMMA_24 {
+        let depths = [BitDepth::Bpc8, BitDepth::Bpc16, BitDepth::Float32];
+        let ae = depths.map(|d| [(false, d, alone.to_vec()), (true, d, over.to_vec())]);
+        project.compare(space, linearize, &ae.concat());
+    }
+}
+
+/// The same for P3 D65, Rec. 2100 PQ and HLG, and ACEScct (whose white is not neutral:
+/// that is After Effects' too).
+#[test]
+fn wide_and_hdr_working_spaces_are_after_effects() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let measured = include_str!("../../bae-color/tests/data/ae_working_spaces.json");
+    let measured: serde_json::Value = serde_json::from_str(measured).unwrap();
+    let colors =
+        |v: &serde_json::Value| -> Vec<[f64; 3]> { serde_json::from_value(v.clone()).unwrap() };
+    let mut project = InSpace::new(gpu, &colors(&measured["patches"]));
+    for case in measured["composited"].as_array().unwrap() {
+        let depth = match case["depth"].as_u64() {
+            Some(8) => BitDepth::Bpc8,
+            Some(16) => BitDepth::Bpc16,
+            _ => BitDepth::Float32,
+        };
+        let space = case["space"].as_str().unwrap();
+        let ae =
+            [(false, "alone"), (true, "over")].map(|(over, ae)| (over, depth, colors(&case[ae])));
+        project.compare(space, case["linearized"] == true, &ae);
     }
 }
 

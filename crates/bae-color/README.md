@@ -36,7 +36,8 @@
 | `dci-p3` | DCI-P3 | P3（DCI 白点） | 2.6 |
 | `rec2020` / `rec2020-linear` | Rec.2020 / 线性 Rec.2020 | Rec.2020 | BT.2020 / 线性 |
 | `rec2020-gamma24` | Rec.2020 Gamma 2.4（BT.1886） | Rec.2020 | 2.4 |
-| `rec2100-pq` / `rec2100-hlg` | Rec.2100 PQ / HLG | Rec.2020 | PQ / HLG |
+| `rec2100-pq` / `rec2100-hlg` | Rec.2100 PQ / HLG（HLG 是 1000 尼特显示器的显示光） | Rec.2020 | PQ / HLG |
+| `rec2100-hlg-scene` | Rec.2100 HLG 的场景光 | Rec.2020 | HLG |
 | `acescg` / `aces2065-1` | ACEScg / ACES2065-1 | AP1 / AP0 | 线性 |
 | `acescct` / `acescc` | ACEScct / ACEScc | AP1 | ACEScct / ACEScc |
 | `adobe-rgb` | Adobe RGB (1998) | Adobe RGB | 563/256 |
@@ -50,7 +51,7 @@
 
 `<id>~linear`（例如 `srgb~linear`）表示同一原色的线性版本，用于"线性化工作空间"和"解释为线性光"；`<id>~gamma2.4` 等表示换成纯 gamma 曲线。
 
-传递函数的约定：编码值是归一化码值（`码值 / (2^n − 1)`）；显示曲线对负数做奇对称延伸，超过 1 的部分沿幂函数继续（32 bpc 超范围值不丢）；PQ 的线性 1.0 = 100 cd/m²（与 OCIO 相同）；HLG 是 BT.2100 OETF，不含 OOTF。
+传递函数的约定：编码值是归一化码值（`码值 / (2^n − 1)`）；显示曲线对负数做奇对称延伸，超过 1 的部分沿幂函数继续（32 bpc 超范围值不丢）；PQ 的线性 1.0 = 100 cd/m²（与 OCIO 相同）；传递函数 HLG 是 BT.2100 OETF，不含 OOTF；色彩空间 `rec2100-hlg` 含 OOTF（1000 尼特，1.2），线性 1.0 也是 100 cd/m²，和 AE 一致。
 
 ## 给 04 渲染图的接法
 

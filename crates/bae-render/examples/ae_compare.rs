@@ -19,6 +19,9 @@ use bae_render::{AnimEvaluator, CompEvaluator, OutputAlpha, RenderRequest, Rende
 
 #[path = "../tests/ae/cases.rs"]
 mod cases;
+#[cfg(feature = "media")]
+#[path = "../tests/ae/depths.rs"]
+mod depths;
 
 use cases::{build, diff, prepare};
 
@@ -82,6 +85,8 @@ fn main() {
         Some("prepare") => {
             let dir = arg(1, DEFAULT_ASSETS);
             prepare(&dir);
+            #[cfg(feature = "media")]
+            depths::prepare(&dir);
             println!("assets written to {}", dir.display());
         }
         Some("compare") => compare(

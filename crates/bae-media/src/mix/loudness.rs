@@ -5,7 +5,7 @@ use bae_model::{Time, Value};
 
 use super::db_gain;
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct Loudness {
     /// dB, left and right.
     pub levels: [f64; 2],
