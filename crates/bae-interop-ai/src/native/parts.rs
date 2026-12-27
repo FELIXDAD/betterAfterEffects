@@ -329,6 +329,16 @@ impl<'d> Lines<'d> {
                     let own = comments.objects(b"", depth + 1)?;
                     self.at = comments.at;
                     let own_end = self.at;
+                    // (Illustrator CC says how the object is painted after it, in no comment.)
+                    let mut on = self.clone();
+                    while on.peek().is_some_and(|l| is_state(operator(l.text))) {
+                        on.next();
+                    }
+                    let ends =
+                        |l: Line<'_>| l.text.starts_with(b"1 (") && operator(l.text) == b"XW";
+                    if !out.is_empty() && on.peek().is_some_and(ends) {
+                        self.at = on.at;
+                    }
                     if operator(self.peek()?.text) == b"XW" {
                         let drawn = out.pop()?;
                         self.next();
@@ -468,6 +478,15 @@ impl<'d> Lines<'d> {
             }
         }
     }
+}
+
+/// Whether a line that ends with this says how the next objects are painted.
+fn is_state(operator: &[u8]) -> bool {
+    let known: [&[u8]; 25] = [
+        b"O", b"R", b"J", b"j", b"w", b"M", b"d", b"D", b"XR", b"Xy", b"Xd", b"g", b"G", b"k",
+        b"K", b"x", b"X", b"Xa", b"XA", b"Xx", b"XX", b"Xk", b"XK", b"p", b"P",
+    ];
+    known.contains(&operator)
 }
 
 /// The last word of a line: what it does.

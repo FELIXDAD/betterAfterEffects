@@ -1008,6 +1008,10 @@ impl<'d> Reader<'d> {
             self.follow(part.about.clone(), state);
             set.extend(seen(&state.look));
         }
+        if part.kind == PartKind::Styled {
+            // (What is said there in no comment holds for those after it.)
+            self.follow(part.about.clone(), state);
+        }
         let kind = match part.kind {
             PartKind::Styled => {
                 let own = own?;

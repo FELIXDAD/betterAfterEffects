@@ -1971,3 +1971,33 @@ fn a_new_layer_says_everything() {
     let upper = &text[text.find("(Upper) Ln").unwrap()..];
     assert!(upper.contains("0 0 0 0 0 0 0 Xa\r"), "{upper}");
 }
+
+/// How a text or an outline that has a look of its own is painted stands after it in files of
+/// Illustrator CC, in no comment: the library of arrowheads has it so.
+#[test]
+fn an_object_with_a_look_is_painted_after_it() {
+    let own = "0 O\n0 0 0 0 0 0 1 Xa\n0 1 Xd\n";
+    let art = format!(
+        "0 Ae\nu\n{}{}U\n0 0 Xd\n6 () XW\n{}{own}1 (Glow) XW\n{}",
+        rectangle([0.0, 0.0, 50.0, 50.0], "f", ""),
+        rectangle([5.0, 5.0, 40.0, 40.0], "f", ""),
+        commented(&rectangle([5.0, 5.0, 40.0, 40.0], "n", "glowing")),
+        rectangle([90.0, 0.0, 40.0, 40.0], "f", "after"),
+    );
+    let file = file(&[layer("Art", USUAL, &art)]);
+    let mut shown = Shown::new(open_drawing(file.as_bytes()).unwrap());
+    let layer = query::layers(&shown.0, &shown.1)[0].clone();
+    assert_eq!(shown.names(&layer), "after glowing(? ?)");
+    let blue = Some(Value::Color([0.0, 0.0, 1.0, 1.0]));
+    assert_eq!(shown.of("after", "fill:color"), blue);
+    let saved = save_drawing(&shown.0, &shown.1, &NoSources, Some(file.as_bytes())).unwrap();
+    assert!(saved.data == file.as_bytes());
+    // Moved, both are what they were.
+    let all = json!([shown.named("after"), shown.named("glowing")]);
+    shown.run("art.transform", json!({"objects": all, "move": [10, 0]}));
+    let (again, lost) = shown.again(&file);
+    assert!(lost.is_empty());
+    let layer = query::layers(&again.0, &again.1)[0].clone();
+    assert_eq!(again.names(&layer), "after glowing(? ?)");
+    assert_eq!(again.of("after", "fill:color"), blue);
+}
