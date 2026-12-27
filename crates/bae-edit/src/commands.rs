@@ -57,7 +57,7 @@ pub fn register_commands(r: &mut CommandRegistry) -> Result<(), CommandError> {
     r.register(ReplaceSource)?;
     // Covers in part: `pr:PR-TL-026`: the command only, no tool yet
     r.register(Razor)?;
-    // Covers in part: `pr:menu/clip.video-options.add-frame-hold`, `pr:menu/clip.video-options.insert-frame-hold-segment`: what becomes of the sound was not measured
+    // Covers in part: `pr:menu/clip.video-options.add-frame-hold`, `pr:menu/clip.video-options.insert-frame-hold-segment`: PR-TIMELINE-276 to 282; which clip it is where none is selected was not measured
     r.register(HoldFrame)?;
     // Covers in part: `pr:PR-TL-011`, `pr:PR-TL-016`: the command only
     r.register(DeleteClips)?;
@@ -691,6 +691,9 @@ pub struct MoveParams {
     /// Leave them and move copies.
     #[serde(default)]
     pub copy: bool,
+    /// Take them out first: what follows moves up.
+    #[serde(default)]
+    pub extract: bool,
     /// What they are linked with goes along.
     #[serde(default = "yes")]
     pub linked: bool,
@@ -719,6 +722,7 @@ impl Command for MoveClips {
             of,
             way: p.mode,
             copies: p.copy,
+            extract: p.extract,
         };
         let first = first(&p.clips)?.clone();
         if p.new_tracks {

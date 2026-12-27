@@ -53,8 +53,7 @@ const BELOW: f32 = 27.0;
 /// Points a second, at least and at most.
 const LEAST: f64 = 0.01;
 const MOST: f64 = 6000.0;
-/// How near to an edge something dragged sticks to it, in points: at 10.1 it did, at 20 it did
-/// not (PR-TIMELINE-211).
+/// How near to an edge something dragged sticks to it, in points (PR-TIMELINE-239 and 240).
 const STICKS: f32 = 12.0;
 /// The same for a cut of the razor and the playhead (PR-TOOLS-204 to 217).
 const RAZOR_STICKS: f32 = 8.0;
@@ -692,6 +691,7 @@ impl TimelinePanel {
             up,
             insert: own.insert.on(keys),
             copy: own.copy.on(keys),
+            extract: grip.extract,
             // (What is moved is selected with all that goes along.)
             linked: grip.linked && !matches!(grip.drag, Drag::Move { .. }),
             apart: session.habits.tracks_apart,
@@ -986,7 +986,8 @@ impl TimelinePanel {
                 })
             }
         };
-        self.grip = drag.map(|d| Grip::new(d, at, t).linked(linked));
+        let extract = own.insert.on(keys) && matches!(drag, Some(Drag::Move { .. }));
+        self.grip = drag.map(|d| Grip::new(d, at, t).linked(linked).extract(extract));
     }
 
     /// The menus of the ruler and of what is on the tracks.

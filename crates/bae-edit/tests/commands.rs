@@ -1157,6 +1157,7 @@ fn what_is_shown_is_what_is_written() {
                         of: None,
                         way,
                         copies: next(4) == 0,
+                        extract: next(4) == 0,
                     })
                     .map(|_| ()),
                 2 | 3 => draft
