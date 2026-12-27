@@ -89,7 +89,9 @@ fn as_it_was_measured() {
     assert_eq!(cut.place(&made["clip"]), "V2 2-7");
     // In the middle of the frame, white, 100 high, and it is seen.
     let mut eval = Evaluator::new();
-    let now = eval.evaluate_comp(&cut.stage, &cut.sequence, s(3.0)).unwrap();
+    let now = eval
+        .evaluate_comp(&cut.stage, &cut.sequence, s(3.0))
+        .unwrap();
     assert_eq!(now.layers.len(), 2);
     let comp = PrimPath::new(made["comp"].as_str().unwrap()).unwrap();
     assert!(is_graphic(&cut.stage, &comp) && cut.sequence.is_prefix_of(&comp));
@@ -156,4 +158,37 @@ fn more_of_them_in_one() {
     assert!(cut.try_run("graphic.add_text", wrong).is_err());
     let value = cut.stage.prim(&comp).unwrap().value("width").cloned();
     assert_eq!(value, Some(Value::Int(960)));
+}
+
+/// A copy has text of its own; the halves of one that was cut show the same.
+#[test]
+fn a_copy_has_its_own() {
+    let mut cut = Cut::new();
+    let made = cut.add(2.0, "one");
+    let clip = PrimPath::new(made["clip"].as_str().unwrap()).unwrap();
+    let copied = {
+        let t = Timeline::read(&cut.stage, &cut.sequence).unwrap();
+        bae_edit::copied(&cut.stage, &t, &[clip.clone()])
+    };
+    let paste = json!({"sequence": cut.sequence, "at": s(30.0), "clips": copied});
+    let pasted = cut.run("clip.paste", paste)["clips"][0].clone();
+    let moved = json!({"clips": [clip], "by": s(18.0), "copy": true});
+    let moved = cut.run("clip.move", moved)["clips"][0].clone();
+    let comps = |cut: &Cut| cut.stage.prims_of(&PrimType::COMP).to_vec();
+    assert_eq!(comps(&cut).len(), 3);
+    let shown = |cut: &Cut, clip: &Json| {
+        let clip = PrimPath::new(clip.as_str().unwrap()).unwrap();
+        let view = cut.stage.prim(&clip).unwrap();
+        let comp = view.value("source").unwrap().as_prim_ref().unwrap();
+        texts(&cut.stage, comp).remove(0)
+    };
+    let (layer, says) = shown(&cut, &pasted);
+    assert_eq!(says, "one");
+    cut.run("text.set_text", json!({"layer": layer, "text": "two"}));
+    assert_eq!(shown(&cut, &pasted).1, "two");
+    assert_eq!(shown(&cut, &moved).1, "one");
+    assert_eq!(shown(&cut, &made["clip"]).1, "one");
+    let razor = json!({"sequence": cut.sequence, "at": s(4.0)});
+    cut.run("clip.razor", razor);
+    assert_eq!(comps(&cut).len(), 3);
 }
