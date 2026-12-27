@@ -1,0 +1,48 @@
+name: shell try
+on:
+  push:
+    branches: ['tmp/shell-*']
+concurrency:
+  group: shell-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  RUST_BACKTRACE: 1
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  BAE_GPU_VALIDATION: '0'
+jobs:
+  try:
+    name: windows
+    runs-on: windows-latest
+    timeout-minutes: 200
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: x86_64-pc-windows-msvc-build
+          save-if: false
+      - if: always()
+        run: |
+          cargo check --locked --workspace --all-targets --keep-going
+      - if: always()
+        run: |
+          cargo test --no-fail-fast -p bae-prefs -p bae-package -p bae-platform --lib -- --skip watch::
+      - if: always()
+        run: |
+          cargo test --no-fail-fast -p bae-model --lib -- project
+      - if: always()
+        run: |
+          cargo test --no-fail-fast -p xtask
+      - if: always()
+        run: |
+          cargo test --no-fail-fast -p bae-shell --lib -- files settings collab startup:: preferences layout
+      - if: always()
+        run: |
+          cargo clippy -p bae-prefs -p bae-model -p bae-package -p bae-platform -p bae-shell -p bae-ui-edit -p xtask --all-targets --no-deps -- -D warnings
