@@ -1373,6 +1373,29 @@ fn speeds_of_several_clips() {
     assert_eq!(all(&b), [(400.0, 1.0, true), (400.0, 1.0, true)]);
 }
 
+/// After a jump the playhead is seen again, and who scrolls away from it is left alone.
+#[test]
+fn the_playhead_stays_in_sight() {
+    let mut b = Bench::new();
+    b.film(0.0, 16.0);
+    b.plain();
+    b.frame(Vec::new());
+    let from = |b: &Bench| b.session.lock().view().unwrap().from.as_seconds();
+    b.session.lock().go_to(s(5.0));
+    b.frame(Vec::new());
+    assert_eq!(from(&b), 0.0);
+    b.action("edit.go", json!({"to": "end"}));
+    b.frame(Vec::new());
+    let left = from(&b);
+    assert!(left > 6.0 && left < 16.0, "{left}");
+    b.session.lock().view().unwrap().from = Time::ZERO;
+    b.frame(Vec::new());
+    assert_eq!(from(&b), 0.0);
+    b.action("edit.go", json!({"to": "start"}));
+    b.frame(Vec::new());
+    assert_eq!(from(&b), 0.0);
+}
+
 /// A click on a gap selects it, and Delete closes it as far as the other tracks have room; behind
 /// the last clip there is none.
 #[test]

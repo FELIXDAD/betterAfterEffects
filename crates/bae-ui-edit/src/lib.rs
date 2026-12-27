@@ -121,7 +121,7 @@ impl AppModule for EditUiModule {
                 // Covers in part: `pr:PR-TL-002`: one at a time from the menu of a head, no window, no submix
                 // Covers in part: `pr:PR-TL-003`: one track at a time, no recording
                 // Covers in part: `pr:PR-TL-004`: names and waveforms only
-                // Covers in part: `pr:PR-TL-005`: does not follow while it plays
+                // Covers in part: `pr:PR-TL-005`: turns the page while it plays, does not go smoothly
                 // Covers in part: `pr:PR-TL-006`: no edit points, no next and previous clip
                 // Covers in part: `pr:PR-TL-013`: all of them with one key not
                 // Covers in part: `pr:PR-TL-014`: not for pasting, lifting and trimming, which are to be made

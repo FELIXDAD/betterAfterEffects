@@ -131,6 +131,8 @@ pub struct View {
     pub fresh: bool,
     /// How many points of time fit in the panel.
     pub wide: f32,
+    /// Where the playhead was when it was drawn last.
+    pub drawn: Time,
 }
 
 impl Default for View {
@@ -148,6 +150,7 @@ impl Default for View {
             before_fit: None,
             fresh: true,
             wide: 800.0,
+            drawn: Time::ZERO,
         }
     }
 }

@@ -78,6 +78,27 @@ struct Settling {
     frame: u64,
 }
 
+/// The playhead that has left what is seen since it was drawn last is brought back: while it plays
+/// the page is turned (Page Scroll, as Premiere has it at first), after a jump it is in the middle
+/// (that was not measured). Who scrolls away from it is left alone.
+fn follow(view: &mut View, plays: bool) {
+    let (now, was) = (
+        view.playhead,
+        std::mem::replace(&mut view.drawn, view.playhead),
+    );
+    let page = Time::from_seconds(f64::from(view.wide) / view.scale.max(1e-9));
+    let seen = |t: Time| view.from <= t && t <= view.from + page;
+    if now == was || seen(now) || (plays && !seen(was)) {
+        return;
+    }
+    let left = match plays {
+        true if now > was => now,
+        true => now - page,
+        false => now - Time(page.0 / 2),
+    };
+    view.from = left.max(Time::ZERO);
+}
+
 /// The gap under the pointer: its track, and a time in it. (Behind the last clip there is none:
 /// PR-TIMELINE-024.)
 fn gap(t: &Timeline, row: Option<&Row>, at: Time) -> Option<(PrimPath, Time)> {
@@ -258,11 +279,15 @@ impl TimelinePanel {
         let heads = tracks.with_min_x(whole.left()).with_max_x(from);
         let larger = session.habits.held.zoom;
         let shows = session.shows;
+        let plays = session.plays().is_some();
         let view = session.view().expect("there is a timeline");
         view.wide = tracks.width();
         if view.fresh {
             view.fresh = false;
             fit(view, t.duration(), view.wide);
+        }
+        if self.grip.is_none() {
+            follow(view, plays);
         }
         self.bars(ui, view, &t, (whole, tracks));
         let before = Rows::of(&t, view, tracks);
