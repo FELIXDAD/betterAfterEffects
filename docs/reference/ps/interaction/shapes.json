@@ -84,7 +84,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "ScrollBar",
@@ -95,7 +96,8 @@
             16.0,
             148.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Edit",
@@ -111,7 +113,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Search Shapes"
         }
       ],
       "frequentColors": [
@@ -154,7 +157,8 @@
             252.0,
             12.0,
             10.67
-          ]
+          ],
+          "en": "New Group"
         },
         {
           "label": "删除",
@@ -163,6 +167,262 @@
             251.33,
             10.67,
             12.0
+          ],
+          "en": "Delete"
+        }
+      ],
+      "ink": [
+        {
+          "label": "形状文字",
+          "en": "Shapes Tab",
+          "rect": [
+            10.0,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            187.33,
+            11.33,
+            9.33,
+            7.33
+          ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            206.0,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            217.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "搜索图标",
+          "en": "Search Icon",
+          "rect": [
+            8.67,
+            44.0,
+            10.67,
+            10.67
+          ]
+        },
+        {
+          "label": "搜索提示",
+          "en": "Search Hint",
+          "rect": [
+            29.33,
+            44.0,
+            49.33,
+            11.33
+          ]
+        },
+        {
+          "label": "野生动物箭头",
+          "en": "Wild Animals Disclosure",
+          "rect": [
+            10.0,
+            106.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "野生动物文件夹",
+          "en": "Wild Animals Folder",
+          "rect": [
+            21.33,
+            104.67,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "野生动物文字",
+          "en": "Wild Animals Label",
+          "rect": [
+            45.33,
+            104.0,
+            52.67,
+            12.0
+          ]
+        },
+        {
+          "label": "有叶子的树箭头",
+          "en": "Leafy Trees Disclosure",
+          "rect": [
+            10.0,
+            135.33,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "有叶子的树文件夹",
+          "en": "Leafy Trees Folder",
+          "rect": [
+            21.33,
+            133.33,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "有叶子的树文字",
+          "en": "Leafy Trees Label",
+          "rect": [
+            45.33,
+            133.33,
+            66.0,
+            12.0
+          ]
+        },
+        {
+          "label": "小船箭头",
+          "en": "Boats Disclosure",
+          "rect": [
+            10.0,
+            164.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "小船文件夹",
+          "en": "Boats Folder",
+          "rect": [
+            21.33,
+            162.67,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "小船文字",
+          "en": "Boats Label",
+          "rect": [
+            45.33,
+            162.0,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "花卉箭头",
+          "en": "Flowers Disclosure",
+          "rect": [
+            10.0,
+            193.33,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "花卉文件夹",
+          "en": "Flowers Folder",
+          "rect": [
+            21.33,
+            191.33,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "花卉文字",
+          "en": "Flowers Label",
+          "rect": [
+            45.33,
+            191.33,
+            26.0,
+            12.0
+          ]
+        }
+      ],
+      "containers": [
+        {
+          "label": "搜索框",
+          "en": "Search Field",
+          "background": "#292929",
+          "rect": [
+            22.67,
+            38.0,
+            202.67,
+            22.67
+          ]
+        },
+        {
+          "label": "最近使用区",
+          "en": "Recently Used",
+          "background": "#2B2B2B",
+          "rect": [
+            7.33,
+            68.67,
+            218.0,
+            18.0
+          ]
+        },
+        {
+          "label": "野生动物行",
+          "en": "Wild Animals Row",
+          "background": "#262626",
+          "rect": [
+            2.0,
+            96.67,
+            213.33,
+            27.33
+          ]
+        },
+        {
+          "label": "有叶子的树行",
+          "en": "Leafy Trees Row",
+          "background": "#262626",
+          "rect": [
+            2.0,
+            125.33,
+            213.33,
+            27.33
+          ]
+        },
+        {
+          "label": "小船行",
+          "en": "Boats Row",
+          "background": "#262626",
+          "rect": [
+            2.0,
+            154.67,
+            213.33,
+            27.33
+          ]
+        },
+        {
+          "label": "花卉行",
+          "en": "Flowers Row",
+          "background": "#262626",
+          "rect": [
+            2.0,
+            183.33,
+            213.33,
+            27.33
           ]
         }
       ]
@@ -186,7 +446,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "ScrollBar",
@@ -197,7 +458,8 @@
             16.0,
             148.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Edit",
@@ -213,7 +475,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Search Shapes"
         }
       ],
       "frequentColors": [
@@ -256,7 +519,8 @@
             252.0,
             12.0,
             10.67
-          ]
+          ],
+          "en": "New Group"
         },
         {
           "label": "删除",
@@ -265,6 +529,262 @@
             251.33,
             10.67,
             12.0
+          ],
+          "en": "Delete"
+        }
+      ],
+      "ink": [
+        {
+          "label": "形状文字",
+          "en": "Shapes Tab",
+          "rect": [
+            10.0,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            187.33,
+            11.33,
+            9.33,
+            7.33
+          ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            206.0,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            217.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "搜索图标",
+          "en": "Search Icon",
+          "rect": [
+            8.67,
+            44.0,
+            10.67,
+            10.67
+          ]
+        },
+        {
+          "label": "搜索提示",
+          "en": "Search Hint",
+          "rect": [
+            29.33,
+            44.0,
+            49.33,
+            11.33
+          ]
+        },
+        {
+          "label": "野生动物箭头",
+          "en": "Wild Animals Disclosure",
+          "rect": [
+            10.0,
+            106.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "野生动物文件夹",
+          "en": "Wild Animals Folder",
+          "rect": [
+            21.33,
+            104.67,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "野生动物文字",
+          "en": "Wild Animals Label",
+          "rect": [
+            45.33,
+            104.0,
+            52.67,
+            12.0
+          ]
+        },
+        {
+          "label": "有叶子的树箭头",
+          "en": "Leafy Trees Disclosure",
+          "rect": [
+            10.0,
+            135.33,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "有叶子的树文件夹",
+          "en": "Leafy Trees Folder",
+          "rect": [
+            21.33,
+            133.33,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "有叶子的树文字",
+          "en": "Leafy Trees Label",
+          "rect": [
+            45.33,
+            133.33,
+            66.0,
+            12.0
+          ]
+        },
+        {
+          "label": "小船箭头",
+          "en": "Boats Disclosure",
+          "rect": [
+            10.0,
+            164.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "小船文件夹",
+          "en": "Boats Folder",
+          "rect": [
+            21.33,
+            162.67,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "小船文字",
+          "en": "Boats Label",
+          "rect": [
+            45.33,
+            162.0,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "花卉箭头",
+          "en": "Flowers Disclosure",
+          "rect": [
+            10.0,
+            193.33,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "花卉文件夹",
+          "en": "Flowers Folder",
+          "rect": [
+            21.33,
+            191.33,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "花卉文字",
+          "en": "Flowers Label",
+          "rect": [
+            45.33,
+            191.33,
+            26.0,
+            12.0
+          ]
+        }
+      ],
+      "containers": [
+        {
+          "label": "搜索框",
+          "en": "Search Field",
+          "background": "#292929",
+          "rect": [
+            22.67,
+            38.0,
+            202.67,
+            22.67
+          ]
+        },
+        {
+          "label": "最近使用区",
+          "en": "Recently Used",
+          "background": "#2B2B2B",
+          "rect": [
+            7.33,
+            68.67,
+            218.0,
+            18.0
+          ]
+        },
+        {
+          "label": "野生动物行",
+          "en": "Wild Animals Row",
+          "background": "#262626",
+          "rect": [
+            2.0,
+            96.67,
+            213.33,
+            27.33
+          ]
+        },
+        {
+          "label": "有叶子的树行",
+          "en": "Leafy Trees Row",
+          "background": "#262626",
+          "rect": [
+            2.0,
+            125.33,
+            213.33,
+            27.33
+          ]
+        },
+        {
+          "label": "小船行",
+          "en": "Boats Row",
+          "background": "#262626",
+          "rect": [
+            2.0,
+            154.67,
+            213.33,
+            27.33
+          ]
+        },
+        {
+          "label": "花卉行",
+          "en": "Flowers Row",
+          "background": "#262626",
+          "rect": [
+            2.0,
+            183.33,
+            213.33,
+            27.33
           ]
         }
       ]
@@ -288,7 +808,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "ScrollBar",
@@ -299,7 +820,8 @@
             16.0,
             148.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Edit",
@@ -315,7 +837,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Search Shapes"
         }
       ],
       "frequentColors": [
@@ -358,7 +881,8 @@
             252.0,
             12.0,
             10.67
-          ]
+          ],
+          "en": "New Group"
         },
         {
           "label": "删除",
@@ -367,6 +891,262 @@
             251.33,
             10.67,
             12.0
+          ],
+          "en": "Delete"
+        }
+      ],
+      "ink": [
+        {
+          "label": "形状文字",
+          "en": "Shapes Tab",
+          "rect": [
+            10.0,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            476.0,
+            11.33,
+            9.33,
+            7.33
+          ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            494.67,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            505.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "搜索图标",
+          "en": "Search Icon",
+          "rect": [
+            8.67,
+            44.0,
+            10.67,
+            10.67
+          ]
+        },
+        {
+          "label": "搜索提示",
+          "en": "Search Hint",
+          "rect": [
+            29.33,
+            44.0,
+            49.33,
+            11.33
+          ]
+        },
+        {
+          "label": "野生动物箭头",
+          "en": "Wild Animals Disclosure",
+          "rect": [
+            10.0,
+            106.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "野生动物文件夹",
+          "en": "Wild Animals Folder",
+          "rect": [
+            21.33,
+            104.67,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "野生动物文字",
+          "en": "Wild Animals Label",
+          "rect": [
+            45.33,
+            104.0,
+            52.67,
+            12.0
+          ]
+        },
+        {
+          "label": "有叶子的树箭头",
+          "en": "Leafy Trees Disclosure",
+          "rect": [
+            10.0,
+            135.33,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "有叶子的树文件夹",
+          "en": "Leafy Trees Folder",
+          "rect": [
+            21.33,
+            133.33,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "有叶子的树文字",
+          "en": "Leafy Trees Label",
+          "rect": [
+            45.33,
+            133.33,
+            66.0,
+            12.0
+          ]
+        },
+        {
+          "label": "小船箭头",
+          "en": "Boats Disclosure",
+          "rect": [
+            10.0,
+            164.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "小船文件夹",
+          "en": "Boats Folder",
+          "rect": [
+            21.33,
+            162.67,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "小船文字",
+          "en": "Boats Label",
+          "rect": [
+            45.33,
+            162.0,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "花卉箭头",
+          "en": "Flowers Disclosure",
+          "rect": [
+            10.0,
+            193.33,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "花卉文件夹",
+          "en": "Flowers Folder",
+          "rect": [
+            21.33,
+            191.33,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "花卉文字",
+          "en": "Flowers Label",
+          "rect": [
+            45.33,
+            191.33,
+            26.0,
+            12.0
+          ]
+        }
+      ],
+      "containers": [
+        {
+          "label": "搜索框",
+          "en": "Search Field",
+          "background": "#292929",
+          "rect": [
+            22.67,
+            38.0,
+            490.67,
+            22.67
+          ]
+        },
+        {
+          "label": "最近使用区",
+          "en": "Recently Used",
+          "background": "#2B2B2B",
+          "rect": [
+            7.33,
+            68.67,
+            506.0,
+            18.0
+          ]
+        },
+        {
+          "label": "野生动物行",
+          "en": "Wild Animals Row",
+          "background": "#262626",
+          "rect": [
+            2.0,
+            96.67,
+            501.33,
+            27.33
+          ]
+        },
+        {
+          "label": "有叶子的树行",
+          "en": "Leafy Trees Row",
+          "background": "#262626",
+          "rect": [
+            2.0,
+            125.33,
+            501.33,
+            27.33
+          ]
+        },
+        {
+          "label": "小船行",
+          "en": "Boats Row",
+          "background": "#262626",
+          "rect": [
+            2.0,
+            154.67,
+            501.33,
+            27.33
+          ]
+        },
+        {
+          "label": "花卉行",
+          "en": "Flowers Row",
+          "background": "#262626",
+          "rect": [
+            2.0,
+            183.33,
+            501.33,
+            27.33
           ]
         }
       ]
