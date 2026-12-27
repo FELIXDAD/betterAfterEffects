@@ -1135,10 +1135,14 @@ impl<'d> Reader<'d> {
         let (styles, named) = self.look_name(part)?;
         let look = styles.painted(&named, &self.setup)?;
         let is_soft = |e: &NewEffect| bae_draw::effects::is_soft_name(&e.effect);
-        // (Where letters go nothing here says.)
+        // (Where letters are nothing here says: about their middle nothing can be turned.)
+        let turns = |e: &NewEffect| e.effect == bae_draw::effects::TRANSFORM;
         let known = look.effects.iter().all(is_soft)
-            || matches!(own.kind, NewKind::Group { .. })
-                && covers_as(own, &look.effects, &[], drawn);
+            || match own.kind {
+                NewKind::Group { .. } => covers_as(own, &look.effects, &[], drawn),
+                NewKind::Text { .. } => !look.effects.iter().any(turns),
+                _ => false,
+            };
         if !look.items.is_empty() || look.effects.is_empty() || !known {
             return None;
         }
