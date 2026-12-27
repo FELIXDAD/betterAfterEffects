@@ -124,7 +124,7 @@ impl AppModule for EditUiModule {
                 // Covers in part: `pr:PR-TL-013`: all of them with one key not
                 // Covers in part: `pr:PR-TL-014`: not for what comes from the project panel
                 // Covers in part: `pr:PR-TL-015`: one picture and one sound of a source
-                // Covers in part: `pr:PR-TL-010`: no files from outside
+                // Covers in part: `pr:PR-TL-010`: files from outside show where they will be, not how long
                 // Covers in part: `pr:PR-TL-012`: one is selected at a time
                 // Covers in part: `pr:PR-TL-017`: shown only, nothing is brought back into sync
                 // Covers in part: `pr:PR-TL-021`, `pr:PR-MON-013`: not compared with Premiere yet

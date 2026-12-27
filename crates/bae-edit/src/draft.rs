@@ -89,6 +89,8 @@ pub struct Draft<'t> {
     /// The links of later halves, by the link of the clip and where it was cut:
     /// a picture and its sound that are cut together stay together.
     halves: HashMap<(String, Time), String>,
+    /// What rippled, in turn: from when on, and by how much.
+    ripples: Vec<(Time, Time)>,
 }
 
 /// Which end of a clip.
@@ -107,6 +109,7 @@ impl<'t> Draft<'t> {
             names: None,
             links: 0,
             halves: HashMap::new(),
+            ripples: Vec::new(),
         }
     }
 
@@ -324,8 +327,21 @@ impl<'t> Draft<'t> {
         }
     }
 
+    /// The markers of the sequence are to go along from `t` on.
+    pub(crate) fn rippled(&mut self, t: Time, by: Time) {
+        self.ripples.push((t, by));
+    }
+
+    /// Where something at `t` is that is on no track. What was in a part that went stays
+    /// (PR-TIMELINE-305 and 306).
+    pub fn goes_to(&self, t: Time) -> Time {
+        let on = |t: Time, (from, by): &(Time, Time)| if t >= *from { t + *by } else { t };
+        self.ripples.iter().fold(t, on)
+    }
+
     /// Makes room of `long` at `t` on the tracks.
     pub(crate) fn open(&mut self, tracks: &[usize], t: Time, long: Time) {
+        self.rippled(t, long);
         for track in tracks {
             self.split(*track, t);
             self.shift(*track, t, long);
@@ -363,6 +379,7 @@ impl<'t> Draft<'t> {
                 }
             }
         }
+        self.rippled(gaps[0].2, -by);
         by
     }
 

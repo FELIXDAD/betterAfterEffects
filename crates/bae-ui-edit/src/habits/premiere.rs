@@ -94,6 +94,7 @@ pub static PREMIERE: Habits = Habits {
         ("edit.target", "Track Targeting"),
         ("edit.patch", "Source Patching"),
         ("edit.track_height", "Track Height"),
+        ("edit.new_bin", "New Bin"),
         ("edit.zoom_in", "Zoom In"),
         ("edit.zoom_out", "Zoom Out"),
         ("edit.zoom_fit", "Zoom to Sequence"),
@@ -103,6 +104,7 @@ pub static PREMIERE: Habits = Habits {
         ("edit.select_at_playhead", "Select Clip at Playhead"),
         ("edit.select_next", "Select Next Clip"),
         ("edit.select_label_group", "Select Label Group"),
+        ("edit.select_matching", "Select All Matching"),
         ("edit.cut", "Cut"),
         ("edit.copy", "Copy"),
         ("edit.paste", "Paste"),
@@ -112,6 +114,8 @@ pub static PREMIERE: Habits = Habits {
         ("edit.add_edit", "Add Edit"),
         ("edit.link", "Link"),
         ("edit.linked", "Linked Selection"),
+        ("edit.markers_along", "Ripple Sequence Markers"),
+        ("edit.follow", "Selection Follows Playhead"),
         ("edit.group", "Group"),
         ("edit.trim", "Trim Edit"),
         ("edit.lift", "Lift"),
@@ -128,12 +132,23 @@ pub static PREMIERE: Habits = Habits {
         ("edit.clip_set", "Clip Settings"),
         ("edit.reveal", "Reveal in Project"),
         ("edit.nudge", "Nudge Clip Selection"),
+        ("edit.to_comp", "Replace With BAE Composition"),
+        ("edit.open_original", "Edit Original"),
         ("edit.nest", "Nest..."),
         ("edit.hold_frame", "Add Frame Hold"),
+        ("edit.fit_frame", "Fit to Frame"),
+        ("edit.replace", "Replace With Clip"),
+        ("edit.subsequence", "Make Subsequence"),
         ("edit.go_to_gap", "Go to Gap"),
         ("edit.close_gap", "Close Gap"),
     ],
     // Covers in part: `pr:menu/markers.mark-clip`, `pr:menu/markers.mark-selection`: from PR-TIMELINE-099 to 124; a selection only as far as its clips go
+    // Covers: `pr:menu/sequence.apply-audio-transition`, `pr:menu/sequence.zoom-in`, `pr:menu/sequence.zoom-out`
+    // Covers: `pr:menu/sequence.selection-follows-playhead`, `pr:menu/edit.select-all-matching`
+    // Covers in part: `pr:menu/markers.ripple-sequence-markers`: measured with Ripple Delete only
+    // Covers in part: `pr:menu/file.new.bin-from-selection`: one step to undo where Premiere has two, on purpose
+    // Covers in part: `pr:menu/file.adobe-dynamic-link.replace-with-after-effects-composition`: how Premiere treats sounds and transitions was not measured
+    // Covers in part: `pr:menu/edit.edit-original`: comps only, no files
     // Covers in part: `pr:menu/sequence.trim-edit`: no playing around the cut, no trimming on the pictures
     // Covers in part: `pr:menu/file.new.project`, `pr:menu/file.open-project`, `pr:menu/file.close`: not tried beside Premiere yet
     // Covers in part: `pr:menu/file.close-project`, `pr:menu/file.save`, `pr:menu/file.save-as`: not tried beside Premiere yet
@@ -142,14 +157,14 @@ pub static PREMIERE: Habits = Habits {
     // Covers in part: `pr:menu/edit.cut`, `pr:menu/edit.copy`, `pr:menu/edit.paste`: not tried beside Premiere yet
     // Covers in part: `pr:menu/edit.paste-insert`, `pr:menu/edit.clear`, `pr:menu/edit.ripple-delete`: not tried beside Premiere yet
     // Covers in part: `pr:menu/edit.select-all`, `pr:menu/edit.deselect-all`, `pr:menu/edit.keyboard-shortcuts`: not tried beside Premiere yet
-    // Covers in part: `pr:menu/edit.label.select-label-group`, `pr:menu/edit.label.violet`, `pr:menu/edit.label.iris`, `pr:menu/edit.label.caribbean`, `pr:menu/edit.label.lavender`, `pr:menu/edit.label.cerulean`: the colors are not measured
-    // Covers in part: `pr:menu/edit.label.forest`, `pr:menu/edit.label.rose`, `pr:menu/edit.label.mango`, `pr:menu/edit.label.purple`, `pr:menu/edit.label.blue`, `pr:menu/edit.label.teal`: the colors are not measured
-    // Covers in part: `pr:menu/edit.label.magenta`, `pr:menu/edit.label.tan`, `pr:menu/edit.label.green`, `pr:menu/edit.label.brown`, `pr:menu/edit.label.yellow`: the colors are not measured
+    // Covers in part: `pr:menu/edit.label.select-label-group`, `pr:menu/edit.label.violet`, `pr:menu/edit.label.iris`, `pr:menu/edit.label.caribbean`, `pr:menu/edit.label.lavender`, `pr:menu/edit.label.cerulean`: the colors are those of PR-PREFERENCES-119; not tried beside Premiere yet
+    // Covers in part: `pr:menu/edit.label.forest`, `pr:menu/edit.label.rose`, `pr:menu/edit.label.mango`, `pr:menu/edit.label.purple`, `pr:menu/edit.label.blue`, `pr:menu/edit.label.teal`: the colors are those of PR-PREFERENCES-119; not tried beside Premiere yet
+    // Covers in part: `pr:menu/edit.label.magenta`, `pr:menu/edit.label.tan`, `pr:menu/edit.label.green`, `pr:menu/edit.label.brown`, `pr:menu/edit.label.yellow`: the colors are those of PR-PREFERENCES-119; not tried beside Premiere yet
     // Covers in part: `pr:menu/clip.video-options.time-interpolation.frame-sampling`, `pr:menu/clip.video-options.time-interpolation.frame-blending`, `pr:menu/clip.video-options.time-interpolation.optical-flow`: not tried beside Premiere yet
     // Covers in part: `pr:menu/clip.insert`, `pr:menu/clip.overwrite`, `pr:menu/clip.enable`: not tried beside Premiere yet
     // Covers in part: `pr:menu/clip.link`, `pr:menu/clip.nest`, `pr:menu/sequence.add-edit`: not tried beside Premiere yet
-    // Covers in part: `pr:menu/sequence.add-edit-to-all-tracks`, `pr:menu/sequence.apply-video-transition`, `pr:menu/sequence.apply-audio-transition`: not tried beside Premiere yet
-    // Covers in part: `pr:menu/sequence.apply-default-transitions-to-selection`, `pr:menu/sequence.zoom-in`, `pr:menu/sequence.zoom-out`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/sequence.add-edit-to-all-tracks`, `pr:menu/sequence.apply-video-transition`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/sequence.apply-default-transitions-to-selection`: not tried beside Premiere yet
     // Covers in part: `pr:menu/sequence.snap-in-timeline`, `pr:menu/sequence.linked-selection`, `pr:menu/markers.mark-in`: not tried beside Premiere yet
     // Covers in part: `pr:menu/markers.mark-out`, `pr:menu/markers.go-to-in`, `pr:menu/markers.go-to-out`: not tried beside Premiere yet
     // Covers in part: `pr:menu/markers.clear-in`, `pr:menu/markers.clear-out`, `pr:menu/markers.clear-in-and-out`: not tried beside Premiere yet
@@ -169,6 +184,17 @@ pub static PREMIERE: Habits = Habits {
         ("edit_clear", ("edit.clear", "")),
         ("edit_ripple_delete", ("edit.ripple_delete", "")),
         ("edit_select_all", ("edit.select_all", "")),
+        ("edit_edit_original", ("edit.open_original", "")),
+        (
+            "file_adobe_dynamic_link_replace_with_after_effects_composition",
+            ("edit.to_comp", ""),
+        ),
+        ("file_new_bin", ("edit.new_bin", "")),
+        (
+            "file_new_bin_from_selection",
+            ("edit.new_bin", r#"{"with":"selection"}"#),
+        ),
+        ("edit_select_all_matching", ("edit.select_matching", "")),
         ("edit_deselect_all", ("edit.deselect_all", "")),
         ("file_import", ("edit.import", "")),
         ("clip_insert", ("edit.insert", "")),
@@ -309,6 +335,31 @@ pub static PREMIERE: Habits = Habits {
             "clip_video_options_insert_frame_hold_segment",
             ("edit.hold_frame", r#"{"insert":true}"#),
         ),
+        (
+            "clip_video_options_scale_to_frame_size",
+            ("edit.fit_frame", r#"{"how":"scale"}"#),
+        ),
+        (
+            "clip_video_options_fit_to_frame",
+            ("edit.fit_frame", r#"{"how":"fit"}"#),
+        ),
+        (
+            "clip_video_options_fill_frame",
+            ("edit.fit_frame", r#"{"how":"fill"}"#),
+        ),
+        (
+            "clip_replace_with_clip_from_source_monitor",
+            ("edit.replace", r#"{"from":"source"}"#),
+        ),
+        (
+            "clip_replace_with_clip_from_source_monitor_match_frame",
+            ("edit.replace", r#"{"from":"source_frame"}"#),
+        ),
+        (
+            "clip_replace_with_clip_from_bin",
+            ("edit.replace", r#"{"from":"bin"}"#),
+        ),
+        ("sequence_make_subsequence", ("edit.subsequence", "")),
         ("reveal", ("edit.reveal", "")),
         ("sequence_add_edit", ("edit.add_edit", "")),
         (
@@ -331,6 +382,11 @@ pub static PREMIERE: Habits = Habits {
         ("sequence_zoom_out", ("edit.zoom_out", "")),
         ("sequence_snap_in_timeline", ("edit.snap", "")),
         ("sequence_linked_selection", ("edit.linked", "")),
+        ("sequence_selection_follows_playhead", ("edit.follow", "")),
+        (
+            "markers_ripple_sequence_markers",
+            ("edit.markers_along", ""),
+        ),
         ("markers_mark_in", ("edit.mark", r#"{"what":"in"}"#)),
         ("markers_mark_out", ("edit.mark", r#"{"what":"out"}"#)),
         ("markers_go_to_in", ("edit.go", r#"{"to":"in"}"#)),
@@ -418,8 +474,25 @@ pub static PREMIERE: Habits = Habits {
     ],
     variants: &[
         (
+            ("edit.new_bin", r#"{"with":"selection"}"#),
+            "New Bin From Selection",
+        ),
+        (
             ("edit.hold_frame", r#"{"insert":true}"#),
             "Insert Frame Hold Segment",
+        ),
+        (
+            ("edit.fit_frame", r#"{"how":"scale"}"#),
+            "Scale to Frame Size",
+        ),
+        (("edit.fit_frame", r#"{"how":"fill"}"#), "Fill Frame"),
+        (
+            ("edit.replace", r#"{"from":"source_frame"}"#),
+            "Replace With Clip From Source Monitor, Match Frame",
+        ),
+        (
+            ("edit.replace", r#"{"from":"bin"}"#),
+            "Replace With Clip From Bin",
         ),
         (("edit.paste", r#"{"insert":true}"#), "Paste Insert"),
         (("edit.go", r#"{"to":"start"}"#), "Go to Sequence Start"),
@@ -585,6 +658,10 @@ pub static PREMIERE: Habits = Habits {
             ("edit.tool", r#"{"tool":"track_select_backward"}"#),
         ),
         ("B", ("edit.tool", r#"{"tool":"ripple"}"#)),
+        ("Cmd+E", ("edit.open_original", "")),
+        ("Cmd+B", ("edit.new_bin", "")),
+        ("Shift+B", ("edit.new_bin", r#"{"with":"selection"}"#)),
+        ("Cmd+/", ("edit.new_bin", "")),
         ("N", ("edit.tool", r#"{"tool":"roll"}"#)),
         ("R", ("edit.tool", r#"{"tool":"stretch"}"#)),
         ("C", ("edit.tool", r#"{"tool":"razor"}"#)),
@@ -597,6 +674,7 @@ pub static PREMIERE: Habits = Habits {
         ("End", ("edit.go", r#"{"to":"end"}"#)),
         ("Up", ("edit.go", r#"{"to":"previous"}"#)),
         ("Down", ("edit.go", r#"{"to":"next"}"#)),
+        ("Shift+U", ("edit.subsequence", "")),
         ("Shift+Up", ("edit.go", r#"{"to":"previous","all":true}"#)),
         ("Shift+Down", ("edit.go", r#"{"to":"next","all":true}"#)),
         ("Cmd+D", ("edit.transition", r#"{"of":"video"}"#)),
@@ -654,7 +732,7 @@ pub static PREMIERE: Habits = Habits {
         ("Shift+End", ("edit.go", r#"{"to":"clip_end"}"#)),
         ("X", ("edit.mark", r#"{"what":"clip"}"#)),
         ("/", ("edit.mark", r#"{"what":"selection"}"#)),
-        ("Cmd+G", ("edit.group", "")),
+        ("Cmd+G", ("edit.group", r#"{"on":true}"#)),
         ("Shift+T", ("edit.trim", "")),
         ("Cmd+T", ("edit.trim_type", "")),
         (";", ("edit.lift", "")),
@@ -1304,6 +1382,12 @@ const ZH: &[(&str, &str)] = &[
     ("File Path", "文件路径"),
     ("Comment", "注释"),
     ("New Bin", "新建素材箱"),
+    ("Replace With BAE Composition", "替换为 BAE 合成"),
+    ("Edit Original", "编辑原始"),
+    ("New Bin From Selection", "通过选择项新建素材箱"),
+    ("Select All Matching", "选择所有匹配项"),
+    ("Ripple Sequence Markers", "波纹序列标记"),
+    ("Selection Follows Playhead", "选择跟随播放指示器"),
     ("Bin", "素材箱"),
     ("New Sequence", "新建序列"),
     ("New Sequence From Clip", "从剪辑新建序列"),
@@ -1357,6 +1441,29 @@ const ZH: &[(&str, &str)] = &[
     ("Join Through Edits", "合并直通编辑"),
     ("Add Frame Hold", "添加帧定格"),
     ("Insert Frame Hold Segment", "插入帧定格分段"),
+    ("Fit to Frame", "贴合帧"),
+    ("Fill Frame", "填充帧"),
+    ("Scale to Frame Size", "缩放为帧大小"),
+    ("Replace With Clip", "使用剪辑替换"),
+    (
+        "Replace With Clip From Source Monitor, Match Frame",
+        "使用剪辑替换：从源监视器，匹配帧",
+    ),
+    ("Replace With Clip From Bin", "使用剪辑替换：从素材箱"),
+    ("Make Subsequence", "制作子序列"),
+    ("No picture is selected.", "没有选中画面。"),
+    (
+        "Nothing is selected in the project panel.",
+        "项目面板里什么都没选。",
+    ),
+    (
+        "No clip is selected in the project panel.",
+        "项目面板里没有选中剪辑。",
+    ),
+    (
+        "There is no clip a new sequence could be made of.",
+        "没有可以制作子序列的剪辑。",
+    ),
     (
         "There is no picture at the playhead to hold.",
         "播放指示器处没有可以定格的画面。",

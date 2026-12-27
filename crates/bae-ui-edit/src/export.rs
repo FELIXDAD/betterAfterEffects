@@ -60,6 +60,7 @@ fn is_there(format: ExportFormat) -> bool {
 }
 
 /// The sequence in front, and what of it is exported.
+#[derive(Clone)]
 struct Of {
     path: PrimPath,
     name: String,
@@ -123,6 +124,13 @@ impl Wish {
             true => of.size,
             false => ["width", "height"].map(|side| number(values, side).max(2.0) as u32),
         };
+        // (These two keep a colour for every four pixels: they take no odd size, a sequence's
+        // neither.)
+        let halves = matches!(format, ExportFormat::H264 | ExportFormat::Hevc);
+        let size = match halves {
+            true => size.map(|n| n.next_multiple_of(2)),
+            false => size,
+        };
         let rate = match on(values, "match_rate") {
             true => of.rate,
             false => rate_of(number(values, "rate")),
@@ -147,8 +155,7 @@ impl Wish {
             format,
             size,
             rate,
-            bit_rate: matches!(format, ExportFormat::H264 | ExportFormat::Hevc)
-                .then_some((bit_rate * 1e6) as u64),
+            bit_rate: halves.then_some((bit_rate * 1e6) as u64),
             sound: (is_sound || on(values, "audio_on")).then_some((hertz, bits, channels)),
         }
     }
@@ -949,6 +956,19 @@ mod tests {
         assert_eq!(other.resize.map(|r| r.size), Some([1280, 720]));
         assert_eq!(other.bit_rate, Some(4_500_000));
         assert_eq!(other.audio.output, AudioOutput::Off);
+        // An odd size becomes an even one where the format wants that, whoever said it.
+        for (id, odd) in [("width", 1279.0), ("height", 719.0)] {
+            values.insert(id, Value::Number(odd));
+        }
+        let even = settings(&values);
+        assert_eq!(even.resize.map(|r| r.size), Some([1280, 720]));
+        let odd = Of {
+            size: [641, 480],
+            ..of.clone()
+        };
+        let own = Wish::of(&page(), &odd);
+        assert_eq!(own.size, [642, 480]);
+        assert!(own.settings(&odd, file).resize.is_some());
         // (A sound file always has sound.)
         values.insert("format", Value::Text("wave".into()));
         values.insert("channels", Value::Text("mono".into()));

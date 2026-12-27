@@ -98,7 +98,8 @@ impl TimelinePanel {
                 p.rect_stroke(rect, 1.0, line, StrokeKind::Inside);
                 if up {
                     let ends: [(PrimPath, Edge); 1] = [(clip.path.clone(), edge)];
-                    put_transition(name, &ends, long, align, cx);
+                    let how = (align, bae_model::UndoGroup::new());
+                    put_transition(name, &ends, long, how, cx);
                 }
                 true
             }

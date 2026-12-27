@@ -13,7 +13,7 @@ use super::rows::{
     RESET_W, ROW_H, STEP, ae_row, line, params, recursive_click, reset_button, short_of_memory,
     value_x,
 };
-use super::{Controls, ControlsSide, ControlsState, Do, GUTTER, Look, Shown, is_fixed};
+use super::{Controls, ControlsSide, ControlsState, Do, Look, Shown, is_fixed};
 use crate::effects::{
     EffectDrag, below_project_depth, effect_name, gpu_accelerated, instance_name, layer_of,
 };
@@ -214,7 +214,7 @@ fn header(
     // (their points show in the viewer).
     let edge = ui.max_rect().left();
     let left = edge + STEP * inside as f32;
-    let right = ui.max_rect().right() - GUTTER;
+    let right = ui.max_rect().right() - look.right;
     let top = ui.cursor().top();
     let height = look.row + look.line;
     // The icons are in the middle, also of higher ones.
@@ -384,7 +384,7 @@ fn header(
                 // In line with the ones of the rows.
                 let place = Rect::from_x_y_ranges(right - RESET_W..=right, top..=top + height);
                 let id = ui.id().with(("reset", key.as_str()));
-                reset_button(ui, place, id, &name)
+                reset_button(ui, place, id, &name, true)
             } else {
                 values::goto(ui, edge + value_x(ui, look));
                 widgets::link(ui, tr("Reset"))

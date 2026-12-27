@@ -320,8 +320,14 @@ pub struct EditSession {
     pub(crate) copied: Vec<bae_edit::Copied>,
     /// The clips there were before others were pasted, from when to when: those are selected.
     pasted: Option<(HashSet<PrimPath>, Time, Time)>,
+    /// The clips there were before some went to other tracks: they stay selected.
+    moved: Option<HashSet<PrimPath>>,
     /// The sequences there were before the user asked for a new one: that is shown.
     pub(crate) before: Option<HashSet<PrimPath>>,
+    /// The comps there were before clips were asked to be one; and that, once it is there: it is
+    /// opened where comps are made.
+    comps: Option<HashSet<PrimPath>>,
+    pub(crate) made: Option<PrimPath>,
     /// How the source goes into the sequence once the user has said how it fits (Fit Clip).
     pub(crate) fits: Option<&'static str>,
     pub tool: Tool,
@@ -329,6 +335,12 @@ pub struct EditSession {
     pub snap: bool,
     /// A clip brings what it is linked with (Linked Selection).
     pub linked: bool,
+    /// Where something ripples the markers of the sequence go along (Ripple Sequence Markers).
+    pub markers_along: bool,
+    /// What is under the playhead is selected (Selection Follows Playhead); and where that was
+    /// looked at last.
+    pub follows: bool,
+    followed: Option<(PrimPath, Time)>,
     pub shows: Shows,
     /// The default transition of pictures and that of sounds, and how long one is.
     pub(crate) fades: [String; 2],
@@ -373,11 +385,17 @@ impl Default for EditSession {
             key: None,
             copied: Vec::new(),
             pasted: None,
+            moved: None,
             before: None,
+            comps: None,
+            made: None,
             fits: None,
             tool: Tool::default(),
             snap: true,
             linked: true,
+            markers_along: true,
+            follows: false,
+            followed: None,
             shows: Shows::default(),
             fades: PREMIERE.fades.map(str::to_owned),
             fade_long: Time::from_seconds(1.0),
@@ -410,6 +428,10 @@ impl EditSession {
             if let Some(new) = all.iter().find(|p| !before.contains(*p)) {
                 self.show(new);
             }
+        }
+        if let Some(before) = self.comps.take() {
+            let all = stage.prims_of(&PrimType::COMP);
+            self.made = all.iter().find(|p| !before.contains(*p)).cloned();
         }
         let deck = self.deck;
         let is = |p: &PrimPath| match deck {
@@ -447,6 +469,25 @@ impl EditSession {
                         self.selected = new;
                     }
                 }
+                // (What the clips became is selected: it can be opened again at once.)
+                if let Some(comp) = &self.made {
+                    let own = t.clips().filter(|(_, c)| c.source.as_ref() == Some(comp));
+                    let own: HashSet<_> = own.map(|(_, c)| c.path.clone()).collect();
+                    if !own.is_empty() {
+                        self.selected = own;
+                    }
+                }
+                // (On another track a clip has the same name and another path.)
+                if let Some(before) = self.moved.take() {
+                    let gone = self.selected.iter().filter(|c| t.clip(c).is_none());
+                    let there = |gone: &PrimPath| {
+                        let mut new = t.clips().filter(|(_, c)| !before.contains(&c.path));
+                        let own = new.find(|(_, c)| c.path.name() == gone.name());
+                        own.map(|(_, c)| c.path.clone())
+                    };
+                    let there: Vec<_> = gone.filter_map(there).collect();
+                    self.selected.extend(there);
+                }
                 // (What is locked is not selected any more: PR-TIMELINE-130.)
                 let free = |(track, _): (usize, &query::Clip)| !t.tracks[track].info.locked;
                 self.selected.retain(|c| t.clip(c).is_some_and(free));
@@ -471,6 +512,12 @@ impl EditSession {
         }
     }
 
+    /// Clips are going to other tracks: they stay selected.
+    pub(crate) fn moves(&mut self) {
+        let all = self.timeline().into_iter().flat_map(|t| t.clips());
+        self.moved = Some(all.map(|(_, c)| c.path.clone()).collect());
+    }
+
     /// Clips are being pasted there: they are what is selected afterwards.
     pub(crate) fn pasted(&mut self, from: Time, to: Time) {
         let all = self.timeline().into_iter().flat_map(|t| t.clips());
@@ -487,6 +534,12 @@ impl EditSession {
                 .cloned()
                 .collect(),
         );
+    }
+
+    /// Clips are asked to be a comp: that is opened when it is there.
+    pub(crate) fn awaits_comp(&mut self, stage: &Stage) {
+        let all = stage.prims_of(&PrimType::COMP);
+        self.comps = Some(all.iter().cloned().collect());
     }
 
     /// Brings a sequence to the front.
@@ -529,9 +582,19 @@ impl EditSession {
         Some(self.views.entry(active).or_default())
     }
 
+    /// How many points a second is wide.
+    pub(crate) fn scale(&self) -> f64 {
+        let view = self.active.as_ref().and_then(|p| self.views.get(p));
+        view.map_or(0.0, |v| v.scale)
+    }
+
     pub fn playhead(&self) -> Time {
         let view = self.active.as_ref().and_then(|p| self.views.get(p));
         view.map_or(Time::ZERO, |v| v.playhead)
+    }
+
+    pub(crate) fn view_of(&self, sequence: &PrimPath) -> Option<&View> {
+        self.views.get(sequence)
     }
 
     pub(crate) fn playhead_of(&self, sequence: &PrimPath) -> Time {
@@ -744,6 +807,26 @@ impl EditSession {
         Some(t.clips().filter(move |(i, _)| on(&t.tracks[*i].info)))
     }
 
+    /// How a switch stands, by the action that turns it.
+    pub(crate) fn switched(&self, action: &str) -> Option<bool> {
+        Some(match action {
+            "edit.snap" => self.snap,
+            "edit.linked" => self.linked,
+            "edit.markers_along" => self.markers_along,
+            "edit.loop" => self.repeat,
+            "edit.follow" => self.follows,
+            _ => return None,
+        })
+    }
+
+    /// `params` of something that ripples: whether the markers go along.
+    pub(crate) fn along(&self, mut params: serde_json::Value) -> serde_json::Value {
+        if !self.markers_along {
+            params["markers"] = serde_json::Value::Bool(false);
+        }
+        params
+    }
+
     /// The tracks that are targeted.
     pub fn targets(&self) -> Vec<PrimPath> {
         let view = self.active.as_ref().and_then(|p| self.views.get(p));
@@ -831,6 +914,33 @@ impl EditSession {
         });
         let all = all.filter(|(track, _)| !t.tracks[*track].info.locked);
         all.map(|(_, c)| c.path.clone()).collect()
+    }
+
+    /// Selection Follows Playhead: once the playhead is somewhere else, what is under it is
+    /// selected; where there is nothing the selection stays. (While it plays it waits: that was not
+    /// measured. PR-TIMELINE-252 to 264.)
+    pub(crate) fn follow(&mut self) {
+        if !self.follows {
+            self.followed = None;
+            return;
+        }
+        let Some(sequence) = self.active.clone().filter(|_| self.plays().is_none()) else {
+            return;
+        };
+        let now = Some((sequence, self.playhead()));
+        if self.followed == now {
+            return;
+        }
+        self.followed = now;
+        let at = self.playhead();
+        let here = self.aimed(false).into_iter().flatten();
+        let here = here.filter(|(_, c)| c.place.contains(at));
+        let here: Vec<_> = here.map(|(_, c)| c.path.clone()).collect();
+        let all: HashSet<_> = here.iter().flat_map(|c| self.with_all(c, false)).collect();
+        if !all.is_empty() {
+            self.pick_fade(None);
+            (self.key, self.points, self.selected) = (None, None, all);
+        }
     }
 
     /// Selects a clip with what goes along with it, or takes it out again (`more`: the
