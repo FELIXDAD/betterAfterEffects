@@ -202,8 +202,6 @@ pub(crate) fn register(
 
 #[cfg(test)]
 mod tests {
-    use bae_ui::i18n::{Lang, set_lang};
-
     use super::*;
     use crate::habits::PREMIERE;
 
@@ -223,41 +221,9 @@ mod tests {
         }
     }
 
-    /// In both languages, in a wide and in a narrow panel: nothing goes wrong, and nothing is
-    /// empty.
     #[test]
     fn every_window_can_be_drawn() {
-        let ctx = bae_ui::testing::ctx_with_fonts();
-        let stage = bae_model::Stage::new();
-        let author = bae_model::AuthorId::new("user:test").unwrap();
-        let resources = bae_app::Resources::new();
-        let id = bae_ui::PanelId::new("test");
-        let all = tables().all().iter();
-        let all = all.filter(|w| w.place != Place::Menus && !w.id.starts_with(CONTEXT));
-        for (lang, window) in [Lang::En, Lang::Zh]
-            .into_iter()
-            .flat_map(|l| all.clone().map(move |w| (l, w)))
-        {
-            set_lang(lang);
-            for wide in [320.0, 160.0] {
-                let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(wide, 900.0));
-                let raw = egui::RawInput {
-                    screen_rect: Some(screen),
-                    ..Default::default()
-                };
-                let mut requests = bae_ui::PanelRequests::default();
-                let mut size = egui::Vec2::ZERO;
-                let mut out = ctx.run_ui(raw, |ui| {
-                    let requests = &mut requests;
-                    let mut cx =
-                        PanelContext::new(&id, "Test", &stage, &author, &resources, requests);
-                    table::show(ui, &mut cx, window, &mut NotYet);
-                    size = ui.min_size();
-                });
-                out.textures_delta.clear();
-                assert!(size.y > 10.0, "{lang:?} {}: {size:?}", window.id);
-            }
-        }
-        set_lang(Lang::En);
+        let wrong = table::once::wrong(tables(), &mut NotYet);
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 }

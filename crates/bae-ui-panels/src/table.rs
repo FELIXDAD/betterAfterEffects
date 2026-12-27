@@ -23,6 +23,7 @@ mod dialogs;
 mod draw;
 mod drawing;
 mod menus;
+pub mod once;
 mod panel;
 mod read;
 #[cfg(test)]

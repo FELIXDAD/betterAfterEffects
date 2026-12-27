@@ -30,6 +30,7 @@
 //! | `attr.set_animated` | the stopwatch |
 //! | `attr.set_at` | editing a value in the timeline at the current time |
 //! | `attr.set_many` | several such edits at once (moving several layers in the viewer) |
+//! | `attr.reset_many` | taking values back (Reset of what is fixed on a clip) |
 //! | `key.ease` | Keyframe Assistant > Easy Ease (F9), Ease In (Shift+F9), Ease Out (Cmd/Ctrl+Shift+F9) |
 //! | `key.set_interpolation` | Keyframe Interpolation (Cmd/Ctrl+Alt+K), Toggle Hold Keyframe |
 //! | `key.move` | dragging keyframes |
@@ -166,7 +167,7 @@ pub use import::{
 pub use interpret::InterpretFootage;
 pub use keys::{
     Constrain, CopiedKey, DeleteKeys, EaseKeys, EaseMode, EditKeys, ExponentialScale, KeyEdit,
-    KeyRef, KeysOutput, MoveKeys, PasteKeys, PasteKeysItem, PasteKeysMany, ReverseKeys,
+    KeyRef, KeysOutput, MoveKeys, PasteKeys, PasteKeysItem, PasteKeysMany, ResetMany, ReverseKeys,
     SetAnimated, SetAt, SetInterpolation, SetMany, ValueEdit, apply_key_edits,
     set_default_spatial_linear,
 };
@@ -290,6 +291,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(SetAnimated),
         r.register(SetAt),
         r.register(SetMany),
+        r.register(ResetMany),
         r.register(Constrain),
         r.register(EaseKeys),
         r.register(SetInterpolation),

@@ -89,6 +89,11 @@ panel context.clip "Clip" "剪辑"
       item keys_time "Time Remapping" "时间重映射"
       item keys_volume "Volume" "音量"
 
+# A gap between clips (PR-TIMELINE-025). Behind the last clip there is no menu (024, 026).
+panel context.gap "Gap" "间隙"
+  menu gap "Gap" "间隙"
+    item edit_ripple_delete "Ripple Delete" "波纹删除"
+
 panel context.point "Edit Point" "编辑点"
   menu point "Edit Point" "编辑点"
     item trim_ripple_in "Ripple Trim In" "波纹修剪入点"
