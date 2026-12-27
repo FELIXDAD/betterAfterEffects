@@ -5,9 +5,9 @@ use std::sync::OnceLock;
 
 use bae_model::{EffectDef, EffectParamDef, ParamKind, PrimPath, PrimType, Stage, Value};
 use bae_motion::query;
-use bae_ui::i18n::{self, Lang};
+use bae_ui::i18n;
 
-use super::{AeEffect, global};
+use super::{AeEffect, chinese, global};
 
 static DIRECTORY: OnceLock<fn() -> &'static [AeEffect]> = OnceLock::new();
 
@@ -26,11 +26,6 @@ pub fn directory() -> &'static [AeEffect] {
 /// the English one (CC effects, Keylight, Mocha AE …).
 pub fn same_in_chinese(en: &str) -> bool {
     directory().iter().any(|e| e.name == en && e.name_zh == en)
-}
-
-/// Whether the UI shows Chinese.
-pub fn chinese() -> bool {
-    i18n::lang() == Lang::Zh
 }
 
 /// Localized effect name of `match_name` (AE directory, then the definition).
@@ -133,25 +128,6 @@ pub fn instance_name(stage: &Stage, effect: &PrimPath) -> String {
         Some(n) if !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()) => format!("{shown} {n}"),
         _ => name,
     }
-}
-
-/// Localized label of `param` of effect `match_name`.
-pub fn param_label(match_name: &str, param: &EffectParamDef) -> String {
-    if chinese()
-        && let Some(info) = global().and_then(|r| r.info(match_name))
-        && let Some((_, zh)) = info.param_names_zh.iter().find(|(id, _)| *id == param.id)
-    {
-        return zh.clone();
-    }
-    i18n::tr(&param.name).to_owned()
-}
-
-/// Localized label of parameter `id` of the effect at `effect` (the
-/// timeline's property names); `None` when the effect is unknown.
-pub fn param_label_of(match_name: &str, id: u32) -> Option<String> {
-    let def = global()?.def(match_name)?;
-    let param = def.param(id)?;
-    Some(param_label(match_name, param))
 }
 
 /// Localized popup options of `param` of effect `match_name`.

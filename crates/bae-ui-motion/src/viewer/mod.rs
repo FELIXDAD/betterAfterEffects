@@ -160,17 +160,6 @@ pub(crate) fn next_step(mag: f32, up: bool) -> Option<f32> {
     }
 }
 
-/// Associate the native smart-magnify event with the next input pass.
-pub fn request_smart_zoom(ctx: &egui::Context) {
-    let pass = ctx.cumulative_pass_nr();
-    ctx.data_mut(|d| d.insert_temp(egui::Id::new("mac.smart_zoom"), pass));
-}
-
-pub(crate) fn smart_zoom(ctx: &egui::Context) -> bool {
-    let pass = ctx.cumulative_pass_nr();
-    ctx.data(|d| d.get_temp::<u64>(egui::Id::new("mac.smart_zoom"))) == Some(pass)
-}
-
 /// A touchscreen reports individual contacts, unlike a trackpad's Zoom event.
 /// Only the viewer that received the first contact owns this gesture.
 pub(crate) fn touch_pinch(resp: &egui::Response) -> Option<egui::MultiTouchInfo> {
@@ -1427,7 +1416,7 @@ impl Panel for CompositionViewer {
         {
             let m = Magnification::of(cx.resources);
             let w = wheel(ui, m);
-            if smart_zoom(ui.ctx()) {
+            if bae_ui::gestures::smart_zoom(ui.ctx()) {
                 if self.zoom.is_some() {
                     self.zoom = None;
                     self.pan = Vec2::ZERO;

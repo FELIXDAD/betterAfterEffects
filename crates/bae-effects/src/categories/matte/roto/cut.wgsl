@@ -13,13 +13,15 @@ struct Cut {
     origin: vec2f, count: u32, axis: u32,
     // Smoothness, contrast falloff, colour weight, colour limit.
     gain: vec4f,
-    // Histogram floor, stroke weight, how far a stroke reaches and may reach
-    // (render px). In `prefer` the second is the pull of the outline that
+    // Histogram floor, stroke weight, how far a stroke reaches (render px). In
+    // `favor` the box around the strokes (render px), and `gain` is smoothness,
+    // contrast falloff, nothing and how far outside the box
+    // it takes for the subject to be less likely (render px). In `prefer` the second is the pull of the outline that
     // arrives, the third how far from it (cells) the new one may be; in
     // `enlarge` the last is the sharpness.
     votes: vec4f,
-    // Linear light, on top of what is there, first look; region corner in
-    // the last two in `enlarge`.
+    // Linear light, on top of what is there; region corner in the last two
+    // in `enlarge`.
     flags: vec4u,
 }
 struct Seed { ends: vec4f, radius: f32, mode: u32, spare: vec2f }
@@ -77,7 +79,6 @@ const REFINED: u32 = 5u;
 const SMOOTHED: u32 = 6u;
 const KIND: u32 = 7u;
 const NEAR: u32 = 8u;
-const AROUND: u32 = 16u;
 
 fn wide(v: vec2u) -> vec4f { return vec4f(unpack2x16float(v.x), unpack2x16float(v.y)); }
 fn tight(v: vec4f) -> vec2u { return vec2u(pack2x16float(v.xy), pack2x16float(v.zw)); }
@@ -156,52 +157,11 @@ fn classify(@builtin(global_invocation_id) id: vec3u) {
     }
     let bounds = vec2u(round(cover * 255.0));
     marks_out[at(vec2i(id.xy))] = kind | select(0u, NEAR, near <= u.votes.z)
-        | select(0u, AROUND, near <= u.votes.w)
         | (bounds.x << 8u) | (bounds.y << 16u);
 }
 
-// How far every cell is from the foreground strokes, and from the background
-// strokes and the frame's border, along the picture: crossing an edge is far.
-// First the sources, then steps to the neighbours.
-const AWAY: f32 = 1e4;
-@compute @workgroup_size(8, 8)
-fn depart(@builtin(global_invocation_id) id: vec3u) {
-    if any(id.xy >= u.size) { return; }
-    let i = at(vec2i(id.xy));
-    let m = marks[i];
-    let kind = m & KIND;
-    let border = any(id.xy == vec2u(0u)) || any(id.xy + 1u == u.size);
-    let subject = select(AWAY, 0.0, kind == FOREGROUND);
-    let behind = select(AWAY, 0.0, kind == BACKGROUND
-        || (border && kind != FOREGROUND && (m & AROUND) == 0u));
-    state_out[i] = tight(vec4f(subject, behind, 0.0, 0.0));
-}
-@compute @workgroup_size(8, 8)
-fn travel(@builtin(global_invocation_id) id: vec3u) {
-    if any(id.xy >= u.size) { return; }
-    let p = vec2i(id.xy);
-    let i = at(p);
-    let here = color(p).rgb;
-    let falloff = u.gain.y / (mean_contrast() + 1.0);
-    var best = wide(state[i]).xy;
-    for (var k = 0; k < 8; k++) {
-        let j = k + i32(k > 3);
-        let o = vec2i(j % 3, j / 3) - 1;
-        let q = p + o;
-        if !inside(q) { continue; }
-        let d = (color(q).rgb - here) * 255.0;
-        // An edge counts one; so do 333 cells without any.
-        let cost = 1.0 - exp(-falloff * dot(d, d)) + 0.003 * length(vec2f(o));
-        best = min(best, wide(state[at(q)]).xy + cost);
-    }
-    let kind = marks[i] & KIND;
-    if kind == BACKGROUND { best.x = AWAY; }
-    if kind == FOREGROUND { best.y = AWAY; }
-    state_out[i] = tight(vec4f(best, 0.0, 0.0));
-}
-
-// The first guess: what is close to the foreground strokes, in place or along
-// the picture; on top of the labels already there when `flags.y`.
+// The first guess: what is close to the foreground strokes; on top of the
+// labels already there when `flags.y`.
 @compute @workgroup_size(8, 8)
 fn begin(@builtin(global_invocation_id) id: vec3u) {
     if any(id.xy >= u.size) { return; }
@@ -209,9 +169,7 @@ fn begin(@builtin(global_invocation_id) id: vec3u) {
     let m = marks[i];
     let kind = m & KIND;
     let there = u.flags.y != 0u && wide(state_out[i]).w > 0.5;
-    let way = wide(state_out[i]).xy;
-    let close = (m & NEAR) != 0u || (u.flags.y == 0u && way.x < 1.0 && way.x < 0.8 * way.y);
-    let on = kind != BACKGROUND && (kind == FOREGROUND || close || there);
+    let on = kind == FOREGROUND || (kind != BACKGROUND && ((m & NEAR) != 0u || there));
     let v = select(0.0, 1.0, on);
     state_out[i] = tight(vec4f(v, 0.0, 0.0, v));
 }
@@ -254,8 +212,6 @@ fn vote(@builtin(global_invocation_id) id: vec3u) {
     if c.a < 0.5 { return; }
     let kind = select(marks[i] & KIND, 0u, u.flags.y != 0u);
     let on = kind == FOREGROUND || (kind != BACKGROUND && wide(state[i]).w > 0.5);
-    // At first, what is around the strokes may well be the subject.
-    if !on && kind == 0u && u.flags.z != 0u && (marks[i] & AROUND) != 0u { return; }
     let tile = id.xy / u.tile;
     let n = u.tiles.x * u.tiles.y * BIN_COUNT;
     let weight = select(1u, u32(u.votes.y), kind == FOREGROUND || kind == BACKGROUND);
@@ -304,6 +260,190 @@ fn color_preference(p: vec2i) -> f32 {
 fn edge_weight(p: vec2i) -> f32 {
     let d = steps_at(p);
     return (exp(-u.gain.y / (mean_contrast() + 1.0) * max(d.x, d.y)) + 0.02) / 1.02;
+}
+
+// The colours of the subject and of everything else in the whole picture, for a
+// matte from strokes: each a mixture of Gaussians, learnt from the labels. (The
+// histograms above know what is where; a few strokes do not.)
+const PARTS: u32 = 4u;
+struct Part {
+    // Cells, mean colour (0..255).
+    mean: vec4f,
+    // Inverse covariance: 00 01 02 11, then 12 22; logarithm of the density at
+    // the mean; how much it spreads.
+    inverse: vec4f, more: vec4f,
+    // The direction it spreads most in, and the mean along it.
+    axis: vec4f,
+    // `divide`: the plane that cut it off another part, and which.
+    plane: vec4f, parent: vec4f,
+}
+@group(0) @binding(33) var<storage, read_write> parts_out: array<Part>;
+@group(0) @binding(34) var<storage, read> parts: array<Part>;
+@group(0) @binding(35) var<storage, read_write> sums_out: array<f32>;
+@group(0) @binding(36) var<storage, read> sums: array<f32>;
+const NOTHING: f32 = -1e9;
+// Cells along a block of `tally`, and its sums: cells, colour, its products.
+const BLOCK: u32 = 16u;
+const SUMS: u32 = 10u;
+const ALL_SUMS: u32 = 80u;
+
+fn log_density(p: Part, c: vec3f) -> f32 {
+    let d = c - p.mean.yzw;
+    let i = p.inverse;
+    let q = d.x * (i.x * d.x + 2.0 * (i.y * d.y + i.z * d.z))
+        + d.y * (i.w * d.y + 2.0 * p.more.x * d.z) + p.more.y * d.z * d.z;
+    return p.more.z - 0.5 * q;
+}
+
+// The part a colour belongs to: with `axis` parts by the planes between them,
+// afterwards the likeliest.
+fn part_of(first: u32, c: vec3f) -> u32 {
+    var best = 0u;
+    if u.axis <= PARTS {
+        for (var k = 1u; k < u.axis; k++) {
+            let p = parts[first + k];
+            if u32(p.parent.x) == best && dot(c, p.plane.xyz) > p.plane.w { best = k; }
+        }
+        return best;
+    }
+    var most = 2.0 * NOTHING;
+    for (var k = 0u; k < PARTS; k++) {
+        let v = log_density(parts[first + k], c);
+        if v > most { most = v; best = k; }
+    }
+    return best;
+}
+
+@compute @workgroup_size(8, 8)
+fn tally(@builtin(global_invocation_id) id: vec3u) {
+    let corner = BLOCK * id.xy;
+    if any(corner >= u.size) { return; }
+    var all: array<f32, ALL_SUMS>;
+    let end = min(corner + BLOCK, u.size);
+    for (var y = corner.y; y < end.y; y++) {
+        for (var x = corner.x; x < end.x; x++) {
+            let i = y * u.size.x + x;
+            let c = unpack4x8unorm(picture[i]);
+            if c.a < 0.5 { continue; }
+            let kind = marks[i] & KIND;
+            let on = kind == FOREGROUND || (kind != BACKGROUND && wide(state[i]).w > 0.5);
+            let first = select(PARTS, 0u, on);
+            let rgb = c.rgb * 255.0;
+            let o = (first + part_of(first, rgb)) * SUMS;
+            let w = select(1.0, u.votes.y, kind == FOREGROUND || kind == BACKGROUND);
+            all[o] += w;
+            all[o + 1u] += w * rgb.x;
+            all[o + 2u] += w * rgb.y;
+            all[o + 3u] += w * rgb.z;
+            all[o + 4u] += w * rgb.x * rgb.x;
+            all[o + 5u] += w * rgb.x * rgb.y;
+            all[o + 6u] += w * rgb.x * rgb.z;
+            all[o + 7u] += w * rgb.y * rgb.y;
+            all[o + 8u] += w * rgb.y * rgb.z;
+            all[o + 9u] += w * rgb.z * rgb.z;
+        }
+    }
+    let across = (u.size.x + BLOCK - 1u) / BLOCK;
+    let o = (id.y * across + id.x) * ALL_SUMS;
+    for (var k = 0u; k < ALL_SUMS; k++) { sums_out[o + k] = all[k]; }
+}
+
+@compute @workgroup_size(8)
+fn fit(@builtin(global_invocation_id) id: vec3u) {
+    if id.x >= 2u * PARTS { return; }
+    let blocks = (u.size + BLOCK - 1u) / BLOCK;
+    var n = 0.0;
+    var m = vec3f(0.0);
+    var a = vec3f(0.0);
+    var b = vec3f(0.0);
+    for (var t = 0u; t < blocks.x * blocks.y; t++) {
+        let o = t * ALL_SUMS + id.x * SUMS;
+        n += sums[o];
+        m += vec3f(sums[o + 1u], sums[o + 2u], sums[o + 3u]);
+        a += vec3f(sums[o + 4u], sums[o + 5u], sums[o + 6u]);
+        b += vec3f(sums[o + 7u], sums[o + 8u], sums[o + 9u]);
+    }
+    if n < 4.0 {
+        parts_out[id.x].mean = vec4f(0.0);
+        parts_out[id.x].inverse = vec4f(0.0);
+        parts_out[id.x].more = vec4f(0.0, 0.0, NOTHING, 0.0);
+        parts_out[id.x].axis = vec4f(0.0);
+        return;
+    }
+    m /= n;
+    // Covariance (00 01 02 | 11 12 22); no part is narrower than a step of 8 bits.
+    a = a / n - m.x * m + vec3f(1.0, 0.0, 0.0);
+    b = b / n - vec3f(m.y * m.y, m.y * m.z, m.z * m.z) + vec3f(1.0, 0.0, 1.0);
+    let c0 = vec3f(b.x * b.z - b.y * b.y, a.z * b.y - a.y * b.z, a.y * b.y - a.z * b.x);
+    let det = max(dot(a, c0), 1e-3);
+    let c1 = vec3f(a.x * b.z - a.z * a.z, a.y * a.z - a.x * b.y, a.x * b.x - a.y * a.y);
+    var v = select(select(vec3f(a.z, b.y, b.z), vec3f(a.y, b.x, b.y), b.x > b.z), a,
+        a.x > max(b.x, b.z));
+    for (var k = 0; k < 16; k++) {
+        v = normalize(v);
+        v = vec3f(dot(a, v), dot(vec3f(a.y, b.x, b.y), v), dot(vec3f(a.z, b.y, b.z), v));
+    }
+    let spread = length(v);
+    v /= spread;
+    parts_out[id.x].mean = vec4f(n, m);
+    parts_out[id.x].inverse = vec4f(c0, c1.x) / det;
+    parts_out[id.x].more = vec4f(c1.yz / det, log(n) - 0.5 * log(det), spread * n);
+    parts_out[id.x].axis = vec4f(v, dot(v, m));
+}
+
+// Cuts the part that spreads most in two, at its mean.
+@compute @workgroup_size(2)
+fn divide(@builtin(global_invocation_id) id: vec3u) {
+    if id.x >= 2u { return; }
+    let first = id.x * PARTS;
+    var widest = 0u;
+    for (var k = 1u; k < u.axis; k++) {
+        if parts_out[first + k].more.w > parts_out[first + widest].more.w { widest = k; }
+    }
+    let axis = parts_out[first + widest].axis;
+    parts_out[first + u.axis].plane = axis;
+    parts_out[first + u.axis].parent = vec4f(f32(widest), 0.0, 0.0, 0.0);
+}
+
+fn log_mixture(first: u32, c: vec3f) -> f32 {
+    var each: array<f32, PARTS>;
+    var most = 2.0 * NOTHING;
+    var cells = 0.0;
+    for (var k = 0u; k < PARTS; k++) {
+        each[k] = log_density(parts[first + k], c);
+        most = max(most, each[k]);
+        cells += parts[first + k].mean.x;
+    }
+    var sum = 0.0;
+    for (var k = 0u; k < PARTS; k++) { sum += exp(each[k] - most); }
+    return max(most + log(sum), NOTHING) - log(max(cells, 1.0));
+}
+
+// How much more a cell's colour belongs to what is not the subject.
+fn color_of_all(p: vec2i) -> f32 {
+    let c = color(p).rgb * 255.0;
+    // (What neither side has the colours of is left to the edges.)
+    let least = -28.0;
+    let subject = log_mixture(0u, c);
+    if subject < least { return clamp(log_mixture(PARTS, c) - least, 0.0, 10.0); }
+    return clamp(max(log_mixture(PARTS, c), least) - subject, -10.0, 10.0);
+}
+
+@compute @workgroup_size(8, 8)
+fn favor(@builtin(global_invocation_id) id: vec3u) {
+    if any(id.xy >= u.size) { return; }
+    let p = vec2i(id.xy);
+    let i = at(p);
+    let kind = marks[i] & KIND;
+    var f = color_of_all(p);
+    let q = u.origin + (vec2f(id.xy) + 0.5) * u.step;
+    let off = max(u.votes.xy - q, q - u.votes.zw);
+    let far = max(off.x, off.y) / u.gain.w;
+    if far > 0.0 { f += 1.0 + 2.0 * far; }
+    f = clamp(f / u.gain.x, -3.0, 3.0);
+    if kind == FOREGROUND { f = -3.0; }
+    if kind == BACKGROUND { f = 3.0; }
+    cells_out[i] = vec2f(f, edge_weight(p));
 }
 
 @compute @workgroup_size(8, 8)
@@ -870,11 +1010,15 @@ fn prefer(@builtin(global_invocation_id) id: vec3u) {
     let subject = mix(20.0, costs.x, cover.x);
     let behind = mix(costs.y, 10.0, cover.y);
     let d = arrived(f);
-    var v = clamp((subject - behind) / 5.0, -3.0, 3.0) - clamp(d, -12.0, 12.0) * u.votes.y
-        + u.gain.z * color_preference(p);
-    v = clamp(v / (1.02 * u.gain.x), -3.0, 3.0);
+    var v = -3.0 * sign(d);
+    // By the colours next to it in the frame before, and those of the whole
+    // frame of the strokes.
+    if abs(d) <= u.votes.z {
+        v = clamp((subject - behind) / 5.0, -3.0, 3.0) - clamp(d, -12.0, 12.0) * u.votes.y
+            + u.gain.z * color_preference(p) + color_of_all(p);
+        v = clamp(v / (1.02 * u.gain.x), -3.0, 3.0);
+    }
     let kind = marks[i] & KIND;
-    if abs(d) > u.votes.z { v = -3.0 * sign(d); }
     if kind == FOREGROUND || (kind == 0u && (f >> 30u) == 1u) { v = -3.0; }
     if kind == BACKGROUND || (kind == 0u && (f >> 30u) == 2u) { v = 3.0; }
     cells_out[i] = vec2f(v, edge_weight(p));

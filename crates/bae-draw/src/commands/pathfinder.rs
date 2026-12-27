@@ -42,7 +42,7 @@ pub enum PathfinderHow {
 }
 
 /// Less than this (square points) is a rounding, not a piece.
-const NOTHING: f64 = 1e-4;
+pub(super) const NOTHING: f64 = 1e-4;
 
 /// How an object is painted, and where: its attributes, and from its coordinates to the drawing.
 #[derive(Clone)]
@@ -52,8 +52,8 @@ pub(super) struct Look {
 }
 
 /// A piece of the result, in the drawing.
-struct Piece {
-    path: BezPath,
+pub(super) struct Piece {
+    pub path: BezPath,
     /// Which of the objects it is painted as.
     of: usize,
     /// Only its fill.
@@ -62,11 +62,11 @@ struct Piece {
     bare: bool,
 }
 
-fn merged(a: &BezPath, b: &BezPath, mode: MergeMode) -> BezPath {
+pub(super) fn merged(a: &BezPath, b: &BezPath, mode: MergeMode) -> BezPath {
     operators::merge(&[a.clone(), b.clone()], mode)
 }
 
-fn area(path: &BezPath) -> f64 {
+pub(super) fn area(path: &BezPath) -> f64 {
     path.area().abs()
 }
 
@@ -125,7 +125,7 @@ fn inner_point(contour: &BezPath) -> Option<Point> {
 }
 
 /// `all`: from the lowest to the topmost.
-fn pieces(all: &[BezPath], colors: &[Option<Value>], how: PathfinderHow) -> Vec<Piece> {
+pub(super) fn pieces(all: &[BezPath], colors: &[Option<Value>], how: PathfinderHow) -> Vec<Piece> {
     use PathfinderHow::*;
     let (last, top) = (all.len() - 1, &all[all.len() - 1]);
     let union = |some: &[BezPath]| operators::merge(some, MergeMode::Add);
@@ -280,7 +280,7 @@ impl Look {
     }
 }
 
-fn new_outline(path: &BezPath) -> Outline {
+pub(super) fn new_outline(path: &BezPath) -> Outline {
     let contours = from_bez_path(path).into_iter().map(|p| Contour {
         closed: p.closed,
         anchors: p

@@ -406,11 +406,12 @@ impl ParamDescriptor {
 }
 
 /// Validate a full parameter list as a host must after `PARAM_SETUP`:
-/// indices are dense from 1, disk ids are unique, groups balance, and flag
-/// combinations the SDK forbids are rejected.
+/// indices are dense from 1 and disk ids are unique.
+///
+/// Groups need not pair: After Effects 26.2.1 takes an effect with one that never ends, which
+/// then holds all that follows, and one with an end too many, which ends nothing.
 pub fn validate_param_list(params: &[ParamDescriptor]) -> Result<()> {
     let mut ids = std::collections::HashSet::new();
-    let mut depth: i32 = 0;
     for (i, p) in params.iter().enumerate() {
         if p.index as usize != i + 1 {
             return Err(HostError::OutOfRange {
@@ -422,23 +423,6 @@ pub fn validate_param_list(params: &[ParamDescriptor]) -> Result<()> {
                 what: "duplicate param disk id",
             });
         }
-        match p.kind {
-            ParamKind::GroupStart => depth += 1,
-            ParamKind::GroupEnd => {
-                depth -= 1;
-                if depth < 0 {
-                    return Err(HostError::OutOfRange {
-                        what: "GROUP_END without GROUP_START",
-                    });
-                }
-            }
-            _ => {}
-        }
-    }
-    if depth != 0 {
-        return Err(HostError::OutOfRange {
-            what: "unbalanced param groups",
-        });
     }
     Ok(())
 }
@@ -742,8 +726,16 @@ mod tests {
             p(3, ParamKind::GroupEnd),
         ];
         assert!(validate_param_list(&ok).is_ok());
-        let unbalanced = vec![p(1, ParamKind::GroupStart)];
-        assert!(validate_param_list(&unbalanced).is_err());
+        // As in AE, which takes them so.
+        let never_ends = vec![p(1, ParamKind::GroupStart), p(2, ParamKind::NoData)];
+        assert!(validate_param_list(&never_ends).is_ok());
+        let ends_twice = vec![
+            p(1, ParamKind::GroupStart),
+            p(2, ParamKind::GroupEnd),
+            p(3, ParamKind::GroupEnd),
+            p(4, ParamKind::NoData),
+        ];
+        assert!(validate_param_list(&ends_twice).is_ok());
         let mut dup = ok.clone();
         dup[2].disk_id = DiskId(1);
         assert!(validate_param_list(&dup).is_err());

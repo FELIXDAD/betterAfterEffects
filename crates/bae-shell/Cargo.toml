@@ -19,6 +19,8 @@ bae-app.workspace = true
 bae-blocks.workspace = true
 bae-effects.workspace = true
 bae-gpu.workspace = true
+bae-host.workspace = true
+bae-import.workspace = true
 bae-media.workspace = true
 bae-model.workspace = true
 bae-motion.workspace = true
@@ -35,6 +37,7 @@ bae-ui-artwork.workspace = true
 bae-render = { workspace = true, features = ["media"] }
 bae-vector = { workspace = true, features = ["render"] }
 bae-ui-motion.workspace = true
+bae-ui-panels.workspace = true
 # Sharing a project through a folder (File > Collaborate).
 # `hub`: File ▸ Collaborate's hub entries (ws://, no TLS yet).
 bae-sync = { workspace = true, features = ["hub"] }

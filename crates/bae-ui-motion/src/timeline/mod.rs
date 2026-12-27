@@ -17,6 +17,7 @@ mod header;
 mod keys;
 mod layer_bar;
 mod markers;
+mod mask_row;
 pub(crate) mod menus;
 mod modes;
 pub(crate) mod navigation;
@@ -591,6 +592,9 @@ pub struct TimelinePanel {
     /// Group rows: id, twirl arrow, name.
     #[cfg(test)]
     pub(crate) last_groups: Vec<(String, Pos2, Pos2)>,
+    /// The masks' rows drawn: their mode menus and Inverted boxes.
+    #[cfg(test)]
+    pub(crate) last_mask_controls: Vec<(PrimPath, Pos2, Pos2)>,
 }
 
 /// Comp time ↔ x in the graph.
@@ -1662,7 +1666,7 @@ impl TimelinePanel {
         let graph_area = Rect::from_min_max(pos2(graph_left, full.top()), full.max);
         let notches = wheel::zoom_notches(ui, full);
         let pinch = cfg!(target_os = "macos") && ui.rect_contains_pointer(graph_area);
-        let smart = pinch && crate::viewer::smart_zoom(ui.ctx());
+        let smart = pinch && bae_ui::gestures::smart_zoom(ui.ctx());
         let factor = if pinch {
             ui.input(|i| i.zoom_delta())
         } else {
@@ -1735,6 +1739,7 @@ impl TimelinePanel {
             self.last_lang.clear();
             self.last_bars.clear();
             self.last_groups.clear();
+            self.last_mask_controls.clear();
             self.last_marquee = None;
         }
 

@@ -438,7 +438,7 @@ fn ago(now: u64, then: u64) -> String {
 /// `secs` since 1970 as a date on this computer's clock, YYYY-MM-DD.
 fn date(secs: u64) -> String {
     let time = std::time::UNIX_EPOCH.checked_add(std::time::Duration::from_secs(secs));
-    time.map(bae_ui_motion::dates::day).unwrap_or_default()
+    time.map(bae_ui_panels::dates::day).unwrap_or_default()
 }
 
 fn size(bytes: u64) -> String {

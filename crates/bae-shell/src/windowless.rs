@@ -45,9 +45,9 @@ impl Opened {
 /// save, sync spec 4.9), or After Effects' own.
 pub fn open(path: &Path) -> anyhow::Result<Opened> {
     if files::opens_as_ae(path) {
-        let effects = bae_ui_motion::ae_effect_lookup(&bae_app::Resources::default());
+        let effects = bae_effects::registries::ae_effect_lookup(&bae_app::Resources::default());
         let (opened, (source, report)) = Document::load_ae(path, &effects)?;
-        let lacks = (!report.is_clean()).then(|| bae_ui_motion::ae_import_text(&report));
+        let lacks = (!report.is_clean()).then(|| report.text(tr));
         return Ok(Opened {
             project: opened.project,
             history: None,

@@ -586,6 +586,8 @@ impl Side for Document {
         match control.id {
             "units" => Is::Now(Shown::Text(query::units(cx.stage, &drawing))),
             "rulers" => Is::Now(Shown::On(state.rulers)),
+            "smart_guides" => Is::Now(Shown::On(state.guides.lines)),
+            "snap_point" => Is::Now(Shown::On(state.guides.points)),
             "document_setup" | "preferences" | "guide_preferences" | "edit_artboards" => {
                 Is::Now(Shown::On(false))
             }
@@ -612,6 +614,8 @@ impl Side for Document {
                 );
             }
             ("rulers", ..) => cx.invoke(crate::canvas::ids::RULERS),
+            ("smart_guides", ..) => cx.invoke(crate::canvas::ids::SMART_GUIDES),
+            ("snap_point", ..) => cx.invoke(crate::canvas::ids::SNAP_TO_POINT),
             ("artboard", Shown::Text(board), _) => {
                 if let Ok(board) = PrimPath::new(&board) {
                     self.go_to(cx, board);

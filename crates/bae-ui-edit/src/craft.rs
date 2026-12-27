@@ -282,7 +282,9 @@ mod tests {
         let craft = EditCraft::new(&program);
         let opened = |craft: &EditCraft, view: &Map<String, Value>| {
             craft.project_opened(&Opened {
+                resources: &bae_app::Resources::new(),
                 stage: &stage,
+                place: None,
                 view,
                 from: None,
             });

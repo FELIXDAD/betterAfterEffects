@@ -36,7 +36,6 @@ mod craft;
 mod data_layers;
 pub mod demo;
 pub mod dialogs;
-pub mod disk_frames;
 mod display_color;
 pub mod effects;
 mod effects_in_use;
@@ -86,15 +85,13 @@ pub mod script_services;
 pub mod scripts;
 mod scriptui;
 pub mod session;
+mod shell_part;
 pub use remote_drag::DragSample;
 mod source_view_menu;
 mod text_outlines;
 mod timeline;
 pub mod tools;
 mod tracker;
-#[cfg(windows)]
-pub use tracker::prepare_distribution;
-pub use tracker::project_opened as end_tracking;
 mod viewer;
 mod vr_editor;
 pub mod why;
@@ -106,20 +103,16 @@ use bae_ui::{ActionHandler, ActionInfo, KeymapBindings, MenuItemSpec, PanelKind}
 pub use bae_effects::registries::ae_effect_lookup;
 pub(crate) use bae_ui::drag as drag_feedback;
 pub use bae_ui_panels::dates;
-pub use bae_ui_panels::fonts::installed_fonts_changed;
 use bae_ui_panels::{columns as panel_columns, footage_status, media_library};
-pub use dialogs::ae_import::text as ae_import_text;
 pub use dialogs::{MotionDialogs, SharedDialogs};
-pub use display_color::{ExtendedDisplay, set_extended_display};
 pub use gpu_preview::{PreviewEffects, PreviewSources};
-pub use import::auto_reload::check_opened as check_opened_footage;
 pub use panels::{EffectControlsPanel, PreviewPanel, PropertiesPanel};
 pub use project::ProjectPanel;
 pub use render_queue::{RenderQueuePanel, SharedRenderQueue};
 pub use session::{Session, SharedSession};
 pub use timeline::TimelinePanel;
 pub use tools::{SharedTools, Tool};
-pub use viewer::{CompositionViewer, request_smart_zoom};
+pub use viewer::CompositionViewer;
 
 /// The localized name of attribute `attr` of `path` as the Timeline shows it
 /// ("Position", an effect's parameter name): for notices about an edit.
@@ -210,6 +203,7 @@ impl AppModule for MotionUiModule {
         }
         bae_ui::i18n::register(tools::ZH);
         bae_ui::i18n::register(catalog::menu_zh());
+        catalog::register_mnemonics();
         bae_ui::i18n::register(ae_panels::ZH);
         bae_ui::i18n::register(ae_shells::ZH);
         // The Character panel's font list, scanned before it is first opened.
@@ -250,6 +244,10 @@ impl AppModule for MotionUiModule {
             .expect("motion session")
             .clone();
         let _ = app.register_arc::<dyn bae_ui::Craft>(bae_ui::workspace::MOTION, session.craft());
+        let _ = app.register_arc::<dyn bae_ui::shell_part::ShellPart>(
+            bae_ui::workspace::MOTION,
+            session.shell_part(),
+        );
         let _ = app.register_arc::<dyn bae_ui_artwork::TakesArtwork>(
             bae_ui::workspace::MOTION,
             session.takes_artwork(),
@@ -345,15 +343,15 @@ impl AppModule for MotionUiModule {
             std::sync::Arc::new(effects::EffectActions);
         let _ = app.register_arc::<dyn ActionHandler>("bae-ui-motion.effects", effect_actions);
         // File ▸ Scripts: Run Script File…, Install Script File…, installed scripts.
-        let scripts_dir = app
-            .resource::<bae_platform::AppDirs>()
-            .map(|d| d.data.join("Scripts"));
-        scriptui::install(app, scripts_dir.as_deref());
+        let dirs = app.resource::<bae_platform::AppDirs>();
+        let scripts_dir = dirs.map(|d| d.data.join("Scripts"));
+        // (Those added in the preferences come once these are read.)
+        let folders = dirs.map(|d| bae_aex::script_folders(d, &bae_aex::added_folders()));
+        let folders = folders.unwrap_or_default();
+        scriptui::install(app, &folders);
         script_services::install(app);
         let menu = app.registry::<MenuItemSpec>();
-        if let Some(dir) = &scripts_dir {
-            scripts::register_menu(&menu, &owner, dir);
-        }
+        scripts::register_menu(&menu, &owner, &folders);
         let _ = app.register("script_editor", scripts::editor_panel());
         let editor = MenuItemSpec::new(
             &["File", "Scripts"],
@@ -372,17 +370,24 @@ impl AppModule for MotionUiModule {
         );
         recent.publish(&menu, &owner);
         recent.check_files();
+        let windows = app.resource::<bae_script::ScriptWindows>();
+        let windows = windows.cloned().unwrap_or_default();
+        let panels = app.registry::<PanelKind>();
+        app.insert_resource(scripts::ScriptMenus {
+            menu: menu.clone(),
+            panels: panels.clone(),
+            owner: owner.clone(),
+            windows: windows.clone(),
+            turn: Default::default(),
+        });
         let script_actions: std::sync::Arc<dyn ActionHandler> =
             std::sync::Arc::new(scripts::ScriptActions {
                 recent: std::sync::Mutex::new(recent),
                 dir: scripts_dir,
                 menu,
                 owner: owner.clone(),
-                panels: app.registry::<PanelKind>(),
-                windows: app
-                    .resource::<bae_script::ScriptWindows>()
-                    .cloned()
-                    .unwrap_or_default(),
+                panels,
+                windows,
             });
         let _ = app.register_arc::<dyn ActionHandler>("bae-ui-motion.scripts", script_actions);
         let menu = app.registry::<MenuItemSpec>();

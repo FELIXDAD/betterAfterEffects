@@ -476,7 +476,7 @@ impl CatalogSide for MotionEffects {
         }
         ui.separator();
         if ui.button(tr("Manage Effects...")).clicked() {
-            super::manager::open(cx);
+            super::open_manager(cx);
             ui.close();
         }
     }

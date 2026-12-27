@@ -77,6 +77,8 @@ pub(crate) enum Variant {
     Tinted,
     /// `fs_motion`: motion-blurred layers (lit or not).
     Motion,
+    /// `fs_hiding`: a mask that leaves the colours it hides ([`crate::graph::MaskRef::hides`]).
+    Hiding,
 }
 
 /// Most layer-space clip half-planes per draw (3D intersections).
@@ -2063,6 +2065,7 @@ fn composite_pipeline(
         Variant::Lit => ("vs_main", "fs_lit"),
         Variant::Tinted => ("vs_tinted", "fs_tinted"),
         Variant::Motion => ("vs_main", "fs_motion"),
+        Variant::Hiding => ("vs_main", "fs_hiding"),
         #[cfg(target_os = "macos")]
         Variant::AffineImage | Variant::WholeImage if kind == BlendKind::InPlace => {
             ("vs_image", "fs_image_mode")
