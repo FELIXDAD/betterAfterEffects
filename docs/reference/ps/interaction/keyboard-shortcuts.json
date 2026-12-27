@@ -81,7 +81,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Shortcuts For"
         },
         {
           "kind": "ComboBox",
@@ -92,7 +93,8 @@
             194.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Application Menus"
         },
         {
           "kind": "Static",
@@ -108,7 +110,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Set"
         },
         {
           "kind": "ComboBox",
@@ -119,7 +122,8 @@
             194.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Photoshop Defaults"
         },
         {
           "kind": "Button",
@@ -135,7 +139,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Use Legacy Undo Shortcuts",
+          "checked": false
         },
         {
           "kind": "Button",
@@ -151,7 +157,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Use Legacy Channel Shortcuts",
+          "checked": false
         },
         {
           "kind": "Edit",
@@ -167,7 +175,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Search",
+          "display": "",
+          "placeholder": true
         },
         {
           "kind": "Button",
@@ -183,7 +194,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Case Sensitive",
+          "checked": false
         },
         {
           "kind": "ScrollBar",
@@ -194,7 +207,8 @@
             16.0,
             252.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Command Tree"
         },
         {
           "kind": "Button",
@@ -210,7 +224,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Accept"
         },
         {
           "kind": "Button",
@@ -226,7 +241,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Undo"
         },
         {
           "kind": "Button",
@@ -242,7 +258,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Use Default"
         },
         {
           "kind": "Button",
@@ -258,7 +275,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Add Shortcut"
         },
         {
           "kind": "Button",
@@ -274,7 +292,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Delete Shortcut"
         },
         {
           "kind": "Button",
@@ -290,7 +309,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Summarize"
         },
         {
           "kind": "ScrollBar",
@@ -301,7 +321,8 @@
             16.0,
             115.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Help Area"
         },
         {
           "kind": "Button",
@@ -317,7 +338,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -333,7 +355,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         }
       ],
       "frequentColors": [
@@ -345,7 +368,564 @@
         "#161616",
         "#191919"
       ],
-      "screenshot": "keyboard-shortcuts.png"
+      "screenshot": "keyboard-shortcuts.png",
+      "ink": [
+        {
+          "label": "键盘快捷键标签",
+          "en": "Keyboard Shortcuts Tab",
+          "rect": [
+            37.33,
+            54.67,
+            59.33,
+            11.33
+          ],
+          "selected": true
+        },
+        {
+          "label": "菜单标签",
+          "en": "Menus Tab",
+          "rect": [
+            118.0,
+            54.67,
+            23.33,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "使用旧版还原快捷键方框",
+          "en": "Use Legacy Undo Shortcuts Box",
+          "rect": [
+            35.33,
+            106.67,
+            12.67,
+            12.0
+          ],
+          "checked": false
+        },
+        {
+          "label": "使用旧版还原快捷键文字",
+          "en": "Use Legacy Undo Shortcuts Label",
+          "rect": [
+            55.33,
+            106.0,
+            120.0,
+            12.0
+          ]
+        },
+        {
+          "label": "使用旧版通道快捷键方框",
+          "en": "Use Legacy Channel Shortcuts Box",
+          "rect": [
+            35.33,
+            132.67,
+            12.67,
+            12.0
+          ],
+          "checked": false
+        },
+        {
+          "label": "使用旧版通道快捷键文字",
+          "en": "Use Legacy Channel Shortcuts Label",
+          "rect": [
+            55.33,
+            132.0,
+            120.0,
+            12.0
+          ]
+        },
+        {
+          "label": "区分大小写方框",
+          "en": "Case Sensitive Box",
+          "rect": [
+            321.33,
+            162.0,
+            12.67,
+            12.0
+          ],
+          "checked": false
+        },
+        {
+          "label": "区分大小写文字",
+          "en": "Case Sensitive Label",
+          "rect": [
+            342.67,
+            161.33,
+            64.67,
+            12.0
+          ]
+        },
+        {
+          "label": "搜索图标",
+          "en": "Search Icon",
+          "rect": [
+            40.0,
+            162.67,
+            10.67,
+            10.67
+          ]
+        },
+        {
+          "label": "搜索提示",
+          "en": "Search Hint",
+          "rect": [
+            67.33,
+            162.0,
+            119.33,
+            11.33
+          ]
+        },
+        {
+          "label": "存储组",
+          "en": "Save Set",
+          "rect": [
+            644.67,
+            133.33,
+            18.0,
+            14.67
+          ],
+          "maxRed": 132
+        },
+        {
+          "label": "另存组",
+          "en": "Save Set As",
+          "rect": [
+            676.67,
+            133.33,
+            18.0,
+            17.33
+          ],
+          "maxRed": 214
+        },
+        {
+          "label": "删除组",
+          "en": "Delete Set",
+          "rect": [
+            710.67,
+            134.67,
+            14.0,
+            14.0
+          ],
+          "maxRed": 132
+        },
+        {
+          "label": "应用程序菜单命令",
+          "en": "Application Menu Command",
+          "rect": [
+            50.67,
+            200.0,
+            106.0,
+            12.0
+          ]
+        },
+        {
+          "label": "快捷键列",
+          "en": "Shortcut",
+          "rect": [
+            338.67,
+            200.0,
+            39.33,
+            12.0
+          ]
+        },
+        {
+          "label": "文件箭头",
+          "en": "File Disclosure",
+          "rect": [
+            42.67,
+            246.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "文件菜单名",
+          "en": "File Label",
+          "rect": [
+            56.67,
+            243.33,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "编辑箭头",
+          "en": "Edit Disclosure",
+          "rect": [
+            42.67,
+            268.67,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "编辑菜单名",
+          "en": "Edit Label",
+          "rect": [
+            56.67,
+            266.0,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "图像箭头",
+          "en": "Image Disclosure",
+          "rect": [
+            42.67,
+            292.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "图像菜单名",
+          "en": "Image Label",
+          "rect": [
+            58.0,
+            289.33,
+            24.67,
+            12.0
+          ]
+        },
+        {
+          "label": "图层箭头",
+          "en": "Layer Disclosure",
+          "rect": [
+            42.67,
+            314.67,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "图层菜单名",
+          "en": "Layer Label",
+          "rect": [
+            58.0,
+            312.0,
+            24.67,
+            12.0
+          ]
+        },
+        {
+          "label": "文字箭头",
+          "en": "Type Disclosure",
+          "rect": [
+            42.67,
+            338.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "文字菜单名",
+          "en": "Type Label",
+          "rect": [
+            56.67,
+            335.33,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "选择箭头",
+          "en": "Select Disclosure",
+          "rect": [
+            42.67,
+            360.67,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "选择菜单名",
+          "en": "Select Label",
+          "rect": [
+            56.67,
+            358.0,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "滤镜箭头",
+          "en": "Filter Disclosure",
+          "rect": [
+            42.67,
+            384.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "滤镜菜单名",
+          "en": "Filter Label",
+          "rect": [
+            56.67,
+            381.33,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "视图箭头",
+          "en": "View Disclosure",
+          "rect": [
+            42.67,
+            406.67,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "视图菜单名",
+          "en": "View Label",
+          "rect": [
+            56.67,
+            404.0,
+            25.33,
+            12.0
+          ]
+        },
+        {
+          "label": "增效工具箭头",
+          "en": "Plugins Disclosure",
+          "rect": [
+            42.67,
+            430.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "增效工具菜单名",
+          "en": "Plugins Label",
+          "rect": [
+            56.67,
+            427.33,
+            52.67,
+            12.0
+          ]
+        },
+        {
+          "label": "窗口箭头",
+          "en": "Window Disclosure",
+          "rect": [
+            42.67,
+            452.67,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "窗口菜单名",
+          "en": "Window Label",
+          "rect": [
+            57.33,
+            450.0,
+            24.0,
+            12.0
+          ]
+        },
+        {
+          "label": "帮助箭头",
+          "en": "Help Disclosure",
+          "rect": [
+            42.67,
+            476.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "帮助菜单名",
+          "en": "Help Label",
+          "rect": [
+            56.67,
+            473.33,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "帮助标记",
+          "en": "Info Icon",
+          "rect": [
+            48.0,
+            514.67,
+            25.33,
+            25.33
+          ]
+        },
+        {
+          "label": "说明文字",
+          "en": "Help Text",
+          "rect": [
+            99.33,
+            525.33,
+            351.33,
+            56.0
+          ],
+          "redAbove": 90
+        }
+      ],
+      "containers": [
+        {
+          "label": "首列分隔线",
+          "en": "First Column Rule",
+          "rect": [
+            328.67,
+            197.33,
+            0.67,
+            22.0
+          ],
+          "background": "#262626"
+        },
+        {
+          "label": "文件行内底色",
+          "en": "File Row Interior",
+          "rect": [
+            36.67,
+            238.67,
+            561.33,
+            22.0
+          ],
+          "background": "#323232",
+          "expanded": false
+        },
+        {
+          "label": "编辑行内底色",
+          "en": "Edit Row Interior",
+          "rect": [
+            36.67,
+            261.33,
+            561.33,
+            22.67
+          ],
+          "background": "#323232",
+          "expanded": false
+        },
+        {
+          "label": "图像行内底色",
+          "en": "Image Row Interior",
+          "rect": [
+            36.67,
+            285.33,
+            561.33,
+            21.33
+          ],
+          "background": "#323232",
+          "expanded": false
+        },
+        {
+          "label": "图层行内底色",
+          "en": "Layer Row Interior",
+          "rect": [
+            36.67,
+            308.0,
+            561.33,
+            22.0
+          ],
+          "background": "#323232",
+          "expanded": false
+        },
+        {
+          "label": "文字行内底色",
+          "en": "Type Row Interior",
+          "rect": [
+            36.67,
+            331.33,
+            561.33,
+            21.33
+          ],
+          "background": "#323232",
+          "expanded": false
+        },
+        {
+          "label": "选择行内底色",
+          "en": "Select Row Interior",
+          "rect": [
+            36.67,
+            354.0,
+            561.33,
+            22.0
+          ],
+          "background": "#323232",
+          "expanded": false
+        },
+        {
+          "label": "滤镜行内底色",
+          "en": "Filter Row Interior",
+          "rect": [
+            36.67,
+            377.33,
+            561.33,
+            21.33
+          ],
+          "background": "#323232",
+          "expanded": false
+        },
+        {
+          "label": "视图行内底色",
+          "en": "View Row Interior",
+          "rect": [
+            36.67,
+            400.0,
+            561.33,
+            22.0
+          ],
+          "background": "#323232",
+          "expanded": false
+        },
+        {
+          "label": "增效工具行内底色",
+          "en": "Plugins Row Interior",
+          "rect": [
+            36.67,
+            423.33,
+            561.33,
+            21.33
+          ],
+          "background": "#323232",
+          "expanded": false
+        },
+        {
+          "label": "窗口行内底色",
+          "en": "Window Row Interior",
+          "rect": [
+            36.67,
+            446.0,
+            561.33,
+            22.0
+          ],
+          "background": "#323232",
+          "expanded": false
+        },
+        {
+          "label": "帮助行内底色",
+          "en": "Help Row Interior",
+          "rect": [
+            36.67,
+            469.33,
+            561.33,
+            21.33
+          ],
+          "background": "#323232",
+          "expanded": false
+        }
+      ]
     },
     {
       "sizePx": [
@@ -371,7 +951,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Shortcuts For"
         },
         {
           "kind": "ComboBox",
@@ -382,7 +963,8 @@
             194.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Application Menus"
         },
         {
           "kind": "Static",
@@ -398,7 +980,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Set"
         },
         {
           "kind": "ComboBox",
@@ -409,7 +992,8 @@
             194.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Photoshop Defaults"
         },
         {
           "kind": "Button",
@@ -425,7 +1009,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Use Legacy Undo Shortcuts",
+          "checked": false
         },
         {
           "kind": "Button",
@@ -441,7 +1027,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Use Legacy Channel Shortcuts",
+          "checked": false
         },
         {
           "kind": "Edit",
@@ -457,7 +1045,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Search",
+          "display": "",
+          "placeholder": true
         },
         {
           "kind": "Button",
@@ -473,7 +1064,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Case Sensitive",
+          "checked": false
         },
         {
           "kind": "ScrollBar",
@@ -484,7 +1077,8 @@
             16.0,
             398.67
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Command Tree"
         },
         {
           "kind": "Button",
@@ -500,7 +1094,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Accept"
         },
         {
           "kind": "Button",
@@ -516,7 +1111,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Undo"
         },
         {
           "kind": "Button",
@@ -532,7 +1128,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Use Default"
         },
         {
           "kind": "Button",
@@ -548,7 +1145,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Add Shortcut"
         },
         {
           "kind": "Button",
@@ -564,7 +1162,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Delete Shortcut"
         },
         {
           "kind": "Button",
@@ -580,7 +1179,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Summarize"
         },
         {
           "kind": "ScrollBar",
@@ -591,7 +1191,8 @@
             16.0,
             115.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Help Area"
         },
         {
           "kind": "Button",
@@ -607,7 +1208,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -623,7 +1225,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         }
       ],
       "frequentColors": [
@@ -635,7 +1238,575 @@
         "#2F2F2F",
         "#121212"
       ],
-      "screenshot": "keyboard-shortcuts-resize-wide.png"
+      "screenshot": "keyboard-shortcuts-resize-wide.png",
+      "ink": [
+        {
+          "label": "键盘快捷键标签",
+          "en": "Keyboard Shortcuts Tab",
+          "rect": [
+            37.33,
+            54.67,
+            59.33,
+            11.33
+          ],
+          "selected": true
+        },
+        {
+          "label": "菜单标签",
+          "en": "Menus Tab",
+          "rect": [
+            118.0,
+            54.67,
+            23.33,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "使用旧版还原快捷键方框",
+          "en": "Use Legacy Undo Shortcuts Box",
+          "rect": [
+            35.33,
+            106.67,
+            12.67,
+            12.0
+          ],
+          "checked": false
+        },
+        {
+          "label": "使用旧版还原快捷键文字",
+          "en": "Use Legacy Undo Shortcuts Label",
+          "rect": [
+            55.33,
+            106.0,
+            120.0,
+            12.0
+          ]
+        },
+        {
+          "label": "使用旧版通道快捷键方框",
+          "en": "Use Legacy Channel Shortcuts Box",
+          "rect": [
+            35.33,
+            132.67,
+            12.67,
+            12.0
+          ],
+          "checked": false
+        },
+        {
+          "label": "使用旧版通道快捷键文字",
+          "en": "Use Legacy Channel Shortcuts Label",
+          "rect": [
+            55.33,
+            132.0,
+            120.0,
+            12.0
+          ]
+        },
+        {
+          "label": "区分大小写方框",
+          "en": "Case Sensitive Box",
+          "rect": [
+            321.33,
+            162.0,
+            12.67,
+            12.0
+          ],
+          "checked": false
+        },
+        {
+          "label": "区分大小写文字",
+          "en": "Case Sensitive Label",
+          "rect": [
+            342.67,
+            161.33,
+            64.67,
+            12.0
+          ]
+        },
+        {
+          "label": "搜索图标",
+          "en": "Search Icon",
+          "rect": [
+            40.0,
+            162.67,
+            10.67,
+            10.67
+          ]
+        },
+        {
+          "label": "搜索提示",
+          "en": "Search Hint",
+          "rect": [
+            67.33,
+            162.0,
+            119.33,
+            11.33
+          ]
+        },
+        {
+          "label": "存储组",
+          "en": "Save Set",
+          "rect": [
+            644.67,
+            133.33,
+            18.0,
+            14.67
+          ],
+          "maxRed": 132
+        },
+        {
+          "label": "另存组",
+          "en": "Save Set As",
+          "rect": [
+            676.67,
+            133.33,
+            18.0,
+            17.33
+          ],
+          "maxRed": 214
+        },
+        {
+          "label": "删除组",
+          "en": "Delete Set",
+          "rect": [
+            710.67,
+            134.67,
+            14.0,
+            14.0
+          ],
+          "maxRed": 132
+        },
+        {
+          "label": "应用程序菜单命令",
+          "en": "Application Menu Command",
+          "rect": [
+            50.67,
+            200.0,
+            106.0,
+            12.0
+          ]
+        },
+        {
+          "label": "快捷键列",
+          "en": "Shortcut",
+          "rect": [
+            338.67,
+            200.0,
+            39.33,
+            12.0
+          ]
+        },
+        {
+          "label": "文件箭头",
+          "en": "File Disclosure",
+          "rect": [
+            42.67,
+            246.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "文件菜单名",
+          "en": "File Label",
+          "rect": [
+            56.67,
+            243.33,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "编辑箭头",
+          "en": "Edit Disclosure",
+          "rect": [
+            42.67,
+            268.67,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "编辑菜单名",
+          "en": "Edit Label",
+          "rect": [
+            56.67,
+            266.0,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "图像箭头",
+          "en": "Image Disclosure",
+          "rect": [
+            42.67,
+            292.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "图像菜单名",
+          "en": "Image Label",
+          "rect": [
+            58.0,
+            289.33,
+            24.67,
+            12.0
+          ]
+        },
+        {
+          "label": "图层箭头",
+          "en": "Layer Disclosure",
+          "rect": [
+            42.67,
+            314.67,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "图层菜单名",
+          "en": "Layer Label",
+          "rect": [
+            58.0,
+            312.0,
+            24.67,
+            12.0
+          ]
+        },
+        {
+          "label": "文字箭头",
+          "en": "Type Disclosure",
+          "rect": [
+            42.67,
+            338.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "文字菜单名",
+          "en": "Type Label",
+          "rect": [
+            56.67,
+            335.33,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "选择箭头",
+          "en": "Select Disclosure",
+          "rect": [
+            42.67,
+            360.67,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "选择菜单名",
+          "en": "Select Label",
+          "rect": [
+            56.67,
+            358.0,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "滤镜箭头",
+          "en": "Filter Disclosure",
+          "rect": [
+            42.67,
+            384.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "滤镜菜单名",
+          "en": "Filter Label",
+          "rect": [
+            56.67,
+            381.33,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "视图箭头",
+          "en": "View Disclosure",
+          "rect": [
+            42.67,
+            406.67,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "视图菜单名",
+          "en": "View Label",
+          "rect": [
+            56.67,
+            404.0,
+            25.33,
+            12.0
+          ]
+        },
+        {
+          "label": "增效工具箭头",
+          "en": "Plugins Disclosure",
+          "rect": [
+            42.67,
+            430.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "增效工具菜单名",
+          "en": "Plugins Label",
+          "rect": [
+            56.67,
+            427.33,
+            52.67,
+            12.0
+          ]
+        },
+        {
+          "label": "窗口箭头",
+          "en": "Window Disclosure",
+          "rect": [
+            42.67,
+            452.67,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "窗口菜单名",
+          "en": "Window Label",
+          "rect": [
+            57.33,
+            450.0,
+            24.0,
+            12.0
+          ]
+        },
+        {
+          "label": "帮助箭头",
+          "en": "Help Disclosure",
+          "rect": [
+            42.67,
+            476.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "帮助菜单名",
+          "en": "Help Label",
+          "rect": [
+            56.67,
+            473.33,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "帮助标记",
+          "en": "Info Icon",
+          "rect": [
+            48.0,
+            661.33,
+            25.33,
+            25.33
+          ]
+        },
+        {
+          "label": "说明文字",
+          "en": "Help Text",
+          "rect": [
+            99.33,
+            672.0,
+            351.33,
+            56.0
+          ],
+          "redAbove": 90
+        }
+      ],
+      "containers": [
+        {
+          "label": "首列分隔线",
+          "en": "First Column Rule",
+          "rect": [
+            328.67,
+            197.33,
+            0.67,
+            22.0
+          ],
+          "background": "#262626"
+        },
+        {
+          "label": "文件行内底色",
+          "en": "File Row Interior",
+          "rect": [
+            36.67,
+            238.67,
+            814.67,
+            22.0
+          ],
+          "background": "#323232",
+          "expanded": false
+        },
+        {
+          "label": "编辑行内底色",
+          "en": "Edit Row Interior",
+          "rect": [
+            36.67,
+            261.33,
+            814.67,
+            22.67
+          ],
+          "background": "#323232",
+          "expanded": false
+        },
+        {
+          "label": "图像行内底色",
+          "en": "Image Row Interior",
+          "rect": [
+            36.67,
+            285.33,
+            814.67,
+            21.33
+          ],
+          "background": "#323232",
+          "expanded": false
+        },
+        {
+          "label": "图层行内底色",
+          "en": "Layer Row Interior",
+          "rect": [
+            36.67,
+            308.0,
+            814.67,
+            22.0
+          ],
+          "background": "#323232",
+          "expanded": false
+        },
+        {
+          "label": "文字行内底色",
+          "en": "Type Row Interior",
+          "rect": [
+            36.67,
+            331.33,
+            814.67,
+            21.33
+          ],
+          "background": "#323232",
+          "expanded": false
+        },
+        {
+          "label": "选择行内底色",
+          "en": "Select Row Interior",
+          "rect": [
+            36.67,
+            354.0,
+            814.67,
+            22.0
+          ],
+          "background": "#323232",
+          "expanded": false
+        },
+        {
+          "label": "滤镜行内底色",
+          "en": "Filter Row Interior",
+          "rect": [
+            36.67,
+            377.33,
+            814.67,
+            21.33
+          ],
+          "background": "#323232",
+          "expanded": false
+        },
+        {
+          "label": "视图行内底色",
+          "en": "View Row Interior",
+          "rect": [
+            36.67,
+            400.0,
+            814.67,
+            22.0
+          ],
+          "background": "#323232",
+          "expanded": false
+        },
+        {
+          "label": "增效工具行内底色",
+          "en": "Plugins Row Interior",
+          "rect": [
+            36.67,
+            423.33,
+            814.67,
+            21.33
+          ],
+          "background": "#323232",
+          "expanded": false
+        },
+        {
+          "label": "窗口行内底色",
+          "en": "Window Row Interior",
+          "rect": [
+            36.67,
+            446.0,
+            814.67,
+            22.0
+          ],
+          "background": "#323232",
+          "expanded": false
+        },
+        {
+          "label": "帮助行内底色",
+          "en": "Help Row Interior",
+          "rect": [
+            36.67,
+            469.33,
+            814.67,
+            21.33
+          ],
+          "background": "#323232",
+          "expanded": false
+        },
+        {
+          "label": "末行下方空白",
+          "en": "Unused Tree Area",
+          "rect": [
+            37.33,
+            492.67,
+            813.33,
+            145.33
+          ],
+          "background": "#2B2B2B"
+        }
+      ]
     },
     {
       "sizePx": [
@@ -661,7 +1832,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Shortcuts For"
         },
         {
           "kind": "ComboBox",
@@ -672,7 +1844,8 @@
             194.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Application Menus"
         },
         {
           "kind": "Static",
@@ -688,7 +1861,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Set"
         },
         {
           "kind": "ComboBox",
@@ -699,7 +1873,8 @@
             194.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Photoshop Defaults"
         },
         {
           "kind": "Button",
@@ -715,7 +1890,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Use Legacy Undo Shortcuts",
+          "checked": false
         },
         {
           "kind": "Button",
@@ -731,7 +1908,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Use Legacy Channel Shortcuts",
+          "checked": false
         },
         {
           "kind": "Edit",
@@ -747,7 +1926,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Search",
+          "display": "",
+          "placeholder": true
         },
         {
           "kind": "Button",
@@ -763,7 +1945,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Case Sensitive",
+          "checked": false
         },
         {
           "kind": "ScrollBar",
@@ -774,7 +1958,8 @@
             16.0,
             251.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Command Tree"
         },
         {
           "kind": "Button",
@@ -790,7 +1975,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Accept"
         },
         {
           "kind": "Button",
@@ -806,7 +1992,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Undo"
         },
         {
           "kind": "Button",
@@ -822,7 +2009,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Use Default"
         },
         {
           "kind": "Button",
@@ -838,7 +2026,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Add Shortcut"
         },
         {
           "kind": "Button",
@@ -854,7 +2043,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Delete Shortcut"
         },
         {
           "kind": "Button",
@@ -870,7 +2060,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Summarize"
         },
         {
           "kind": "ScrollBar",
@@ -881,7 +2072,8 @@
             16.0,
             115.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Help Area"
         },
         {
           "kind": "Button",
@@ -897,7 +2089,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -913,7 +2106,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         }
       ],
       "frequentColors": [
@@ -925,7 +2119,564 @@
         "#474747",
         "#161616"
       ],
-      "screenshot": "keyboard-shortcuts-resize-min.png"
+      "screenshot": "keyboard-shortcuts-resize-min.png",
+      "ink": [
+        {
+          "label": "键盘快捷键标签",
+          "en": "Keyboard Shortcuts Tab",
+          "rect": [
+            37.33,
+            54.67,
+            59.33,
+            11.33
+          ],
+          "selected": true
+        },
+        {
+          "label": "菜单标签",
+          "en": "Menus Tab",
+          "rect": [
+            118.0,
+            54.67,
+            23.33,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "使用旧版还原快捷键方框",
+          "en": "Use Legacy Undo Shortcuts Box",
+          "rect": [
+            35.33,
+            106.67,
+            12.67,
+            12.0
+          ],
+          "checked": false
+        },
+        {
+          "label": "使用旧版还原快捷键文字",
+          "en": "Use Legacy Undo Shortcuts Label",
+          "rect": [
+            55.33,
+            106.0,
+            120.0,
+            12.0
+          ]
+        },
+        {
+          "label": "使用旧版通道快捷键方框",
+          "en": "Use Legacy Channel Shortcuts Box",
+          "rect": [
+            35.33,
+            132.67,
+            12.67,
+            12.0
+          ],
+          "checked": false
+        },
+        {
+          "label": "使用旧版通道快捷键文字",
+          "en": "Use Legacy Channel Shortcuts Label",
+          "rect": [
+            55.33,
+            132.0,
+            120.0,
+            12.0
+          ]
+        },
+        {
+          "label": "区分大小写方框",
+          "en": "Case Sensitive Box",
+          "rect": [
+            321.33,
+            162.0,
+            12.67,
+            12.0
+          ],
+          "checked": false
+        },
+        {
+          "label": "区分大小写文字",
+          "en": "Case Sensitive Label",
+          "rect": [
+            342.67,
+            161.33,
+            64.67,
+            12.0
+          ]
+        },
+        {
+          "label": "搜索图标",
+          "en": "Search Icon",
+          "rect": [
+            40.0,
+            162.67,
+            10.67,
+            10.67
+          ]
+        },
+        {
+          "label": "搜索提示",
+          "en": "Search Hint",
+          "rect": [
+            67.33,
+            162.0,
+            119.33,
+            11.33
+          ]
+        },
+        {
+          "label": "存储组",
+          "en": "Save Set",
+          "rect": [
+            644.67,
+            133.33,
+            18.0,
+            14.67
+          ],
+          "maxRed": 132
+        },
+        {
+          "label": "另存组",
+          "en": "Save Set As",
+          "rect": [
+            676.67,
+            133.33,
+            18.0,
+            17.33
+          ],
+          "maxRed": 214
+        },
+        {
+          "label": "删除组",
+          "en": "Delete Set",
+          "rect": [
+            710.67,
+            134.67,
+            14.0,
+            14.0
+          ],
+          "maxRed": 132
+        },
+        {
+          "label": "应用程序菜单命令",
+          "en": "Application Menu Command",
+          "rect": [
+            50.67,
+            200.0,
+            106.0,
+            12.0
+          ]
+        },
+        {
+          "label": "快捷键列",
+          "en": "Shortcut",
+          "rect": [
+            338.67,
+            200.0,
+            39.33,
+            12.0
+          ]
+        },
+        {
+          "label": "文件箭头",
+          "en": "File Disclosure",
+          "rect": [
+            42.67,
+            246.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "文件菜单名",
+          "en": "File Label",
+          "rect": [
+            56.67,
+            243.33,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "编辑箭头",
+          "en": "Edit Disclosure",
+          "rect": [
+            42.67,
+            268.67,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "编辑菜单名",
+          "en": "Edit Label",
+          "rect": [
+            56.67,
+            266.0,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "图像箭头",
+          "en": "Image Disclosure",
+          "rect": [
+            42.67,
+            292.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "图像菜单名",
+          "en": "Image Label",
+          "rect": [
+            58.0,
+            289.33,
+            24.67,
+            12.0
+          ]
+        },
+        {
+          "label": "图层箭头",
+          "en": "Layer Disclosure",
+          "rect": [
+            42.67,
+            314.67,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "图层菜单名",
+          "en": "Layer Label",
+          "rect": [
+            58.0,
+            312.0,
+            24.67,
+            12.0
+          ]
+        },
+        {
+          "label": "文字箭头",
+          "en": "Type Disclosure",
+          "rect": [
+            42.67,
+            338.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "文字菜单名",
+          "en": "Type Label",
+          "rect": [
+            56.67,
+            335.33,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "选择箭头",
+          "en": "Select Disclosure",
+          "rect": [
+            42.67,
+            360.67,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "选择菜单名",
+          "en": "Select Label",
+          "rect": [
+            56.67,
+            358.0,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "滤镜箭头",
+          "en": "Filter Disclosure",
+          "rect": [
+            42.67,
+            384.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "滤镜菜单名",
+          "en": "Filter Label",
+          "rect": [
+            56.67,
+            381.33,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "视图箭头",
+          "en": "View Disclosure",
+          "rect": [
+            42.67,
+            406.67,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "视图菜单名",
+          "en": "View Label",
+          "rect": [
+            56.67,
+            404.0,
+            25.33,
+            12.0
+          ]
+        },
+        {
+          "label": "增效工具箭头",
+          "en": "Plugins Disclosure",
+          "rect": [
+            42.67,
+            430.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "增效工具菜单名",
+          "en": "Plugins Label",
+          "rect": [
+            56.67,
+            427.33,
+            52.67,
+            12.0
+          ]
+        },
+        {
+          "label": "窗口箭头",
+          "en": "Window Disclosure",
+          "rect": [
+            42.67,
+            452.67,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "窗口菜单名",
+          "en": "Window Label",
+          "rect": [
+            57.33,
+            450.0,
+            24.0,
+            12.0
+          ]
+        },
+        {
+          "label": "帮助箭头",
+          "en": "Help Disclosure",
+          "rect": [
+            42.67,
+            476.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "帮助菜单名",
+          "en": "Help Label",
+          "rect": [
+            56.67,
+            473.33,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "帮助标记",
+          "en": "Info Icon",
+          "rect": [
+            48.0,
+            514.0,
+            25.33,
+            25.33
+          ]
+        },
+        {
+          "label": "说明文字",
+          "en": "Help Text",
+          "rect": [
+            99.33,
+            524.67,
+            351.33,
+            56.0
+          ],
+          "redAbove": 90
+        }
+      ],
+      "containers": [
+        {
+          "label": "首列分隔线",
+          "en": "First Column Rule",
+          "rect": [
+            328.67,
+            197.33,
+            0.67,
+            22.0
+          ],
+          "background": "#262626"
+        },
+        {
+          "label": "文件行内底色",
+          "en": "File Row Interior",
+          "rect": [
+            36.67,
+            238.67,
+            560.67,
+            22.0
+          ],
+          "background": "#323232",
+          "expanded": false
+        },
+        {
+          "label": "编辑行内底色",
+          "en": "Edit Row Interior",
+          "rect": [
+            36.67,
+            261.33,
+            560.67,
+            22.67
+          ],
+          "background": "#323232",
+          "expanded": false
+        },
+        {
+          "label": "图像行内底色",
+          "en": "Image Row Interior",
+          "rect": [
+            36.67,
+            285.33,
+            560.67,
+            21.33
+          ],
+          "background": "#323232",
+          "expanded": false
+        },
+        {
+          "label": "图层行内底色",
+          "en": "Layer Row Interior",
+          "rect": [
+            36.67,
+            308.0,
+            560.67,
+            22.0
+          ],
+          "background": "#323232",
+          "expanded": false
+        },
+        {
+          "label": "文字行内底色",
+          "en": "Type Row Interior",
+          "rect": [
+            36.67,
+            331.33,
+            560.67,
+            21.33
+          ],
+          "background": "#323232",
+          "expanded": false
+        },
+        {
+          "label": "选择行内底色",
+          "en": "Select Row Interior",
+          "rect": [
+            36.67,
+            354.0,
+            560.67,
+            22.0
+          ],
+          "background": "#323232",
+          "expanded": false
+        },
+        {
+          "label": "滤镜行内底色",
+          "en": "Filter Row Interior",
+          "rect": [
+            36.67,
+            377.33,
+            560.67,
+            21.33
+          ],
+          "background": "#323232",
+          "expanded": false
+        },
+        {
+          "label": "视图行内底色",
+          "en": "View Row Interior",
+          "rect": [
+            36.67,
+            400.0,
+            560.67,
+            22.0
+          ],
+          "background": "#323232",
+          "expanded": false
+        },
+        {
+          "label": "增效工具行内底色",
+          "en": "Plugins Row Interior",
+          "rect": [
+            36.67,
+            423.33,
+            560.67,
+            21.33
+          ],
+          "background": "#323232",
+          "expanded": false
+        },
+        {
+          "label": "窗口行内底色",
+          "en": "Window Row Interior",
+          "rect": [
+            36.67,
+            446.0,
+            560.67,
+            22.0
+          ],
+          "background": "#323232",
+          "expanded": false
+        },
+        {
+          "label": "帮助行内底色",
+          "en": "Help Row Interior",
+          "rect": [
+            36.67,
+            469.33,
+            560.67,
+            21.33
+          ],
+          "background": "#323232",
+          "expanded": false
+        }
+      ]
     }
   ]
 }
