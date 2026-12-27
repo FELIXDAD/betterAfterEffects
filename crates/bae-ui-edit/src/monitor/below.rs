@@ -13,7 +13,6 @@ use egui::{Align, Align2, Color32, Rect, Sense, Stroke, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 use super::buttons::Buttons;
-use crate::actions;
 use crate::markers;
 use crate::session::{Deck, EditSession};
 use crate::timecode::{field, timecode};
@@ -227,7 +226,7 @@ impl Below {
         let shown = egui::Popup::context_menu(&r)
             .show(|ui| windows::menu(ui, cx, (session.habits, menu), &state));
         if let Some(done) = shown.and_then(|r| r.inner) {
-            actions::later(ui.ctx(), &done.id, done.params);
+            cx.invoke_with(&done.id, done.params);
         }
         if let Some(at) = r
             .interact_pointer_pos()

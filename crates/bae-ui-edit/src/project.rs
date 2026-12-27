@@ -122,8 +122,7 @@ impl EditSide {
     /// Gives what is selected here a label ([`actions::CLIP_SET`]).
     fn set_label(&self, cx: &mut PanelContext<'_>, params: &Value) {
         let value = json!(actions::set_to(params));
-        let one =
-            |i| json!({"path": i, "attr": "label", "time": Time::ZERO, "value": value});
+        let one = |i| json!({"path": i, "attr": "label", "time": Time::ZERO, "value": value});
         let edits: Vec<_> = self.program.lock().items.iter().map(one).collect();
         if !edits.is_empty() {
             cx.invoke_with("attr.set_many", json!({ "edits": edits }));
@@ -287,7 +286,8 @@ impl ProjectSide for EditSide {
             On::Item(item) => ("item", Some(item)),
             On::Blank => ("blank", None),
         };
-        let item_is = |of: &PrimType| item.is_some_and(|i| matches!(i.kind, Kind::Of(k) if *k == *of));
+        let item_is =
+            |of: &PrimType| item.is_some_and(|i| matches!(i.kind, Kind::Of(k) if *k == *of));
         let sequence = item_is(&PrimType::SEQUENCE);
         let folder_is = item.is_some_and(|i| *i.kind == Kind::Folder);
         let label = item.map(|i| {
@@ -410,7 +410,6 @@ impl ProjectSide for EditSide {
             // (A label is the item's here.)
             actions::CLIP_SET if word(action, "attr") == Some("label") => {
                 self.set_label(cx, &action.params);
-            }
             }
             // (Clips are not what is copied here.)
             actions::CUT | actions::COPY | actions::PASTE => {

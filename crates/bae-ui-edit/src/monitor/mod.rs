@@ -143,7 +143,7 @@ impl MonitorPanel {
             Some(done) if done.id.starts_with("monitor.") => {
                 self.below.set(&done.id, to(&done.params));
             }
-            Some(done) => actions::later(ui.ctx(), &done.id, done.params),
+            Some(done) => cx.invoke_with(&done.id, done.params),
             None => {}
         }
     }

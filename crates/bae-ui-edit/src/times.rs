@@ -39,8 +39,11 @@ impl Panel for TimesPanel {
         let back = ui.interact(whole, ui.id().with("menu"), Sense::click());
         let habits = session.habits;
         let state = |_: &str, _: &serde_json::Value| State::default();
-        egui::Popup::context_menu(&back)
+        let shown = egui::Popup::context_menu(&back)
             .show(|ui| windows::menu(ui, cx, (habits, "times"), &state));
+        if let Some(done) = shown.and_then(|r| r.inner) {
+            cx.invoke_with(&done.id, done.params);
+        }
         let rate = t.sequence.frame_rate;
         let marked = session.marked().map_or(Time::ZERO, |m| m.end - m.start);
         let area = egui::ScrollArea::vertical().auto_shrink(false);

@@ -250,7 +250,13 @@ mod tests {
         let known: HashSet<_> = PREMIERE.actions.iter().map(|(id, _)| *id).collect();
         for (line, (id, json)) in PREMIERE.lines {
             assert!(lines.contains(line), "{line}");
-            assert!(known.contains(id) || ["timeline.", "monitor."].iter().any(|of| id.starts_with(of)), "{id}");
+            assert!(
+                known.contains(id)
+                    || ["timeline.", "monitor."]
+                        .iter()
+                        .any(|of| id.starts_with(of)),
+                "{id}"
+            );
             params(json);
         }
     }
