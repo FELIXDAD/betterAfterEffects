@@ -1,0 +1,48 @@
+name: shell mac
+on:
+  push:
+    branches: ['tmp/macs-*']
+concurrency:
+  group: macs-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  RUST_BACKTRACE: 1
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  BAE_GPU_VALIDATION: '0'
+jobs:
+  try:
+    name: mac
+    runs-on: macos-latest
+    timeout-minutes: 200
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: aarch64-apple-darwin-build
+          save-if: false
+      - if: always()
+        run: |
+          cargo fmt --all --check
+      - if: always()
+        run: |
+          cargo check --locked --workspace --all-targets --keep-going
+      - if: always()
+        run: |
+          cargo test --no-fail-fast -p bae-ui-panels --lib
+      - if: always()
+        run: |
+          cargo test --no-fail-fast -p bae-ui-motion --lib
+      - if: always()
+        run: |
+          cargo test --no-fail-fast -p bae-shell --lib -- effect layout menus:: panel preview_properties vision i18n
+      - if: always()
+        run: |
+          cargo clippy -p bae-ui-panels -p bae-ui-motion --all-targets --no-deps -- -D warnings
