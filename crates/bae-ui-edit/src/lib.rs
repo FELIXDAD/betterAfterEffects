@@ -23,6 +23,7 @@ mod play;
 mod project;
 mod properties;
 mod session;
+mod steps;
 mod still;
 #[cfg(test)]
 mod tests;

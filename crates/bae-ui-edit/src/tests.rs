@@ -17,6 +17,7 @@ use crate::{actions, dialogs, session, windows};
 
 mod captions;
 mod measured;
+mod steps;
 
 const SCREEN: Rect = Rect {
     min: Pos2::ZERO,

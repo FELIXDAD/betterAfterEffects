@@ -670,6 +670,13 @@ impl EditSession {
         self.put_playhead(from);
     }
 
+    /// All of a range, and then it stops at its end.
+    pub(crate) fn play_range(&mut self, range: TimeRange) {
+        self.creeps = None;
+        self.transport.play(range.start, range, 1.0, false);
+        self.put_playhead(range.start);
+    }
+
     /// From one marked end to the other (Play In to Out).
     pub fn play_marked(&mut self) {
         if let Some(range) = self.marked() {

@@ -18,6 +18,12 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ),
     ("No clip is selected.", "没有选中片段。"),
     ("No caption is selected.", "没有选中字幕。"),
+    (
+        "There is no sound among the selected clips.",
+        "选中的片段里没有声音。",
+    ),
+    ("Select one clip to slide it.", "内滑一次只能选一个片段。"),
+    ("There is no nested sequence here.", "这里没有嵌套序列。"),
     ("There is a caption already.", "这里已经有一条字幕。"),
     (
         "Select captions that follow each other.",

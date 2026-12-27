@@ -38,6 +38,8 @@ pub struct Habits {
     /// Of those that do several things: which, and what that is called.
     pub variants: &'static [(Doing, &'static str)],
     pub keys: &'static [(&'static str, Doing)],
+    /// Keys that are there in one panel only.
+    pub of_panel: &'static [(&'static str, &'static str)],
     pub zh: &'static [(&'static str, &'static str)],
     /// What the lines of the menus do, by their names in `windows/*.txt`; `timeline.…` is only of
     /// that panel.
@@ -279,9 +281,9 @@ impl Habits {
             if *id == crate::actions::NEW_BIN && *chord != "Cmd+/" {
                 key = key.when("edit_project");
             }
-            // (Keys of the Text panel.)
-            if *id == crate::captions::CAPTION && matches!(*chord, "Alt+S" | "Alt+M") {
-                key = key.when(crate::captions::TEXT);
+            // (Keys of one panel.)
+            if let Some((_, panel)) = self.of_panel.iter().find(|(own, _)| own == chord) {
+                key = key.when(panel);
             }
             match params(json) {
                 Value::Null => key,

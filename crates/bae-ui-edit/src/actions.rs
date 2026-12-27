@@ -20,6 +20,7 @@ use crate::markers;
 use crate::monitor::cut_of;
 use crate::project;
 use crate::session::{Deck, EditSession, Points, SharedEdit, Tool};
+use crate::steps;
 use crate::timeline::{HIGH, LARGE, LOW, ROW, fit, look_at};
 
 pub(crate) const TOOL: &str = "edit.tool";
@@ -183,6 +184,9 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
         return true;
     }
     session.sync(cx.stage);
+    if steps::run(&mut session, cx, &action.id, &action.params) {
+        return true;
+    }
     let params = &action.params;
     let word = |key: &str| params.get(key).and_then(Value::as_str);
     let number = |key: &str| params.get(key).and_then(Value::as_i64).unwrap_or(0);
