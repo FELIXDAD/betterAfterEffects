@@ -15,6 +15,8 @@ use crate::session::{SharedEdit, Tool};
 use crate::timeline::TimelinePanel;
 use crate::{actions, dialogs, session, windows};
 
+mod measured;
+
 const SCREEN: Rect = Rect {
     min: Pos2::ZERO,
     max: pos2(1240.0, 400.0),
@@ -449,10 +451,10 @@ fn escape_takes_it_back() {
         repeat: false,
         modifiers: Modifiers::NONE,
     };
-    // A clip, then a rectangle over both: what was selected before is selected again.
-    for (from, to) in [
-        (at("V1", 1.0), at("V1", 3.0)),
-        (at("V2", 0.5), at("V1", 3.5)),
+    // A clip, then a rectangle over both: what that has taken by then stays (PR-TIMELINE-194).
+    for (from, to, selected) in [
+        (at("V1", 1.0), at("V1", 3.0), 2),
+        (at("V2", 0.5), at("V1", 3.5), 4),
     ] {
         let press = b.button(from, true);
         b.frame(vec![Event::PointerMoved(from)]);
@@ -463,7 +465,7 @@ fn escape_takes_it_back() {
         let release = b.button(to, false);
         b.frame(vec![release]);
         b.frame(Vec::new());
-        assert_eq!(b.selected(), 2);
+        assert_eq!(b.selected(), selected);
     }
     assert!(b.said.is_empty(), "{:?}", b.said);
     assert_eq!(b.picture()[0], "V1 0-2@4 2-4@4");

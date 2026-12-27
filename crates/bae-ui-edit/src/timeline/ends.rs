@@ -1,9 +1,11 @@
 //! Where the ends of clips are taken hold of. Around a cut that need not be the same on both
 //! sides ([`Ends`]).
 
+use std::collections::BTreeMap;
+
 use bae_edit::query::Clip;
 use bae_edit::{Edge, Timeline, Trim};
-use bae_model::PrimPath;
+use bae_model::{PrimPath, Time};
 
 use super::scale::Scale;
 use crate::habits::Ends;
@@ -37,7 +39,7 @@ pub(super) fn at(clips: &[Clip], scale: &Scale, taking: Taking<'_>) -> Option<Po
     let until = clips.partition_point(|c| c.place.start() <= scale.time(x) + near);
     let around = &clips[until.saturating_sub(4)..until];
     let ends = around.iter().flat_map(|c| [c.place.start(), c.place.end()]);
-    let far = |t: &bae_model::Time| (x - scale.x(*t)).abs();
+    let far = |t: &Time| (x - scale.x(*t)).abs();
     let cut = ends.min_by(|a, b| far(a).total_cmp(&far(b)))?;
     let off = x - scale.x(cut);
     let before = around.iter().find(|c| c.place.end() == cut);
@@ -70,6 +72,29 @@ pub(super) fn at(clips: &[Clip], scale: &Scale, taking: Taking<'_>) -> Option<Po
     Some(Points { ends, how })
 }
 
+/// The cuts of a track between two times: the end and the beginning that are there.
+pub(super) fn within(clips: &[Clip], from: Time, to: Time) -> Vec<[Option<(PrimPath, Edge)>; 2]> {
+    let mut cuts: BTreeMap<Time, [Option<(PrimPath, Edge)>; 2]> = BTreeMap::new();
+    for clip in clips {
+        let (start, end) = (clip.place.start(), clip.place.end());
+        for (at, edge) in [(end, Edge::Out), (start, Edge::In)] {
+            if (from..=to).contains(&at) {
+                let half = usize::from(edge == Edge::In);
+                cuts.entry(at).or_default()[half] = Some((clip.path.clone(), edge));
+            }
+        }
+    }
+    cuts.into_values().collect()
+}
+
+/// All of them as they are selected; they roll where each has both sides.
+pub(super) fn joined(cuts: Vec<[Option<(PrimPath, Edge)>; 2]>) -> Option<Points> {
+    let both = cuts.iter().all(|c| c.iter().all(Option::is_some));
+    let ends: Vec<_> = cuts.into_iter().flatten().flatten().collect();
+    let how = if both { Trim::Roll } else { Trim::Regular };
+    (!ends.is_empty()).then_some(Points { ends, how })
+}
+
 /// With them the same ends of what those clips are linked with.
 pub(super) fn with_links(t: &Timeline, points: &Points) -> Points {
     let time = |c: &Clip, edge: Edge| match edge {
@@ -82,8 +107,15 @@ pub(super) fn with_links(t: &Timeline, points: &Points) -> Points {
             continue;
         };
         let linked = t.linked(clip).into_iter();
-        let same = linked.filter(|(_, c)| time(c, *edge) == time(own, *edge));
-        ends.extend(same.map(|(_, c)| (c.path.clone(), *edge)));
+        let same = linked.filter(|(track, c)| {
+            time(c, *edge) == time(own, *edge) && !t.tracks[*track].info.locked
+        });
+        for (_, c) in same {
+            let end = (c.path.clone(), *edge);
+            if !ends.contains(&end) {
+                ends.push(end);
+            }
+        }
     }
     Points {
         ends,
@@ -94,7 +126,6 @@ pub(super) fn with_links(t: &Timeline, points: &Points) -> Points {
 #[cfg(test)]
 mod tests {
     use bae_edit::Place;
-    use bae_model::Time;
     use egui::{Rect, pos2};
 
     use super::*;

@@ -11,7 +11,8 @@ mod scale;
 mod thumbs;
 mod waves;
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Weak};
 
 use bae_edit::query::{self, Clip, TrackKind};
 use bae_edit::{Guest, Timeline, nearest_frame};
@@ -58,6 +59,8 @@ pub(crate) struct TimelinePanel {
     settling: Option<Settling>,
     waves: waves::Waves,
     pictures: Pictures,
+    /// What is out of sync in what is shown.
+    apart: (Weak<Timeline>, HashMap<PrimPath, i64>),
     /// What comes from another panel, and the items it is.
     guests: Option<(Coming, Grip)>,
     /// A track whose name is written, that name, and whether it has not begun yet.
@@ -115,6 +118,7 @@ impl TimelinePanel {
             settling: None,
             waves: waves::Waves::default(),
             pictures: Pictures::default(),
+            apart: Default::default(),
             guests: None,
             naming: None,
             marks: None,
@@ -313,11 +317,10 @@ impl TimelinePanel {
         let mut held = None;
         if let Some(mut grip) = self.grip.take() {
             let edits = grip.drag.edits();
-            if edits && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape)) {
-                if let Drag::Frame { before, .. } = grip.drag {
-                    session.selected = before;
-                }
-            } else {
+            let gives_up =
+                edits && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
+            // (Of a rectangle what it has selected by then stays: PR-TIMELINE-194.)
+            if !gives_up {
                 if let Some(now) = ui.input(|i| i.pointer.interact_pos()) {
                     let of = (&scale, &rows);
                     (held, sticks_at) = self.held(ui, cx, session, &t, of, (&mut grip, now));
@@ -333,7 +336,12 @@ impl TimelinePanel {
         let settling = self.settling.as_ref().map(|s| &s.shown);
         let shown = held.as_ref().or(settling).unwrap_or(&t);
 
+        // (Worked out once for what is shown.)
+        if !std::ptr::eq(self.apart.0.as_ptr(), Arc::as_ptr(shown)) {
+            self.apart = (Arc::downgrade(shown), shown.out_of_sync());
+        }
         let look = paint::Look {
+            apart: &self.apart.1,
             stage: cx.stage,
             selected: &session.selected,
             scale,
@@ -408,6 +416,17 @@ impl TimelinePanel {
             None => self.grip.take_if(|_| up),
         };
         if let Some(grip) = grip {
+            // To the cut that was taken (PR-TIMELINE-190).
+            let cut = session.points.as_ref().and_then(|p| p.ends.first());
+            if matches!(grip.drag, Drag::Frame { cuts: true, .. })
+                && let Some((clip, edge)) = cut
+                && let Some((_, clip)) = t.clip(clip)
+            {
+                session.go_to(match edge {
+                    bae_edit::Edge::In => clip.place.start(),
+                    bae_edit::Edge::Out => clip.place.end(),
+                });
+            }
             if let Some((shown, id, params)) = held.and_then(|_| grip.done(&t)) {
                 session.points = None;
                 cx.invoke_with(id, params);
@@ -513,19 +532,36 @@ impl TimelinePanel {
                 }
                 return (None, None);
             }
-            Drag::Frame { before, more } => {
+            Drag::Frame {
+                before,
+                linked,
+                cuts,
+            } => {
                 let area = Rect::from_two_pos(start, now);
                 let (from, to) = (scale.time(area.left()), scale.time(area.right()));
-                let on = |row: &&Row| row.rect.y_range().intersects(area.y_range());
+                // (Along a line it takes nothing: PR-TIMELINE-203. What is locked stays out.)
+                let on = |row: &&Row| {
+                    area.height() > 0.0
+                        && row.rect.y_range().intersects(area.y_range())
+                        && !t.tracks[row.track].info.locked
+                };
+                if *cuts {
+                    let rows = rows.seen().filter(on);
+                    let ends = rows.map(|row| ends::within(t.tracks[row.track].clips(), from, to));
+                    let points = ends::joined(ends.flatten().collect());
+                    session.points = points.map(|points| match linked {
+                        true => ends::with_links(t, &points),
+                        false => points,
+                    });
+                    return (None, None);
+                }
                 let inside = rows.seen().filter(on).flat_map(|row| {
                     let clips = t.tracks[row.track].clips();
                     let clips = &clips[..clips.partition_point(|c| c.place.start() < to)];
                     clips.iter().filter(|c| c.place.end() > from)
                 });
-                session.selected = grip.with_links(inside, session.linked && !own.alone.on(keys));
-                if *more {
-                    session.selected.extend(before.iter().cloned());
-                }
+                session.selected = grip.with_links(inside, *linked);
+                session.selected.extend(before.iter().cloned());
                 return (None, None);
             }
             _ => {}
@@ -548,7 +584,8 @@ impl TimelinePanel {
             up,
             insert: own.insert.on(keys),
             copy: own.copy.on(keys),
-            linked: session.linked,
+            // (What is moved is selected with all that goes along.)
+            linked: grip.linked && !matches!(grip.drag, Drag::Move { .. }),
             apart: session.habits.tracks_apart,
             ..Held::default()
         };
@@ -605,14 +642,21 @@ impl TimelinePanel {
             ends: &session.habits.ends,
         };
         let row = rows.at(at.y).filter(|_| tool == Tool::Selection);
+        // (What is locked is not taken hold of: PR-TIMELINE-132.)
+        let free = |track: usize| !t.tracks[track].info.locked;
+        let row = row.filter(|row| free(row.track));
         let fade = row.and_then(|row| {
             let clips = t.tracks[row.track].clips();
-            let own = paint::fade_at(scale, clips, row.rect, at)?;
-            Some(own.path.clone())
+            let (own, end) = paint::fade_at(scale, clips, row.rect, at)?;
+            Some((own.path.clone(), end))
         });
-        let hit = hit(t, scale, rows, at.y, taking).filter(|_| fade.is_none());
+        let (fade, fade_end) = fade.unzip();
+        let fade_end = fade_end.flatten();
+        let hit = hit(t, scale, rows, at.y, taking);
+        let hit = hit.filter(|h| fade.is_none() && free(h.track));
         ui.ctx().set_cursor_icon(match (&hit, tool) {
             _ if self.grip.is_some() => return,
+            _ if fade_end.is_some() => CursorIcon::ResizeHorizontal,
             (_, Tool::Hand) => CursorIcon::Grab,
             (_, Tool::Zoom) if own.zoom.on(keys) => CursorIcon::ZoomOut,
             (_, Tool::Zoom) => CursorIcon::ZoomIn,
@@ -670,8 +714,13 @@ impl TimelinePanel {
         if !(pressed && on_tracks.is_pointer_button_down_on()) {
             return;
         }
+        // With or without what is linked: that is decided now.
+        let linked = session.linked != own.alone.on(keys);
         if fade.is_some() {
-            session.pick_fade(fade);
+            session.pick_fade(fade.clone());
+            let of = fade.zip(fade_end);
+            let drag = of.map(|(transition, before)| Drag::Fade { transition, before });
+            self.grip = drag.map(|d| Grip::new(d, at, t));
             return;
         }
         let drag = match (tool, hit) {
@@ -685,11 +734,12 @@ impl TimelinePanel {
             }
             (Tool::TrackForward | Tool::TrackBackward, _) => {
                 let time = scale.time(at.x);
-                let all = t.clips().filter(|(_, c)| match tool {
+                let all = session.free().filter(|(_, c)| match tool {
                     Tool::TrackForward => c.place.end() > time,
                     _ => c.place.start() < time,
                 });
-                session.selected = all.map(|(_, c)| c.path.clone()).collect();
+                let all = all.map(|(_, c)| c.path.clone()).collect();
+                session.selected = all;
                 let track = rows.at(at.y).map_or(0, |row| row.track);
                 let clips = session.chosen();
                 (!clips.is_empty()).then_some(Drag::Move { clips, track })
@@ -709,7 +759,7 @@ impl TimelinePanel {
             ) => {
                 // Dragged or not they are selected, those of what is linked too.
                 session.selected.clear();
-                session.points = Some(match session.linked && !own.alone.on(keys) {
+                session.points = Some(match linked {
                     true => ends::with_links(t, &points),
                     false => points.clone(),
                 });
@@ -732,11 +782,13 @@ impl TimelinePanel {
                 })
             }
             (_, None) => {
-                let more = own.more.on(keys);
-                let before = match more {
-                    true => session.selected.clone(),
-                    false => std::mem::take(&mut session.selected),
-                };
+                let (more, cuts) = (own.more.on(keys), own.cuts.on(keys));
+                let mut before = std::mem::take(&mut session.selected);
+                if more && !cuts {
+                    session.selected = before.clone();
+                } else {
+                    before.clear();
+                }
                 session.points = None;
                 if !more {
                     session.pick_fade(None);
@@ -744,10 +796,17 @@ impl TimelinePanel {
                         session.pick_gap(track, at);
                     }
                 }
-                Some(Drag::Frame { before, more })
+                Some(Drag::Frame {
+                    before,
+                    linked,
+                    cuts,
+                })
             }
         };
-        self.grip = drag.map(|d| Grip::new(d, at, t));
+        self.grip = drag.map(|d| Grip {
+            linked,
+            ..Grip::new(d, at, t)
+        });
     }
 
     /// The menus of the ruler and of what is on the tracks.

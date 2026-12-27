@@ -43,6 +43,7 @@ const SNAP: &str = "edit.snap";
 pub(crate) const SELECT_ALL: &str = "edit.select_all";
 pub(crate) const DESELECT: &str = "edit.deselect_all";
 const SELECT_HERE: &str = "edit.select_at_playhead";
+const SELECT_NEXT: &str = "edit.select_next";
 pub(crate) const CLEAR: &str = "edit.clear";
 const GAP: &str = "edit.go_to_gap";
 const CLOSE_GAP: &str = "edit.close_gap";
@@ -53,6 +54,7 @@ pub(crate) const PASTE: &str = "edit.paste";
 const ENABLE: &str = "edit.enable";
 const ADD_EDIT: &str = "edit.add_edit";
 const LINK: &str = "edit.link";
+const GROUP: &str = "edit.group";
 const LINKED: &str = "edit.linked";
 const SELECT_LABEL: &str = "edit.select_label_group";
 pub(crate) const CLIP_SET: &str = "edit.clip_set";
@@ -149,7 +151,6 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
         return true;
     };
     let chosen = session.chosen();
-    let linked = session.linked;
     let frame = session
         .timeline()
         .map(|t| t.sequence.frame_rate.frame_duration());
@@ -171,6 +172,15 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 Some("out") => session
                     .marked()
                     .map(|r| (r.end - frame.unwrap_or_default()).max(r.start)),
+                // Of what is selected, its last frame too (PR-TIMELINE-090 to 096).
+                Some(what @ ("clip_start" | "clip_end")) => {
+                    let t = session.timeline();
+                    let own = chosen.iter().filter_map(|c| Some(t?.clip(c)?.1.place));
+                    match what {
+                        "clip_start" => own.map(|p| p.start()).min(),
+                        _ => own.map(|p| p.end() - frame.unwrap_or_default()).max(),
+                    }
+                }
                 _ => session.next_edit(false, every),
             };
             if let Some(to) = to {
@@ -234,6 +244,28 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             // The frame at the playhead is the last one of it; an end on the wrong side of
             // the other takes that away.
             let new = match (action.id == MARK, what) {
+                // What all of them have, where the playhead is (PR-TIMELINE-099, 106, 111, 123, 124).
+                (true, Some("clip")) => {
+                    let all = session.aimed(false).into_iter().flatten();
+                    let here = all.map(|(_, c)| c.place).filter(|p| p.contains(now));
+                    let here: Vec<_> = here.collect();
+                    if here.is_empty() {
+                        return true;
+                    }
+                    let from = here.iter().map(|p| p.start()).max();
+                    (from, here.iter().map(|p| p.end()).min())
+                }
+                (true, Some("selection")) if chosen.is_empty() => {
+                    cx.notice("No clip is selected.");
+                    return true;
+                }
+                (true, Some("selection")) => {
+                    let t = session.timeline();
+                    let own = chosen.iter().filter_map(|c| Some(t?.clip(c)?.1.place));
+                    let own: Vec<_> = own.collect();
+                    let from = own.iter().map(|p| p.start()).min();
+                    (from, own.iter().map(|p| p.end()).max())
+                }
                 (true, Some("in")) => (Some(now), to.filter(|to| *to > now)),
                 (true, _) => (from.filter(|from| *from < after), Some(after)),
                 (false, Some("in")) => (None, to),
@@ -267,17 +299,43 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
         }
         SNAP => session.snap = !session.snap,
         SELECT_ALL => {
-            let all = session.timeline().into_iter().flat_map(|t| t.clips());
-            session.selected = all.map(|(_, c)| c.path.clone()).collect();
+            session.selected = session.free().map(|(_, c)| c.path.clone()).collect();
         }
         DESELECT => {
             session.pick_fade(None);
         }
         SELECT_HERE => {
             let now = session.playhead();
+            let free = |t: &bae_edit::Timeline, track: usize| !t.tracks[track].info.locked;
+            let t = session.timeline();
             let all = session.aimed(false).into_iter().flatten();
-            let here = all.filter(|(_, c)| c.place.contains(now));
+            let here = all
+                .filter(|(track, c)| c.place.contains(now) && t.is_some_and(|t| free(t, *track)));
             session.selected = here.map(|(_, c)| c.path.clone()).collect();
+        }
+        SELECT_NEXT => {
+            // To where it begins; the one before is not the one the playhead is in, unless that
+            // begins there (PR-TIMELINE-087 to 089, 108 and 116).
+            let now = session.playhead();
+            let all = || session.aimed(false).into_iter().flatten().map(|(_, c)| c);
+            let to = match word("to") {
+                Some("previous") => {
+                    let here = all().filter(|c| c.place.contains(now));
+                    let from = here.map(|c| c.place.start()).min().unwrap_or(now);
+                    let before = all().filter(|c| c.place.end() <= from);
+                    before.map(|c| c.place.start()).max()
+                }
+                _ => all().map(|c| c.place.start()).filter(|t| *t > now).min(),
+            };
+            let Some(to) = to else { return true };
+            let there = all().filter(|c| c.place.start() == to);
+            let there: Vec<_> = there.map(|c| c.path.clone()).collect();
+            session.pick_fade(None);
+            for clip in there {
+                let with = session.with_all(&clip, false);
+                session.selected.extend(with);
+            }
+            session.go_to(to);
         }
         SELECT_LABEL => {
             if let Some(t) = session.timeline() {
@@ -334,7 +392,8 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
         CLEAR | RIPPLE_DELETE if chosen.is_empty() => cx.notice("No clip is selected."),
         CLEAR | RIPPLE_DELETE => {
             let ripple = action.id == RIPPLE_DELETE;
-            let params = json!({"clips": chosen, "ripple": ripple, "linked": linked});
+            // (What is linked is selected with it: a picture alone goes alone, PR-TIMELINE-161.)
+            let params = json!({"clips": chosen, "ripple": ripple, "linked": false});
             cx.invoke_with("clip.delete", params);
         }
         CUT | COPY | ENABLE if chosen.is_empty() => cx.notice("No clip is selected."),
@@ -390,11 +449,14 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             let mut params = json!({"sequence": sequence, "at": at, "linked": false});
             let every = action.params.get("all").and_then(Value::as_bool);
             if every != Some(true) {
-                let tracks: BTreeSet<_> = match chosen.is_empty() {
+                let mut tracks: BTreeSet<_> = match chosen.is_empty() {
                     true => session.targets().into_iter().collect(),
                     false => chosen.iter().filter_map(|c| c.parent()).collect(),
                 };
                 if !tracks.is_empty() {
+                    let all = session.timeline().into_iter().flat_map(|t| &t.tracks);
+                    let locked = all.filter(|t| t.info.locked);
+                    locked.for_each(|t| _ = tracks.remove(&t.info.path));
                     params["tracks"] = json!(tracks);
                 }
             }
@@ -423,16 +485,47 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             cx.open_panel("edit_project");
         }
         NUDGE if chosen.is_empty() => cx.notice("No clip is selected."),
-        NUDGE => {
+        NUDGE if number("up") == 0 => {
+            // (Only what is selected: PR-TIMELINE-185.)
             let by = Time(frame.map_or(0, |f| f.0) * number("frames"));
-            let params = json!({"clips": chosen, "by": by, "up": number("up"), "linked": linked});
+            let params = json!({"clips": chosen, "by": by, "linked": false});
             cx.invoke_with("clip.move", params);
+        }
+        NUDGE => {
+            // Up is up on the screen, for sounds too; the half that has no track there stays
+            // (PR-TIMELINE-179 and 180).
+            let Some(t) = session.timeline() else {
+                return true;
+            };
+            let group = bae_model::UndoGroup::new();
+            let up = number("up");
+            for (kind, up) in [(TrackKind::Video, up), (TrackKind::Audio, -up)] {
+                let info = |c: &bae_model::PrimPath| Some(&t.tracks[t.clip(c)?.0].info);
+                let own = |c: &&bae_model::PrimPath| info(c).is_some_and(|i| i.kind == kind);
+                let own: Vec<_> = chosen.iter().filter(own).collect();
+                let there = |c: &&bae_model::PrimPath| {
+                    let to = info(c).map(|i| i.number as i64 + up);
+                    let mut all = t.tracks.iter().map(|t| &t.info);
+                    all.any(|i| i.kind == kind && Some(i.number as i64) == to && !i.locked)
+                };
+                if own.is_empty() || !own.iter().all(there) {
+                    continue;
+                }
+                let mut params = json!({"clips": own, "up": up, "linked": false});
+                params[bae_model::UNDO_GROUP] = json!(group);
+                cx.invoke_with("clip.move", params);
+            }
+        }
+        GROUP if chosen.is_empty() => cx.notice("No clip is selected."),
+        GROUP => {
+            let on = params.get("on").and_then(Value::as_bool).unwrap_or(true);
+            cx.invoke_with("clip.group", json!({"clips": chosen, "on": on}));
         }
         NEST if chosen.is_empty() => cx.notice("No clip is selected."),
         NEST => {
             let known = cx.stage.prims_of(&bae_model::PrimType::SEQUENCE).len();
             let name = format!("{} {:02}", bae_ui::tr("Nested Sequence"), known);
-            let params = json!({"clips": chosen, "name": name, "linked": linked});
+            let params = json!({"clips": chosen, "name": name, "linked": false});
             cx.invoke_with("clip.nest", params);
         }
         _ => {}

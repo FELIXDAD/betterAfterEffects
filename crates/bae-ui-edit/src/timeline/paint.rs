@@ -2,7 +2,7 @@
 //! playhead. Of thousands of clips only what is on the screen is drawn, and what comes to
 //! less than a point is one block with its neighbours.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use bae_edit::query::{Clip, TrackKind, Transition};
 use bae_edit::{Edge, Timeline, Track, Trim};
@@ -10,7 +10,7 @@ use bae_model::{PrimPath, Stage, Time, TimeRange};
 use bae_ui::theme::{self, color as colors};
 use bae_ui_panels::rail::step;
 use egui::{
-    Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, pos2, vec2,
+    Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
 
 use super::scale::{Rows, Scale};
@@ -19,13 +19,17 @@ use crate::markers;
 use crate::session::{EditSession, Points, Shows};
 use crate::timecode::timecode;
 
+/// Selected it is a little lighter (what says so is its frame), turned off much darker: from
+/// #004B67 to #005576 and to #00222F (PR-TIMELINE-130 and 148).
 fn shade(color: Color32, enabled: bool, selected: bool) -> Color32 {
-    match (enabled, selected) {
-        (_, true) => theme::brighten(color, 60),
-        (false, _) => theme::lerp(color, colors::ROW, 0.7),
-        _ => theme::lerp(color, Color32::BLACK, 0.2),
-    }
+    let light = 0.8 * if selected { 1.14 } else { 1.0 } * if enabled { 1.0 } else { 0.4 };
+    let [r, g, b, _] = color.to_array();
+    let [r, g, b] = [r, g, b].map(|c| (f32::from(c) * light).round() as u8);
+    Color32::from_rgb(r, g, b)
 }
+
+/// By how many frames a clip is out of sync (PR-TIMELINE-185): in its corner, so large.
+const APART: Vec2 = vec2(21.0, 12.5);
 
 /// Of a gap that is selected (PR-TIMELINE-171).
 const GAP: Color32 = Color32::from_rgb(0xe2, 0xe2, 0xe2);
@@ -37,6 +41,8 @@ pub(super) struct Look<'a> {
     pub colors: &'a Colors,
     pub shows: Shows,
     pub session: &'a EditSession,
+    /// What is out of sync, by how many frames.
+    pub apart: &'a HashMap<PrimPath, i64>,
 }
 
 impl Look<'_> {
@@ -189,6 +195,20 @@ impl Look<'_> {
                 markers::draw(&p, x, body.top() + 14.0, color, on);
             }
         }
+        let mut text_from = 5.0;
+        if let Some(frames) = self
+            .apart
+            .get(&clip.path)
+            .filter(|_| body.width() > APART.x)
+        {
+            let badge = Rect::from_min_size(rect.min + vec2(2.0, 2.0), APART);
+            let red = Color32::from_rgb(0xe4, 0, 0);
+            p.rect_filled(badge, 0.0, Color32::from_rgb(0xee, 0xe1, 0xe1));
+            p.rect_stroke(badge, 0.0, Stroke::new(1.0, red), StrokeKind::Inside);
+            let (at, font) = (badge.center(), FontId::proportional(10.0));
+            p.text(at, Align2::CENTER_CENTER, format!("{frames:+}"), font, red);
+            text_from += APART.x;
+        }
         let named = match kind {
             TrackKind::Audio => self.shows.audio_names,
             _ => self.shows.video_names,
@@ -204,7 +224,7 @@ impl Look<'_> {
             (true, _) => format!("{name} [{}%]", round(place.speed)),
             _ => name,
         };
-        let at = pos2(seen.left() + 5.0, body.top() + 3.0);
+        let at = pos2(seen.left() + text_from, body.top() + 3.0);
         let inside = p.with_clip_rect(seen.shrink2(vec2(3.0, 0.0)).intersect(p.clip_rect()));
         let font = FontId::proportional(11.0);
         inside.text(
@@ -304,7 +324,9 @@ impl Look<'_> {
 
     /// The rectangle that selects.
     pub fn frame(&self, p: &Painter, rect: Rect) {
-        p.rect_filled(rect, 0.0, colors::ACCENT.gamma_multiply(0.15));
+        // (#2D4054 on an empty track: PR-TIMELINE-186.)
+        let inside = Color32::from_rgba_unmultiplied(93, 169, 249, 64);
+        p.rect_filled(rect, 0.0, inside);
         p.rect_stroke(
             rect,
             0.0,
@@ -335,13 +357,18 @@ fn over(scale: &Scale, clip: &Clip, t: &Transition, comes: bool, row: Rect) -> R
     Rect::from_x_y_ranges(scale.x(from)..=scale.x(to), top..=row.bottom() - 2.0)
 }
 
-/// The transition that is drawn at `at`.
+/// How far inside of a transition its left and its right end are taken hold of
+/// (PR-TIMELINE-055).
+const FADE_ENDS: [f32; 2] = [9.5, 10.5];
+
+/// The transition that is drawn at `at`, and which end of it is there: the one before the cut
+/// (`true`), the one behind it, or none that can be pulled.
 pub(super) fn fade_at<'c>(
     scale: &Scale,
     clips: &'c [Clip],
     row: Rect,
     at: Pos2,
-) -> Option<&'c Transition> {
+) -> Option<(&'c Transition, Option<bool>)> {
     let near = clips.partition_point(|c| c.place.start() <= scale.time(at.x));
     // (Its own clip may only begin there.)
     let around = clips[near.saturating_sub(2)..(near + 1).min(clips.len())].iter();
@@ -350,14 +377,25 @@ pub(super) fn fade_at<'c>(
         own.into_iter()
             .filter_map(move |(t, comes)| Some((c, t.as_ref()?, comes)))
     });
-    let found = all.find(|(c, t, comes)| over(scale, c, t, *comes, row).contains(at));
-    found.map(|(_, t, _)| t)
+    let found = all.find_map(|(c, t, comes)| {
+        let rect = over(scale, c, t, comes, row);
+        rect.contains(at).then_some((rect, t))
+    });
+    let (rect, t) = found?;
+    let near = |i: usize| FADE_ENDS[i].min(rect.width() / 3.0);
+    let end = match () {
+        () if at.x < rect.left() + near(0) => (t.before > Time::ZERO).then_some(true),
+        () if at.x >= rect.right() - near(1) => (t.after > Time::ZERO).then_some(false),
+        () => None,
+    };
+    Some((t, end))
 }
 
 /// A track that cannot be changed.
 fn hatch(p: &Painter, row: Rect) {
     let p = p.with_clip_rect(row.intersect(p.clip_rect()));
-    let line = Stroke::new(1.0, Color32::from_white_alpha(24));
+    // (PR-TIMELINE-130, and that every eight points.)
+    let line = Stroke::new(1.0, Color32::from_rgb(0x4a, 0x4a, 0x4a));
     let mut x = row.left() - row.height();
     while x < row.right() {
         p.line_segment(
