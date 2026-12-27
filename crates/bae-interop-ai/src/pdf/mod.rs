@@ -19,6 +19,7 @@
 pub(crate) mod color;
 pub(crate) mod content;
 mod crypt;
+mod deflate;
 pub(crate) mod draw;
 pub(crate) mod file;
 mod font;
@@ -123,20 +124,63 @@ pub(crate) fn read_pdf(name: &str, bytes: &[u8]) -> Result<AiDocument, Error> {
     })
 }
 
-/// Illustrator's own data in an .ai file, which has them in the first page.
-pub(crate) fn own_data(bytes: &[u8]) -> Option<Vec<u8>> {
-    let pdf = PdfFile::open(bytes).ok()?;
-    let mut dict = pages(&pdf, &pdf.root()?).into_iter().next()?;
-    for key in [b"PieceInfo".as_slice(), b"Illustrator", b"Private"] {
-        dict = pdf.dict_get(&dict, key).as_dict()?.clone();
+/// Illustrator's own data in an .ai file, which has them in the first page in pieces: one after the
+/// other, so that hundreds of megabytes are not there twice.
+struct Pieces<'f> {
+    pdf: PdfFile<'f>,
+    dict: Dict,
+    /// The number of the next piece; they are counted from 1.
+    next: usize,
+    piece: Vec<u8>,
+    /// What of it was read already.
+    read: usize,
+}
+
+impl<'f> Pieces<'f> {
+    fn of(bytes: &'f [u8]) -> Option<Self> {
+        let pdf = PdfFile::open(bytes).ok()?;
+        let mut dict = pages(&pdf, &pdf.root()?).into_iter().next()?;
+        for key in [b"PieceInfo".as_slice(), b"Illustrator", b"Private"] {
+            dict = pdf.dict_get(&dict, key).as_dict()?.clone();
+        }
+        dict.get(b"AIPrivateData1")?;
+        Some(Pieces {
+            pdf,
+            dict,
+            next: 1,
+            piece: Vec::new(),
+            read: 0,
+        })
     }
-    // In pieces, from 1 on.
-    let piece = |n: usize| {
-        let stream = dict.get(format!("AIPrivateData{n}").as_bytes())?;
-        pdf.stream_data(stream).ok()
-    };
-    let data: Vec<u8> = (1..).map_while(piece).flatten().collect();
+}
+
+impl std::io::Read for Pieces<'_> {
+    fn read(&mut self, to: &mut [u8]) -> std::io::Result<usize> {
+        while self.read == self.piece.len() {
+            let name = format!("AIPrivateData{}", self.next);
+            let stream = self.dict.get(name.as_bytes());
+            let Some(piece) = stream.and_then(|s| self.pdf.stream_data(s).ok()) else {
+                return Ok(0);
+            };
+            (self.piece, self.read, self.next) = (piece, 0, self.next + 1);
+        }
+        let count = to.len().min(self.piece.len() - self.read);
+        to[..count].copy_from_slice(&self.piece[self.read..self.read + count]);
+        self.read += count;
+        Ok(count)
+    }
+}
+
+/// Illustrator's own data in an .ai file, packed as they are there.
+pub(crate) fn own_data(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut data = Vec::new();
+    std::io::Read::read_to_end(&mut Pieces::of(bytes)?, &mut data).ok()?;
     (!data.is_empty()).then_some(data)
+}
+
+/// The same, unpacked.
+pub(crate) fn unpacked(bytes: &[u8]) -> Option<Vec<u8>> {
+    crate::native::unpack_from(Pieces::of(bytes)?)
 }
 
 /// The pages of a document.

@@ -50,7 +50,7 @@ fn main() {
         let read = started.elapsed();
         let (boards, layers) = (opened.artboards.len(), opened.layers.len());
         let (pictures, symbols) = (opened.pictures.len(), opened.symbols.len());
-        let (cmyk, data) = (opened.cmyk, opened.data.len());
+        let cmyk = opened.cmyk;
         let own = opened.pictures.clone();
         let mut notes: BTreeMap<String, usize> = BTreeMap::new();
         for note in &opened.notes {
@@ -108,10 +108,9 @@ fn main() {
             open.extend(stage.children(&path));
         }
         println!(
-            "{n}: {} KB, data {} KB, read {read:.0?}, made {took:.0?}, cmyk {cmyk}, {boards} artboards, \
+            "{n}: {} KB, read {read:.0?}, made {took:.0?}, cmyk {cmyk}, {boards} artboards, \
              {layers} layers, {pictures} pictures, {symbols} symbols; {kinds:?}; kept as they are {notes:?}",
             bytes.len() / 1024,
-            data / 1024,
         );
         for (id, params) in &does {
             let params = with_paths(params, &named);

@@ -219,28 +219,40 @@ const MAX_SIZE: usize = 1 << 30;
 const MAX_DEPTH: usize = 24;
 
 /// The uncompressed text of `data`.
-fn unpack(data: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn unpack(data: &[u8]) -> Option<Vec<u8>> {
+    unpack_from(data)
+}
+
+pub(crate) fn unpack_from(mut from: impl std::io::Read) -> Option<Vec<u8>> {
     use std::io::Read;
+    // (A small picture of it can be before what is packed.)
+    let mut head = Vec::new();
+    from.by_ref().take(1 << 20).read_to_end(&mut head).ok()?;
     let after = |mark: &[u8]| {
-        // (A small picture of it can be before that.)
-        let head = &data[..data.len().min(1 << 20)];
         let at = head.windows(mark.len()).position(|w| w == mark)?;
-        Some(&data[at + mark.len()..])
+        Some(at + mark.len())
     };
     let mut out = Vec::new();
-    if let Some(packed) = after(b"%AI24_ZStandard_Data") {
-        let packed = &packed[packed.windows(4).position(|w| w == b"\x28\xb5\x2f\xfd")?..];
+    if let Some(at) = after(b"%AI24_ZStandard_Data") {
+        let begins = head[at..]
+            .windows(4)
+            .position(|w| w == b"\x28\xb5\x2f\xfd")?;
+        let packed = head[at + begins..].chain(from);
         let mut reader = ruzstd::decoding::StreamingDecoder::new(packed).ok()?;
         (&mut reader)
             .take(MAX_SIZE as u64)
             .read_to_end(&mut out)
             .ok()?;
-    } else if let Some(packed) = after(b"%AI12_CompressedData") {
-        let reader = flate2::read::ZlibDecoder::new(packed);
+    } else if let Some(at) = after(b"%AI12_CompressedData") {
+        let reader = flate2::read::ZlibDecoder::new(head[at..].chain(from));
         reader.take(MAX_SIZE as u64).read_to_end(&mut out).ok()?;
     } else {
-        return after(b"%!PS-Adobe").map(|_| data.to_vec());
+        after(b"%!PS-Adobe")?;
+        out = head;
+        from.read_to_end(&mut out).ok()?;
     }
+    // (It is there for as long as something is made of it.)
+    out.shrink_to_fit();
     Some(out)
 }
 

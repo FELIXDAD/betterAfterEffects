@@ -119,6 +119,15 @@ pub(super) fn settle(spec: &mut PrimSpec, site: u64) {
     }
 }
 
+/// Makes `value` what it is read as after it was written: a preview shows that.
+pub(super) fn as_read(value: Option<&mut Value>) {
+    if let Some(Value::Outline(outline)) = value {
+        let contours = &mut Arc::make_mut(outline).contours;
+        let anchors = contours.iter_mut().flat_map(|c| &mut c.anchors);
+        anchors.for_each(|a| *a = Outline::kept(a));
+    }
+}
+
 pub(super) fn settle_value(value: Option<&mut Value>, site: u64) {
     match value {
         Some(Value::Outline(outline)) => {

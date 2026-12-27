@@ -75,30 +75,35 @@ pub enum LostKind {
     Document,
 }
 
-/// `drawing` with what was not changed since it was opened from `packed`: Illustrator's own data
-/// as they are in the file. `Err`: why not.
+/// `drawing` with what was not changed since it was opened from `data`, Illustrator's own,
+/// unpacked. `Err`: why not.
 pub(crate) fn save(
     stage: &Stage,
     drawing: &PrimPath,
     sources: &dyn Sources,
-    packed: &[u8],
+    data: Vec<u8>,
 ) -> Result<SavedDrawing, &'static str> {
-    let data = super::unpack(packed).ok_or("it has no data of Illustrator's")?;
     let cut = parts::cut(&data).ok_or("its data are of another kind")?;
-    let (opened, ranges) = drawing::read(&data, &cut);
+    // (What is in its pictures is not compared.)
+    let (opened, ranges) = drawing::read(&data, &cut, false);
     let was = Was::new(opened, &cut.layers, ranges, &data).ok_or("it cannot be opened again")?;
     // The names that are in the data already.
     let mut names = Ids::default();
-    let text = String::from_utf8_lossy(&data);
-    let ids = text.split("/XMLUID : (").skip(1);
-    ids.filter_map(|after| Some(after.split_once(')')?.0))
-        .for_each(|id| names.taken(id));
+    let mark = b"/XMLUID : (".as_slice();
+    let mut at = 0;
+    while let Some(found) = parts::find(&data, at, mark) {
+        at = found + mark.len();
+        let end = data[at..].iter().position(|b| *b == b')');
+        let id = &data[at..end.map_or(at, |end| at + end)];
+        names.taken(&String::from_utf8_lossy(id));
+    }
     let setup = |stage: &Stage, drawing: &PrimPath| {
         Setup::of(stage, drawing).ok_or("there is no such drawing")
     };
     let before = setup(&was.stage, &was.drawing)?;
     let now = setup(stage, drawing)?;
-    let head = now.write(&before, &data[cut.head.clone()]);
+    let mut head = now.write(&before, &data[cut.head.clone()]);
+    head.reserve_exact(data.len() - cut.head.len() + (data.len() >> 6));
     let document = (now != before && !now.is_said_in(&head)).then_some(Lost {
         what: LostKind::Document,
         object: None,
@@ -343,7 +348,9 @@ impl<'p> Was<'p> {
         let author = AuthorId::new("user:file").ok()?;
         let pictures = (0..opened.pictures.len()).map(drawing::picture_path);
         let pictures: Vec<PrimPath> = pictures.collect();
-        let made = stage.transact(&author, "Open", |tx| {
+        // (It is only looked at: as a preview nothing of it is written into a document, which takes
+        // most of the time and as much memory again.)
+        let made = stage.preview(&author, &|_| true, |tx| {
             // (An image is of footage: of each there is one, without a file.)
             for picture in &pictures {
                 if let Some(folder) = picture.parent() {

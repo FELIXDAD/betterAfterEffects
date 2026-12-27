@@ -157,19 +157,27 @@ pub fn open_drawing_file(path: &Path) -> Result<(OpenedDrawing, Vec<u8>), Error>
         source,
     })?;
     let opened = open_drawing(&bytes)?;
-    Ok((opened, own_data(&bytes).unwrap_or(bytes)))
+    // (Without the rest of the file, which can be larger than that.)
+    let own = match sniff(&bytes) {
+        FileKind::Pdf => pdf::own_data(&bytes),
+        _ => None,
+    };
+    Ok((opened, own.unwrap_or(bytes)))
 }
 
 /// Reads an .ai file to be a drawing of BAI, by Illustrator's own data in it.
 pub fn open_drawing(bytes: &[u8]) -> Result<OpenedDrawing, Error> {
-    let packed = match sniff(bytes) {
-        FileKind::Pdf => pdf::own_data(bytes),
-        FileKind::LegacyAi => Some(bytes.to_vec()),
+    native::drawing::open(unpacked(bytes)?).map_err(|why| Error::Unsupported(why.into()))
+}
+
+/// Illustrator's own data of the .ai file `bytes`, as text.
+fn unpacked(bytes: &[u8]) -> Result<Vec<u8>, Error> {
+    let data = match sniff(bytes) {
+        FileKind::Pdf => pdf::unpacked(bytes),
+        FileKind::LegacyAi => native::unpack(bytes),
         _ => None,
     };
-    let packed =
-        packed.ok_or_else(|| Error::Unsupported("files without Illustrator's data".into()))?;
-    native::drawing::open(&packed).map_err(|why| Error::Unsupported(why.into()))
+    data.ok_or_else(|| Error::Unsupported("files without Illustrator's data".into()))
 }
 
 /// Illustrator's own data of the .ai file `bytes`, packed as they are there: what of it is to be
@@ -191,20 +199,11 @@ pub fn save_drawing(
     sources: &dyn bae_draw::scene::Sources,
     bytes: Option<&[u8]>,
 ) -> Result<SavedDrawing, Error> {
-    let Some(bytes) = bytes else {
-        let blank = native::setup::blank(stage, drawing);
-        return native::save::save(stage, drawing, sources, &blank)
-            .map_err(|why| Error::Unsupported(why.into()));
+    let data = match bytes {
+        Some(bytes) => unpacked(bytes)?,
+        None => native::setup::blank(stage, drawing),
     };
-    let packed = match sniff(bytes) {
-        FileKind::Pdf => pdf::own_data(bytes),
-        FileKind::LegacyAi => Some(bytes.to_vec()),
-        _ => None,
-    };
-    let packed =
-        packed.ok_or_else(|| Error::Unsupported("files without Illustrator's data".into()))?;
-    native::save::save(stage, drawing, sources, &packed)
-        .map_err(|why| Error::Unsupported(why.into()))
+    native::save::save(stage, drawing, sources, data).map_err(|why| Error::Unsupported(why.into()))
 }
 
 /// [`save_drawing`] as a whole .ai file: beside Illustrator's own data every artboard as other
@@ -216,9 +215,11 @@ pub fn save_drawing_file(
     bytes: Option<&[u8]>,
 ) -> Result<SavedDrawing, Error> {
     let mut saved = save_drawing(stage, drawing, sources, bytes)?;
-    let boards = bae_draw::query::artboards(stage, drawing);
-    let doc = export::document(stage, drawing, sources, &export::Pages::Artboards(boards));
-    saved.data = write_pdf_with(&doc, &saved.data);
+    let own = std::mem::take(&mut saved.data);
+    saved.data = write_pdf_with(own, || {
+        let boards = bae_draw::query::artboards(stage, drawing);
+        export::document(stage, drawing, sources, &export::Pages::Artboards(boards))
+    });
     Ok(saved)
 }
 

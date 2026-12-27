@@ -203,13 +203,13 @@ fn what_did_not_fit_is_known_and_still_there() {
     }
 }
 
-/// A preview shows an outline and writes nothing.
+/// A preview shows an outline as it will be, and writes nothing.
 #[test]
 fn a_preview_is_not_written() {
     let mut a = start();
     let before = bytes(&a).len();
     let mut o = get(&a);
-    o.contours[0].anchors[0].at = [-3.0, 0.0];
+    o.contours[0].anchors[0].at = [-3.000_000_04, 0.0];
     let op = Op::SetValue {
         path: p("/a"),
         attr: "path".into(),

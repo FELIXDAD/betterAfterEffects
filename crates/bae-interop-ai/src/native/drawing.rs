@@ -46,8 +46,7 @@ pub struct OpenedDrawing {
     /// Those in no group first, then each color group.
     pub swatches: Vec<Swatches>,
     pub pictures: Vec<AiImage>,
-    /// Illustrator's data, unpacked, and what they are known by.
-    pub data: Vec<u8>,
+    /// What Illustrator's data are known by.
     pub fingerprint: String,
     /// What of it BAI shows but cannot edit yet, or shows in another way.
     pub notes: Vec<Kept>,
@@ -106,21 +105,19 @@ fn symbol_path(number: usize) -> PrimPath {
     PrimPath::new(&format!("/ai_symbols/s{number}")).expect("a path")
 }
 
-/// Reads `packed`, Illustrator's own data as they are in the file. `Err`: why not.
-pub(crate) fn open(packed: &[u8]) -> Result<OpenedDrawing, &'static str> {
-    let data = super::unpack(packed).ok_or("it has no data of Illustrator's")?;
+/// Reads `data`, Illustrator's own, unpacked. `Err`: why not.
+pub(crate) fn open(data: Vec<u8>) -> Result<OpenedDrawing, &'static str> {
     let cut = parts::cut(&data).ok_or("its data are of another kind")?;
-    let (mut out, _) = read(&data, &cut);
-    out.data = data;
-    Ok(out)
+    Ok(read(&data, &cut, true).0)
 }
 
 /// Where each object is in the data, by the number `ai:of` has.
 pub(super) type Ranges = HashMap<usize, Range<usize>>;
 
-/// Reads `data`, cut into its objects.
-pub(super) fn read(data: &[u8], cut: &Parts) -> (OpenedDrawing, Ranges) {
+/// Reads `data`, cut into its objects. `pixels`: also those of its pictures.
+pub(super) fn read(data: &[u8], cut: &Parts, pixels: bool) -> (OpenedDrawing, Ranges) {
     let mut reader = Reader::new(data, cut);
+    reader.pixels = pixels;
     let mut out = OpenedDrawing::default();
     let mut said = super::setup::Said::default();
     for line in reader.head.split(['\r', '\n']) {
@@ -317,6 +314,8 @@ struct Reader<'d> {
     count: usize,
     ranges: Ranges,
     pictures: Vec<AiImage>,
+    /// They are read with their pixels.
+    pixels: bool,
     symbols: Vec<OpenedSymbol>,
     /// Their numbers among those, by name.
     known: HashMap<String, Option<usize>>,
@@ -366,6 +365,7 @@ impl<'d> Reader<'d> {
             count: 0,
             ranges: Ranges::new(),
             pictures: Vec::new(),
+            pixels: true,
             symbols: Vec::new(),
             known: HashMap::new(),
             patterns: Vec::new(),
@@ -839,7 +839,8 @@ impl<'d> Reader<'d> {
             PartKind::Raster => {
                 let pixels = pixels.first().copied().unwrap_or_default();
                 image::embedded(block, pixels, &self.setup).map(|(mut image, raw)| {
-                    image.pixels = Some(Arc::new(image::decoded(&raw, &self.setup)));
+                    let pixels = || Arc::new(image::decoded(&raw, &self.setup));
+                    image.pixels = self.pixels.then(pixels);
                     image
                 })
             }

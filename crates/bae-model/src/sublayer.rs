@@ -1520,6 +1520,9 @@ impl Sublayer {
                 let empty = AttrSpec::default();
                 let mut new = spec.clone().unwrap_or_default();
                 let had = self.attr(path, attr).unwrap_or(&empty);
+                if self.preview.is_some() {
+                    editions::as_read(new.value.as_mut());
+                }
                 let site = self.doc.peer_id();
                 let id = self.edit_attr(path, attr, |am| write_attr(am, had, &mut new, site))?;
                 let old = self.mirror_attr(id, attr, |a| std::mem::replace(a, new.clone()));
@@ -1565,6 +1568,9 @@ impl Sublayer {
         attr: &str,
         mut value: Option<Value>,
     ) -> Result<Applied> {
+        if self.preview.is_some() {
+            editions::as_read(value.as_mut());
+        }
         let of_pieces = editions::is_of_pieces(value.as_ref());
         let was = self.attr(path, attr).and_then(|a| a.value.as_ref());
         let was = editions::is_of_pieces(was);

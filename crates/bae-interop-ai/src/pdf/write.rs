@@ -3,6 +3,7 @@
 //!
 //! On the page letters are outlines: it needs no font, and none is in the file.
 
+use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -13,6 +14,7 @@ use bae_vector::{
     BlendMode, Brush, FillRule, Gradient, GradientKind, LineCap, LineJoin, StrokeStyle,
 };
 
+use super::deflate;
 use crate::doc::{AiDocument, AiGroup, AiImage, AiItem, AiMask, AiPath};
 use crate::flat::{self, Look, Stop};
 use crate::native::{extent, number, write_native};
@@ -22,23 +24,36 @@ const PIECE: usize = 65_536;
 
 /// `doc` as a PDF that Illustrator opens as its own.
 pub fn write_pdf(doc: &AiDocument) -> Vec<u8> {
-    write(doc, Some(&write_native(doc)))
+    write_pdf_with(write_native(doc), || doc)
 }
 
-/// The same with `own`, Illustrator's own data of what `doc` shows to everybody else.
-pub(crate) fn write_pdf_with(doc: &AiDocument, own: &[u8]) -> Vec<u8> {
-    write(doc, Some(own))
+/// The same with `own`, Illustrator's own data of what `doc` shows to everybody else. (These can be
+/// very large: they are gone before that is made.)
+pub(crate) fn write_pdf_with<D: Borrow<AiDocument>>(
+    own: Vec<u8>,
+    doc: impl FnOnce() -> D,
+) -> Vec<u8> {
+    let mut file = File::default();
+    let first = [file.next(), file.next(), file.next()];
+    let native = native_data(&mut file, &own);
+    drop(own);
+    write(file, first, doc().borrow(), native)
 }
 
 /// The same without what only Illustrator reads: beside its own data on the clipboard.
 pub fn write_plain_pdf(doc: &AiDocument) -> Vec<u8> {
-    write(doc, None)
+    let mut file = File::default();
+    let first = [file.next(), file.next(), file.next()];
+    write(file, first, doc, None)
 }
 
-fn write(doc: &AiDocument, own: Option<&[u8]>) -> Vec<u8> {
-    let mut file = File::default();
-    let [catalog, pages, resources] = [file.next(), file.next(), file.next()];
-    let native = own.and_then(|data| native_data(&mut file, data));
+/// `native`: the number of Illustrator's own data.
+fn write(
+    mut file: File,
+    [catalog, pages, resources]: [usize; 3],
+    doc: &AiDocument,
+    native: Option<usize>,
+) -> Vec<u8> {
     let mut groups = Vec::new();
     let mut kids = Vec::new();
     let mut resources_of = Resources::default();
@@ -119,19 +134,55 @@ fn native_data(file: &mut File, data: &[u8]) -> Option<usize> {
     let mark = b"%%EndComments";
     let head = data.windows(mark.len()).position(|w| w == mark)? + mark.len() + 1;
     let meta = file.stream("", &data[..head]);
-    let mut packed = b"%AI12_CompressedData".to_vec();
-    packed.extend(deflated(data));
+    let mut pieces = Pieces {
+        file,
+        piece: Vec::with_capacity(PIECE),
+        ids: Vec::new(),
+    };
+    pieces.add(b"%AI12_CompressedData");
+    deflate::all(data, |packed| pieces.add(&packed));
+    let ids = pieces.end();
+    let count = ids.len();
     let mut parts = String::new();
-    let mut count = 0;
-    for part in packed.chunks(PIECE) {
-        count += 1;
-        let id = file.raw("", part);
-        let _ = write!(parts, "/AIPrivateData{count} {id} 0 R ");
+    for (i, id) in ids.into_iter().enumerate() {
+        let _ = write!(parts, "/AIPrivateData{} {id} 0 R ", i + 1);
     }
     Some(file.add(format!(
         "<< /AIMetaData {meta} 0 R {parts}/ContainerVersion 12 /CreatorVersion 24 \
          /NumBlock {count} /RoundtripStreamType 1 /RoundtripVersion 24 >>"
     )))
+}
+
+/// Bytes that come one after the other as objects of a file.
+struct Pieces<'f> {
+    file: &'f mut File,
+    piece: Vec<u8>,
+    ids: Vec<usize>,
+}
+
+impl Pieces<'_> {
+    fn add(&mut self, mut more: &[u8]) {
+        while !more.is_empty() {
+            let count = more.len().min(PIECE - self.piece.len());
+            self.piece.extend_from_slice(&more[..count]);
+            more = &more[count..];
+            if self.piece.len() == PIECE {
+                self.put();
+            }
+        }
+    }
+
+    fn put(&mut self) {
+        self.ids.push(self.file.raw("", &self.piece));
+        self.piece.clear();
+    }
+
+    fn end(mut self) -> Vec<usize> {
+        if !self.piece.is_empty() {
+            self.put();
+        }
+        self.ids
+    }
 }
 
 fn deflated(data: &[u8]) -> Vec<u8> {
@@ -183,19 +234,23 @@ impl File {
 
     fn raw(&mut self, entries: &str, data: &[u8]) -> usize {
         let mut body = format!("<< {entries}/Length {} >>\nstream\n", data.len()).into_bytes();
+        let end = b"\nendstream";
+        body.reserve_exact(data.len() + end.len());
         body.extend_from_slice(data);
-        body.extend_from_slice(b"\nendstream");
+        body.extend_from_slice(end);
         self.objects.push(body);
         self.objects.len()
     }
 
     fn finish(self, root: usize, info: usize) -> Vec<u8> {
-        let mut out = b"%PDF-1.6\n%\xE2\xE3\xCF\xD3\n".to_vec();
+        let size: usize = self.objects.iter().map(|body| body.len() + 40).sum();
+        let mut out = Vec::with_capacity(size + 1024);
+        out.extend_from_slice(b"%PDF-1.6\n%\xE2\xE3\xCF\xD3\n");
         let mut places = Vec::with_capacity(self.objects.len());
-        for (i, body) in self.objects.iter().enumerate() {
+        for (i, body) in self.objects.into_iter().enumerate() {
             places.push(out.len());
             out.extend_from_slice(format!("{} 0 obj\n", i + 1).as_bytes());
-            out.extend_from_slice(body);
+            out.extend_from_slice(&body);
             out.extend_from_slice(b"\nendobj\n");
         }
         let table = out.len();
