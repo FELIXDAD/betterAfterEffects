@@ -516,10 +516,6 @@ pub struct Session {
     /// Automatically key animatable UI value edits.
     pub auto_key: bool,
     pub(crate) held_viewer_time: Option<(PrimPath, Time)>,
-    /// While following someone (Window ▸ Collaborators): the comp and time
-    /// [`crate::presence::follow`] last put the view on; the user's own move
-    /// away from it stops following.
-    pub(crate) follow_view: Option<(PrimPath, Time)>,
     /// This user's mouse pointer (in which panel, where), for the others on
     /// a shared project ([`Session::my_pointer`]).
     pub my_pointer: Option<(bae_ui::PanelId, bae_ui::pointers::PointerAt)>,
@@ -854,7 +850,6 @@ impl Session {
             loading_lut: _,
             auto_key: _,
             held_viewer_time: _,
-            follow_view: _,
             my_pointer: _,
             channel_frame: _,
             timing_column_frame: _,

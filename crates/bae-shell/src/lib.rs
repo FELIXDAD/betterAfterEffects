@@ -15,7 +15,6 @@
 // builds everywhere: the AE shortcut sweep runs on both CI platforms.
 #[cfg(test)]
 mod acceptance;
-mod ae_prefs;
 mod agent_feed;
 mod agent_host;
 mod agent_render;
@@ -23,17 +22,19 @@ mod autosave;
 mod cep;
 mod collab;
 mod document;
+mod elsewhere;
 mod emergency;
 mod expr_corpus;
 mod file_association;
-mod file_error;
 mod files;
+mod folders;
 mod headless;
 mod i18n;
 mod illustrator_link;
 mod last_line;
 mod local_link;
 mod mcp_cli;
+mod misplaced;
 mod model_cli;
 mod pack_cli;
 mod plugin_failures;
@@ -49,6 +50,8 @@ mod sharing_read_only;
 mod sharing_safety;
 mod shell;
 mod startup;
+#[cfg(test)]
+mod testing;
 mod ui;
 #[cfg(test)]
 mod ui_text;
@@ -58,6 +61,7 @@ mod windowless;
 use std::process::ExitCode;
 
 use bae_app::AppBuilder;
+use bae_host::file_error;
 use bae_platform::Product;
 
 /// One of the desktop programs.
@@ -77,7 +81,7 @@ pub fn main(program: Program) -> ExitCode {
     if let [flag, directory] = std::env::args_os().skip(1).collect::<Vec<_>>().as_slice()
         && flag == "--bake-fxc"
     {
-        return bake_fxc(std::path::Path::new(directory));
+        return bake_fxc(program, std::path::Path::new(directory));
     }
     if let [flag, directory] = std::env::args_os().skip(1).collect::<Vec<_>>().as_slice()
         && flag == "--expr-corpus"
@@ -109,7 +113,7 @@ pub fn main(program: Program) -> ExitCode {
 /// that does not compile here does not on any computer, where only its effect or
 /// the whole picture would be missing: there is no package then.
 #[cfg(windows)]
-fn bake_fxc(directory: &std::path::Path) -> ExitCode {
+fn bake_fxc(program: Program, directory: &std::path::Path) -> ExitCode {
     use bae_gpu::WarmUp;
     let _log = bae_platform::logging::init(&bae_platform::logging::LogOptions {
         filter: Some("warn".into()),
@@ -128,7 +132,12 @@ fn bake_fxc(directory: &std::path::Path) -> ExitCode {
         bae_vector::render::VelloRenderer::prepare_distribution(&gpu)?;
         let effects = bae_effects::prepare_distribution(&gpu);
         bae_aex::gpu_frame::FramePasses::get(&gpu);
-        bae_ui_motion::prepare_distribution(&gpu);
+        let app = assemble(program, AppBuilder::new()).build();
+        if let Some(own) = app.get_registry::<dyn WarmUp>() {
+            for entry in own.snapshot().iter() {
+                entry.item().for_distribution(&gpu);
+            }
+        }
         effects?;
         let errors = gpu.uncaptured_error_count();
         anyhow::ensure!(errors == 0, "{errors} GPU errors");

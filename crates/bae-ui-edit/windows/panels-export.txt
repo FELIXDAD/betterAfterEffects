@@ -1,6 +1,7 @@
 # The export page (docs/reference/pr/interaction/export-media.md, 2026-12-27): destinations,
 # settings, preview. The queue behind it is the one all programs share. Only what a format is called
-# was read, but for H.264 and Waveform Audio. English names of controls were not measured.
+# was read, but for H.264 and Waveform Audio. English names of controls were not measured. Of the
+# formats, presets and rates only those are offered that are made (`export.rs`).
 
 panel pr.export "Export" "导出" wide=1500
   row
@@ -13,6 +14,7 @@ panel pr.export "Export" "导出" wide=1500
       text file_name "File Name" "文件名" wide=295
       row "Location" "位置"
         button location "Choose Location..." "选择位置..."
+      note place "Location" "位置"
       row "Preset" "预设"
         choice preset "Preset" "预设" bare wide=295
           - match_high "Match Source - Adaptive High Bitrate" "匹配源 - 自适应高比特率"
@@ -147,30 +149,28 @@ panel pr.export "Export" "导出" wide=1500
         check previews "Use Previews" "使用预览"
         check proxies "Use Proxies" "使用代理"
     column
-      note "Preview" "预览"
-      own picture "Preview" "预览" high=440
+      # (Above the picture, not below it: the page is a panel among others, and not that high.)
       row
-        choice range "Range" "范围" wide=192
+        choice range "Range" "范围" wide=170
           - source "Entire Source" "整个源"
           - marks "Source In/Out" "源入点/出点"
           - work_area "Work Area" "工作区域"
           - custom "Custom" "自定义"
+        button queue "Add to Queue" "添加到队列" wide=100
+        button export "Export" "导出" wide=72
+      note output_name "Output" "输出"
+      note output_picture "1920 x 1080 (1.0), 25 fps, 00:00:00:00" "1920 x 1080 (1.0)，25 fps，00:00:00:00"
+      note source_name "Source" "源"
+      note source_picture "No sequence" "没有序列"
+      note "Preview" "预览"
+      own picture "Preview" "预览" high=200
+      row
         button mark_in "Set In" "标记入点"
         button step_back "Step Back" "后退" icon=PrevFrame
         button play "Play" "播放" icon=Play
         button step_forward "Step Forward" "前进" icon=NextFrame
         button mark_out "Set Out" "标记出点"
-        choice scale "Scale" "缩放" wide=192
+        choice scale "Scale" "缩放" wide=170
           - fit "Scale to Fit" "缩放以适合"
           - fill "Scale to Fill" "缩放以填充"
           - stretch "Stretch to Fill" "拉伸以填充"
-      row
-        column wide=300
-          note source_name "Source" "源"
-          note source_picture "No sequence" "没有序列"
-        column wide=300
-          note output_name "Output" "输出"
-          note output_picture "1920 x 1080 (1.0), 25 fps, 00:00:00:00" "1920 x 1080 (1.0)，25 fps，00:00:00:00"
-      row
-        button queue "Add to Queue" "添加到队列" wide=100
-        button export "Export" "导出" wide=72

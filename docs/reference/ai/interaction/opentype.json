@@ -85,6 +85,115 @@
         [6.67, 182.67, 12.0, 11.33],
         [25.33, 184.0, 9.33, 8.67],
         [38.67, 183.33, 44.0, 11.33]
+      ],
+      "controls": [
+        {
+          "label": "数字",
+          "english": "Figures",
+          "rect": [42.0, 46.67, 201.33, 20.67],
+          "value": "默认数字",
+          "measurement": "外框"
+        },
+        {
+          "label": "位置",
+          "english": "Position",
+          "rect": [42.0, 72.67, 201.33, 20.67],
+          "value": "默认位置",
+          "measurement": "外框"
+        },
+        {
+          "label": "标准连字",
+          "english": "Standard Ligatures",
+          "rect": [13.33, 104.67, 10.67, 14.0],
+          "value": "暗",
+          "measurement": "图案",
+          "highlight": 86
+        },
+        {
+          "label": "上下文替代字",
+          "english": "Contextual Alternates",
+          "rect": [37.33, 104.67, 16.0, 14.0],
+          "value": "暗",
+          "measurement": "图案",
+          "highlight": 86
+        },
+        {
+          "label": "自由连字",
+          "english": "Discretionary Ligatures",
+          "rect": [64.0, 104.67, 14.0, 14.0],
+          "value": "亮",
+          "measurement": "图案",
+          "highlight": 182
+        },
+        {
+          "label": "花饰字",
+          "english": "Swash",
+          "rect": [90.0, 104.67, 14.67, 14.67],
+          "value": "暗",
+          "measurement": "图案",
+          "highlight": 86
+        },
+        {
+          "label": "文体替代字",
+          "english": "Stylistic Alternates",
+          "rect": [115.33, 105.33, 16.0, 13.33],
+          "value": "暗",
+          "measurement": "图案",
+          "highlight": 86
+        },
+        {
+          "label": "标题替代字",
+          "english": "Titling Alternates",
+          "rect": [142.67, 104.67, 14.0, 14.0],
+          "value": "暗",
+          "measurement": "图案",
+          "highlight": 86
+        },
+        {
+          "label": "序数字",
+          "english": "Ordinals",
+          "rect": [168.0, 104.67, 14.67, 14.0],
+          "value": "暗",
+          "measurement": "图案",
+          "highlight": 86
+        },
+        {
+          "label": "分数字",
+          "english": "Fractions",
+          "rect": [194.67, 104.67, 12.67, 14.0],
+          "value": "暗",
+          "measurement": "图案",
+          "highlight": 86
+        },
+        {
+          "label": "风格组合",
+          "english": "Stylistic Sets",
+          "rect": [219.33, 104.67, 19.33, 14.67],
+          "value": "暗，右下有箭头",
+          "measurement": "图案",
+          "highlight": 86
+        },
+        {
+          "label": "等比公制字",
+          "english": "Proportional Metrics",
+          "rect": [6.67, 142.67, 12.0, 12.0],
+          "value": "灰显，未勾",
+          "measurement": "外框"
+        },
+        {
+          "label": "水平或垂直样式字",
+          "english": "Horizontal or Vertical Alternates",
+          "rect": [6.67, 162.67, 12.0, 12.0],
+          "value": "灰显，未勾",
+          "measurement": "外框"
+        },
+        {
+          "label": "罗马斜体字",
+          "english": "Roman Italics",
+          "rect": [6.67, 182.67, 12.0, 12.0],
+          "value": "灰显，未勾",
+          "measurement": "外框"
+        }
       ]
     },
     "min": {
@@ -157,7 +266,8 @@
         [6.67, 182.67, 12.0, 11.33],
         [25.33, 184.0, 9.33, 8.67],
         [38.67, 183.33, 44.0, 11.33]
-      ]
+      ],
+      "sameControlsAs": "normal"
     },
     "wide": {
       "screenshot": "opentype-wide.png",
@@ -229,7 +339,8 @@
         [6.67, 182.67, 12.0, 11.33],
         [25.33, 184.0, 9.33, 8.67],
         [38.67, 183.33, 44.0, 11.33]
-      ]
+      ],
+      "sameControlsAs": "normal"
     },
     "fold": {
       "screenshot": "opentype-fold.png",
@@ -964,5 +1075,10 @@
         "title": "标签右键菜单 / Tab Menu"
       }
     }
-  }
+  },
+  "controlNotes": [
+    "矩形从浮窗左上角起算，依次为左、上、宽、高。外框取边线，图案取可见内容。系统 150% 换算至 100%，单位 px。英文为对照译名。仅凭图形不能确定功能的控件，按外观和次序区分。",
+    "未选对象，向内和向外拖动右下角后，三张面板截图的尺寸、逐像素颜色和原生文本区位置都相同。下表同时适用于平常、向内拖后和向外拖后。",
+    "横排第三个图案为亮色。亮暗按图案区域内的通道峰值核对，分别为 182 和 86（取第一个暗色图案作对照）。未据明度推断点击是否生效。"
+  ]
 }

@@ -73,6 +73,8 @@ pub mod ids {
     /// Take back a dialog's live preview (`Stage::end_preview`; commands run
     /// as one with the `live_preview` parameter).
     pub const REVERT_PREVIEW: &str = "edit.revert_preview";
+    /// Give memory or disk back (AE Edit > Purge); params `{"what": "image_cache_memory"}`.
+    pub const PURGE: &str = "motion.edit.purge";
     /// Quit the application.
     pub const QUIT: &str = "app.quit";
     /// Show the About window.

@@ -63,37 +63,44 @@
     {
       "label": "效果",
       "rect": [87.33, 52.0, 110.0, 21.33],
-      "value": "彩虹效果，蓝框"
+      "value": "彩虹效果，蓝框",
+      "english": "Effect"
     },
     {
       "label": "翻转",
       "rect": [208.0, 56.0, 12.0, 12.0],
-      "value": "未选"
+      "value": "未选",
+      "english": "Flip"
     },
     {
       "label": "对齐路径",
       "rect": [87.33, 82.67, 90.0, 21.33],
-      "value": "基线"
+      "value": "基线",
+      "english": "Align to Path"
     },
     {
       "label": "间距",
       "rect": [87.33, 114.0, 133.33, 21.33],
-      "value": "自动，左侧调节，右侧下拉"
+      "value": "自动，左侧调节，右侧下拉",
+      "english": "Spacing"
     },
     {
       "label": "预览",
       "rect": [23.33, 164.0, 12.0, 12.0],
-      "value": "未选"
+      "value": "未选",
+      "english": "Preview"
     },
     {
       "label": "确定",
       "rect": [87.33, 156.67, 92.67, 26.0],
-      "value": "粗框"
+      "value": "粗框",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [184.0, 156.67, 92.67, 26.0],
-      "value": "可用"
+      "value": "可用",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -131,5 +138,6 @@
       "result": "路径文字的上级子菜单灰显，无法进入选项。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

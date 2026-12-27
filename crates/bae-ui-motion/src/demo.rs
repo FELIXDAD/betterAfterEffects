@@ -108,3 +108,57 @@ pub fn open(resources: &Resources, stage: &bae_model::Stage) {
     s.selected_layers = vec![star.clone()];
     s.reveal.insert(star, Reveal::Animated);
 }
+
+/// The commands that say what a picture shows:
+/// - `smoke.time{"frame":n}`: the active comp's current time at frame `n`.
+/// - `smoke.select{"layers":[...],"keys":"...","items":[...]}`: the selection a dialog works on
+///   (Layer Settings and the like); `"names": ["Light 1"]`: layers of the active comp by name;
+///   `"keys":"transform:position"`: that property's keyframes on the layers.
+pub fn pose(resources: &Resources, stage: &bae_model::Stage, inv: &Invocation) -> bool {
+    let Some(session) = resources.get::<SharedSession>() else {
+        return false;
+    };
+    let mut s = session.lock();
+    match inv.id.as_str() {
+        "smoke.time" => {
+            let info = s.active_comp.clone();
+            if let Some(info) = info.and_then(|comp| query::comp_info(stage, &comp)) {
+                let f = inv.params["frame"].as_i64().unwrap_or(0);
+                s.set_time(&info, info.frame_rate.frame_to_time(f));
+            }
+        }
+        "smoke.select" => {
+            let paths = |key: &str| -> Vec<PrimPath> {
+                let all = inv.params[key].as_array().into_iter().flatten();
+                all.filter_map(|p| PrimPath::new(p.as_str()?).ok())
+                    .collect()
+            };
+            let mut layers = paths("layers");
+            if let (Some(names), Some(comp)) = (inv.params["names"].as_array(), &s.active_comp) {
+                for layer in query::comp_layers(stage, comp) {
+                    let name = query::display_name_of(stage, &layer);
+                    if names.iter().any(|n| n.as_str() == Some(name.as_str())) {
+                        layers.push(layer);
+                    }
+                }
+            }
+            let mut keys = Vec::new();
+            if let Some(attr) = inv.params["keys"].as_str() {
+                for layer in &layers {
+                    let spec = query::attr_spec(stage, layer, attr);
+                    let times = spec.iter().flat_map(|spec| spec.keyframes.keys());
+                    keys.extend(times.map(|time| KeyRef {
+                        path: layer.clone(),
+                        attr: attr.to_owned(),
+                        time: *time,
+                    }));
+                }
+            }
+            s.selected_layers = layers;
+            s.selected_keys = keys;
+            s.selected_items = paths("items");
+        }
+        _ => return false,
+    }
+    true
+}

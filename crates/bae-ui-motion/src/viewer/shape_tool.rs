@@ -385,6 +385,7 @@ pub(crate) fn run(
                 "color".into(),
                 json!(outline.to_array().map(|v| f64::from(v) / 255.0)),
             );
+            crate::masks::select_new(stage, session, layer);
             cx.invoke_with("mask.create", params);
             Some(layer.clone())
         }

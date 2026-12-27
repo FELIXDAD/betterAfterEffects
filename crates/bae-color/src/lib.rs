@@ -22,6 +22,7 @@
 //! The crate has no GPU, window or platform dependency (ARCHITECTURE §12);
 //! display profiles and HDR state come from `bae-gpu` / `bae-platform`.
 
+pub mod aces;
 pub mod context;
 pub mod interpret;
 pub mod lut;
@@ -35,6 +36,7 @@ pub mod transfer;
 pub mod transform;
 pub mod wgsl;
 
+pub use aces::AcesOp;
 pub use context::{
     BlendSpace, ColorContext, DisplayTarget, SurfaceEncoding, UnmanagedGamma, ViewTransform,
     WorkingSpace, ae_working_space,

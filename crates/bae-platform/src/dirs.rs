@@ -83,6 +83,38 @@ pub struct PluginDir {
     pub scope: PluginScope,
 }
 
+/// A folder BAE has for what the user adds ([`AppDirs::own_folders`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OwnFolder {
+    /// Plug-ins, those made for BAE and those made for After Effects.
+    PlugIns,
+    /// Scripts, with `ScriptUI Panels` in it.
+    Scripts,
+}
+
+/// What the folders of a program are called.
+struct Names {
+    /// Among those of other applications: `BPR`.
+    name: String,
+    /// Under [`HOME_ENV`], and on Linux: `bpr`.
+    small: String,
+}
+
+impl Names {
+    /// Those of `product`. A `trial` has others than the program will have: when that is
+    /// released, it starts afresh.
+    fn of(product: &Product, trial: bool) -> Self {
+        let [name, small] = match trial {
+            true => [" Trial", "-trial"],
+            false => ["", ""],
+        };
+        Names {
+            name: format!("{}{name}", product.name),
+            small: format!("{}{small}", product.binary),
+        }
+    }
+}
+
 /// Errors resolving directories.
 #[derive(Debug, thiserror::Error)]
 pub enum DirsError {
@@ -129,29 +161,46 @@ impl AppDirs {
             return Ok(Self::under_root(PathBuf::from(root)));
         }
         let base = directories::BaseDirs::new().ok_or(DirsError::NoHome)?;
-        Ok(Self::from_base(&base, &crate::BAE)
-            .for_product(crate::product(), |p| Self::from_base(&base, p)))
+        let trial = crate::trial().is_some();
+        Ok(
+            Self::from_base(&base, &Names::of(&crate::BAE, false)).for_product(
+                crate::product(),
+                trial,
+                |names| Self::from_base(&base, names),
+            ),
+        )
     }
 
     /// BAE's folders (`self`) as `product` uses them: its own, but BAE's plug-ins and
-    /// what the programs have in common.
-    fn for_product(self, product: &Product, named: impl FnOnce(&Product) -> Self) -> Self {
+    /// what the programs have in common. A `trial` has nothing in common with the others, and
+    /// only looks for plug-ins there.
+    fn for_product(
+        self,
+        product: &Product,
+        trial: bool,
+        named: impl FnOnce(&Names) -> Self,
+    ) -> Self {
         if *product == crate::BAE {
             return self;
         }
+        let own = named(&Names::of(product, trial));
+        let common = |bae, own| if trial { own } else { bae };
         Self {
             user_plugins: self.user_plugins,
             system_plugins: self.system_plugins,
-            common_config: self.common_config,
-            common_state: self.common_state,
-            ..named(product)
+            common_config: common(self.common_config, own.common_config),
+            common_state: common(self.common_state, own.common_state),
+            ..own
         }
     }
 
     /// Puts every directory under `root` (portable mode / tests).
     pub fn under_root(root: impl Into<PathBuf>) -> Self {
         let root = root.into();
-        Self::rooted(&root).for_product(crate::product(), |p| Self::rooted(&root.join(p.binary)))
+        let trial = crate::trial().is_some();
+        Self::rooted(&root).for_product(crate::product(), trial, |names| {
+            Self::rooted(&root.join(&names.small))
+        })
     }
 
     fn rooted(root: &Path) -> Self {
@@ -173,16 +222,16 @@ impl AppDirs {
     }
 
     #[cfg(target_os = "macos")]
-    fn from_base(base: &directories::BaseDirs, product: &Product) -> Self {
-        let support = base.data_dir().join(product.name); // ~/Library/Application Support/BAE
-        let logs = base.home_dir().join("Library/Logs").join(product.name);
+    fn from_base(base: &directories::BaseDirs, names: &Names) -> Self {
+        let support = base.data_dir().join(&names.name); // ~/Library/Application Support/BAE
+        let logs = base.home_dir().join("Library/Logs").join(&names.name);
         Self {
             config: support.clone(),
             data: support.clone(),
             state: support.join("State"),
             common_config: support.clone(),
             common_state: support.join("State"),
-            cache: base.cache_dir().join(product.name),
+            cache: base.cache_dir().join(&names.name),
             crash_reports: logs.join("Crashes"),
             logs,
             user_plugins: support.join("Plug-ins"),
@@ -193,13 +242,13 @@ impl AppDirs {
     }
 
     #[cfg(windows)]
-    fn from_base(base: &directories::BaseDirs, product: &Product) -> Self {
-        let roaming = base.config_dir().join(product.name); // %APPDATA%\BAE
-        let local = base.data_local_dir().join(product.name); // %LOCALAPPDATA%\BAE
+    fn from_base(base: &directories::BaseDirs, names: &Names) -> Self {
+        let roaming = base.config_dir().join(&names.name); // %APPDATA%\BAE
+        let local = base.data_local_dir().join(&names.name); // %LOCALAPPDATA%\BAE
         let logs = local.join("Logs");
         let system_plugins = std::env::var_os("CommonProgramFiles")
             .filter(|v| !v.is_empty())
-            .map(|dir| PathBuf::from(dir).join(product.name).join("Plug-ins"));
+            .map(|dir| PathBuf::from(dir).join(&names.name).join("Plug-ins"));
         Self {
             common_config: roaming.clone(),
             common_state: local.join("State"),
@@ -217,8 +266,8 @@ impl AppDirs {
     }
 
     #[cfg(not(any(target_os = "macos", windows)))]
-    fn from_base(base: &directories::BaseDirs, product: &Product) -> Self {
-        let name = product.binary;
+    fn from_base(base: &directories::BaseDirs, names: &Names) -> Self {
+        let name = &names.small;
         let data = base.data_dir().join(name);
         let state = base
             .state_dir()
@@ -253,9 +302,13 @@ impl AppDirs {
             &self.cache,
             &self.logs,
             &self.crash_reports,
-            &self.user_plugins,
+            &self.data.join("Scripts"),
         ] {
             std::fs::create_dir_all(dir)?;
+        }
+        // (A pack to try leaves BAE's alone.)
+        if crate::trial().is_none() || *crate::product() == crate::BAE {
+            std::fs::create_dir_all(&self.user_plugins)?;
         }
         Ok(())
     }
@@ -291,6 +344,29 @@ impl AppDirs {
             });
         }
         dirs
+    }
+
+    /// Where BAE looks for what the user adds, whether the folders are there or not: beside
+    /// the program (not in a Mac application, which nothing may be put into), the user's own,
+    /// and the one for everybody on this computer.
+    pub fn own_folders(&self, what: OwnFolder) -> Vec<PathBuf> {
+        let beside = self.bundled_plugins.as_ref();
+        let beside = beside.filter(|p| !p.ends_with("Contents/PlugIns"));
+        let all = [
+            beside,
+            Some(&self.user_plugins),
+            self.system_plugins.as_ref(),
+        ];
+        let all = all.into_iter().flatten();
+        match what {
+            OwnFolder::PlugIns => all.cloned().collect(),
+            OwnFolder::Scripts => all
+                .map(|p| match *p == self.user_plugins {
+                    true => self.data.join("Scripts"),
+                    false => p.with_file_name("Scripts"),
+                })
+                .collect(),
+        }
     }
 
     /// Path of a settings file in [`Self::config`].
@@ -425,6 +501,32 @@ mod tests {
         assert!(folder.join(name).is_symlink() && elsewhere.join(name).exists());
     }
 
+    /// Beside the program, the user's, everybody's; a Mac application has none in it.
+    #[test]
+    fn what_the_user_adds_has_folders_of_its_own() {
+        let mut dirs = AppDirs::under_root("/root");
+        dirs.system_plugins = Some("/all/BAE/Plug-ins".into());
+        let folders = |dirs: &AppDirs, what| {
+            let folders = dirs.own_folders(what);
+            folders
+                .iter()
+                .map(|p| p.to_string_lossy().replace('\\', "/"))
+                .collect::<Vec<_>>()
+        };
+        dirs.bundled_plugins = Some(Path::new("/app/Plug-ins").to_owned());
+        assert_eq!(
+            folders(&dirs, OwnFolder::PlugIns),
+            ["/app/Plug-ins", "/root/plugins", "/all/BAE/Plug-ins"]
+        );
+        assert_eq!(
+            folders(&dirs, OwnFolder::Scripts),
+            ["/app/Scripts", "/root/data/Scripts", "/all/BAE/Scripts"]
+        );
+        dirs.bundled_plugins = Some(Path::new("/BAE.app/Contents/PlugIns").to_owned());
+        assert_eq!(folders(&dirs, OwnFolder::Scripts).len(), 2);
+        assert_eq!(folders(&dirs, OwnFolder::PlugIns)[0], "/root/plugins");
+    }
+
     #[test]
     fn under_root_is_self_contained() {
         let root = tempfile::tempdir().unwrap();
@@ -442,6 +544,11 @@ mod tests {
         dirs.create_all().unwrap();
         assert!(dirs.crash_reports.is_dir());
         assert!(dirs.user_plugins.is_dir());
+        assert!(
+            dirs.own_folders(OwnFolder::Scripts)
+                .iter()
+                .any(|f| f.is_dir())
+        );
         assert_eq!(dirs.plugin_dirs()[0].scope, PluginScope::User);
         assert_eq!(
             dirs.config_file("settings.json"),
@@ -454,9 +561,11 @@ mod tests {
     fn a_pack_on_its_own_keeps_to_its_folders() {
         let root = Path::new("home");
         let bae = AppDirs::rooted(root);
-        let of = |p: &Product| {
-            AppDirs::rooted(root).for_product(p, |p| AppDirs::rooted(&root.join(p.binary)))
+        let made = |p: &Product, trial| {
+            AppDirs::rooted(root)
+                .for_product(p, trial, |names| AppDirs::rooted(&root.join(&names.small)))
         };
+        let of = |p: &Product| made(p, false);
         assert_eq!(of(&crate::BAE), bae);
         let bai = of(&crate::BAI);
         assert_eq!(bai.config, root.join("bai/config"));
@@ -466,6 +575,27 @@ mod tests {
         assert_eq!(bai.user_plugins, bae.user_plugins);
         assert_eq!(bai.common_config, bae.config);
         assert_eq!(bai.common_state, bae.state);
+
+        // One to try writes nothing where another program has something, its own later self too.
+        let trial = made(&crate::BAI, true);
+        let folders = |dirs: &AppDirs| {
+            [
+                &dirs.config,
+                &dirs.data,
+                &dirs.state,
+                &dirs.common_config,
+                &dirs.common_state,
+                &dirs.cache,
+                &dirs.logs,
+                &dirs.crash_reports,
+            ]
+            .map(PathBuf::clone)
+        };
+        for folder in folders(&trial) {
+            assert!(folder.starts_with(root.join("bai-trial")), "{folder:?}");
+            assert!(!folders(&bai).contains(&folder));
+        }
+        assert_eq!(trial.user_plugins, bae.user_plugins);
     }
 
     #[test]

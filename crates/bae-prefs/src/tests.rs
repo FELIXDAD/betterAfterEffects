@@ -23,6 +23,7 @@ fn pages_in_ae_order() {
             "Video",
             "3D",
             "Scripting & Expressions",
+            "Plug-in & Script Folders",
         ]
     );
 }
@@ -38,8 +39,9 @@ fn keys_unique_and_defaults_valid() {
     // Maximum GPU Memory Usage, the name collaborators see, the three
     // automatic snapshot settings, the two collaborators' pointer switches,
     // the cleanup of a shared folder's logs of collaborators who left (on, days),
-    // the UI skin, and whether BAE draws Deep Glow and LaForge's slow effects.
-    assert_eq!(schema::all().len(), 226);
+    // the UI skin, whether BAE draws Deep Glow and LaForge's slow effects, and the
+    // folders added for plug-ins and scripts.
+    assert_eq!(schema::all().len(), 227);
     for p in schema::all() {
         assert!(seen.insert(p.key), "duplicate key {}", p.key);
         let v = defaults.get(p.key).unwrap();

@@ -25,14 +25,28 @@ use crate::size::Budgets;
 use crate::util::{self, AEX_RUNNER_BIN, APPS, App, BuildArgs, Target, Verdict, Workspace};
 
 const USAGE: &str = "\
-Usage: cargo xtask dist [--app bae|bai|bpr|bps] [--target <triple>] [--no-build]
+Usage: cargo xtask dist [--app bae|bai|bpr|bps] [--trial <day>] [--target <triple>] [--no-build]
 
 Builds `bae` (or the pack named, as a program of its own) in release mode and packages it
 into <target-dir>/dist/:
   macOS    BAE.app (ad-hoc signed, not notarized) and BAE-<version>-<arch>-macos.dmg
   Windows  BAE-<version>-<arch>-windows.zip (bae.exe, LICENSE, README.md)
 Both include ThirdPartyNotices/ (licenses of bundled third-party assets).
+
+--trial 2026-12-27 makes a package of a pack that is not released yet, for people to try:
+  Windows  BPR-试用-2026-12-27-x86_64-windows.zip, with what can be done in it so far
+           (docs/trial/bpr.md) and settings and folders of its own.
 ";
+
+/// A day as `--trial` takes it.
+fn trial_day(day: String) -> Result<String> {
+    let parts: Vec<_> = day.split('-').map(str::len).collect();
+    let digits = day.bytes().all(|b| b.is_ascii_digit() || b == b'-');
+    if parts != [4, 2, 2] || !digits {
+        bail!("`--trial` takes a day like 2026-12-27, not `{day}`");
+    }
+    Ok(day)
+}
 
 /// Licenses and notices of third-party assets compiled into `bae` (source in the
 /// repository, path inside `ThirdPartyNotices/`): Adobe's open-source Spectrum icons
@@ -54,6 +68,11 @@ const THIRD_PARTY_NOTICES: &[(&str, &str)] = &[
     ("assets/skins/NOTICE", "UI-Skins/NOTICE"),
     // The FBX reader (its choice of the MIT license or the public domain).
     ("assets/licenses/ufbx.txt", "ufbx.txt"),
+    // The configurations of OCIO color management (crates/bae-color/configs).
+    (
+        "assets/licenses/OpenColorIO-Configs.txt",
+        "OpenColorIO-Configs.txt",
+    ),
 ];
 
 fn copy_third_party_notices(ws: &Workspace, dest: &Path) -> Result<()> {
@@ -89,6 +108,7 @@ fn file_uti(app: &App) -> String {
 pub fn run(args: Vec<String>) -> Result<()> {
     let mut build = BuildArgs::default();
     let mut program = &APPS[0];
+    let mut trial = None;
     let mut it = args.into_iter();
     while let Some(arg) = it.next() {
         if build.accept(&arg, &mut it)? {
@@ -96,6 +116,10 @@ pub fn run(args: Vec<String>) -> Result<()> {
         }
         if arg == "--app" {
             program = App::find(&it.next().context("--app needs a program")?)?;
+            continue;
+        }
+        if let Some(day) = util::option_value(&arg, "--trial", &mut it)? {
+            trial = Some(trial_day(day)?);
             continue;
         }
         if arg == "-h" || arg == "--help" {
@@ -118,10 +142,13 @@ pub fn run(args: Vec<String>) -> Result<()> {
         // Without the ad-hoc signature the bundle is reported as "damaged" once downloaded.
         bail!("packaging BAE.app needs `codesign`, so it has to run on macOS");
     }
+    if trial.is_some() && (!target.is_windows() || program.id == APPS[0].id) {
+        bail!("`--trial` is for BAI, BPR and BPS on Windows so far");
+    }
     let version = ws.package(program.id)?.version.clone();
 
     if !build.no_build {
-        ws.build_release(&target, program.id)?;
+        ws.build_release(&target, program.id, trial.as_deref())?;
     }
     let binary = ws.existing_release_binary_named(&target, program.id)?;
     let runner = ws.existing_release_binary_named(&target, AEX_RUNNER_BIN)?;
@@ -186,6 +213,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
             program,
             binaries,
             &version,
+            trial.as_deref(),
             &target,
             &dist,
             dos_datetime(build_time()),
@@ -297,11 +325,14 @@ fn package_windows(
     program: &App,
     binaries: Binaries<'_>,
     version: &str,
+    trial: Option<&str>,
     target: &Target,
     dist: &Path,
     stamp: DateTime,
     shaders: Option<&Path>,
 ) -> Result<(PathBuf, PathBuf)> {
+    // (One to try goes by its day.)
+    let version = trial.map_or_else(|| version.to_owned(), |day| format!("试用-{day}"));
     let name = format!("{}-{version}-{}-windows", program.name, target.arch());
     let stage = dist.join(&name);
     recreate_dir(&stage)?;
@@ -310,10 +341,29 @@ fn package_windows(
         binaries.runner,
         &stage.join(target.exe_name(AEX_RUNNER_BIN)),
     )?;
-    for doc in ["LICENSE", "README.md"] {
-        copy_file(&ws.workspace_root.join(doc), &stage.join(doc))?;
-    }
+    copy_file(&ws.workspace_root.join("LICENSE"), &stage.join("LICENSE"))?;
     copy_third_party_notices(ws, &stage)?;
+    // Notepad reads it as UTF-8 with the mark, and ends lines as Windows does.
+    let note = |file: &Path, text: &str| {
+        write_file(
+            file,
+            format!("\u{feff}{text}").replace('\n', "\r\n").as_bytes(),
+        )
+    };
+    if let Some(day) = trial {
+        let text = trial_note(ws, program, day)?;
+        note(&stage.join(TRIAL_NOTE), &text)?;
+    } else {
+        copy_file(
+            &ws.workspace_root.join("README.md"),
+            &stage.join("README.md"),
+        )?;
+        fs::create_dir_all(stage.join("Scripts/ScriptUI Panels"))?;
+        for (folder, name, text) in USER_FOLDERS {
+            fs::create_dir_all(stage.join(folder))?;
+            note(&stage.join(folder).join(name), text)?;
+        }
+    }
     if let Some(shaders) = shaders {
         let destination = stage.join("shaders/fxc/v1");
         fs::create_dir_all(&destination)?;
@@ -333,6 +383,92 @@ fn package_windows(
     zip_dir(&stage, &zip, stamp)?;
     Ok((stage, zip))
 }
+
+/// What a package to try has instead of the README.
+const TRIAL_NOTE: &str = "先看这个.txt";
+
+/// [`TRIAL_NOTE`]: what can be done with `program` and what not yet (its makers say so in
+/// `docs/trial`), and what is so of every such package.
+fn trial_note(ws: &Workspace, program: &App, day: &str) -> Result<String> {
+    let file = ws
+        .workspace_root
+        .join(format!("docs/trial/{}.md", program.id));
+    let text = fs::read_to_string(&file)
+        .with_context(|| format!("{}: what can {} do so far?", file.display(), program.name))?;
+    let common = ws.workspace_root.join("docs/trial/common.md");
+    let common = fs::read_to_string(&common)
+        .with_context(|| format!("failed to read {}", common.display()))?;
+    Ok(format!("{}\n\n{}\n", text.trim(), common.trim())
+        .replace("{name}", program.name)
+        .replace("{program}", program.id)
+        .replace("{day}", day))
+}
+
+/// In the folder beside `bae.exe` that BAE looks for plug-ins in first
+/// (`bae_platform::AppDirs::own_folders`).
+const PLUG_INS_NOTE: &str = "\
+插件放在这里：AE 的 .aex 文件（连同它自带的文件夹），或者 BAE 的插件文件夹。
+直接放在 bae.exe 旁边不行，要放进这个文件夹。放好以后重新打开 BAE，
+或者在“首选项 > 插件和脚本文件夹”里点“重新查找”。
+
+升级 BAE：把新的安装包解压到同一个地方、覆盖旧文件，放在这里的插件都还在。
+把旧文件夹整个删掉再解压，或者解压到别的地方，这里的插件就没有了。
+想升级时完全不用管，请放到你自己的文件夹，换哪个版本的 BAE 都会去那里找：
+    C:\\Users\\<你的用户名>\\AppData\\Local\\BAE\\Plug-ins
+    （打开方法：把 %LOCALAPPDATA%\\BAE\\Plug-ins 粘贴到文件资源管理器的地址栏，按回车）
+
+名字写在括号里的文件夹，比如“(停用)”，会跳过。
+蓝宝石、Red Giant 这类有安装程序的插件，要用它自己的安装程序装。
+
+Put plug-ins here: After Effects .aex files (with the folders they come with), or BAE plug-in
+folders. Not beside bae.exe, but in this folder. Then open BAE again, or choose
+Search Again in Preferences > Plug-in & Script Folders.
+
+Updating BAE: when the new package is unpacked to the same place, over the old files, the
+plug-ins in here stay. They are gone when the old folder is deleted first, and are not there when
+the new one is unpacked somewhere else. To never think about it, put them in your own folder,
+where every version of BAE looks:
+    C:\\Users\\<your name>\\AppData\\Local\\BAE\\Plug-ins
+    (paste %LOCALAPPDATA%\\BAE\\Plug-ins into the address bar of File Explorer and press Enter)
+
+A folder with its name in parentheses, such as \"(off)\", is passed over.
+Plug-ins that have an installer (Sapphire, Red Giant) have to be installed with it.
+";
+
+/// The same for scripts.
+const SCRIPTS_NOTE: &str = "\
+脚本放在这里（.jsx、.jsxbin）：出现在“文件 > 脚本”里。
+面板脚本放进这里的 ScriptUI Panels：出现在“窗口”菜单里。
+直接放在 bae.exe 旁边不行，要放进这个文件夹。放好以后重新打开 BAE，
+或者在“首选项 > 插件和脚本文件夹”里点“重新查找”。
+装给 AE 的脚本不用拷过来，BAE 会在原处找到。
+
+升级 BAE：把新的安装包解压到同一个地方、覆盖旧文件，放在这里的脚本都还在。
+把旧文件夹整个删掉再解压，或者解压到别的地方，这里的脚本就没有了。
+想升级时完全不用管，请放到你自己的文件夹，换哪个版本的 BAE 都会去那里找：
+    C:\\Users\\<你的用户名>\\AppData\\Local\\BAE\\Scripts
+    （打开方法：把 %LOCALAPPDATA%\\BAE\\Scripts 粘贴到文件资源管理器的地址栏，按回车）
+
+Put scripts here (.jsx, .jsxbin): they are in File > Scripts.
+Scripts with a panel go into ScriptUI Panels in here: they are in the Window menu.
+Not beside bae.exe, but in this folder. Then open BAE again, or choose
+Search Again in Preferences > Plug-in & Script Folders.
+Scripts installed for After Effects are found where they are.
+
+Updating BAE: when the new package is unpacked to the same place, over the old files, the scripts
+in here stay. They are gone when the old folder is deleted first, and are not there when the new
+one is unpacked somewhere else. To never think about it, put them in your own folder, where every
+version of BAE looks:
+    C:\\Users\\<your name>\\AppData\\Local\\BAE\\Scripts
+    (paste %LOCALAPPDATA%\\BAE\\Scripts into the address bar of File Explorer and press Enter)
+";
+
+/// The folders for what the user adds, beside `bae.exe`: in each only its note, with a name that
+/// nothing of the user's has. So a package unpacked over an older one takes nothing away.
+const USER_FOLDERS: [(&str, &str, &str); 2] = [
+    ("Plug-ins", "BAE - put plug-ins here.txt", PLUG_INS_NOTE),
+    ("Scripts", "BAE - put scripts here.txt", SCRIPTS_NOTE),
+];
 
 /// Verify the resources Explorer uses for the icon and file properties.
 fn check_exe_resources(exe: &Path) -> Result<()> {
@@ -1085,6 +1221,54 @@ mod tests {
         fs::remove_dir_all(tmp).unwrap();
     }
 
+    /// A package to try says what it is, by its name and in a note, and has nothing that is
+    /// BAE's own.
+    #[test]
+    fn a_package_to_try() {
+        let tmp = scratch_dir("trial");
+        let binary = tmp.join("input.exe");
+        fs::write(&binary, b"MZ").unwrap();
+        let binaries = Binaries {
+            app: &binary,
+            runner: &binary,
+        };
+        let target = Target {
+            triple: "x86_64-pc-windows-msvc".into(),
+            explicit: true,
+        };
+        for app in &APPS[1..] {
+            let (stage, zip) = package_windows(
+                &test_workspace(&tmp),
+                app,
+                binaries,
+                "0.1.0",
+                Some("2026-12-27"),
+                &target,
+                &tmp,
+                DateTime::default(),
+                None,
+            )
+            .unwrap();
+            let name = format!("{}-试用-2026-12-27-x86_64-windows", app.name);
+            assert_eq!(file_name(&stage), name);
+            let names: Vec<String> = zip_entries(&zip).into_iter().map(|e| e.0).collect();
+            for there in [&format!("{}.exe", app.id), "LICENSE", TRIAL_NOTE] {
+                assert!(names.iter().any(|n| n == there), "{there}");
+            }
+            let own = ["README.md", "Plug-ins/", "Scripts/"];
+            assert!(!names.iter().any(|n| own.contains(&n.as_str())));
+            let note = fs::read_to_string(stage.join(TRIAL_NOTE)).unwrap();
+            assert!(note.starts_with('\u{feff}') && note.contains("\r\n"));
+            assert!(note.contains(app.name) && note.contains("2026-12-27"));
+            assert!(!note.contains('{'), "{note}");
+        }
+        assert!(trial_day("2026-12-27".into()).is_ok());
+        for wrong in ["today", "27.12.2026", "2026-1-1", "26-12-27"] {
+            assert!(trial_day(wrong.into()).is_err(), "{wrong}");
+        }
+        fs::remove_dir_all(&tmp).unwrap();
+    }
+
     #[test]
     fn windows_package_layout() {
         let tmp = scratch_dir("win");
@@ -1111,6 +1295,7 @@ mod tests {
             &APPS[0],
             binaries,
             "0.1.0",
+            None,
             &target,
             &tmp,
             DateTime::default(),
@@ -1120,14 +1305,46 @@ mod tests {
         assert_eq!(file_name(&stage), "BAE-0.1.0-x86_64-windows");
         assert_eq!(file_name(&zip), "BAE-0.1.0-x86_64-windows.zip");
         let names: Vec<String> = zip_entries(&zip).into_iter().map(|e| e.0).collect();
+        // Unpacked over an older BAE: what the user put into it is all there.
+        let installed = tmp.join("installed");
+        let mine = [
+            "Plug-ins/Glow.aex",
+            "Plug-ins/README.txt",
+            "Plug-ins/Maker/Look.aex",
+            "Plug-ins/com.example.tint/bae-plugin.toml",
+            "Scripts/README.txt",
+            "Scripts/do.jsx",
+            "Scripts/ScriptUI Panels/panel.jsx",
+        ];
+        for name in mine {
+            let path = installed.join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, name).unwrap();
+        }
+        fs::write(installed.join("bae.exe"), b"old").unwrap();
+        let mut archive = zip::ZipArchive::new(File::open(&zip).unwrap()).unwrap();
+        archive.extract(&installed).unwrap();
+        assert_eq!(fs::read(installed.join("bae.exe")).unwrap(), b"MZ");
+        for name in mine {
+            assert_eq!(fs::read_to_string(installed.join(name)).unwrap(), name);
+        }
+        for (folder, name, _) in USER_FOLDERS {
+            assert!(installed.join(folder).join(name).is_file());
+        }
         fs::remove_dir_all(&tmp).unwrap();
         assert_eq!(
             names,
             [
                 "LICENSE",
+                "Plug-ins/",
+                "Plug-ins/BAE - put plug-ins here.txt",
                 "README.md",
+                "Scripts/",
+                "Scripts/BAE - put scripts here.txt",
+                "Scripts/ScriptUI Panels/",
                 "ThirdPartyNotices/",
                 "ThirdPartyNotices/FFmpeg.txt",
+                "ThirdPartyNotices/OpenColorIO-Configs.txt",
                 "ThirdPartyNotices/Spectrum-Icons/",
                 "ThirdPartyNotices/Spectrum-Icons/COPYRIGHT",
                 "ThirdPartyNotices/Spectrum-Icons/LICENSE",

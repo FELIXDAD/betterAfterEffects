@@ -38,13 +38,15 @@ Illustrator 2026 30.1.0（136R） · Windows 11 专业版 26200 x64 · 简体中
 - 常见色为#323232、#F3F3F3、#262626、#FCFCFC、#CDCDCD、#0078D4。
 - 九种图表工具在画板单击，均先显示宽高。双击工具栏则见[图表类型](graph-type.md)。仅用柱形图测输入，两框输入 −1 失焦后都显示 0 pt。
 
-| 控件 | 左、上、宽、高 | 初始显示 |
-|---|---|---|
-| 宽度 | 81.33, 52, 97.33, 21.33 | 100 pt，全选 |
-| 高度 | 81.33, 82.67, 97.33, 21.33 | 100 pt |
-| 约束比例 | 194, 70, 15.33, 16.67 | 断链 |
-| 确定 | 25.33, 126, 92.67, 26 | 粗框 |
-| 取消 | 122, 126, 92.67, 26 | 可用 |
+英文为对照译名。截图和界面读数来自简体中文版。
+
+| 控件 | 英文对照 | 左、上、宽、高 | 初始显示 |
+|---|---|---|---|
+| 宽度 | Width | 81.33, 52, 97.33, 21.33 | 100 pt，全选 |
+| 高度 | Height | 81.33, 82.67, 97.33, 21.33 | 100 pt |
+| 约束比例 | Constrain Proportions | 194, 70, 15.33, 16.67 | 断链 |
+| 确定 | OK | 25.33, 126, 92.67, 26 | 粗框 |
+| 取消 | Cancel | 122, 126, 92.67, 26 | 可用 |
 
 ## 输入失焦
 
@@ -60,3 +62,23 @@ Illustrator 2026 30.1.0（136R） · Windows 11 专业版 26200 x64 · 简体中
 - 散点图工具另见 graph-7-size.png。
 - 饼图工具另见 graph-8-size.png。
 - 雷达图工具另见 graph-9-size.png。
+
+## 单击画板与双击工具的区别
+
+画布 47.06%，系统 150%。应用左上角起算的物理点为 (1819, 1029)，画板白色内区起算为 (400, 330)。按系统 100% 折算，分别为 (1212.67, 686) 和 (266.67, 220)。若只把画布换到 100%，保留系统缩放，按 2.125 倍换算，画板内为 (850, 701.25) 物理 px。该值为换算值。
+
+九种图表工具在画板单击时都出现图表宽高窗口，双击各自的工具按钮时都进入图表类型。柱形图工具试过宽高越界，其他八种只核对初值与 Esc。
+
+双击见[工具栏记录](tool-double-click.md)。下面并列两个入口原有的编号。
+
+| 工具 | 画板单击 | 本机截图 | 工具双击 | 结果 | 本机截图 | 清单 ID |
+|---|---|---|---|---|---|---|
+| 柱形图 / Column Graph Tool | AI-GRAPHDRAW-001 | graph-1-size.png | AI-DBL-075 | 图表类型。 | tool-column-graph.png | `ai:tool/Adobe Column Graph Tool` |
+| 堆积柱形图 / Stacked Column Graph Tool | AI-GRAPHDRAW-007 | graph-2-size.png | AI-DBL-076 | 图表类型。 | tool-stacked-column-graph.png | `ai:tool/Adobe Stacked Column Graph Tool` |
+| 条形图 / Bar Graph Tool | AI-GRAPHDRAW-008 | graph-3-size.png | AI-DBL-077 | 图表类型。 | tool-bar-graph.png | `ai:tool/Adobe Bar Graph Tool` |
+| 堆积条形图 / Stacked Bar Graph Tool | AI-GRAPHDRAW-009 | graph-4-size.png | AI-DBL-078 | 图表类型。 | tool-stacked-bar-graph.png | `ai:tool/Adobe Stacked Bar Graph Tool` |
+| 折线图 / Line Graph Tool | AI-GRAPHDRAW-010 | graph-5-size.png | AI-DBL-079 | 图表类型。 | tool-line-graph.png | `ai:tool/Adobe Line Graph Tool` |
+| 面积图 / Area Graph Tool | AI-GRAPHDRAW-011 | graph-6-size.png | AI-DBL-080 | 图表类型。 | tool-area-graph.png | `ai:tool/Adobe Area Graph Tool` |
+| 散点图 / Scatter Graph Tool | AI-GRAPHDRAW-012 | graph-7-size.png | AI-DBL-081 | 图表类型。 | tool-scatter-graph.png | `ai:tool/Adobe Scatter Graph Tool` |
+| 饼图 / Pie Graph Tool | AI-GRAPHDRAW-013 | graph-8-size.png | AI-DBL-082 | 图表类型。 | tool-pie-graph.png | `ai:tool/Adobe Pie Graph Tool` |
+| 雷达图 / Radar Graph Tool | AI-GRAPHDRAW-014 | graph-9-size.png | AI-DBL-083 | 图表类型。 | tool-radar-graph.png | `ai:tool/Adobe Radar Graph Tool` |

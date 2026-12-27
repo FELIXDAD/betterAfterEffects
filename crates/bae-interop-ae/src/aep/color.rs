@@ -5,8 +5,10 @@
 //! what BAE knows of the space.
 
 use super::{Chunk, PrimTree, Value, pard};
+use bae_color::ocio::{self, Config, Management, base64};
 use bae_color::primaries::white;
 use bae_color::{Adaptation, TransferFunction};
+use std::sync::Arc;
 
 /// Where `/project` keeps AE's JSON of its working space, deflated.
 const KEPT: &str = "ae:color_profile";
@@ -45,6 +47,27 @@ pub(super) fn profile(root: &[Chunk<'_>]) -> Option<(String, Value)> {
     Some((KEPT.to_owned(), Value::Bytes(pard::deflate(json)?)))
 }
 
+/// The configuration of a project OCIO manages the colors of; `Some(None)`: it cannot be read.
+pub(super) fn configuration(project: Option<&PrimTree>) -> Option<Option<Arc<Config>>> {
+    let json = super::write::string(project?, super::settings::MANAGEMENT)?;
+    let colors = Management::of(json);
+    let is = colors.is_ocio();
+    is.then(|| ocio::config(colors.configuration()).ok())
+}
+
+/// Leaves the colour space of footage `t` to `config` where it is the one a file has that none
+/// was chosen for.
+pub(super) fn automatic(t: &mut PrimTree, config: Option<&Config>) {
+    t.children.iter_mut().for_each(|c| automatic(c, config));
+    let Some(space) = super::write::string(t, "color_space") else {
+        return;
+    };
+    let file = super::write::string(t, "file:original").unwrap_or_default();
+    if config.is_some_and(|c| c.label_of_file(file).as_deref() == Some(space)) {
+        t.spec.attrs.remove("color_space");
+    }
+}
+
 /// `cpid` and the JSON after `PwCs` for the project's working space; `None`
 /// when BAE has no profile of it.
 pub(super) fn written(project: Option<&PrimTree>) -> Option<([u8; 16], Vec<u8>)> {
@@ -66,6 +89,9 @@ pub(super) fn written(project: Option<&PrimTree>) -> Option<([u8; 16], Vec<u8>)>
     let Some(name) = name else {
         return Some((NONE.0, NONE.1.to_vec()));
     };
+    if let Some(config) = configuration(project) {
+        return Some((NONE.0, config?.space_json(name)?.into_bytes()));
+    }
     let json = serde_json::json!({
         "baseColorProfile": {"colorProfileData": base64(&made(name)?), "colorProfileName": name},
         "baseProfileType": 2,
@@ -74,18 +100,6 @@ pub(super) fn written(project: Option<&PrimTree>) -> Option<([u8; 16], Vec<u8>)>
 }
 
 const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-pub fn base64(data: &[u8]) -> String {
-    let mut out = String::new();
-    for c in data.chunks(3) {
-        let n = c.iter().fold(0, |n, b| n << 8 | u32::from(*b)) << (8 * (3 - c.len()));
-        for i in 0..4 {
-            let digit = DIGITS[(n >> (18 - 6 * i)) as usize & 63] as char;
-            out.push(if i <= c.len() { digit } else { '=' });
-        }
-    }
-    out
-}
 
 /// The id in a profile's header (bytes 84–99), of the profile in base64.
 fn profile_id(data: &str) -> Option<[u8; 16]> {
@@ -101,7 +115,10 @@ fn profile_id(data: &str) -> Option<[u8; 16]> {
 }
 
 /// An ICC profile (version 4, a matrix and a curve) of the space BAE takes
-/// AE's `name` for.
+/// AE's `name` for. After Effects 26.2.1 goes by the name for PQ, HLG and ACEScct and
+/// has their formulas itself (measured with profiles of other curves under these names);
+/// for others that read the file, `cicp` says PQ and HLG, and the curve's 1 is the
+/// highest code.
 pub fn made(name: &str) -> Option<Vec<u8>> {
     let space = bae_color::context::ae_working_space(name)?;
     let gamut = space.gamut()?;
@@ -130,8 +147,24 @@ pub fn made(name: &str) -> Option<Vec<u8>> {
             const B: f64 = 0.018_053_968_510_807;
             curve(3, &[1.0 / 0.45, 1.0 / A, (A - 1.0) / A, 1.0 / 4.5, 4.5 * B])
         }
+        t @ (TransferFunction::Pq | TransferFunction::Hlg | TransferFunction::AcesCct) => {
+            const POINTS: u32 = 1024;
+            let mut out = [*b"curv", [0; 4], POINTS.to_be_bytes()].concat();
+            for i in 0..POINTS {
+                let light = t.decode(f64::from(i) / f64::from(POINTS - 1)) / t.decode(1.0);
+                out.extend(((light.clamp(0.0, 1.0) * 65535.0).round() as u16).to_be_bytes());
+            }
+            out
+        }
         _ => return None,
     };
+    // H.273: Rec. 2020 primaries, the curve, RGB, full range.
+    let coded = match space.transfer()? {
+        TransferFunction::Pq => Some(16),
+        TransferFunction::Hlg => Some(18),
+        _ => None,
+    };
+    let coded = coded.map(|curve| [*b"cicp", [0; 4], [9, curve, 0, 1]].concat());
     let text = |s: &str| -> Vec<u8> {
         let units: Vec<u8> = s.encode_utf16().flat_map(u16::to_be_bytes).collect();
         let mut out = b"mluc\0\0\0\0\0\0\0\x01\0\0\0\x0cenUS".to_vec();
@@ -145,7 +178,7 @@ pub fn made(name: &str) -> Option<Vec<u8>> {
     let adapt = Adaptation::Bradford.matrix(gamut.white, white::D50);
     let colors = bae_color::math::mul(&adapt, &gamut.rgb_to_xyz());
     let column = |i: usize| numbers(b"XYZ ", &[colors[0][i], colors[1][i], colors[2][i]]);
-    let tags: [(&[&[u8; 4]], Vec<u8>); 8] = [
+    let mut tags: Vec<(&[&[u8; 4]], Vec<u8>)> = vec![
         (&[b"desc"], text(name)),
         (&[b"cprt"], text("Public domain")),
         (&[b"wtpt"], numbers(b"XYZ ", &d50)),
@@ -155,6 +188,8 @@ pub fn made(name: &str) -> Option<Vec<u8>> {
         (&[b"bXYZ"], column(2)),
         (&[b"rTRC", b"gTRC", b"bTRC"], curve),
     ];
+    let version = if coded.is_some() { 0x40 } else { 0x30 };
+    tags.extend(coded.map(|tag| (&[b"cicp"][..], tag)));
     let count: usize = tags.iter().map(|(names, _)| names.len()).sum();
     let start = 128 + 4 + 12 * count;
     let (mut table, mut data) = ((count as u32).to_be_bytes().to_vec(), Vec::new());
@@ -169,7 +204,7 @@ pub fn made(name: &str) -> Option<Vec<u8>> {
     }
     let mut out = vec![0; 128];
     out[..4].copy_from_slice(&((start + data.len()) as u32).to_be_bytes());
-    out[8..10].copy_from_slice(&[4, 0x30]);
+    out[8..10].copy_from_slice(&[4, version]);
     out[12..24].copy_from_slice(b"mntrRGB XYZ ");
     // Its date: 2026-01-01.
     out[24..30].copy_from_slice(&[7, 0xea, 0, 1, 0, 1]);
@@ -197,10 +232,15 @@ mod tests {
             "HDTV (Rec. 709)",
             "Rec.709 Gamma 2.4",
             "Rec.2020 Gamma 2.4",
+            "Rec.2100 PQ",
+            "Rec.2100 HLG W100",
+            "P3 D65 Gamma 2.4",
+            "P3 D65 Gamma 2.6",
             "Adobe RGB (1998)",
             "image P3",
             "ProPhoto RGB",
             "ACEScg ACES Working Space AMPAS S-2014-004",
+            "ACEScct",
         ] {
             let icc = made(name).unwrap();
             let word = |at: usize| u32::from_be_bytes(icc[at..at + 4].try_into().unwrap());

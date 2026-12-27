@@ -2879,18 +2879,39 @@ fn settings_without_a_result_do_not_stop_a_script() {
         "BAE has no such setting; the value is only kept for the script to read, the result is the same."
     ));
     // What would come out different stops it.
-    for (member, value) in [
-        ("app.project.colorManagementSystem", "1"),
-        ("app.project.lutInterpolationMethod", "1"),
-    ] {
-        let error = fx
-            .script(&format!("{member} = {value}; 1"), json!({}))
-            .error;
-        assert!(
-            error.is_some_and(|e| e.contains("is not supported by BAE scripting yet")),
-            "{member}"
-        );
-    }
+    let error = fx.script("app.project.lutInterpolationMethod = 1; 1", json!({}));
+    assert!(
+        error
+            .error
+            .is_some_and(|e| e.contains("is not supported by BAE scripting yet"))
+    );
+}
+
+/// The color engine and its configuration from a script.
+#[test]
+fn a_script_gives_a_project_to_ocio() {
+    let mut fx = Fx::new();
+    let r = fx.script(
+        r#"var p = app.project, got = [p.colorManagementSystem, p.ocioConfigurationFile];
+           p.colorManagementSystem = 1; got.push(p.colorManagementSystem, p.workingSpace);
+           p.ocioConfigurationFile = "ACES 1.3 CG v1.0"; got.push(p.ocioConfigurationFile, p.workingSpace);
+           p.workingSpace = "ACES/ACEScct"; got.push(p.workingSpace);
+           p.colorManagementSystem = 0; got.push(p.colorManagementSystem, p.workingSpace); got"#,
+        json!({}),
+    );
+    assert_eq!(r.error, None);
+    let expected = json!([
+        0,
+        "ACES 1.2",
+        1,
+        "ACES - ACEScg",
+        "ACES 1.3 CG v1.0",
+        "ACES - ACEScg",
+        "ACES/ACEScct",
+        0,
+        "None"
+    ]);
+    assert_eq!(r.result, expected);
 }
 
 /// Interpret Footage from a script: an assumed frame rate (0 gives the file's

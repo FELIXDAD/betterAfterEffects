@@ -51,7 +51,7 @@ pub(crate) fn drop_on_panel(ui: &egui::Ui, cx: &mut PanelContext<'_>) {
         if paths.is_empty() {
             return;
         }
-        take_drop(ui.ctx());
+        bae_ui::drag::take_files(ui.ctx());
         // A project opens (an After Effects one anywhere but the Project
         // panel, as in AE); the other files are imported.
         let (projects, paths): (Vec<PathBuf>, Vec<PathBuf>) =
@@ -91,31 +91,6 @@ pub fn is_bae_project(path: &std::path::Path) -> bool {
 /// A file a drop outside the Project panel opens instead of importing.
 pub fn opens_on_drop(path: &std::path::Path) -> bool {
     is_aep(path) || bae_interop_ae::mogrt::is_template(path) || is_bae_project(path)
-}
-
-const DROP_TAKEN: &str = "bae-ui-motion.drop-taken";
-
-/// A panel took this frame's dropped files (the Project panel imports them,
-/// a comp or the timeline imports or opens them).
-pub(crate) fn take_drop(ctx: &egui::Context) {
-    let pass = ctx.cumulative_pass_nr();
-    ctx.data_mut(|d| d.insert_temp(egui::Id::new(DROP_TAKEN), pass));
-}
-
-/// A project dropped this frame where no panel took it (the window's other
-/// parts): the window opens it (`file.open_project`).
-pub fn untaken_project_drop(ctx: &egui::Context) -> Option<PathBuf> {
-    let pass = ctx.cumulative_pass_nr();
-    if ctx.data(|d| d.get_temp::<u64>(egui::Id::new(DROP_TAKEN))) == Some(pass) {
-        return None;
-    }
-    ctx.input(|i| {
-        i.raw
-            .dropped_files
-            .iter()
-            .map(|f| f.path().to_owned())
-            .find(|p| opens_on_drop(p))
-    })
 }
 
 /// Import `paths` into `parent` (default the assets folder): one
@@ -693,6 +668,30 @@ fn replace_individual(
     verify::report(cx, tr("Replace Footage File"), probed);
 }
 
+/// File > Replace Footage > With Layered Comp: a Photoshop file imported as one picture
+/// becomes a composition of its layers, wherever it is used.
+pub(crate) fn replace_with_layered_comp(cx: &PanelContext<'_>, session: &SharedSession) {
+    let item = replace_target(cx, session);
+    // One layer of a file stays what it is (AE).
+    let whole = |v: &bae_model::PrimView<'_>| bae_model::psd::LayerImage::from_asset(v).is_none();
+    let file = |item: &PrimPath| {
+        cx.stage.prim(item).filter(whole)?;
+        footage_file(cx.stage, item).filter(|p| is_photoshop(p))
+    };
+    let Some((item, path)) = item.and_then(|item| file(&item).map(|path| (item, path))) else {
+        why::say(cx, ids::REPLACE_WITH_LAYERS, why::NO_LAYERED);
+        return;
+    };
+    let defaults = ImportDefaults::of(&crate::prefs::current(cx.resources));
+    let parent = item.parent();
+    let kind = Default::default();
+    let mut job =
+        crate::dialogs::photoshop::PhotoshopDialog::new(path, parent, None, None, defaults, kind);
+    job.replace_with_comp(item);
+    let dialogs = crate::dialogs::shared(cx.resources);
+    dialogs.lock().photoshop_queue.push_back(job);
+}
+
 fn queue_psd_replace(
     cx: &PanelContext<'_>,
     path: &Path,
@@ -738,7 +737,6 @@ pub(crate) fn import_multiple(cx: &mut PanelContext<'_>, session: &SharedSession
 /// Chinese strings of this module (keys are the English text, see
 /// `bae_ui::i18n`).
 pub(crate) const ZH: &[(&str, &str)] = &[
-    ("Unsupported camera codec", "暂不支持这种相机编码"),
     (
         "This media requires the optional FFmpeg decoder component.",
         "素材需要安装可选的 FFmpeg 解码组件。",
@@ -775,7 +773,6 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "Could not locate the image sequence.",
         "找不到完整的图像序列。",
     ),
-    ("Missing frames", "缺少帧"),
     ("Unreadable frames", "无法读取的帧"),
     ("Could not verify the image sequence.", "无法校验图像序列。"),
     // File > Import and dropped files (`import`).
@@ -791,6 +788,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Multiple Files...", "多个文件..."),
     ("Import", "导入"),
     ("Replace Footage File", "替换素材文件"),
+    ("Replace with Layered Comp", "替换为带分层的合成"),
     ("Reload Footage", "重新加载素材"),
     (
         auto_reload::GONE,

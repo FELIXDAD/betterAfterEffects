@@ -126,6 +126,157 @@
         [214.0, 248.67, 8.0, 4.67],
         [6.67, 274.0, 12.0, 12.67],
         [24.0, 275.33, 24.0, 11.33]
+      ],
+      "controls": [
+        {
+          "label": "左对齐",
+          "english": "Align Left",
+          "rect": [12.0, 52.67, 15.33, 13.33],
+          "value": "选中，深底",
+          "measurement": "图案",
+          "highlight": 251
+        },
+        {
+          "label": "居中",
+          "english": "Align Center",
+          "rect": [42.67, 52.67, 16.67, 13.33],
+          "value": "亮",
+          "measurement": "图案",
+          "highlight": 182
+        },
+        {
+          "label": "右对齐",
+          "english": "Align Right",
+          "rect": [74.67, 52.67, 15.33, 13.33],
+          "value": "亮",
+          "measurement": "图案",
+          "highlight": 182
+        },
+        {
+          "label": "两端对齐，末行左对齐",
+          "english": "Justify with Last Line Left",
+          "rect": [108.0, 52.67, 14.0, 13.33],
+          "value": "亮",
+          "measurement": "图案",
+          "highlight": 182
+        },
+        {
+          "label": "两端对齐，末行居中",
+          "english": "Justify with Last Line Centered",
+          "rect": [140.67, 52.67, 14.0, 13.33],
+          "value": "亮",
+          "measurement": "图案",
+          "highlight": 182
+        },
+        {
+          "label": "两端对齐，末行右对齐",
+          "english": "Justify with Last Line Right",
+          "rect": [174.0, 52.67, 14.0, 13.33],
+          "value": "亮",
+          "measurement": "图案",
+          "highlight": 182
+        },
+        {
+          "label": "全部两端对齐",
+          "english": "Justify All Lines",
+          "rect": [206.67, 52.67, 14.0, 13.33],
+          "value": "亮",
+          "measurement": "图案",
+          "highlight": 182
+        },
+        {
+          "label": "项目符号",
+          "english": "Bullets",
+          "rect": [12.0, 91.33, 15.33, 12.67],
+          "value": "亮",
+          "measurement": "图案",
+          "highlight": 182
+        },
+        {
+          "label": "项目符号下拉",
+          "english": "Bullets menu",
+          "rect": [33.33, 94.67, 8.0, 4.67],
+          "value": "亮",
+          "measurement": "图案",
+          "highlight": 205
+        },
+        {
+          "label": "编号",
+          "english": "Numbering",
+          "rect": [48.67, 90.67, 15.33, 14.0],
+          "value": "亮",
+          "measurement": "图案",
+          "highlight": 182
+        },
+        {
+          "label": "编号下拉",
+          "english": "Numbering menu",
+          "rect": [70.0, 94.67, 8.0, 4.67],
+          "value": "亮",
+          "measurement": "图案",
+          "highlight": 205
+        },
+        {
+          "label": "左缩进",
+          "english": "Left Indent",
+          "rect": [26.67, 122.67, 82.67, 20.67],
+          "value": "0 pt",
+          "measurement": "外框",
+          "editorRect": [46.67, 125.33, 60.0, 14.67]
+        },
+        {
+          "label": "右缩进",
+          "english": "Right Indent",
+          "rect": [144.67, 122.67, 82.67, 20.67],
+          "value": "0 pt",
+          "measurement": "外框",
+          "editorRect": [164.67, 125.33, 60.0, 14.67]
+        },
+        {
+          "label": "首行缩进",
+          "english": "First Line Indent",
+          "rect": [26.67, 148.67, 82.67, 20.67],
+          "value": "0 pt",
+          "measurement": "外框",
+          "editorRect": [46.67, 151.33, 60.0, 14.67]
+        },
+        {
+          "label": "段前间距",
+          "english": "Space Before",
+          "rect": [26.67, 182.0, 82.67, 20.67],
+          "value": "0 pt",
+          "measurement": "外框",
+          "editorRect": [46.67, 184.67, 60.0, 14.67]
+        },
+        {
+          "label": "段后间距",
+          "english": "Space After",
+          "rect": [144.67, 182.0, 82.67, 20.67],
+          "value": "0 pt",
+          "measurement": "外框",
+          "editorRect": [164.67, 184.67, 60.0, 14.67]
+        },
+        {
+          "label": "避头尾集",
+          "english": "Kinsoku Set",
+          "rect": [78.0, 214.67, 149.33, 20.67],
+          "value": "无",
+          "measurement": "外框"
+        },
+        {
+          "label": "标点挤压集",
+          "english": "Mojikumi Set",
+          "rect": [78.0, 240.67, 149.33, 20.67],
+          "value": "无",
+          "measurement": "外框"
+        },
+        {
+          "label": "连字",
+          "english": "Hyphenate",
+          "rect": [6.67, 274.0, 12.0, 12.0],
+          "value": "未勾",
+          "measurement": "外框"
+        }
       ]
     },
     "min": {
@@ -239,7 +390,8 @@
         [214.0, 248.67, 8.0, 4.67],
         [6.67, 274.0, 12.0, 12.67],
         [24.0, 275.33, 24.0, 11.33]
-      ]
+      ],
+      "sameControlsAs": "normal"
     },
     "wide": {
       "screenshot": "paragraph-wide.png",
@@ -352,7 +504,8 @@
         [214.0, 248.67, 8.0, 4.67],
         [6.67, 274.0, 12.0, 12.67],
         [24.0, 275.33, 24.0, 11.33]
-      ]
+      ],
+      "sameControlsAs": "normal"
     },
     "fold": {
       "screenshot": "paragraph-fold.png",
@@ -965,5 +1118,10 @@
         "title": "标签右键菜单 / Tab Menu"
       }
     }
-  }
+  },
+  "controlNotes": [
+    "矩形从浮窗左上角起算，依次为左、上、宽、高。外框取边线，图案取可见内容。系统 150% 换算至 100%，单位 px。英文为对照译名。仅凭图形不能确定功能的控件，按外观和次序区分。",
+    "未选对象，向内和向外拖动右下角后，三张面板截图的尺寸、逐像素颜色和原生文本区位置都相同。下表同时适用于平常、向内拖后和向外拖后。",
+    "对齐栏左端的选中框约 (6, 46.67, 25.33, 25.33)，底色 #1F1F1F。列表行上下的深色横线中心 y=78、116。缩进与段间距之间的线在 y=175.33。"
+  ]
 }

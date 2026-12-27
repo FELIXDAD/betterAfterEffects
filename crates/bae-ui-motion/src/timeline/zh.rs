@@ -279,6 +279,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Lock Dimensions", "锁定维度"),
     ("Go To Keyframe Time", "转到关键帧时间"),
     ("Label", "标签"),
+    ("Mask Color", "蒙版颜色"),
     ("Select Label Group", "选择标签组"),
     ("Edit Label Colors...", "编辑标签颜色..."),
     ("Select Keyframe Label Group", "选择关键帧标签组"),

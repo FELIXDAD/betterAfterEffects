@@ -92,61 +92,73 @@
       "controls": [
         {
           "label": "关闭",
+          "english": "Close",
           "rect": [350.67, 7.33, 20.0, 20.0],
           "value": "红底，白色叉"
         },
         {
           "label": "输入框",
+          "english": "Entry field",
           "rect": [7.33, 30.0, 208.0, 26.0],
           "value": "1，全选"
         },
         {
           "label": "表格带向右箭头",
+          "english": "Table and right arrow",
           "rect": [221.33, 34.67, 15.33, 16.0],
           "value": "亮"
         },
         {
           "label": "表格带弯箭头",
+          "english": "Table and bent arrow",
           "rect": [247.33, 34.67, 15.33, 16.0],
           "value": "亮"
         },
         {
           "label": "X / Y 箭头",
+          "english": "X / Y arrows",
           "rect": [273.33, 34.67, 15.33, 16.0],
           "value": "灰"
         },
         {
           "label": "网格和双向箭头",
+          "english": "Grid and double arrow",
           "rect": [299.33, 34.67, 15.33, 16.0],
           "value": "亮"
         },
         {
           "label": "回转箭头",
+          "english": "Return arrow",
           "rect": [325.33, 34.67, 15.33, 16.0],
           "value": "灰"
         },
         {
           "label": "对勾",
+          "english": "Check mark",
           "rect": [351.33, 34.67, 15.33, 16.0],
           "value": "灰"
         },
         {
           "label": "单元格区",
+          "english": "Cell area",
           "rect": [7.33, 56.0, 350.67, 110.67],
           "value": "首格有值，其余可见格为空"
         },
         {
           "label": "首格",
+          "english": "First cell",
           "rect": [7.33, 56.0, 62.0, 17.33],
           "value": "1.00，深边"
         },
         {
           "label": "垂直滚动条",
+          "english": "Vertical scrollbar",
           "rect": [358.0, 56.0, 14.0, 110.67],
           "value": "滑块靠上"
         },
         {
           "label": "水平滚动条",
+          "english": "Horizontal scrollbar",
           "rect": [7.33, 166.67, 350.67, 14.0],
           "value": "滑块靠左"
         }
@@ -252,61 +264,73 @@
       "controls": [
         {
           "label": "关闭",
+          "english": "Close",
           "rect": [630.67, 7.33, 20.0, 20.0],
           "value": "红底，白色叉"
         },
         {
           "label": "输入框",
+          "english": "Entry field",
           "rect": [7.33, 30.0, 488.0, 26.0],
           "value": "1，全选"
         },
         {
           "label": "表格带向右箭头",
+          "english": "Table and right arrow",
           "rect": [501.33, 34.67, 15.33, 16.0],
           "value": "亮"
         },
         {
           "label": "表格带弯箭头",
+          "english": "Table and bent arrow",
           "rect": [527.33, 34.67, 15.33, 16.0],
           "value": "亮"
         },
         {
           "label": "X / Y 箭头",
+          "english": "X / Y arrows",
           "rect": [553.33, 34.67, 15.33, 16.0],
           "value": "灰"
         },
         {
           "label": "网格和双向箭头",
+          "english": "Grid and double arrow",
           "rect": [579.33, 34.67, 15.33, 16.0],
           "value": "亮"
         },
         {
           "label": "回转箭头",
+          "english": "Return arrow",
           "rect": [605.33, 34.67, 15.33, 16.0],
           "value": "灰"
         },
         {
           "label": "对勾",
+          "english": "Check mark",
           "rect": [631.33, 34.67, 15.33, 16.0],
           "value": "灰"
         },
         {
           "label": "单元格区",
+          "english": "Cell area",
           "rect": [7.33, 56.0, 630.67, 266.67],
           "value": "首格有值，其余可见格为空"
         },
         {
           "label": "首格",
+          "english": "First cell",
           "rect": [7.33, 56.0, 62.0, 17.33],
           "value": "1.00，深边"
         },
         {
           "label": "垂直滚动条",
+          "english": "Vertical scrollbar",
           "rect": [638.0, 56.0, 14.0, 266.67],
           "value": "滑块靠上"
         },
         {
           "label": "水平滚动条",
+          "english": "Horizontal scrollbar",
           "rect": [7.33, 322.67, 630.67, 14.0],
           "value": "滑块靠左"
         }
@@ -363,11 +387,13 @@
       "controls": [
         {
           "label": "关闭",
+          "english": "Close",
           "rect": [350.67, 7.33, 20.0, 20.0],
           "value": "灰底"
         },
         {
           "label": "输入框",
+          "english": "Entry field",
           "rect": [7.33, 30.0, 208.0, 26.0],
           "value": "1，深底"
         }
@@ -465,5 +491,6 @@
       "result": "表格关闭，仍选中这个图表。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和控件读数来自简体中文版。"
 }

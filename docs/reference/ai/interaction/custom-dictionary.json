@@ -56,32 +56,38 @@
     {
       "label": "词条",
       "rect": [81.33, 52.0, 228.0, 21.33],
-      "value": "空，白底，蓝框"
+      "value": "空，白底，蓝框",
+      "english": "Entry"
     },
     {
       "label": "词条列表",
       "rect": [81.33, 82.67, 228.0, 148.67],
-      "value": "空"
+      "value": "空",
+      "english": "Entry list"
     },
     {
       "label": "添加",
       "rect": [324.0, 52.0, 92.67, 21.33],
-      "value": "灰显"
+      "value": "灰显",
+      "english": "Add"
     },
     {
       "label": "删除",
       "rect": [324.0, 82.67, 92.67, 21.33],
-      "value": "灰显"
+      "value": "灰显",
+      "english": "Delete"
     },
     {
       "label": "更改",
       "rect": [324.0, 114.0, 92.67, 21.33],
-      "value": "灰显"
+      "value": "灰显",
+      "english": "Change"
     },
     {
       "label": "完成",
       "rect": [324.0, 144.67, 92.67, 26.67],
-      "value": "可用"
+      "value": "可用",
+      "english": "Done"
     }
   ],
   "layout": [
@@ -109,5 +115,6 @@
       "result": "对话框关闭，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

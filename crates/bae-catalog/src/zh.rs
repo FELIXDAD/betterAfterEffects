@@ -159,6 +159,7 @@ pub(crate) const MENU_ZH: &[(&str, &str)] = &[
     ("Video...", "视频..."),
     ("3D...", "3D…"),
     ("Scripting & Expressions...", "脚本和表达式..."),
+    ("Plug-in & Script Folders...", "插件和脚本文件夹..."),
     ("Paste Mocha Mask", "Paste Mocha Mask"),
     // Composition
     ("Composition Settings...", "合成设置..."),

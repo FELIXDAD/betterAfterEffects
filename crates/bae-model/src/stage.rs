@@ -1005,6 +1005,17 @@ impl Stage {
         self.redo.get(author).is_some_and(|s| !s.is_empty())
     }
 
+    /// What `author` did, step by step: the labels of what can be undone, the oldest first, and of
+    /// what was undone and can be done again, the next one first.
+    pub fn steps(&self, author: &AuthorId) -> [Vec<&str>; 2] {
+        let done = self.undo.get(author).into_iter().flatten();
+        let undone = self.redo.get(author).into_iter().flatten().rev();
+        [
+            done.map(|step| step.label.as_str()).collect(),
+            undone.map(|step| step.label.as_str()).collect(),
+        ]
+    }
+
     /// Label of the step [`Stage::undo`] would revert.
     pub fn undo_label(&self, author: &AuthorId) -> Option<&str> {
         self.undo.get(author)?.last().map(|e| e.label.as_str())

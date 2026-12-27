@@ -4,7 +4,7 @@
 //!
 //! A number that is dragged and a color that is picked only show (`live_preview`) until they are
 //! let go of: that is one command.
-// Covers in part: `ai:panel/AdobeTransformObjects1`: size without strokes, no options of live shapes
+// Covers in part: `ai:panel/AdobeTransformObjects1`: size without strokes, corners of a kind are one for all four
 // Covers in part: `ai:panel/AdobeAlignObjects2`: to the selection and to the first artboard, no key object, not by what texts cover
 // Covers in part: `ai:panel/Adobe Stroke Palette`: weight, cap, corner, limit, side and dashes; no arrowheads and profiles
 // Covers in part: `ai:panel/AdobePathfinderPalette1`: no Outline, no compound shapes, no options and trap
@@ -26,6 +26,7 @@ use serde_json::{Value as Json, json};
 
 use crate::canvas::select::Frame;
 use crate::i18n::tr;
+use crate::live::Live;
 use crate::state::{self, SharedDraw};
 use crate::windows::unit;
 
@@ -142,9 +143,19 @@ impl Seen {
         out
     }
 
+    /// The paths and texts in it.
+    pub fn painted(&self) -> &[PrimPath] {
+        &self.painted
+    }
+
     /// The box around it.
     pub fn frame(&self) -> Option<Frame> {
         self.frame
+    }
+
+    /// Where the rulers begin.
+    pub fn zero(&self) -> [f64; 2] {
+        self.zero
     }
 
     fn token(&self, attr: &str) -> Option<&str> {
@@ -181,6 +192,7 @@ pub struct Selected {
     frame: Option<Frame>,
     /// The command that is being shown.
     shown: Option<Json>,
+    live: Live,
     /// Where all was before a number began to be dragged.
     before: Option<Frame>,
     /// Width and height go together.
@@ -200,6 +212,7 @@ impl Selected {
             seen: Arc::default(),
             frame: None,
             shown: None,
+            live: Live::default(),
             before: None,
             linked: false,
             to_artboard: false,
@@ -546,6 +559,15 @@ impl Side for Selected {
     fn own(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, part: &Part) -> bool {
         match part.id {
             "origin" => self.nine_points(ui),
+            "shape" => {
+                let paths = self.seen.painted.clone();
+                let units = crate::windows::unit(cx, "length");
+                let unit = |name: &str| match name {
+                    "length" => units,
+                    name => Unit::of(name),
+                };
+                self.live.ui(ui, cx, &paths, unit);
+            }
             "fill" | "stroke" => self.paint(ui, cx, part.id, part.name.get()),
             _ => return false,
         }
@@ -586,6 +608,8 @@ impl Side for Document {
         match control.id {
             "units" => Is::Now(Shown::Text(query::units(cx.stage, &drawing))),
             "rulers" => Is::Now(Shown::On(state.rulers)),
+            "smart_guides" => Is::Now(Shown::On(state.guides.lines)),
+            "snap_point" => Is::Now(Shown::On(state.guides.points)),
             "document_setup" | "preferences" | "guide_preferences" | "edit_artboards" => {
                 Is::Now(Shown::On(false))
             }
@@ -612,6 +636,8 @@ impl Side for Document {
                 );
             }
             ("rulers", ..) => cx.invoke(crate::canvas::ids::RULERS),
+            ("smart_guides", ..) => cx.invoke(crate::canvas::ids::SMART_GUIDES),
+            ("snap_point", ..) => cx.invoke(crate::canvas::ids::SNAP_TO_POINT),
             ("artboard", Shown::Text(board), _) => {
                 if let Ok(board) = PrimPath::new(&board) {
                     self.go_to(cx, board);

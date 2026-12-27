@@ -125,7 +125,7 @@ pub(super) fn popup_well(
                 .map(|o| (!o.starts_with("(-")).then_some(o.as_str()))
                 .collect();
             let selected = usize::try_from(current - 1).ok();
-            bae_ui::native_menu::list(&lines, selected)
+            bae_ui::native_menu::list(&lines, selected, |_| true)
         };
         match bae_ui::native_menu::instead_of_popup(ui, popup, below, lines) {
             bae_ui::native_menu::Outcome::Draw => {}

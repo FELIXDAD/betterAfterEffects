@@ -8,6 +8,7 @@
 //! does nothing. Esc cancels (egui's DragAndDrop drops the payload).
 
 use std::any::Any;
+use std::path::{Path, PathBuf};
 
 use bae_model::PrimPath;
 use egui::{
@@ -19,6 +20,26 @@ use egui::{
 /// order). Whoever has room for them takes them: a comp, a folder, a sequence.
 #[derive(Clone, Debug)]
 pub struct ItemDrag(pub Vec<PrimPath>);
+
+const FILES_TAKEN: &str = "bae-ui.dropped-files-taken";
+
+/// A panel takes the files dropped on the window in this frame.
+pub fn take_files(ctx: &Context) {
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data_mut(|d| d.insert_temp(Id::new(FILES_TAKEN), pass));
+}
+
+/// The first file dropped in this frame that `opens` and no panel took: the window opens it.
+pub fn untaken_file(ctx: &Context, opens: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    let pass = ctx.cumulative_pass_nr();
+    if ctx.data(|d| d.get_temp::<u64>(Id::new(FILES_TAKEN))) == Some(pass) {
+        return None;
+    }
+    ctx.input(|i| {
+        let mut files = i.raw.dropped_files.iter().map(|f| f.path().to_owned());
+        files.find(|p| opens(p))
+    })
+}
 
 /// The outline that follows the pointer.
 #[derive(Clone, Copy, Debug, PartialEq)]

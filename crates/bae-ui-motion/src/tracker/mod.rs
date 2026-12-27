@@ -3,8 +3,6 @@ pub(crate) mod camera;
 mod dialogs;
 mod features;
 mod gpu;
-#[cfg(windows)]
-pub use gpu::prepare_distribution;
 mod menu;
 pub(crate) use menu::{track_this_property, trackable_selection};
 pub(crate) mod overlay;

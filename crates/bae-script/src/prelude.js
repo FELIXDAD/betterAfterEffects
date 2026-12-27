@@ -2726,6 +2726,14 @@
     },
     get linearBlending() { return H("projectSettings").linearBlending; },
     set linearBlending(v) { H("setProjectSettings", { linearBlending: !!v }); },
+    // 0: Adobe's, 1: OCIO.
+    get colorManagementSystem() { return H("projectSettings").ocio ? 1 : 0; },
+    set colorManagementSystem(v) {
+      if (v !== 0 && v !== 1) badValue("colorManagementSystem", NOT_AN_ENUM);
+      H("setProjectSettings", { ocio: v === 1 });
+    },
+    get ocioConfigurationFile() { return H("projectSettings").ocioConfiguration; },
+    set ocioConfigurationFile(v) { H("setProjectSettings", { ocioConfiguration: String(v) }); },
     get workingSpace() { return H("projectSettings").workingSpace; },
     // One it does not know is None to AE too, without a word.
     set workingSpace(v) {

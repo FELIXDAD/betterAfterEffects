@@ -98,62 +98,74 @@
     {
       "label": "ff、fi、ffi 连字",
       "rect": [33.33, 78.0, 12.0, 12.0],
-      "value": "已选，蓝色"
+      "value": "已选，蓝色",
+      "english": "ff, fi, ffi ligatures"
     },
     {
       "label": "ff、fl、ffl 连字",
       "rect": [33.33, 102.67, 12.0, 12.0],
-      "value": "已选"
+      "value": "已选",
+      "english": "ff, fl, ffl ligatures"
     },
     {
       "label": "智能引号",
       "rect": [33.33, 128.0, 12.0, 12.0],
-      "value": "已选"
+      "value": "已选",
+      "english": "Smart Quotes"
     },
     {
       "label": "智能空格",
       "rect": [33.33, 153.33, 12.0, 12.0],
-      "value": "已选"
+      "value": "已选",
+      "english": "Smart Spaces"
     },
     {
       "label": "全角、半角破折号",
       "rect": [188.0, 78.0, 12.0, 12.0],
-      "value": "已选"
+      "value": "已选",
+      "english": "Em and en dashes"
     },
     {
       "label": "省略号",
       "rect": [188.0, 102.67, 12.0, 12.0],
-      "value": "未选"
+      "value": "未选",
+      "english": "Ellipses"
     },
     {
       "label": "专业分数符号",
       "rect": [188.0, 128.0, 12.0, 12.0],
-      "value": "未选"
+      "value": "未选",
+      "english": "Expert Fractions"
     },
     {
       "label": "仅所选文本",
       "rect": [33.33, 223.33, 12.67, 12.67],
-      "value": "已选"
+      "value": "已选",
+      "english": "Selected Text Only"
     },
     {
       "label": "整个文档",
       "rect": [188.0, 223.33, 13.33, 13.33],
-      "value": "未选"
+      "value": "未选",
+      "english": "Entire Document"
     },
     {
       "label": "报告结果",
       "rect": [33.33, 280.0, 12.0, 12.0],
-      "value": "已选"
+      "value": "已选",
+      "english": "Report Results"
     },
     {
       "label": "确定",
       "rect": [183.33, 274.0, 92.67, 26.0],
-      "value": "粗框"
+      "value": "粗框",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [280.0, 274.0, 92.67, 26.0],
-      "value": "可用"
+      "value": "可用",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -181,5 +193,6 @@
       "result": "对话框关闭，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

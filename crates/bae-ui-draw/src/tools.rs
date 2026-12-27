@@ -1,5 +1,5 @@
 //! The Tools panel, and which of its tools is in use.
-// Covers in part: `ai:menu/Adobe Advanced Toolbar Menu`: only the selection tools, the pen, shapes, the tools that turn and scale, the eyedropper, artboards, type, hand and zoom do something, the basic toolbar and toolbars of one's own are missing
+// Covers in part: `ai:menu/Adobe Advanced Toolbar Menu`: only the selection tools, the pen and the anchor tools, scissors, pencil and paintbrush, the shape builder, shapes, the tools that turn and scale, the eyedropper, artboards, type, hand and zoom do something, the basic toolbar and toolbars of one's own are missing
 
 use bae_ui::{Binding, PanelContext, PanelSpawn};
 use bae_ui_panels::table::{Is, Part, Side, Step, Value as Shown, Window, tool_keys};
@@ -22,6 +22,13 @@ pub enum Tool {
     DirectSelection,
     GroupSelection,
     Pen,
+    AddAnchor,
+    DeleteAnchor,
+    AnchorPoint,
+    Scissors,
+    Pencil,
+    Paintbrush,
+    ShapeBuilder,
     // Covers in part: `ai:tool/Adobe Scroll Tool`: not compared with Illustrator in a window yet
     Hand,
     // Covers in part: `ai:tool/Adobe Zoom Tool`: not compared with Illustrator in a window yet, no frame around what is to be seen
@@ -73,6 +80,13 @@ impl Tool {
             "direct_selection" => Tool::DirectSelection,
             "group_selection" => Tool::GroupSelection,
             "pen" => Tool::Pen,
+            "add_anchor" => Tool::AddAnchor,
+            "delete_anchor" => Tool::DeleteAnchor,
+            "anchor_point" => Tool::AnchorPoint,
+            "scissors" => Tool::Scissors,
+            "pencil" => Tool::Pencil,
+            "paintbrush" => Tool::Paintbrush,
+            "shape_builder" => Tool::ShapeBuilder,
             "hand" => Tool::Hand,
             "zoom" => Tool::Zoom,
             "rectangle" => Tool::Rectangle,

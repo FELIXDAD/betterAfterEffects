@@ -133,7 +133,8 @@ impl AppModule for ShellModule {
         let feed: Arc<dyn bae_ui::agent::AgentFeed> = Arc::new(
             crate::agent_feed::BaeAgentFeed::new(audit.clone())
                 .with_endpoint(service.clone())
-                .with_take_overs(taken.clone()),
+                .with_take_overs(taken.clone())
+                .with_crafts(app.registry::<dyn bae_ui::Craft>()),
         );
         app.insert_resource(taken);
         app.insert_resource(audit);
@@ -148,13 +149,22 @@ impl AppModule for ShellModule {
         // The switch that greys what would change a project the user may
         // only read (menus, panel values, viewer tools).
         app.insert_resource(bae_ui::ProjectReadOnly::default());
-        let badge: Arc<dyn bae_ui::ToolbarBadge> = Arc::new(crate::collab::Badge);
+        let badge: Arc<dyn bae_ui::ToolbarBadge> =
+            Arc::new(crate::collab::Badge(app.registry::<dyn bae_ui::Craft>()));
         app.insert_resource(badge);
+        // The menus every program has. (A module registers those of its own.)
+        bae_ui::menu::register_mnemonics(&[
+            ("文件", 'F'),
+            ("编辑", 'E'),
+            ("视图", 'V'),
+            ("帮助", 'H'),
+        ]);
     }
 
     fn finish(&self, app: &mut AppBuilder) {
         // After Effects' script panels and extensions work on compositions.
-        if app.resource::<bae_ui_motion::SharedSession>().is_some() {
+        let crafts = app.registry::<dyn bae_ui::Craft>();
+        if crafts.contains(bae_ui::workspace::MOTION) {
             builtin_scripts::register(app);
             crate::cep::install(app);
         }
@@ -164,6 +174,7 @@ impl AppModule for ShellModule {
             Arc::new(mac_panels::NotificationWarmUp),
         );
         ui::register_panels(app);
+        bae_ui_panels::project::elsewhere::register(app);
         // BAE's own menu entries (History and Agent panels, Agent workspace),
         // registered next to the AE menus the motion workspace contributes.
         let owner = app.current_owner();
@@ -280,6 +291,10 @@ enum UserEvent {
     /// The default app for After Effects projects was read (Preferences ▸
     /// File Association).
     AepDefault(crate::file_association::AepDefault),
+    /// Plug-ins and scripts lie where BAE does not look for them.
+    Misplaced(crate::misplaced::Misplaced),
+    /// The plug-in and script folders were read, or searched again (Preferences).
+    Folders(crate::folders::Told),
     AexDialog(Box<Result<bae_aex::effect::dialog::Changes, String>>),
     /// An AE plug-in waits for a script to be run ([`bae_aex::effect::scripts`]): that is
     /// done with the idle time after every event.
@@ -334,6 +349,21 @@ fn measure_cache_volume(proxy: Proxy, dir: std::path::PathBuf) {
                 let _ = proxy.send_event(UserEvent::CacheVolume { dir, free });
             }
         });
+}
+
+/// Looks for plug-ins and scripts in the wrong place, once BAE has started.
+fn look_for_misplaced(proxy: Proxy, dirs: AppDirs) {
+    let looked = std::thread::Builder::new()
+        .name("bae-misplaced".into())
+        .spawn(move || {
+            std::thread::sleep(Duration::from_secs(3));
+            if let Some(found) = crate::misplaced::Misplaced::find_untold(&dirs) {
+                let _ = proxy.send_event(UserEvent::Misplaced(found));
+            }
+        });
+    if let Err(e) = looked {
+        tracing::warn!("not looked for plug-ins in the wrong place: {e}");
+    }
 }
 
 /// A smoke test stops as failed if no frame completes for this long.
@@ -406,6 +436,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
                     .map(std::path::absolute)
                     .collect::<std::io::Result<Vec<_>>>()
                     .and_then(|paths| {
+                        let paths = crate::elsewhere::with_show(paths, global.show.as_deref());
                         bae_platform::single_instance::forward(&dirs.state, INSTANCE, &paths)
                     });
                 return match forwarded {
@@ -544,11 +575,14 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         }
     });
     // `bae Film.aep` (and double-clicking one): read like File > Open
-    // Project, on a worker once the window is up.
+    // Project, on a worker once the window is up. (Another program's in a package to try, too:
+    // the user hears that it is a copy.)
     let startup_ae = global
         .open
         .first()
-        .filter(|p| files::opens_as_ae(p) || files::opens_as_premiere(p))
+        .filter(|p| {
+            files::opens_as_ae(p) || files::opens_as_premiere(p) || bae_host::files::leaves_alone(p)
+        })
         .map(|p| open_files_invocation(std::slice::from_ref(p)));
     if let Some(path) = startup.filter(|_| startup_ae.is_none()) {
         if global.open.len() > 1 {
@@ -620,7 +654,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
             Proxy::new(proxy.clone()),
             prefs.current().preview_cache_dir(&dirs.cache),
         );
-        app.insert_resource(bae_ui_motion::disk_frames::DiskFrames::new(
+        app.insert_resource(bae_ui_panels::disk_frames::DiskFrames::new(
             dirs.cache.clone(),
             &prefs,
         ));
@@ -636,9 +670,6 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     document.set_display_name(prefs.current().str(bae_prefs::keys::COLLABORATOR_NAME));
     apply_collab_prefs(&mut document, &prefs.current());
     let mut workspace = Workspace::new(&mut app, workbench_state);
-    if let Some(session) = app.resource::<bae_ui_motion::SharedSession>() {
-        session.lock().use_system_clipboard();
-    }
     workspace.restore_project_workspace(&document);
     #[cfg(target_os = "macos")]
     workspace.set_standard_system_shortcuts(
@@ -655,8 +686,24 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         workspace.start_without_project();
     }
 
+    let folders = crate::folders::Searcher::new(&app, {
+        let proxy = Proxy::new(proxy.clone());
+        move |told| {
+            let _ = proxy.send_event(UserEvent::Folders(told));
+        }
+    });
+    if let Some(folders) = folders.clone() {
+        prefs.subscribe(move |p| {
+            let now = crate::folders::added(p);
+            if now != bae_aex::added_folders() {
+                folders.search(now);
+            }
+        });
+    }
     let mut shell = Shell {
         aex_dialog: false,
+        folders,
+        folders_tried: false,
         aex_questions: None,
         app,
         proxy: Proxy::new(proxy),
@@ -709,6 +756,11 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         drawing: Duration::ZERO,
         reading: None,
         join_read: false,
+        asked: global.show.as_deref().and_then(|what| {
+            let place = std::path::absolute(global.open.first()?).ok()?;
+            let what = bae_model::PrimPath::new(what).ok()?;
+            Some(crate::elsewhere::Asked::new(what, place))
+        }),
         merging: None,
         merge_preview: None,
         lines_menu: None,
@@ -719,6 +771,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         editing_told: crate::collab::EditingTold::default(),
         editing_notice_at: None,
         plugin_failures: Default::default(),
+        misplaced: None,
         collab_client: None,
         #[cfg(any(target_os = "macos", windows))]
         cep: Default::default(),
@@ -752,13 +805,13 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         if *bae_platform::product() == bae_platform::BAE {
             crate::file_association::register_open_with();
         }
+        if let Some(dirs) = shell.app.resource::<AppDirs>() {
+            crate::elsewhere::remember_this(dirs);
+            look_for_misplaced(shell.proxy.clone(), dirs.clone());
+        }
         shell.start_agent_endpoint();
         // Illustrator's panel puts artwork into a composition.
-        if shell
-            .app
-            .resource::<bae_ui_motion::SharedSession>()
-            .is_some()
-        {
+        if shell.workspace.crafts().contains(bae_ui::workspace::MOTION) {
             shell.start_illustrator_link();
         }
         shell.emergency = Some(crate::emergency::Emergency::install(
@@ -856,10 +909,16 @@ impl SmokeTest {
 
 struct Shell {
     aex_dialog: bool,
+    /// Preferences ▸ Plug-in & Script Folders.
+    folders: Option<crate::folders::Searcher>,
+    /// A search there took folders that are not kept yet.
+    folders_tried: bool,
     /// The thread that asks AE plug-ins about the user's changes.
     aex_questions: Option<std::sync::mpsc::Sender<aex_dialog::Question>>,
     /// File ▸ Collaborate ▸ Join: share the project being read once it is open.
     join_read: bool,
+    /// What another program of the family wants to be seen here.
+    asked: Option<crate::elsewhere::Asked>,
     /// The offline merge being summarized on a worker.
     merging: Option<std::sync::mpsc::Receiver<Result<bae_sync::MergeSummary, bae_sync::SyncError>>>,
     /// The merge dialog's preview being worked out.
@@ -883,6 +942,8 @@ struct Shell {
     editing_notice_at: Option<Instant>,
     /// Plug-ins that could not be loaded and the user has not looked at.
     plugin_failures: crate::plugin_failures::PluginFailures,
+    /// Plug-ins and scripts in the wrong place that the user was not told of yet.
+    misplaced: Option<crate::misplaced::Misplaced>,
     /// This installation's ID in shared folders (read when first sharing).
     collab_client: Option<bae_sync::ClientId>,
     /// Preferences and the generation last applied.
@@ -1129,7 +1190,7 @@ impl Shell {
             }
             if let Some(disk) = self
                 .app
-                .resource::<Arc<bae_ui_motion::disk_frames::DiskFrames>>()
+                .resource::<Arc<bae_ui_panels::disk_frames::DiskFrames>>()
             {
                 tasks.push(disk.clone());
             }
@@ -1188,7 +1249,7 @@ impl Shell {
         egui_winit::update_viewport_info(&mut viewport_info, &egui_ctx, &window, true);
         let mut renderer = UiRenderer::new(&gpu, surface.sdr_format());
         renderer.set_output(&gpu, surface.format(), surface.color_space());
-        bae_ui_motion::set_extended_display(extended_display(surface.color_space()));
+        tell_screen(&self.app, surface.color_space());
 
         // Native open panels for modules (File > Import …), owned by the window;
         // none in smoke tests (they must never block).
@@ -1209,15 +1270,9 @@ impl Shell {
                     .unwrap()
                     .send_event(UserEvent::Illustrator(ask));
             });
-            self.app.insert_resource(works.clone());
-            if let Some(session) = self.app.resource::<bae_ui_motion::SharedSession>() {
-                let session = session.downgrade();
-                self.app
-                    .insert_resource(bae_ui_motion::artwork::Paster::new(move |placement| {
-                        if let Some(session) = session.upgrade() {
-                            works.add(bae_ui_motion::artwork::work(placement, session));
-                        }
-                    }));
+            self.app.insert_resource(works);
+            for part in bae_ui::shell_part::parts(&self.app) {
+                part.in_window(&mut self.app);
             }
             // Scripts' system dialogs in a session (a CEP page's `evalScript`).
             if let Some(desktop) = self
@@ -1355,6 +1410,16 @@ impl Shell {
                     self.workspace.alert(PendingAlert::new(alert));
                 }
             }
+            crate::misplaced::SHOW => {
+                self.set_notice(String::new());
+                if let Some(folder) = inv.params.get("path").and_then(|p| p.as_str()) {
+                    let folder = std::path::Path::new(folder);
+                    if let Err(e) = std::fs::create_dir_all(folder) {
+                        tracing::warn!("{}: {e}", folder.display());
+                    }
+                    bae_platform::reveal(folder);
+                }
+            }
             bae_ui_artwork::unlike::SHOW => {
                 self.set_notice(String::new());
                 if let Some(alert) = bae_ui_artwork::unlike::shown(&inv.params) {
@@ -1396,6 +1461,7 @@ impl Shell {
                 }
             }
             ids::HELP => self.not_taken(&inv),
+            ids::SHOW => self.show_elsewhere(&inv),
             ids::NOTICE => {
                 if let Some(text) = inv.params["text"].as_str() {
                     self.say(text.to_owned(), inv.params["log"].as_str());
@@ -1410,7 +1476,11 @@ impl Shell {
                     if let Some(taken) = self.app.resource::<Arc<crate::agent_feed::TakeOvers>>() {
                         taken.record(&notes);
                     }
-                    let text = crate::ui::edit_notice(self.document.stage(), &notes);
+                    let text = crate::ui::edit_notice(
+                        &self.app.registry::<dyn bae_ui::Craft>(),
+                        self.document.stage(),
+                        &notes,
+                    );
                     // The drag that started “… is editing …” ending does not
                     // clear it.
                     let editing_notice = self
@@ -2131,6 +2201,7 @@ impl Shell {
             .map(bae_ui::presence::Collaborators::get)
             .unwrap_or_default();
         if let Some(text) = crate::collab::editing_notice(
+            &self.app.registry::<dyn bae_ui::Craft>(),
             self.document.stage(),
             &presence.editing_props,
             &others,
@@ -2281,7 +2352,7 @@ impl Shell {
             self.floats.borrow_mut().set_color(surface_color(&prefs));
             view.renderer
                 .set_output(&view.gpu, view.surface.format(), view.surface.color_space());
-            bae_ui_motion::set_extended_display(extended_display(view.surface.color_space()));
+            tell_screen(&self.app, view.surface.color_space());
         }
         self.document.set_undo_limit(prefs.levels_of_undo());
         // Show Collaborators' Pointers may have changed.
@@ -2447,6 +2518,7 @@ impl Shell {
         if let Some(touch) = self.document.take_agent_touch() {
             let time = craft.and_then(|c| c.selection().time).unwrap_or_default();
             for pointer in crate::collab::agent_pointer(
+                &self.app.registry::<dyn bae_ui::Craft>(),
                 self.document.stage(),
                 &touch,
                 time,
@@ -2584,7 +2656,20 @@ impl Shell {
         if self.workspace.take_aep_query() {
             requests.push(crate::file_association::QUERY.to_owned());
         }
+        // Cancelled after a search with folders that are not kept.
+        if self.folders_tried && !self.workspace.preferences_open() {
+            self.folders_tried = false;
+            let kept = crate::folders::added(&self.prefs.current());
+            if kept != bae_aex::added_folders()
+                && let Some(folders) = &self.folders
+            {
+                folders.search(kept);
+            }
+        }
         for request in requests {
+            if self.run_folders_request(&request) {
+                continue;
+            }
             #[cfg(windows)]
             let parent = self
                 .view
@@ -2678,6 +2763,49 @@ impl Shell {
                 }
             }
         }
+    }
+
+    /// Runs `request` if it is one of Preferences ▸ Plug-in & Script Folders. Folders added or
+    /// removed count from OK on, or as soon as they are searched.
+    fn run_folders_request(&mut self, request: &str) -> bool {
+        use crate::folders::{self, ADD, AGAIN, LIST, OPEN, REMOVE};
+        let Some(searcher) = self.folders.clone() else {
+            return false;
+        };
+        let draft = self.workspace.settings_draft();
+        let changed = match request {
+            LIST => None,
+            AGAIN => {
+                searcher.search(folders::added(draft));
+                self.folders_tried = true;
+                return true;
+            }
+            OPEN => {
+                if let Some(folder) = self.workspace.chosen_folder() {
+                    searcher.open(&folder);
+                }
+                None
+            }
+            REMOVE => {
+                let folder = self.workspace.chosen_folder();
+                folder.map(|f| folders::without(draft, &f))
+            }
+            ADD => {
+                let mut dialog = rfd::FileDialog::new();
+                if let Some(view) = &self.view {
+                    dialog = dialog.set_parent(&*view.window);
+                }
+                dialog.pick_folder().map(|f| folders::with(draft, &f))
+            }
+            _ => return false,
+        };
+        if let Some(text) = changed {
+            self.workspace
+                .set_setting(bae_prefs::keys::ADDED_FOLDERS, text);
+        }
+        searcher.list(folders::added(self.workspace.settings_draft()));
+        self.request_redraw();
+        true
     }
 
     /// Preferences ▸ Appearance ▸ Skin ▸ Import…: a skin file becomes a
@@ -2799,6 +2927,26 @@ impl Shell {
         }
     }
 
+    /// Plug-ins and scripts in the wrong place, once nothing else is said and neither Home nor a
+    /// dialog covers it: it is said only once.
+    fn show_misplaced(&mut self) {
+        let free = self.view.as_ref().is_some_and(|v| v.status.is_free())
+            && !self.workspace.modal_open(self.app.resources());
+        let Some(found) = self.misplaced.take_if(|_| free) else {
+            return;
+        };
+        let (text, action) = found.notice();
+        tracing::info!("{text}");
+        self.set_notice(text);
+        if let Some(view) = &mut self.view {
+            view.status.notice_action = Some(action);
+        }
+        if let Some(dirs) = self.app.resource::<AppDirs>().cloned() {
+            std::thread::spawn(move || found.told(&dirs));
+        }
+        self.request_redraw();
+    }
+
     /// A GPU allocation failed (once per run): caches already gave memory
     /// back, BAE goes on; the user learns why frames may have gone missing.
     fn show_gpu_memory_notice(&mut self) {
@@ -2867,6 +3015,53 @@ impl Shell {
         }
     }
 
+    /// No workspace here shows it ([`ids::SHOW`]): the program does that is for it.
+    fn show_elsewhere(&mut self, inv: &Invocation) {
+        let what = inv.params["path"].as_str();
+        let what = what.and_then(|p| bae_model::PrimPath::new(p).ok());
+        let stage = self.document.stage();
+        let program = what
+            .as_ref()
+            .and_then(|what| crate::elsewhere::program_of(stage, what))
+            .filter(|program| *program != bae_platform::product());
+        let (Some(what), Some(program)) = (what, program) else {
+            self.not_taken(inv);
+            return;
+        };
+        let dirs = self.app.resource::<AppDirs>();
+        let place = self.document.location();
+        if let Err(why) = crate::elsewhere::open(dirs, program, place, &what) {
+            self.workspace.alert(why);
+        }
+    }
+
+    /// Shows what another program asked for, once it is in the project.
+    fn show_asked(&mut self) {
+        use crate::elsewhere::Then;
+        let Some(asked) = &mut self.asked else {
+            return;
+        };
+        let (open, stage) = (self.document.location(), self.document.stage());
+        match asked.now(open, stage, Instant::now()) {
+            Then::NotOpen => {}
+            Then::Show(what) => {
+                let params = serde_json::json!({ "path": what });
+                self.pending
+                    .push(Invocation::with_params(ids::SHOW, params));
+                self.asked = None;
+                self.request_redraw();
+            }
+            Then::Wait => {
+                let look = Instant::now() + Duration::from_millis(200);
+                self.repaint_at = Some(self.repaint_at.map_or(look, |at| at.min(look)));
+            }
+            Then::GiveUp => {
+                self.asked = None;
+                self.set_notice(tr(crate::elsewhere::NOT_THERE).to_owned());
+            }
+        }
+    }
+
     /// Nothing took `inv`: it did nothing.
     fn not_taken(&mut self, inv: &Invocation) {
         match self.workspace.not_taken(&self.app, inv) {
@@ -2931,7 +3126,7 @@ impl Shell {
         }
         #[cfg(target_os = "macos")]
         if matches!(event, WindowEvent::DoubleTapGesture { .. }) {
-            bae_ui_motion::request_smart_zoom(&view.egui_ctx);
+            bae_ui::gestures::request_smart_zoom(&view.egui_ctx);
         }
         let (response, before) = feed_event(
             &mut f.state,
@@ -3119,14 +3314,12 @@ impl Shell {
     /// A plug-in busy rendering gets it on a later tick.
     #[cfg(any(target_os = "macos", windows))]
     fn run_aex_idle(&mut self) {
-        let active = self
-            .app
-            .resource::<bae_ui_motion::SharedSession>()
-            .and_then(|s| s.lock().active_comp.clone());
         let stamp = self.document.stage().revision();
-        let facts = active
-            .as_ref()
-            .and_then(|c| bae_render::eval::comp_facts(self.document.stage(), c));
+        let crafts = self.workspace.crafts().snapshot();
+        let facts = crafts
+            .iter()
+            .filter_map(|e| e.item().selection().open)
+            .find_map(|c| bae_render::eval::comp_facts(self.document.stage(), &c));
         let mut changed = false;
         bae_aex::effect::idle(facts.as_ref(), stamp, &mut |plugin, source| {
             let inv = Invocation::with_params(
@@ -3475,13 +3668,11 @@ impl Shell {
                 let location = self.document.location().map(std::path::Path::to_owned);
                 self.offer_left_copy(location.as_deref());
                 let unread = report.as_ref().map(|r| r.entries.len());
-                if let Some(report) = report
-                    && let Some(shared) = self.app.resource::<bae_ui_motion::SharedDialogs>()
-                {
-                    let changed = report.changed_footage.clone();
-                    bae_ui_motion::check_opened_footage(self.app.resources(), changed);
-                    shared.ae_project_opened(report);
-                } else if let Some(n) = unread.filter(|n| *n > 0) {
+                let told = report.is_some_and(|report| {
+                    let parts = bae_ui::shell_part::parts(&self.app);
+                    parts.iter().any(|p| p.read_from_ae(&self.app, &report))
+                });
+                if let Some(n) = unread.filter(|n| *n > 0 && !told) {
                     let text = tr("Not read of the project: {n}. The log says which.");
                     self.set_notice(text.replace("{n}", &n.to_string()));
                 }
@@ -3718,6 +3909,7 @@ impl Shell {
         }
         self.show_plugin_notices();
         self.free_memory();
+        self.show_misplaced();
         self.show_undrawn_layer();
         self.show_gpu_memory_notice();
         self.show_storage_notice();
@@ -3804,7 +3996,7 @@ impl Shell {
         let output = view.egui_ctx.run_ui(input, |ui| {
             invocations = workspace.ui(ui, status, document, resources);
             // A project dropped where no panel took it opens (#866).
-            if let Some(path) = bae_ui_motion::import::untaken_project_drop(ui.ctx()) {
+            if let Some(path) = bae_ui::drag::untaken_file(ui.ctx(), files::opens_on_drop) {
                 invocations.extend(open_files_invocation(&[path]));
             }
             if let Some(path) = opening {
@@ -4136,10 +4328,10 @@ impl Shell {
         }
         if presented
             && let Some(report) = &mut self.play_report
-            && let Some(session) = self.app.resource::<bae_ui_motion::SharedSession>()
+            && let Some(craft) = self.workspace.craft()
         {
             let media = bae_render::footage::shared_media_library(&view.gpu);
-            match report.next(&mut self.document, session, media.as_deref()) {
+            match report.next(&mut self.document, &*craft, media.as_deref()) {
                 play_report::Next::Wait => {}
                 play_report::Next::Press(inv) => self.pending.push(inv),
                 play_report::Next::Done(text) => {
@@ -4637,7 +4829,7 @@ fn double_click_distance() -> Option<f32> {
 /// How often the window redraws while agents' tool calls run.
 const AGENT_REDRAW: Duration = Duration::from_millis(33);
 
-pub(crate) fn open_paths_invocation(paths: &[std::path::PathBuf]) -> Option<bae_ui::Invocation> {
+fn open_paths_invocation(app: &App, paths: &[std::path::PathBuf]) -> Option<Invocation> {
     // A project opens (an After Effects one too, as in AE); other files are
     // imported.
     if let Some(project) = paths.iter().find(|p| {
@@ -4650,10 +4842,8 @@ pub(crate) fn open_paths_invocation(paths: &[std::path::PathBuf]) -> Option<bae_
     } else if paths.is_empty() {
         None
     } else {
-        Some(bae_ui::Invocation::with_params(
-            bae_ui_motion::actions::ids::IMPORT_FILE,
-            serde_json::json!({"paths": paths}),
-        ))
+        let parts = bae_ui::shell_part::parts(app);
+        parts.iter().find_map(|part| part.import(paths))
     }
 }
 
@@ -4843,7 +5033,7 @@ impl ApplicationHandler<UserEvent> for Shell {
         match event {
             #[cfg(target_os = "macos")]
             WindowEvent::DoubleTapGesture { .. } => {
-                bae_ui_motion::request_smart_zoom(&view.egui_ctx);
+                bae_ui::gestures::request_smart_zoom(&view.egui_ctx);
                 view.window.request_redraw();
             }
             WindowEvent::CloseRequested => {
@@ -4883,8 +5073,22 @@ impl ApplicationHandler<UserEvent> for Shell {
             UserEvent::Illustrator(ask) => self.answer_illustrator(ask),
             // `about_to_wait` is next: once, also after several of these.
             UserEvent::Sync | UserEvent::AexScript => {}
+            // Said by the idle time that is next, or when nothing else is.
+            UserEvent::Misplaced(found) => self.misplaced = Some(found),
             UserEvent::AepDefault(state) => {
                 self.workspace.set_aep_default(&state);
+                self.request_redraw();
+            }
+            UserEvent::Folders(crate::folders::Told::List(folders)) => {
+                self.workspace.set_folders(&folders);
+                self.request_redraw();
+            }
+            UserEvent::Folders(crate::folders::Told::Searched(text)) => {
+                self.set_notice(text);
+                // (How many there are now.)
+                if self.workspace.preferences_open() {
+                    self.run_folders_request(crate::folders::LIST);
+                }
                 self.request_redraw();
             }
             #[cfg(target_os = "macos")]
@@ -5010,13 +5214,21 @@ impl ApplicationHandler<UserEvent> for Shell {
                     view.window.set_minimized(false);
                     view.window.focus_window();
                 }
+                let (mut paths, what) = crate::elsewhere::take_show(paths);
+                self.asked = what
+                    .zip(paths.first().cloned())
+                    .map(|(what, place)| crate::elsewhere::Asked::new(what, place));
+                let open = self.document.location();
+                if self.asked.as_ref().is_some_and(|asked| asked.is_in(open)) {
+                    paths.clear();
+                }
                 // A file command like File > Open: `dispatch` runs it through
                 // `view_state::run_file_command`, so the project's comps are restored.
                 // Home goes now, not a frame later.
                 if !paths.is_empty() {
                     self.workspace.project_opening();
                 }
-                if let Some(inv) = open_paths_invocation(&paths) {
+                if let Some(inv) = open_paths_invocation(&self.app, &paths) {
                     self.pending.push(inv);
                 }
             }
@@ -5078,6 +5290,7 @@ impl ApplicationHandler<UserEvent> for Shell {
         }
         self.step_agent_pointers();
         self.pump_sync();
+        self.show_asked();
         self.show_native_menu();
         #[cfg(any(target_os = "macos", windows))]
         {
@@ -5231,17 +5444,17 @@ fn surface_color(prefs: &bae_prefs::Preferences) -> SurfaceColorPreference {
     }
 }
 
-/// The viewers' frames for a window surface in `space`: float frames in the
+/// The viewers' frames are for a window surface in `space`: float frames in the
 /// display's extended range, 8-bit otherwise.
-fn extended_display(space: wgpu::SurfaceColorSpace) -> Option<bae_ui_motion::ExtendedDisplay> {
-    match space {
-        wgpu::SurfaceColorSpace::ExtendedSrgbLinear => {
-            Some(bae_ui_motion::ExtendedDisplay::LinearSrgb)
-        }
-        wgpu::SurfaceColorSpace::ExtendedDisplayP3 => {
-            Some(bae_ui_motion::ExtendedDisplay::DisplayP3)
-        }
+fn tell_screen(app: &App, space: wgpu::SurfaceColorSpace) {
+    use bae_ui::shell_part::ExtendedDisplay;
+    let extended = match space {
+        wgpu::SurfaceColorSpace::ExtendedSrgbLinear => Some(ExtendedDisplay::LinearSrgb),
+        wgpu::SurfaceColorSpace::ExtendedDisplayP3 => Some(ExtendedDisplay::DisplayP3),
         _ => None,
+    };
+    for part in bae_ui::shell_part::parts(app) {
+        part.screen(extended);
     }
 }
 

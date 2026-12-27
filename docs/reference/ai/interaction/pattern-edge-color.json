@@ -51,32 +51,38 @@
     {
       "label": "颜色",
       "rect": [81.33, 52.0, 130.0, 21.33],
-      "value": "中度蓝色"
+      "value": "中度蓝色",
+      "english": "Color"
     },
     {
       "label": "下拉框内色样",
       "rect": [84.67, 54.67, 16.0, 16.0],
-      "value": "中心 #4F4FFF"
+      "value": "中心 #4F4FFF",
+      "english": "Swatch in list"
     },
     {
       "label": "右侧独立色块",
       "rect": [221.33, 52.0, 21.33, 21.33],
-      "value": "中心 #0000FF，白边"
+      "value": "中心 #0000FF，白边",
+      "english": "Separate swatch on right"
     },
     {
       "label": "作为默认",
       "rect": [82.0, 84.0, 12.67, 12.0],
-      "value": "已勾选，灰显"
+      "value": "已勾选，灰显",
+      "english": "Set as default"
     },
     {
       "label": "确定",
       "rect": [53.33, 108.67, 92.67, 26.67],
-      "value": "蓝底"
+      "value": "蓝底",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [150.0, 108.67, 92.67, 26.67],
-      "value": "细边"
+      "value": "细边",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -107,5 +113,6 @@
       "result": "对话框关闭，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }
