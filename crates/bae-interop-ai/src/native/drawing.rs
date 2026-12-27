@@ -10,10 +10,12 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use bae_draw::{ColorMode, DrawingOutput, NewArt, NewArtboard, NewKind, NewMask, build, place};
+use bae_draw::{
+    ColorMode, DrawingOutput, NewArt, NewArtboard, NewEffect, NewKind, NewMask, build, place,
+};
 use bae_model::outline::{Anchor, Contour, Outline};
 use bae_model::{CommandError, PrimPath, TextDocument, Transaction, Value};
-use bae_vector::kurbo::{Affine, Point, Shape as _, Vec2};
+use bae_vector::kurbo::{Affine, BezPath, Point, Rect, Shape as _, Vec2};
 use bae_vector::{BlendMode, Gradient, GradientKind, LineCap, LineJoin};
 
 use super::look::{self, Ink, Look, Ramp, Setup};
@@ -391,7 +393,7 @@ impl<'d> Reader<'d> {
 
     fn object(&mut self, part: &Part, state: &mut State) -> Option<NewArt> {
         let number = self.count;
-        self.count += 1;
+        self.count += usize::from(!part.paired);
         let mut art = match part.kind {
             PartKind::Layer => self.layer(part, state),
             PartKind::Path | PartKind::Compound => self.path(part, state),
@@ -491,6 +493,7 @@ impl<'d> Reader<'d> {
             name: name.or_else(|| Some("Layer".into())),
             set,
             mask: None,
+            effects: Vec::new(),
         })
     }
 
@@ -536,6 +539,7 @@ impl<'d> Reader<'d> {
             name: self.name(part),
             set,
             mask: None,
+            effects: Vec::new(),
         })
     }
 
@@ -572,6 +576,7 @@ impl<'d> Reader<'d> {
             name,
             set,
             mask: None,
+            effects: Vec::new(),
         })
     }
 
@@ -796,6 +801,7 @@ impl<'d> Reader<'d> {
             name,
             set,
             mask: None,
+            effects: Vec::new(),
         })
     }
 
@@ -857,6 +863,7 @@ impl<'d> Reader<'d> {
             name,
             set,
             mask: None,
+            effects: Vec::new(),
         })
     }
 
@@ -899,6 +906,7 @@ impl<'d> Reader<'d> {
             name,
             set,
             mask: None,
+            effects: Vec::new(),
         })
     }
 
@@ -983,26 +991,37 @@ impl<'d> Reader<'d> {
     /// An object that BAI has no kind for: what it draws, and what it is made of is kept.
     fn drawn(&mut self, part: &Part, state: &mut State) -> Option<NewArt> {
         let after = part.parts.last().map_or(part.all.start, |p| p.all.end);
-        // What is in comments says nothing about those after it.
-        let mut own_state = state.clone();
+        // (What it is made of has the first numbers.)
         let count = self.count;
         self.count += part.own.iter().map(number_of).sum::<usize>();
-        let own: Option<NewArt> = match (part.kind, part.own.as_slice()) {
-            (PartKind::Styled, [own]) => {
-                let notes = self.notes.len();
-                let pictures = self.pictures.len();
-                let read = self.object(own, &mut own_state);
-                (self.count, _) = (count + number_of(own), self.notes.truncate(notes));
-                self.pictures.truncate(pictures);
-                read
-            }
-            _ => None,
-        };
         // (What it draws with is said of the object, once.)
         let notes = self.notes.len();
+        let pictures = self.pictures.len();
         let mut objects = self.objects(&part.parts, state);
         self.notes.truncate(notes);
         let mut set = flags(state);
+        // What it is made of comes after that, in comments, as if they were none: but they say
+        // nothing about the next one.
+        let own = match (part.kind, part.own.as_slice()) {
+            (PartKind::Styled, [own]) => {
+                let end = std::mem::replace(&mut self.count, count);
+                let drawn = self.pictures.split_off(pictures);
+                let mut own_state = state.clone();
+                let art = self.object(own, &mut own_state);
+                self.count = end;
+                let made = art.map(|art| MadeOf {
+                    art,
+                    flags: flags(&own_state),
+                    pictures: self.pictures.split_off(pictures),
+                    notes: self.notes.split_off(notes),
+                });
+                self.pictures.truncate(pictures);
+                self.notes.truncate(notes);
+                self.pictures.extend(drawn);
+                made
+            }
+            _ => None,
+        };
         let mut name = self.name(part);
         if part.kind == PartKind::Plugin && self.is_seen_as_a_whole(part) {
             self.follow(part.about.clone(), state);
@@ -1015,10 +1034,19 @@ impl<'d> Reader<'d> {
         let kind = match part.kind {
             PartKind::Styled => {
                 let own = own?;
-                name = own.name.clone();
-                set.extend(flags(&own_state));
+                name = own.art.name.clone();
+                set.extend(own.flags);
+                if let Some(whole) = self.of_whole(part, &own.art, &objects) {
+                    self.pictures.truncate(pictures);
+                    self.pictures.extend(own.pictures);
+                    self.notes.extend(own.notes);
+                    return Some(whole);
+                }
+                let own = own.art;
                 let look = self.of_look(part, &own, &objects);
                 if let Some(plain) = look.or_else(|| painted_again(&own, &objects)) {
+                    // (Its shadow is made anew.)
+                    self.pictures.truncate(pictures);
                     return Some(plain);
                 }
                 self.note(KeptKind::Appearance, name.as_ref());
@@ -1066,7 +1094,56 @@ impl<'d> Reader<'d> {
             name,
             set,
             mask: None,
+            effects: Vec::new(),
         })
+    }
+
+    /// The looks of the document, and the name of the one that `part` has.
+    fn look_name(&mut self, part: &Part) -> Option<(Rc<Styles>, String)> {
+        let about = self.lines(part.about.clone());
+        let named = about.iter().rev().find_map(|l| l.strip_suffix(" XW"))?;
+        let named = quoted(named.split_once(' ')?.1)?;
+        let styles = self.styles.take();
+        let styles = styles.unwrap_or_else(|| Rc::new(Styles::of(&self.head, &self.setup)));
+        self.styles = Some(styles.clone());
+        Some((styles, named))
+    }
+
+    /// `own`, which is no path, with the effects of its look, if that has nothing else.
+    fn of_whole(&mut self, part: &Part, own: &NewArt, drawn: &[NewArt]) -> Option<NewArt> {
+        // (In comments nothing says what a plug-in's object is made of.)
+        fn is_plugins(part: &Part) -> bool {
+            let mut inside = part.parts.iter().chain(&part.own);
+            part.kind == PartKind::Plugin || inside.any(is_plugins)
+        }
+        if matches!(own.kind, NewKind::Path { .. }) || part.own.iter().any(is_plugins) {
+            return None;
+        }
+        let (styles, named) = self.look_name(part)?;
+        let look = styles.painted(&named, &self.setup)?;
+        let is_soft = |e: &NewEffect| bae_draw::effects::is_soft_name(&e.effect);
+        // (Where letters go nothing here says.)
+        let known = look.effects.iter().all(is_soft)
+            || matches!(own.kind, NewKind::Group { .. })
+                && covers_as(own, &look.effects, &[], drawn);
+        if !look.items.is_empty() || look.effects.is_empty() || !known {
+            return None;
+        }
+        let mut art = own.clone();
+        art.effects = look.effects;
+        let mut whole = Look::default();
+        (whole.opacity, whole.blend) = look.whole;
+        art.set.remove("transform:opacity");
+        art.set.remove("blend_mode");
+        art.set.extend(seen(&whole));
+        let [isolated, knockout] = look.apart;
+        if isolated {
+            art.set.insert("isolated".into(), Value::Bool(true));
+        }
+        if knockout {
+            art.set.insert("knockout".into(), Value::Enum("on".into()));
+        }
+        Some(art)
     }
 
     /// The object `own` with the fills and strokes its look has, if that is all it does. `drawn`:
@@ -1075,13 +1152,18 @@ impl<'d> Reader<'d> {
         let NewKind::Path { outline } = &own.kind else {
             return None;
         };
-        let about = self.lines(part.about.clone());
-        let named = about.iter().rev().find_map(|l| l.strip_suffix(" XW"))?;
-        let named = quoted(named.split_once(' ')?.1)?;
-        let styles = self.styles.take();
-        let styles = styles.unwrap_or_else(|| Rc::new(Styles::of(&self.head, &self.setup)));
-        self.styles = Some(styles.clone());
-        let (items, opacity, blend) = styles.painted(&named)?;
+        let (styles, named) = self.look_name(part)?;
+        let look = styles.painted(&named, &self.setup)?;
+        let (items, (opacity, blend), effects) = (look.items, look.whole, look.effects);
+        let strokes = items.iter().filter(|i| i.stroke && !i.hidden);
+        let strokes = strokes.map(|i| match i.side {
+            None => i.look.style.width / 2.0,
+            Some(inside) => i.look.style.width * f64::from(u8::from(!inside)),
+        });
+        let strokes: Vec<f64> = strokes.collect();
+        if !effects.is_empty() && !covers_as(own, &effects, &strokes, drawn) {
+            return None;
+        }
         // Those of what it draws, topmost first.
         fn placed<'n>(all: &'n [NewArt], base: &str, out: &mut Vec<&'n BTreeMap<String, Value>>) {
             for one in all {
@@ -1096,6 +1178,7 @@ impl<'d> Reader<'d> {
         }
         let middle = place::bez_path(outline).bounding_box().center();
         let mut art = own.clone();
+        art.effects = effects;
         let mut order: Vec<String> = Vec::new();
         for (stroke, base) in [(true, "stroke"), (false, "fill")] {
             let op = if stroke { "s" } else { "f" };
@@ -1193,6 +1276,7 @@ impl<'d> Reader<'d> {
             name,
             set,
             mask: None,
+            effects: Vec::new(),
         }
     }
 
@@ -1209,6 +1293,7 @@ impl<'d> Reader<'d> {
                 name: None,
                 set,
                 mask: None,
+                effects: _,
             },
         ] = objects.as_mut_slice()
             && set.is_empty()
@@ -1243,7 +1328,7 @@ pub(super) fn number_of(part: &Part) -> usize {
         PartKind::Compound => 0,
         _ => part.parts.iter().chain(&part.own).map(number_of).sum(),
     };
-    1 + inside
+    usize::from(!part.paired) + inside
 }
 
 /// Without where in the file it is.
@@ -1274,6 +1359,54 @@ fn moved(art: &mut NewArt, by: Vec2) {
     *at = [at[0] + by.x, at[1] + by.y];
 }
 
+/// What an object with a look is made of.
+struct MadeOf {
+    art: NewArt,
+    /// Whether it is locked and hidden.
+    flags: BTreeMap<String, Value>,
+    pictures: Vec<AiImage>,
+    notes: Vec<Kept>,
+}
+
+/// Whether `own` with these effects covers what Illustrator drew for it: else they do something
+/// else there than here (by chance, or with settings of another version). `strokes`: how far each
+/// goes beyond it.
+fn covers_as(own: &NewArt, effects: &[NewEffect], strokes: &[f64], drawn: &[NewArt]) -> bool {
+    fn outlines(art: &NewArt, out: &mut Vec<BezPath>) {
+        match &art.kind {
+            NewKind::Path { outline } => out.push(place::bez_path(outline)),
+            NewKind::Group { objects } => objects.iter().for_each(|o| outlines(o, out)),
+            _ => {}
+        }
+    }
+    fn all(art: &[NewArt]) -> Option<Rect> {
+        let one = |one: &NewArt| match &one.kind {
+            NewKind::Path { outline } => Some(place::bez_path(outline).bounding_box()),
+            NewKind::Group { objects } => all(objects),
+            _ => None,
+        };
+        art.iter().filter_map(one).reduce(|a, b| a.union(b))
+    }
+    if effects
+        .iter()
+        .all(|e| bae_draw::effects::is_soft_name(&e.effect))
+    {
+        // (The outline is as it was.)
+        return true;
+    }
+    let mut paths = Vec::new();
+    outlines(own, &mut paths);
+    // (Where its strokes are seen the area is larger; a group has none.)
+    let around = strokes.iter().fold(0.0, |a: f64, b| a.max(*b));
+    let now = bae_draw::effects::covered(&paths, effects, around);
+    let Some((now, was)) = now.zip(all(drawn)) else {
+        return false;
+    };
+    let near = 0.3 + 0.004 * was.width().max(was.height());
+    let off = |a: f64, b: f64| (a - b).abs() < near;
+    off(now.x0, was.x0) && off(now.y0, was.y0) && off(now.x1, was.x1) && off(now.y1, was.y1)
+}
+
 /// A dot that is not painted.
 fn empty() -> NewArt {
     let dot = Contour {
@@ -1287,6 +1420,7 @@ fn empty() -> NewArt {
         name: None,
         set: BTreeMap::new(),
         mask: None,
+        effects: Vec::new(),
     }
 }
 
@@ -1510,7 +1644,7 @@ fn end(contour: &mut Contour, closed: bool) {
     }
 }
 
-fn outline_of(path: &bae_vector::kurbo::BezPath) -> Outline {
+pub(super) fn outline_of(path: &bae_vector::kurbo::BezPath) -> Outline {
     use bae_vector::kurbo::PathEl;
     let mut contours: Vec<Contour> = Vec::new();
     for el in path.elements() {

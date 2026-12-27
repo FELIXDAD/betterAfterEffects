@@ -1,12 +1,18 @@
 //! An .ai file opened as a drawing. The data are as Illustrator 30.4 writes them, shortened.
 
-use bae_draw::scene::NoSources;
+use std::sync::Arc;
+
+use bae_draw::effects::Soft;
+use bae_draw::scene::{NoSources, Sources};
 use bae_draw::{look, place, query, shape};
+use bae_interop_ai::drawn::Drawn;
 use bae_interop_ai::{
     KeptKind, LostKind, OpenedDrawing, open_drawing, read_bytes, save_drawing, save_drawing_file,
 };
 use bae_model::{AuthorId, CommandRegistry, PrimPath, PrimType, Stage, TextDocument, Value};
-use bae_vector::kurbo::{Affine, Point};
+use bae_vector::Picture;
+use bae_vector::kurbo::{Affine, BezPath, Point};
+use bae_vector::scene::DrawItem;
 use serde_json::{Value as Json, json};
 
 const HEAD: &str = "\
@@ -651,6 +657,11 @@ impl Shown {
                     let at = at.as_coeffs().map(|v| format!("{v:.3}")).join(" ");
                     text += &format!(" {item}: {name:?} at {at}");
                 }
+            }
+            for effect in bae_draw::effects::of(&all.0, art) {
+                let set = bae_draw::effects::Set::read_any(&all.0, &effect).unwrap();
+                let on = all.value(&effect, "enabled") != Some(Value::Bool(false));
+                text += &format!(" [{} {on} {:?}]", set.name, set.values);
             }
             if let Some(outline) = shape::outline(&view) {
                 let to = place::in_drawing(&all.0, art);
@@ -1877,6 +1888,288 @@ fn a_color_after_a_gradient_is_said_again() {
             assert!((is - was).abs() < 0.03, "{mode} {list:?}");
         }
     }
+}
+
+/// Effects are of the look in the file, what is drawn is what they make of the path; opened again
+/// the path is what it was. What nobody here knows, or does by chance, stays as it is.
+#[test]
+fn effects_are_read_and_saved() {
+    let names = [
+        "round", "pucker", "zig", "twist", "offset", "turned", "two", "off", "bent",
+    ];
+    let square = |i: usize| rectangle([i as f64 * 160.0, 0.0, 100.0, 60.0], "f", names[i]);
+    let art: String = (0..names.len()).map(square).collect();
+    let file = file(&[layer("Art", USUAL, &art)]);
+    let mut shown = Shown::new(open_drawing(file.as_bytes()).unwrap());
+    let mut add = |name: &str, effect: &str, params: Json, off: bool| {
+        let params = json!({"objects": [shown.named(name)], "effect": effect, "params": params,
+            "off": off});
+        shown.run("art.add_effect", params);
+    };
+    add(
+        "round",
+        "Adobe Round Corners",
+        json!({"radius": 12.0}),
+        false,
+    );
+    add(
+        "pucker",
+        "Adobe Punk and Bloat",
+        json!({"d_factor": -30.0}),
+        false,
+    );
+    let zig = json!({"amount": 5.0, "ridges": 3.0, "roundness": 1.0, "absoluteness": 1.0});
+    add("zig", "Adobe Zigzag", zig, false);
+    add("twist", "Adobe Twirl", json!({"angle": 40.0}), false);
+    let offset = json!({"ofst": 8.0, "jntp": 0.0, "mlim": 4.0});
+    add("offset", "Adobe Offset Path", offset, false);
+    let turned = json!({"scaleH_Percent": 80.0, "scaleV_Percent": 80.0, "moveH_Pts": 10.0,
+        "moveV_Pts": 20.0, "rotate_Degrees": 15.0, "numCopies": 2.0});
+    add("turned", "Adobe Transform", turned, false);
+    add("two", "Adobe Round Corners", json!({"radius": 20.0}), false);
+    add(
+        "two",
+        "Adobe Punk and Bloat",
+        json!({"d_factor": 20.0}),
+        false,
+    );
+    add("off", "Adobe Round Corners", json!({"radius": 5.0}), true);
+    let bent = json!({"DeformStyle": 8.0, "DeformValue": 0.4, "Rotate": 1.0});
+    add("bent", "Adobe Deform", bent, false);
+    let stroke = json!({"objects": [shown.named("turned"), shown.named("two")], "set": {
+        "stroke:kind": {"type": "enum", "value": "color"},
+        "stroke:color": {"type": "color", "value": [0.0, 0.0, 1.0, 1.0]},
+        "stroke:width": {"type": "float", "value": 4.0},
+    }});
+    shown.run("art.set_look", stroke);
+    for_illustrator(&shown, "effects.ai");
+
+    let (again, lost) = shown.again(&file);
+    assert!(lost.is_empty(), "{lost:?}");
+    assert_eq!(again.told(), shown.told());
+    // Saved once more without a change it is the same to the byte.
+    let saved = save_drawing(&shown.0, &shown.1, &NoSources, Some(file.as_bytes())).unwrap();
+    let opened = Shown::new(open_drawing(&saved.data).unwrap());
+    let same = save_drawing(&opened.0, &opened.1, &NoSources, Some(&saved.data)).unwrap();
+    assert!(same.data == saved.data);
+    // Other numbers, and none any more.
+    let mut opened = opened;
+    let effect = |shown: &Shown, name: &str| {
+        let all = bae_draw::effects::of(&shown.0, &shown.named(name));
+        all.first().cloned().unwrap()
+    };
+    let set = json!({"effects": [effect(&opened, "round")], "params": {"radius": 3.0}});
+    opened.run("art.set_effect", set);
+    let gone = json!({"effects": [effect(&opened, "zig")]});
+    opened.run("art.remove_effects", gone);
+    let text = String::from_utf8_lossy(&saved.data).into_owned();
+    let (again, lost) = opened.again(&text);
+    assert!(lost.is_empty(), "{lost:?}");
+    assert_eq!(again.told(), opened.told());
+    // One that BAI does not have is kept with what it draws, and written as it was.
+    let other = text.replace("(Adobe Twirl) 1 0 /Filter", "(Adobe Scribble) 1 0 /Filter");
+    let shown = Shown::new(open_drawing(other.as_bytes()).unwrap());
+    let kind = shown.of("twist", "live:kind");
+    assert_eq!(kind, enumerated("unknown"));
+    let saved = save_drawing(&shown.0, &shown.1, &NoSources, Some(other.as_bytes())).unwrap();
+    assert!(saved.data == other.as_bytes());
+}
+
+/// The pictures of effects, and nothing else.
+struct Pictures(Drawn);
+
+impl Sources for Pictures {
+    fn text(&self, _: &PrimPath, _: &TextDocument, _: Option<&BezPath>) -> Option<Vec<DrawItem>> {
+        None
+    }
+
+    fn picture(&self, _: &Stage, _: &PrimPath) -> Option<Arc<Picture>> {
+        None
+    }
+
+    fn ink(&self, _: &PrimPath, _: [f64; 4]) -> Option<[f64; 3]> {
+        None
+    }
+
+    fn soft(&self, items: &[DrawItem], soft: &Soft, resolution: f64) -> Option<DrawItem> {
+        self.0.soft(items, soft, resolution)
+    }
+}
+
+/// Shadows, glows, feather and blur are pictures in the file, with the look that made them.
+#[test]
+fn soft_effects_are_read_and_saved() {
+    let names = ["cast", "outer", "inner", "feather", "blurred", "both"];
+    let square = |i: usize| rectangle([i as f64 * 160.0, 0.0, 100.0, 60.0], "f", names[i]);
+    let art: String = (0..names.len()).map(square).collect();
+    let file = file(&[layer("Art", USUAL, &art)]);
+    let mut shown = Shown::new(open_drawing(file.as_bytes()).unwrap());
+    let mut add = |name: &str, effect: &str, params: Json| {
+        let params = json!({"objects": [shown.named(name)], "effect": effect, "params": params});
+        shown.run("art.add_effect", params);
+    };
+    let cast = json!({"horz": 6.0, "vert": 9.0, "blur": 4.0, "opac": 0.5, "red": 0.25});
+    add("cast", "Adobe Drop Shadow", cast.clone());
+    let glow = json!({"blur": 8.0, "opac": 1.0, "blnd": 0.0, "green": 1.0});
+    add("outer", "Adobe Outer Glow", glow.clone());
+    add("inner", "Adobe Inner Glow", glow);
+    add("feather", "Adobe Fuzzy Mask", json!({"Radius": 12.0}));
+    add("blurred", "Adobe PSL Gaussian Blur", json!({"blur": 20.0}));
+    add("both", "Adobe Round Corners", json!({"radius": 20.0}));
+    add("both", "Adobe Drop Shadow", cast);
+    let sources = Pictures(Drawn::default());
+    if let Some(folder) = std::env::var_os("BAE_AI_WRITE_OUT") {
+        let new = save_drawing_file(&shown.0, &shown.1, &sources, None).unwrap();
+        std::fs::write(std::path::Path::new(&folder).join("soft.ai"), &new.data).unwrap();
+    }
+
+    let saved = save_drawing(&shown.0, &shown.1, &sources, Some(file.as_bytes())).unwrap();
+    assert!(saved.lost.is_empty(), "{:?}", saved.lost);
+    let again = Shown::new(open_drawing(&saved.data).unwrap());
+    assert_eq!(again.told(), shown.told());
+    let has = |part: &str| {
+        let all = saved.data.windows(part.len());
+        all.filter(|w| *w == part.as_bytes()).count()
+    };
+    assert_eq!(has("%AI5_BeginRaster"), names.len());
+    // The picture is where the shadow is: 3 times the blur around the path, moved, and a pixel.
+    let at = saved.data.windows(5).position(|w| w == b"1 XG\r").unwrap();
+    let line = String::from_utf8_lossy(&saved.data[at..at + 200]).into_owned();
+    let line = line.split('\r').find(|l| l.starts_with("[ ")).unwrap();
+    let numbers: Vec<f64> = line.split(' ').filter_map(|v| v.parse().ok()).collect();
+    let around = 12.0 + 72.0 / 300.0;
+    for (is, wanted) in numbers[4..6].iter().zip([6.0 - around, -(9.0 - around)]) {
+        assert!((is - wanted).abs() < 0.02, "{is} {wanted}: {line}");
+    }
+    // Without a change it is the same to the byte, whoever draws.
+    let same = save_drawing(&again.0, &again.1, &NoSources, Some(&saved.data)).unwrap();
+    assert!(same.data == saved.data);
+    // One that cannot be drawn is said.
+    let (_, lost) = shown.again(&file);
+    assert_eq!(lost, [LostKind::Effect; 6]);
+}
+
+/// Groups with effects: what these draw is before the group, which is in comments; opened again the
+/// group is what it was, with all that is in it.
+#[test]
+fn groups_with_effects_are_read_and_saved() {
+    let names = ["a", "b", "c", "d", "e", "f", "between"];
+    let square = |i: usize| rectangle([i as f64 * 60.0, 0.0, 40.0, 40.0], "f", names[i]);
+    // (The color of one holds for the next: in comments, too.)
+    let colors = ["0 1 1 0 0 0.5 0 Xa\n", "", "0 0 0 0 0 0 1 Xa\n", ""];
+    let art: String = (0..names.len())
+        .map(|i| colors.get(i).copied().unwrap_or_default().to_owned() + &square(i))
+        .collect();
+    let file = file(&[layer("Art", USUAL, &art)]);
+    let mut shown = Shown::new(open_drawing(file.as_bytes()).unwrap());
+    let group = |shown: &mut Shown, name: &str, inside: [&str; 2]| {
+        let objects = inside.map(|n| shown.named(n));
+        let group = shown.run("art.group", json!({"objects": objects, "name": name}));
+        group["path"].as_str().unwrap().to_owned()
+    };
+    let shadow = json!({"horz": 6.0, "vert": 9.0, "blur": 4.0});
+    let add = |shown: &mut Shown, objects: &[String], effect: &str, params: &Json| {
+        let params = json!({"objects": objects, "effect": effect, "params": params});
+        shown.run("art.add_effect", params);
+    };
+    let first = group(&mut shown, "first", ["a", "b"]);
+    let second = group(&mut shown, "second", ["c", "d"]);
+    let third = group(&mut shown, "third", ["e", "f"]);
+    add(
+        &mut shown,
+        &[first.clone(), third.clone()],
+        "Adobe Drop Shadow",
+        &shadow,
+    );
+    add(
+        &mut shown,
+        std::slice::from_ref(&second),
+        "Adobe Round Corners",
+        &json!({"radius": 8.0}),
+    );
+    add(
+        &mut shown,
+        std::slice::from_ref(&third),
+        "Adobe Fuzzy Mask",
+        &json!({"Radius": 5.0}),
+    );
+    // One in another one, each with its own.
+    let whole = shown.run("art.group", json!({"objects": [second]}));
+    let whole = whole["path"].as_str().unwrap().to_owned();
+    add(&mut shown, &[whole], "Adobe Drop Shadow", &shadow);
+    let sources = Pictures(Drawn::default());
+    if let Some(folder) = std::env::var_os("BAE_AI_WRITE_OUT") {
+        let new = save_drawing_file(&shown.0, &shown.1, &sources, None).unwrap();
+        std::fs::write(std::path::Path::new(&folder).join("groups.ai"), &new.data).unwrap();
+    }
+    let again = |shown: &Shown, file: &[u8]| {
+        let saved = save_drawing(&shown.0, &shown.1, &sources, Some(file)).unwrap();
+        assert!(saved.lost.is_empty(), "{:?}", saved.lost);
+        let opened = open_drawing(&saved.data).unwrap();
+        assert!(opened.notes.is_empty(), "{:?}", opened.notes);
+        (Shown::new(opened), saved.data)
+    };
+    let (mut opened, data) = again(&shown, file.as_bytes());
+    assert_eq!(opened.told(), shown.told());
+    // Without a change it is the same to the byte.
+    let same = save_drawing(&opened.0, &opened.1, &NoSources, Some(&data)).unwrap();
+    assert!(same.data == data);
+    // One in it is painted otherwise, one group turned, one without its effect.
+    let red = json!({"objects": [opened.named("a")], "set": {
+        "fill:kind": {"type": "enum", "value": "color"},
+        "fill:color": {"type": "color", "value": [1.0, 0.0, 0.0, 1.0]},
+    }});
+    opened.run("art.set_look", red);
+    let turned = json!({"objects": [opened.named("third")], "rotate": 30.0});
+    opened.run("art.transform", turned);
+    let second = bae_draw::effects::of(&opened.0, &opened.named("second"));
+    opened.run("art.remove_effects", json!({"effects": second}));
+    let (last, data) = again(&opened, &data);
+    assert_eq!(last.told(), opened.told());
+    let same = save_drawing(&last.0, &last.1, &NoSources, Some(&data)).unwrap();
+    assert!(same.data == data);
+}
+
+/// What a mask shows can be a picture: here a light that is feathered.
+#[test]
+fn masks_with_effects_are_saved() {
+    let low = rectangle([0.0, 0.0, 40.0, 30.0], "f", "low");
+    let file = file(&[layer("Art", USUAL, &low)]);
+    let mut shown = Shown::new(open_drawing(file.as_bytes()).unwrap());
+    let white = json!({"fill:kind": {"type": "enum", "value": "color"},
+        "fill:color": {"type": "color", "value": [1.0, 1.0, 1.0, 1.0]}});
+    let single = json!({"kind": "shape", "shape": "rectangle", "at": [100, 50], "size": [80, 60],
+    "name": "single", "set": white, "mask": {"objects": [
+        {"kind": "shape", "shape": "rectangle", "at": [0, 0], "size": [60, 40], "name": "light",
+            "set": white, "effects": [{"effect": "Adobe Fuzzy Mask", "params": {"Radius": 6.0}}]},
+    ]}});
+    let layer = query::layers(&shown.0, &shown.1)[0].to_string();
+    shown.run("art.create", json!({"within": layer, "objects": [single]}));
+    let sources = Pictures(Drawn::default());
+    if let Some(folder) = std::env::var_os("BAE_AI_WRITE_OUT") {
+        let new = save_drawing_file(&shown.0, &shown.1, &sources, None).unwrap();
+        std::fs::write(
+            std::path::Path::new(&folder).join("soft-mask.ai"),
+            &new.data,
+        )
+        .unwrap();
+    }
+    let saved = save_drawing(&shown.0, &shown.1, &sources, Some(file.as_bytes())).unwrap();
+    assert!(saved.lost.is_empty(), "{:?}", saved.lost);
+    let opened = open_drawing(&saved.data).unwrap();
+    assert!(opened.notes.is_empty(), "{:?}", opened.notes);
+    let again = Shown::new(opened);
+    let around = again.named("single").parent().unwrap();
+    let mask = query::mask(&again.0, &around).unwrap();
+    assert_eq!(again.names(&mask), "light");
+    let light = query::artwork(&again.0, &mask)[0].clone();
+    let set = &bae_draw::effects::sets(&again.0, &light)[0];
+    assert_eq!(
+        (set.name, set.values.as_slice()),
+        ("Adobe Fuzzy Mask", [6.0].as_slice())
+    );
+    let same = save_drawing(&again.0, &again.1, &NoSources, Some(&saved.data)).unwrap();
+    assert!(same.data == saved.data);
 }
 
 /// A library of brushes or swatches has no layer: it opens with an empty one, and is written as it

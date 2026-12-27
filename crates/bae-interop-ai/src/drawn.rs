@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
 use std::time::SystemTime;
 
+use bae_draw::effects::Soft;
 use bae_draw::scene::Sources;
 use bae_model::{PrimPath, Stage, TextDocument};
 use bae_text::{FontSystem, char_outlines, layout_text};
@@ -13,6 +14,8 @@ use bae_vector::scene::{DrawItem, FillDraw, StrokeDraw};
 use bae_vector::{Brush, FillRule, Picture, StrokeStyle};
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
+
+use crate::soft::Softs;
 
 /// Pictures that nobody shows stay up to this many bytes.
 const MOST: usize = 512 << 20;
@@ -128,6 +131,7 @@ pub struct Drawn {
     pictures: Mutex<Pictures>,
     /// (Looking for the fonts of the computer takes a while: only where there is a text.)
     fonts: Mutex<Option<FontSystem>>,
+    softs: Mutex<Softs>,
 }
 
 impl Default for Drawn {
@@ -135,6 +139,7 @@ impl Default for Drawn {
         Drawn {
             pictures: Mutex::new(Pictures::new(MOST)),
             fonts: Mutex::default(),
+            softs: Mutex::default(),
         }
     }
 }
@@ -150,6 +155,11 @@ impl Drawn {
     pub fn text(&self, text: &TextDocument) -> Vec<DrawItem> {
         let mut fonts = self.fonts.lock();
         letters(fonts.get_or_insert_with(FontSystem::new), text)
+    }
+
+    /// The picture of an effect ([`Sources::soft`]).
+    pub fn soft(&self, items: &[DrawItem], soft: &Soft, resolution: f64) -> Option<DrawItem> {
+        crate::soft::picture(&self.softs, items, soft, resolution)
     }
 
     /// The picture in `file`, read again when that was written.
@@ -249,6 +259,10 @@ impl Sources for OfLayer<'_> {
 
     fn ink(&self, _: &PrimPath, _: [f64; 4]) -> Option<[f64; 3]> {
         None
+    }
+
+    fn soft(&self, items: &[DrawItem], soft: &Soft, resolution: f64) -> Option<DrawItem> {
+        self.drawn.soft(items, soft, resolution)
     }
 }
 

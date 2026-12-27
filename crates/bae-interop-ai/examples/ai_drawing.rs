@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::Instant;
 
+use bae_draw::effects::Soft;
 use bae_draw::scene::{NoSources, Sources};
 use bae_interop_ai::drawn::Drawn;
 use bae_interop_ai::export::{Pages, drawn};
@@ -208,6 +209,10 @@ impl Sources for Shown {
 
     fn ink(&self, _: &PrimPath, _: [f64; 4]) -> Option<[f64; 3]> {
         None
+    }
+
+    fn soft(&self, items: &[DrawItem], soft: &Soft, resolution: f64) -> Option<DrawItem> {
+        self.drawn.soft(items, soft, resolution)
     }
 }
 
