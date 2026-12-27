@@ -12,7 +12,7 @@
   "panel": "移动",
   "english": "Move",
   "method": "坐标和尺寸均为系统缩放 100% 的 px，由实测物理像素除以 1.5，保留至多两位小数。矩形为左、上、宽、高。以各截图左上角为原点。画布缩放不影响界面读数。",
-  "status": "已测打开、初始界面和 Esc 退出。尚未测试输入边界、快捷键焦点、确认后的结果和撤销。",
+  "status": "已测菜单打开、初始界面和 Esc 退出。另列工具双击进入同名窗口时的失焦读数。菜单入口未重复输入，尚未测确认和撤销。",
   "states": {
     "normal": {
       "label": "打开",
@@ -93,57 +93,116 @@
     {
       "label": "水平",
       "rect": [91.33, 76.67, 97.33, 21.33],
-      "value": "0 pt，全选"
+      "value": "0 pt，全选",
+      "english": "Horizontal",
+      "doubleClickTest": {
+        "record": "transform-tool-options.md",
+        "cases": [
+          "AI-TRANSFORMFIELDS-001",
+          "AI-TRANSFORMFIELDS-002"
+        ],
+        "afterPositive": "16383 pt",
+        "afterNegative": "-16383 pt",
+        "covers": [
+          "ai:tool/Adobe Select Tool"
+        ]
+      }
     },
     {
       "label": "垂直",
       "rect": [91.33, 108.0, 97.33, 21.33],
-      "value": "0 pt"
+      "value": "0 pt",
+      "english": "Vertical",
+      "doubleClickTest": {
+        "record": "transform-tool-options.md",
+        "cases": [
+          "AI-TRANSFORMFIELDS-003",
+          "AI-TRANSFORMFIELDS-004"
+        ],
+        "afterPositive": "16383 pt",
+        "afterNegative": "-16383 pt",
+        "covers": [
+          "ai:tool/Adobe Select Tool"
+        ]
+      }
     },
     {
       "label": "距离",
       "rect": [91.33, 150.67, 97.33, 21.33],
-      "value": "0 pt"
+      "value": "0 pt",
+      "english": "Distance",
+      "doubleClickTest": {
+        "record": "transform-tool-options.md",
+        "cases": [
+          "AI-TRANSFORMFIELDS-005",
+          "AI-TRANSFORMFIELDS-006"
+        ],
+        "afterPositive": "12219 pt",
+        "afterNegative": "-12219 pt",
+        "covers": [
+          "ai:tool/Adobe Select Tool"
+        ]
+      }
     },
     {
       "label": "角度盘",
       "rect": [91.33, 182.67, 34.67, 34.0],
-      "value": "向右"
+      "value": "向右",
+      "english": "Angle dial"
     },
     {
       "label": "角度",
       "rect": [132.0, 190.0, 58.67, 20.0],
-      "value": "0°"
+      "value": "0°",
+      "english": "Angle",
+      "doubleClickTest": {
+        "record": "transform-tool-options.md",
+        "cases": [
+          "AI-TRANSFORMFIELDS-007",
+          "AI-TRANSFORMFIELDS-008"
+        ],
+        "afterPositive": "360°",
+        "afterNegative": "-360°",
+        "covers": [
+          "ai:tool/Adobe Select Tool"
+        ]
+      }
     },
     {
       "label": "变换对象",
       "rect": [33.33, 274.0, 12.0, 12.0],
-      "value": "已选，灰显"
+      "value": "已选，灰显",
+      "english": "Transform Objects"
     },
     {
       "label": "变换图案",
       "rect": [136.67, 274.0, 12.0, 12.0],
-      "value": "未选，灰显"
+      "value": "未选，灰显",
+      "english": "Transform Patterns"
     },
     {
       "label": "预览",
       "rect": [23.33, 318.67, 12.0, 12.0],
-      "value": "已选"
+      "value": "已选",
+      "english": "Preview"
     },
     {
       "label": "复制",
       "rect": [22.0, 354.67, 92.67, 26.0],
-      "value": "可用"
+      "value": "可用",
+      "english": "Copy"
     },
     {
       "label": "确定",
       "rect": [129.33, 354.67, 92.67, 26.0],
-      "value": "粗框"
+      "value": "粗框",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [226.0, 354.67, 92.67, 26.0],
-      "value": "可用"
+      "value": "可用",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -171,5 +230,6 @@
       "result": "对话框关闭，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

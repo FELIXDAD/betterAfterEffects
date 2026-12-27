@@ -45,6 +45,20 @@ pub const ZH: &[(&str, &str)] = &[
         CONTENT,
         "这个文件存的时候没有带 PDF 内容，所以只能看到 Illustrator 的提示文字。请在 Illustrator 里勾上“创建 PDF 兼容文件”，再存一次。",
     ),
+    // Of sequences and 3D models.
+    ("Unsupported camera codec", "暂不支持这种相机编码"),
+    ("Missing frames", "缺少帧"),
+    ("{n} camera(s)", "{n} 台摄像机"),
+    ("{n} light(s)", "{n} 盏灯"),
+    (
+        "{n} curve(s) or NURBS surface(s)",
+        "{n} 条曲线或 NURBS 曲面",
+    ),
+    ("Not imported: {parts}.", "没有导入：{parts}。"),
+    (
+        "Pictures not found: {names}.",
+        "找不到贴图：{names}（在项目面板右键这个素材，选“查找缺失的贴图”）。",
+    ),
 ];
 
 #[cfg(test)]

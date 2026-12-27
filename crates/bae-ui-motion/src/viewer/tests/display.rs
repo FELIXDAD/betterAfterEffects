@@ -95,7 +95,7 @@ fn previews_from_disk(ram: bool) {
         p.set(bae_prefs::keys::RAM_RESERVED_GB, 1024);
     }
     let prefs = Arc::new(bae_prefs::PrefsStore::new(p));
-    let cache = crate::disk_frames::DiskFrames::new(dir.path().to_path_buf(), &prefs);
+    let cache = bae_ui_panels::disk_frames::DiskFrames::new(dir.path().to_path_buf(), &prefs);
     cache.run(&gpu).unwrap();
     cache.assume_free_reads();
     cache.assume_slow_renders();

@@ -1,13 +1,14 @@
 //! The tools as a hand uses them: the pointer goes over a canvas where a point of the screen is
 //! one of the drawing, without a graphics card. The drawing, the places and what comes of it are
 //! those measured in Illustrator (docs/reference/ai/interaction: selection.md,
-//! direct-selection.md, group-selection.md), without what snaps.
+//! direct-selection.md, group-selection.md); smart guides were on there.
 
 use bae_draw::units::Units;
 use bae_draw::{NewArt, NewKind, place, query, shape};
 use bae_model::{PrimPath, Value};
 use bae_ui_panels::view::Screen;
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Sense, pos2};
+use serde_json::json;
 
 use super::{Canvas, Rect};
 use crate::testing::{Desk, rectangle};
@@ -306,7 +307,8 @@ fn what_is_dragged_goes_with_the_pointer() {
     // AI-SELECT-034 to 040, 046.
     let mut hand = hand(Tool::Selection);
     hand.drag(from, by(92.0, 38.0), NONE);
-    assert_eq!(hand.of("A"), box_of([272.0, 178.0, 160.0, 100.0]));
+    // (Its lower edge is held by that of B.)
+    assert_eq!(hand.of("A"), box_of([272.0, 180.0, 160.0, 100.0]));
     hand.desk.undo();
     assert_eq!(hand.corner("A"), [180.0, 140.0]);
     hand.click([98.0, 109.0], NONE);
@@ -318,6 +320,11 @@ fn what_is_dragged_goes_with_the_pointer() {
         (hand.corner("A"), hand.selected()),
         ([180.0, 140.0], "".into())
     );
+    // 038: straight down, held by the lower edge of C.
+    hand.drag(from, by(22.0, 103.0), SHIFT);
+    assert_eq!(hand.corner("A"), [180.0, 240.0]);
+    hand.desk.undo();
+    hand.click([98.0, 109.0], NONE);
     hand.drag(from, by(90.0, 71.0), SHIFT);
     assert_eq!(hand.corner("A"), [260.5, 220.5]);
     hand.desk.undo();
@@ -414,9 +421,17 @@ fn the_group_selection_goes_outwards() {
     hand.drag(e, [574.0, 461.0], NONE);
     assert_eq!(
         (hand.selected(), hand.corner("E")),
-        ("E".into(), [528.0, 421.0])
+        ("E".into(), [530.0, 421.0])
     );
     assert_eq!(hand.corner("F"), [600.0, 390.0]);
+    hand.desk.undo();
+    // (Held by the middle of B. 023: a copy by what it is of; 024: with Ctrl by nothing.)
+    hand.pull(e, [574.0, 461.0], NONE);
+    hand.keys = Modifiers::COMMAND;
+    hand.to([574.0, 461.0]);
+    hand.button(false);
+    hand.keys = NONE;
+    assert_eq!(hand.corner("E"), [528.0, 421.0]);
     hand.desk.undo();
     hand.drag(e, [574.0, 461.0], SHIFT);
     // (E was selected: Shift takes it out, as with the selection tool.)
@@ -503,12 +518,13 @@ fn single_anchors_are_selected_and_go() {
     ];
     assert_eq!(hand.of("A"), side);
     hand.desk.undo();
+    // (Held by D's upper edge.)
     hand.drag([214.0, 169.0], [252.0, 223.0], NONE);
-    assert_eq!(hand.of("A"), box_of([218.0, 194.0, 160.0, 100.0]));
+    assert_eq!(hand.of("A"), box_of([218.0, 190.0, 160.0, 100.0]));
     hand.desk.undo();
     hand.click([240.0, 199.0], NONE);
     hand.drag(first, [233.0, 179.0], NONE);
-    assert_eq!(hand.of("A"), box_of([233.0, 179.0, 160.0, 100.0]));
+    assert_eq!(hand.of("A"), box_of([233.0, 180.0, 160.0, 100.0]));
     hand.desk.undo();
     // 030, 031.
     hand.click(first, NONE);
@@ -981,6 +997,9 @@ fn how_long_a_drag_of_ten_thousand_takes() {
             hand.desk.go(|cx| panels.look(cx));
             times.push([worked, run - worked, begun.elapsed() - run]);
         }
+        // (It begins when it went far enough.)
+        let begins = times[1..6].iter().map(|t| t.iter().sum::<Duration>());
+        println!("  begins {:.1}", begins.max().unwrap().as_secs_f64() * 1e3);
         let middle = |k: usize| {
             let mut all: Vec<f64> = times[10..]
                 .iter()
@@ -1091,4 +1110,192 @@ fn what_is_typed_is_a_text_and_one_step() {
     assert_eq!(doc.box_size, Some([120.0, 80.0]));
     assert_eq!(doc.text, "In a box");
     assert_eq!(hand.count(), count);
+}
+
+/// Anchors are added, deleted and turned into others by the tools beside the pen, and by the pen on
+/// what is selected; the scissors cut.
+#[test]
+fn anchors_come_and_go() {
+    let mut hand = hand(Tool::AddAnchor);
+    let four = box_of([180.0, 140.0, 160.0, 100.0]);
+    let handles = |hand: &Hand, at: [f64; 2]| {
+        let path = hand.named("A");
+        let view = hand.desk.stage.prim(&path).unwrap();
+        let outline = shape::outline(&view).unwrap();
+        let to = place::in_drawing(&hand.desk.stage, &path).inverse();
+        let at = to * bae_vector::kurbo::Point::new(at[0], at[1]);
+        let is = |a: &&bae_model::outline::Anchor| (a.at[0] - at.x).hypot(a.at[1] - at.y) < 1e-6;
+        let anchor = outline.anchors().find(is).unwrap();
+        (anchor.into, anchor.out, anchor.smooth)
+    };
+    hand.click([260.0, 141.0], NONE);
+    let mut five = four.clone();
+    five.insert(2, [260.0, 140.0]);
+    assert_eq!(hand.of("A"), five);
+    // (Beside it nothing comes of it.)
+    hand.click([90.0, 90.0], NONE);
+    hand.desk.state.lock().tool = Tool::DeleteAnchor;
+    hand.click([260.0, 140.0], NONE);
+    assert_eq!(hand.of("A"), four);
+    // Handles are pulled out of a corner, and go again with a click.
+    hand.desk.state.lock().tool = Tool::AnchorPoint;
+    hand.drag([180.0, 140.0], [210.0, 120.0], NONE);
+    assert_eq!(
+        handles(&hand, [180.0, 140.0]),
+        ([-30.0, 20.0], [30.0, -20.0], true)
+    );
+    assert_eq!(hand.of("A"), four);
+    hand.click([180.0, 140.0], NONE);
+    assert_eq!(handles(&hand, [180.0, 140.0]), ([0.0; 2], [0.0; 2], false));
+    // The pen on what is selected.
+    hand.desk.state.lock().tool = Tool::Pen;
+    hand.click([260.0, 240.0], NONE);
+    assert_eq!((hand.of("A").len(), hand.count()), (5, 9));
+    hand.click([260.0, 240.0], NONE);
+    assert_eq!((hand.of("A"), hand.count()), (four, 9));
+    // Beside it it draws.
+    hand.click([90.0, 90.0], NONE);
+    assert_eq!(hand.count(), 10);
+    hand.key(Key::Escape, NONE);
+    // Cut open, and then in two.
+    hand.desk.state.lock().tool = Tool::Scissors;
+    hand.click([340.0, 190.0], NONE);
+    let outline = |hand: &Hand, path: &PrimPath| {
+        let view = hand.desk.stage.prim(path).unwrap();
+        shape::outline(&view).unwrap().contours[0].clone()
+    };
+    let is = outline(&hand, &hand.named("A"));
+    assert_eq!((is.closed, is.anchors.len()), (false, 6));
+    hand.click([180.0, 190.0], NONE);
+    assert_eq!(hand.count(), 11);
+    let both = hand.desk.state.lock().selection(&hand.desk.stage);
+    let each: Vec<usize> = both
+        .iter()
+        .map(|p| outline(&hand, p).anchors.len())
+        .collect();
+    assert_eq!(each, [4, 4]);
+    hand.desk.undo();
+    hand.desk.undo();
+    assert!(outline(&hand, &hand.named("A")).closed);
+}
+
+/// A line by hand is a few smooth curves; back to where it began it is closed.
+#[test]
+fn a_line_by_hand_is_a_path() {
+    let mut hand = hand(Tool::Pencil);
+    let new = |hand: &Hand| {
+        let path = hand.desk.state.lock().selection(&hand.desk.stage).remove(0);
+        let view = hand.desk.stage.prim(&path).unwrap();
+        let kinds = ["fill:kind", "stroke:kind"].map(|a| view.value(a).cloned());
+        (shape::outline(&view).unwrap().contours[0].clone(), kinds)
+    };
+    let draw = |hand: &mut Hand, points: Vec<[f64; 2]>| {
+        hand.time += 1.0;
+        hand.to(points[0]);
+        hand.button(true);
+        points[1..].iter().for_each(|p| hand.to(*p));
+        hand.button(false);
+        hand.frame(Vec::new());
+    };
+    let wave = (0..=40).map(|i| f64::from(i) * 5.0);
+    let wave = wave.map(|x| [50.0 + x, 600.0 + (x / 25.0).sin() * 30.0]);
+    draw(&mut hand, wave.collect());
+    assert_eq!(hand.count(), 10);
+    let (line, [fill, stroke]) = new(&hand);
+    assert!(
+        !line.closed && line.anchors.len() < 12,
+        "{}",
+        line.anchors.len()
+    );
+    assert_eq!(stroke, Some(Value::Enum("color".into())));
+    assert_eq!(fill, None);
+    let circle = (0..=60).map(|i| f64::from(i) / 60.0 * std::f64::consts::TAU);
+    let circle = circle.map(|a| [90.0 + a.cos() * 40.0, 60.0 + a.sin() * 40.0]);
+    draw(&mut hand, circle.collect());
+    let (round, _) = new(&hand);
+    assert!(round.closed && round.anchors.len() < 10);
+    // A click is nothing.
+    hand.click([90.0, 60.0], NONE);
+    assert_eq!(hand.count(), 11);
+}
+
+/// Over what is selected: the pieces it goes over are one.
+#[test]
+fn the_shape_builder_joins_what_it_goes_over() {
+    let mut hand = hand(Tool::Selection);
+    // A over B.
+    hand.click([250.0, 190.0], NONE);
+    let a = hand.desk.state.lock().selection(&hand.desk.stage);
+    let by = json!({"objects": a, "move": [200.0, 0.0]});
+    hand.desk.go(|cx| cx.invoke_with("art.transform", by));
+    hand.click([540.0, 270.0], SHIFT);
+    assert_eq!(hand.selected(), "A B");
+    hand.desk.state.lock().tool = Tool::ShapeBuilder;
+    hand.drag([400.0, 190.0], [510.0, 200.0], NONE);
+    hand.frame(Vec::new());
+    // A and its part of B are one; of B the rest is left.
+    let selection = hand.desk.state.lock().selection(&hand.desk.stage);
+    assert_eq!((selection.len(), hand.count()), (2, 9));
+    assert_eq!(hand.of("B").len(), 6);
+    hand.desk.undo();
+    hand.drag([400.0, 190.0], [401.0, 191.0], ALT);
+    assert_eq!((hand.count(), hand.of("A").len()), (9, 4));
+}
+
+/// Guides are over the artwork: they hold what is dragged, are dragged themselves, are locked and
+/// cleared.
+#[test]
+fn guides_hold_and_go() {
+    let mut hand = hand(Tool::Selection);
+    let layer = query::layers(&hand.desk.stage, &hand.desk.drawing)[0].clone();
+    let line = json!({"within": layer, "prims": ["line"], "objects": [{"kind": "path",
+        "outline": [{"anchors": [[-9000.0, 330.0], [9000.0, 330.0]]}],
+        "set": {"guide": Value::Bool(true)}}]});
+    hand.desk.go(|cx| cx.invoke_with("art.create", line));
+    let line = layer.child("line").unwrap();
+    let look = |hand: &mut Hand| {
+        let mut state = hand.desk.state.lock();
+        let (stage, drawing) = (&hand.desk.stage, &hand.desk.drawing);
+        state.lines.look(stage, drawing);
+        state
+            .lines
+            .all
+            .iter()
+            .map(|l| l.straight())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(look(&mut hand), [Some((true, 330.0))]);
+    // (C begins at 140: 187 down is 3 off.)
+    hand.drag([790.0, 190.0], [790.0, 377.0], SHIFT);
+    assert_eq!(hand.corner("C"), [710.0, 330.0]);
+    hand.desk.undo();
+    let undone = look(&mut hand);
+    assert_eq!(undone.len(), 1);
+    // It is taken hold of itself.
+    hand.drag([60.0, 331.0], [60.0, 351.0], NONE);
+    assert_eq!(look(&mut hand), [Some((true, 350.0))]);
+    assert_eq!(
+        hand.desk.state.lock().selection(&hand.desk.stage),
+        std::slice::from_ref(&line)
+    );
+    hand.desk.undo();
+    look(&mut hand);
+    let act = |hand: &mut Hand, what: &str| {
+        let state = hand.desk.state.clone();
+        hand.desk
+            .go(|cx| super::ruled::act(cx, &mut state.lock(), what));
+    };
+    hand.click([90.0, 90.0], NONE);
+    act(&mut hand, super::ids::GUIDES_LOCK);
+    hand.click([60.0, 330.0], NONE);
+    assert_eq!(hand.selected(), "");
+    // Of a path, and back.
+    hand.click([250.0, 190.0], NONE);
+    act(&mut hand, super::ids::GUIDES_MAKE);
+    assert_eq!(look(&mut hand).len(), 2);
+    act(&mut hand, super::ids::GUIDES_RELEASE);
+    assert_eq!(look(&mut hand).len(), 1);
+    act(&mut hand, super::ids::GUIDES_CLEAR);
+    assert_eq!(look(&mut hand).len(), 0);
+    assert!(!hand.desk.stage.has_prim(&line));
 }

@@ -23,6 +23,7 @@ TESTS = [
     ("fetch_ahead", "eyes", 5, []),
     ("saved_art", "eyes", 15, []),
     ("quiet_scripts", "eyes", 10, []),
+    ("own_folders", "eyes", 15, []),
 ]
 
 

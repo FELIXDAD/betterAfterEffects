@@ -1,8 +1,9 @@
 //! Layer ▸ Mask: New Mask (Cmd/Ctrl+Shift+N), the Mask Shape / Feather /
 //! Opacity / Expansion dialogs, Reset Mask, Remove Mask, Remove All Masks,
 //! Mode, Inverted (Cmd/Ctrl+Shift+I), Locked, Unlock All Masks and Lock Other
-//! Masks. They act on the selected masks (a mask property selected in the
-//! Timeline), else on every mask of the selected layers, as AE does.
+//! Masks. They act on the selected masks (their rows or a property of theirs
+//! selected in the Timeline); a selected layer alone is not enough (AE 26.2.1:
+//! `docs/reference/ae/interaction/mask-row.md`).
 
 use bae_model::{BezierPath, PrimPath, PrimType, Stage, Time, Value};
 use bae_motion::query;
@@ -142,12 +143,16 @@ fn flag(stage: &Stage, mask: &PrimPath, attr: &str) -> bool {
         == Some(true)
 }
 
-/// The masks selected in the Timeline (their properties), in order.
+/// The masks selected in the Timeline (their rows or properties of theirs), in order.
 fn selected_masks(stage: &Stage, session: &SharedSession) -> Vec<PrimPath> {
+    let s = session.lock();
+    let rows = s.selected_groups.iter();
+    let rows = rows.filter_map(|id| crate::session::group_prim(id));
+    let props = s.selected_props.iter().map(|(path, _)| path.clone());
     let mut out: Vec<PrimPath> = Vec::new();
-    for (path, _) in &session.lock().selected_props {
-        if is_mask(stage, path) && !out.contains(path) {
-            out.push(path.clone());
+    for path in rows.chain(props) {
+        if is_mask(stage, &path) && !out.contains(&path) {
+            out.push(path);
         }
     }
     out
@@ -156,35 +161,29 @@ fn selected_masks(stage: &Stage, session: &SharedSession) -> Vec<PrimPath> {
 /// Whether the command `id` has a selected mask to act on: a mask is selected without its layer,
 /// too. (Some are for all masks of the selected layers.)
 pub(crate) fn has_selected(stage: &Stage, session: &SharedSession, id: &str) -> bool {
-    let of_layers = [
-        ids::NEW_MASK,
-        ids::REMOVE_ALL_MASKS,
-        ids::HIDE_LOCKED_MASKS,
-        ids::UNLOCK_ALL_MASKS,
-        ids::LOCK_OTHER_MASKS,
-    ];
-    is_mask_action(id) && !of_layers.contains(&id) && !targets(stage, session, &[]).is_empty()
+    is_mask_action(id) && !OF_LAYERS.contains(&id) && !targets(stage, session).is_empty()
 }
 
-/// The masks a Layer ▸ Mask command acts on: the selected masks, else every
-/// mask of the selected layers; not those of locked layers.
-pub(crate) fn targets(
-    stage: &Stage,
-    session: &SharedSession,
-    layers: &[PrimPath],
-) -> Vec<PrimPath> {
+/// The commands for all masks of the selected layers.
+const OF_LAYERS: [&str; 5] = [
+    ids::NEW_MASK,
+    ids::REMOVE_ALL_MASKS,
+    ids::HIDE_LOCKED_MASKS,
+    ids::UNLOCK_ALL_MASKS,
+    ids::LOCK_OTHER_MASKS,
+];
+
+/// The masks a Layer ▸ Mask command acts on: the selected ones, not those of locked
+/// layers.
+pub(crate) fn targets(stage: &Stage, session: &SharedSession) -> Vec<PrimPath> {
     let mut out = selected_masks(stage, session);
-    if out.is_empty() {
-        out = layers.iter().flat_map(|l| masks_of(stage, l)).collect();
-    }
     out.retain(|m| query::locked_layer_of(stage, m).is_none());
     out
 }
 
 /// The first target of the selection (menu check marks).
 pub(crate) fn first_target(stage: &Stage, session: &SharedSession) -> Option<PrimPath> {
-    let layers = session.lock().selected_layers.clone();
-    targets(stage, session, &layers).into_iter().next()
+    targets(stage, session).into_iter().next()
 }
 
 /// The Motion Blur of `mask` (`same_as_layer` by default).
@@ -231,6 +230,17 @@ pub(crate) fn shown(stage: &Stage, layer: &PrimPath, mask: &PrimPath) -> bool {
 /// Whether every selected layer hides its locked masks.
 pub(crate) fn hiding_locked(stage: &Stage, layers: &[PrimPath]) -> bool {
     !layers.is_empty() && layers.iter().all(|l| flag(stage, l, "hide_locked_masks"))
+}
+
+/// Selects the mask that a command is about to add to `layer` (AE).
+pub(crate) fn select_new(stage: &Stage, session: &SharedSession, layer: &PrimPath) {
+    if let Ok(folder) = layer.child("masks") {
+        let before = stage.children(&folder);
+        let parents = vec![folder];
+        session
+            .lock()
+            .expect(crate::session::Pending::NewContent { parents, before });
+    }
 }
 
 /// A closed rectangle path through the box `[left, top, right, bottom]`,
@@ -313,6 +323,49 @@ fn edits(
         .collect()
 }
 
+/// Sets `attr` of `masks`, as one step.
+pub(crate) fn set(
+    cx: &mut PanelContext<'_>,
+    masks: &[PrimPath],
+    now: Time,
+    attr: &str,
+    value: impl Into<Value>,
+) {
+    let value = value.into();
+    let edits = edits(cx.stage, masks, now, attr, |_| value.clone());
+    if !edits.is_empty() {
+        cx.invoke_with("attr.set_many", json!({ "edits": edits }));
+    }
+}
+
+/// The mode or Inverted (`id`) of `mask` changed in its Timeline row: of all the
+/// selected masks where it is one of them. A locked mask says why it does not change
+/// (the masks of a locked layer: the model does).
+pub(crate) fn set_from_row(
+    cx: &mut PanelContext<'_>,
+    session: &SharedSession,
+    mask: &PrimPath,
+    now: Time,
+    id: &str,
+    value: Value,
+) {
+    let stage = cx.stage;
+    if locked(stage, mask) && query::locked_layer_of(stage, mask).is_none() {
+        why::say(cx, id, why::MASK_IS_LOCKED);
+        return;
+    }
+    let mut masks = selected_masks(stage, session);
+    masks.retain(|m| !locked(stage, m));
+    if !masks.contains(mask) {
+        masks = vec![mask.clone()];
+    }
+    let attr = match id {
+        ids::MASK_MODE => "mode",
+        _ => "inverted",
+    };
+    set(cx, &masks, now, attr, value);
+}
+
 /// Handle a Layer ▸ Mask action in the active comp; `false` for other ids.
 pub(crate) fn handle(
     id: &str,
@@ -324,12 +377,20 @@ pub(crate) fn handle(
     now: Time,
 ) -> bool {
     let stage = cx.stage;
-    let masks = || targets(stage, session, layers);
-    // What works on masks, without any.
-    let on_masks = ![ids::NEW_MASK, ids::HIDE_LOCKED_MASKS].contains(&id);
-    if on_masks && is_mask_action(id) && masks().is_empty() {
-        why::say(cx, id, why::NO_MASK);
-        return true;
+    let masks = || targets(stage, session);
+    if is_mask_action(id) && ![ids::NEW_MASK, ids::HIDE_LOCKED_MASKS].contains(&id) {
+        let none = layers.iter().all(|l| masks_of(stage, l).is_empty());
+        let needs_one = !OF_LAYERS.contains(&id) || id == ids::LOCK_OTHER_MASKS;
+        let why = match (needs_one && masks().is_empty(), none) {
+            (true, true) => Some(why::NO_MASK),
+            (true, false) => Some(why::SELECT_MASK),
+            (false, true) if !needs_one => Some(why::NO_MASK),
+            _ => None,
+        };
+        if let Some(why) = why {
+            why::say(cx, id, why);
+            return true;
+        }
     }
     let set_many = |cx: &mut PanelContext<'_>, edits: Vec<serde_json::Value>| {
         if !edits.is_empty() {
@@ -354,6 +415,7 @@ pub(crate) fn handle(
                     continue;
                 };
                 let color = new_mask_color(cx, layer, &info, None);
+                select_new(stage, session, layer);
                 cx.invoke_with(
                     "mask.create",
                     json!({
@@ -403,8 +465,7 @@ pub(crate) fn handle(
             let Some(mode) = params.get("mode").and_then(|v| v.as_str()) else {
                 return true;
             };
-            let e = edits(stage, &masks(), now, "mode", |_| Value::Enum(mode.into()));
-            set_many(cx, e);
+            set(cx, &masks(), now, "mode", Value::Enum(mode.into()));
         }
         // Layer ▸ Mask ▸ Motion Blur ▸ Same As Layer / On / Off.
         ids::MASK_MOTION_BLUR => {

@@ -118,7 +118,7 @@ fn cache_bytes(three_d: bool, resources: &Resources) -> u64 {
         bae_render::model::cache_bytes()
     } else {
         resources
-            .get::<Arc<bae_ui_motion::disk_frames::DiskFrames>>()
+            .get::<Arc<bae_ui_panels::disk_frames::DiskFrames>>()
             .map_or(0, |cache| cache.stored_bytes())
     }
 }
@@ -145,7 +145,7 @@ pub fn clear(
     cache_root: Option<&std::path::Path>,
 ) {
     if purge != Purge::ThreeD
-        && let Some(cache) = resources.get::<Arc<bae_ui_motion::disk_frames::DiskFrames>>()
+        && let Some(cache) = resources.get::<Arc<bae_ui_panels::disk_frames::DiskFrames>>()
     {
         cache.clear_folder(prefs);
     }

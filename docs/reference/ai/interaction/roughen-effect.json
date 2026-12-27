@@ -85,67 +85,80 @@
     {
       "label": "选项",
       "rect": [22.67, 59.33, 385.33, 107.33],
-      "value": "分组"
+      "value": "分组",
+      "english": "Options"
     },
     {
       "label": "大小滑轨",
       "rect": [92.0, 80.67, 216.67, 12.67],
-      "value": "圆钮靠左"
+      "value": "圆钮靠左",
+      "english": "Size slider"
     },
     {
       "label": "大小",
       "rect": [314.67, 77.33, 84.0, 20.0],
-      "value": "5%，全选"
+      "value": "5%，全选",
+      "english": "Size"
     },
     {
       "label": "相对",
       "rect": [92.67, 108.0, 12.67, 12.67],
-      "value": "选中"
+      "value": "选中",
+      "english": "Relative"
     },
     {
       "label": "绝对",
       "rect": [169.33, 108.0, 13.33, 13.33],
-      "value": "未选"
+      "value": "未选",
+      "english": "Absolute"
     },
     {
       "label": "细节滑轨",
       "rect": [92.0, 136.0, 199.33, 12.0],
-      "value": "靠近左端"
+      "value": "靠近左端",
+      "english": "Detail slider"
     },
     {
       "label": "细节",
       "rect": [298.0, 132.0, 63.33, 20.0],
-      "value": "10 / 英寸"
+      "value": "10 / 英寸",
+      "english": "Detail"
     },
     {
       "label": "点",
       "rect": [22.67, 189.33, 385.33, 47.33],
-      "value": "分组"
+      "value": "分组",
+      "english": "Points"
     },
     {
       "label": "平滑",
       "rect": [92.0, 208.0, 13.33, 13.33],
-      "value": "未选"
+      "value": "未选",
+      "english": "Smooth"
     },
     {
       "label": "尖锐",
       "rect": [169.33, 208.0, 12.67, 12.67],
-      "value": "选中"
+      "value": "选中",
+      "english": "Corner"
     },
     {
       "label": "预览",
       "rect": [23.33, 265.33, 12.0, 12.0],
-      "value": "开"
+      "value": "开",
+      "english": "Preview"
     },
     {
       "label": "确定",
       "rect": [218.67, 259.33, 92.0, 26.0],
-      "value": "粗描边"
+      "value": "粗描边",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [315.33, 259.33, 92.67, 26.0],
-      "value": "细描边"
+      "value": "细描边",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -176,5 +189,6 @@
       "result": "对话框关闭，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

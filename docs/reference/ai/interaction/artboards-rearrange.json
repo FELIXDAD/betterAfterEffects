@@ -77,47 +77,56 @@
     {
       "label": "画板数",
       "rect": [32.67, 53.33, 58.67, 12.0],
-      "value": "2，只读"
+      "value": "2，只读",
+      "english": "Number of artboards"
     },
     {
       "label": "版面",
       "rect": [81.33, 76.67, 91.33, 22.67],
-      "value": "四项，第一项深底"
+      "value": "四项，第一项深底",
+      "english": "Layout"
     },
     {
       "label": "版面顺序",
       "rect": [247.33, 76.67, 44.67, 22.67],
-      "value": "向右深底"
+      "value": "向右深底",
+      "english": "Layout order"
     },
     {
       "label": "手动对齐",
       "rect": [82.0, 110.0, 12.0, 12.0],
-      "value": "未选"
+      "value": "未选",
+      "english": "Manual alignment"
     },
     {
       "label": "列数",
       "rect": [81.33, 134.0, 89.33, 21.33],
-      "value": "2，全选"
+      "value": "2，全选",
+      "english": "Columns"
     },
     {
       "label": "间距",
       "rect": [81.33, 164.67, 89.33, 21.33],
-      "value": "20 pt"
+      "value": "20 pt",
+      "english": "Spacing"
     },
     {
       "label": "随画板移动图稿",
       "rect": [82.0, 196.67, 12.0, 12.0],
-      "value": "已选"
+      "value": "已选",
+      "english": "Move Artwork with Artboard"
     },
     {
       "label": "确定",
       "rect": [103.33, 232.67, 92.67, 26.0],
-      "value": "粗框"
+      "value": "粗框",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [200.0, 232.67, 92.67, 26.0],
-      "value": "可用"
+      "value": "可用",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -148,5 +157,6 @@
       "result": "对话框关闭，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

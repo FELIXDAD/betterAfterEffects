@@ -174,15 +174,19 @@ impl Desk {
 
     /// When nothing new comes any more: all tiles have been made.
     fn still(&mut self) -> ColorImage {
-        let mut last = self.until(|_| true);
-        let mut same = 0;
-        while same < 20 {
-            std::thread::sleep(Duration::from_millis(10));
-            let now = self.until(|_| true);
-            same = if now == last { same + 1 } else { 0 };
-            last = now;
+        let start = Instant::now();
+        let mut quiet = 0;
+        while quiet < 5 {
+            assert!(start.elapsed() < Duration::from_secs(60));
+            let output = self.frame();
+            // (It asks for another picture whenever something comes.)
+            let mut asks = output.viewport_output.values();
+            let rests = asks.all(|v| v.repaint_delay > Duration::from_secs(1));
+            quiet = if rests { quiet + 1 } else { 0 };
+            self.camera.skip(output);
+            std::thread::sleep(Duration::from_millis(15));
         }
-        last
+        self.see(Vec::new())
     }
 
     /// The left half of the document is this.

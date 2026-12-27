@@ -1644,7 +1644,7 @@ impl Alert {
     pub fn new(kind: AlertKind, message: impl Into<String>, buttons: Vec<AlertButton>) -> Self {
         Alert {
             kind,
-            title: "BAE".to_owned(),
+            title: tr("BAE").to_owned(),
             message: message.into(),
             buttons,
         }

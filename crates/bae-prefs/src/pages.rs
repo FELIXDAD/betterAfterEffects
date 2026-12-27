@@ -6,7 +6,7 @@
 
 use crate::schema::*;
 
-/// The 16 pages of AE 26's Preferences dialog, in order.
+/// The 16 pages of AE 26's Preferences dialog, in order, then BAE's own.
 pub static PAGES: &[Page] = &[
     Page { id: "startup_repair", title: "Startup & Repair", items: &[Item::Group("Startup Options", &[Item::P(b("startup_repair.enable_home_screen", "Enable Home Screen", true).ae("General Section/Show Welcome Screen")), Item::P(b("startup_repair.show_tip_of_the_day", "Show Tip of the Day", true).ae("General Section/Show Tip of the Day")), Item::P(b("startup_repair.show_system_compatibility_issues", "Show System Compatibility Issues", true))]), Item::Group("Repair Options", &[Item::Button("startup_repair.start_in_safe_mode", "Start in Safe Mode..."), Item::Button("startup_repair.empty_all_caches", "Empty All Caches...")]), Item::Group("Preferences Management", &[Item::Only(Os::Windows, &Item::Button("startup_repair.reveal_preferences_in_explorer", "Reveal Preferences in Explorer")), Item::Only(Os::Mac, &Item::Button("startup_repair.reveal_preferences_in_explorer", "Reveal Preferences in Finder")), Item::Button("startup_repair.reset_all_preferences", "Reset All Preferences to Default..."), Item::Button("startup_repair.migrate_previous_version_settings", "Migrate Previous Version Settings...")]), Item::Group("File Association", &[Item::Info("Opens After Effects Projects (.aep):", "<AepDefaultApp>"), Item::Row(&[Item::Button("startup_repair.aep_set_bae", "Set to BAE"), Item::Button("startup_repair.aep_restore_ae", "Restore to After Effects")]), Item::Only(Os::Windows, &Item::Info("Windows requires changing default apps in the system settings.", "")), Item::Only(Os::Windows, &Item::Info("In the page that opens, click .aep and choose an app.", ""))]), Item::Info("File a Bug Report.", "")] },
     Page { id: "project", title: "Project", items: &[Item::Group("Project Options", &[Item::P(b("project.preserve_current_workspace_on_open", "Preserve Current Workspace When Opening Projects", true)), Item::P(b("project.dynamic_link_highest_number", "Dynamic Link with After Effects Uses Project Filename with Highest Number", false).unsupported())]), Item::Group("New Project", &[Item::P(b("project.new_project_loads_template", "New Project Loads Template", false).ae("Template Project/Enabled")), Item::When(When::On("project.new_project_loads_template"), &Item::Button("choose:project.project_template", "Choose Project Template...")), Item::P(path("project.project_template", "").quiet())]), Item::Group("Solids Folder", &[Item::P(text("project.new_project_solids_folder", "New Project Solids Folder", "Solids").ae("Template Project/New Project Solids Folder"))]), Item::Group("Auto-Save", &[Item::Row(&[Item::P(b("project.auto_save_every_enabled", "Save Every:", true).ae("Auto Save/Enable Auto Save3")), Item::P(int("project.auto_save_interval_minutes", "Save Every Interval", 5, 1, 1440).unit("minutes").when(When::On("project.auto_save_every_enabled")).quiet().ae("Auto Save/Auto Save Interval"))]), Item::P(b("project.auto_save_on_render_queue", "Save When Starting Render Queue", true).ae("Auto Save/Enable Auto Save RQ2")), Item::P(int("project.max_project_versions", "Maximum Project Versions:", 3, 1, 999).ae("Auto Save/Auto Save Max Project Vers"))]), Item::Group("Auto-Save Location", &[Item::P(choice("project.auto_save_location_mode", "Auto-Save Location", &[Opt::new("next_to_project", "Next to Project"), Opt::new("custom_location", "Custom Location")], "next_to_project", Style::Radio).quiet().ae("Auto Save/Save To Custom Location")), Item::When(When::Is("project.auto_save_location_mode", "custom_location"), &Item::Button("choose:project.auto_save_folder", "Choose Folder...")), Item::P(path("project.auto_save_folder", "Custom Auto-Save Path").quiet())]), Item::Group("Collaboration", &[Item::P(text("project.collaborator_name", "Your Name for Collaborators:", "")), Item::Info("Leave it empty to use your account name.", ""), Item::P(b("project.show_collaborator_pointers", "Show Collaborators' Pointers", true)), Item::P(b("project.share_my_pointer", "Share My Pointer Position", true)), Item::Row(&[Item::P(b("project.clean_departed_logs", "Clean Up Logs of Collaborators Away For:", true)), Item::P(int("project.departed_after_days", "Days Away", 3, 1, 365).unit("days").when(When::On("project.clean_departed_logs")).quiet())]), Item::Info("The project folder keeps a log per collaborator. One is deleted only once another log holds all of it; whoever comes back carries on.", "")]), Item::Group("Version History", &[Item::Row(&[Item::P(b("project.auto_snapshots", "Take an Automatic Snapshot Every:", true)), Item::P(int("project.auto_snapshot_minutes", "Snapshot Interval", 10, 1, 1440).unit("minutes").when(When::On("project.auto_snapshots")).quiet())]), Item::P(choice("project.keep_snapshots", "Keep Automatic Snapshots:", &[Opt::new("thinned", "The Last Hour, Then One per Hour for a Day and One per Day for 30 Days"), Opt::new("all", "All")], "thinned", Style::Dropdown))])] },
@@ -24,6 +24,7 @@ pub static PAGES: &[Page] = &[
     Page { id: "video", title: "Video", items: &[Item::Group("Video Options", &[Item::P(b("video.enable_hdr_previews", "Enable Extended Display Range / High Dynamic Range Previews (When Available)", true))]), Item::Group("Mercury Transmit", &[Item::P(b("video.enable_mercury_transmit", "Enable Mercury Transmit", false).unsupported().ae("Win32 Video Preview Pref Section/Video Preview Enabled")), Item::When(When::On("video.enable_mercury_transmit"), &Item::Table("Video Device:", &["Device Name", "Video Stream", "Setup..."])), Item::P(b("video.disable_video_output_when_in_background", "Disable Video Output When in the Background", true).when(When::On("video.enable_mercury_transmit")).unsupported())])] },
     Page { id: "3d", title: "3D", items: &[Item::Group("Camera Navigation", &[Item::P(b("3d.override_123456_for_gizmos", "1/2/3 for Navigation, 4/5/6 for Transform Gizmos", true).ae("Tool Palette Settings v4/3D Override 123456")), Item::P(b("3d.override_alt_for_camera_navigation", "Activate Alt-Left/Middle/Right Click for Camera Navigation", true).ae("Tool Palette Settings v4/3D Override Alt")), Item::P(choice("3d.camera_point_of_interest", "Camera Point of Interest:", &[Opt::new("none", "None"), Opt::new("indicator", "Indicator"), Opt::new("directional_indicator", "Directional Indicator")], "indicator", Style::Dropdown).ae("Tool Palette Settings v4/3D ManipulationPoint"))]), Item::Group("Camera Navigation - Dolly", &[Item::P(choice("3d.mouse_wheel_behavior", "Mouse Wheel Behavior:", &[Opt::new("zoom_comp", "Zoom Comp"), Opt::new("dolly_camera", "Dolly Camera"), Opt::new("reverse_dolly", "Reverse Dolly")], "zoom_comp", Style::Dropdown).ae("Tool Palette Settings v4/3D Dolly Wheel Mode v2")), Item::P(choice("3d.drag_direction", "Drag Direction:", &[Opt::new("normal", "Normal"), Opt::new("inverted", "Inverted")], "normal", Style::Dropdown).ae("Tool Palette Settings v4/3D Dolly Drag Mode"))]), Item::Group("3D Cache", &[Item::Button("3d.empty_3d_cache", "Empty 3D Cache...")])] },
     Page { id: "scripting_expressions", title: "Scripting & Expressions", items: &[Item::Group("Application Scripting", &[Item::P(b("scripting_expressions.allow_scripts_to_write_files", "Allow Scripts to Write Files and Access Network", false).ae("Main Pref Section v2/Pref_SCRIPTING_FILE_NETWORK_SECURITY")), Item::P(b("scripting_expressions.enable_javascript_debugger", "Enable JavaScript Debugger", false).ae("Main Pref Section v2/Pref_JAVASCRIPT_DEBUGGER")), Item::P(b("scripting_expressions.warn_user_when_executing_files", "Warn User When Executing Files", true).ae("Main Pref Section v2/Pref_WARN_WHEN_RUNNING_SCRIPTS")), Item::P(b("scripting_expressions.show_scripts_progress_dialog", "Show Scripts Progress Dialog", true).ae("Main Pref Section v2/Pref_DISABLE_SCRIPTS_PROGRESS_DIALOG"))]), Item::Group("Expressions", &[Item::P(b("scripting_expressions.write_expression_pick_whip_in_plain_english", "Write Expression Pick Whip in Plain English", true).ae("Main Pref Section v2/Pref_USE_COMPACT_EXPRS")), Item::P(b("scripting_expressions.show_expression_error_warning_banner", "Show Warning Banner when Project Contains Expression Errors", true).ae("Misc Section/Show Expression Error Warning Banner"))]), Item::Group("Expression Editor", &[Item::P(int("scripting_expressions.expr_font_size", "Font Size:", 12, 6, 72).unit("px").ae("Expression Editor Settings (v9)/Font Size")), Item::P(b("scripting_expressions.expr_syntax_highlighting", "Syntax Highlighting", true).ae("Expression Editor Settings (v9)/Syntax Highlighting - Enabled")), Item::P(b("scripting_expressions.expr_show_line_numbers", "Show Line Numbers", true).ae("Expression Editor Settings (v9)/Show Line Numbers")), Item::P(b("scripting_expressions.expr_show_indent_guides", "Show Indent Guides", false).ae("Expression Editor Settings (v9)/Indent Guides - Enabled")), Item::P(b("scripting_expressions.expr_highlight_matching_braces", "Highlight Matching Braces", true).when(When::On("scripting_expressions.expr_syntax_highlighting")).ae("Expression Editor Settings (v9)/Bracing - Enable Brace Matching")), Item::P(b("scripting_expressions.expr_auto_insert_braces", "Auto-Insert Braces", true).ae("Expression Editor Settings (v9)/Bracing - Enable Brace Insert")), Item::P(b("scripting_expressions.expr_auto_indent_braces", "Auto-Indent Braces", true).ae("Expression Editor Settings (v9)/Bracing - Enable Auto Indent")), Item::P(b("scripting_expressions.expr_backspace_unindents", "Backspace Unindents", true).ae("Expression Editor Settings (v9)/Indent - Enable Backspace Unindents")), Item::P(b("scripting_expressions.expr_inline_errors", "Inline Errors", true).ae("Expression Editor Settings (v9)/Inline Errors - Enabled")), Item::P(b("scripting_expressions.expr_auto_complete", "Auto-Complete", true).ae("Expression Editor Settings (v9)/Auto Complete - Enabled")), Item::P(choice("scripting_expressions.expr_folding", "Folding:", &[Opt::new("off", "Off"), Opt::new("arrows", "Arrows"), Opt::new("plus_minus", "Plus & Minus"), Opt::new("circle_tree", "Circle Tree"), Opt::new("box_tree", "Box Tree")], "box_tree", Style::Dropdown).ae("Expression Editor Settings (v9)/Folding - Preset Option (0: Arrow, 1: Plus Minus, 2: Circle Tree, 3: Square Tree)")), Item::P(choice("scripting_expressions.expr_word_wrap", "Word Wrap:", &[Opt::new("none", "None"), Opt::new("word", "Word"), Opt::new("character", "Character")], "word", Style::Dropdown).ae("Expression Editor Settings (v9)/Word Wrap - Word Wrap Mode (0: None, 1: Word, 3: Character)")), Item::P(b("scripting_expressions.expr_use_tabs", "Use Tabs", true).ae("Expression Editor Settings (v9)/Tabs - Enable Use Tabs")), Item::P(int("scripting_expressions.expr_tab_width", "Width:", 4, 1, 16).ae("Expression Editor Settings (v9)/Tabs - Tab Width")), Item::Preview("scripting_expressions"), Item::P(choice("scripting_expressions.expr_theme", "Theme:", &[Opt::new("custom", "Custom"), Opt::new("boundstone", "Boundstone"), Opt::new("ae_classic_dark", "After Effects Classic Dark"), Opt::new("ae_classic_light", "After Effects Classic Light"), Opt::new("ae_green_cache", "After Effects Green Cache"), Opt::new("ae_high_contrast", "After Effects High Contrast"), Opt::new("ae_pastel", "After Effects Pastel"), Opt::new("basic_dark", "Basic Dark"), Opt::new("basic_light", "Basic Light"), Opt::new("classic", "Classic"), Opt::new("cloak_o_nut", "Cloak-O-Nut"), Opt::new("down_n_away", "Down N' Away"), Opt::new("grayscale_dark", "Grayscale Dark"), Opt::new("grayscale_light", "Grayscale Light"), Opt::new("hough_dark", "Hough Dark"), Opt::new("hough_light", "Hough Light"), Opt::new("labels", "Labels"), Opt::new("lowlight", "Lowlight"), Opt::new("monakai", "Monakai"), Opt::new("neon", "Neon"), Opt::new("playfield", "Playfield"), Opt::new("raven", "Raven"), Opt::new("slate", "Slate"), Opt::new("solarized_dark", "Solarized Dark"), Opt::new("solarized_light", "Solarized Light"), Opt::new("terminal", "Terminal"), Opt::new("yellow_alert", "Yellow Alert"), Opt::new("zakai", "Zakai")], "ae_classic_dark", Style::Dropdown).ae("Expression Editor Settings (v9)/Current Expression Theme")), Item::Button("scripting_expressions.expr_save_theme", "Save Theme"), Item::Button("scripting_expressions.expr_delete_theme", "Delete Theme"), Item::Cols(&[&[Item::P(color("scripting_expressions.expr_color_default", "Default:", "#cccccc")), Item::P(color("scripting_expressions.expr_color_background", "Background:", "#1d1d1d")), Item::P(color("scripting_expressions.expr_color_line_numbers", "Line Numbers:", "#4d4c4d").when(When::All(&[When::On("scripting_expressions.expr_syntax_highlighting"), When::On("scripting_expressions.expr_show_line_numbers")]))), Item::P(color("scripting_expressions.expr_color_keywords", "Keywords:", "#348ee8").when(When::On("scripting_expressions.expr_syntax_highlighting"))), Item::P(color("scripting_expressions.expr_color_identifiers", "Identifiers:", "#eac885").when(When::On("scripting_expressions.expr_syntax_highlighting")))], &[Item::P(color("scripting_expressions.expr_color_comments", "Comments:", "#1d9e27").when(When::On("scripting_expressions.expr_syntax_highlighting"))), Item::P(color("scripting_expressions.expr_color_numbers", "Numbers:", "#3ed9ff").when(When::On("scripting_expressions.expr_syntax_highlighting"))), Item::P(color("scripting_expressions.expr_color_strings", "Strings:", "#f67476").when(When::On("scripting_expressions.expr_syntax_highlighting"))), Item::P(color("scripting_expressions.expr_color_operators", "Operators:", "#988a2e").when(When::On("scripting_expressions.expr_syntax_highlighting")))], &[Item::P(color("scripting_expressions.expr_color_indent_guides", "Indent Guides:", "#4d4c4d").when(When::On("scripting_expressions.expr_show_indent_guides"))), Item::P(color("scripting_expressions.expr_color_correct_braces", "Correct Braces:", "#5bf677").when(When::All(&[When::On("scripting_expressions.expr_syntax_highlighting"), When::On("scripting_expressions.expr_highlight_matching_braces")]))), Item::P(color("scripting_expressions.expr_color_incorrect_braces", "Incorrect Braces:", "#e50000").when(When::All(&[When::On("scripting_expressions.expr_syntax_highlighting"), When::On("scripting_expressions.expr_highlight_matching_braces")]))), Item::P(color("scripting_expressions.expr_color_selection", "Selection:", "#a2e3f2").when(When::On("scripting_expressions.expr_syntax_highlighting"))), Item::P(num("scripting_expressions.expr_selection_alpha", "Selection Alpha:", 0.3, 0.0, 1.0, 1))]])])] },
+    Page { id: "folders", title: "Plug-in & Script Folders", items: &[Item::Table("BAE looks for plug-ins and scripts in these folders, the first first:", &["Folder", "What", "Found", "Whose"]), Item::Row(&[Item::Button("folders.add", "Add Folder..."), Item::Button("folders.remove", "Remove"), Item::Button("folders.open", "Open Folder"), Item::Button("folders.again", "Search Again")]), Item::Info("A folder you add can hold plug-ins and scripts, or be an After Effects that was copied here: then its Plug-ins, Scripts and Presets are used.", ""), Item::Info("Plug-ins with an installer (Sapphire, Red Giant) have to be installed with it: copying their files is not enough.", "")] },
 ];
 
 /// Chinese text of every English label in [`PAGES`] (AE's zh_CN UI).
@@ -35,10 +36,12 @@ pub const ZH: &[(&str, &str)] = &[
     ("3D Renderers Can Reduce:", "3D 渲染器可降低："),
     ("<Output Device> 1", "<输出设备> 1"),
     ("<Output Device> 2", "<输出设备> 2"),
+    ("A folder you add can hold plug-ins and scripts, or be an After Effects that was copied here: then its Plug-ins, Scripts and Presets are used.", "添加的文件夹里可以放插件和脚本；也可以选拷贝过来的 AE 主文件夹，会用它里面的 Plug-ins、Scripts 和 Presets。"),
     ("Accessibility Color Contrast", "无障碍色彩对比度"),
     ("Action-safe:", "动作安全:"),
     ("Activate Alt-Left/Middle/Right Click for Camera Navigation", "激活 Alt-单击鼠标左/中/右键以进行摄像机导航"),
     ("Adaptive Resolution", "自适应分辨率"),
+    ("Add Folder...", "添加文件夹..."),
     ("Adjustment:", "调整:"),
     ("After Effects Classic Dark", "After Effects 经典暗色"),
     ("After Effects Classic Light", "After Effects 经典亮色"),
@@ -69,6 +72,7 @@ pub const ZH: &[(&str, &str)] = &[
     ("Auto-Save Location", "自动保存位置"),
     ("Automatically Enable Frame Blending and Motion Blur Rendering", "自动启用帧混合和运动模糊渲染"),
     ("Automatically Enable Notifications when Adding a Composition to the Render Queue", "将合成添加到渲染队列时自动启用通知"),
+    ("BAE looks for plug-ins and scripts in these folders, the first first:", "BAE 按这个次序在这些文件夹里找插件和脚本："),
     ("Background:", "背景:"),
     ("Backspace Unindents", "回车取消缩进"),
     ("Basic Dark", "基本暗色"),
@@ -177,6 +181,7 @@ pub const ZH: &[(&str, &str)] = &[
     ("File a Bug Report.", "请提交错误报告。"),
     ("Files", "个文件"),
     ("Fixed Duration", "指定时长"),
+    ("Folder", "文件夹"),
     ("Folder:", "文件夹:"),
     ("Folding:", "折叠:"),
     ("Follow Cursor", "跟随光标"),
@@ -187,6 +192,7 @@ pub const ZH: &[(&str, &str)] = &[
     ("Footage Interpretation on Replace:", "有关替换的素材解释："),
     ("For previews and exports. Effects that use Lens Iris, Lens Dirt, Clamp Chroma or a mask layer are still drawn by the plug-in.", "预览和导出都用它。用到 Lens Iris、Lens Dirt、Clamp Chroma 或遮罩图层的效果，仍由原插件绘制。"),
     ("For previews and exports: Crates Long Shadow. The project keeps the plug-in's effect.", "预览和导出都用它，现在有 Crates Long Shadow。工程里存的还是插件的效果。"),
+    ("Found", "找到"),
     ("Frames Per Second:", "每秒帧数:"),
     ("From Current Time", "从当前时间"),
     ("From Start of Range", "从范围的起点"),
@@ -284,6 +290,7 @@ pub const ZH: &[(&str, &str)] = &[
     ("Off", "关"),
     ("On a Composition Layer Open:", "在复合图层上打开:"),
     ("On a Footage Layer Open:", "在素材图层上打开:"),
+    ("Open Folder", "打开文件夹"),
     ("Opens After Effects Projects (.aep):", "打开 After Effects 项目 (.aep) 的应用:"),
     ("Operators:", "运算符:"),
     ("Orange", "橙色"),
@@ -296,7 +303,9 @@ pub const ZH: &[(&str, &str)] = &[
     ("Pink", "粉色"),
     ("Play Sound When Render Finishes", "在渲染完成时播放声音"),
     ("Playfield", "运动场"),
+    ("Plug-in & Script Folders", "插件和脚本文件夹"),
     ("Plug-ins", "插件"),
+    ("Plug-ins with an installer (Sapphire, Red Giant) have to be installed with it: copying their files is not enough.", "带安装程序的插件（蓝宝石、Red Giant）要用它的安装程序装，只拷文件不行。"),
     ("Plus & Minus", "加号和减号"),
     ("Preferences", "首选项"),
     ("Preferences Management", "偏好设置管理"),
@@ -319,6 +328,7 @@ pub const ZH: &[(&str, &str)] = &[
     ("Raven", "渡鸦"),
     ("Red", "红色"),
     ("Remember", "记住"),
+    ("Remove", "移除"),
     ("Render Notifications", "渲染通知"),
     ("Render Quality Only", "仅渲染质量"),
     ("Repair Options", "修复选项"),
@@ -342,6 +352,7 @@ pub const ZH: &[(&str, &str)] = &[
     ("Save When Starting Render Queue", "启动渲染队列时保存"),
     ("Scripting & Expressions", "脚本和表达式"),
     ("Sea Foam", "海泡沫"),
+    ("Search Again", "重新查找"),
     ("Segment Movie Size", "影片拆分大小"),
     ("Segment Output", "区段输出"),
     ("Segment Sequences At", "序列拆分为"),
@@ -427,7 +438,9 @@ pub const ZH: &[(&str, &str)] = &[
     ("Video:", "视频:"),
     ("Viewer Quality", "查看器质量"),
     ("Warn User When Executing Files", "执行文件时警告用户"),
+    ("What", "内容"),
     ("When BAE nears this limit, cached frames are dropped and idle movie decoders are closed.", "BAE 接近此上限时，会丢弃缓存的帧并关闭闲置的影片解码器。"),
+    ("Whose", "来源"),
     ("Width:", "宽度:"),
     ("Windows requires changing default apps in the system settings.", "Windows 要求在系统设置中更改默认应用。"),
     ("Word", "单词"),

@@ -461,8 +461,7 @@ mod tests {
             let done = reg.execute(&mut project.stage, &user, id, params);
             done.unwrap().output
         };
-        let probed =
-            bae_ui_motion::import::probe(std::slice::from_ref(&movie), &Default::default());
+        let probed = bae_import::probe(std::slice::from_ref(&movie), &Default::default());
         let made = run("item.import", json!({"files": probed.files}));
         let comp = run(
             "comp.create",

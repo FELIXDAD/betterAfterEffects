@@ -34,7 +34,7 @@ impl ProjectRead {
         resources: &bae_app::Resources,
         wake: impl Fn() + Send + 'static,
     ) -> Self {
-        let lookup = bae_ui_motion::ae_effect_lookup(resources);
+        let lookup = bae_effects::registries::ae_effect_lookup(resources);
         let (tx, rx) = mpsc::channel();
         let file = path.clone();
         let failed = tx.clone();

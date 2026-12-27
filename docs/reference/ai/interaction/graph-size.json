@@ -21,10 +21,7 @@
       "editorFaces": [
         "宋体"
       ],
-      "size": [
-        236.67,
-        189.33
-      ],
+      "size": [236.67, 189.33],
       "colors": [
         "#323232",
         "#F3F3F3",
@@ -38,149 +35,85 @@
         13.33
       ],
       "editBoxes": [
-        [
-          84.67,
-          54.0,
-          90.67,
-          16.0
-        ],
-        [
-          84.67,
-          85.33,
-          90.67,
-          15.33
-        ]
+        [84.67, 54.0, 90.67, 16.0],
+        [84.67, 85.33, 90.67, 15.33]
       ],
       "visibleGroups": [
-        [
-          23.33,
-          57.33,
-          26.0,
-          42.67
-        ],
-        [
-          54.67,
-          57.33,
-          15.33,
-          42.67
-        ],
-        [
-          74.0,
-          61.33,
-          2.0,
-          37.33
-        ],
-        [
-          81.33,
-          52.0,
-          97.33,
-          46.67
-        ],
-        [
-          194.0,
-          70.0,
-          15.33,
-          16.67
-        ],
-        [
-          25.33,
-          126.0,
-          92.0,
-          26.0
-        ],
-        [
-          122.0,
-          126.0,
-          92.67,
-          26.0
-        ]
+        [23.33, 57.33, 26.0, 42.67],
+        [54.67, 57.33, 15.33, 42.67],
+        [74.0, 61.33, 2.0, 37.33],
+        [81.33, 52.0, 97.33, 46.67],
+        [194.0, 70.0, 15.33, 16.67],
+        [25.33, 126.0, 92.0, 26.0],
+        [122.0, 126.0, 92.67, 26.0]
       ]
     }
   },
   "controls": [
     {
       "label": "宽度",
-      "rect": [
-        81.33,
-        52.0,
-        97.33,
-        21.33
-      ],
-      "value": "100 pt，全选"
+      "rect": [81.33, 52.0, 97.33, 21.33],
+      "value": "100 pt，全选",
+      "english": "Width"
     },
     {
       "label": "高度",
-      "rect": [
-        81.33,
-        82.67,
-        97.33,
-        21.33
-      ],
-      "value": "100 pt"
+      "rect": [81.33, 82.67, 97.33, 21.33],
+      "value": "100 pt",
+      "english": "Height"
     },
     {
       "label": "约束比例",
-      "rect": [
-        194.0,
-        70.0,
-        15.33,
-        16.67
-      ],
-      "value": "断链"
+      "rect": [194.0, 70.0, 15.33, 16.67],
+      "value": "断链",
+      "english": "Constrain Proportions"
     },
     {
       "label": "确定",
-      "rect": [
-        25.33,
-        126.0,
-        92.67,
-        26.0
-      ],
-      "value": "粗框"
+      "rect": [25.33, 126.0, 92.67, 26.0],
+      "value": "粗框",
+      "english": "OK"
     },
     {
       "label": "取消",
-      "rect": [
-        122.0,
-        126.0,
-        92.67,
-        26.0
-      ],
-      "value": "可用"
+      "rect": [122.0, 126.0, 92.67, 26.0],
+      "value": "可用",
+      "english": "Cancel"
     }
   ],
-  "canvasClick": [
-    1212.67,
-    686.0
-  ],
+  "canvasClick": [1212.67, 686.0],
   "values": [
     {
       "field": "宽度",
       "before": "100 pt",
       "input": "99999",
       "after": "16383 pt",
-      "warning": false
+      "warning": false,
+      "case": "AI-GRAPHDRAW-003"
     },
     {
       "field": "宽度",
       "before": "16383 pt",
       "input": "-1",
       "after": "0 pt",
-      "warning": false
+      "warning": false,
+      "case": "AI-GRAPHDRAW-004"
     },
     {
       "field": "高度",
       "before": "100 pt",
       "input": "99999",
       "after": "16383 pt",
-      "warning": false
+      "warning": false,
+      "case": "AI-GRAPHDRAW-005"
     },
     {
       "field": "高度",
       "before": "16383 pt",
       "input": "-1",
       "after": "0 pt",
-      "warning": false
+      "warning": false,
+      "case": "AI-GRAPHDRAW-006"
     }
   ],
   "cases": [
@@ -329,66 +262,156 @@
     {
       "tool": "ai:tool/Adobe Stacked Column Graph Tool",
       "screenshot": "graph-2-size.png",
-      "size": [
-        236.67,
-        189.33
-      ]
+      "size": [236.67, 189.33]
     },
     {
       "tool": "ai:tool/Adobe Bar Graph Tool",
       "screenshot": "graph-3-size.png",
-      "size": [
-        236.67,
-        189.33
-      ]
+      "size": [236.67, 189.33]
     },
     {
       "tool": "ai:tool/Adobe Stacked Bar Graph Tool",
       "screenshot": "graph-4-size.png",
-      "size": [
-        236.67,
-        189.33
-      ]
+      "size": [236.67, 189.33]
     },
     {
       "tool": "ai:tool/Adobe Line Graph Tool",
       "screenshot": "graph-5-size.png",
-      "size": [
-        236.67,
-        189.33
-      ]
+      "size": [236.67, 189.33]
     },
     {
       "tool": "ai:tool/Adobe Area Graph Tool",
       "screenshot": "graph-6-size.png",
-      "size": [
-        236.67,
-        189.33
-      ]
+      "size": [236.67, 189.33]
     },
     {
       "tool": "ai:tool/Adobe Scatter Graph Tool",
       "screenshot": "graph-7-size.png",
-      "size": [
-        236.67,
-        189.33
-      ]
+      "size": [236.67, 189.33]
     },
     {
       "tool": "ai:tool/Adobe Pie Graph Tool",
       "screenshot": "graph-8-size.png",
-      "size": [
-        236.67,
-        189.33
-      ]
+      "size": [236.67, 189.33]
     },
     {
       "tool": "ai:tool/Adobe Radar Graph Tool",
       "screenshot": "graph-9-size.png",
-      "size": [
-        236.67,
-        189.33
-      ]
+      "size": [236.67, 189.33]
     }
-  ]
+  ],
+  "coordinates": {
+    "systemPercent": 150,
+    "canvasPercent": 47.06,
+    "physicalClickFromApp": [1819, 1029],
+    "physicalFromArtboard": [400, 330],
+    "ui100FromArtboard": [266.67, 220],
+    "canvas100AtSameDpi": [850, 701.25],
+    "conversionFactor": 2.125
+  },
+  "entryComparison": {
+    "records": [
+      {
+        "tool": "柱形图",
+        "english": "Column Graph Tool",
+        "clickCase": "AI-GRAPHDRAW-001",
+        "clickShot": "graph-1-size.png",
+        "doubleClickCase": "AI-DBL-075",
+        "doubleClickShot": "tool-column-graph.png",
+        "doubleClickResult": "图表类型。",
+        "doubleClickRecord": "graph-type.md",
+        "toolId": "ai:tool/Adobe Column Graph Tool"
+      },
+      {
+        "tool": "堆积柱形图",
+        "english": "Stacked Column Graph Tool",
+        "clickCase": "AI-GRAPHDRAW-007",
+        "clickShot": "graph-2-size.png",
+        "doubleClickCase": "AI-DBL-076",
+        "doubleClickShot": "tool-stacked-column-graph.png",
+        "doubleClickResult": "图表类型。",
+        "doubleClickRecord": "graph-type.md",
+        "toolId": "ai:tool/Adobe Stacked Column Graph Tool"
+      },
+      {
+        "tool": "条形图",
+        "english": "Bar Graph Tool",
+        "clickCase": "AI-GRAPHDRAW-008",
+        "clickShot": "graph-3-size.png",
+        "doubleClickCase": "AI-DBL-077",
+        "doubleClickShot": "tool-bar-graph.png",
+        "doubleClickResult": "图表类型。",
+        "doubleClickRecord": "graph-type.md",
+        "toolId": "ai:tool/Adobe Bar Graph Tool"
+      },
+      {
+        "tool": "堆积条形图",
+        "english": "Stacked Bar Graph Tool",
+        "clickCase": "AI-GRAPHDRAW-009",
+        "clickShot": "graph-4-size.png",
+        "doubleClickCase": "AI-DBL-078",
+        "doubleClickShot": "tool-stacked-bar-graph.png",
+        "doubleClickResult": "图表类型。",
+        "doubleClickRecord": "graph-type.md",
+        "toolId": "ai:tool/Adobe Stacked Bar Graph Tool"
+      },
+      {
+        "tool": "折线图",
+        "english": "Line Graph Tool",
+        "clickCase": "AI-GRAPHDRAW-010",
+        "clickShot": "graph-5-size.png",
+        "doubleClickCase": "AI-DBL-079",
+        "doubleClickShot": "tool-line-graph.png",
+        "doubleClickResult": "图表类型。",
+        "doubleClickRecord": "graph-type.md",
+        "toolId": "ai:tool/Adobe Line Graph Tool"
+      },
+      {
+        "tool": "面积图",
+        "english": "Area Graph Tool",
+        "clickCase": "AI-GRAPHDRAW-011",
+        "clickShot": "graph-6-size.png",
+        "doubleClickCase": "AI-DBL-080",
+        "doubleClickShot": "tool-area-graph.png",
+        "doubleClickResult": "图表类型。",
+        "doubleClickRecord": "graph-type.md",
+        "toolId": "ai:tool/Adobe Area Graph Tool"
+      },
+      {
+        "tool": "散点图",
+        "english": "Scatter Graph Tool",
+        "clickCase": "AI-GRAPHDRAW-012",
+        "clickShot": "graph-7-size.png",
+        "doubleClickCase": "AI-DBL-081",
+        "doubleClickShot": "tool-scatter-graph.png",
+        "doubleClickResult": "图表类型。",
+        "doubleClickRecord": "graph-type.md",
+        "toolId": "ai:tool/Adobe Scatter Graph Tool"
+      },
+      {
+        "tool": "饼图",
+        "english": "Pie Graph Tool",
+        "clickCase": "AI-GRAPHDRAW-013",
+        "clickShot": "graph-8-size.png",
+        "doubleClickCase": "AI-DBL-082",
+        "doubleClickShot": "tool-pie-graph.png",
+        "doubleClickResult": "图表类型。",
+        "doubleClickRecord": "graph-type.md",
+        "toolId": "ai:tool/Adobe Pie Graph Tool"
+      },
+      {
+        "tool": "雷达图",
+        "english": "Radar Graph Tool",
+        "clickCase": "AI-GRAPHDRAW-014",
+        "clickShot": "graph-9-size.png",
+        "doubleClickCase": "AI-DBL-083",
+        "doubleClickShot": "tool-radar-graph.png",
+        "doubleClickResult": "图表类型。",
+        "doubleClickRecord": "graph-type.md",
+        "toolId": "ai:tool/Adobe Radar Graph Tool"
+      }
+    ],
+    "finding": "九种图表工具在画板单击时都出现图表宽高窗口，双击各自的工具按钮时都进入图表类型。柱形图工具试过宽高越界，其他八种只核对初值与 Esc。"
+  },
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

@@ -365,6 +365,8 @@ struct Index<'a> {
     defs: &'a Definitions<'a>,
     /// What the ids of published properties are made with ([`essential`]).
     salt: u64,
+    /// The configuration of a project OCIO manages the colors of.
+    ocio: Option<std::sync::Arc<bae_color::ocio::Config>>,
 }
 /// The items and layers of `doc` by path: what has an id of AE's.
 fn numbered_prims(doc: &Interchange) -> Vec<(String, &PrimTree)> {
@@ -593,6 +595,7 @@ impl<'a> Index<'a> {
             next: free,
             defs,
             salt: 0,
+            ocio: super::color::configuration(doc.root("project")).flatten(),
         };
         let mut paths = numbered_prims(doc);
         for (path, t) in paths.iter().filter(|(p, _)| !p.contains("/layers/")) {
@@ -747,7 +750,7 @@ impl<'a> Index<'a> {
                     item.list(b"Sfdr", sub);
                 }
                 4 => self.comp(&p, t, &mut item)?,
-                _ => asset(t, id, &mut item)?,
+                _ => asset(t, id, self.ocio.as_deref(), &mut item)?,
             }
             // AE does not save a project whose footage items and comps
             // have no guide list.
@@ -1932,7 +1935,13 @@ fn psd_layers(path: &str) -> Option<PsdLayers> {
     })
 }
 
-fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
+/// `ocio`: the project's configuration, where OCIO manages its colors.
+fn asset(
+    t: &PrimTree,
+    id: u32,
+    ocio: Option<&bae_color::ocio::Config>,
+    out: &mut Chunks,
+) -> Result<()> {
     // Sound and data files have none.
     let (w, h) = if !flag(t, "has_video", true) {
         (0, 0)
@@ -2214,9 +2223,14 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
     let code: [u8; 4] = s[22..26].try_into().expect("4 bytes");
     // (A sequence's file is its first frame.)
     let icc = file.and_then(|f| footage_colors::embedded(f, &code));
+    let ocio = ocio.and_then(|config| {
+        let chosen = string(t, "color_space").filter(|c| !c.is_empty());
+        let chosen = chosen.and_then(|c| config.space_json(c));
+        chosen.or_else(|| config.json_of_file(file?))
+    });
     pin.list(
         b"CLRS",
-        footage_colors::written(&code, linear, icc.as_deref()),
+        footage_colors::written(&code, linear, icc.as_deref(), ocio),
     );
     pin.text("");
     out.list(b"Pin ", pin);

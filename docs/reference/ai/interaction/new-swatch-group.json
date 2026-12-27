@@ -64,37 +64,44 @@
     {
       "label": "名称",
       "rect": [81.33, 52.0, 98.0, 21.33],
-      "value": "色板组 1，全选"
+      "value": "色板组 1，全选",
+      "english": "Name"
     },
     {
       "label": "选定的色板",
       "rect": [82.0, 84.0, 13.33, 13.33],
-      "value": "未选"
+      "value": "未选",
+      "english": "Selected Swatches"
     },
     {
       "label": "选定的图稿",
       "rect": [82.0, 109.33, 12.67, 12.67],
-      "value": "已选"
+      "value": "已选",
+      "english": "Selected Artwork"
     },
     {
       "label": "将印刷色转换为全局色",
       "rect": [110.0, 134.0, 12.0, 12.0],
-      "value": "未选"
+      "value": "未选",
+      "english": "Convert Process to Global"
     },
     {
       "label": "包括用于色调的色板",
       "rect": [110.0, 158.67, 12.0, 12.0],
-      "value": "已选"
+      "value": "已选",
+      "english": "Include Swatches for Tints"
     },
     {
       "label": "确定",
       "rect": [91.33, 196.0, 92.67, 26.0],
-      "value": "粗框"
+      "value": "粗框",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [188.0, 196.0, 92.67, 26.0],
-      "value": "可用"
+      "value": "可用",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -125,5 +132,6 @@
       "result": "对话框关闭，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

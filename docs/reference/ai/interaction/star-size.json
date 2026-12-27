@@ -64,27 +64,32 @@
     {
       "label": "半径 1",
       "rect": [94.0, 52.0, 97.33, 21.33],
-      "value": "19.0983 pt"
+      "value": "19.0983 pt",
+      "english": "Radius 1"
     },
     {
       "label": "半径 2",
       "rect": [94.0, 94.67, 97.33, 21.33],
-      "value": "50 pt"
+      "value": "50 pt",
+      "english": "Radius 2"
     },
     {
       "label": "角点数",
       "rect": [94.0, 138.0, 76.0, 21.33],
-      "value": "5，全选，带上下箭头"
+      "value": "5，全选，带上下箭头",
+      "english": "Points"
     },
     {
       "label": "确定",
       "rect": [23.33, 180.67, 92.67, 26.0],
-      "value": "粗框"
+      "value": "粗框",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [120.0, 180.67, 92.67, 26.0],
-      "value": "可用"
+      "value": "可用",
+      "english": "Cancel"
     }
   ],
   "canvasClick": [1212.67, 686.0],
@@ -94,42 +99,48 @@
       "before": "19.0983 pt",
       "input": "99999",
       "after": "8191.5 pt",
-      "warning": false
+      "warning": false,
+      "case": "AI-STARDRAW-003"
     },
     {
       "field": "半径 1",
       "before": "8191.5 pt",
       "input": "-1",
       "after": "0.0001 pt",
-      "warning": false
+      "warning": false,
+      "case": "AI-STARDRAW-004"
     },
     {
       "field": "半径 2",
       "before": "50 pt",
       "input": "99999",
       "after": "8191.5 pt",
-      "warning": false
+      "warning": false,
+      "case": "AI-STARDRAW-005"
     },
     {
       "field": "半径 2",
       "before": "8191.5 pt",
       "input": "-1",
       "after": "0.0001 pt",
-      "warning": false
+      "warning": false,
+      "case": "AI-STARDRAW-006"
     },
     {
       "field": "角点数",
       "before": "5",
       "input": "99999",
       "after": "1000",
-      "warning": false
+      "warning": false,
+      "case": "AI-STARDRAW-007"
     },
     {
       "field": "角点数",
       "before": "1000",
       "input": "-1",
       "after": "3",
-      "warning": false
+      "warning": false,
+      "case": "AI-STARDRAW-008"
     }
   ],
   "cases": [
@@ -213,5 +224,31 @@
       "result": "框中显示 3。",
       "status": "实测"
     }
-  ]
+  ],
+  "coordinates": {
+    "systemPercent": 150,
+    "canvasPercent": 47.06,
+    "physicalClickFromApp": [1819, 1029],
+    "physicalFromArtboard": [400, 330],
+    "ui100FromArtboard": [266.67, 220],
+    "canvas100AtSameDpi": [850, 701.25],
+    "conversionFactor": 2.125
+  },
+  "entryComparison": {
+    "records": [
+      {
+        "tool": "星形",
+        "english": "Star Tool",
+        "clickCase": "AI-STARDRAW-001",
+        "clickShot": "star-size.png",
+        "doubleClickCase": "AI-DBL-028",
+        "doubleClickShot": "tool-shape-construction-star-after.png",
+        "doubleClickResult": "没看到新窗口。",
+        "doubleClickRecord": "tool-double-click.md",
+        "toolId": "ai:tool/Adobe Shape Construction Star Tool"
+      }
+    ],
+    "finding": "双击工具按钮时未见新窗口。在画板空白处单击时出现本页的尺寸窗口。"
+  },
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

@@ -93,67 +93,80 @@
     {
       "label": "颜色模型",
       "rect": [107.33, 52.0, 147.33, 21.33],
-      "value": "RGB，蓝色焦点边"
+      "value": "RGB，蓝色焦点边",
+      "english": "Color Model"
     },
     {
       "label": "分辨率",
       "rect": [107.33, 83.33, 147.33, 20.67],
-      "value": "高，300 ppi"
+      "value": "高，300 ppi",
+      "english": "Resolution"
     },
     {
       "label": "背景组",
       "rect": [22.67, 126.0, 322.67, 73.33],
-      "value": "分组"
+      "value": "分组",
+      "english": "Background"
     },
     {
       "label": "白色",
       "rect": [33.33, 145.33, 13.33, 13.33],
-      "value": "未选"
+      "value": "未选",
+      "english": "White"
     },
     {
       "label": "透明",
       "rect": [33.33, 170.0, 12.67, 12.67],
-      "value": "选中"
+      "value": "选中",
+      "english": "Transparent"
     },
     {
       "label": "选项组",
       "rect": [22.67, 221.33, 322.67, 128.67],
-      "value": "分组"
+      "value": "分组",
+      "english": "Options"
     },
     {
       "label": "消除锯齿",
       "rect": [33.33, 240.0, 12.0, 12.0],
-      "value": "关"
+      "value": "关",
+      "english": "Anti-alias"
     },
     {
       "label": "创建剪切蒙版",
       "rect": [33.33, 265.33, 12.0, 12.0],
-      "value": "关"
+      "value": "关",
+      "english": "Create Clipping Mask"
     },
     {
       "label": "添加",
       "rect": [91.33, 289.33, 70.67, 20.67],
-      "value": "环绕对象，36 pt"
+      "value": "环绕对象，36 pt",
+      "english": "Add"
     },
     {
       "label": "保留专色",
       "rect": [33.33, 321.33, 12.0, 12.0],
-      "value": "关"
+      "value": "关",
+      "english": "Preserve Spot Colors"
     },
     {
       "label": "说明",
       "rect": [23.33, 366.67, 310.67, 28.67],
-      "value": "信息标记及两行提示"
+      "value": "信息标记及两行提示",
+      "english": "Description"
     },
     {
       "label": "确定",
       "rect": [157.33, 422.0, 92.0, 26.0],
-      "value": "粗描边"
+      "value": "粗描边",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [254.0, 422.0, 92.67, 26.0],
-      "value": "细描边"
+      "value": "细描边",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -184,5 +197,6 @@
       "result": "对话框关闭，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }
