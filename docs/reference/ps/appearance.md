@@ -2,7 +2,7 @@
 
 Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图像素除以 1.5 换算到 100%。
 
-共 330 对记录、2086 条用例。321 对包含 layout 数组，共 1345 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
+共 330 对记录、2090 条用例。321 对包含 layout 数组，共 1349 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
 
 顶层位置和取色见 [工作区](interaction/workspace.md)，此记录用 areas 存放矩形。
 
@@ -118,7 +118,7 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 | [条件模式更改](interaction/conditional-mode-change.md) | 2 | 1 | 0 | 0 | — |
 | [联系表 II](interaction/contact-sheet.md) | 2 | 1 | 0 | 0 | — |
 | [内容识别填充](interaction/content-aware-fill-limits.md) | 3 | 3 | 0 | 0 | — |
-| [内容识别填充](interaction/content-aware-fill.md) | 3 | 2 | 0 | 0 | — |
+| [内容识别填充](interaction/content-aware-fill.md) | 7 | 6 | 0 | 0 | — |
 | [上下文任务栏](interaction/contextual-task-bar.md) | 3 | 3 | 0 | 0 | — |
 | [收缩选区](interaction/contract.md) | 2 | 1 | 0 | 0 | — |
 | [转换为配置文件](interaction/convert-profile.md) | 2 | 1 | 0 | 0 | — |

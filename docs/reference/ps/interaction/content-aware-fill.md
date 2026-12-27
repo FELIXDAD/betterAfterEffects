@@ -1,6 +1,6 @@
 # 内容识别填充 · Content-Aware Fill
 
-Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。实测 3 条。
+Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。实测 7 条。
 
 本地内容识别填充工作区。实测两块右栏、顶部选项和叠加折叠组。右侧设置与预览之间未出现横向调整指针，两个区域各自的最小宽度和最大宽度没看清。没有按应用或确定。[输入范围](content-aware-fill-limits.md) 记录越界后的提示与读数。
 
@@ -11,6 +11,10 @@ Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。�
 | PS-CONTENTAWAREFILL-001 | 1280 × 900 px，RGB 8 位。背景副本像素层，矩形选区 (120, 120) 至 (700, 460) | 编辑 → 内容识别填充 | 主画布有绿叠加，选区内不着色。取样笔尖 108，减去模式。右栏依次是预览、内容识别填充。方法自动，另有矩形、自定。未勾对所有图层取样，颜色适应默认值，旋转适应无，缩放和镜像均关，输出到新建图层。 |
 | PS-CONTENTAWAREFILL-002 | 取样区域叠加收起 | 单击屏幕物理坐标 (3484, 182) 的右箭头 | 显示取样区域已勾，不透明度 50%，颜色方块中心为 #85D044，表示选择取样区域。下方分组向下移动 161 物理像素。再单击同一箭头收起。 |
 | PS-CONTENTAWAREFILL-003 | 查看参数后，未确认处理 | 按 Esc | 关闭专用工作区，回到文档窗口。 |
+| PS-CONTENTAWAREFILL-004 | 内容识别填充，展开取样区域叠加 | 单击表示 · Indicates 的下拉箭头，屏幕物理坐标 (3789, 336)，按 Esc 收起 | 依次为取样区域、已排除区域。展开和收起后均选中取样区域。 |
+| PS-CONTENTAWAREFILL-005 | 内容识别填充，展开取样区域叠加 | 单击颜色适应 · Color Adaptation 的下拉箭头，屏幕物理坐标 (3659, 629)，按 Esc 收起 | 依次为无、默认值、高、非常高。展开和收起后均选中默认值。 |
+| PS-CONTENTAWAREFILL-006 | 内容识别填充，展开取样区域叠加 | 单击旋转适应 · Rotation Adaptation 的下拉箭头，屏幕物理坐标 (3639, 664)，按 Esc 收起 | 依次为无、低、中、高、完全。展开和收起后均选中无。 |
+| PS-CONTENTAWAREFILL-007 | 内容识别填充，展开取样区域叠加 | 单击输出到 · Output To 的下拉箭头，屏幕物理坐标 (3693, 826)，按 Esc 收起 | 依次为当前图层、新建图层、复制图层。展开和收起后均选中新建图层。 |
 
 覆盖 `ps:menu/edit-1510`、`ps:panel/static.patchmatch`、`ps:panel/static.patchmatchfillpreview`、`ps:tool/patchMatchTool`、`ps:tool/patchMatchSamplingBrushTool`、`ps:tool/patchMatchLassoTool`、`ps:tool/patchMatchHandTool`、`ps:tool/patchMatchZoomTool`。
 
@@ -149,3 +153,14 @@ Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。�
 | 滑轨 2 | [1937.34, 1356.67, 298.67, 3.33] |
 
 常见颜色依像素数排序为 #191919、#323232、#C2E7A1、#FFFFFF、#292929、#262626、#0D66D0。
+
+## 下拉框
+
+1280 × 900 px，RGB 8 位，普通像素层 A。矩形选区从 (120, 120) 到 (700, 460)。逐项收起后取消工作区，文档历史保持不变。下表尺寸折算到 100%。弹出框相对输入框左下角向右 1、向上 2 个物理像素。选中行底色 #0078D4，普通行底色 #FFFFFF。行高 17.33 px，系统字体度量为 Tahoma 7.33 px，实际中文替补字体没看清。行名英文为对照译名。
+
+| 控件 | 本机截图 | 宽 × 高（px） |
+| --- | --- | --- |
+| 表示 | choices-content-aware-fill-1.png | 90.0 × 39.33 |
+| 颜色适应 | choices-content-aware-fill-2.png | 66.0 × 74.0 |
+| 旋转适应 | choices-content-aware-fill-3.png | 52.67 × 91.33 |
+| 输出到 | choices-content-aware-fill-4.png | 78.0 × 56.67 |

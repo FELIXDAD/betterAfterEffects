@@ -57,6 +57,86 @@
       "start": "查看参数后，未确认处理",
       "action": "按 Esc",
       "result": "关闭专用工作区，回到文档窗口。"
+    },
+    {
+      "id": "PS-CONTENTAWAREFILL-004",
+      "covers": [
+        "ps:menu/edit-1510",
+        "ps:panel/static.patchmatch",
+        "ps:panel/static.patchmatchfillpreview",
+        "ps:tool/patchMatchTool",
+        "ps:tool/patchMatchSamplingBrushTool",
+        "ps:tool/patchMatchLassoTool",
+        "ps:tool/patchMatchHandTool",
+        "ps:tool/patchMatchZoomTool"
+      ],
+      "start": "内容识别填充，展开取样区域叠加",
+      "action": "单击表示 · Indicates 的下拉箭头，屏幕物理坐标 (3789, 336)，按 Esc 收起",
+      "result": "依次为取样区域、已排除区域。展开和收起后均选中取样区域。",
+      "screenshot": "choices-content-aware-fill-1.png",
+      "label": "表示",
+      "en": "Indicates",
+      "index": 0
+    },
+    {
+      "id": "PS-CONTENTAWAREFILL-005",
+      "covers": [
+        "ps:menu/edit-1510",
+        "ps:panel/static.patchmatch",
+        "ps:panel/static.patchmatchfillpreview",
+        "ps:tool/patchMatchTool",
+        "ps:tool/patchMatchSamplingBrushTool",
+        "ps:tool/patchMatchLassoTool",
+        "ps:tool/patchMatchHandTool",
+        "ps:tool/patchMatchZoomTool"
+      ],
+      "start": "内容识别填充，展开取样区域叠加",
+      "action": "单击颜色适应 · Color Adaptation 的下拉箭头，屏幕物理坐标 (3659, 629)，按 Esc 收起",
+      "result": "依次为无、默认值、高、非常高。展开和收起后均选中默认值。",
+      "screenshot": "choices-content-aware-fill-2.png",
+      "label": "颜色适应",
+      "en": "Color Adaptation",
+      "index": 1
+    },
+    {
+      "id": "PS-CONTENTAWAREFILL-006",
+      "covers": [
+        "ps:menu/edit-1510",
+        "ps:panel/static.patchmatch",
+        "ps:panel/static.patchmatchfillpreview",
+        "ps:tool/patchMatchTool",
+        "ps:tool/patchMatchSamplingBrushTool",
+        "ps:tool/patchMatchLassoTool",
+        "ps:tool/patchMatchHandTool",
+        "ps:tool/patchMatchZoomTool"
+      ],
+      "start": "内容识别填充，展开取样区域叠加",
+      "action": "单击旋转适应 · Rotation Adaptation 的下拉箭头，屏幕物理坐标 (3639, 664)，按 Esc 收起",
+      "result": "依次为无、低、中、高、完全。展开和收起后均选中无。",
+      "screenshot": "choices-content-aware-fill-3.png",
+      "label": "旋转适应",
+      "en": "Rotation Adaptation",
+      "index": 0
+    },
+    {
+      "id": "PS-CONTENTAWAREFILL-007",
+      "covers": [
+        "ps:menu/edit-1510",
+        "ps:panel/static.patchmatch",
+        "ps:panel/static.patchmatchfillpreview",
+        "ps:tool/patchMatchTool",
+        "ps:tool/patchMatchSamplingBrushTool",
+        "ps:tool/patchMatchLassoTool",
+        "ps:tool/patchMatchHandTool",
+        "ps:tool/patchMatchZoomTool"
+      ],
+      "start": "内容识别填充，展开取样区域叠加",
+      "action": "单击输出到 · Output To 的下拉箭头，屏幕物理坐标 (3693, 826)，按 Esc 收起",
+      "result": "依次为当前图层、新建图层、复制图层。展开和收起后均选中新建图层。",
+      "screenshot": "choices-content-aware-fill-4.png",
+      "label": "输出到",
+      "en": "Output To",
+      "index": 1
     }
   ],
   "dpi": 144,
@@ -1344,6 +1424,440 @@
           ]
         }
       ]
+    },
+    {
+      "screenshot": "choices-content-aware-fill-1.png",
+      "sizePx": [
+        135,
+        59
+      ],
+      "size": [
+        90.0,
+        39.33
+      ],
+      "origin": [
+        2444.0,
+        233.33
+      ],
+      "case": "PS-CONTENTAWAREFILL-004",
+      "box": [
+        2443.33,
+        213.33,
+        90.0,
+        21.33
+      ],
+      "colors": {
+        "normal": "#FFFFFF",
+        "selected": "#0078D4"
+      },
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "取样区域",
+          "en": "Sampling Area",
+          "selected": true,
+          "rect": [
+            0.67,
+            0.67,
+            88.67,
+            17.33
+          ]
+        },
+        {
+          "kind": "ListItem",
+          "label": "已排除区域",
+          "en": "Excluded Area",
+          "selected": false,
+          "rect": [
+            0.67,
+            18.0,
+            88.67,
+            17.33
+          ]
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            5.33,
+            4.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            6.0,
+            21.33,
+            58.67,
+            11.33
+          ]
+        }
+      ],
+      "font": {
+        "face": "Tahoma",
+        "lfHeight": -11,
+        "px": 7.33
+      }
+    },
+    {
+      "screenshot": "choices-content-aware-fill-2.png",
+      "sizePx": [
+        99,
+        111
+      ],
+      "size": [
+        66.0,
+        74.0
+      ],
+      "origin": [
+        2381.33,
+        428.67
+      ],
+      "case": "PS-CONTENTAWAREFILL-005",
+      "box": [
+        2380.67,
+        408.67,
+        66.0,
+        21.33
+      ],
+      "colors": {
+        "normal": "#FFFFFF",
+        "selected": "#0078D4"
+      },
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "无",
+          "en": "None",
+          "selected": false,
+          "rect": [
+            0.67,
+            0.67,
+            64.67,
+            17.33
+          ]
+        },
+        {
+          "kind": "ListItem",
+          "label": "默认值",
+          "en": "Default",
+          "selected": true,
+          "rect": [
+            0.67,
+            18.0,
+            64.67,
+            17.33
+          ]
+        },
+        {
+          "kind": "ListItem",
+          "label": "高",
+          "en": "High",
+          "selected": false,
+          "rect": [
+            0.67,
+            35.33,
+            64.67,
+            17.33
+          ]
+        },
+        {
+          "kind": "ListItem",
+          "label": "非常高",
+          "en": "Very High",
+          "selected": false,
+          "rect": [
+            0.67,
+            52.67,
+            64.67,
+            17.33
+          ]
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            4.67,
+            4.67,
+            12.0,
+            10.67
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            5.33,
+            21.33,
+            35.33,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            5.33,
+            38.0,
+            11.33,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            5.33,
+            56.0,
+            35.33,
+            11.33
+          ]
+        }
+      ],
+      "font": {
+        "face": "Tahoma",
+        "lfHeight": -11,
+        "px": 7.33
+      }
+    },
+    {
+      "screenshot": "choices-content-aware-fill-3.png",
+      "sizePx": [
+        79,
+        137
+      ],
+      "size": [
+        52.67,
+        91.33
+      ],
+      "origin": [
+        2381.33,
+        452.0
+      ],
+      "case": "PS-CONTENTAWAREFILL-006",
+      "box": [
+        2380.67,
+        432.0,
+        52.67,
+        21.33
+      ],
+      "colors": {
+        "normal": "#FFFFFF",
+        "selected": "#0078D4"
+      },
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "无",
+          "en": "None",
+          "selected": true,
+          "rect": [
+            0.67,
+            0.67,
+            51.33,
+            17.33
+          ]
+        },
+        {
+          "kind": "ListItem",
+          "label": "低",
+          "en": "Low",
+          "selected": false,
+          "rect": [
+            0.67,
+            18.0,
+            51.33,
+            17.33
+          ]
+        },
+        {
+          "kind": "ListItem",
+          "label": "中",
+          "en": "Medium",
+          "selected": false,
+          "rect": [
+            0.67,
+            35.33,
+            51.33,
+            17.33
+          ]
+        },
+        {
+          "kind": "ListItem",
+          "label": "高",
+          "en": "High",
+          "selected": false,
+          "rect": [
+            0.67,
+            52.67,
+            51.33,
+            17.33
+          ]
+        },
+        {
+          "kind": "ListItem",
+          "label": "完全",
+          "en": "Full",
+          "selected": false,
+          "rect": [
+            0.67,
+            70.0,
+            51.33,
+            17.33
+          ]
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            5.33,
+            4.67,
+            11.33,
+            10.67
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            4.67,
+            21.33,
+            11.33,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            6.0,
+            38.0,
+            10.0,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            5.33,
+            56.0,
+            11.33,
+            11.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            4.67,
+            73.33,
+            24.0,
+            11.33
+          ]
+        }
+      ],
+      "font": {
+        "face": "Tahoma",
+        "lfHeight": -11,
+        "px": 7.33
+      }
+    },
+    {
+      "screenshot": "choices-content-aware-fill-4.png",
+      "sizePx": [
+        117,
+        85
+      ],
+      "size": [
+        78.0,
+        56.67
+      ],
+      "origin": [
+        2392.0,
+        560.0
+      ],
+      "case": "PS-CONTENTAWAREFILL-007",
+      "box": [
+        2391.33,
+        540.0,
+        78.0,
+        21.33
+      ],
+      "colors": {
+        "normal": "#FFFFFF",
+        "selected": "#0078D4"
+      },
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "当前图层",
+          "en": "Current Layer",
+          "selected": false,
+          "rect": [
+            0.67,
+            0.67,
+            76.67,
+            17.33
+          ]
+        },
+        {
+          "kind": "ListItem",
+          "label": "新建图层",
+          "en": "New Layer",
+          "selected": true,
+          "rect": [
+            0.67,
+            18.0,
+            76.67,
+            17.33
+          ]
+        },
+        {
+          "kind": "ListItem",
+          "label": "复制图层",
+          "en": "Duplicate Layer",
+          "selected": false,
+          "rect": [
+            0.67,
+            35.33,
+            76.67,
+            17.33
+          ]
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            5.33,
+            4.0,
+            46.67,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            5.33,
+            21.33,
+            46.67,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            5.33,
+            38.0,
+            46.67,
+            11.33
+          ]
+        }
+      ],
+      "font": {
+        "face": "Tahoma",
+        "lfHeight": -11,
+        "px": 7.33
+      }
     }
   ]
 }
