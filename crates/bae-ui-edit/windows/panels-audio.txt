@@ -7,7 +7,9 @@ panel pr.essential_sound "Essential Sound" "基本声音"
   tabs page
     tab "Browse" "浏览"
       text find "Search" "搜索" bare wide=282
-      own sounds "Sounds" "声音" high=0
+      list sounds "Sounds" "声音"
+        - name "Name" "名称"
+        - long "Duration" "持续时间" wide=80
     tab "Edit" "编辑"
       note "No clip is selected" "未选择剪辑"
       choice preset "Preset:" "预设:" wide=282
@@ -101,7 +103,17 @@ panel pr.clip_effect_editor "Audio Clip Effect Editor" "音频剪辑效果编辑
   row
     number gain "Gain" "增益" -48..48 decimals=1
     own picture "Frequency response" "频率响应" high=230
-  own bands "Frequency, Gain, Q / Width, Band" "频率、增益、Q/宽度、频段" high=100
+  list bands "Bands" "频段" high=114
+    - what "Band" "频段" wide=60
+    - b0 "HP" wide=56
+    - b1 "L" wide=56
+    - b2 "1" wide=56
+    - b3 "2" wide=56
+    - b4 "3" wide=56
+    - b5 "4" wide=56
+    - b6 "5" wide=56
+    - b7 "H" wide=56
+    - b8 "LP" wide=56
   row
     radio constant "Constant" "常量" down
       - q "Q"
@@ -119,7 +131,17 @@ panel pr.track_effect_editor "Audio Track Effect Editor" "音频轨道效果编�
   row
     number gain "Gain" "增益" -48..48 decimals=1
     own picture "Frequency response" "频率响应" high=230
-  own bands "Frequency, Gain, Q / Width, Band" "频率、增益、Q/宽度、频段" high=100
+  list bands "Bands" "频段" high=114
+    - what "Band" "频段" wide=60
+    - b0 "HP" wide=56
+    - b1 "L" wide=56
+    - b2 "1" wide=56
+    - b3 "2" wide=56
+    - b4 "3" wide=56
+    - b5 "4" wide=56
+    - b6 "5" wide=56
+    - b7 "H" wide=56
+    - b8 "LP" wide=56
   row
     radio constant "Constant" "常量" down
       - q "Q"

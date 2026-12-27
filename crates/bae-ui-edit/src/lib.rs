@@ -19,6 +19,7 @@ mod monitor;
 mod play;
 mod project;
 mod session;
+mod still;
 #[cfg(test)]
 mod tests;
 mod timecode;

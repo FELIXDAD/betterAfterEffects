@@ -11,7 +11,7 @@ use bae_ui::dialog::DialogHost;
 use bae_ui::menu::MenuItemSpec;
 use bae_ui::{Invocation, Panel, PanelContext, PanelKind, i18n};
 use bae_ui_panels::table::{
-    self, Is, Menus, Part, Place, Side, Step, TableDialogs, TablePanel, Value,
+    self, Is, Menus, Part, Place, Row, Side, Step, TableDialogs, TablePanel, Value,
 };
 use egui::Ui;
 use serde_json::Value as Json;
@@ -21,6 +21,7 @@ use crate::dialogs::Dialogs;
 use crate::habits::{Habits, params};
 use crate::mixer;
 use crate::session::SharedEdit;
+use crate::still;
 
 // Covers in part: `pr:panel/audio-clip-effect-editor`, `pr:panel/audio-track-effect-editor`, `pr:panel/search`: only to be seen
 // Covers in part: `pr:panel/properties`, `pr:panel/metadata`, `pr:panel/lumetri-scopes`: only to be seen
@@ -67,7 +68,14 @@ pub(crate) struct State {
 struct Lines<'a> {
     habits: &'static Habits,
     state: &'a dyn Fn(&str, &Json) -> State,
-    chosen: Option<Invocation>,
+    own: &'a dyn Fn(&str) -> Option<State>,
+    chosen: Option<Chosen>,
+}
+
+/// What was chosen in a menu: the line, and what the habits or a dialog do for it.
+pub(crate) struct Chosen {
+    pub line: &'static str,
+    pub does: Option<Invocation>,
 }
 
 /// The dialog a line opens: what the menu bar's line of the same name does.
@@ -80,13 +88,12 @@ fn opens(line: &str) -> Option<&'static str> {
 
 impl Side for Lines<'_> {
     fn is(&self, _: &PanelContext<'_>, line: &Part) -> Is {
-        let Some((id, json)) = self.habits.line(line.id) else {
-            return match opens(line.id) {
-                Some(_) => Is::Now(Value::On(false)),
-                None => Is::NotDone,
-            };
+        let now = match ((self.own)(line.id), self.habits.line(line.id)) {
+            (Some(now), _) => now,
+            (_, Some((id, json))) => (self.state)(id, &params(json)),
+            _ if opens(line.id).is_some() => State::default(),
+            _ => return Is::NotDone,
         };
-        let now = (self.state)(id, &params(json));
         match now.off {
             true => Is::Idle(None),
             false => Is::Now(Value::On(now.on)),
@@ -96,7 +103,10 @@ impl Side for Lines<'_> {
     fn set(&mut self, _: &mut PanelContext<'_>, line: &Part, _: Value, _: Step) {
         let doing = self.habits.line(line.id);
         let doing = doing.map(|(id, json)| Invocation::with_params(id, params(json)));
-        self.chosen = doing.or_else(|| opens(line.id).map(Invocation::new));
+        self.chosen = Some(Chosen {
+            line: line.id,
+            does: doing.or_else(|| opens(line.id).map(Invocation::new)),
+        });
     }
 }
 
@@ -107,10 +117,22 @@ pub(crate) fn menu(
     (habits, name): (&'static Habits, &str),
     state: &dyn Fn(&str, &Json) -> State,
 ) -> Option<Invocation> {
+    menu_with(ui, cx, (habits, name), state, &|_| None)?.does
+}
+
+/// As [`menu`], where `own` says how the lines are that the panel itself does.
+pub(crate) fn menu_with(
+    ui: &mut Ui,
+    cx: &mut PanelContext<'_>,
+    (habits, name): (&'static Habits, &str),
+    state: &dyn Fn(&str, &Json) -> State,
+    own: &dyn Fn(&str) -> Option<State>,
+) -> Option<Chosen> {
     let window = tables().get(&format!("{CONTEXT}{name}"))?;
     let mut lines = Lines {
         habits,
         state,
+        own,
         chosen: None,
     };
     let most = ui.ctx().content_rect().height() - 24.0;
@@ -120,8 +142,8 @@ pub(crate) fn menu(
     lines.chosen
 }
 
-/// The controls of what is still to be made.
-struct NotYet;
+/// The controls of what is still to be made, and what it looks like.
+struct NotYet(&'static Habits);
 
 impl Side for NotYet {
     fn is(&self, _: &PanelContext<'_>, _: &Part) -> Is {
@@ -129,6 +151,18 @@ impl Side for NotYet {
     }
 
     fn set(&mut self, _: &mut PanelContext<'_>, _: &Part, _: Value, _: Step) {}
+
+    fn own(&mut self, ui: &mut Ui, _: &mut PanelContext<'_>, part: &Part) -> bool {
+        still::own(ui, self.0, part)
+    }
+
+    fn rows(&self, _: &PanelContext<'_>, part: &Part) -> usize {
+        still::rows(part).len()
+    }
+
+    fn row(&self, _: &PanelContext<'_>, part: &Part, i: usize) -> Row {
+        still::rows(part).swap_remove(i)
+    }
 }
 
 /// The dialogs, which open with an action of their own name.
@@ -182,7 +216,7 @@ pub(crate) fn register(
                     Box::new(TablePanel::new(window, mixer(mixer::Kind::Tracks))) as Box<dyn Panel>
                 }
                 "pr.clip_mixer" => Box::new(TablePanel::new(window, mixer(mixer::Kind::Clips))),
-                _ => Box::new(TablePanel::new(window, NotYet)),
+                _ => Box::new(TablePanel::new(window, NotYet(habits))),
             }
         });
         // (The menu bar says where it is in the Window menu.)
@@ -216,14 +250,35 @@ mod tests {
         let known: HashSet<_> = PREMIERE.actions.iter().map(|(id, _)| *id).collect();
         for (line, (id, json)) in PREMIERE.lines {
             assert!(lines.contains(line), "{line}");
-            assert!(known.contains(id) || id.starts_with("timeline."), "{id}");
+            assert!(
+                known.contains(id)
+                    || ["timeline.", "monitor."]
+                        .iter()
+                        .any(|of| id.starts_with(of)),
+                "{id}"
+            );
             params(json);
         }
     }
 
+    /// Pictures of all of them, where somebody wants them (docs/spec/table-windows.md).
+    #[test]
+    fn pictures_of_the_windows() {
+        let Some(folder) = table::pictures::wanted() else {
+            return;
+        };
+        let sides = || {
+            let (program, _) = SharedEdit::both();
+            let dialogs = TableDialogs::new(tables(), Dialogs::new(program));
+            (dialogs, Box::new(NotYet(&PREMIERE)) as Box<dyn Side>)
+        };
+        let made = table::pictures::sheets(tables(), &sides, &[], &folder);
+        println!("{:#?}", made.unwrap());
+    }
+
     #[test]
     fn every_window_can_be_drawn() {
-        let wrong = table::once::wrong(tables(), &mut NotYet);
+        let wrong = table::once::wrong(tables(), &mut NotYet(&PREMIERE));
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
 }

@@ -194,7 +194,7 @@ impl Mixer {
                 value,
             });
         }
-        let done = r.drag_stopped() || r.double_clicked();
+        let done = r.drag_stopped() || bae_ui::clicks::double_clicked(r);
         if done && let Some(held) = self.held.take() {
             let value = Of::Float(held.value);
             let edit = json!({"path": held.of, "attr": attr, "time": of.1, "value": value});
@@ -216,7 +216,7 @@ impl Mixer {
         if let Some(of) = &strip.of {
             pan = self.value(cx.stage, of, PAN);
             let by = r.drag_delta();
-            let to = match (r.double_clicked(), by.x - by.y) {
+            let to = match (bae_ui::clicks::double_clicked(&r), by.x - by.y) {
                 (true, _) => Some(0.0),
                 (_, 0.0) => None,
                 (_, by) => Some((pan + f64::from(by)).clamp(-100.0, 100.0)),
@@ -330,7 +330,7 @@ impl Mixer {
             ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical);
         }
         let by = r.drag_delta().y;
-        let to = match (r.double_clicked(), by) {
+        let to = match (bae_ui::clicks::double_clicked(&r), by) {
             (true, _) => Some(0.0),
             (_, 0.0) => None,
             (_, by) => {

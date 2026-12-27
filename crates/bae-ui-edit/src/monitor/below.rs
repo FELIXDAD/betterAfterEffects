@@ -16,6 +16,7 @@ use super::buttons::Buttons;
 use crate::markers;
 use crate::session::{Deck, EditSession};
 use crate::timecode::{field, timecode};
+use crate::windows::{self, State};
 
 pub(super) const HEIGHT: f32 = 134.0;
 /// The middle of each row, up from the lower edge.
@@ -70,6 +71,22 @@ impl Below {
 
     pub fn step(&self) -> u32 {
         STEPS[self.step].0
+    }
+
+    /// `monitor.zoom` and `monitor.step`: how large the picture is, how fine. How it is now where
+    /// `to` is only asked for.
+    pub fn is(&self, what: &str, to: u32) -> bool {
+        match what {
+            "monitor.zoom" => self.zoom() == to,
+            _ => self.step() == to,
+        }
+    }
+
+    pub fn set(&mut self, what: &str, to: u32) {
+        match what {
+            "monitor.zoom" => self.zoom = ZOOMS.iter().position(|z| *z == to).unwrap_or(0),
+            _ => self.step = STEPS.iter().position(|(s, _)| *s == to).unwrap_or(0),
+        }
     }
 
     /// The button that was pressed.
@@ -201,6 +218,16 @@ impl Below {
             row.left() + row.width() * (part - from) / wide
         };
         let r = ui.interact(row, ui.id().with("ruler"), Sense::click_and_drag());
+        let menu = match session.deck {
+            Deck::Program => "program_ruler",
+            Deck::Source => "source_ruler",
+        };
+        let state = |_: &str, _: &serde_json::Value| State::default();
+        let shown = egui::Popup::context_menu(&r)
+            .show(|ui| windows::menu(ui, cx, (session.habits, menu), &state));
+        if let Some(done) = shown.and_then(|r| r.inner) {
+            cx.invoke_with(&done.id, done.params);
+        }
         if let Some(at) = r
             .interact_pointer_pos()
             .filter(|_| r.is_pointer_button_down_on())

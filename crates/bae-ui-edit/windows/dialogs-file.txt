@@ -76,7 +76,9 @@ dialog pr.project_settings "Project Settings" "项目设置" wide=642
         - project "Same as Project" "与项目相同"
 
 dialog pr.project_manager "Project Manager" "项目管理器" wide=738
-  own sequences "Sequence" "序列" high=180
+  list sequences "Sequence" "序列" high=180
+    - on "Include" "包括" wide=28 bare
+    - name "Name" "名称"
   row
     column wide=491
       group "Resulting Project" "生成项目"
@@ -114,7 +116,12 @@ dialog pr.project_manager "Project Manager" "项目管理器" wide=738
 dialog pr.link_media "Link Media" "链接媒体" wide=900
   row
     note "Media is missing for these clips:" "缺少这些剪辑的媒体:"
-  own clips "Clip Name, File Name, File Path, Media Start, Tape Name" "剪辑名称、文件名、文件路径、媒体开始、磁带名称" high=200
+  list clips "Clips" "剪辑" high=200
+    - clip "Clip Name" "剪辑名称" wide=130
+    - file "File Name" "文件名" wide=130
+    - path "File Path" "文件路径"
+    - start "Media Start" "媒体开始" wide=84
+    - tape "Tape Name" "磁带名称" wide=84
   row
     column wide=440
       group "Match File Properties" "匹配文件属性"
@@ -143,7 +150,12 @@ dialog pr.link_media "Link Media" "链接媒体" wide=900
 
 dialog pr.reconnect_media "Reconnect Full Resolution Media" "重新连接完整分辨率媒体" wide=900
   note "Attach the full resolution media to these clips:" "将完整分辨率媒体连接到这些剪辑:"
-  own clips "Clip Name, File Name, File Path, Media Start, Tape Name" "剪辑名称、文件名、文件路径、媒体开始、磁带名称" high=200
+  list clips "Clips" "剪辑" high=200
+    - clip "Clip Name" "剪辑名称" wide=130
+    - file "File Name" "文件名" wide=130
+    - path "File Path" "文件路径"
+    - start "Media Start" "媒体开始" wide=84
+    - tape "Tape Name" "磁带名称" wide=84
   row
     column wide=440
       group "Match File Properties" "匹配文件属性"
@@ -169,7 +181,12 @@ dialog pr.reconnect_media "Reconnect Full Resolution Media" "重新连接完整�
 
 dialog pr.attach_proxies "Attach Proxies" "连接代理" wide=900
   note "Attach proxies to these clips:" "将代理连接到这些剪辑:"
-  own clips "Clip Name, File Name, File Path, Media Start, Tape Name" "剪辑名称、文件名、文件路径、媒体开始、磁带名称" high=200
+  list clips "Clips" "剪辑" high=200
+    - clip "Clip Name" "剪辑名称" wide=130
+    - file "File Name" "文件名" wide=130
+    - path "File Path" "文件路径"
+    - start "Media Start" "媒体开始" wide=84
+    - tape "Tape Name" "磁带名称" wide=84
   row
     column wide=440
       group "Match File Properties" "匹配文件属性"
@@ -213,4 +230,6 @@ dialog pr.make_offline "Make Offline" "设为脱机" wide=260
 
 # Read only: what is known of a file.
 panel pr.file_properties "Media File Properties" "媒体文件属性"
-  own text "Media File Properties" "媒体文件属性" high=0
+  list text "Media File Properties" "媒体文件属性"
+    - property "Property" "属性" wide=150 bare
+    - value "Value" "值" bare
