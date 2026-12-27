@@ -20779,6 +20779,8 @@
         "on"
       ],
       "observations": [
+        "swatch-group-new",
+        "swatch-new",
         "swatches"
       ]
     },

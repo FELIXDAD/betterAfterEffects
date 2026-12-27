@@ -2,7 +2,7 @@
 
 Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图像素除以 1.5 换算到 100%。
 
-共 353 对记录、2241 条用例。344 对包含 layout 数组，共 1473 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
+共 355 对记录、2245 条用例。346 对包含 layout 数组，共 1475 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
 
 顶层位置和取色见 [工作区](interaction/workspace.md)，此记录用 areas 存放矩形。
 
@@ -17,7 +17,7 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 | 动作 | `static.actions` | 可用 | [action-set-new](interaction/action-set-new.md)、[actions](interaction/actions.md)、[actions-playback](interaction/actions-playback.md) |
 | 渐变 | `static.gradients` | 可用 | [gradients](interaction/gradients.md) |
 | 样式 | `static.styles` | 可用 | [style-group-new](interaction/style-group-new.md)、[styles](interaction/styles.md) |
-| 色板 | `static.swatches` | 可用 | [swatches](interaction/swatches.md) |
+| 色板 | `static.swatches` | 可用 | [swatch-group-new](interaction/swatch-group-new.md)、[swatch-new](interaction/swatch-new.md)、[swatches](interaction/swatches.md) |
 | 图案 | `static.patterns` | 可用 | [pattern-group-new](interaction/pattern-group-new.md)、[pattern-new](interaction/pattern-new.md)、[patterns](interaction/patterns.md) |
 | 直方图 | `static.histogram` | 可用 | [histogram](interaction/histogram.md) |
 | 信息 | `static.info` | 可用 | [info](interaction/info.md)、[info-options](interaction/info-options.md) |
@@ -383,6 +383,8 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 | [新建样式组（组名称）](interaction/style-group-new.md) | 2 | 1 | 0 | 0 | — |
 | [样式](interaction/styles.md) | 5 | 4 | 1 | 1 | 17 |
 | [表面模糊](interaction/surface-blur.md) | 2 | 1 | 0 | 0 | — |
+| [新建色板组（组名称）](interaction/swatch-group-new.md) | 2 | 1 | 0 | 0 | — |
+| [新建色板预设（色板名称）](interaction/swatch-new.md) | 2 | 1 | 0 | 0 | — |
 | [色板](interaction/swatches.md) | 5 | 4 | 1 | 1 | 18 |
 | [Targa 选项](interaction/targa-options.md) | 2 | 1 | 0 | 0 | — |
 | [阈值](interaction/threshold.md) | 2 | 1 | 0 | 0 | — |

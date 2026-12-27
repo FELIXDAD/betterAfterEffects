@@ -177,6 +177,8 @@
       ],
       "visible": false,
       "observations": [
+        "swatch-group-new",
+        "swatch-new",
         "swatches"
       ],
       "en": "Swatches",
