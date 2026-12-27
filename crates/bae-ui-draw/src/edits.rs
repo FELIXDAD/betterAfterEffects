@@ -603,7 +603,11 @@ fn change_case(cx: &mut PanelContext<'_>, state: &mut DrawState, how: &str) {
 }
 
 /// The titles of the commands: what a step to undo is called.
-pub const ZH: &[(&str, &str)] = &[("Edit Colors", "编辑颜色")];
+pub const ZH: &[(&str, &str)] = &[
+    ("Edit Colors", "编辑颜色"),
+    ("Split Into Grid", "分割为网格"),
+    ("Clean Up", "清理"),
+];
 
 #[cfg(test)]
 mod tests {
