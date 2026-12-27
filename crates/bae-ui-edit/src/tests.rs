@@ -16,6 +16,7 @@ use crate::timeline::TimelinePanel;
 use crate::{actions, dialogs, session, windows};
 
 mod captions;
+mod lumetri;
 mod measured;
 mod steps;
 

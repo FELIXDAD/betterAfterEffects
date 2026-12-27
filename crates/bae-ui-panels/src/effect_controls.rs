@@ -31,7 +31,8 @@ mod greyed;
 mod header;
 mod hue_range;
 mod levels;
-mod lumetri;
+/// Lumetri's own controls, also for a panel of Lumetri's.
+pub mod lumetri;
 mod lumetri_curve;
 pub mod plugin_ui;
 mod rows;

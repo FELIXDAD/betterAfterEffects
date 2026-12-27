@@ -28,7 +28,7 @@ pub(super) fn button_caption(param: u32) -> Option<&'static str> {
 
 /// Parameters a Reset button returns to their defaults: Basic Correction's
 /// white balance and tone, and the HSL key.
-pub(super) fn reset_targets(button: u32) -> &'static [u32] {
+pub fn reset_targets(button: u32) -> &'static [u32] {
     match button {
         17 => &[94, 7, 8, 20, 11, 12, 13, 14, 15, 16, 64],
         77 => &[70, 71, 72, 1006, 1007, 1008, 1009, 1017, 74, 75, 76],
@@ -38,7 +38,7 @@ pub(super) fn reset_targets(button: u32) -> &'static [u32] {
 
 /// The control area of `param`; `read` gives a parameter's value or default.
 /// Each edit names the parameter it changes.
-pub(super) fn area(
+pub fn area(
     ui: &mut Ui,
     id: Id,
     param: u32,
@@ -88,7 +88,7 @@ pub(super) fn area(
 
 /// How far AE's custom areas start from the panel row's left edge (under
 /// the value column).
-pub(super) const AREA_INSET: f32 = 76.;
+pub const AREA_INSET: f32 = 76.;
 
 fn rgb_of(value: Option<&Value>) -> [f64; 3] {
     match value {

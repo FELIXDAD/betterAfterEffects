@@ -47,12 +47,7 @@ panel pr.lumetri_color "Lumetri Color" "Lumetri 颜色"
       fold "Curves" "曲线" closed
         check curves "On" "打开" is=on
         fold "RGB Curves" "RGB 曲线"
-          icons curve_of "Curve" "曲线" bare
-            - luma "Luma" "亮度"
-            - red "Red" "红"
-            - green "Green" "绿"
-            - blue "Blue" "蓝"
-          own rgb_curves "RGB Curves" "RGB 曲线" high=200
+          own rgb_curves "RGB Curves" "RGB 曲线" high=290
         fold "Hue Saturation Curves" "色相饱和度曲线" closed
           own hue_sat "Hue vs Sat" "色相与饱和度" high=90
           own hue_hue "Hue vs Hue" "色相与色相" high=90

@@ -14,6 +14,7 @@ mod effects;
 mod export;
 mod face;
 pub mod habits;
+mod lumetri;
 mod markers;
 mod meters;
 mod mixer;
@@ -230,6 +231,14 @@ impl AppModule for EditUiModule {
                 captions::TEXT => PanelKind::new(*title, move |_| {
                     let side = text::Text::new(session.clone());
                     let window = windows::table(captions::TEXT);
+                    Box::new(bae_ui_panels::table::TablePanel::new(window, side))
+                })
+                .edits_project(),
+                // Covers in part: `pr:PR-CLR-001`, `pr:PR-CLR-002`, `pr:PR-CLR-003`, `pr:PR-CLR-004`, `pr:PR-CLR-005`, `pr:PR-CLR-006`, `pr:PR-CLR-007`: no tables and looks, no eyedroppers, no matching
+                // Covers in part: `pr:panel/lumetri-color`: no tables and looks, no eyedroppers, no matching, no settings
+                lumetri::PANEL => PanelKind::new(*title, move |_| {
+                    let side = lumetri::Lumetri::new(session.clone());
+                    let window = windows::table(lumetri::PANEL);
                     Box::new(bae_ui_panels::table::TablePanel::new(window, side))
                 })
                 .edits_project(),

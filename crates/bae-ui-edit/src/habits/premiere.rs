@@ -27,6 +27,7 @@ pub static PREMIERE: Habits = Habits {
         ("edit_timecode", "Timecode"),
         ("pr.text", "Text"),
         ("pr.properties", "Properties"),
+        ("pr.lumetri_color", "Lumetri Color"),
     ],
     layout: Layout::Column(&[
         (
@@ -1612,6 +1613,7 @@ const ZH: &[(&str, &str)] = &[
     ("Text", "文本"),
     ("Subtitle", "字幕"),
     ("Properties", "属性"),
+    ("Lumetri Color", "Lumetri 颜色"),
     ("Font Style", "字形"),
     ("Top Left", "左上"),
     ("Top Center", "上方居中"),
