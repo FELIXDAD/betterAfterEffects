@@ -11,7 +11,20 @@
     {
       "id": "PS-CUSTOMIZETOOLBAR-001",
       "covers": [
-        "ps:menu/edit-5983"
+        "ps:menu/edit-5983",
+        "ps:tool/moveTool",
+        "ps:tool/artboardTool",
+        "ps:tool/marqueeRectTool",
+        "ps:tool/marqueeEllipTool",
+        "ps:tool/marqueeSingleRowTool",
+        "ps:tool/marqueeSingleColumnTool",
+        "ps:tool/selectionBrushTool",
+        "ps:tool/lassoTool",
+        "ps:tool/polySelTool",
+        "ps:tool/magneticLassoTool",
+        "ps:tool/magicLassoTool",
+        "ps:tool/quickSelectTool",
+        "ps:tool/magicWandTool"
       ],
       "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
       "action": "编辑 → 工具栏",
@@ -21,7 +34,24 @@
     {
       "id": "PS-CUSTOMIZETOOLBAR-002",
       "covers": [
-        "ps:menu/edit-5983"
+        "ps:menu/edit-5983",
+        "ps:tool/moveTool",
+        "ps:tool/artboardTool",
+        "ps:tool/marqueeRectTool",
+        "ps:tool/marqueeEllipTool",
+        "ps:tool/marqueeSingleRowTool",
+        "ps:tool/marqueeSingleColumnTool",
+        "ps:tool/selectionBrushTool",
+        "ps:tool/lassoTool",
+        "ps:tool/polySelTool",
+        "ps:tool/magneticLassoTool",
+        "ps:tool/magicLassoTool",
+        "ps:tool/quickSelectTool",
+        "ps:tool/magicWandTool",
+        "ps:tool/cropTool",
+        "ps:tool/perspectiveCropTool",
+        "ps:tool/sliceTool",
+        "ps:tool/sliceSelectTool"
       ],
       "start": "窗口已打开",
       "action": "拖右下角，向右 380、向下 220 物理像素",
@@ -31,7 +61,20 @@
     {
       "id": "PS-CUSTOMIZETOOLBAR-003",
       "covers": [
-        "ps:menu/edit-5983"
+        "ps:menu/edit-5983",
+        "ps:tool/moveTool",
+        "ps:tool/artboardTool",
+        "ps:tool/marqueeRectTool",
+        "ps:tool/marqueeEllipTool",
+        "ps:tool/marqueeSingleRowTool",
+        "ps:tool/marqueeSingleColumnTool",
+        "ps:tool/selectionBrushTool",
+        "ps:tool/lassoTool",
+        "ps:tool/polySelTool",
+        "ps:tool/magneticLassoTool",
+        "ps:tool/magicLassoTool",
+        "ps:tool/quickSelectTool",
+        "ps:tool/magicWandTool"
       ],
       "start": "窗口已打开",
       "action": "拖右下角向左上至不能缩小",
@@ -73,7 +116,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Drag Instructions"
         },
         {
           "kind": "ScrollBar",
@@ -84,7 +128,8 @@
             16.0,
             500.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Toolbar Scroll Bar"
         },
         {
           "kind": "ScrollBar",
@@ -95,7 +140,8 @@
             16.0,
             500.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Extra Tools Scroll Bar"
         },
         {
           "kind": "Static",
@@ -111,7 +157,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Show"
         },
         {
           "kind": "Button",
@@ -127,7 +174,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Disable Shortcuts for Hidden Toolbar Extras",
+          "checked": false
         },
         {
           "kind": "Button",
@@ -143,7 +192,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Done"
         },
         {
           "kind": "Button",
@@ -159,7 +209,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -175,7 +226,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Restore Defaults"
         },
         {
           "kind": "Button",
@@ -191,7 +243,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Clear Tools"
         },
         {
           "kind": "Button",
@@ -207,7 +260,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Save Preset"
         },
         {
           "kind": "Button",
@@ -223,7 +277,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Load Preset"
         }
       ],
       "frequentColors": [
@@ -243,7 +298,8 @@
             110.0,
             317.33,
             502.67
-          ]
+          ],
+          "en": "Toolbar List"
         },
         {
           "label": "附加工具列表",
@@ -252,7 +308,8 @@
             110.0,
             317.33,
             502.67
-          ]
+          ],
+          "en": "Extra Tools List"
         },
         {
           "label": "显示开关",
@@ -261,7 +318,557 @@
             629.33,
             175.33,
             29.33
+          ],
+          "en": "Show Switches"
+        },
+        {
+          "label": "工具栏标题",
+          "en": "Toolbar Heading",
+          "rect": [
+            24.0,
+            92.0,
+            39.33,
+            12.0
           ]
+        },
+        {
+          "label": "附加工具标题",
+          "en": "Extra Tools Heading",
+          "rect": [
+            352.0,
+            92.0,
+            52.0,
+            12.0
+          ]
+        },
+        {
+          "label": "移动工具图标",
+          "en": "Move Tool Icon",
+          "rect": [
+            44.0,
+            144.67,
+            15.33,
+            15.33
+          ],
+          "tool": "ps:tool/moveTool"
+        },
+        {
+          "label": "移动工具文字",
+          "en": "Move Tool Name",
+          "rect": [
+            73.33,
+            145.33,
+            52.67,
+            12.0
+          ],
+          "tool": "ps:tool/moveTool"
+        },
+        {
+          "label": "移动工具键",
+          "en": "Move Tool Key",
+          "rect": [
+            284.67,
+            147.33,
+            8.0,
+            8.67
+          ],
+          "tool": "ps:tool/moveTool",
+          "display": "V"
+        },
+        {
+          "label": "画板工具图标",
+          "en": "Artboard Tool Icon",
+          "rect": [
+            42.0,
+            170.67,
+            17.33,
+            16.0
+          ],
+          "tool": "ps:tool/artboardTool"
+        },
+        {
+          "label": "画板工具文字",
+          "en": "Artboard Tool Name",
+          "rect": [
+            73.33,
+            173.33,
+            52.67,
+            12.0
+          ],
+          "tool": "ps:tool/artboardTool"
+        },
+        {
+          "label": "画板工具键",
+          "en": "Artboard Tool Key",
+          "rect": [
+            284.67,
+            175.33,
+            8.0,
+            8.67
+          ],
+          "tool": "ps:tool/artboardTool",
+          "display": "V"
+        },
+        {
+          "label": "矩形选框工具图标",
+          "en": "Rectangular Marquee Tool Icon",
+          "rect": [
+            44.0,
+            232.67,
+            16.67,
+            13.33
+          ],
+          "tool": "ps:tool/marqueeRectTool"
+        },
+        {
+          "label": "矩形选框工具文字",
+          "en": "Rectangular Marquee Tool Name",
+          "rect": [
+            73.33,
+            233.33,
+            79.33,
+            12.0
+          ],
+          "tool": "ps:tool/marqueeRectTool"
+        },
+        {
+          "label": "矩形选框工具键",
+          "en": "Rectangular Marquee Tool Key",
+          "rect": [
+            286.0,
+            235.33,
+            8.0,
+            8.67
+          ],
+          "tool": "ps:tool/marqueeRectTool",
+          "display": "M"
+        },
+        {
+          "label": "椭圆选框工具图标",
+          "en": "Elliptical Marquee Tool Icon",
+          "rect": [
+            44.0,
+            260.67,
+            16.67,
+            14.0
+          ],
+          "tool": "ps:tool/marqueeEllipTool"
+        },
+        {
+          "label": "椭圆选框工具文字",
+          "en": "Elliptical Marquee Tool Name",
+          "rect": [
+            72.67,
+            261.33,
+            80.0,
+            12.0
+          ],
+          "tool": "ps:tool/marqueeEllipTool"
+        },
+        {
+          "label": "椭圆选框工具键",
+          "en": "Elliptical Marquee Tool Key",
+          "rect": [
+            286.0,
+            263.33,
+            8.0,
+            8.67
+          ],
+          "tool": "ps:tool/marqueeEllipTool",
+          "display": "M"
+        },
+        {
+          "label": "单行选框工具图标",
+          "en": "Single Row Marquee Tool Icon",
+          "rect": [
+            44.0,
+            294.67,
+            16.67,
+            3.33
+          ],
+          "tool": "ps:tool/marqueeSingleRowTool"
+        },
+        {
+          "label": "单行选框工具文字",
+          "en": "Single Row Marquee Tool Name",
+          "rect": [
+            73.33,
+            289.33,
+            79.33,
+            12.0
+          ],
+          "tool": "ps:tool/marqueeSingleRowTool"
+        },
+        {
+          "label": "单列选框工具图标",
+          "en": "Single Column Marquee Tool Icon",
+          "rect": [
+            50.0,
+            315.33,
+            3.33,
+            15.33
+          ],
+          "tool": "ps:tool/marqueeSingleColumnTool"
+        },
+        {
+          "label": "单列选框工具文字",
+          "en": "Single Column Marquee Tool Name",
+          "rect": [
+            73.33,
+            317.33,
+            79.33,
+            12.0
+          ],
+          "tool": "ps:tool/marqueeSingleColumnTool"
+        },
+        {
+          "label": "选区画笔工具图标",
+          "en": "Selection Brush Tool Icon",
+          "rect": [
+            42.0,
+            374.67,
+            16.67,
+            18.0
+          ],
+          "tool": "ps:tool/selectionBrushTool"
+        },
+        {
+          "label": "选区画笔工具文字",
+          "en": "Selection Brush Tool Name",
+          "rect": [
+            70.67,
+            377.33,
+            78.0,
+            12.0
+          ],
+          "tool": "ps:tool/selectionBrushTool"
+        },
+        {
+          "label": "选区画笔工具键",
+          "en": "Selection Brush Tool Key",
+          "rect": [
+            286.0,
+            379.33,
+            6.0,
+            8.67
+          ],
+          "tool": "ps:tool/selectionBrushTool",
+          "display": "L"
+        },
+        {
+          "label": "套索工具图标",
+          "en": "Lasso Tool Icon",
+          "rect": [
+            45.33,
+            404.67,
+            16.0,
+            16.0
+          ],
+          "tool": "ps:tool/lassoTool"
+        },
+        {
+          "label": "套索工具文字",
+          "en": "Lasso Tool Name",
+          "rect": [
+            73.33,
+            405.33,
+            52.67,
+            12.0
+          ],
+          "tool": "ps:tool/lassoTool"
+        },
+        {
+          "label": "套索工具键",
+          "en": "Lasso Tool Key",
+          "rect": [
+            286.0,
+            407.33,
+            6.0,
+            8.67
+          ],
+          "tool": "ps:tool/lassoTool",
+          "display": "L"
+        },
+        {
+          "label": "多边形套索工具图标",
+          "en": "Polygonal Lasso Tool Icon",
+          "rect": [
+            44.0,
+            431.33,
+            16.67,
+            17.33
+          ],
+          "tool": "ps:tool/polySelTool"
+        },
+        {
+          "label": "多边形套索工具文字",
+          "en": "Polygonal Lasso Tool Name",
+          "rect": [
+            74.0,
+            433.33,
+            92.0,
+            12.0
+          ],
+          "tool": "ps:tool/polySelTool"
+        },
+        {
+          "label": "多边形套索工具键",
+          "en": "Polygonal Lasso Tool Key",
+          "rect": [
+            286.0,
+            435.33,
+            6.0,
+            8.67
+          ],
+          "tool": "ps:tool/polySelTool",
+          "display": "L"
+        },
+        {
+          "label": "磁性套索工具图标",
+          "en": "Magnetic Lasso Tool Icon",
+          "rect": [
+            44.67,
+            459.33,
+            16.0,
+            17.33
+          ],
+          "tool": "ps:tool/magneticLassoTool"
+        },
+        {
+          "label": "磁性套索工具文字",
+          "en": "Magnetic Lasso Tool Name",
+          "rect": [
+            73.33,
+            461.33,
+            79.33,
+            12.0
+          ],
+          "tool": "ps:tool/magneticLassoTool"
+        },
+        {
+          "label": "磁性套索工具键",
+          "en": "Magnetic Lasso Tool Key",
+          "rect": [
+            286.0,
+            463.33,
+            6.0,
+            8.67
+          ],
+          "tool": "ps:tool/magneticLassoTool",
+          "display": "L"
+        },
+        {
+          "label": "对象选择工具图标",
+          "en": "Object Selection Tool Icon",
+          "rect": [
+            45.33,
+            519.33,
+            16.0,
+            17.33
+          ],
+          "tool": "ps:tool/magicLassoTool"
+        },
+        {
+          "label": "对象选择工具文字",
+          "en": "Object Selection Tool Name",
+          "rect": [
+            73.33,
+            521.33,
+            79.33,
+            12.0
+          ],
+          "tool": "ps:tool/magicLassoTool"
+        },
+        {
+          "label": "对象选择工具键",
+          "en": "Object Selection Tool Key",
+          "rect": [
+            285.33,
+            523.33,
+            11.33,
+            8.67
+          ],
+          "tool": "ps:tool/magicLassoTool",
+          "display": "W"
+        },
+        {
+          "label": "快速选择工具图标",
+          "en": "Quick Selection Tool Icon",
+          "rect": [
+            43.33,
+            549.33,
+            18.0,
+            13.33
+          ],
+          "tool": "ps:tool/quickSelectTool"
+        },
+        {
+          "label": "快速选择工具文字",
+          "en": "Quick Selection Tool Name",
+          "rect": [
+            73.33,
+            549.33,
+            79.33,
+            12.0
+          ],
+          "tool": "ps:tool/quickSelectTool"
+        },
+        {
+          "label": "快速选择工具键",
+          "en": "Quick Selection Tool Key",
+          "rect": [
+            285.33,
+            551.33,
+            11.33,
+            8.67
+          ],
+          "tool": "ps:tool/quickSelectTool",
+          "display": "W"
+        },
+        {
+          "label": "魔棒工具图标",
+          "en": "Magic Wand Tool Icon",
+          "rect": [
+            44.67,
+            574.67,
+            18.0,
+            18.0
+          ],
+          "tool": "ps:tool/magicWandTool"
+        },
+        {
+          "label": "魔棒工具文字",
+          "en": "Magic Wand Tool Name",
+          "rect": [
+            73.33,
+            577.33,
+            52.67,
+            12.0
+          ],
+          "tool": "ps:tool/magicWandTool"
+        },
+        {
+          "label": "魔棒工具键",
+          "en": "Magic Wand Tool Key",
+          "rect": [
+            285.33,
+            579.33,
+            11.33,
+            8.67
+          ],
+          "tool": "ps:tool/magicWandTool",
+          "display": "W"
+        },
+        {
+          "label": "省略号按钮",
+          "en": "Ellipsis Button",
+          "rect": [
+            68.0,
+            629.33,
+            27.33,
+            29.33
+          ]
+        },
+        {
+          "label": "省略号标记",
+          "en": "Ellipsis Symbol",
+          "rect": [
+            73.33,
+            641.33,
+            16.0,
+            4.67
+          ]
+        },
+        {
+          "label": "前景与背景按钮",
+          "en": "Foreground and Background Button",
+          "rect": [
+            104.67,
+            629.33,
+            27.33,
+            29.33
+          ]
+        },
+        {
+          "label": "前景与背景标记",
+          "en": "Foreground and Background Symbol",
+          "rect": [
+            112.0,
+            636.67,
+            12.0,
+            12.0
+          ]
+        },
+        {
+          "label": "快速蒙版按钮",
+          "en": "Quick Mask Button",
+          "rect": [
+            142.0,
+            629.33,
+            27.33,
+            29.33
+          ]
+        },
+        {
+          "label": "快速蒙版标记",
+          "en": "Quick Mask Symbol",
+          "rect": [
+            146.0,
+            636.67,
+            17.33,
+            13.33
+          ]
+        },
+        {
+          "label": "屏幕模式按钮",
+          "en": "Screen Mode Button",
+          "rect": [
+            178.67,
+            629.33,
+            27.33,
+            29.33
+          ]
+        },
+        {
+          "label": "屏幕模式标记",
+          "en": "Screen Mode Symbol",
+          "rect": [
+            182.67,
+            636.67,
+            17.33,
+            13.33
+          ]
+        },
+        {
+          "label": "图像加号按钮",
+          "en": "Image with Plus Button",
+          "rect": [
+            216.0,
+            629.33,
+            27.33,
+            29.33
+          ]
+        },
+        {
+          "label": "图像加号标记",
+          "en": "Image with Plus Symbol",
+          "rect": [
+            221.33,
+            636.0,
+            15.33,
+            15.33
+          ]
+        },
+        {
+          "label": "禁用快捷键方框",
+          "en": "Disable Shortcuts Box",
+          "rect": [
+            261.33,
+            637.33,
+            12.67,
+            12.0
+          ],
+          "checked": false
         }
       ],
       "screenshot": "customize-toolbar.png",
@@ -300,6 +907,74 @@
           "color": "#ADADAD",
           "pixels": 2136
         }
+      ],
+      "containers": [
+        {
+          "label": "第 1 组底色",
+          "en": "Group 1",
+          "rect": [
+            30.67,
+            132.67,
+            279.33,
+            66.67
+          ],
+          "background": "#323232"
+        },
+        {
+          "label": "第 2 组底色",
+          "en": "Group 2",
+          "rect": [
+            30.67,
+            220.67,
+            279.33,
+            122.67
+          ],
+          "background": "#323232"
+        },
+        {
+          "label": "第 3 组底色",
+          "en": "Group 3",
+          "rect": [
+            30.67,
+            364.67,
+            279.33,
+            122.67
+          ],
+          "background": "#323232"
+        },
+        {
+          "label": "第 4 组底色",
+          "en": "Group 4",
+          "rect": [
+            30.67,
+            508.67,
+            279.33,
+            94.67
+          ],
+          "background": "#323232"
+        },
+        {
+          "label": "右列空区",
+          "en": "Empty Extra Tools List",
+          "rect": [
+            350.67,
+            112.0,
+            299.33,
+            500.0
+          ],
+          "background": "#323232"
+        },
+        {
+          "label": "左滚动条手柄",
+          "en": "Toolbar Scroll Thumb",
+          "rect": [
+            325.33,
+            129.33,
+            12.0,
+            84.67
+          ],
+          "background": "#474747"
+        }
       ]
     },
     {
@@ -326,7 +1001,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Drag Instructions"
         },
         {
           "kind": "ScrollBar",
@@ -337,7 +1013,8 @@
             16.0,
             646.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Toolbar Scroll Bar"
         },
         {
           "kind": "ScrollBar",
@@ -348,7 +1025,8 @@
             16.0,
             646.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Extra Tools Scroll Bar"
         },
         {
           "kind": "Static",
@@ -364,7 +1042,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Show"
         },
         {
           "kind": "Button",
@@ -380,7 +1059,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Disable Shortcuts for Hidden Toolbar Extras",
+          "checked": false
         },
         {
           "kind": "Button",
@@ -396,7 +1077,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Done"
         },
         {
           "kind": "Button",
@@ -412,7 +1094,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -428,7 +1111,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Restore Defaults"
         },
         {
           "kind": "Button",
@@ -444,7 +1128,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Clear Tools"
         },
         {
           "kind": "Button",
@@ -460,7 +1145,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Save Preset"
         },
         {
           "kind": "Button",
@@ -476,7 +1162,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Load Preset"
         }
       ],
       "frequentColors": [
@@ -496,7 +1183,8 @@
             110.0,
             443.33,
             648.67
-          ]
+          ],
+          "en": "Toolbar List"
         },
         {
           "label": "附加工具列表",
@@ -505,7 +1193,8 @@
             110.0,
             444.67,
             648.67
-          ]
+          ],
+          "en": "Extra Tools List"
         },
         {
           "label": "显示开关",
@@ -514,7 +1203,693 @@
             775.33,
             175.33,
             29.33
+          ],
+          "en": "Show Switches"
+        },
+        {
+          "label": "工具栏标题",
+          "en": "Toolbar Heading",
+          "rect": [
+            24.0,
+            92.0,
+            39.33,
+            12.0
           ]
+        },
+        {
+          "label": "附加工具标题",
+          "en": "Extra Tools Heading",
+          "rect": [
+            478.0,
+            92.0,
+            52.0,
+            12.0
+          ]
+        },
+        {
+          "label": "移动工具图标",
+          "en": "Move Tool Icon",
+          "rect": [
+            44.0,
+            144.67,
+            15.33,
+            15.33
+          ],
+          "tool": "ps:tool/moveTool"
+        },
+        {
+          "label": "移动工具文字",
+          "en": "Move Tool Name",
+          "rect": [
+            73.33,
+            145.33,
+            52.67,
+            12.0
+          ],
+          "tool": "ps:tool/moveTool"
+        },
+        {
+          "label": "移动工具键",
+          "en": "Move Tool Key",
+          "rect": [
+            410.67,
+            147.33,
+            8.0,
+            8.67
+          ],
+          "tool": "ps:tool/moveTool",
+          "display": "V"
+        },
+        {
+          "label": "画板工具图标",
+          "en": "Artboard Tool Icon",
+          "rect": [
+            42.0,
+            170.67,
+            17.33,
+            16.0
+          ],
+          "tool": "ps:tool/artboardTool"
+        },
+        {
+          "label": "画板工具文字",
+          "en": "Artboard Tool Name",
+          "rect": [
+            73.33,
+            173.33,
+            52.67,
+            12.0
+          ],
+          "tool": "ps:tool/artboardTool"
+        },
+        {
+          "label": "画板工具键",
+          "en": "Artboard Tool Key",
+          "rect": [
+            410.67,
+            175.33,
+            8.0,
+            8.67
+          ],
+          "tool": "ps:tool/artboardTool",
+          "display": "V"
+        },
+        {
+          "label": "矩形选框工具图标",
+          "en": "Rectangular Marquee Tool Icon",
+          "rect": [
+            44.0,
+            232.67,
+            16.67,
+            13.33
+          ],
+          "tool": "ps:tool/marqueeRectTool"
+        },
+        {
+          "label": "矩形选框工具文字",
+          "en": "Rectangular Marquee Tool Name",
+          "rect": [
+            73.33,
+            233.33,
+            79.33,
+            12.0
+          ],
+          "tool": "ps:tool/marqueeRectTool"
+        },
+        {
+          "label": "矩形选框工具键",
+          "en": "Rectangular Marquee Tool Key",
+          "rect": [
+            412.0,
+            235.33,
+            8.0,
+            8.67
+          ],
+          "tool": "ps:tool/marqueeRectTool",
+          "display": "M"
+        },
+        {
+          "label": "椭圆选框工具图标",
+          "en": "Elliptical Marquee Tool Icon",
+          "rect": [
+            44.0,
+            260.67,
+            16.67,
+            14.0
+          ],
+          "tool": "ps:tool/marqueeEllipTool"
+        },
+        {
+          "label": "椭圆选框工具文字",
+          "en": "Elliptical Marquee Tool Name",
+          "rect": [
+            72.67,
+            261.33,
+            80.0,
+            12.0
+          ],
+          "tool": "ps:tool/marqueeEllipTool"
+        },
+        {
+          "label": "椭圆选框工具键",
+          "en": "Elliptical Marquee Tool Key",
+          "rect": [
+            412.0,
+            263.33,
+            8.0,
+            8.67
+          ],
+          "tool": "ps:tool/marqueeEllipTool",
+          "display": "M"
+        },
+        {
+          "label": "单行选框工具图标",
+          "en": "Single Row Marquee Tool Icon",
+          "rect": [
+            44.0,
+            294.67,
+            16.67,
+            3.33
+          ],
+          "tool": "ps:tool/marqueeSingleRowTool"
+        },
+        {
+          "label": "单行选框工具文字",
+          "en": "Single Row Marquee Tool Name",
+          "rect": [
+            73.33,
+            289.33,
+            79.33,
+            12.0
+          ],
+          "tool": "ps:tool/marqueeSingleRowTool"
+        },
+        {
+          "label": "单列选框工具图标",
+          "en": "Single Column Marquee Tool Icon",
+          "rect": [
+            50.0,
+            315.33,
+            3.33,
+            15.33
+          ],
+          "tool": "ps:tool/marqueeSingleColumnTool"
+        },
+        {
+          "label": "单列选框工具文字",
+          "en": "Single Column Marquee Tool Name",
+          "rect": [
+            73.33,
+            317.33,
+            79.33,
+            12.0
+          ],
+          "tool": "ps:tool/marqueeSingleColumnTool"
+        },
+        {
+          "label": "选区画笔工具图标",
+          "en": "Selection Brush Tool Icon",
+          "rect": [
+            42.0,
+            374.67,
+            16.67,
+            18.0
+          ],
+          "tool": "ps:tool/selectionBrushTool"
+        },
+        {
+          "label": "选区画笔工具文字",
+          "en": "Selection Brush Tool Name",
+          "rect": [
+            70.67,
+            377.33,
+            78.0,
+            12.0
+          ],
+          "tool": "ps:tool/selectionBrushTool"
+        },
+        {
+          "label": "选区画笔工具键",
+          "en": "Selection Brush Tool Key",
+          "rect": [
+            412.0,
+            379.33,
+            6.0,
+            8.67
+          ],
+          "tool": "ps:tool/selectionBrushTool",
+          "display": "L"
+        },
+        {
+          "label": "套索工具图标",
+          "en": "Lasso Tool Icon",
+          "rect": [
+            45.33,
+            404.67,
+            16.0,
+            16.0
+          ],
+          "tool": "ps:tool/lassoTool"
+        },
+        {
+          "label": "套索工具文字",
+          "en": "Lasso Tool Name",
+          "rect": [
+            73.33,
+            405.33,
+            52.67,
+            12.0
+          ],
+          "tool": "ps:tool/lassoTool"
+        },
+        {
+          "label": "套索工具键",
+          "en": "Lasso Tool Key",
+          "rect": [
+            412.0,
+            407.33,
+            6.0,
+            8.67
+          ],
+          "tool": "ps:tool/lassoTool",
+          "display": "L"
+        },
+        {
+          "label": "多边形套索工具图标",
+          "en": "Polygonal Lasso Tool Icon",
+          "rect": [
+            44.0,
+            431.33,
+            16.67,
+            17.33
+          ],
+          "tool": "ps:tool/polySelTool"
+        },
+        {
+          "label": "多边形套索工具文字",
+          "en": "Polygonal Lasso Tool Name",
+          "rect": [
+            74.0,
+            433.33,
+            92.0,
+            12.0
+          ],
+          "tool": "ps:tool/polySelTool"
+        },
+        {
+          "label": "多边形套索工具键",
+          "en": "Polygonal Lasso Tool Key",
+          "rect": [
+            412.0,
+            435.33,
+            6.0,
+            8.67
+          ],
+          "tool": "ps:tool/polySelTool",
+          "display": "L"
+        },
+        {
+          "label": "磁性套索工具图标",
+          "en": "Magnetic Lasso Tool Icon",
+          "rect": [
+            44.67,
+            459.33,
+            16.0,
+            17.33
+          ],
+          "tool": "ps:tool/magneticLassoTool"
+        },
+        {
+          "label": "磁性套索工具文字",
+          "en": "Magnetic Lasso Tool Name",
+          "rect": [
+            73.33,
+            461.33,
+            79.33,
+            12.0
+          ],
+          "tool": "ps:tool/magneticLassoTool"
+        },
+        {
+          "label": "磁性套索工具键",
+          "en": "Magnetic Lasso Tool Key",
+          "rect": [
+            412.0,
+            463.33,
+            6.0,
+            8.67
+          ],
+          "tool": "ps:tool/magneticLassoTool",
+          "display": "L"
+        },
+        {
+          "label": "对象选择工具图标",
+          "en": "Object Selection Tool Icon",
+          "rect": [
+            45.33,
+            519.33,
+            16.0,
+            17.33
+          ],
+          "tool": "ps:tool/magicLassoTool"
+        },
+        {
+          "label": "对象选择工具文字",
+          "en": "Object Selection Tool Name",
+          "rect": [
+            73.33,
+            521.33,
+            79.33,
+            12.0
+          ],
+          "tool": "ps:tool/magicLassoTool"
+        },
+        {
+          "label": "对象选择工具键",
+          "en": "Object Selection Tool Key",
+          "rect": [
+            411.33,
+            523.33,
+            11.33,
+            8.67
+          ],
+          "tool": "ps:tool/magicLassoTool",
+          "display": "W"
+        },
+        {
+          "label": "快速选择工具图标",
+          "en": "Quick Selection Tool Icon",
+          "rect": [
+            43.33,
+            549.33,
+            18.0,
+            13.33
+          ],
+          "tool": "ps:tool/quickSelectTool"
+        },
+        {
+          "label": "快速选择工具文字",
+          "en": "Quick Selection Tool Name",
+          "rect": [
+            73.33,
+            549.33,
+            79.33,
+            12.0
+          ],
+          "tool": "ps:tool/quickSelectTool"
+        },
+        {
+          "label": "快速选择工具键",
+          "en": "Quick Selection Tool Key",
+          "rect": [
+            411.33,
+            551.33,
+            11.33,
+            8.67
+          ],
+          "tool": "ps:tool/quickSelectTool",
+          "display": "W"
+        },
+        {
+          "label": "魔棒工具图标",
+          "en": "Magic Wand Tool Icon",
+          "rect": [
+            44.67,
+            574.67,
+            18.0,
+            18.0
+          ],
+          "tool": "ps:tool/magicWandTool"
+        },
+        {
+          "label": "魔棒工具文字",
+          "en": "Magic Wand Tool Name",
+          "rect": [
+            73.33,
+            577.33,
+            52.67,
+            12.0
+          ],
+          "tool": "ps:tool/magicWandTool"
+        },
+        {
+          "label": "魔棒工具键",
+          "en": "Magic Wand Tool Key",
+          "rect": [
+            411.33,
+            579.33,
+            11.33,
+            8.67
+          ],
+          "tool": "ps:tool/magicWandTool",
+          "display": "W"
+        },
+        {
+          "label": "裁剪工具图标",
+          "en": "Crop Tool Icon",
+          "rect": [
+            42.0,
+            634.67,
+            19.33,
+            17.33
+          ],
+          "tool": "ps:tool/cropTool"
+        },
+        {
+          "label": "裁剪工具文字",
+          "en": "Crop Tool Name",
+          "rect": [
+            73.33,
+            637.33,
+            52.67,
+            12.0
+          ],
+          "tool": "ps:tool/cropTool"
+        },
+        {
+          "label": "裁剪工具键",
+          "en": "Crop Tool Key",
+          "rect": [
+            411.33,
+            639.33,
+            7.33,
+            8.67
+          ],
+          "tool": "ps:tool/cropTool",
+          "display": "C"
+        },
+        {
+          "label": "透视裁剪工具图标",
+          "en": "Perspective Crop Tool Icon",
+          "rect": [
+            46.0,
+            662.67,
+            13.33,
+            17.33
+          ],
+          "tool": "ps:tool/perspectiveCropTool"
+        },
+        {
+          "label": "透视裁剪工具文字",
+          "en": "Perspective Crop Tool Name",
+          "rect": [
+            73.33,
+            665.33,
+            79.33,
+            12.0
+          ],
+          "tool": "ps:tool/perspectiveCropTool"
+        },
+        {
+          "label": "透视裁剪工具键",
+          "en": "Perspective Crop Tool Key",
+          "rect": [
+            411.33,
+            667.33,
+            7.33,
+            8.67
+          ],
+          "tool": "ps:tool/perspectiveCropTool",
+          "display": "C"
+        },
+        {
+          "label": "切片工具图标",
+          "en": "Slice Tool Icon",
+          "rect": [
+            44.0,
+            694.67,
+            17.33,
+            12.0
+          ],
+          "tool": "ps:tool/sliceTool"
+        },
+        {
+          "label": "切片工具文字",
+          "en": "Slice Tool Name",
+          "rect": [
+            73.33,
+            693.33,
+            52.67,
+            12.0
+          ],
+          "tool": "ps:tool/sliceTool"
+        },
+        {
+          "label": "切片工具键",
+          "en": "Slice Tool Key",
+          "rect": [
+            411.33,
+            695.33,
+            7.33,
+            8.67
+          ],
+          "tool": "ps:tool/sliceTool",
+          "display": "C"
+        },
+        {
+          "label": "切片选择工具图标",
+          "en": "Slice Select Tool Icon",
+          "rect": [
+            43.33,
+            720.67,
+            18.67,
+            14.0
+          ],
+          "tool": "ps:tool/sliceSelectTool"
+        },
+        {
+          "label": "切片选择工具文字",
+          "en": "Slice Select Tool Name",
+          "rect": [
+            73.33,
+            721.33,
+            79.33,
+            12.0
+          ],
+          "tool": "ps:tool/sliceSelectTool"
+        },
+        {
+          "label": "切片选择工具键",
+          "en": "Slice Select Tool Key",
+          "rect": [
+            411.33,
+            723.33,
+            7.33,
+            8.67
+          ],
+          "tool": "ps:tool/sliceSelectTool",
+          "display": "C"
+        },
+        {
+          "label": "省略号按钮",
+          "en": "Ellipsis Button",
+          "rect": [
+            68.0,
+            775.33,
+            27.33,
+            29.33
+          ]
+        },
+        {
+          "label": "省略号标记",
+          "en": "Ellipsis Symbol",
+          "rect": [
+            73.33,
+            787.33,
+            16.0,
+            4.67
+          ]
+        },
+        {
+          "label": "前景与背景按钮",
+          "en": "Foreground and Background Button",
+          "rect": [
+            104.67,
+            775.33,
+            27.33,
+            29.33
+          ]
+        },
+        {
+          "label": "前景与背景标记",
+          "en": "Foreground and Background Symbol",
+          "rect": [
+            112.0,
+            782.67,
+            12.0,
+            12.0
+          ]
+        },
+        {
+          "label": "快速蒙版按钮",
+          "en": "Quick Mask Button",
+          "rect": [
+            142.0,
+            775.33,
+            27.33,
+            29.33
+          ]
+        },
+        {
+          "label": "快速蒙版标记",
+          "en": "Quick Mask Symbol",
+          "rect": [
+            146.0,
+            782.67,
+            17.33,
+            13.33
+          ]
+        },
+        {
+          "label": "屏幕模式按钮",
+          "en": "Screen Mode Button",
+          "rect": [
+            178.67,
+            775.33,
+            27.33,
+            29.33
+          ]
+        },
+        {
+          "label": "屏幕模式标记",
+          "en": "Screen Mode Symbol",
+          "rect": [
+            182.67,
+            782.67,
+            17.33,
+            13.33
+          ]
+        },
+        {
+          "label": "图像加号按钮",
+          "en": "Image with Plus Button",
+          "rect": [
+            216.0,
+            775.33,
+            27.33,
+            29.33
+          ]
+        },
+        {
+          "label": "图像加号标记",
+          "en": "Image with Plus Symbol",
+          "rect": [
+            221.33,
+            782.0,
+            15.33,
+            15.33
+          ]
+        },
+        {
+          "label": "禁用快捷键方框",
+          "en": "Disable Shortcuts Box",
+          "rect": [
+            261.33,
+            783.33,
+            12.67,
+            12.0
+          ],
+          "checked": false
         }
       ],
       "screenshot": "customize-toolbar-wide.png",
@@ -553,6 +1928,85 @@
           "color": "#ADADAD",
           "pixels": 2128
         }
+      ],
+      "containers": [
+        {
+          "label": "第 1 组底色",
+          "en": "Group 1",
+          "rect": [
+            30.67,
+            132.67,
+            405.33,
+            66.67
+          ],
+          "background": "#323232"
+        },
+        {
+          "label": "第 2 组底色",
+          "en": "Group 2",
+          "rect": [
+            30.67,
+            220.67,
+            405.33,
+            122.67
+          ],
+          "background": "#323232"
+        },
+        {
+          "label": "第 3 组底色",
+          "en": "Group 3",
+          "rect": [
+            30.67,
+            364.67,
+            405.33,
+            122.67
+          ],
+          "background": "#323232"
+        },
+        {
+          "label": "第 4 组底色",
+          "en": "Group 4",
+          "rect": [
+            30.67,
+            508.67,
+            405.33,
+            94.67
+          ],
+          "background": "#323232"
+        },
+        {
+          "label": "第 5 组底色",
+          "en": "Group 5",
+          "rect": [
+            30.67,
+            624.67,
+            405.33,
+            122.67
+          ],
+          "background": "#323232"
+        },
+        {
+          "label": "右列空区",
+          "en": "Empty Extra Tools List",
+          "rect": [
+            476.67,
+            112.0,
+            426.67,
+            646.0
+          ],
+          "background": "#323232"
+        },
+        {
+          "label": "左滚动条手柄",
+          "en": "Toolbar Scroll Thumb",
+          "rect": [
+            451.33,
+            129.33,
+            12.0,
+            144.67
+          ],
+          "background": "#474747"
+        }
       ]
     },
     {
@@ -579,7 +2033,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Drag Instructions"
         },
         {
           "kind": "ScrollBar",
@@ -590,7 +2045,8 @@
             16.0,
             500.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Toolbar Scroll Bar"
         },
         {
           "kind": "ScrollBar",
@@ -601,7 +2057,8 @@
             16.0,
             500.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Extra Tools Scroll Bar"
         },
         {
           "kind": "Static",
@@ -617,7 +2074,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Show"
         },
         {
           "kind": "Button",
@@ -633,7 +2091,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Disable Shortcuts for Hidden Toolbar Extras",
+          "checked": false
         },
         {
           "kind": "Button",
@@ -649,7 +2109,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Done"
         },
         {
           "kind": "Button",
@@ -665,7 +2126,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -681,7 +2143,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Restore Defaults"
         },
         {
           "kind": "Button",
@@ -697,7 +2160,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Clear Tools"
         },
         {
           "kind": "Button",
@@ -713,7 +2177,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Save Preset"
         },
         {
           "kind": "Button",
@@ -729,7 +2194,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Load Preset"
         }
       ],
       "frequentColors": [
@@ -749,7 +2215,8 @@
             110.0,
             317.33,
             502.67
-          ]
+          ],
+          "en": "Toolbar List"
         },
         {
           "label": "附加工具列表",
@@ -758,7 +2225,8 @@
             110.0,
             317.33,
             502.67
-          ]
+          ],
+          "en": "Extra Tools List"
         },
         {
           "label": "显示开关",
@@ -767,7 +2235,557 @@
             629.33,
             175.33,
             29.33
+          ],
+          "en": "Show Switches"
+        },
+        {
+          "label": "工具栏标题",
+          "en": "Toolbar Heading",
+          "rect": [
+            24.0,
+            92.0,
+            39.33,
+            12.0
           ]
+        },
+        {
+          "label": "附加工具标题",
+          "en": "Extra Tools Heading",
+          "rect": [
+            352.0,
+            92.0,
+            52.0,
+            12.0
+          ]
+        },
+        {
+          "label": "移动工具图标",
+          "en": "Move Tool Icon",
+          "rect": [
+            44.0,
+            144.67,
+            15.33,
+            15.33
+          ],
+          "tool": "ps:tool/moveTool"
+        },
+        {
+          "label": "移动工具文字",
+          "en": "Move Tool Name",
+          "rect": [
+            73.33,
+            145.33,
+            52.67,
+            12.0
+          ],
+          "tool": "ps:tool/moveTool"
+        },
+        {
+          "label": "移动工具键",
+          "en": "Move Tool Key",
+          "rect": [
+            284.67,
+            147.33,
+            8.0,
+            8.67
+          ],
+          "tool": "ps:tool/moveTool",
+          "display": "V"
+        },
+        {
+          "label": "画板工具图标",
+          "en": "Artboard Tool Icon",
+          "rect": [
+            42.0,
+            170.67,
+            17.33,
+            16.0
+          ],
+          "tool": "ps:tool/artboardTool"
+        },
+        {
+          "label": "画板工具文字",
+          "en": "Artboard Tool Name",
+          "rect": [
+            73.33,
+            173.33,
+            52.67,
+            12.0
+          ],
+          "tool": "ps:tool/artboardTool"
+        },
+        {
+          "label": "画板工具键",
+          "en": "Artboard Tool Key",
+          "rect": [
+            284.67,
+            175.33,
+            8.0,
+            8.67
+          ],
+          "tool": "ps:tool/artboardTool",
+          "display": "V"
+        },
+        {
+          "label": "矩形选框工具图标",
+          "en": "Rectangular Marquee Tool Icon",
+          "rect": [
+            44.0,
+            232.67,
+            16.67,
+            13.33
+          ],
+          "tool": "ps:tool/marqueeRectTool"
+        },
+        {
+          "label": "矩形选框工具文字",
+          "en": "Rectangular Marquee Tool Name",
+          "rect": [
+            73.33,
+            233.33,
+            79.33,
+            12.0
+          ],
+          "tool": "ps:tool/marqueeRectTool"
+        },
+        {
+          "label": "矩形选框工具键",
+          "en": "Rectangular Marquee Tool Key",
+          "rect": [
+            286.0,
+            235.33,
+            8.0,
+            8.67
+          ],
+          "tool": "ps:tool/marqueeRectTool",
+          "display": "M"
+        },
+        {
+          "label": "椭圆选框工具图标",
+          "en": "Elliptical Marquee Tool Icon",
+          "rect": [
+            44.0,
+            260.67,
+            16.67,
+            14.0
+          ],
+          "tool": "ps:tool/marqueeEllipTool"
+        },
+        {
+          "label": "椭圆选框工具文字",
+          "en": "Elliptical Marquee Tool Name",
+          "rect": [
+            72.67,
+            261.33,
+            80.0,
+            12.0
+          ],
+          "tool": "ps:tool/marqueeEllipTool"
+        },
+        {
+          "label": "椭圆选框工具键",
+          "en": "Elliptical Marquee Tool Key",
+          "rect": [
+            286.0,
+            263.33,
+            8.0,
+            8.67
+          ],
+          "tool": "ps:tool/marqueeEllipTool",
+          "display": "M"
+        },
+        {
+          "label": "单行选框工具图标",
+          "en": "Single Row Marquee Tool Icon",
+          "rect": [
+            44.0,
+            294.67,
+            16.67,
+            3.33
+          ],
+          "tool": "ps:tool/marqueeSingleRowTool"
+        },
+        {
+          "label": "单行选框工具文字",
+          "en": "Single Row Marquee Tool Name",
+          "rect": [
+            73.33,
+            289.33,
+            79.33,
+            12.0
+          ],
+          "tool": "ps:tool/marqueeSingleRowTool"
+        },
+        {
+          "label": "单列选框工具图标",
+          "en": "Single Column Marquee Tool Icon",
+          "rect": [
+            50.0,
+            315.33,
+            3.33,
+            15.33
+          ],
+          "tool": "ps:tool/marqueeSingleColumnTool"
+        },
+        {
+          "label": "单列选框工具文字",
+          "en": "Single Column Marquee Tool Name",
+          "rect": [
+            73.33,
+            317.33,
+            79.33,
+            12.0
+          ],
+          "tool": "ps:tool/marqueeSingleColumnTool"
+        },
+        {
+          "label": "选区画笔工具图标",
+          "en": "Selection Brush Tool Icon",
+          "rect": [
+            42.0,
+            374.67,
+            16.67,
+            18.0
+          ],
+          "tool": "ps:tool/selectionBrushTool"
+        },
+        {
+          "label": "选区画笔工具文字",
+          "en": "Selection Brush Tool Name",
+          "rect": [
+            70.67,
+            377.33,
+            78.0,
+            12.0
+          ],
+          "tool": "ps:tool/selectionBrushTool"
+        },
+        {
+          "label": "选区画笔工具键",
+          "en": "Selection Brush Tool Key",
+          "rect": [
+            286.0,
+            379.33,
+            6.0,
+            8.67
+          ],
+          "tool": "ps:tool/selectionBrushTool",
+          "display": "L"
+        },
+        {
+          "label": "套索工具图标",
+          "en": "Lasso Tool Icon",
+          "rect": [
+            45.33,
+            404.67,
+            16.0,
+            16.0
+          ],
+          "tool": "ps:tool/lassoTool"
+        },
+        {
+          "label": "套索工具文字",
+          "en": "Lasso Tool Name",
+          "rect": [
+            73.33,
+            405.33,
+            52.67,
+            12.0
+          ],
+          "tool": "ps:tool/lassoTool"
+        },
+        {
+          "label": "套索工具键",
+          "en": "Lasso Tool Key",
+          "rect": [
+            286.0,
+            407.33,
+            6.0,
+            8.67
+          ],
+          "tool": "ps:tool/lassoTool",
+          "display": "L"
+        },
+        {
+          "label": "多边形套索工具图标",
+          "en": "Polygonal Lasso Tool Icon",
+          "rect": [
+            44.0,
+            431.33,
+            16.67,
+            17.33
+          ],
+          "tool": "ps:tool/polySelTool"
+        },
+        {
+          "label": "多边形套索工具文字",
+          "en": "Polygonal Lasso Tool Name",
+          "rect": [
+            74.0,
+            433.33,
+            92.0,
+            12.0
+          ],
+          "tool": "ps:tool/polySelTool"
+        },
+        {
+          "label": "多边形套索工具键",
+          "en": "Polygonal Lasso Tool Key",
+          "rect": [
+            286.0,
+            435.33,
+            6.0,
+            8.67
+          ],
+          "tool": "ps:tool/polySelTool",
+          "display": "L"
+        },
+        {
+          "label": "磁性套索工具图标",
+          "en": "Magnetic Lasso Tool Icon",
+          "rect": [
+            44.67,
+            459.33,
+            16.0,
+            17.33
+          ],
+          "tool": "ps:tool/magneticLassoTool"
+        },
+        {
+          "label": "磁性套索工具文字",
+          "en": "Magnetic Lasso Tool Name",
+          "rect": [
+            73.33,
+            461.33,
+            79.33,
+            12.0
+          ],
+          "tool": "ps:tool/magneticLassoTool"
+        },
+        {
+          "label": "磁性套索工具键",
+          "en": "Magnetic Lasso Tool Key",
+          "rect": [
+            286.0,
+            463.33,
+            6.0,
+            8.67
+          ],
+          "tool": "ps:tool/magneticLassoTool",
+          "display": "L"
+        },
+        {
+          "label": "对象选择工具图标",
+          "en": "Object Selection Tool Icon",
+          "rect": [
+            45.33,
+            519.33,
+            16.0,
+            17.33
+          ],
+          "tool": "ps:tool/magicLassoTool"
+        },
+        {
+          "label": "对象选择工具文字",
+          "en": "Object Selection Tool Name",
+          "rect": [
+            73.33,
+            521.33,
+            79.33,
+            12.0
+          ],
+          "tool": "ps:tool/magicLassoTool"
+        },
+        {
+          "label": "对象选择工具键",
+          "en": "Object Selection Tool Key",
+          "rect": [
+            285.33,
+            523.33,
+            11.33,
+            8.67
+          ],
+          "tool": "ps:tool/magicLassoTool",
+          "display": "W"
+        },
+        {
+          "label": "快速选择工具图标",
+          "en": "Quick Selection Tool Icon",
+          "rect": [
+            43.33,
+            549.33,
+            18.0,
+            13.33
+          ],
+          "tool": "ps:tool/quickSelectTool"
+        },
+        {
+          "label": "快速选择工具文字",
+          "en": "Quick Selection Tool Name",
+          "rect": [
+            73.33,
+            549.33,
+            79.33,
+            12.0
+          ],
+          "tool": "ps:tool/quickSelectTool"
+        },
+        {
+          "label": "快速选择工具键",
+          "en": "Quick Selection Tool Key",
+          "rect": [
+            285.33,
+            551.33,
+            11.33,
+            8.67
+          ],
+          "tool": "ps:tool/quickSelectTool",
+          "display": "W"
+        },
+        {
+          "label": "魔棒工具图标",
+          "en": "Magic Wand Tool Icon",
+          "rect": [
+            44.67,
+            574.67,
+            18.0,
+            18.0
+          ],
+          "tool": "ps:tool/magicWandTool"
+        },
+        {
+          "label": "魔棒工具文字",
+          "en": "Magic Wand Tool Name",
+          "rect": [
+            73.33,
+            577.33,
+            52.67,
+            12.0
+          ],
+          "tool": "ps:tool/magicWandTool"
+        },
+        {
+          "label": "魔棒工具键",
+          "en": "Magic Wand Tool Key",
+          "rect": [
+            285.33,
+            579.33,
+            11.33,
+            8.67
+          ],
+          "tool": "ps:tool/magicWandTool",
+          "display": "W"
+        },
+        {
+          "label": "省略号按钮",
+          "en": "Ellipsis Button",
+          "rect": [
+            68.0,
+            629.33,
+            27.33,
+            29.33
+          ]
+        },
+        {
+          "label": "省略号标记",
+          "en": "Ellipsis Symbol",
+          "rect": [
+            73.33,
+            641.33,
+            16.0,
+            4.67
+          ]
+        },
+        {
+          "label": "前景与背景按钮",
+          "en": "Foreground and Background Button",
+          "rect": [
+            104.67,
+            629.33,
+            27.33,
+            29.33
+          ]
+        },
+        {
+          "label": "前景与背景标记",
+          "en": "Foreground and Background Symbol",
+          "rect": [
+            112.0,
+            636.67,
+            12.0,
+            12.0
+          ]
+        },
+        {
+          "label": "快速蒙版按钮",
+          "en": "Quick Mask Button",
+          "rect": [
+            142.0,
+            629.33,
+            27.33,
+            29.33
+          ]
+        },
+        {
+          "label": "快速蒙版标记",
+          "en": "Quick Mask Symbol",
+          "rect": [
+            146.0,
+            636.67,
+            17.33,
+            13.33
+          ]
+        },
+        {
+          "label": "屏幕模式按钮",
+          "en": "Screen Mode Button",
+          "rect": [
+            178.67,
+            629.33,
+            27.33,
+            29.33
+          ]
+        },
+        {
+          "label": "屏幕模式标记",
+          "en": "Screen Mode Symbol",
+          "rect": [
+            182.67,
+            636.67,
+            17.33,
+            13.33
+          ]
+        },
+        {
+          "label": "图像加号按钮",
+          "en": "Image with Plus Button",
+          "rect": [
+            216.0,
+            629.33,
+            27.33,
+            29.33
+          ]
+        },
+        {
+          "label": "图像加号标记",
+          "en": "Image with Plus Symbol",
+          "rect": [
+            221.33,
+            636.0,
+            15.33,
+            15.33
+          ]
+        },
+        {
+          "label": "禁用快捷键方框",
+          "en": "Disable Shortcuts Box",
+          "rect": [
+            261.33,
+            637.33,
+            12.67,
+            12.0
+          ],
+          "checked": false
         }
       ],
       "screenshot": "customize-toolbar-min.png",
@@ -805,6 +2823,74 @@
         {
           "color": "#ADADAD",
           "pixels": 2136
+        }
+      ],
+      "containers": [
+        {
+          "label": "第 1 组底色",
+          "en": "Group 1",
+          "rect": [
+            30.67,
+            132.67,
+            279.33,
+            66.67
+          ],
+          "background": "#323232"
+        },
+        {
+          "label": "第 2 组底色",
+          "en": "Group 2",
+          "rect": [
+            30.67,
+            220.67,
+            279.33,
+            122.67
+          ],
+          "background": "#323232"
+        },
+        {
+          "label": "第 3 组底色",
+          "en": "Group 3",
+          "rect": [
+            30.67,
+            364.67,
+            279.33,
+            122.67
+          ],
+          "background": "#323232"
+        },
+        {
+          "label": "第 4 组底色",
+          "en": "Group 4",
+          "rect": [
+            30.67,
+            508.67,
+            279.33,
+            94.67
+          ],
+          "background": "#323232"
+        },
+        {
+          "label": "右列空区",
+          "en": "Empty Extra Tools List",
+          "rect": [
+            350.67,
+            112.0,
+            299.33,
+            500.0
+          ],
+          "background": "#323232"
+        },
+        {
+          "label": "左滚动条手柄",
+          "en": "Toolbar Scroll Thumb",
+          "rect": [
+            325.33,
+            129.33,
+            12.0,
+            84.67
+          ],
+          "background": "#474747"
         }
       ]
     }

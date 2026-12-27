@@ -112,6 +112,7 @@
       ],
       "activeInGroup": true,
       "observations": [
+        "customize-toolbar",
         "option-lists",
         "options",
         "tool-groups",
@@ -200,6 +201,7 @@
       ],
       "activeInGroup": false,
       "observations": [
+        "customize-toolbar",
         "option-limits-canvas",
         "option-lists",
         "options",
@@ -299,6 +301,7 @@
       ],
       "activeInGroup": true,
       "observations": [
+        "customize-toolbar",
         "option-limits-select",
         "option-lists",
         "options",
@@ -399,6 +402,7 @@
       ],
       "activeInGroup": false,
       "observations": [
+        "customize-toolbar",
         "option-limits-select",
         "option-lists",
         "options",
@@ -495,6 +499,7 @@
       "shortcut": [],
       "activeInGroup": false,
       "observations": [
+        "customize-toolbar",
         "option-limits-select",
         "options",
         "tool-groups"
@@ -590,6 +595,7 @@
       "shortcut": [],
       "activeInGroup": false,
       "observations": [
+        "customize-toolbar",
         "option-limits-select",
         "options",
         "tool-groups"
@@ -645,6 +651,7 @@
       ],
       "activeInGroup": true,
       "observations": [
+        "customize-toolbar",
         "option-limits-select",
         "options",
         "tool-groups",
@@ -715,6 +722,7 @@
       ],
       "activeInGroup": false,
       "observations": [
+        "customize-toolbar",
         "option-limits-select",
         "options",
         "tool-groups"
@@ -784,6 +792,7 @@
       ],
       "activeInGroup": false,
       "observations": [
+        "customize-toolbar",
         "option-limits-select",
         "options",
         "tool-groups"
@@ -887,6 +896,7 @@
       ],
       "activeInGroup": false,
       "observations": [
+        "customize-toolbar",
         "option-limits-select",
         "options",
         "tool-groups"
@@ -1011,6 +1021,7 @@
       ],
       "activeInGroup": true,
       "observations": [
+        "customize-toolbar",
         "option-lists",
         "options",
         "tool-groups",
@@ -1109,6 +1120,7 @@
       ],
       "activeInGroup": false,
       "observations": [
+        "customize-toolbar",
         "option-limits-select",
         "options",
         "tool-groups"
@@ -1214,6 +1226,7 @@
       ],
       "activeInGroup": false,
       "observations": [
+        "customize-toolbar",
         "option-limits-select",
         "option-lists",
         "options",
@@ -1323,6 +1336,7 @@
       ],
       "activeInGroup": true,
       "observations": [
+        "customize-toolbar",
         "option-limits-canvas",
         "option-lists",
         "options",
@@ -1406,6 +1420,7 @@
       ],
       "activeInGroup": false,
       "observations": [
+        "customize-toolbar",
         "option-limits-canvas",
         "option-lists",
         "options",
@@ -1454,6 +1469,7 @@
       ],
       "activeInGroup": false,
       "observations": [
+        "customize-toolbar",
         "option-lists",
         "options",
         "tool-groups"
@@ -1591,6 +1607,7 @@
       ],
       "activeInGroup": false,
       "observations": [
+        "customize-toolbar",
         "options",
         "tool-groups"
       ],
