@@ -22,6 +22,12 @@ pub(crate) const FIT: &str = "pr.fit";
 /// The Marker window, which opens where a marker is already.
 pub(crate) const MARKER: &str = "pr.marker";
 
+// Covers in part: `pr:menu/file.new.sequence`: its size, its rate and how many tracks only
+// Covers in part: `pr:menu/clip.speed-duration`: no pitch, no interpolation, always linked
+// Covers in part: `pr:menu/clip.audio-options.audio-gain`: not the two that have to listen first
+// Covers in part: `pr:menu/sequence.sequence-settings`: size, rate, pixels and sample rate only
+// Covers in part: `pr:menu/sequence.add-tracks`, `pr:menu/sequence.delete-tracks`: no kinds of tracks
+// Covers in part: `pr:menu/markers.edit-marker`: no names and values of a cue point
 /// The controls a dialog has and nobody has made yet; `*`: every one that is not named here with
 /// a `+`.
 fn missing(window: &str) -> &'static [&'static str] {
