@@ -316,12 +316,15 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
         ZOOM_FIT => {
             let long = session.timeline().map_or(Time::ZERO, |t| t.duration());
             if let Some(view) = session.view() {
-                match view.before_fit.take() {
-                    Some((scale, from)) => (view.scale, view.from) = (scale, from),
-                    None => {
-                        view.before_fit = Some((view.scale, view.from));
-                        fit(view, long, view.wide);
+                // (Pressed again it goes back; where it was zoomed since, it fits again:
+                // PR-TIMELINE-275.)
+                let (now, before) = ((view.scale, view.from), view.before_fit.take());
+                fit(view, long, view.wide);
+                match before {
+                    Some(before) if now == (view.scale, view.from) => {
+                        (view.scale, view.from) = before;
                     }
+                    _ => view.before_fit = Some(now),
                 }
             }
         }
@@ -399,6 +402,8 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             place(&mut session, mode, cx);
         }
         TRANSITION => {
+            // (Both are one step to undo: PR-TIMELINE-295.)
+            let group = bae_model::UndoGroup::new();
             for (sound, of) in [(false, "video"), (true, "audio")] {
                 if word("of").is_some_and(|w| w != of) {
                     continue;
@@ -410,7 +415,7 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 }
                 let name = &session.fades[usize::from(sound)];
                 let align = bae_edit::Align::Center;
-                effects::put_transition(name, &ends, session.fade_long, align, cx);
+                effects::put_transition(name, &ends, session.fade_long, (align, group), cx);
             }
         }
         MARKER => markers::run(&mut session, word("what").unwrap_or("add"), cx),
