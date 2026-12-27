@@ -658,6 +658,7 @@ pub static PREMIERE: Habits = Habits {
             ("edit.tool", r#"{"tool":"track_select_backward"}"#),
         ),
         ("B", ("edit.tool", r#"{"tool":"ripple"}"#)),
+        ("Cmd+E", ("edit.open_original", "")),
         ("Cmd+B", ("edit.new_bin", "")),
         ("Shift+B", ("edit.new_bin", r#"{"with":"selection"}"#)),
         ("Cmd+/", ("edit.new_bin", "")),
