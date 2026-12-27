@@ -737,6 +737,7 @@
       "shortcuts": [],
       "visible": false,
       "observations": [
+        "paragraph-style-options",
         "paragraph-styles"
       ],
       "en": "Paragraph Styles",

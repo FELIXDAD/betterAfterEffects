@@ -1,0 +1,5177 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "段落样式面板的基本段落。简体中文实测，英文为对照译名。七页均为 1072 × 564 物理像素，折算 714.67 × 376 px。无系统可调边框。左栏选中底色 #4A4A4A，普通行底色 #323232。单击位置用屏幕物理坐标。各页控件和下拉框尺寸按 100% 换算。复选状态以截图为准。没有展开字体名称列表，也未提交样式更改。样式内独立输入范围没看清。",
+  "cases": [
+    {
+      "id": "PS-PARASTYLEOPTIONS-001",
+      "covers": [
+        "ps:panel/static.textparastyle",
+        "ps:menu/window-9067"
+      ],
+      "start": "普通像素层 A，无选区。段落样式面板在前",
+      "action": "点面板菜单 (3277, 674)，单击样式选项 (3390, 713)",
+      "result": "样式名称是基本段落。预览已勾，字体为 Adobe 黑体 Std，字号 12 点，行距自动。大小写和位置均为正常，五个样式按钮都未勾。",
+      "screenshot": "paragraph-style-options.png",
+      "sourceCase": "PS-PARAGRAPHSTYLES-005"
+    },
+    {
+      "id": "PS-PARASTYLEOPTIONS-002",
+      "covers": [
+        "ps:panel/static.textparastyle",
+        "ps:menu/window-9067"
+      ],
+      "start": "基本字符格式在前",
+      "action": "单击高级字符格式 (1463, 580)",
+      "result": "垂直缩放和水平缩放均为 100%，基线偏移 0 点，语言为美国英语。",
+      "screenshot": "paragraph-style-options-2.png",
+      "sourceCase": "PS-PARAGRAPHSTYLES-005"
+    },
+    {
+      "id": "PS-PARASTYLEOPTIONS-003",
+      "covers": [
+        "ps:panel/static.textparastyle",
+        "ps:menu/window-9067"
+      ],
+      "start": "高级字符格式在前",
+      "action": "单击 OpenType 功能 (1463, 619)",
+      "result": "两列十项。标准连字、上下文替代字已勾，另外八项均未勾。",
+      "screenshot": "paragraph-style-options-3.png",
+      "sourceCase": "PS-PARAGRAPHSTYLES-005"
+    },
+    {
+      "id": "PS-PARASTYLEOPTIONS-004",
+      "covers": [
+        "ps:panel/static.textparastyle",
+        "ps:menu/window-9067"
+      ],
+      "start": "OpenType 功能在前",
+      "action": "单击缩进和间距 (1463, 655)",
+      "result": "左对齐。左右缩进、首行缩进、段前和段后间距均为 0 点。",
+      "screenshot": "paragraph-style-options-4.png",
+      "sourceCase": "PS-PARAGRAPHSTYLES-005"
+    },
+    {
+      "id": "PS-PARASTYLEOPTIONS-005",
+      "covers": [
+        "ps:panel/static.textparastyle",
+        "ps:menu/window-9067"
+      ],
+      "start": "缩进和间距在前",
+      "action": "单击排版 (1463, 692)",
+      "result": "书写器选 Adobe 单行书写器，罗马悬挂式标点未勾。",
+      "screenshot": "paragraph-style-options-5.png",
+      "sourceCase": "PS-PARAGRAPHSTYLES-005"
+    },
+    {
+      "id": "PS-PARASTYLEOPTIONS-006",
+      "covers": [
+        "ps:panel/static.textparastyle",
+        "ps:menu/window-9067"
+      ],
+      "start": "排版在前",
+      "action": "单击对齐 (1463, 729)",
+      "result": "字间距 80%、100%、133%。字符间距全为 0%，字形缩放全为 100%。自动行距 175%。",
+      "screenshot": "paragraph-style-options-6.png",
+      "sourceCase": "PS-PARAGRAPHSTYLES-005"
+    },
+    {
+      "id": "PS-PARASTYLEOPTIONS-007",
+      "covers": [
+        "ps:panel/static.textparastyle",
+        "ps:menu/window-9067"
+      ],
+      "start": "对齐在前",
+      "action": "单击连字符连接 (1463, 767)",
+      "result": "连字符连接未勾，以下输入框灰显。单词长度 5，断开前后各 2，限制 2，连字区 3 派卡。连字大写的单词已勾且灰显。",
+      "screenshot": "paragraph-style-options-7.png",
+      "sourceCase": "PS-PARAGRAPHSTYLES-005"
+    },
+    {
+      "id": "PS-PARASTYLEOPTIONS-008",
+      "covers": [
+        "ps:panel/static.textparastyle",
+        "ps:menu/window-9067"
+      ],
+      "start": "基本字符格式，大小写显示正常",
+      "action": "单击下拉箭头 (1998, 858)，按 Esc",
+      "result": "收起后仍为正常。",
+      "screenshot": "panel-choice-paragraph-style-options-1.png"
+    },
+    {
+      "id": "PS-PARASTYLEOPTIONS-009",
+      "covers": [
+        "ps:panel/static.textparastyle",
+        "ps:menu/window-9067"
+      ],
+      "start": "基本字符格式，位置显示正常",
+      "action": "单击下拉箭头 (1997, 895)，按 Esc",
+      "result": "收起后仍为正常。",
+      "screenshot": "panel-choice-paragraph-style-options-2.png"
+    },
+    {
+      "id": "PS-PARASTYLEOPTIONS-010",
+      "covers": [
+        "ps:panel/static.textparastyle",
+        "ps:menu/window-9067"
+      ],
+      "start": "高级字符格式，语言显示美国英语",
+      "action": "单击下拉箭头 (2041, 737)，按 Esc",
+      "result": "收起后仍为美国英语。",
+      "screenshot": "panel-choice-paragraph-style-options-2-1.png"
+    },
+    {
+      "id": "PS-PARASTYLEOPTIONS-011",
+      "covers": [
+        "ps:panel/static.textparastyle",
+        "ps:menu/window-9067"
+      ],
+      "start": "缩进和间距，对齐显示左",
+      "action": "单击下拉箭头 (2091, 629)，按 Esc",
+      "result": "收起后仍为左。",
+      "screenshot": "panel-choice-paragraph-style-options-4-1.png"
+    },
+    {
+      "id": "PS-PARASTYLEOPTIONS-012",
+      "covers": [
+        "ps:panel/static.textparastyle",
+        "ps:menu/window-9067"
+      ],
+      "start": "排版，书写器显示 Adobe 单行书写器",
+      "action": "单击下拉箭头 (1999, 629)，按 Esc",
+      "result": "收起后仍为 Adobe 单行书写器。",
+      "screenshot": "panel-choice-paragraph-style-options-5-1.png"
+    },
+    {
+      "id": "PS-PARASTYLEOPTIONS-013",
+      "covers": [
+        "ps:panel/static.textparastyle",
+        "ps:menu/window-9067"
+      ],
+      "start": "七页均已查看",
+      "action": "切回基本字符格式，点取消 (2379, 593)",
+      "result": "返回文档，当前历史记录和步数不变。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        1072,
+        564
+      ],
+      "size": [
+        714.67,
+        376.0
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            17.33,
+            340.0,
+            210.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Preview",
+          "accessKey": "P",
+          "checked": true
+        },
+        {
+          "kind": "Static",
+          "label": "样式名称",
+          "rect": [
+            237.33,
+            44.0,
+            76.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Style Name",
+          "accessKey": "N"
+        },
+        {
+          "kind": "Edit",
+          "label": "样式名称值",
+          "rect": [
+            321.33,
+            44.0,
+            305.33,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Style Name",
+          "display": "基本段落"
+        },
+        {
+          "kind": "Static",
+          "label": "基本字符格式",
+          "rect": [
+            242.0,
+            72.67,
+            86.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Basic Character Formats"
+        },
+        {
+          "kind": "Static",
+          "label": "字体系列",
+          "rect": [
+            242.0,
+            108.67,
+            63.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Font Family"
+        },
+        {
+          "kind": "Edit",
+          "label": "字体",
+          "rect": [
+            312.67,
+            108.0,
+            106.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Font",
+          "display": "Adobe 黑体 Std"
+        },
+        {
+          "kind": "Static",
+          "label": "字体样式",
+          "rect": [
+            242.0,
+            133.33,
+            63.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Font Style"
+        },
+        {
+          "kind": "Edit",
+          "label": "字体样式值",
+          "rect": [
+            312.67,
+            133.33,
+            106.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Font Style",
+          "display": " -"
+        },
+        {
+          "kind": "Edit",
+          "label": "字号",
+          "rect": [
+            273.33,
+            162.0,
+            66.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Size",
+          "display": "12 点"
+        },
+        {
+          "kind": "Edit",
+          "label": "行距",
+          "rect": [
+            399.33,
+            162.0,
+            66.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Leading",
+          "display": "(自动)"
+        },
+        {
+          "kind": "Edit",
+          "label": "字偶间距",
+          "rect": [
+            276.0,
+            192.0,
+            66.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Kerning",
+          "display": ""
+        },
+        {
+          "kind": "Edit",
+          "label": "字符间距",
+          "rect": [
+            402.0,
+            192.0,
+            66.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Letter Spacing",
+          "display": "0"
+        },
+        {
+          "kind": "Static",
+          "label": "大小写",
+          "rect": [
+            256.67,
+            256.0,
+            48.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          },
+          "en": "Case"
+        },
+        {
+          "kind": "ComboBox",
+          "label": "大小写值",
+          "rect": [
+            310.0,
+            252.67,
+            114.67,
+            21.33
+          ],
+          "enabled": true,
+          "en": "Case",
+          "index": 0,
+          "display": "正常"
+        },
+        {
+          "kind": "Static",
+          "label": "位置",
+          "rect": [
+            270.0,
+            280.67,
+            35.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          },
+          "en": "Position"
+        },
+        {
+          "kind": "ComboBox",
+          "label": "位置值",
+          "rect": [
+            310.0,
+            277.33,
+            114.0,
+            21.33
+          ],
+          "enabled": true,
+          "en": "Position",
+          "index": 0,
+          "display": "正常"
+        },
+        {
+          "kind": "Static",
+          "label": "颜色",
+          "rect": [
+            265.33,
+            308.67,
+            36.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Color"
+        },
+        {
+          "kind": "Button",
+          "label": "删除线",
+          "rect": [
+            439.33,
+            229.33,
+            69.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Strikethrough",
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "下划线",
+          "rect": [
+            439.33,
+            255.33,
+            69.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Underline",
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "仿粗体",
+          "rect": [
+            439.33,
+            282.0,
+            69.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Faux Bold",
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "仿斜体",
+          "rect": [
+            439.33,
+            308.67,
+            69.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Faux Italic",
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "标准垂直罗马对齐方式",
+          "rect": [
+            439.33,
+            335.33,
+            164.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Standard Vertical Roman Alignment",
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            645.33,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            645.33,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Cancel"
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#2B2B2B",
+        "#F3F3F3",
+        "#292929",
+        "#4A4A4A",
+        "#000000",
+        "#262626"
+      ],
+      "screenshot": "paragraph-style-options.png",
+      "originPx": [
+        1372,
+        463
+      ],
+      "styleResizable": false,
+      "ink": [
+        {
+          "label": "基本字符格式",
+          "rect": [
+            23.33,
+            47.33,
+            79.33,
+            12.0
+          ]
+        },
+        {
+          "label": "高级字符格式",
+          "rect": [
+            23.33,
+            72.0,
+            79.33,
+            12.0
+          ]
+        },
+        {
+          "label": "OpenType 功能",
+          "rect": [
+            22.67,
+            97.33,
+            86.0,
+            13.33
+          ]
+        },
+        {
+          "label": "缩进和间距",
+          "rect": [
+            23.33,
+            122.0,
+            66.0,
+            12.0
+          ]
+        },
+        {
+          "label": "排版",
+          "rect": [
+            23.33,
+            147.33,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "对齐",
+          "rect": [
+            23.33,
+            172.0,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "连字符连接",
+          "rect": [
+            23.33,
+            197.33,
+            66.0,
+            12.0
+          ]
+        },
+        {
+          "label": "颜色",
+          "rect": [
+            309.33,
+            304.67,
+            112.67,
+            24.67
+          ],
+          "color": "#000000"
+        }
+      ],
+      "case": "PS-PARASTYLEOPTIONS-001",
+      "containers": [
+        {
+          "label": "基本字符格式",
+          "en": "Basic Character Formats",
+          "rect": [
+            18.67,
+            41.33,
+            208.0,
+            24.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "高级字符格式",
+          "en": "Advanced Character Formats",
+          "rect": [
+            18.67,
+            66.0,
+            208.0,
+            25.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "OpenType 功能",
+          "en": "OpenType Features",
+          "rect": [
+            18.67,
+            91.33,
+            208.0,
+            24.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "缩进和间距",
+          "en": "Indents and Spacing",
+          "rect": [
+            18.67,
+            116.0,
+            208.0,
+            25.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "排版",
+          "en": "Composition",
+          "rect": [
+            18.67,
+            141.33,
+            208.0,
+            24.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "对齐",
+          "en": "Justification",
+          "rect": [
+            18.67,
+            166.0,
+            208.0,
+            25.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "连字符连接",
+          "en": "Hyphenation",
+          "rect": [
+            18.67,
+            191.33,
+            208.0,
+            25.33
+          ],
+          "selected": false
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        1072,
+        564
+      ],
+      "size": [
+        714.67,
+        376.0
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            17.33,
+            340.0,
+            210.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Preview",
+          "accessKey": "P",
+          "checked": true
+        },
+        {
+          "kind": "Static",
+          "label": "样式名称",
+          "rect": [
+            237.33,
+            44.0,
+            76.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Style Name",
+          "accessKey": "N"
+        },
+        {
+          "kind": "Edit",
+          "label": "样式名称值",
+          "rect": [
+            321.33,
+            44.0,
+            305.33,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Style Name",
+          "display": "基本段落"
+        },
+        {
+          "kind": "Static",
+          "label": "高级字符格式",
+          "rect": [
+            237.33,
+            68.0,
+            86.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Advanced Character Formats"
+        },
+        {
+          "kind": "Edit",
+          "label": "垂直缩放",
+          "rect": [
+            263.33,
+            118.0,
+            92.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Vertical Scale",
+          "display": "100%"
+        },
+        {
+          "kind": "Edit",
+          "label": "水平缩放",
+          "rect": [
+            399.33,
+            118.0,
+            92.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Horizontal Scale",
+          "display": "100%"
+        },
+        {
+          "kind": "Edit",
+          "label": "基线偏移",
+          "rect": [
+            535.33,
+            118.0,
+            92.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Baseline Shift",
+          "display": "0 点"
+        },
+        {
+          "kind": "Static",
+          "label": "语言",
+          "rect": [
+            237.33,
+            175.33,
+            36.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Language"
+        },
+        {
+          "kind": "ComboBox",
+          "label": "语言值",
+          "rect": [
+            273.33,
+            172.0,
+            180.0,
+            21.33
+          ],
+          "enabled": true,
+          "en": "Language",
+          "index": 33,
+          "display": "美国英语"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            645.33,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            645.33,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Cancel"
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#2B2B2B",
+        "#F3F3F3",
+        "#292929",
+        "#4A4A4A",
+        "#262626",
+        "#474747"
+      ],
+      "screenshot": "paragraph-style-options-2.png",
+      "originPx": [
+        1372,
+        463
+      ],
+      "styleResizable": false,
+      "ink": [
+        {
+          "label": "基本字符格式",
+          "rect": [
+            23.33,
+            47.33,
+            79.33,
+            12.0
+          ]
+        },
+        {
+          "label": "高级字符格式",
+          "rect": [
+            23.33,
+            72.0,
+            79.33,
+            12.0
+          ]
+        },
+        {
+          "label": "OpenType 功能",
+          "rect": [
+            22.67,
+            97.33,
+            86.0,
+            13.33
+          ]
+        },
+        {
+          "label": "缩进和间距",
+          "rect": [
+            23.33,
+            122.0,
+            66.0,
+            12.0
+          ]
+        },
+        {
+          "label": "排版",
+          "rect": [
+            23.33,
+            147.33,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "对齐",
+          "rect": [
+            23.33,
+            172.0,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "连字符连接",
+          "rect": [
+            23.33,
+            197.33,
+            66.0,
+            12.0
+          ]
+        }
+      ],
+      "case": "PS-PARASTYLEOPTIONS-002",
+      "containers": [
+        {
+          "label": "基本字符格式",
+          "en": "Basic Character Formats",
+          "rect": [
+            18.67,
+            41.33,
+            208.0,
+            24.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "高级字符格式",
+          "en": "Advanced Character Formats",
+          "rect": [
+            18.67,
+            66.0,
+            208.0,
+            25.33
+          ],
+          "selected": true
+        },
+        {
+          "label": "OpenType 功能",
+          "en": "OpenType Features",
+          "rect": [
+            18.67,
+            91.33,
+            208.0,
+            24.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "缩进和间距",
+          "en": "Indents and Spacing",
+          "rect": [
+            18.67,
+            116.0,
+            208.0,
+            25.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "排版",
+          "en": "Composition",
+          "rect": [
+            18.67,
+            141.33,
+            208.0,
+            24.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "对齐",
+          "en": "Justification",
+          "rect": [
+            18.67,
+            166.0,
+            208.0,
+            25.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "连字符连接",
+          "en": "Hyphenation",
+          "rect": [
+            18.67,
+            191.33,
+            208.0,
+            25.33
+          ],
+          "selected": false
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        1072,
+        564
+      ],
+      "size": [
+        714.67,
+        376.0
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            17.33,
+            340.0,
+            210.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Preview",
+          "accessKey": "P",
+          "checked": true
+        },
+        {
+          "kind": "Static",
+          "label": "样式名称",
+          "rect": [
+            237.33,
+            44.0,
+            76.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Style Name",
+          "accessKey": "N"
+        },
+        {
+          "kind": "Edit",
+          "label": "样式名称值",
+          "rect": [
+            321.33,
+            44.0,
+            305.33,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Style Name",
+          "display": "基本段落"
+        },
+        {
+          "kind": "Static",
+          "label": "OpenType 功能",
+          "rect": [
+            237.33,
+            68.0,
+            91.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OpenType Features"
+        },
+        {
+          "kind": "Button",
+          "label": "标准连字",
+          "rect": [
+            237.33,
+            107.33,
+            106.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Standard Ligatures",
+          "accessKey": "L",
+          "checked": true
+        },
+        {
+          "kind": "Button",
+          "label": "上下文替代字",
+          "rect": [
+            237.33,
+            133.33,
+            110.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Contextual Alternates",
+          "checked": true
+        },
+        {
+          "kind": "Button",
+          "label": "自由连字",
+          "rect": [
+            237.33,
+            160.0,
+            108.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Discretionary Ligatures",
+          "accessKey": "D",
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "花饰字",
+          "rect": [
+            237.33,
+            186.67,
+            69.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Swash",
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "旧样式",
+          "rect": [
+            237.33,
+            213.33,
+            94.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Oldstyle",
+          "accessKey": "Y",
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "文体替代字",
+          "rect": [
+            355.33,
+            107.33,
+            96.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Stylistic Alternates",
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "标题替代字",
+          "rect": [
+            355.33,
+            133.33,
+            96.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Titling Alternates",
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "装饰字",
+          "rect": [
+            355.33,
+            160.0,
+            69.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Ornaments",
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "序数字",
+          "rect": [
+            355.33,
+            186.67,
+            69.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Ordinals",
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "分数字",
+          "rect": [
+            355.33,
+            213.33,
+            69.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Fractions",
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            645.33,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            645.33,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Cancel"
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#2B2B2B",
+        "#F3F3F3",
+        "#292929",
+        "#4A4A4A",
+        "#E1E1E1",
+        "#151515"
+      ],
+      "screenshot": "paragraph-style-options-3.png",
+      "originPx": [
+        1372,
+        463
+      ],
+      "styleResizable": false,
+      "ink": [
+        {
+          "label": "基本字符格式",
+          "rect": [
+            23.33,
+            47.33,
+            79.33,
+            12.0
+          ]
+        },
+        {
+          "label": "高级字符格式",
+          "rect": [
+            23.33,
+            72.0,
+            79.33,
+            12.0
+          ]
+        },
+        {
+          "label": "OpenType 功能",
+          "rect": [
+            22.67,
+            97.33,
+            86.0,
+            13.33
+          ]
+        },
+        {
+          "label": "缩进和间距",
+          "rect": [
+            23.33,
+            122.0,
+            66.0,
+            12.0
+          ]
+        },
+        {
+          "label": "排版",
+          "rect": [
+            23.33,
+            147.33,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "对齐",
+          "rect": [
+            23.33,
+            172.0,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "连字符连接",
+          "rect": [
+            23.33,
+            197.33,
+            66.0,
+            12.0
+          ]
+        }
+      ],
+      "case": "PS-PARASTYLEOPTIONS-003",
+      "containers": [
+        {
+          "label": "基本字符格式",
+          "en": "Basic Character Formats",
+          "rect": [
+            18.67,
+            41.33,
+            208.0,
+            24.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "高级字符格式",
+          "en": "Advanced Character Formats",
+          "rect": [
+            18.67,
+            66.0,
+            208.0,
+            25.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "OpenType 功能",
+          "en": "OpenType Features",
+          "rect": [
+            18.67,
+            91.33,
+            208.0,
+            24.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "缩进和间距",
+          "en": "Indents and Spacing",
+          "rect": [
+            18.67,
+            116.0,
+            208.0,
+            25.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "排版",
+          "en": "Composition",
+          "rect": [
+            18.67,
+            141.33,
+            208.0,
+            24.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "对齐",
+          "en": "Justification",
+          "rect": [
+            18.67,
+            166.0,
+            208.0,
+            25.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "连字符连接",
+          "en": "Hyphenation",
+          "rect": [
+            18.67,
+            191.33,
+            208.0,
+            25.33
+          ],
+          "selected": false
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        1072,
+        564
+      ],
+      "size": [
+        714.67,
+        376.0
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            17.33,
+            340.0,
+            210.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Preview",
+          "accessKey": "P",
+          "checked": true
+        },
+        {
+          "kind": "Static",
+          "label": "样式名称",
+          "rect": [
+            237.33,
+            44.0,
+            76.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Style Name",
+          "accessKey": "N"
+        },
+        {
+          "kind": "Edit",
+          "label": "样式名称值",
+          "rect": [
+            321.33,
+            44.0,
+            305.33,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Style Name",
+          "display": "基本段落"
+        },
+        {
+          "kind": "Static",
+          "label": "缩进和间距",
+          "rect": [
+            237.33,
+            68.0,
+            72.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Indents and Spacing"
+        },
+        {
+          "kind": "Static",
+          "label": "对齐",
+          "rect": [
+            368.0,
+            103.33,
+            30.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          },
+          "en": "Alignment"
+        },
+        {
+          "kind": "ComboBox",
+          "label": "对齐方式",
+          "rect": [
+            403.33,
+            100.0,
+            83.33,
+            21.33
+          ],
+          "enabled": true,
+          "en": "Alignment",
+          "index": 0,
+          "display": "左"
+        },
+        {
+          "kind": "Edit",
+          "label": "左缩进",
+          "rect": [
+            400.0,
+            145.33,
+            84.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Left Indent",
+          "display": "0 点"
+        },
+        {
+          "kind": "Edit",
+          "label": "右缩进",
+          "rect": [
+            400.0,
+            175.33,
+            84.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Right Indent",
+          "display": "0 点"
+        },
+        {
+          "kind": "Edit",
+          "label": "首行缩进",
+          "rect": [
+            400.0,
+            205.33,
+            84.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "First Line Indent",
+          "display": "0 点"
+        },
+        {
+          "kind": "Edit",
+          "label": "段前间距",
+          "rect": [
+            400.0,
+            235.33,
+            84.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Space Before",
+          "display": "0 点"
+        },
+        {
+          "kind": "Edit",
+          "label": "段后间距",
+          "rect": [
+            400.0,
+            265.33,
+            84.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Space After",
+          "display": "0 点"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            645.33,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            645.33,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Cancel"
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#2B2B2B",
+        "#F3F3F3",
+        "#292929",
+        "#4A4A4A",
+        "#474747",
+        "#151515"
+      ],
+      "screenshot": "paragraph-style-options-4.png",
+      "originPx": [
+        1372,
+        463
+      ],
+      "styleResizable": false,
+      "ink": [
+        {
+          "label": "基本字符格式",
+          "rect": [
+            23.33,
+            47.33,
+            79.33,
+            12.0
+          ]
+        },
+        {
+          "label": "高级字符格式",
+          "rect": [
+            23.33,
+            72.0,
+            79.33,
+            12.0
+          ]
+        },
+        {
+          "label": "OpenType 功能",
+          "rect": [
+            22.67,
+            97.33,
+            86.0,
+            13.33
+          ]
+        },
+        {
+          "label": "缩进和间距",
+          "rect": [
+            23.33,
+            122.0,
+            66.0,
+            12.0
+          ]
+        },
+        {
+          "label": "排版",
+          "rect": [
+            23.33,
+            147.33,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "对齐",
+          "rect": [
+            23.33,
+            172.0,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "连字符连接",
+          "rect": [
+            23.33,
+            197.33,
+            66.0,
+            12.0
+          ]
+        }
+      ],
+      "case": "PS-PARASTYLEOPTIONS-004",
+      "containers": [
+        {
+          "label": "基本字符格式",
+          "en": "Basic Character Formats",
+          "rect": [
+            18.67,
+            41.33,
+            208.0,
+            24.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "高级字符格式",
+          "en": "Advanced Character Formats",
+          "rect": [
+            18.67,
+            66.0,
+            208.0,
+            25.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "OpenType 功能",
+          "en": "OpenType Features",
+          "rect": [
+            18.67,
+            91.33,
+            208.0,
+            24.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "缩进和间距",
+          "en": "Indents and Spacing",
+          "rect": [
+            18.67,
+            116.0,
+            208.0,
+            25.33
+          ],
+          "selected": true
+        },
+        {
+          "label": "排版",
+          "en": "Composition",
+          "rect": [
+            18.67,
+            141.33,
+            208.0,
+            24.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "对齐",
+          "en": "Justification",
+          "rect": [
+            18.67,
+            166.0,
+            208.0,
+            25.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "连字符连接",
+          "en": "Hyphenation",
+          "rect": [
+            18.67,
+            191.33,
+            208.0,
+            25.33
+          ],
+          "selected": false
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        1072,
+        564
+      ],
+      "size": [
+        714.67,
+        376.0
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            17.33,
+            340.0,
+            210.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Preview",
+          "accessKey": "P",
+          "checked": true
+        },
+        {
+          "kind": "Static",
+          "label": "样式名称",
+          "rect": [
+            237.33,
+            44.0,
+            76.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Style Name",
+          "accessKey": "N"
+        },
+        {
+          "kind": "Edit",
+          "label": "样式名称值",
+          "rect": [
+            321.33,
+            44.0,
+            305.33,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Style Name",
+          "display": "基本段落"
+        },
+        {
+          "kind": "Static",
+          "label": "排版",
+          "rect": [
+            237.33,
+            68.0,
+            32.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Composition"
+        },
+        {
+          "kind": "Static",
+          "label": "书写器",
+          "rect": [
+            237.33,
+            103.33,
+            48.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          },
+          "en": "Composer"
+        },
+        {
+          "kind": "ComboBox",
+          "label": "书写器值",
+          "rect": [
+            290.0,
+            100.0,
+            135.33,
+            21.33
+          ],
+          "enabled": true,
+          "en": "Composer",
+          "index": 0,
+          "display": "Adobe 单行书写器"
+        },
+        {
+          "kind": "Button",
+          "label": "罗马悬挂式标点",
+          "rect": [
+            237.33,
+            141.33,
+            123.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Roman Hanging Punctuation",
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            645.33,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            645.33,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Cancel"
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#2B2B2B",
+        "#F3F3F3",
+        "#292929",
+        "#4A4A4A",
+        "#151515",
+        "#161616"
+      ],
+      "screenshot": "paragraph-style-options-5.png",
+      "originPx": [
+        1372,
+        463
+      ],
+      "styleResizable": false,
+      "ink": [
+        {
+          "label": "基本字符格式",
+          "rect": [
+            23.33,
+            47.33,
+            79.33,
+            12.0
+          ]
+        },
+        {
+          "label": "高级字符格式",
+          "rect": [
+            23.33,
+            72.0,
+            79.33,
+            12.0
+          ]
+        },
+        {
+          "label": "OpenType 功能",
+          "rect": [
+            22.67,
+            97.33,
+            86.0,
+            13.33
+          ]
+        },
+        {
+          "label": "缩进和间距",
+          "rect": [
+            23.33,
+            122.0,
+            66.0,
+            12.0
+          ]
+        },
+        {
+          "label": "排版",
+          "rect": [
+            23.33,
+            147.33,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "对齐",
+          "rect": [
+            23.33,
+            172.0,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "连字符连接",
+          "rect": [
+            23.33,
+            197.33,
+            66.0,
+            12.0
+          ]
+        }
+      ],
+      "case": "PS-PARASTYLEOPTIONS-005",
+      "containers": [
+        {
+          "label": "基本字符格式",
+          "en": "Basic Character Formats",
+          "rect": [
+            18.67,
+            41.33,
+            208.0,
+            24.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "高级字符格式",
+          "en": "Advanced Character Formats",
+          "rect": [
+            18.67,
+            66.0,
+            208.0,
+            25.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "OpenType 功能",
+          "en": "OpenType Features",
+          "rect": [
+            18.67,
+            91.33,
+            208.0,
+            24.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "缩进和间距",
+          "en": "Indents and Spacing",
+          "rect": [
+            18.67,
+            116.0,
+            208.0,
+            25.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "排版",
+          "en": "Composition",
+          "rect": [
+            18.67,
+            141.33,
+            208.0,
+            24.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "对齐",
+          "en": "Justification",
+          "rect": [
+            18.67,
+            166.0,
+            208.0,
+            25.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "连字符连接",
+          "en": "Hyphenation",
+          "rect": [
+            18.67,
+            191.33,
+            208.0,
+            25.33
+          ],
+          "selected": false
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        1072,
+        564
+      ],
+      "size": [
+        714.67,
+        376.0
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            17.33,
+            340.0,
+            210.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Preview",
+          "accessKey": "P",
+          "checked": true
+        },
+        {
+          "kind": "Static",
+          "label": "样式名称",
+          "rect": [
+            237.33,
+            44.0,
+            76.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Style Name",
+          "accessKey": "N"
+        },
+        {
+          "kind": "Edit",
+          "label": "样式名称值",
+          "rect": [
+            321.33,
+            44.0,
+            305.33,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Style Name",
+          "display": "基本段落"
+        },
+        {
+          "kind": "Static",
+          "label": "对齐",
+          "rect": [
+            237.33,
+            68.0,
+            32.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Justification"
+        },
+        {
+          "kind": "Static",
+          "label": "最小值",
+          "rect": [
+            334.67,
+            104.0,
+            70.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Minimum"
+        },
+        {
+          "kind": "Static",
+          "label": "期望值",
+          "rect": [
+            408.67,
+            104.0,
+            70.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Desired"
+        },
+        {
+          "kind": "Static",
+          "label": "最大值",
+          "rect": [
+            482.67,
+            104.0,
+            70.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Maximum"
+        },
+        {
+          "kind": "Static",
+          "label": "字间距",
+          "rect": [
+            252.0,
+            126.67,
+            78.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Word Spacing",
+          "accessKey": "W"
+        },
+        {
+          "kind": "Edit",
+          "label": "字间距最小",
+          "rect": [
+            338.0,
+            126.67,
+            64.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Word Spacing Minimum",
+          "display": "80%"
+        },
+        {
+          "kind": "Edit",
+          "label": "字间距期望",
+          "rect": [
+            412.0,
+            126.67,
+            64.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Word Spacing Desired",
+          "display": "100%"
+        },
+        {
+          "kind": "Edit",
+          "label": "字间距最大",
+          "rect": [
+            486.0,
+            126.67,
+            64.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Word Spacing Maximum",
+          "display": "133%"
+        },
+        {
+          "kind": "Static",
+          "label": "字符间距",
+          "rect": [
+            243.33,
+            153.33,
+            87.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Letter Spacing",
+          "accessKey": "L"
+        },
+        {
+          "kind": "Edit",
+          "label": "字符间距最小",
+          "rect": [
+            338.0,
+            153.33,
+            64.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Letter Spacing Minimum",
+          "display": "0%"
+        },
+        {
+          "kind": "Edit",
+          "label": "字符间距期望",
+          "rect": [
+            412.0,
+            153.33,
+            64.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Letter Spacing Desired",
+          "display": "0%"
+        },
+        {
+          "kind": "Edit",
+          "label": "字符间距最大",
+          "rect": [
+            486.0,
+            153.33,
+            64.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Letter Spacing Maximum",
+          "display": "0%"
+        },
+        {
+          "kind": "Static",
+          "label": "字形缩放",
+          "rect": [
+            241.33,
+            180.67,
+            89.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Glyph Scaling",
+          "accessKey": "G"
+        },
+        {
+          "kind": "Edit",
+          "label": "字形缩放最小",
+          "rect": [
+            338.0,
+            180.67,
+            64.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Glyph Scaling Minimum",
+          "display": "100%"
+        },
+        {
+          "kind": "Edit",
+          "label": "字形缩放期望",
+          "rect": [
+            412.0,
+            180.67,
+            64.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Glyph Scaling Desired",
+          "display": "100%"
+        },
+        {
+          "kind": "Edit",
+          "label": "字形缩放最大",
+          "rect": [
+            486.0,
+            180.67,
+            64.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Glyph Scaling Maximum",
+          "display": "100%"
+        },
+        {
+          "kind": "Static",
+          "label": "自动行距",
+          "rect": [
+            242.0,
+            221.33,
+            88.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Auto Leading",
+          "accessKey": "A"
+        },
+        {
+          "kind": "Edit",
+          "label": "自动行距值",
+          "rect": [
+            338.0,
+            221.33,
+            64.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Auto Leading",
+          "display": "175%"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            645.33,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            645.33,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Cancel"
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#2B2B2B",
+        "#F3F3F3",
+        "#292929",
+        "#4A4A4A",
+        "#474747",
+        "#262626"
+      ],
+      "screenshot": "paragraph-style-options-6.png",
+      "originPx": [
+        1372,
+        463
+      ],
+      "styleResizable": false,
+      "ink": [
+        {
+          "label": "基本字符格式",
+          "rect": [
+            23.33,
+            47.33,
+            79.33,
+            12.0
+          ]
+        },
+        {
+          "label": "高级字符格式",
+          "rect": [
+            23.33,
+            72.0,
+            79.33,
+            12.0
+          ]
+        },
+        {
+          "label": "OpenType 功能",
+          "rect": [
+            22.67,
+            97.33,
+            86.0,
+            13.33
+          ]
+        },
+        {
+          "label": "缩进和间距",
+          "rect": [
+            23.33,
+            122.0,
+            66.0,
+            12.0
+          ]
+        },
+        {
+          "label": "排版",
+          "rect": [
+            23.33,
+            147.33,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "对齐",
+          "rect": [
+            23.33,
+            172.0,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "连字符连接",
+          "rect": [
+            23.33,
+            197.33,
+            66.0,
+            12.0
+          ]
+        }
+      ],
+      "case": "PS-PARASTYLEOPTIONS-006",
+      "containers": [
+        {
+          "label": "基本字符格式",
+          "en": "Basic Character Formats",
+          "rect": [
+            18.67,
+            41.33,
+            208.0,
+            24.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "高级字符格式",
+          "en": "Advanced Character Formats",
+          "rect": [
+            18.67,
+            66.0,
+            208.0,
+            25.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "OpenType 功能",
+          "en": "OpenType Features",
+          "rect": [
+            18.67,
+            91.33,
+            208.0,
+            24.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "缩进和间距",
+          "en": "Indents and Spacing",
+          "rect": [
+            18.67,
+            116.0,
+            208.0,
+            25.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "排版",
+          "en": "Composition",
+          "rect": [
+            18.67,
+            141.33,
+            208.0,
+            24.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "对齐",
+          "en": "Justification",
+          "rect": [
+            18.67,
+            166.0,
+            208.0,
+            25.33
+          ],
+          "selected": true
+        },
+        {
+          "label": "连字符连接",
+          "en": "Hyphenation",
+          "rect": [
+            18.67,
+            191.33,
+            208.0,
+            25.33
+          ],
+          "selected": false
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        1072,
+        564
+      ],
+      "size": [
+        714.67,
+        376.0
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            17.33,
+            340.0,
+            210.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Preview",
+          "accessKey": "P",
+          "checked": true
+        },
+        {
+          "kind": "Static",
+          "label": "样式名称",
+          "rect": [
+            237.33,
+            44.0,
+            76.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Style Name",
+          "accessKey": "N"
+        },
+        {
+          "kind": "Edit",
+          "label": "样式名称值",
+          "rect": [
+            321.33,
+            44.0,
+            305.33,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Style Name",
+          "display": "基本段落"
+        },
+        {
+          "kind": "Static",
+          "label": "连字符连接",
+          "rect": [
+            237.33,
+            68.0,
+            72.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Hyphenation"
+        },
+        {
+          "kind": "Button",
+          "label": "连字符连接",
+          "rect": [
+            262.0,
+            116.0,
+            122.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Hyphenate",
+          "accessKey": "H",
+          "checked": false
+        },
+        {
+          "kind": "Static",
+          "label": "单词超过",
+          "rect": [
+            278.67,
+            151.33,
+            92.67,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Words Longer Than",
+          "accessKey": "W"
+        },
+        {
+          "kind": "Edit",
+          "label": "单词长度",
+          "rect": [
+            378.0,
+            151.33,
+            64.0,
+            14.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Word Length",
+          "display": "5"
+        },
+        {
+          "kind": "Static",
+          "label": "个字母",
+          "rect": [
+            449.33,
+            152.0,
+            45.33,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Letters"
+        },
+        {
+          "kind": "Static",
+          "label": "断开前",
+          "rect": [
+            296.0,
+            178.67,
+            75.33,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "After First",
+          "accessKey": "A"
+        },
+        {
+          "kind": "Edit",
+          "label": "断开前字母数",
+          "rect": [
+            378.0,
+            178.67,
+            64.0,
+            14.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Leading Letters",
+          "display": "2"
+        },
+        {
+          "kind": "Static",
+          "label": "个字母",
+          "rect": [
+            449.33,
+            178.67,
+            45.33,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Letters"
+        },
+        {
+          "kind": "Static",
+          "label": "断开后",
+          "rect": [
+            296.0,
+            205.33,
+            74.67,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Before Last",
+          "accessKey": "B"
+        },
+        {
+          "kind": "Edit",
+          "label": "断开后字母数",
+          "rect": [
+            378.0,
+            205.33,
+            64.0,
+            14.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Trailing Letters",
+          "display": "2"
+        },
+        {
+          "kind": "Static",
+          "label": "个字母",
+          "rect": [
+            449.33,
+            206.0,
+            45.33,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Letters"
+        },
+        {
+          "kind": "Static",
+          "label": "连字符限制",
+          "rect": [
+            270.0,
+            243.33,
+            100.67,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Hyphen Limit",
+          "accessKey": "L"
+        },
+        {
+          "kind": "Edit",
+          "label": "连字符数",
+          "rect": [
+            378.0,
+            243.33,
+            64.0,
+            14.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Hyphens",
+          "display": "2"
+        },
+        {
+          "kind": "Static",
+          "label": "个连字符",
+          "rect": [
+            449.33,
+            244.0,
+            59.33,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Hyphens"
+        },
+        {
+          "kind": "Static",
+          "label": "连字区",
+          "rect": [
+            296.67,
+            270.67,
+            74.67,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Hyphenation Zone",
+          "accessKey": "Z"
+        },
+        {
+          "kind": "Edit",
+          "label": "连字区宽度",
+          "rect": [
+            378.0,
+            270.67,
+            64.0,
+            14.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Zone Width",
+          "display": "3 派卡"
+        },
+        {
+          "kind": "Button",
+          "label": "连字大写的单词",
+          "rect": [
+            270.0,
+            301.33,
+            148.67,
+            18.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Hyphenate Capitalized Words",
+          "accessKey": "C",
+          "checked": true
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            645.33,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            645.33,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Cancel"
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#2B2B2B",
+        "#F3F3F3",
+        "#292929",
+        "#4A4A4A",
+        "#262626",
+        "#151515"
+      ],
+      "screenshot": "paragraph-style-options-7.png",
+      "originPx": [
+        1372,
+        463
+      ],
+      "styleResizable": false,
+      "ink": [
+        {
+          "label": "基本字符格式",
+          "rect": [
+            23.33,
+            47.33,
+            79.33,
+            12.0
+          ]
+        },
+        {
+          "label": "高级字符格式",
+          "rect": [
+            23.33,
+            72.0,
+            79.33,
+            12.0
+          ]
+        },
+        {
+          "label": "OpenType 功能",
+          "rect": [
+            22.67,
+            97.33,
+            86.0,
+            13.33
+          ]
+        },
+        {
+          "label": "缩进和间距",
+          "rect": [
+            23.33,
+            122.0,
+            66.0,
+            12.0
+          ]
+        },
+        {
+          "label": "排版",
+          "rect": [
+            23.33,
+            147.33,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "对齐",
+          "rect": [
+            23.33,
+            172.0,
+            26.0,
+            12.0
+          ]
+        },
+        {
+          "label": "连字符连接",
+          "rect": [
+            23.33,
+            197.33,
+            66.0,
+            12.0
+          ]
+        }
+      ],
+      "case": "PS-PARASTYLEOPTIONS-007",
+      "containers": [
+        {
+          "label": "基本字符格式",
+          "en": "Basic Character Formats",
+          "rect": [
+            18.67,
+            41.33,
+            208.0,
+            24.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "高级字符格式",
+          "en": "Advanced Character Formats",
+          "rect": [
+            18.67,
+            66.0,
+            208.0,
+            25.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "OpenType 功能",
+          "en": "OpenType Features",
+          "rect": [
+            18.67,
+            91.33,
+            208.0,
+            24.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "缩进和间距",
+          "en": "Indents and Spacing",
+          "rect": [
+            18.67,
+            116.0,
+            208.0,
+            25.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "排版",
+          "en": "Composition",
+          "rect": [
+            18.67,
+            141.33,
+            208.0,
+            24.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "对齐",
+          "en": "Justification",
+          "rect": [
+            18.67,
+            166.0,
+            208.0,
+            25.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "连字符连接",
+          "en": "Hyphenation",
+          "rect": [
+            18.67,
+            191.33,
+            208.0,
+            25.33
+          ],
+          "selected": true
+        }
+      ]
+    },
+    {
+      "screenshot": "panel-choice-paragraph-style-options-1.png",
+      "case": "PS-PARASTYLEOPTIONS-008",
+      "sizePx": [
+        172,
+        85
+      ],
+      "size": [
+        114.67,
+        56.67
+      ],
+      "originPx": [
+        1838,
+        872
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            0.67,
+            113.33,
+            17.33
+          ],
+          "label": "正常",
+          "en": "Normal",
+          "selected": true
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            18.0,
+            113.33,
+            17.33
+          ],
+          "label": "全部大写字母",
+          "en": "All Caps",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            35.33,
+            113.33,
+            17.33
+          ],
+          "label": "小型大写字母",
+          "en": "Small Caps",
+          "selected": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            5.33,
+            4.0,
+            22.67,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            4.67,
+            20.67,
+            71.33,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            5.33,
+            38.0,
+            70.67,
+            11.33
+          ]
+        }
+      ],
+      "font": {
+        "face": "Tahoma",
+        "lfHeight": -12,
+        "px": 8.0
+      }
+    },
+    {
+      "screenshot": "panel-choice-paragraph-style-options-2.png",
+      "case": "PS-PARASTYLEOPTIONS-009",
+      "sizePx": [
+        171,
+        85
+      ],
+      "size": [
+        114.0,
+        56.67
+      ],
+      "originPx": [
+        1838,
+        909
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            0.67,
+            112.67,
+            17.33
+          ],
+          "label": "正常",
+          "en": "Normal",
+          "selected": true
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            18.0,
+            112.67,
+            17.33
+          ],
+          "label": "上标",
+          "en": "Superscript",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            35.33,
+            112.67,
+            17.33
+          ],
+          "label": "下标",
+          "en": "Subscript",
+          "selected": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            5.33,
+            4.0,
+            22.67,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            4.67,
+            20.67,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            5.33,
+            38.0,
+            23.33,
+            11.33
+          ]
+        }
+      ],
+      "font": {
+        "face": "Tahoma",
+        "lfHeight": -12,
+        "px": 8.0
+      }
+    },
+    {
+      "screenshot": "panel-choice-paragraph-style-options-2-1.png",
+      "case": "PS-PARASTYLEOPTIONS-010",
+      "sizePx": [
+        333,
+        1593
+      ],
+      "size": [
+        222.0,
+        1062.0
+      ],
+      "originPx": [
+        1783,
+        480
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            0.67,
+            220.67,
+            17.33
+          ],
+          "label": "多个",
+          "en": "Multiple",
+          "selected": false,
+          "dimmed": true
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            0.67,
+            18.0,
+            220.67,
+            17.33
+          ]
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            35.33,
+            220.67,
+            17.33
+          ],
+          "label": "阿拉伯语",
+          "en": "Arabic",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            52.67,
+            220.67,
+            17.33
+          ],
+          "label": "埃纳德语",
+          "en": "Kannada",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            70.0,
+            220.67,
+            17.33
+          ],
+          "label": "爱沙尼亚语",
+          "en": "Estonian",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            87.33,
+            220.67,
+            17.33
+          ],
+          "label": "奥里亚语",
+          "en": "Odia",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            104.67,
+            220.67,
+            17.33
+          ],
+          "label": "保加利亚语",
+          "en": "Bulgarian",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            122.0,
+            220.67,
+            17.33
+          ],
+          "label": "波兰语",
+          "en": "Polish",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            139.33,
+            220.67,
+            17.33
+          ],
+          "label": "波斯语",
+          "en": "Persian",
+          "selected": false,
+          "note": "括号内数字字形没看清"
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            156.67,
+            220.67,
+            17.33
+          ],
+          "label": "朝鲜语",
+          "en": "Korean",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            174.0,
+            220.67,
+            17.33
+          ],
+          "label": "丹麦语",
+          "en": "Danish",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            191.33,
+            220.67,
+            17.33
+          ],
+          "label": "德语: 1996 年改革后的规则",
+          "en": "German 1996 reform",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            208.67,
+            220.67,
+            17.33
+          ],
+          "label": "德语: 2006 年改革后的规则",
+          "en": "German 2006 reform",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            226.0,
+            220.67,
+            17.33
+          ],
+          "label": "德语: 旧规则",
+          "en": "German traditional",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            243.33,
+            220.67,
+            17.33
+          ],
+          "label": "德语: 瑞士",
+          "en": "Swiss German",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            260.67,
+            220.67,
+            17.33
+          ],
+          "label": "德语: 瑞士 2006 年改革后的规则",
+          "en": "Swiss German 2006 reform",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            278.0,
+            220.67,
+            17.33
+          ],
+          "label": "俄语",
+          "en": "Russian",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            295.33,
+            220.67,
+            17.33
+          ],
+          "label": "法语",
+          "en": "French",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            312.67,
+            220.67,
+            17.33
+          ],
+          "label": "法语: 加拿大",
+          "en": "Canadian French",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            330.0,
+            220.67,
+            17.33
+          ],
+          "label": "芬兰语",
+          "en": "Finnish",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            347.33,
+            220.67,
+            17.33
+          ],
+          "label": "高棉语",
+          "en": "Khmer",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            364.67,
+            220.67,
+            17.33
+          ],
+          "label": "古吉拉特语",
+          "en": "Gujarati",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            382.0,
+            220.67,
+            17.33
+          ],
+          "label": "荷兰语: 2005 年改革后的规则",
+          "en": "Dutch 2005 reform",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            399.33,
+            220.67,
+            17.33
+          ],
+          "label": "荷兰语: 旧规则",
+          "en": "Dutch traditional",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            416.67,
+            220.67,
+            17.33
+          ],
+          "label": "加泰罗尼亚语",
+          "en": "Catalan",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            434.0,
+            220.67,
+            17.33
+          ],
+          "label": "捷克语",
+          "en": "Czech",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            451.33,
+            220.67,
+            17.33
+          ],
+          "label": "克罗地亚语",
+          "en": "Croatian",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            468.67,
+            220.67,
+            17.33
+          ],
+          "label": "拉脱维亚语",
+          "en": "Latvian",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            486.0,
+            220.67,
+            17.33
+          ],
+          "label": "老挝语",
+          "en": "Lao",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            503.33,
+            220.67,
+            17.33
+          ],
+          "label": "立陶宛语",
+          "en": "Lithuanian",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            520.67,
+            220.67,
+            17.33
+          ],
+          "label": "罗马尼亚语",
+          "en": "Romanian",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            538.0,
+            220.67,
+            17.33
+          ],
+          "label": "马拉地语",
+          "en": "Marathi",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            555.33,
+            220.67,
+            17.33
+          ],
+          "label": "马拉雅拉姆语",
+          "en": "Malayalam",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            572.67,
+            220.67,
+            17.33
+          ],
+          "label": "美国英语",
+          "en": "English USA",
+          "selected": true
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            590.0,
+            220.67,
+            17.33
+          ],
+          "label": "孟加拉语: 印度",
+          "en": "Bengali India",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            607.33,
+            220.67,
+            17.33
+          ],
+          "label": "缅甸语",
+          "en": "Burmese",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            624.67,
+            220.67,
+            17.33
+          ],
+          "label": "挪威语: 博克马尔",
+          "en": "Norwegian Bokmål",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            642.0,
+            220.67,
+            17.33
+          ],
+          "label": "挪威语: 尼诺斯克",
+          "en": "Norwegian Nynorsk",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            659.33,
+            220.67,
+            17.33
+          ],
+          "label": "旁遮普语",
+          "en": "Punjabi",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            676.67,
+            220.67,
+            17.33
+          ],
+          "label": "葡萄牙语",
+          "en": "Portuguese",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            694.0,
+            220.67,
+            17.33
+          ],
+          "label": "葡萄牙语: 巴西",
+          "en": "Brazilian Portuguese",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            711.33,
+            220.67,
+            17.33
+          ],
+          "label": "日本语",
+          "en": "Japanese",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            728.67,
+            220.67,
+            17.33
+          ],
+          "label": "瑞典语",
+          "en": "Swedish",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            746.0,
+            220.67,
+            17.33
+          ],
+          "label": "僧伽罗语",
+          "en": "Sinhala",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            763.33,
+            220.67,
+            17.33
+          ],
+          "label": "斯洛伐克语",
+          "en": "Slovak",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            780.67,
+            220.67,
+            17.33
+          ],
+          "label": "斯洛文尼亚语",
+          "en": "Slovenian",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            798.0,
+            220.67,
+            17.33
+          ],
+          "label": "泰卢固语",
+          "en": "Telugu",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            815.33,
+            220.67,
+            17.33
+          ],
+          "label": "泰米尔语",
+          "en": "Tamil",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            832.67,
+            220.67,
+            17.33
+          ],
+          "label": "泰语",
+          "en": "Thai",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            850.0,
+            220.67,
+            17.33
+          ],
+          "label": "土耳其语",
+          "en": "Turkish",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            867.33,
+            220.67,
+            17.33
+          ],
+          "label": "乌克兰语",
+          "en": "Ukrainian",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            884.67,
+            220.67,
+            17.33
+          ],
+          "label": "西班牙语",
+          "en": "Spanish",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            902.0,
+            220.67,
+            17.33
+          ],
+          "label": "希伯来语",
+          "en": "Hebrew",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            919.33,
+            220.67,
+            17.33
+          ],
+          "label": "希腊语",
+          "en": "Greek",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            936.67,
+            220.67,
+            17.33
+          ],
+          "label": "匈牙利语",
+          "en": "Hungarian",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            954.0,
+            220.67,
+            17.33
+          ],
+          "label": "意大利语",
+          "en": "Italian",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            971.33,
+            220.67,
+            17.33
+          ],
+          "label": "印地语",
+          "en": "Hindi",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            988.67,
+            220.67,
+            17.33
+          ],
+          "label": "印度尼西亚语",
+          "en": "Indonesian",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            1006.0,
+            220.67,
+            17.33
+          ],
+          "label": "英国英语",
+          "en": "English UK",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            1023.33,
+            220.67,
+            17.33
+          ],
+          "label": "英语: 加拿大",
+          "en": "Canadian English",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            1040.67,
+            220.67,
+            17.33
+          ],
+          "label": "越南语",
+          "en": "Vietnamese",
+          "selected": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            5.33,
+            4.0,
+            23.33,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            0.67,
+            26.67,
+            220.67,
+            1.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            5.33,
+            38.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            4.67,
+            56.0,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            5.33,
+            72.67,
+            59.33,
+            11.33
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            5.33,
+            90.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            4.67,
+            108.0,
+            60.0,
+            11.33
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            4.67,
+            124.67,
+            36.0,
+            11.33
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            4.67,
+            142.0,
+            110.0,
+            12.67
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            0.67,
+            156.67,
+            220.67,
+            16.0
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            1.33,
+            174.0,
+            219.33,
+            14.0
+          ]
+        },
+        {
+          "index": 11,
+          "rect": [
+            4.67,
+            194.0,
+            146.67,
+            11.33
+          ]
+        },
+        {
+          "index": 12,
+          "rect": [
+            4.67,
+            212.0,
+            146.67,
+            11.33
+          ]
+        },
+        {
+          "index": 13,
+          "rect": [
+            4.67,
+            228.67,
+            67.33,
+            11.33
+          ]
+        },
+        {
+          "index": 14,
+          "rect": [
+            4.67,
+            246.0,
+            55.33,
+            11.33
+          ]
+        },
+        {
+          "index": 15,
+          "rect": [
+            4.67,
+            264.0,
+            173.33,
+            11.33
+          ]
+        },
+        {
+          "index": 16,
+          "rect": [
+            4.67,
+            280.67,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 17,
+          "rect": [
+            4.67,
+            298.0,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 18,
+          "rect": [
+            4.67,
+            316.0,
+            68.0,
+            11.33
+          ]
+        },
+        {
+          "index": 19,
+          "rect": [
+            4.67,
+            332.67,
+            36.0,
+            11.33
+          ]
+        },
+        {
+          "index": 20,
+          "rect": [
+            5.33,
+            350.0,
+            35.33,
+            11.33
+          ]
+        },
+        {
+          "index": 21,
+          "rect": [
+            5.33,
+            368.0,
+            59.33,
+            11.33
+          ]
+        },
+        {
+          "index": 22,
+          "rect": [
+            4.67,
+            384.67,
+            158.67,
+            11.33
+          ]
+        },
+        {
+          "index": 23,
+          "rect": [
+            4.67,
+            402.0,
+            79.33,
+            11.33
+          ]
+        },
+        {
+          "index": 24,
+          "rect": [
+            4.67,
+            420.0,
+            72.0,
+            11.33
+          ]
+        },
+        {
+          "index": 25,
+          "rect": [
+            4.67,
+            436.67,
+            36.0,
+            11.33
+          ]
+        },
+        {
+          "index": 26,
+          "rect": [
+            5.33,
+            454.0,
+            59.33,
+            11.33
+          ]
+        },
+        {
+          "index": 27,
+          "rect": [
+            4.67,
+            472.0,
+            60.0,
+            11.33
+          ]
+        },
+        {
+          "index": 28,
+          "rect": [
+            5.33,
+            488.67,
+            35.33,
+            11.33
+          ]
+        },
+        {
+          "index": 29,
+          "rect": [
+            4.67,
+            506.0,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "index": 30,
+          "rect": [
+            5.33,
+            524.67,
+            59.33,
+            10.67
+          ]
+        },
+        {
+          "index": 31,
+          "rect": [
+            5.33,
+            540.67,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "index": 32,
+          "rect": [
+            5.33,
+            558.0,
+            71.33,
+            11.33
+          ]
+        },
+        {
+          "index": 33,
+          "rect": [
+            5.33,
+            576.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "index": 34,
+          "rect": [
+            0.67,
+            590.0,
+            220.67,
+            14.0
+          ]
+        },
+        {
+          "index": 35,
+          "rect": [
+            4.67,
+            610.0,
+            36.0,
+            11.33
+          ]
+        },
+        {
+          "index": 36,
+          "rect": [
+            4.67,
+            628.0,
+            91.33,
+            11.33
+          ]
+        },
+        {
+          "index": 37,
+          "rect": [
+            4.67,
+            644.67,
+            91.33,
+            11.33
+          ]
+        },
+        {
+          "index": 38,
+          "rect": [
+            5.33,
+            662.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "index": 39,
+          "rect": [
+            4.67,
+            680.0,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "index": 40,
+          "rect": [
+            4.67,
+            696.67,
+            79.33,
+            11.33
+          ]
+        },
+        {
+          "index": 41,
+          "rect": [
+            6.67,
+            714.0,
+            34.0,
+            11.33
+          ]
+        },
+        {
+          "index": 42,
+          "rect": [
+            4.67,
+            732.0,
+            36.0,
+            11.33
+          ]
+        },
+        {
+          "index": 43,
+          "rect": [
+            4.67,
+            748.67,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "index": 44,
+          "rect": [
+            4.67,
+            766.0,
+            60.0,
+            11.33
+          ]
+        },
+        {
+          "index": 45,
+          "rect": [
+            4.67,
+            784.0,
+            72.0,
+            11.33
+          ]
+        },
+        {
+          "index": 46,
+          "rect": [
+            4.67,
+            800.67,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "index": 47,
+          "rect": [
+            4.67,
+            818.0,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "index": 48,
+          "rect": [
+            4.67,
+            836.0,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 49,
+          "rect": [
+            4.67,
+            852.67,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "index": 50,
+          "rect": [
+            4.67,
+            870.0,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "index": 51,
+          "rect": [
+            5.33,
+            888.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "index": 52,
+          "rect": [
+            4.67,
+            904.67,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "index": 53,
+          "rect": [
+            4.67,
+            922.0,
+            36.0,
+            11.33
+          ]
+        },
+        {
+          "index": 54,
+          "rect": [
+            5.33,
+            940.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "index": 55,
+          "rect": [
+            5.33,
+            956.67,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "index": 56,
+          "rect": [
+            6.0,
+            974.0,
+            34.67,
+            11.33
+          ]
+        },
+        {
+          "index": 57,
+          "rect": [
+            6.0,
+            992.0,
+            70.67,
+            11.33
+          ]
+        },
+        {
+          "index": 58,
+          "rect": [
+            4.67,
+            1008.67,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "index": 59,
+          "rect": [
+            4.67,
+            1026.0,
+            68.0,
+            11.33
+          ]
+        },
+        {
+          "index": 60,
+          "rect": [
+            4.67,
+            1044.0,
+            36.0,
+            11.33
+          ]
+        }
+      ],
+      "font": {
+        "face": "Tahoma",
+        "lfHeight": -12,
+        "px": 8.0
+      }
+    },
+    {
+      "screenshot": "panel-choice-paragraph-style-options-4-1.png",
+      "case": "PS-PARASTYLEOPTIONS-011",
+      "sizePx": [
+        125,
+        189
+      ],
+      "size": [
+        83.33,
+        126.0
+      ],
+      "originPx": [
+        1978,
+        643
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            0.67,
+            82.0,
+            17.33
+          ],
+          "label": "左",
+          "en": "Left",
+          "selected": true
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            18.0,
+            82.0,
+            17.33
+          ],
+          "label": "居中",
+          "en": "Center",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            35.33,
+            82.0,
+            17.33
+          ],
+          "label": "右",
+          "en": "Right",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            52.67,
+            82.0,
+            17.33
+          ],
+          "label": "左对齐",
+          "en": "Justify Last Left",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            70.0,
+            82.0,
+            17.33
+          ],
+          "label": "居中对齐",
+          "en": "Justify Last Centered",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            87.33,
+            82.0,
+            17.33
+          ],
+          "label": "右对齐",
+          "en": "Justify Last Right",
+          "selected": false
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            104.67,
+            82.0,
+            17.33
+          ],
+          "label": "两端对齐",
+          "en": "Justify All",
+          "selected": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            5.33,
+            4.0,
+            10.67,
+            10.67
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            4.67,
+            20.67,
+            23.33,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            4.67,
+            38.67,
+            11.33,
+            10.0
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            4.67,
+            56.0,
+            36.0,
+            11.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            4.67,
+            72.67,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            4.67,
+            90.0,
+            36.0,
+            11.33
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            4.67,
+            108.0,
+            48.0,
+            11.33
+          ]
+        }
+      ],
+      "font": {
+        "face": "Tahoma",
+        "lfHeight": -12,
+        "px": 8.0
+      }
+    },
+    {
+      "screenshot": "panel-choice-paragraph-style-options-5-1.png",
+      "case": "PS-PARASTYLEOPTIONS-012",
+      "sizePx": [
+        203,
+        59
+      ],
+      "size": [
+        135.33,
+        39.33
+      ],
+      "originPx": [
+        1808,
+        643
+      ],
+      "controls": [
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            0.67,
+            134.0,
+            17.33
+          ],
+          "label": "Adobe 单行书写器",
+          "en": "Adobe Single-line Composer",
+          "selected": true
+        },
+        {
+          "kind": "ListItem",
+          "rect": [
+            0.67,
+            18.0,
+            134.0,
+            17.33
+          ],
+          "label": "Adobe 多行书写器",
+          "en": "Adobe Every-line Composer",
+          "selected": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            4.0,
+            4.0,
+            96.0,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            4.0,
+            20.67,
+            96.0,
+            11.33
+          ]
+        }
+      ],
+      "font": {
+        "face": "Tahoma",
+        "lfHeight": -12,
+        "px": 8.0
+      }
+    }
+  ]
+}
