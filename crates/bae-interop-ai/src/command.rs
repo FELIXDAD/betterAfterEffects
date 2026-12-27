@@ -20,6 +20,7 @@ use crate::native::drawing::OpenedDrawing;
 pub fn register_commands(r: &mut CommandRegistry) -> Result<(), CommandError> {
     r.register(ImportAi)?;
     r.register(OpenDrawing::default())?;
+    r.register(crate::place::RelinkArt)?;
     r.register(crate::place::PlaceArt)
 }
 
@@ -196,19 +197,16 @@ pub(crate) fn asset(
         ("has_video", Value::Bool(true)),
     ];
     if let Some(file) = file {
-        let known = bae_model::AssetFile::from_path(&file, None, false);
-        let original = known.as_ref().map_or_else(
-            |_| file.to_string_lossy().into_owned(),
-            |f| f.original.clone(),
-        );
-        set.push((bae_model::asset::attrs::ORIGINAL, Value::String(original)));
-        if let Ok(known) = known {
-            set.push((bae_model::asset::attrs::SIZE, Value::Int(known.size as i64)));
-            set.extend(
-                known
-                    .mtime_ms
-                    .map(|t| (bae_model::asset::attrs::MTIME, Value::Int(t))),
-            );
+        match bae_model::AssetFile::from_path(&file, None, false) {
+            Ok(known) => {
+                for op in known.to_ops(&path) {
+                    tx.apply(op)?;
+                }
+            }
+            Err(_) => {
+                let original = file.to_string_lossy().into_owned();
+                set.push((bae_model::asset::attrs::ORIGINAL, Value::String(original)));
+            }
         }
     }
     for (attr, value) in set {

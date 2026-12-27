@@ -96,6 +96,8 @@ pub struct DrawState {
     /// What the magic wand looks for, and where it was pressed.
     pub wand: crate::canvas::wand::Likeness,
     pub wand_from: Option<egui::Pos2>,
+    /// The canvas is to show this one in its middle.
+    pub go_to: Option<PrimPath>,
     /// The style of the warp a line of the menu asked for.
     pub warp: Option<&'static str>,
     /// The effect a dialog is asked for, and whether it is open with it.
@@ -187,6 +189,7 @@ impl Default for DrawState {
             last_effect: None,
             wand: Default::default(),
             wand_from: None,
+            go_to: None,
             edited: None,
             warp: None,
             stroke_in_front: false,

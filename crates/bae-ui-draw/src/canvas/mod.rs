@@ -26,9 +26,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::i18n::tr;
-use bae_draw::pick;
 use bae_draw::query::{self, ArtboardInfo};
 use bae_draw::units::Units;
+use bae_draw::{pick, place};
 use bae_gpu::GpuContext;
 use bae_gpu::viewport::ViewportTextureRegistry;
 use bae_model::{PrimPath, Stage};
@@ -150,7 +150,16 @@ impl Canvas {
     }
 
     fn paint(&mut self, ui: &Ui, cx: &PanelContext<'_>, drawing: &PrimPath) {
-        let look = self.look(cx.stage, drawing);
+        let mut look = self.look(cx.stage, drawing);
+        let go_to = self.state.lock().go_to.take();
+        if let Some(art) = go_to {
+            let within = art.parent().map(|p| place::in_drawing(cx.stage, &p));
+            let area = within.and_then(|within| place::bounds(cx.stage, &art, within));
+            if let Some(area) = area {
+                look.middle = [area.center().x, area.center().y];
+                self.looks.insert(drawing.clone(), look);
+            }
+        }
         let area = self.area;
         let p = ui.painter().with_clip_rect(area);
         let pixels = f64::from(ui.pixels_per_point());
