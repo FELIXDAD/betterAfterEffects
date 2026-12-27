@@ -104,6 +104,8 @@ pub enum Face {
         out: bool,
         closes: bool,
     },
+    /// Two pictures beside each other, one of them full.
+    Halves,
     /// Tracks that stay together.
     Sync,
     Microphone,

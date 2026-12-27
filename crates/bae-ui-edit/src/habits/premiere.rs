@@ -543,7 +543,7 @@ pub static PREMIERE: Habits = Habits {
         Button {
             id: "compare",
             title: "Comparison View",
-            face: Face::Icon(Icon::MatteBoundary),
+            face: Face::Halves,
             does: None,
             of: Monitors::Program,
         },
