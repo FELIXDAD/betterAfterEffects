@@ -12,8 +12,10 @@ pub mod columns;
 pub mod dates;
 pub mod fields;
 pub mod footage_status;
+pub mod key_lanes;
 pub mod media_library;
 pub mod people;
 pub mod project;
+pub mod rail;
 
 pub use project::{ItemKind, ProjectPanel, ProjectSide};

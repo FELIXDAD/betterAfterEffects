@@ -134,16 +134,3 @@ impl Rows {
         [0, 1].map(|half| (self.tall[half] - self.halves[half].height()).max(0.0))
     }
 }
-
-/// A step of the ruler, in frames, that is at least `least` points wide, and how many
-/// smaller ones are in it.
-pub(crate) fn step(frame: f64, second: i64, least: f64) -> (i64, i64) {
-    let nice = [1, 2, 5, 10].map(|n| (n, 1));
-    let of_seconds = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600].map(|n| (n * second, 5));
-    let all = nice
-        .into_iter()
-        .filter(|(n, _)| *n < second)
-        .chain(of_seconds);
-    let mut all = all.filter(|(n, _)| *n as f64 * frame >= least);
-    all.next().unwrap_or((7200 * second, 4))
-}

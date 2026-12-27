@@ -8,12 +8,12 @@ use bae_ui::icons::{self, Icon};
 use bae_ui::theme::color as colors;
 use bae_ui::widgets::list_dropdown;
 use bae_ui::{Invocation, PanelContext, tr};
+use bae_ui_panels::rail::{Seen, rail};
 use egui::{Align, Align2, Color32, Rect, Sense, Stroke, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 use super::buttons::Buttons;
 use crate::markers;
-use crate::rail::{Seen, rail};
 use crate::session::{Deck, EditSession};
 use crate::timecode::{field, timecode};
 

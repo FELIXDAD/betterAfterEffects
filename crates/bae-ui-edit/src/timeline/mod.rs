@@ -17,6 +17,7 @@ use bae_model::{PrimPath, Time};
 use bae_ui::drag::ItemDrag;
 use bae_ui::theme::color as colors;
 use bae_ui::{Panel, PanelContext, tr};
+use bae_ui_panels::rail::{Seen, rail};
 use egui::{CursorIcon, Key, PointerButton, Pos2, Rect, Sense, Ui, pos2, vec2};
 use serde_json::json;
 
@@ -24,7 +25,6 @@ use crate::actions;
 use crate::habits::Hold;
 use crate::markers;
 use crate::monitor::PartDrag;
-use crate::rail::{Seen, rail};
 use crate::session::{EditSession, Points, SharedEdit, Tool, View};
 use drag::{Drag, Grip, Held};
 use heads::HEADS;

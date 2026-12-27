@@ -8,9 +8,10 @@ use bae_edit::query::{Clip, TrackKind, Transition};
 use bae_edit::{Edge, Timeline, Track, Trim};
 use bae_model::{PrimPath, Stage, Time};
 use bae_ui::theme::{self, color as colors};
+use bae_ui_panels::rail::step;
 use egui::{Align2, Color32, FontId, Painter, Rect, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
 
-use super::scale::{Rows, Scale, step};
+use super::scale::{Rows, Scale};
 use crate::habits::Colors;
 use crate::markers;
 use crate::session::{EditSession, Points, Shows};
