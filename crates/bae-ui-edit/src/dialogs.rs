@@ -8,13 +8,14 @@ use bae_edit::{Fit, Timeline};
 use bae_model::{FrameRate, PrimPath, Time};
 use bae_ui::theme::color as colors;
 use bae_ui::{Invocation, PanelContext, tr};
-use bae_ui_panels::table::{DialogSide, Part, Value, Values, Window};
+use bae_ui_panels::table::{DialogSide, Part, Row, Value, Values, Window};
 use egui::{Sense, Stroke, StrokeKind, Ui, vec2};
 use serde_json::{Map, Value as Json, json};
 
 use crate::actions;
 use crate::markers;
 use crate::session::SharedEdit;
+use crate::still;
 use crate::timecode::{timecode, typed};
 
 pub(crate) const NEW_SEQUENCE: &str = "pr.new_sequence";
@@ -533,8 +534,16 @@ impl DialogSide for Dialogs {
                 });
                 true
             }
-            _ => false,
+            _ => still::own(ui, self.program.lock().habits, part),
         }
+    }
+
+    fn rows(&self, _: &PanelContext<'_>, part: &Part, _: &Values) -> usize {
+        still::rows(part).len()
+    }
+
+    fn row(&self, _: &PanelContext<'_>, part: &Part, i: usize, _: &Values) -> Row {
+        still::rows(part).swap_remove(i)
     }
 
     fn choices(&self, _: &PanelContext<'_>, control: &Part) -> Option<Vec<(String, String)>> {

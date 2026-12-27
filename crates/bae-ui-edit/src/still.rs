@@ -32,7 +32,11 @@ fn grid(p: &Painter, at: Rect, across: usize, down: usize) {
         p.vline(x, at.y_range(), line(1.0, GRID));
     }
     for i in 0..=down {
-        p.hline(at.x_range(), egui::lerp(at.y_range(), part(i, down)), line(1.0, GRID));
+        p.hline(
+            at.x_range(),
+            egui::lerp(at.y_range(), part(i, down)),
+            line(1.0, GRID),
+        );
     }
 }
 
@@ -83,7 +87,12 @@ fn wheels(p: &Painter, at: Rect, names: &[&str]) {
         let x = at.left() + wide * i as f32;
         let radius = (wide / 2.0 - 16.0).min(at.height() / 2.0 - 14.0).max(6.0);
         let middle = pos2(x + wide / 2.0 + 6.0, at.top() + 20.0 + radius);
-        label(p, pos2(middle.x, at.top() + 8.0), Align2::CENTER_CENTER, tr(name));
+        label(
+            p,
+            pos2(middle.x, at.top() + 8.0),
+            Align2::CENTER_CENTER,
+            tr(name),
+        );
         wheel(p, middle, radius);
         let slider = middle.x - radius - 9.0;
         let up = middle.y - radius..=middle.y + radius;
@@ -96,7 +105,9 @@ fn equalizer(p: &Painter, at: Rect) {
     p.rect_filled(at, 0.0, Color32::BLACK);
     let inside = Rect::from_min_max(at.min + vec2(6.0, 8.0), at.max - vec2(26.0, 16.0));
     grid(p, inside, 10, 6);
-    let names = ["31", "63", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"];
+    let names = [
+        "31", "63", "125", "250", "500", "1k", "2k", "4k", "8k", "16k",
+    ];
     for (i, name) in names.iter().enumerate() {
         let x = egui::lerp(inside.x_range(), (i as f32 + 0.5) / 10.0);
         label(p, pos2(x, at.bottom() - 7.0), Align2::CENTER_CENTER, name);
@@ -114,9 +125,19 @@ fn scopes(p: &Painter, at: Rect) {
     for i in 0..=10 {
         let y = egui::lerp(inside.bottom()..=inside.top(), i as f32 / 10.0);
         p.hline(inside.x_range(), y, line(1.0, GRID));
-        label(p, pos2(inside.left() - 5.0, y), Align2::RIGHT_CENTER, i * 10);
+        label(
+            p,
+            pos2(inside.left() - 5.0, y),
+            Align2::RIGHT_CENTER,
+            i * 10,
+        );
         let of_255 = (255.0 * i as f32 / 10.0).round();
-        label(p, pos2(inside.right() + 5.0, y), Align2::LEFT_CENTER, of_255);
+        label(
+            p,
+            pos2(inside.right() + 5.0, y),
+            Align2::LEFT_CENTER,
+            of_255,
+        );
     }
 }
 
@@ -140,7 +161,12 @@ fn ranges(p: &Painter, at: Rect) {
     let high = at.height() / 3.0;
     for (i, name) in ["H", "S", "L"].iter().enumerate() {
         let y = at.top() + high * i as f32;
-        label(p, pos2(at.left() + 6.0, y + high / 2.0), Align2::CENTER_CENTER, name);
+        label(
+            p,
+            pos2(at.left() + 6.0, y + high / 2.0),
+            Align2::CENTER_CENTER,
+            name,
+        );
         let bar = Rect::from_min_max(
             pos2(at.left() + 18.0, y + 8.0),
             pos2(at.right() - 6.0, y + high - 12.0),
@@ -202,7 +228,11 @@ fn themes(p: &Painter, at: Rect) {
         let left = at.left() + 130.0 * i as f32;
         let window = Rect::from_min_size(pos2(left, at.top() + 6.0), vec2(116.0, 84.0));
         p.rect_filled(window, 4.0, Color32::from_gray(gray));
-        let around = if i == 0 { colors::ACCENT } else { colors::SEPARATOR };
+        let around = if i == 0 {
+            colors::ACCENT
+        } else {
+            colors::SEPARATOR
+        };
         p.rect_stroke(window, 4.0, line(1.5, around), StrokeKind::Outside);
         let below = pos2(window.center().x, window.bottom() + 14.0);
         let font = theme::body();
@@ -211,8 +241,22 @@ fn themes(p: &Painter, at: Rect) {
 }
 
 const LABELS: [&str; 16] = [
-    "Violet", "Iris", "Caribbean", "Lavender", "Cerulean", "Forest", "Rose", "Mango", "Purple", "Blue",
-    "Teal", "Magenta", "Tan", "Green", "Brown", "Yellow",
+    "Violet",
+    "Iris",
+    "Caribbean",
+    "Lavender",
+    "Cerulean",
+    "Forest",
+    "Rose",
+    "Mango",
+    "Purple",
+    "Blue",
+    "Teal",
+    "Magenta",
+    "Tan",
+    "Green",
+    "Brown",
+    "Yellow",
 ];
 
 fn labels(p: &Painter, at: Rect, habits: &Habits) {
@@ -223,7 +267,8 @@ fn labels(p: &Painter, at: Rect, habits: &Habits) {
         p.rect_filled(field, 2.0, colors::FIELD);
         let text = pos2(field.left() + 8.0, field.center().y);
         p.text(text, Align2::LEFT_CENTER, name, theme::body(), colors::TEXT);
-        let swatch = Rect::from_min_size(pos2(field.right() + 12.0, y + 6.0), vec2(40.0, high - 12.0));
+        let swatch =
+            Rect::from_min_size(pos2(field.right() + 12.0, y + 6.0), vec2(40.0, high - 12.0));
         p.rect_filled(swatch, 1.0, habits.colors.label(i + 1));
     }
 }
@@ -247,14 +292,36 @@ pub(crate) fn own(ui: &mut Ui, habits: &Habits, part: &Part) -> bool {
         _ => ui.available_height().clamp(60.0, 2000.0),
     };
     let known = [
-        "picture", "scopes", "look_picture", "tint_wheels", "color_wheels", "correction_wheels",
-        "key_ranges", "pins", "themes", "labels", "markers", "color", "comments", "description",
-        "progress", "rgb_curves", "hue_sat", "hue_hue", "hue_luma", "luma_sat", "sat_sat",
+        "picture",
+        "scopes",
+        "look_picture",
+        "tint_wheels",
+        "color_wheels",
+        "correction_wheels",
+        "key_ranges",
+        "pins",
+        "themes",
+        "labels",
+        "markers",
+        "color",
+        "comments",
+        "description",
+        "progress",
+        "rgb_curves",
+        "hue_sat",
+        "hue_hue",
+        "hue_luma",
+        "luma_sat",
+        "sat_sat",
     ];
     if !known.contains(&part.id) {
         return false;
     }
-    let wide = if part.wide > 0.0 { part.wide } else { ui.available_width() };
+    let wide = if part.wide > 0.0 {
+        part.wide
+    } else {
+        ui.available_width()
+    };
     let (at, r) = ui.allocate_exact_size(vec2(wide, high), Sense::hover());
     let name = part.name.get();
     r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Image, false, name));
@@ -302,13 +369,31 @@ pub(crate) fn own(ui: &mut Ui, habits: &Habits, part: &Part) -> bool {
 pub(crate) fn rows(part: &Part) -> Vec<Row> {
     let all: &[&[&str]] = match part.id {
         "bands" => &[
-            &["Frequency", "20 Hz", "80 Hz", "40 Hz", "120 Hz", "480 Hz", "1920 Hz", "7680 Hz", "12 kHz", "20 kHz"],
-            &["Gain", "", "0 dB", "0 dB", "0 dB", "0 dB", "0 dB", "0 dB", "0 dB", ""],
+            &[
+                "Frequency",
+                "20 Hz",
+                "80 Hz",
+                "40 Hz",
+                "120 Hz",
+                "480 Hz",
+                "1920 Hz",
+                "7680 Hz",
+                "12 kHz",
+                "20 kHz",
+            ],
+            &[
+                "Gain", "", "0 dB", "0 dB", "0 dB", "0 dB", "0 dB", "0 dB", "0 dB", "",
+            ],
             &["Q / Width", "", "", "2", "2", "2", "2", "2", "", ""],
         ],
         "tree" => &[&["Favorites"], &["Local Drives"], &["Network Drives"]],
         "presets" if part.name.en == "Available Presets" => &[
-            &["Broadcast"], &["HD 1080p"], &["Social"], &["UHD (4K) HDR"], &["UHD (4K)"], &["Legacy"],
+            &["Broadcast"],
+            &["HD 1080p"],
+            &["Social"],
+            &["UHD (4K) HDR"],
+            &["UHD (4K)"],
+            &["Legacy"],
         ],
         "matrix" if part.name.en == "Output Channels" => &[&["L"], &["R"]],
         "matrix" => &[&["Clip 1"]],

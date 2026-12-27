@@ -11,7 +11,7 @@ use bae_ui::dialog::DialogHost;
 use bae_ui::menu::MenuItemSpec;
 use bae_ui::{Invocation, Panel, PanelContext, PanelKind, i18n};
 use bae_ui_panels::table::{
-    self, Is, Menus, Part, Place, Side, Step, TableDialogs, TablePanel, Value,
+    self, Is, Menus, Part, Place, Row, Side, Step, TableDialogs, TablePanel, Value,
 };
 use egui::Ui;
 use serde_json::Value as Json;
@@ -21,6 +21,7 @@ use crate::dialogs::Dialogs;
 use crate::habits::{Habits, params};
 use crate::mixer;
 use crate::session::SharedEdit;
+use crate::still;
 
 // Covers in part: `pr:panel/audio-clip-effect-editor`, `pr:panel/audio-track-effect-editor`, `pr:panel/search`: only to be seen
 // Covers in part: `pr:panel/properties`, `pr:panel/metadata`, `pr:panel/lumetri-scopes`: only to be seen
@@ -120,8 +121,8 @@ pub(crate) fn menu(
     lines.chosen
 }
 
-/// The controls of what is still to be made.
-struct NotYet;
+/// The controls of what is still to be made, and what it looks like.
+struct NotYet(&'static Habits);
 
 impl Side for NotYet {
     fn is(&self, _: &PanelContext<'_>, _: &Part) -> Is {
@@ -129,6 +130,18 @@ impl Side for NotYet {
     }
 
     fn set(&mut self, _: &mut PanelContext<'_>, _: &Part, _: Value, _: Step) {}
+
+    fn own(&mut self, ui: &mut Ui, _: &mut PanelContext<'_>, part: &Part) -> bool {
+        still::own(ui, self.0, part)
+    }
+
+    fn rows(&self, _: &PanelContext<'_>, part: &Part) -> usize {
+        still::rows(part).len()
+    }
+
+    fn row(&self, _: &PanelContext<'_>, part: &Part, i: usize) -> Row {
+        still::rows(part).swap_remove(i)
+    }
 }
 
 /// The dialogs, which open with an action of their own name.
@@ -182,7 +195,7 @@ pub(crate) fn register(
                     Box::new(TablePanel::new(window, mixer(mixer::Kind::Tracks))) as Box<dyn Panel>
                 }
                 "pr.clip_mixer" => Box::new(TablePanel::new(window, mixer(mixer::Kind::Clips))),
-                _ => Box::new(TablePanel::new(window, NotYet)),
+                _ => Box::new(TablePanel::new(window, NotYet(habits))),
             }
         });
         // (The menu bar says where it is in the Window menu.)
@@ -223,7 +236,7 @@ mod tests {
 
     #[test]
     fn every_window_can_be_drawn() {
-        let wrong = table::once::wrong(tables(), &mut NotYet);
+        let wrong = table::once::wrong(tables(), &mut NotYet(&PREMIERE));
         assert!(wrong.is_empty(), "{wrong:#?}");
     }
 }
