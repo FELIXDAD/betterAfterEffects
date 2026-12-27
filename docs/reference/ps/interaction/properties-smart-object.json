@@ -110,14 +110,15 @@
       "controls": [
         {
           "kind": "OWL.ResizeGripper",
-          "label": null,
+          "label": "调整大小手柄",
           "rect": [
             307.33,
             351.33,
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "Button",
@@ -133,7 +134,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Convert to Layers"
         },
         {
           "kind": "Button",
@@ -149,7 +151,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Convert to Linked…"
         },
         {
           "kind": "Button",
@@ -165,7 +168,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Edit Contents"
         },
         {
           "kind": "ComboBox",
@@ -176,7 +180,9 @@
             290.0,
             21.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Layer Comp",
+          "display": "不应用图层复合"
         },
         {
           "kind": "Static",
@@ -192,7 +198,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Object Source"
         },
         {
           "kind": "Edit",
@@ -208,7 +215,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Angle",
+          "display": "0.00°"
         },
         {
           "kind": "Edit",
@@ -224,7 +233,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Y",
+          "display": "0 像素"
         },
         {
           "kind": "Static",
@@ -240,7 +251,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Y"
         },
         {
           "kind": "Static",
@@ -256,7 +268,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "H"
         },
         {
           "kind": "Edit",
@@ -272,7 +285,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "X",
+          "display": "0 像素"
         },
         {
           "kind": "Static",
@@ -288,7 +303,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "X"
         },
         {
           "kind": "Static",
@@ -304,7 +320,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "W"
         },
         {
           "kind": "Static",
@@ -320,18 +337,21 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Transform"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "滚动条",
           "rect": [
             306.0,
             64.0,
             16.0,
             276.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Scroll Bar",
+          "trackColor": "#292929"
         },
         {
           "kind": "Static",
@@ -347,7 +367,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Embedded Smart Object"
         }
       ],
       "frequentColors": [
@@ -367,7 +388,8 @@
             34.67,
             23.33,
             23.33
-          ]
+          ],
+          "en": "Layer Type Icon"
         },
         {
           "label": "复位变换",
@@ -376,7 +398,8 @@
             76.67,
             13.33,
             12.67
-          ]
+          ],
+          "en": "Reset Transform"
         },
         {
           "label": "宽度读数",
@@ -385,7 +408,8 @@
             103.33,
             51.33,
             11.33
-          ]
+          ],
+          "en": "Width Readout"
         },
         {
           "label": "高度读数",
@@ -394,7 +418,8 @@
             103.33,
             46.0,
             11.33
-          ]
+          ],
+          "en": "Height Readout"
         },
         {
           "label": "旋转控件",
@@ -403,6 +428,38 @@
             152.67,
             76.0,
             18.67
+          ],
+          "en": "Rotation Control"
+        },
+        {
+          "label": "向上",
+          "en": "Scroll Up",
+          "rect": [
+            312.0,
+            72.0,
+            6.67,
+            4.0
+          ]
+        },
+        {
+          "label": "滑块",
+          "en": "Scroll Thumb",
+          "rect": [
+            308.0,
+            80.67,
+            12.0,
+            159.33
+          ],
+          "color": "#474747"
+        },
+        {
+          "label": "向下",
+          "en": "Scroll Down",
+          "rect": [
+            312.0,
+            328.67,
+            6.67,
+            4.0
           ]
         }
       ],
@@ -410,15 +467,18 @@
       "fields": [
         {
           "label": "X",
-          "display": "0 像素"
+          "display": "0 像素",
+          "en": "X"
         },
         {
           "label": "Y",
-          "display": "0 像素"
+          "display": "0 像素",
+          "en": "Y"
         },
         {
           "label": "角度",
-          "display": "0.00°"
+          "display": "0.00°",
+          "en": "Angle"
         }
       ],
       "colorCounts": [
@@ -468,14 +528,15 @@
       "controls": [
         {
           "kind": "OWL.ResizeGripper",
-          "label": null,
+          "label": "调整大小手柄",
           "rect": [
             504.0,
             351.33,
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "Button",
@@ -491,7 +552,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Convert to Layers"
         },
         {
           "kind": "Button",
@@ -507,7 +569,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Convert to Linked…"
         },
         {
           "kind": "Button",
@@ -523,7 +586,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Edit Contents"
         },
         {
           "kind": "ComboBox",
@@ -534,7 +598,9 @@
             486.67,
             21.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Layer Comp",
+          "display": "不应用图层复合"
         },
         {
           "kind": "Static",
@@ -550,7 +616,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Object Source"
         },
         {
           "kind": "Edit",
@@ -566,7 +633,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Angle",
+          "display": "0.00°"
         },
         {
           "kind": "Edit",
@@ -582,7 +651,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Y",
+          "display": "0 像素"
         },
         {
           "kind": "Static",
@@ -598,7 +669,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Y"
         },
         {
           "kind": "Static",
@@ -614,7 +686,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "H"
         },
         {
           "kind": "Edit",
@@ -630,7 +703,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "X",
+          "display": "0 像素"
         },
         {
           "kind": "Static",
@@ -646,7 +721,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "X"
         },
         {
           "kind": "Static",
@@ -662,7 +738,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "W"
         },
         {
           "kind": "Static",
@@ -678,18 +755,21 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Transform"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "滚动条",
           "rect": [
             502.67,
             64.0,
             16.0,
             276.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Scroll Bar",
+          "trackColor": "#292929"
         },
         {
           "kind": "Static",
@@ -705,7 +785,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Embedded Smart Object"
         }
       ],
       "frequentColors": [
@@ -725,7 +806,8 @@
             34.67,
             23.33,
             23.33
-          ]
+          ],
+          "en": "Layer Type Icon"
         },
         {
           "label": "复位变换",
@@ -734,7 +816,8 @@
             76.67,
             13.33,
             12.67
-          ]
+          ],
+          "en": "Reset Transform"
         },
         {
           "label": "宽度读数",
@@ -743,7 +826,8 @@
             103.33,
             51.33,
             11.33
-          ]
+          ],
+          "en": "Width Readout"
         },
         {
           "label": "高度读数",
@@ -752,7 +836,8 @@
             103.33,
             46.0,
             11.33
-          ]
+          ],
+          "en": "Height Readout"
         },
         {
           "label": "旋转控件",
@@ -761,6 +846,38 @@
             152.67,
             76.0,
             18.67
+          ],
+          "en": "Rotation Control"
+        },
+        {
+          "label": "向上",
+          "en": "Scroll Up",
+          "rect": [
+            508.67,
+            72.0,
+            6.67,
+            4.0
+          ]
+        },
+        {
+          "label": "滑块",
+          "en": "Scroll Thumb",
+          "rect": [
+            504.67,
+            80.67,
+            12.0,
+            159.33
+          ],
+          "color": "#474747"
+        },
+        {
+          "label": "向下",
+          "en": "Scroll Down",
+          "rect": [
+            508.67,
+            328.67,
+            6.67,
+            4.0
           ]
         }
       ],
@@ -768,15 +885,18 @@
       "fields": [
         {
           "label": "X",
-          "display": "0 像素"
+          "display": "0 像素",
+          "en": "X"
         },
         {
           "label": "Y",
-          "display": "0 像素"
+          "display": "0 像素",
+          "en": "Y"
         },
         {
           "label": "角度",
-          "display": "0.00°"
+          "display": "0.00°",
+          "en": "Angle"
         }
       ],
       "colorCounts": [
@@ -826,14 +946,15 @@
       "controls": [
         {
           "kind": "OWL.ResizeGripper",
-          "label": null,
+          "label": "调整大小手柄",
           "rect": [
             247.33,
             351.33,
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "Button",
@@ -849,7 +970,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Convert to Layers"
         },
         {
           "kind": "Button",
@@ -865,7 +987,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Convert to Linked…"
         },
         {
           "kind": "Button",
@@ -881,7 +1004,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Edit Contents"
         },
         {
           "kind": "ComboBox",
@@ -892,7 +1016,9 @@
             230.0,
             21.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Layer Comp",
+          "display": "不应用图层复合"
         },
         {
           "kind": "Static",
@@ -908,7 +1034,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Object Source"
         },
         {
           "kind": "Edit",
@@ -924,7 +1051,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Angle",
+          "display": "0.00°"
         },
         {
           "kind": "Edit",
@@ -940,7 +1069,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Y",
+          "display": "0 像素"
         },
         {
           "kind": "Static",
@@ -956,7 +1087,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Y"
         },
         {
           "kind": "Static",
@@ -972,7 +1104,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "H"
         },
         {
           "kind": "Edit",
@@ -988,7 +1121,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "X",
+          "display": "0 像素"
         },
         {
           "kind": "Static",
@@ -1004,7 +1139,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "X"
         },
         {
           "kind": "Static",
@@ -1020,7 +1156,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "W"
         },
         {
           "kind": "Static",
@@ -1036,18 +1173,21 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Transform"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "滚动条",
           "rect": [
             246.0,
             64.0,
             16.0,
             276.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Scroll Bar",
+          "trackColor": "#292929"
         },
         {
           "kind": "Static",
@@ -1063,7 +1203,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Embedded Smart Object"
         }
       ],
       "frequentColors": [
@@ -1083,7 +1224,8 @@
             34.67,
             23.33,
             23.33
-          ]
+          ],
+          "en": "Layer Type Icon"
         },
         {
           "label": "复位变换",
@@ -1092,7 +1234,8 @@
             72.67,
             18.0,
             22.67
-          ]
+          ],
+          "en": "Reset Transform"
         },
         {
           "label": "宽度读数",
@@ -1101,7 +1244,8 @@
             103.33,
             51.33,
             11.33
-          ]
+          ],
+          "en": "Width Readout"
         },
         {
           "label": "高度读数",
@@ -1110,7 +1254,8 @@
             103.33,
             46.0,
             11.33
-          ]
+          ],
+          "en": "Height Readout"
         },
         {
           "label": "旋转控件",
@@ -1119,6 +1264,38 @@
             152.67,
             76.0,
             18.67
+          ],
+          "en": "Rotation Control"
+        },
+        {
+          "label": "向上",
+          "en": "Scroll Up",
+          "rect": [
+            252.0,
+            72.0,
+            6.67,
+            4.0
+          ]
+        },
+        {
+          "label": "滑块",
+          "en": "Scroll Thumb",
+          "rect": [
+            248.0,
+            80.67,
+            12.0,
+            159.33
+          ],
+          "color": "#474747"
+        },
+        {
+          "label": "向下",
+          "en": "Scroll Down",
+          "rect": [
+            252.0,
+            328.67,
+            6.67,
+            4.0
           ]
         }
       ],
@@ -1126,15 +1303,18 @@
       "fields": [
         {
           "label": "X",
-          "display": "0 像素"
+          "display": "0 像素",
+          "en": "X"
         },
         {
           "label": "Y",
-          "display": "0 像素"
+          "display": "0 像素",
+          "en": "Y"
         },
         {
           "label": "角度",
-          "display": "0.00°"
+          "display": "0.00°",
+          "en": "Angle"
         }
       ],
       "colorCounts": [
@@ -1184,14 +1364,15 @@
       "controls": [
         {
           "kind": "OWL.ResizeGripper",
-          "label": null,
+          "label": "调整大小手柄",
           "rect": [
             307.33,
             351.33,
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "Button",
@@ -1207,7 +1388,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Convert to Layers"
         },
         {
           "kind": "Button",
@@ -1223,7 +1405,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Embed"
         },
         {
           "kind": "Button",
@@ -1239,7 +1422,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Edit Contents"
         },
         {
           "kind": "ComboBox",
@@ -1250,7 +1434,9 @@
             290.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Layer Comp",
+          "display": "不应用图层复合"
         },
         {
           "kind": "Static",
@@ -1266,7 +1452,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Object Source"
         },
         {
           "kind": "Edit",
@@ -1282,7 +1469,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Angle",
+          "display": "0.00°"
         },
         {
           "kind": "Edit",
@@ -1298,7 +1487,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Y",
+          "display": "0 像素"
         },
         {
           "kind": "Static",
@@ -1314,7 +1505,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Y"
         },
         {
           "kind": "Static",
@@ -1330,7 +1522,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "H"
         },
         {
           "kind": "Edit",
@@ -1346,7 +1539,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "X",
+          "display": "0 像素"
         },
         {
           "kind": "Static",
@@ -1362,7 +1557,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "X"
         },
         {
           "kind": "Static",
@@ -1378,7 +1574,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "W"
         },
         {
           "kind": "Static",
@@ -1394,18 +1591,21 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Transform"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "滚动条",
           "rect": [
             306.0,
             64.0,
             16.0,
             276.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Scroll Bar",
+          "trackColor": "#292929"
         },
         {
           "kind": "Static",
@@ -1421,7 +1621,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Linked Smart Object"
         }
       ],
       "frequentColors": [
@@ -1441,7 +1642,8 @@
             34.67,
             23.33,
             23.33
-          ]
+          ],
+          "en": "Layer Type Icon"
         },
         {
           "label": "复位变换",
@@ -1450,7 +1652,8 @@
             76.67,
             13.33,
             12.67
-          ]
+          ],
+          "en": "Reset Transform"
         },
         {
           "label": "宽度读数",
@@ -1459,7 +1662,8 @@
             103.33,
             51.33,
             11.33
-          ]
+          ],
+          "en": "Width Readout"
         },
         {
           "label": "高度读数",
@@ -1468,7 +1672,8 @@
             103.33,
             46.0,
             11.33
-          ]
+          ],
+          "en": "Height Readout"
         },
         {
           "label": "旋转控件",
@@ -1477,6 +1682,38 @@
             152.67,
             76.0,
             18.67
+          ],
+          "en": "Rotation Control"
+        },
+        {
+          "label": "向上",
+          "en": "Scroll Up",
+          "rect": [
+            312.0,
+            72.0,
+            6.67,
+            4.0
+          ]
+        },
+        {
+          "label": "滑块",
+          "en": "Scroll Thumb",
+          "rect": [
+            308.0,
+            80.67,
+            12.0,
+            159.33
+          ],
+          "color": "#474747"
+        },
+        {
+          "label": "向下",
+          "en": "Scroll Down",
+          "rect": [
+            312.0,
+            328.67,
+            6.67,
+            4.0
           ]
         }
       ],
@@ -1484,15 +1721,18 @@
       "fields": [
         {
           "label": "X",
-          "display": "0 像素"
+          "display": "0 像素",
+          "en": "X"
         },
         {
           "label": "Y",
-          "display": "0 像素"
+          "display": "0 像素",
+          "en": "Y"
         },
         {
           "label": "角度",
-          "display": "0.00°"
+          "display": "0.00°",
+          "en": "Angle"
         }
       ],
       "colorCounts": [
@@ -1542,14 +1782,15 @@
       "controls": [
         {
           "kind": "OWL.ResizeGripper",
-          "label": null,
+          "label": "调整大小手柄",
           "rect": [
             504.0,
             351.33,
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "Button",
@@ -1565,7 +1806,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Convert to Layers"
         },
         {
           "kind": "Button",
@@ -1581,7 +1823,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Embed"
         },
         {
           "kind": "Button",
@@ -1597,7 +1840,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Edit Contents"
         },
         {
           "kind": "ComboBox",
@@ -1608,7 +1852,9 @@
             486.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Layer Comp",
+          "display": "不应用图层复合"
         },
         {
           "kind": "Static",
@@ -1624,7 +1870,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Object Source"
         },
         {
           "kind": "Edit",
@@ -1640,7 +1887,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Angle",
+          "display": "0.00°"
         },
         {
           "kind": "Edit",
@@ -1656,7 +1905,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Y",
+          "display": "0 像素"
         },
         {
           "kind": "Static",
@@ -1672,7 +1923,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Y"
         },
         {
           "kind": "Static",
@@ -1688,7 +1940,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "H"
         },
         {
           "kind": "Edit",
@@ -1704,7 +1957,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "X",
+          "display": "0 像素"
         },
         {
           "kind": "Static",
@@ -1720,7 +1975,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "X"
         },
         {
           "kind": "Static",
@@ -1736,7 +1992,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "W"
         },
         {
           "kind": "Static",
@@ -1752,18 +2009,21 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Transform"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "滚动条",
           "rect": [
             502.67,
             64.0,
             16.0,
             276.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Scroll Bar",
+          "trackColor": "#292929"
         },
         {
           "kind": "Static",
@@ -1779,7 +2039,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Linked Smart Object"
         }
       ],
       "frequentColors": [
@@ -1799,7 +2060,8 @@
             34.67,
             23.33,
             23.33
-          ]
+          ],
+          "en": "Layer Type Icon"
         },
         {
           "label": "复位变换",
@@ -1808,7 +2070,8 @@
             76.67,
             13.33,
             12.67
-          ]
+          ],
+          "en": "Reset Transform"
         },
         {
           "label": "宽度读数",
@@ -1817,7 +2080,8 @@
             103.33,
             51.33,
             11.33
-          ]
+          ],
+          "en": "Width Readout"
         },
         {
           "label": "高度读数",
@@ -1826,7 +2090,8 @@
             103.33,
             46.0,
             11.33
-          ]
+          ],
+          "en": "Height Readout"
         },
         {
           "label": "旋转控件",
@@ -1835,6 +2100,38 @@
             152.67,
             76.0,
             18.67
+          ],
+          "en": "Rotation Control"
+        },
+        {
+          "label": "向上",
+          "en": "Scroll Up",
+          "rect": [
+            508.67,
+            72.0,
+            6.67,
+            4.0
+          ]
+        },
+        {
+          "label": "滑块",
+          "en": "Scroll Thumb",
+          "rect": [
+            504.67,
+            80.67,
+            12.0,
+            159.33
+          ],
+          "color": "#474747"
+        },
+        {
+          "label": "向下",
+          "en": "Scroll Down",
+          "rect": [
+            508.67,
+            328.67,
+            6.67,
+            4.0
           ]
         }
       ],
@@ -1842,15 +2139,18 @@
       "fields": [
         {
           "label": "X",
-          "display": "0 像素"
+          "display": "0 像素",
+          "en": "X"
         },
         {
           "label": "Y",
-          "display": "0 像素"
+          "display": "0 像素",
+          "en": "Y"
         },
         {
           "label": "角度",
-          "display": "0.00°"
+          "display": "0.00°",
+          "en": "Angle"
         }
       ],
       "colorCounts": [
@@ -1900,14 +2200,15 @@
       "controls": [
         {
           "kind": "OWL.ResizeGripper",
-          "label": null,
+          "label": "调整大小手柄",
           "rect": [
             247.33,
             351.33,
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "Button",
@@ -1923,7 +2224,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Convert to Layers"
         },
         {
           "kind": "Button",
@@ -1939,7 +2241,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Embed"
         },
         {
           "kind": "Button",
@@ -1955,7 +2258,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Edit Contents"
         },
         {
           "kind": "ComboBox",
@@ -1966,7 +2270,9 @@
             230.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Layer Comp",
+          "display": "不应用图层复合"
         },
         {
           "kind": "Static",
@@ -1982,7 +2288,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Object Source"
         },
         {
           "kind": "Edit",
@@ -1998,7 +2305,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Angle",
+          "display": "0.00°"
         },
         {
           "kind": "Edit",
@@ -2014,7 +2323,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Y",
+          "display": "0 像素"
         },
         {
           "kind": "Static",
@@ -2030,7 +2341,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Y"
         },
         {
           "kind": "Static",
@@ -2046,7 +2358,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "H"
         },
         {
           "kind": "Edit",
@@ -2062,7 +2375,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "X",
+          "display": "0 像素"
         },
         {
           "kind": "Static",
@@ -2078,7 +2393,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "X"
         },
         {
           "kind": "Static",
@@ -2094,7 +2410,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "W"
         },
         {
           "kind": "Static",
@@ -2110,18 +2427,21 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Transform"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "滚动条",
           "rect": [
             246.0,
             64.0,
             16.0,
             276.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Scroll Bar",
+          "trackColor": "#292929"
         },
         {
           "kind": "Static",
@@ -2137,7 +2457,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Linked Smart Object"
         }
       ],
       "frequentColors": [
@@ -2157,7 +2478,8 @@
             34.67,
             23.33,
             23.33
-          ]
+          ],
+          "en": "Layer Type Icon"
         },
         {
           "label": "复位变换",
@@ -2166,7 +2488,8 @@
             72.67,
             18.0,
             22.67
-          ]
+          ],
+          "en": "Reset Transform"
         },
         {
           "label": "宽度读数",
@@ -2175,7 +2498,8 @@
             103.33,
             51.33,
             11.33
-          ]
+          ],
+          "en": "Width Readout"
         },
         {
           "label": "高度读数",
@@ -2184,7 +2508,8 @@
             103.33,
             46.0,
             11.33
-          ]
+          ],
+          "en": "Height Readout"
         },
         {
           "label": "旋转控件",
@@ -2193,6 +2518,38 @@
             152.67,
             76.0,
             18.67
+          ],
+          "en": "Rotation Control"
+        },
+        {
+          "label": "向上",
+          "en": "Scroll Up",
+          "rect": [
+            252.0,
+            72.0,
+            6.67,
+            4.0
+          ]
+        },
+        {
+          "label": "滑块",
+          "en": "Scroll Thumb",
+          "rect": [
+            248.0,
+            80.67,
+            12.0,
+            159.33
+          ],
+          "color": "#474747"
+        },
+        {
+          "label": "向下",
+          "en": "Scroll Down",
+          "rect": [
+            252.0,
+            328.67,
+            6.67,
+            4.0
           ]
         }
       ],
@@ -2200,15 +2557,18 @@
       "fields": [
         {
           "label": "X",
-          "display": "0 像素"
+          "display": "0 像素",
+          "en": "X"
         },
         {
           "label": "Y",
-          "display": "0 像素"
+          "display": "0 像素",
+          "en": "Y"
         },
         {
           "label": "角度",
-          "display": "0.00°"
+          "display": "0.00°",
+          "en": "Angle"
         }
       ],
       "colorCounts": [
@@ -2243,6 +2603,108 @@
         {
           "color": "#3E3E3E",
           "pixels": 673
+        }
+      ]
+    },
+    {
+      "screenshot": "properties-embedded-menu.png",
+      "case": "PS-PROPSMART-002",
+      "sizePx": [
+        161,
+        68
+      ],
+      "size": [
+        107.33,
+        45.33
+      ],
+      "controls": [],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            6.0,
+            24.0,
+            11.33
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            27.33,
+            72.67,
+            11.33
+          ],
+          "darkestGray": "#000000"
+        }
+      ],
+      "menuItems": [
+        {
+          "kind": "MenuItem",
+          "label": "关闭",
+          "en": "Close",
+          "enabled": true,
+          "checked": false
+        },
+        {
+          "kind": "MenuItem",
+          "label": "关闭选项卡组",
+          "en": "Close Tab Group",
+          "enabled": true,
+          "checked": false
+        }
+      ]
+    },
+    {
+      "screenshot": "properties-linked-menu.png",
+      "case": "PS-PROPSMART-006",
+      "sizePx": [
+        161,
+        68
+      ],
+      "size": [
+        107.33,
+        45.33
+      ],
+      "controls": [],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            6.0,
+            24.0,
+            11.33
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            27.33,
+            72.67,
+            11.33
+          ],
+          "darkestGray": "#000000"
+        }
+      ],
+      "menuItems": [
+        {
+          "kind": "MenuItem",
+          "label": "关闭",
+          "en": "Close",
+          "enabled": true,
+          "checked": false
+        },
+        {
+          "kind": "MenuItem",
+          "label": "关闭选项卡组",
+          "en": "Close Tab Group",
+          "enabled": true,
+          "checked": false
         }
       ]
     }
