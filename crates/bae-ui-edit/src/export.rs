@@ -454,7 +454,7 @@ impl Exports {
         let thread = std::thread::Builder::new().name("export".into());
         match thread.spawn(work) {
             Ok(_) => *self.running() = Some(running),
-            Err(why) => cx.notice(&why.to_string()),
+            Err(why) => cx.notice(why.to_string()),
         }
     }
 }
@@ -975,6 +975,140 @@ mod tests {
             std::fs::write(folder.join(name), "film").unwrap();
         }
         assert_eq!(free(&folder, "cut", "mp4"), folder.join("cut_3.mp4"));
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// Half a second of a tone, 48000 a second.
+    fn tone() -> Vec<u8> {
+        let long: u32 = 24_000 * 2;
+        let mut out = b"RIFF".to_vec();
+        out.extend((36 + long).to_le_bytes());
+        out.extend(b"WAVEfmt ");
+        for n in [16_u32, 0x0001_0001, 48_000, 96_000, 0x0010_0002] {
+            out.extend(n.to_le_bytes());
+        }
+        out.extend(b"data");
+        out.extend(long.to_le_bytes());
+        for i in 0..24_000 {
+            let wave = (f64::from(i) * 440.0 / 48_000.0 * std::f64::consts::TAU).sin();
+            out.extend(((wave * 8000.0) as i16).to_le_bytes());
+        }
+        out
+    }
+
+    /// Red for a second with a tone under it: an mp4 as long and as large as the sequence, with
+    /// sound; stopped, there is nothing, not even a part.
+    #[test]
+    fn a_film_comes_out() {
+        use serde_json::json;
+        let gpu = bae_gpu::testing::shared_context();
+        let Some(gpu) = gpu.filter(|_| is_there(ExportFormat::H264)) else {
+            return;
+        };
+        let folder = std::env::temp_dir().join(format!("bae-film-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let sound = folder.join("tone.wav");
+        std::fs::write(&sound, tone()).unwrap();
+        let mut stage = Stage::new();
+        let mut commands = bae_model::CommandRegistry::with_builtins();
+        bae_edit::register_commands(&mut commands).unwrap();
+        let author = bae_model::AuthorId::new("user:test").unwrap();
+        let mut run = |id: &str, params: serde_json::Value| {
+            let done = commands.execute(&mut stage, &author, id, params);
+            done.unwrap_or_else(|e| panic!("{id}: {e}")).output
+        };
+        let red = [
+            ("/red", "kind", json!({"type": "enum", "value": "solid"})),
+            (
+                "/red",
+                "solid_color",
+                json!({"type": "color", "value": [1.0, 0.0, 0.0, 1.0]}),
+            ),
+            ("/red", "width", json!({"type": "int", "value": 320})),
+            ("/red", "height", json!({"type": "int", "value": 180})),
+            ("/tone", "has_audio", json!({"type": "bool", "value": true})),
+            (
+                "/tone",
+                "has_video",
+                json!({"type": "bool", "value": false}),
+            ),
+            (
+                "/tone",
+                "duration",
+                json!({"type": "time", "value": Time::from_seconds(0.5)}),
+            ),
+            (
+                "/tone",
+                "file:original",
+                json!({"type": "string", "value": sound.to_str()}),
+            ),
+        ];
+        for path in ["/red", "/tone"] {
+            run("prim.create", json!({"path": path, "prim_type": "Asset"}));
+        }
+        for (path, attr, value) in red {
+            run(
+                "attr.set",
+                json!({"path": path, "attr": attr, "value": value}),
+            );
+        }
+        let rate = json!({"num": 25, "den": 1});
+        let made = run(
+            "sequence.create",
+            json!({"name": "Cut", "width": 320, "height": 180, "frame_rate": rate}),
+        );
+        let (video, audio) = (&made["video_tracks"][0], &made["audio_tracks"][0]);
+        run(
+            "clip.place",
+            json!({"source": "/red", "at": 0, "source_in": 0, "source_out": Time::ONE_SECOND, "video": video}),
+        );
+        run(
+            "clip.place",
+            json!({"source": "/tone", "at": 0, "audio": audio}),
+        );
+        let path = PrimPath::new(made["sequence"].as_str().unwrap()).unwrap();
+        let mut app = bae_app::AppBuilder::new();
+        let kit = Kit {
+            sources: app.registry(),
+            effects: app.registry(),
+        };
+        let order = |file: &Path| {
+            let of = Of {
+                path: path.clone(),
+                name: "Cut".into(),
+                size: [320, 180],
+                rate: FrameRate::FPS_25,
+                range: TimeRange::new(Time::ZERO, Time::ONE_SECOND),
+            };
+            Order {
+                read: stage.snapshot_reader(),
+                gpu: gpu.clone(),
+                kit: kit.clone(),
+                project: None,
+                wish: Wish::of(&page(), &of),
+                of,
+                file: file.to_owned(),
+            }
+        };
+        let film = folder.join("cut.mp4");
+        let (stop, done) = (Arc::new(AtomicBool::new(false)), AtomicUsize::new(0));
+        assert_eq!(order(&film).run(&stop, &done), End::Made(Vec::new()));
+        assert_eq!(done.load(Ordering::Relaxed), 25);
+        let known = bae_import::probe(&[film.clone()], &bae_import::ImportDefaults::default());
+        let is = |attr: &str| known.files[0].attrs.get(attr).cloned();
+        assert_eq!(is("width").and_then(|v| v.as_f64()), Some(320.0));
+        assert_eq!(is("has_audio").and_then(|v| v.as_bool()), Some(true));
+        let long = is("duration").and_then(|v| v.as_time()).unwrap();
+        assert!((long.as_seconds() - 1.0).abs() < 0.03, "{long:?}");
+        // (For who wants to look at it.)
+        if let Some(to) = std::env::var_os("BAE_FILM") {
+            std::fs::copy(&film, to).unwrap();
+        }
+        stop.store(true, Ordering::Release);
+        let other = folder.join("other.mp4");
+        assert_eq!(order(&other).run(&stop, &done), End::Stopped);
+        let left = std::fs::read_dir(&folder).unwrap().count();
+        assert_eq!(left, 2, "the tone and the film");
         std::fs::remove_dir_all(&folder).unwrap();
     }
 }
