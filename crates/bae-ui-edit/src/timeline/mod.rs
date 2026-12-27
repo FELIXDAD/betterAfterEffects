@@ -155,6 +155,9 @@ fn named(cx: &PanelContext<'_>, sequence: &PrimPath) -> TabInfo {
         .closes()
 }
 
+/// The pointer trembles so far, in points, without dragging anything.
+const STILL: f32 = 3.0;
+
 impl Panel for TimelinePanel {
     fn tab(&self, cx: &PanelContext<'_>) -> TabInfo {
         let session = self.session.lock();
@@ -453,6 +456,12 @@ impl TimelinePanel {
             None => self.grip.take_if(|_| up),
         };
         if let Some(grip) = grip {
+            let now = ui.input(|i| i.pointer.interact_pos());
+            if let Some((clip, alone)) = &grip.takes_out
+                && now.is_none_or(|now| (now - grip.start).length() < STILL)
+            {
+                session.select(clip, true, *alone);
+            }
             // To the cut that was taken (PR-TIMELINE-190).
             let cut = session.points.as_ref().and_then(|p| p.ends.first());
             if matches!(grip.drag, Drag::Frame { cuts: true, .. })
@@ -660,7 +669,7 @@ impl TimelinePanel {
             _ => {}
         }
         // (A click that trembles is no drag.)
-        if (now - start).length() < 3.0 {
+        if (now - start).length() < STILL {
             return (None, None);
         }
         let mut by = scale.long(now.x - start.x);
@@ -895,6 +904,7 @@ impl TimelinePanel {
             self.grip = Some(Grip::new(Drag::Line(lines::Bending::new(on, at)), at, t));
             return;
         }
+        let mut takes_out = None;
         let drag = match (tool, hit) {
             (Tool::Pen, _) => None,
             (Tool::Hand, _) => Some(pan),
@@ -954,9 +964,12 @@ impl TimelinePanel {
             }
             (_, Some(h)) => {
                 // (What is selected is moved together; which one alone, a click says.)
-                let more = own.more.on(keys);
-                if more || !session.selected.contains(&h.clip) {
-                    session.select(&h.clip, more, own.alone.on(keys));
+                let (more, alone) = (own.more.on(keys), own.alone.on(keys));
+                if !session.selected.contains(&h.clip) {
+                    session.select(&h.clip, more, alone);
+                } else if more {
+                    // (Whether it is taken out or dragged along is known when it is let go.)
+                    takes_out = Some((h.clip.clone(), alone));
                 }
                 let clips = session.chosen();
                 (!clips.is_empty()).then_some(Drag::Move {
@@ -988,6 +1001,9 @@ impl TimelinePanel {
         };
         let extract = own.insert.on(keys) && matches!(drag, Some(Drag::Move { .. }));
         self.grip = drag.map(|d| Grip::new(d, at, t).linked(linked).extract(extract));
+        if let Some(grip) = &mut self.grip {
+            grip.takes_out = takes_out;
+        }
     }
 
     /// The menus of the ruler and of what is on the tracks.
