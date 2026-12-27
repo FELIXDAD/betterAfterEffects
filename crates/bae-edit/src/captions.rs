@@ -3,8 +3,8 @@
 //! for itself. Moving, trimming, cutting and deleting them is what it is for every clip.
 
 use bae_model::{
-    BoxAlign, Command, CommandError, PrimPath, PrimType, PrimView, Stage, TextBox, TextDocument,
-    Time, Transaction, Value,
+    AuthorId, BoxAlign, Command, CommandError, PrimPath, PrimType, PrimView, Stage, TextBox,
+    TextDocument, Time, TimeRange, Transaction, Value,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -163,6 +163,35 @@ pub fn cues(timeline: &Timeline, track: &PrimPath) -> Vec<Cue> {
         });
     }
     out
+}
+
+/// Those within `range`, as a file says them that begins with it.
+pub fn within(cues: Vec<Cue>, range: TimeRange) -> Vec<Cue> {
+    let inside = |c: Cue| Cue {
+        from: c.from.max(range.start) - range.start,
+        to: c.to.min(range.end) - range.start,
+        text: c.text,
+    };
+    let all = cues.into_iter().map(inside);
+    all.filter(|c| c.from < c.to).collect()
+}
+
+/// Turns every caption track of a project off that is about to be made into a film without them.
+pub fn hide(stage: &mut Stage) -> Result<(), CommandError> {
+    let all = stage.prims_of(&PrimType::TRACK).to_vec();
+    let is = |t: &&PrimPath| {
+        let kind = stage
+            .prim(t)
+            .and_then(|v| Some(v.value("track_kind")?.as_str()? == "caption"));
+        kind == Some(true)
+    };
+    let own: Vec<PrimPath> = all.iter().filter(is).cloned().collect();
+    let author = AuthorId::new("export").map_err(|e| failed(e.to_string()))?;
+    let done = stage.transact(&author, "Export", |tx| {
+        own.iter()
+            .try_for_each(|track| set(tx, track, "enabled", Value::Bool(false)))
+    });
+    done.map(|_| ())
 }
 
 fn failed(e: impl Into<String>) -> CommandError {

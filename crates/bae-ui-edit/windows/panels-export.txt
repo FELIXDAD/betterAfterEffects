@@ -113,7 +113,7 @@ panel pr.export "Export" "导出" wide=1500
         choice compatibility "Stream Compatibility:" "流兼容性:" wide=200
           - standard "Standard" "标准"
       fold "Captions" "字幕" closed
-        check captions_on "Export Captions" "导出字幕"
+        check captions_on "Export Captions" "导出字幕" is=on
         choice captions "Export Options:" "导出选项:" wide=200 when=captions_on
           - burn "Burn Captions Into Video" "将字幕烧录到视频"
           - sidecar "Create Sidecar File" "创建 Sidecar 文件"

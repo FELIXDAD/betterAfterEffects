@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use bae_app::Resources;
+use bae_edit::Timeline;
 use bae_gpu::GpuContext;
 use bae_model::{AssetFile, FrameRate, PrimPath, PrimType, Stage, Time, TimeRange};
 use bae_render::export::{
@@ -22,6 +23,7 @@ use bae_ui::{PanelContext, tr};
 use bae_ui_panels::table::{Is, Part, Side, Step, Value, Values, Window};
 use egui::Ui;
 
+use crate::captions;
 use crate::monitor::Kit;
 use crate::session::{EditSession, SharedEdit};
 use crate::timecode::timecode;
@@ -67,6 +69,17 @@ struct Of {
     size: [u32; 2],
     rate: FrameRate,
     range: TimeRange,
+    /// It says something: a caption track that is turned on has one.
+    says: bool,
+}
+
+/// What becomes of the captions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Captions {
+    Burn,
+    /// A file beside the film.
+    Sidecar,
+    None,
 }
 
 impl Of {
@@ -89,6 +102,7 @@ impl Of {
             size: s.size,
             rate: s.frame_rate,
             range,
+            says: captions::tracks(t).any(|t| t.info.enabled && !t.clips().is_empty()),
         })
     }
 }
@@ -114,6 +128,7 @@ struct Wish {
     bit_rate: Option<u64>,
     /// How often a second, how many bits and how many channels; `None`: no sound.
     sound: Option<(u32, u16, u16)>,
+    captions: Captions,
 }
 
 impl Wish {
@@ -157,6 +172,12 @@ impl Wish {
             rate,
             bit_rate: halves.then_some((bit_rate * 1e6) as u64),
             sound: (is_sound || on(values, "audio_on")).then_some((hertz, bits, channels)),
+            captions: match text(values, "captions") {
+                _ if !on(values, "captions_on") => Captions::None,
+                "none" => Captions::None,
+                "sidecar" => Captions::Sidecar,
+                _ => Captions::Burn,
+            },
         }
     }
 
@@ -319,7 +340,7 @@ impl Order {
         let part = self.file.with_file_name(format!(".{name}.part.{ext}"));
         let file = self.file.clone();
         let written = self.write(&part, stop, done);
-        let whole = matches!(&written, Ok(report) if !report.stopped);
+        let whole = matches!(&written, Ok((report, _)) if !report.stopped);
         if !whole || stop.load(Ordering::Acquire) {
             _ = std::fs::remove_file(&part);
             return match written {
@@ -330,7 +351,19 @@ impl Order {
         if let Err(why) = std::fs::rename(&part, &file) {
             return End::Failed(format!("{}: {why}", part.display()));
         }
-        End::Made(written.map(|report| left_out(&report)).unwrap_or_default())
+        let Ok((report, said)) = written else {
+            return End::Stopped;
+        };
+        let mut missing = left_out(&report);
+        let folder = file.parent().unwrap_or(Path::new("."));
+        let name = file.file_stem().unwrap_or_default().to_string_lossy();
+        for (track, text) in said {
+            let beside = free(folder, &format!("{name}{track}"), "srt");
+            if let Err(why) = std::fs::write(&beside, text) {
+                missing.push(format!("{}: {why}", beside.display()));
+            }
+        }
+        End::Made(missing)
     }
 
     fn write(
@@ -338,8 +371,15 @@ impl Order {
         part: &Path,
         stop: &Arc<AtomicBool>,
         done: &AtomicUsize,
-    ) -> Result<ExportReport, String> {
-        let stage = (self.read)().map_err(|e| e.to_string())?;
+    ) -> Result<(ExportReport, Vec<(String, String)>), String> {
+        let mut stage = (self.read)().map_err(|e| e.to_string())?;
+        let said = match self.wish.captions {
+            Captions::Sidecar => sidecars(&stage, &self.of),
+            _ => Vec::new(),
+        };
+        if self.wish.captions != Captions::Burn && self.of.says {
+            bae_edit::captions::hide(&mut stage).map_err(|e| e.to_string())?;
+        }
         let config = RendererConfig {
             batch: true,
             ..RendererConfig::default()
@@ -372,9 +412,28 @@ impl Order {
         let mut one = |_: &ExportedFrame| {
             done.fetch_add(1, Ordering::Relaxed);
         };
-        export_frames(&mut renderer, &mut evaluator, &job, Some(stop), &mut one)
-            .map_err(|why| said(&why))
+        let report = export_frames(&mut renderer, &mut evaluator, &job, Some(stop), &mut one);
+        Ok((report.map_err(|why| wrong(&why))?, said))
     }
+}
+
+/// A subtitle file for each caption track that is turned on: what is behind the film's name in
+/// its own, and what it says.
+fn sidecars(stage: &Stage, of: &Of) -> Vec<(String, String)> {
+    let Some(t) = Timeline::read(stage, &of.path) else {
+        return Vec::new();
+    };
+    let own = captions::tracks(&t).filter(|t| t.info.enabled && !t.clips().is_empty());
+    let own = own.enumerate().map(|(i, track)| {
+        let cues = bae_edit::captions::cues(&t, &track.info.path);
+        let cues = bae_edit::captions::within(cues, of.range);
+        let behind = match i {
+            0 => String::new(),
+            _ => format!("_C{}", track.info.number),
+        };
+        (behind, bae_edit::srt::write(&cues))
+    });
+    own.collect()
 }
 
 /// What of an export is not as the timeline shows it.
@@ -391,7 +450,7 @@ fn left_out(report: &ExportReport) -> Vec<String> {
     films.chain(effects).collect()
 }
 
-fn said(why: &RenderError) -> String {
+fn wrong(why: &RenderError) -> String {
     match why {
         RenderError::Write { path, source } => {
             let file = path.display().to_string();
@@ -574,6 +633,8 @@ impl Page {
             ("preset", "match_high"),
             ("range", "source"),
             ("channels", "stereo"),
+            ("captions", "burn"),
+            ("caption_format", "srt"),
         ] {
             values
                 .entry(id)
@@ -709,6 +770,8 @@ impl Page {
                     None => when(coded),
                 }
             }
+            "captions_on" | "captions" => when(of_picture && of.as_ref().is_some_and(|of| of.says)),
+            "caption_format" => own(),
             "audio_on" => when(of_picture),
             "sample_rate" | "channels" => own(),
             "sample_size" => when(!coded),
@@ -800,6 +863,7 @@ impl Side for Page {
             ]),
             "sample_rate" => some(&[("44100", "44100 Hz"), ("48000", "48000 Hz")]),
             "channels" => some(&[("stereo", "Stereo"), ("mono", "Mono")]),
+            "caption_format" => some(&[("srt", "SubRip Subtitle Format (.srt)")]),
             "range" => some(&[
                 ("source", "Entire Source"),
                 ("marks", "Source In/Out"),
@@ -842,6 +906,7 @@ const NAMES: &[(&str, &str)] = &[
     ("Entire Source", "整个源"),
     ("Source In/Out", "源入点/出点"),
     ("Work Area", "工作区域"),
+    ("SubRip Subtitle Format (.srt)", "SubRip 字幕格式（.srt）"),
 ];
 
 pub(crate) const ZH: &[(&str, &str)] = &[
@@ -898,6 +963,7 @@ mod tests {
             size: [1920, 1080],
             rate: FrameRate::FPS_25,
             range: TimeRange::new(Time::ONE_SECOND, Time::from_seconds(1.0 + seconds)),
+            says: false,
         }
     }
 
@@ -930,6 +996,64 @@ mod tests {
         assert!(times[59].1 < of.range.end);
         assert_eq!(rate_of(25.0).as_f64(), 25.0);
         assert_eq!(rate_of(12.5).as_f64(), 12.5);
+    }
+
+    /// Burnt in, beside it in a file of its own from where the export begins, or not at all.
+    #[test]
+    fn what_becomes_of_the_captions() {
+        let mut values = page();
+        let of = Of {
+            says: true,
+            ..of(2.0)
+        };
+        let mut how = |id: &'static str, value: Value| {
+            values.insert(id, value);
+            Wish::of(&values, &of).captions
+        };
+        assert_eq!(how("captions_on", Value::On(true)), Captions::Burn);
+        let to = |what: &str| Value::Text(what.into());
+        assert_eq!(how("captions", to("sidecar")), Captions::Sidecar);
+        assert_eq!(how("captions", to("none")), Captions::None);
+        assert_eq!(how("captions", to("burn")), Captions::Burn);
+        assert_eq!(how("captions_on", Value::On(false)), Captions::None);
+
+        let mut commands = bae_model::CommandRegistry::with_builtins();
+        bae_edit::register_commands(&mut commands).unwrap();
+        let author = bae_model::AuthorId::new("user:test").unwrap();
+        let mut stage = Stage::new();
+        let mut run = |id: &str, params: serde_json::Value| {
+            let done = commands.execute(&mut stage, &author, id, params);
+            done.unwrap_or_else(|e| panic!("{id}: {e}")).output
+        };
+        let rate = serde_json::json!({"num": 25, "den": 1});
+        let made = run(
+            "sequence.create",
+            serde_json::json!({"name": "cut", "frame_rate": rate}),
+        );
+        let sequence = made["sequence"].as_str().unwrap().to_owned();
+        let file = "1\n00:00:00,000 --> 00:00:01,600\none\n\n2\n00:00:02,000 --> 00:00:09,000\ntwo\n\n3\n00:00:10,000 --> 00:00:11,000\nlater\n";
+        for _ in 0..2 {
+            run(
+                "caption.import",
+                serde_json::json!({"sequence": sequence, "file": file}),
+            );
+        }
+        let of = Of {
+            path: PrimPath::new(&sequence).unwrap(),
+            ..of
+        };
+        let text =
+            "1\n00:00:00,000 --> 00:00:00,600\none\n\n2\n00:00:01,000 --> 00:00:02,000\ntwo\n\n";
+        let said = sidecars(&stage, &of);
+        let there = |(behind, own): &(String, String)| (behind.clone(), own == text);
+        let there: Vec<_> = said.iter().map(there).collect();
+        assert_eq!(
+            there,
+            [(String::new(), true), ("_C2".into(), true)],
+            "{said:?}"
+        );
+        bae_edit::captions::hide(&mut stage).unwrap();
+        assert!(sidecars(&stage, &of).is_empty());
     }
 
     /// What the page says is what is written.
