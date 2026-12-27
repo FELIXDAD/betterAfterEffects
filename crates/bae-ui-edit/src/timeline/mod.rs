@@ -28,6 +28,7 @@ use egui::{CursorIcon, Key, PointerButton, Pos2, Rect, Sense, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 use crate::actions;
+use crate::captions;
 use crate::effects::Lists;
 use crate::habits::Hold;
 use crate::markers;
@@ -794,6 +795,14 @@ impl TimelinePanel {
             source.mark((Some(from), Some(to)));
             source.look_at(clip.place.clip_time(session.playhead()).clamp(from, to));
         }
+        if twice
+            && !on_cut
+            && let Some(h) = &hit
+            && t.tracks[h.track].info.kind == TrackKind::Caption
+        {
+            let params = json!({"what": "write", "clip": h.clip});
+            actions::later(ui.ctx(), captions::CAPTION, params);
+        }
         // The line of a clip, where its ends are not: with the pen all of it, with the pointer its
         // keyframes, and as a whole one that has none.
         let own_line = matches!(tool, Tool::Selection | Tool::Pen)
@@ -855,7 +864,9 @@ impl TimelinePanel {
                     if !session.selected.contains(&h.clip) {
                         session.select(&h.clip, false, own.alone.on(keys));
                     }
-                    Some("clip")
+                    // (A caption has no menu: PR-TIMELINE-013.)
+                    let caption = t.tracks[h.track].info.kind == TrackKind::Caption;
+                    (!caption).then_some("clip")
                 }
                 _ => {
                     let gap = gap(t, rows.at(at.y), scale.time(at.x));
@@ -1162,6 +1173,10 @@ fn middle(ui: &Ui, session: &mut EditSession, rows: &Rows, across: Rect) {
     let [up, low] = rows.halves;
     let band = Rect::from_x_y_ranges(across.x_range(), up.bottom()..=low.top());
     ui.painter().rect_filled(band, 0.0, colors::ROW);
+    if let Some(below) = rows.band() {
+        let below = Rect::from_x_y_ranges(across.x_range(), below.y_range());
+        ui.painter().rect_filled(below, 0.0, colors::ROW);
+    }
     let r = ui.interact(band, ui.id().with("middle"), Sense::drag());
     if r.hovered() || r.dragged() {
         ui.ctx().set_cursor_icon(CursorIcon::ResizeVertical);

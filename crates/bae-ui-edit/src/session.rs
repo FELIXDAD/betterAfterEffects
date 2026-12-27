@@ -287,6 +287,10 @@ pub struct EditSession {
     pub active: Option<PrimPath>,
     /// Clips of the sequence in front.
     pub selected: HashSet<PrimPath>,
+    /// The caption track that was chosen in the Text panel, and the caption that is to be written
+    /// there.
+    pub(crate) captions: Option<PrimPath>,
+    pub(crate) says: Option<PrimPath>,
     /// Markers that are selected, and all there are.
     pub marked: HashSet<PrimPath>,
     pub markers: Markers,
@@ -368,6 +372,8 @@ impl Default for EditSession {
             open: Vec::new(),
             active: None,
             selected: HashSet::new(),
+            captions: None,
+            says: None,
             marked: HashSet::new(),
             markers: Markers::default(),
             items: Vec::new(),

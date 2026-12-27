@@ -240,10 +240,21 @@ impl Draw<'_, '_> {
             }
             Kind::Tabs => {
                 let key = ui.id().with("tab");
-                let mut at: usize = ui.data(|d| d.get_temp(key)).unwrap_or_default();
+                let own = match self.side.is(self.cx, part) {
+                    Is::Now(Value::Number(n)) => Some(n as usize),
+                    _ => None,
+                };
+                let was = own.or_else(|| ui.data(|d| d.get_temp(key)));
+                let mut at: usize = was.unwrap_or_default();
                 let tabs: Vec<&str> = part.parts.iter().map(|t| t.name.get()).collect();
                 if dialog::tabs(ui, &mut at, &tabs) {
-                    ui.data_mut(|d| d.insert_temp(key, at));
+                    match own {
+                        Some(_) => {
+                            let to = Value::Number(at as f64);
+                            self.side.set(self.cx, part, to, Step::Done);
+                        }
+                        None => ui.data_mut(|d| d.insert_temp(key, at)),
+                    }
                 }
                 ui.add_space(GAP);
                 if let Some(tab) = part.parts.get(at) {

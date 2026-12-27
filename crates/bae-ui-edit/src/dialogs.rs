@@ -16,6 +16,7 @@ use egui::{Sense, Stroke, StrokeKind, Ui, vec2};
 use serde_json::{Map, Value as Json, json};
 
 use crate::actions;
+use crate::captions;
 use crate::markers;
 use crate::session::SharedEdit;
 use crate::still;
@@ -52,7 +53,9 @@ fn missing(window: &str) -> &'static [&'static str] {
         ],
         "pr.sequence_settings" => &["*", "+rate", "+width", "+height", "+pixels", "+sample_rate"],
         "pr.add_tracks" => &["audio_kind", "submix_at", "submix_kind"],
-        "pr.delete_tracks" => &["submix", "submix_which", "caption", "caption_which"],
+        "pr.delete_tracks" => &["submix", "submix_which"],
+        "pr.caption_track" => &["format", "stream", "style"],
+        captions::EXPORT => &["format", "rate", "styling"],
         "pr.start_time" => &["default", "from_clip"],
         "pr.marker" => &["parameters", "add_parameter", "remove_parameter"],
         "pr.fit" => &["always"],
@@ -227,6 +230,7 @@ fn one<T: PartialEq>(mut all: impl Iterator<Item = T>) -> Option<T> {
 fn tracks(t: &Timeline, kind: TrackKind) -> impl Iterator<Item = (usize, &PrimPath, String)> {
     let name = match kind {
         TrackKind::Audio => "Audio",
+        TrackKind::Caption => "Captions",
         _ => "Video",
     };
     let own = t.tracks.iter().filter(move |t| t.info.kind == kind);
@@ -583,10 +587,19 @@ impl DialogSide for Dialogs {
                 let some: Vec<_> = some.collect();
                 (!some.is_empty()).then(|| does(json!({"sequence": sequence, "all": some})))?
             }
+            "pr.caption_track" => {
+                let sequence = &session.timeline()?.sequence.path;
+                does(json!({"sequence": sequence, "kind": "caption"}))
+            }
+            captions::EXPORT => does(json!({"what": "export", "kind": "srt"})),
             "pr.delete_tracks" => {
                 let t = session.timeline()?;
                 let mut gone: Vec<&PrimPath> = Vec::new();
-                for (kind, name) in [(TrackKind::Video, "video"), (TrackKind::Audio, "audio")] {
+                for (kind, name) in [
+                    (TrackKind::Video, "video"),
+                    (TrackKind::Audio, "audio"),
+                    (TrackKind::Caption, "caption"),
+                ] {
                     if !said.on(name) {
                         continue;
                     }
@@ -805,6 +818,7 @@ impl DialogSide for Dialogs {
         let kind = match control.id {
             "video_at" | "video_which" => TrackKind::Video,
             "audio_at" | "audio_which" => TrackKind::Audio,
+            "caption_which" => TrackKind::Caption,
             _ => return None,
         };
         let session = self.program.lock();

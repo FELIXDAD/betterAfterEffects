@@ -15,6 +15,7 @@ use crate::session::{SharedEdit, Tool};
 use crate::timeline::TimelinePanel;
 use crate::{actions, dialogs, session, windows};
 
+mod captions;
 mod measured;
 
 const SCREEN: Rect = Rect {
@@ -133,10 +134,10 @@ impl Bench {
         let round = |t: Time| (t.as_seconds() * 100.0).round() / 100.0;
         let mut out = Vec::new();
         for track in &self.timeline().tracks {
-            let letter = if track.info.kind == TrackKind::Audio {
-                'A'
-            } else {
-                'V'
+            let letter = match track.info.kind {
+                TrackKind::Audio => 'A',
+                TrackKind::Caption => 'C',
+                _ => 'V',
             };
             let clips = track.clips().iter().map(|c| {
                 let shows = round(c.place.clip_time(c.place.start()));
@@ -192,6 +193,7 @@ impl Bench {
                 "attr.",
                 "key.",
                 "clip.",
+                "caption.",
                 "gap.",
                 "track.",
                 "sequence.",

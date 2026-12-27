@@ -20,6 +20,7 @@ use egui::{Color32, Rect, Ui, pos2, vec2};
 use serde_json::{Map, Value, json};
 
 use crate::actions;
+use crate::captions;
 use crate::dialogs;
 use crate::habits::Habits;
 use crate::pictures::Pictures;
@@ -69,8 +70,14 @@ fn is_project(file: &Path) -> bool {
     bae_model::project::is_named_project_or_package(file) || file.extension().is_some_and(aep)
 }
 
-/// Another program's timelines among `files` come as sequences; what is left.
-fn timelines(cx: &mut PanelContext<'_>, files: Vec<PathBuf>) -> Vec<PathBuf> {
+/// Another program's timelines among `files` come as sequences, captions onto a track of
+/// `sequence`; what is left.
+fn timelines(
+    cx: &mut PanelContext<'_>,
+    sequence: Option<&PrimPath>,
+    files: Vec<PathBuf>,
+) -> Vec<PathBuf> {
+    let files = captions::import(cx, sequence, files);
     let is = |f: &PathBuf| f.is_file() && bae_interop_edit::is_timeline_file(f);
     let (timelines, files): (Vec<_>, Vec<_>) = files.into_iter().partition(is);
     let project = cx.resources.get::<bae_ui::files::ProjectFile>();
@@ -91,22 +98,31 @@ fn defaults(cx: &PanelContext<'_>, habits: &Habits) -> ImportDefaults {
 }
 
 /// Files into the project, into the folder `into`: another program's timeline as sequences,
-/// everything else as footage.
-fn import(cx: &mut PanelContext<'_>, habits: &Habits, files: Vec<PathBuf>, into: Option<PrimPath>) {
-    let files = timelines(cx, files);
+/// captions into `sequence`, everything else as footage.
+fn import(
+    cx: &mut PanelContext<'_>,
+    (habits, sequence): (&Habits, Option<&PrimPath>),
+    files: Vec<PathBuf>,
+    into: Option<PrimPath>,
+) {
+    let files = timelines(cx, sequence, files);
     bae_ui_panels::import::start(cx, files, into, defaults(cx, habits));
 }
 
 /// What of `files` is neither a project, which is opened, nor another program's timeline, which
 /// is imported.
-pub(crate) fn not_footage(cx: &mut PanelContext<'_>, files: Vec<PathBuf>) -> Vec<PathBuf> {
+pub(crate) fn not_footage(
+    cx: &mut PanelContext<'_>,
+    sequence: Option<&PrimPath>,
+    files: Vec<PathBuf>,
+) -> Vec<PathBuf> {
     match files.iter().find(|f| is_project(f)) {
         Some(project) => {
             let params = json!({ "path": project });
             cx.invoke_with(bae_ui::action::ids::OPEN_PROJECT, params);
             Vec::new()
         }
-        None => timelines(cx, files),
+        None => timelines(cx, sequence, files),
     }
 }
 
@@ -145,8 +161,11 @@ pub(crate) fn ask(program: &SharedEdit, cx: &mut PanelContext<'_>) {
         ..OpenRequest::default()
     };
     let files = SharedFilePicker::open(cx.resources, &request);
-    let habits = program.lock().habits;
-    import(cx, habits, files, into);
+    let (habits, sequence) = {
+        let session = program.lock();
+        (session.habits, session.active.clone())
+    };
+    import(cx, (habits, sequence.as_ref()), files, into);
 }
 
 /// The folder that is selected, or that of what is.
@@ -487,9 +506,12 @@ impl ProjectSide for EditSide {
         files: Vec<PathBuf>,
         into: Option<PrimPath>,
     ) {
-        let files = not_footage(cx, files);
-        let habits = self.program.lock().habits;
-        import(cx, habits, files, into);
+        let (habits, sequence) = {
+            let session = self.program.lock();
+            (session.habits, session.active.clone())
+        };
+        let files = not_footage(cx, sequence.as_ref(), files);
+        import(cx, (habits, sequence.as_ref()), files, into);
     }
 
     fn action(

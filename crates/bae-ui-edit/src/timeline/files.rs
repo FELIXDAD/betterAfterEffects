@@ -155,7 +155,7 @@ impl TimelinePanel {
         files: Vec<PathBuf>,
         to: Option<Spot>,
     ) {
-        let files = project::not_footage(cx, files);
+        let files = project::not_footage(cx, session.active.as_ref(), files);
         let group = UndoGroup::new();
         if !files.is_empty() && project::read(cx, session.habits, files.clone(), group) {
             self.awaited = Some(Awaited {

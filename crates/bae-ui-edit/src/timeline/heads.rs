@@ -12,8 +12,9 @@ use egui::{Align, Align2, Id, Key, Rect, Sense, Stroke, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 use super::TimelinePanel;
-use super::scale::{HIGH, LOW, ROW, Row, Rows};
+use super::scale::{HIGH, LOW, Row, Rows, usual};
 use crate::actions;
+use crate::captions;
 use crate::face;
 use crate::habits::{Face, Habits};
 use crate::session::{EditSession, Shows, View};
@@ -48,6 +49,10 @@ struct Switch<'a> {
 impl Switch<'_> {
     /// Whether it was pressed. `of`: what it is one of, for those who do not see it.
     fn ui(&self, ui: &Ui, cell: Rect, of: &str, color: Option<egui::Color32>) -> bool {
+        self.shown(ui, cell, of, color).clicked() && self.made
+    }
+
+    fn shown(&self, ui: &Ui, cell: Rect, of: &str, color: Option<egui::Color32>) -> egui::Response {
         let r = ui.interact(cell, self.id, Sense::click());
         r.widget_info(|| {
             let label = format!("{of}{}", tr(self.title));
@@ -68,7 +73,7 @@ impl Switch<'_> {
             true => tr(self.title).to_owned(),
             false => format!("{}: {}", tr(self.title), tr("Not made yet")),
         };
-        r.on_hover_text(hint).clicked() && self.made
+        r.on_hover_text(hint)
     }
 }
 
@@ -169,9 +174,18 @@ impl TimelinePanel {
             face: Face::Text("CC"),
             title: "Caption Track Options",
             on: false,
-            made: false,
+            made: true,
         };
-        captions.ui(ui, cell(186.0), "", None);
+        let captions = captions.shown(ui, cell(186.0), "", None);
+        let state = |_: &str, what: &Value| State {
+            on: captions::shown(t) == what["what"].as_str(),
+            ..State::default()
+        };
+        let done = egui::Popup::menu(&captions)
+            .show(|ui| windows::menu(ui, cx, (habits, "caption_tracks"), &state));
+        if let Some(done) = done.and_then(|r| r.inner) {
+            actions::later(ui.ctx(), &done.id, done.params);
+        }
         marks
     }
 
@@ -194,7 +208,7 @@ impl TimelinePanel {
         let Some(view) = session.view() else { return };
         let whole = ui.clip_rect();
         for row in rows.seen() {
-            let half = rows.halves[row.half];
+            let half = rows.around(row);
             let half = half.with_min_x(heads.left()).with_max_x(heads.right());
             ui.set_clip_rect(whole.intersect(half));
             let rect = row.rect.with_min_x(heads.left()).with_max_x(heads.right());
@@ -202,7 +216,7 @@ impl TimelinePanel {
         }
         // (Over the heads on both sides of an edge.)
         for row in rows.seen() {
-            let half = rows.halves[row.half];
+            let half = rows.around(row);
             let half = half.with_min_x(heads.left()).with_max_x(heads.right());
             ui.set_clip_rect(whole.intersect(half));
             let rect = row.rect.with_min_x(heads.left()).with_max_x(heads.right());
@@ -402,6 +416,19 @@ impl TimelinePanel {
         );
         let writes = |n: &&mut (PrimPath, String, bool)| n.0 == info.path;
         let Some((_, text, fresh)) = self.naming.as_mut().filter(writes) else {
+            if info.kind == TrackKind::Caption {
+                // (PR-TIMELINE-009.)
+                let own =
+                    Rect::from_x_y_ranges(rect.left() + 139.0..=rect.right() - 4.0, rect.y_range());
+                let name = match info.name.is_empty() {
+                    true => tr("Subtitle"),
+                    false => &info.name,
+                };
+                let p = ui.painter().with_clip_rect(own.intersect(ui.clip_rect()));
+                let (at, font) = (own.left_center(), theme::font(11.0));
+                p.text(at, Align2::LEFT_CENTER, name, font, colors::TEXT_DIM);
+                return;
+            }
             if rect.height() >= NAMED && !info.name.is_empty() {
                 let p = ui.painter().with_clip_rect(low.intersect(ui.clip_rect()));
                 let font = theme::font(11.0);
@@ -432,13 +459,20 @@ impl TimelinePanel {
         t: &Timeline,
         info: &TrackInfo,
     ) {
+        let name = match info.kind {
+            TrackKind::Caption => "caption_head",
+            _ => "head",
+        };
         let Some(done) = egui::Popup::context_menu(back)
-            .show(|ui| windows::menu(ui, cx, (habits, "head"), &|_, _| State::default()))
+            .show(|ui| windows::menu(ui, cx, (habits, name), &|_, _| State::default()))
             .and_then(|r| r.inner)
         else {
             return;
         };
         let what = done.params["what"].as_str().unwrap_or_default();
+        if !done.id.starts_with("timeline.") {
+            return actions::later(&back.ctx, &done.id, done.params);
+        }
         match what {
             "rename" => self.naming = Some((info.path.clone(), info.name.clone(), true)),
             "add" => {
@@ -481,8 +515,13 @@ fn border(ui: &Ui, view: &mut View, (row, rect): (&Row, Rect), path: &PrimPath) 
     let by = r.drag_delta().y;
     if by != 0.0 {
         let by = if row.half == 0 { -by } else { by };
-        let zoom = view.zoom[row.half];
-        let high = view.high.entry(path.clone()).or_insert(ROW);
+        let zoom = if row.caption {
+            1.0
+        } else {
+            view.zoom[row.half]
+        };
+        let usual = usual(row.caption);
+        let high = view.high.entry(path.clone()).or_insert(usual);
         *high = (*high + by / zoom).clamp(LOW / zoom, HIGH / zoom);
     }
 }

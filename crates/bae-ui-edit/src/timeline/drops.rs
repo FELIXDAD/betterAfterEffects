@@ -42,7 +42,7 @@ impl TimelinePanel {
         let time = scale.time(at.x);
         let clip = track.clips().iter().find(|c| c.place.contains(time));
         let up = ui.input(|i| i.pointer.any_released());
-        let p = ui.painter_at(rows.halves[row.half]);
+        let p = ui.painter_at(rows.around(row));
         let sound = track.info.kind == TrackKind::Audio;
         let line = Stroke::new(2.0, colors::ACCENT);
         let done = match (&*drag, clip) {

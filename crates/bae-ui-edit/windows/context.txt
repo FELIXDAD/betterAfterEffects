@@ -162,6 +162,29 @@ panel context.head "Track Header" "轨道头"
     line
     item head_customize "Customize..." "自定义..."
 
+# (PR-TIMELINE-010.)
+panel context.caption_head "Caption Track Header" "字幕轨道头"
+  menu "Caption Track Header" "字幕轨道头"
+    item head_rename "Rename" "重命名"
+    item head_add "Add Track" "添加单个轨道"
+    item head_delete "Delete Track" "删除单个轨道"
+    line
+    item head_translate "Translate Captions..." "翻译字幕..."
+    line
+    item sequence_delete_tracks "Delete Tracks..." "删除轨道..."
+    line
+    item head_text "Open Text Panel" "打开“文本”面板"
+    item head_caption_settings "Track Settings..." "轨道设置..."
+
+# What the CC above the heads opens was not measured: the same as Sequence > Captions.
+panel context.caption_tracks "Caption Track Options" "字幕轨道选项"
+  menu "Caption Track Options" "字幕轨道选项"
+    item sequence_captions_hide_all_caption_tracks "Hide All Caption Tracks" "隐藏所有字幕轨道"
+    item sequence_captions_show_all_caption_tracks "Show All Caption Tracks" "显示所有字幕轨道"
+    item sequence_captions_show_active_caption_track_only "Show Active Caption Track Only" "仅显示活动字幕轨道"
+    line
+    item sequence_captions_add_new_caption_track "Add New Caption Track..." "添加新字幕轨道..."
+
 panel context.patch "Source Patching" "源修补"
   menu "Source Patching" "源修补"
     item patch_all "Toggle All Sources" "切换所有源"

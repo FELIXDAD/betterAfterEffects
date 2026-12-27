@@ -36,8 +36,12 @@ impl Scale {
 
 /// How high a track is at first, with the line between it and the next.
 pub(crate) const ROW: f32 = 41.0;
-/// Between the picture and the sound.
+/// The same of a caption track (PR-TIMELINE-009).
+pub(crate) const CAPTION: f32 = 24.0;
+/// Between the picture and the sound, and between the captions and the picture.
 pub(crate) const MIDDLE: f32 = 5.0;
+/// No more of the height is the captions'.
+const CAPTIONS: f32 = 0.4;
 /// No track is less or more, and how high all are when all are made larger (measured,
 /// PR-TIMELINE-042 to 044).
 pub(crate) const LOW: f32 = 17.0;
@@ -50,14 +54,23 @@ pub(crate) struct Row {
     pub track: usize,
     /// 0 with the pictures, 1 with the sounds.
     pub half: usize,
+    /// Of captions: over the pictures' and not scrolled with them.
+    pub caption: bool,
     pub rect: Rect,
 }
 
-/// Where the tracks are on the screen: from the middle up V1, V2, the captions, from there
-/// down A1, A2, the mix. Each half is scrolled by itself.
+/// How high a track is at first, and whether it gets higher with the others of its half.
+pub(crate) fn usual(caption: bool) -> f32 {
+    if caption { CAPTION } else { ROW }
+}
+
+/// Where the tracks are on the screen: from the middle up V1, V2, from there down A1, A2, the
+/// mix. Each half is scrolled by itself. The captions stay right below the ruler.
 #[derive(Clone, Debug)]
 pub(crate) struct Rows {
     pub halves: [Rect; 2],
+    /// Of the captions; as high as nothing where there are none.
+    pub over: Rect,
     /// How high all the tracks of each are.
     pub tall: [f32; 2],
     /// The last one: it is no track.
@@ -67,9 +80,23 @@ pub(crate) struct Rows {
 
 impl Rows {
     pub fn of(t: &Timeline, view: &View, area: Rect) -> Self {
+        let captions = t.tracks.iter().enumerate();
+        let captions = captions.filter(|(_, t)| t.info.kind == TrackKind::Caption);
+        let captions = captions.map(|(track, t)| {
+            let high = view.high.get(&t.info.path).copied();
+            (track, high.unwrap_or(CAPTION).clamp(LOW, HIGH))
+        });
+        let captions: Vec<(usize, f32)> = captions.collect();
+        let high = captions.iter().map(|c| c.1).sum::<f32>();
+        let over = area.with_max_y(area.top() + high.min(area.height() * CAPTIONS));
+        let top = match captions.is_empty() {
+            true => area.top(),
+            false => (over.bottom() + MIDDLE).min(area.bottom()),
+        };
         let middle = area.top() + (area.height() - MIDDLE).max(0.0) * view.split;
+        let middle = middle.max(top);
         let halves = [
-            area.with_max_y(middle),
+            area.with_min_y(top).with_max_y(middle),
             area.with_min_y((middle + MIDDLE).min(area.bottom())),
         ];
         let mut tall = [0.0_f32; 2];
@@ -83,9 +110,19 @@ impl Rows {
             Rect::from_x_y_ranges(area.x_range(), top..=top + high)
         };
         let mut all = Vec::new();
+        let mut bottom = over.bottom();
+        for (track, high) in captions {
+            let rect = Rect::from_x_y_ranges(area.x_range(), bottom - high..=bottom);
+            bottom -= high;
+            all.push(Row {
+                track,
+                half: 0,
+                caption: true,
+                rect,
+            });
+        }
         let kinds = [
             (0, TrackKind::Video),
-            (0, TrackKind::Caption),
             (1, TrackKind::Audio),
             (1, TrackKind::Submix),
         ];
@@ -94,28 +131,49 @@ impl Rows {
             for (track, own) in own.filter(|(_, t)| t.info.kind == kind) {
                 let high = view.high.get(&own.info.path).copied().unwrap_or(ROW);
                 let rect = add(half, (high * view.zoom[half]).clamp(LOW, HIGH));
-                all.push(Row { track, half, rect });
+                all.push(Row {
+                    track,
+                    half,
+                    caption: false,
+                    rect,
+                });
             }
         }
         let mix = add(1, ROW);
         Rows {
             halves,
+            over,
             tall,
             mix,
             all,
         }
     }
 
+    /// What of the panel a row is in: it is not to be seen outside of it.
+    pub fn around(&self, row: &Row) -> Rect {
+        match row.caption {
+            true => self.over,
+            false => self.halves[row.half],
+        }
+    }
+
+    /// Between the captions and the pictures.
+    pub fn band(&self) -> Option<Rect> {
+        let band = self.over.with_min_y(self.over.bottom());
+        let band = band.with_max_y(self.halves[0].top());
+        self.all.iter().any(|r| r.caption).then_some(band)
+    }
+
     /// Those that are to be seen.
     pub fn seen(&self) -> impl Iterator<Item = &Row> {
-        let there = |r: &&Row| r.rect.intersects(self.halves[r.half]);
+        let there = |r: &&Row| r.rect.intersects(self.around(r));
         self.all.iter().filter(there)
     }
 
     pub fn at(&self, y: f32) -> Option<&Row> {
         let there = |r: &&Row| {
-            let half = self.halves[r.half].y_range();
-            r.rect.y_range().contains(y) && half.contains(y)
+            let around = self.around(r).y_range();
+            r.rect.y_range().contains(y) && around.contains(y)
         };
         self.all.iter().find(there)
     }
@@ -134,7 +192,8 @@ impl Rows {
     /// The half where `y` is beyond all of its tracks.
     pub fn beyond(&self, y: f32) -> Option<usize> {
         let half = (0..2).find(|h| self.halves[*h].y_range().contains(y))?;
-        let own = self.all.iter().filter(|r| r.half == half).map(|r| r.rect);
+        let own = self.all.iter().filter(|r| r.half == half && !r.caption);
+        let own = own.map(|r| r.rect);
         let last = own.reduce(|a, b| a.union(b))?;
         let off = if half == 0 {
             last.top() - y

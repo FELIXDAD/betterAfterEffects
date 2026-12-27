@@ -12,6 +12,7 @@ use bae_ui::action::ids;
 use bae_ui::{ActionHandler, ActionInfo, CommandVariant, Invocation, PanelContext};
 use serde_json::{Value, json};
 
+use crate::captions;
 use crate::dialogs;
 use crate::effects;
 use crate::habits::Habits;
@@ -172,6 +173,11 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
     if action.id == NEW_BIN {
         drop(session);
         project::new_bin(shared, cx, action.params["with"] == "selection");
+        return true;
+    }
+    if action.id == captions::CAPTION {
+        drop(session);
+        captions::run(shared, cx, &action.params);
         return true;
     }
     session.sync(cx.stage);
@@ -482,14 +488,15 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 let on = own.clone().find(|i| targets.contains(&i.path));
                 on.or_else(|| own.next()).map(|i| i.path.clone())
             };
-            let [video, audio] = [TrackKind::Video, TrackKind::Audio].map(lowest);
+            let kinds = [TrackKind::Video, TrackKind::Audio, TrackKind::Caption];
+            let [video, audio, caption] = kinds.map(lowest);
             let at = session.playhead();
             let insert = params.get("insert").and_then(Value::as_bool) == Some(true);
             let ends = session.copied.iter().map(|c| c.after + c.duration());
             let long = ends.max().unwrap_or_default();
             let params = json!({
                 "sequence": sequence, "at": at, "clips": session.copied,
-                "video": video, "audio": audio,
+                "video": video, "audio": audio, "caption": caption,
                 "mode": if insert { "insert" } else { "overwrite" },
             });
             cx.invoke_with("clip.paste", session.along(params));

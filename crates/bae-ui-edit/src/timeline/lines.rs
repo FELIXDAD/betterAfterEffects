@@ -251,7 +251,7 @@ pub(super) fn draw(
         if row.rect.height() < LEAST {
             continue;
         }
-        let p = p.with_clip_rect(rows.halves[row.half].intersect(p.clip_rect()));
+        let p = p.with_clip_rect(rows.around(row).intersect(p.clip_rect()));
         let clips = track.clips();
         let first = clips.partition_point(|c| c.place.end() <= scale.from);
         for clip in clips[first..]

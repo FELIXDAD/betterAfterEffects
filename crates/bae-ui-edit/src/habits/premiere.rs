@@ -25,6 +25,7 @@ pub static PREMIERE: Habits = Habits {
         ("edit_meters", "Audio Meters"),
         ("edit_markers", "Markers"),
         ("edit_timecode", "Timecode"),
+        ("pr.text", "Text"),
     ],
     layout: Layout::Column(&[
         (
@@ -139,6 +140,7 @@ pub static PREMIERE: Habits = Habits {
         ("edit.fit_frame", "Fit to Frame"),
         ("edit.replace", "Replace With Clip"),
         ("edit.subsequence", "Make Subsequence"),
+        ("edit.caption", "Captions"),
         ("edit.go_to_gap", "Go to Gap"),
         ("edit.close_gap", "Close Gap"),
     ],
@@ -414,6 +416,31 @@ pub static PREMIERE: Habits = Habits {
             "markers_clear_markers",
             ("edit.marker", r#"{"what":"clear_all"}"#),
         ),
+        (
+            "sequence_captions_add_caption_at_playhead",
+            ("edit.caption", r#"{"what":"add"}"#),
+        ),
+        (
+            "sequence_captions_hide_all_caption_tracks",
+            ("edit.caption", r#"{"what":"hide_all"}"#),
+        ),
+        (
+            "sequence_captions_show_all_caption_tracks",
+            ("edit.caption", r#"{"what":"show_all"}"#),
+        ),
+        (
+            "sequence_captions_show_active_caption_track_only",
+            ("edit.caption", r#"{"what":"show_active"}"#),
+        ),
+        (
+            "sequence_captions_go_to_next_caption_segment",
+            ("edit.caption", r#"{"what":"next"}"#),
+        ),
+        (
+            "sequence_captions_go_to_previous_caption_segment",
+            ("edit.caption", r#"{"what":"previous"}"#),
+        ),
+        ("head_text", ("edit.caption", r#"{"what":"panel"}"#)),
         ("head_rename", ("timeline.head", r#"{"what":"rename"}"#)),
         ("head_add", ("timeline.head", r#"{"what":"add"}"#)),
         ("head_delete", ("timeline.head", r#"{"what":"delete"}"#)),
@@ -473,6 +500,30 @@ pub static PREMIERE: Habits = Habits {
         ("tracks_largest", ("edit.track_height", r#"{"by":1}"#)),
     ],
     variants: &[
+        (
+            ("edit.caption", r#"{"what":"add"}"#),
+            "Add Caption at Playhead",
+        ),
+        (
+            ("edit.caption", r#"{"what":"next"}"#),
+            "Go to Next Caption Segment",
+        ),
+        (
+            ("edit.caption", r#"{"what":"previous"}"#),
+            "Go to Previous Caption Segment",
+        ),
+        (
+            ("edit.caption", r#"{"what":"split"}"#),
+            "Split caption segment",
+        ),
+        (
+            ("edit.caption", r#"{"what":"merge"}"#),
+            "Merge caption segments",
+        ),
+        (
+            ("edit.caption", r#"{"what":"import"}"#),
+            "Import captions from file",
+        ),
         (
             ("edit.new_bin", r#"{"with":"selection"}"#),
             "New Bin From Selection",
@@ -683,6 +734,11 @@ pub static PREMIERE: Habits = Habits {
         ("M", ("edit.marker", r#"{"what":"add"}"#)),
         ("Shift+M", ("edit.marker", r#"{"what":"next"}"#)),
         ("Cmd+Shift+M", ("edit.marker", r#"{"what":"previous"}"#)),
+        ("Cmd+Alt+C", ("edit.caption", r#"{"what":"add"}"#)),
+        ("Cmd+Alt+Down", ("edit.caption", r#"{"what":"next"}"#)),
+        ("Cmd+Alt+Up", ("edit.caption", r#"{"what":"previous"}"#)),
+        ("Alt+S", ("edit.caption", r#"{"what":"split"}"#)),
+        ("Alt+M", ("edit.caption", r#"{"what":"merge"}"#)),
         ("Cmd+Alt+M", ("edit.marker", r#"{"what":"clear"}"#)),
         (
             "Cmd+Alt+Shift+M",
@@ -1127,6 +1183,8 @@ pub static PREMIERE: Habits = Habits {
         ],
         picture: 1,
         sound: 3,
+        // (Brown: PR-TIMELINE-011.)
+        caption: 15,
         imported: [4, 2, 3, 2],
         folder: 8,
         transition: Color32::from_rgb(0xc6, 0xae, 0x8a),
@@ -1451,6 +1509,20 @@ const ZH: &[(&str, &str)] = &[
     ),
     ("Replace With Clip From Bin", "使用剪辑替换：从素材箱"),
     ("Make Subsequence", "制作子序列"),
+    ("Captions", "字幕"),
+    ("Text", "文本"),
+    ("Subtitle", "字幕"),
+    ("Caption Track Options", "字幕轨道选项"),
+    ("Add Caption at Playhead", "在播放指示器处添加字幕"),
+    ("Go to Next Caption Segment", "转到下一个字幕区段"),
+    ("Go to Previous Caption Segment", "转到上一个字幕区段"),
+    ("Add new caption segment", "添加新字幕分段"),
+    ("Split caption segment", "拆分字幕分段"),
+    ("Merge caption segments", "合并字幕分段"),
+    ("Create captions from transcript", "从转录文本创建字幕"),
+    ("Create new caption track", "创建新字幕轨"),
+    ("Import captions from file", "从文件导入说明性字幕"),
+    ("New caption", "新建字幕"),
     ("No picture is selected.", "没有选中画面。"),
     (
         "Nothing is selected in the project panel.",

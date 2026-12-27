@@ -10,19 +10,9 @@ panel pr.text "Text" "文本"
       list transcript "Transcript" "转录文本"
         - time "Time" "时间" wide=90 bare
         - text "Text" "文本" bare
+    # (Drawn by the panel itself: `text.rs`.)
     tab "Captions" "字幕"
-      row
-        text find_captions "Search" "搜索" bare wide=210
-        button add_caption "Add new caption segment" "添加新字幕分段" icon=Add
-        button split_caption "Split caption segment" "拆分字幕分段"
-        button merge_captions "Merge caption segments" "合并字幕分段"
-      button from_transcript "Create captions from transcript" "从转录文本创建字幕"
-      button new_track "Create new caption track" "创建新字幕轨"
-      button from_file "Import captions from file" "从文件导入说明性字幕"
-      list captions "Captions" "字幕"
-        - number "Number" "编号" wide=34 bare
-        - time "Time" "时间" wide=90 bare
-        - text "Text" "文本" bare
+      own captions "Captions" "字幕"
     tab "Graphics" "图形"
       row
         text find_graphics "Search" "搜索" bare wide=210

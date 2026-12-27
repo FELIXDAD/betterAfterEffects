@@ -1,7 +1,7 @@
 # File > Export (docs/reference/pr/interaction, 2026-12-27). English names of controls were not
 # measured. The export page itself is a panel (panels-export.txt).
 
-dialog pr.export_captions "Sidecar Caption Settings" "Sidecar 字幕设置" wide=312
+dialog pr.export_captions "Sidecar Caption Settings" "Sidecar 字幕设置" wide=312 runs=edit.caption
   choice format "File Format:" "文件格式:" wide=250
     - srt "SubRip Subtitle Format (.srt)" "SubRip 字幕格式（.srt）"
     - stl "EBU N19 Subtitle File (.stl)" "EBU N19 字幕文件（.stl）"

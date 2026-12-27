@@ -143,9 +143,10 @@ pub enum Layout {
 pub struct Colors {
     /// The colours of the labels, from 1.
     pub labels: [Color32; 16],
-    /// The labels of pictures and of sounds whose source has none.
+    /// The labels of pictures and of sounds whose source has none, and of captions.
     pub picture: usize,
     pub sound: usize,
+    pub caption: usize,
     /// Of what is imported: stills, films, sounds and 3D models; and of a new folder.
     pub imported: [i64; 4],
     pub folder: usize,
@@ -277,6 +278,10 @@ impl Habits {
             // (PR-PROJECT-178 and 181: keys of that panel. The menu bar's is everywhere.)
             if *id == crate::actions::NEW_BIN && *chord != "Cmd+/" {
                 key = key.when("edit_project");
+            }
+            // (Keys of the Text panel.)
+            if *id == crate::captions::CAPTION && matches!(*chord, "Alt+S" | "Alt+M") {
+                key = key.when(crate::captions::TEXT);
             }
             match params(json) {
                 Value::Null => key,

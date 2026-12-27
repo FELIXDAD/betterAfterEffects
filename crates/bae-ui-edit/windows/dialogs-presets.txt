@@ -123,7 +123,7 @@ dialog pr.manage_guides "Manage Guide Templates" "管理参考线模板" wide=40
     button import "Import..." "导入..." wide=80
     button export "Export..." "导出..." wide=80
 
-dialog pr.caption_track "New Caption Track" "新字幕轨道" wide=200
+dialog pr.caption_track "New Caption Track" "新字幕轨道" wide=200 runs=track.add
   choice format "Format" "格式" wide=200
     - subtitle "Subtitle" "字幕"
     - cea608 "CEA-608"

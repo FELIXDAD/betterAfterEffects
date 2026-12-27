@@ -54,7 +54,7 @@ impl Look<'_> {
             let Some(track) = t.tracks.get(row.track) else {
                 continue;
             };
-            let p = p.with_clip_rect(rows.halves[row.half].intersect(p.clip_rect()));
+            let p = p.with_clip_rect(rows.around(row).intersect(p.clip_rect()));
             // (The line is on the side away from the middle.)
             let rect = match row.half {
                 0 => row.rect.with_min_y(row.rect.top() + 1.0),
@@ -76,7 +76,7 @@ impl Look<'_> {
     /// The gap that is selected.
     pub fn gap(&self, p: &Painter, rows: &Rows, track: usize, gap: TimeRange) {
         if let Some(row) = rows.of_track(track) {
-            let p = p.with_clip_rect(rows.halves[row.half].intersect(p.clip_rect()));
+            let p = p.with_clip_rect(rows.around(row).intersect(p.clip_rect()));
             let x = self.scale.x(gap.start)..=self.scale.x(gap.end);
             p.rect_filled(Rect::from_x_y_ranges(x, row.rect.y_range()), 0.0, GAP);
         }
@@ -95,7 +95,7 @@ impl Look<'_> {
             let Some(row) = rows.of_track(track) else {
                 continue;
             };
-            let p = p.with_clip_rect(rows.halves[row.half].intersect(p.clip_rect()));
+            let p = p.with_clip_rect(rows.around(row).intersect(p.clip_rect()));
             let row = row.rect.shrink2(vec2(0.0, 1.5));
             // (Its arms point into the clip.)
             let (x, into) = match edge {
@@ -117,6 +117,7 @@ impl Look<'_> {
     fn color(&self, clip: &Clip, kind: TrackKind, selected: bool) -> Color32 {
         let label = match (bae_edit::query::label(self.stage, clip), kind) {
             (0, TrackKind::Audio) => self.colors.sound,
+            (0, TrackKind::Caption) => self.colors.caption,
             (0, _) => self.colors.picture,
             (label, _) => label,
         };
@@ -245,19 +246,22 @@ impl Look<'_> {
         let at = pos2(seen.left() + text_from, body.top() + 8.0);
         let inside = p.with_clip_rect(seen.shrink2(vec2(3.0, 0.0)).intersect(p.clip_rect()));
         let font = FontId::proportional(11.0);
-        inside.text(
-            at,
-            Align2::LEFT_CENTER,
-            name,
-            font,
-            Color32::from_black_alpha(230),
-        );
+        let ink = match kind {
+            TrackKind::Caption => colors::TEXT_STRONG,
+            _ => Color32::from_black_alpha(230),
+        };
+        inside.text(at, Align2::LEFT_CENTER, name, font, ink);
     }
 
     /// The clip's own name, else its source's.
     fn name(&self, clip: &Clip) -> String {
         if !clip.name.is_empty() {
             return clip.name.clone();
+        }
+        if let Some(says) = &clip.caption {
+            // (No more of it than a wide clip has room for.)
+            let says = says.chars().take(200);
+            return says.map(|c| if c == '\n' { ' ' } else { c }).collect();
         }
         let Some(source) = &clip.source else {
             return String::new();

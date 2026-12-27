@@ -17,6 +17,7 @@ use egui::Ui;
 use serde_json::Value as Json;
 
 use crate::WORKSPACE;
+use crate::captions;
 use crate::dialogs::Dialogs;
 use crate::effects;
 use crate::export::{self, Exports};
@@ -28,14 +29,13 @@ use crate::still;
 // Covers in part: `pr:panel/audio-clip-effect-editor`, `pr:panel/audio-track-effect-editor`, `pr:panel/search`: only to be seen
 // Covers in part: `pr:panel/properties`, `pr:panel/metadata`, `pr:panel/lumetri-scopes`: only to be seen
 // Covers in part: `pr:panel/lumetri-color`, `pr:panel/events`, `pr:panel/graphics-templates`: only to be seen
-// Covers in part: `pr:panel/essential-sound`, `pr:panel/media-browser`, `pr:panel/text`: only to be seen
+// Covers in part: `pr:panel/essential-sound`, `pr:panel/media-browser`: only to be seen
 // Covers in part: `pr:panel/progress`: only to be seen
 // Covers in part: `pr:panel/audio-track-mixer`, `pr:PR-AUD-007`: no inputs and outputs, no effects and sends, no automation
 // Covers in part: `pr:panel/audio-clip-mixer`, `pr:PR-AUD-006`: no keyframes written while it plays
 bae_ui_panels::tables!(tables);
 
 /// The window of that name.
-#[cfg(test)]
 pub(crate) fn table(id: &str) -> &'static table::Window {
     tables().get(id).expect("there is one")
 }
@@ -267,6 +267,15 @@ pub(crate) fn register(
             if program.lock().switched(action).is_some() {
                 let session = program.clone();
                 item = item.checked_when(move |_| session.lock().switched(action) == Some(true));
+            } else if let Some(what @ ("show_all" | "hide_all" | "show_active")) =
+                how.get("what").and_then(|w| w.as_str())
+            {
+                let (session, what) = (program.clone(), what.to_owned());
+                item = item.checked_when(move |_| {
+                    let session = session.lock();
+                    let shown = session.timeline().and_then(|t| captions::shown(t));
+                    shown == Some(what.as_str())
+                });
             } else if let Some(of) = of.flatten() {
                 let (session, sound) = (program.clone(), of == "audio");
                 item = item

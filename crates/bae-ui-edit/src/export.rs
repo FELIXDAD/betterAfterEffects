@@ -222,7 +222,7 @@ fn usual_rate(preset: &str, size: [u32; 2], rate: FrameRate) -> f64 {
 }
 
 /// As a file can be called on every computer.
-fn file_name(name: &str) -> String {
+pub(crate) fn file_name(name: &str) -> String {
     let good = |c: char| !(c.is_control() || r#"<>:"/\|?*"#.contains(c));
     let name: String = name.chars().filter(|c| good(*c)).collect();
     let name = name.trim().trim_end_matches('.');
@@ -240,7 +240,7 @@ fn free(folder: &Path, name: &str, ext: &str) -> PathBuf {
 }
 
 /// Where films go while nobody says: beside the project, else where the computer keeps them.
-fn usual_folder(resources: &Resources) -> PathBuf {
+pub(crate) fn usual_folder(resources: &Resources) -> PathBuf {
     let project = resources.get::<ProjectFile>().and_then(|p| p.get());
     let beside = project.and_then(|p| Some(p.parent()?.to_owned()));
     let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"));

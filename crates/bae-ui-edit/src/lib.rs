@@ -6,6 +6,7 @@
 //! layout below.
 
 mod actions;
+mod captions;
 mod controls;
 mod craft;
 mod dialogs;
@@ -24,6 +25,7 @@ mod session;
 mod still;
 #[cfg(test)]
 mod tests;
+mod text;
 mod timecode;
 mod timeline;
 mod times;
@@ -221,6 +223,14 @@ impl AppModule for EditUiModule {
                 "edit_timecode" => PanelKind::new(*title, move |_| {
                     Box::new(times::TimesPanel::new(session.clone()))
                 }),
+                // Covers in part: `pr:PR-GFX-012`: the captions only, no transcript and no graphics
+                // Covers in part: `pr:panel/text`: the captions only
+                captions::TEXT => PanelKind::new(*title, move |_| {
+                    let side = text::Text::new(session.clone());
+                    let window = windows::table(captions::TEXT);
+                    Box::new(bae_ui_panels::table::TablePanel::new(window, side))
+                })
+                .edits_project(),
                 // Covers in part: `pr:PR-AUD-010`: only stereo, no solo, no valleys
                 // Covers in part: `pr:panel/audio-meters`: no solo, no valleys
                 "edit_meters" => PanelKind::new(*title, move |_| {
