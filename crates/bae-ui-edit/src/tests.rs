@@ -1076,6 +1076,7 @@ fn labels_of_clips() {
     bae_motion::register_commands(&mut b.commands);
     b.film(0.0, 3.0);
     b.film(3.0, 6.0);
+    b.plain();
     let labels = |b: &Bench| -> Vec<usize> {
         let t = b.timeline();
         let clips = t.tracks.iter().flat_map(|t| t.clips());
