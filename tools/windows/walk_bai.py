@@ -28,6 +28,8 @@ WORDS = {
               "Color": "颜色", "Gradient": "渐变", "Stroke": "描边", "Swatches": "色板", "Evening": "傍晚",
               "Expand": "展开", "Select": "选择", "Fill": "填色", "Export": "导出", "Export As...": "导出为...",
               "Export Options": "导出选项", "Place...": "置入...",
+              "Find And Replace...": "查找和替换...", "Replace & Find": "替换和查找", "Find:": "查找：",
+              "Replace With:": "替换为：", "Replace": "替换", "Done": "完成",
               "Arrange": "排列", "Stylize": "风格化", "Drop Shadow...": "投影...", "Drop Shadow": "投影",
               "Appearance": "外观", "Export for Screens...": "导出为多种屏幕所用格式...",
               "Export for Screens": "导出为多种屏幕所用格式",
@@ -476,6 +478,32 @@ def alone(w):
     w.step("panel_attributes", w.open_panel("Attributes") and w.rect("Overprint Fill"), "Window > Attributes")
 
 
+def finds(w):
+    """Edit > Find And Replace, on the one text there is."""
+    asked = w.menu("Edit", "Find And Replace...")
+    w.step("find_asks", asked and w.rect("Replace & Find"), "Edit > Find And Replace has buttons of its own, and Done")
+    for field, letters in [("Find:", "bai"), ("Replace With:", "you")]:
+        r = w.rect(field) or [0] * 4
+        # (The field is right of its name.)
+        w.hand.click((r[2] + 60, (r[1] + r[3]) / 2))
+        w.settle(0.5)
+        write(letters)
+    press("Enter")
+    w.settle()
+    w.step("found", w.rect("Replace & Find"), "Enter: the letters are marked on the canvas, the dialog is open")
+    w.hand.click(w.middle("Replace") or w.canvas(0.99, 0.99))
+    w.settle()
+    w.step("replaced", "Hello you" in w.tree(), "Replace: the text says the other word")
+    w.hand.click(w.middle("Done") or w.canvas(0.99, 0.99))
+    w.settle()
+    w.step("find_done", not w.rect("Replace & Find"), "Done: the word is selected in its text")
+    press("Esc")
+    w.settle()
+    press("Ctrl+Z")
+    w.settle()
+    w.step("replaced_back", "Hello BAI" in w.tree(), "Ctrl+Z: the word that was there")
+
+
 def walk(w, saved, project):
     hand = w.hand
     w.step("empty", w.rect("Type"), "the Home screen, and the menus have Illustrator's names")
@@ -546,6 +574,8 @@ def walk(w, saved, project):
     press("Ctrl+Z")
     w.settle()
     w.step("delete", gone == 0 and w.count("ArtText") == 1, f"Delete: {gone} texts; Ctrl+Z: {w.count('ArtText')}")
+
+    finds(w)
 
     w.step("panels", w.rect("Layers") and w.rect("Properties"), "Layers and Properties are there")
 

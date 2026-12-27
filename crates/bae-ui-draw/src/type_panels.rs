@@ -78,6 +78,13 @@ pub fn texts(stage: &Stage, art: &PrimPath, out: &mut Vec<PrimPath>) {
     }
 }
 
+/// `family` is the first of those that were used last.
+pub fn used_now(recent: &mut Vec<String>, family: String) {
+    recent.retain(|f| *f != family);
+    recent.insert(0, family);
+    recent.truncate(10);
+}
+
 /// Gives the texts that are selected another style, or what is typed, or what is typed next.
 pub fn restyle(cx: &mut PanelContext<'_>, state: &mut DrawState, change: Json, paragraph: bool) {
     if state.typed.is_some() {
@@ -348,12 +355,7 @@ impl Side for TypeSide {
         let recent = || (20.0, self.state.lock().recent_fonts.clone());
         let picked = fonts::family_menu(&field, ui.id().with("fonts"), &name, false, recent);
         if let Some((family, face)) = picked {
-            {
-                let recent = &mut self.state.lock().recent_fonts;
-                recent.retain(|f| *f != family);
-                recent.insert(0, family);
-                recent.truncate(10);
-            }
+            used_now(&mut self.state.lock().recent_fonts, family);
             self.change(cx, json!({ "font": face }), Step::Done);
         }
         true

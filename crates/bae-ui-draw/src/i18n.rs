@@ -18,6 +18,7 @@ const ALL: &[Words] = &[
     crate::edits::ZH,
     crate::effects::ZH,
     crate::export::ZH,
+    crate::find::ZH,
     crate::info::ZH,
     crate::layers::ZH,
     crate::links::ZH,

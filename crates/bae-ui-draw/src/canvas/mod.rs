@@ -366,6 +366,16 @@ impl Canvas {
         let mut state = shared.lock();
         let state = &mut *state;
         shapes::follow_paint(state, cx.stage);
+        if state.finding.enters && self.letters.is_open() {
+            // (The next frame has it in the project.)
+            self.letters.finish(cx, state);
+            ui.ctx().request_repaint();
+        } else if std::mem::take(&mut state.finding.enters)
+            && let Some(found) = state.finding.found.take()
+        {
+            self.letters.go_to(cx.stage, state, found);
+            state.tool = Tool::Type;
+        }
         let tool = state.tool;
         if tool != self.used {
             // (Another tool was chosen while something was dragged: nothing comes of that.)
@@ -562,6 +572,9 @@ impl Canvas {
                     (self.gradients).paint(&painter, stage, screen, state);
                 }
             }
+        }
+        if let Some(found) = &state.finding.found {
+            letters::mark(ui, stage, found, screen, self.area);
         }
         state.partly = direct && self.direct.is_partly();
         state.anchors = match direct {

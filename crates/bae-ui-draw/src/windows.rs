@@ -11,8 +11,8 @@ use bae_ui::dialog::DialogHost;
 use bae_ui::i18n;
 use bae_ui::{Invocation, Panel, PanelContext, PanelKind};
 use bae_ui_panels::table::{
-    DialogSide, Is, Menus, Part, Place, Side, Step, TableDialogs, TablePanel, Unit, Value, Values,
-    Window,
+    DialogSide, Is, Listed, Menus, Part, Place, Row, Side, Step, TableDialogs, TablePanel, Unit,
+    Value, Values, Window,
 };
 use serde_json::{Map, Value as Json, json};
 
@@ -168,6 +168,7 @@ impl DialogSide for Dialogs {
             && !crate::symbols::is_missing(window.id, control.id)
             && !crate::effects::is_missing(window.id, control.id)
             && !crate::screens::is_missing(window.id, control.id)
+            && !crate::find::is_missing(window.id, control.id)
             && !crate::tool_options::is_missing(window, control.id)
     }
 
@@ -179,15 +180,33 @@ impl DialogSide for Dialogs {
         crate::tidy::opens(cx, window, values);
         crate::effects::opens(cx, window, values);
         crate::screens::opens(cx, window, values);
+        crate::find::opens(cx, window, values);
         crate::tool_options::opens(cx, window, values);
     }
 
     fn takes(&self, button: &Part) -> bool {
-        crate::screens::takes(button.id)
+        crate::screens::takes(button.id) || crate::find::takes(button.id)
     }
 
     fn press(&self, cx: &mut PanelContext<'_>, button: &Part, values: &mut Values) {
         crate::screens::press(cx, button.id, values);
+        crate::find::press(cx, button.id, values);
+    }
+
+    fn closed(&self, cx: &mut PanelContext<'_>, window: &Window, values: &Values) {
+        crate::find::closed(cx, window, values);
+    }
+
+    fn rows(&self, cx: &PanelContext<'_>, list: &Part, values: &Values) -> usize {
+        crate::find::rows(cx, list, values)
+    }
+
+    fn row(&self, cx: &PanelContext<'_>, list: &Part, i: usize, values: &Values) -> Row {
+        crate::find::row(cx, list, i, values)
+    }
+
+    fn listed(&self, _: &mut PanelContext<'_>, list: &Part, did: Listed, values: &mut Values) {
+        crate::find::listed(list, did, values);
     }
 
     fn own(
@@ -223,6 +242,9 @@ impl DialogSide for Dialogs {
         }
         if command == crate::symbols::RUN {
             return crate::symbols::runs(cx, &values);
+        }
+        if crate::find::is_smart(command) {
+            return crate::find::runs(cx, &values);
         }
         if command == crate::export::RUN {
             return crate::export::runs(window.id, &values);
@@ -283,6 +305,7 @@ impl DialogSide for Dialogs {
         }
         crate::tidy::ran(cx, does);
         crate::effects::ran(cx, does);
+        crate::find::ran(cx, does);
         if does.id == "art.create" {
             let state = state::of(cx.resources);
             crate::canvas::shapes::select_new(cx, &mut state.lock(), &does.params);
@@ -414,6 +437,9 @@ pub fn register(app: &mut AppBuilder) {
             true => item.and_when(|cx| crate::edits::can_again(&state::of(cx.resources).lock())),
             false => item,
         };
+        if id == crate::find::NEXT {
+            return item.and_when(|cx| crate::find::can_go_on(&state::of(cx.resources).lock()));
+        }
         if id == crate::export::EXPORT_SELECTION {
             return item.and_when(|cx| crate::objects::has_selection(cx.stage, cx.resources));
         }

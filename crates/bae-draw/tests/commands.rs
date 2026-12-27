@@ -2768,3 +2768,68 @@ fn two_people_and_a_symbol() {
     let all = seen_through(&a, &drawing);
     assert!(all["a"].iter().all(|r| wide(r) == 2000), "only their own");
 }
+
+/// Letters, fonts and marks are changed in all texts at once, but not in what is hidden or locked.
+#[test]
+fn texts_get_other_letters_fonts_and_marks() {
+    let mut me = Person::new("me");
+    let made = me.run("drawing.create", json!({}));
+    let flag = |v: bool| json!({"type": "bool", "value": v});
+    let text = |what: &str, font: &str, set: Json| {
+        let source = TextDocument::new(what, font, 12.0);
+        json!({"kind": "text", "at": [0.0, 0.0], "source": source, "set": set})
+    };
+    let objects = json!([
+        text("Red and red...", "ArialMT", json!({})),
+        text("a red one", "Courier", json!({"locked": flag(true)})),
+        {"kind": "group", "objects": [text("\"redder\"", "ArialMT", json!({}))]},
+        text("red", "ArialMT", json!({"visible": flag(false)})),
+    ]);
+    let new = json!({"within": made["layer"], "objects": objects});
+    let paths = me.run("art.create", new)["paths"].clone();
+    let layer = p(&made["layer"]);
+    let all = |me: &Person| {
+        let texts = bae_draw::find::texts(&me.stage, &layer, true, true).into_iter();
+        let docs = texts.filter_map(|t| bae_draw::find::document(&me.stage, &t));
+        docs.collect::<Vec<_>>()
+    };
+    let said = |me: &Person| {
+        let all = all(me).into_iter().map(|doc| doc.text);
+        all.collect::<Vec<_>>().join("|")
+    };
+    let was = said(&me);
+    let mut look = json!({"within": made["path"], "find": "red", "replace": "blue"});
+    let out = me.run("art.replace_text", look.clone());
+    assert_eq!(said(&me), "blue and blue...|a red one|\"blueder\"|red");
+    assert_eq!(
+        (&out["count"], out["paths"].as_array().unwrap().len()),
+        (&json!(3), 2)
+    );
+    me.undo();
+    assert_eq!(said(&me), was, "one step");
+    for option in ["case", "whole", "hidden", "locked"] {
+        look[option] = json!(true);
+    }
+    me.run("art.replace_text", look);
+    assert_eq!(said(&me), "Red and blue...|a blue one|\"redder\"|blue");
+    me.undo();
+    assert!(
+        me.tries(
+            "art.replace_text",
+            json!({"within": made["path"], "find": ""})
+        )
+        .is_err()
+    );
+
+    let marks = json!({"objects": [made["layer"]], "quotes": true, "ellipses": true});
+    me.run("art.smart_punctuation", marks);
+    assert_eq!(said(&me), "Red and red…|a red one|“redder”|red");
+    let fonts = json!({"objects": [made["layer"]], "from": "ArialMT", "to": "Helvetica"});
+    let out = me.run("art.replace_font", fonts);
+    assert_eq!(out["count"], json!(2));
+    let has: Vec<String> = all(&me).into_iter().map(|doc| doc.style.font).collect();
+    assert_eq!(has, ["Helvetica", "Courier", "Helvetica", "ArialMT"]);
+    // What is locked is not changed by asking for it itself.
+    let locked = json!({"objects": [paths[1]], "from": "Courier", "to": "ArialMT"});
+    assert!(me.tries("art.replace_font", locked).is_err());
+}

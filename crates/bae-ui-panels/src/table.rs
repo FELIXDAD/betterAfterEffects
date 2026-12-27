@@ -89,6 +89,9 @@ pub struct Window {
     pub runs: Option<&'static str>,
     /// It has a Preview checkbox.
     pub preview: bool,
+    /// Its own buttons do everything while it stays open: at the bottom is only Done, and Enter
+    /// presses the first of them.
+    pub done: bool,
     /// The width of its contents; 0: as the controls need.
     pub wide: f32,
     /// How far from one tool to the next, and a single column of them is in the middle; 0: as

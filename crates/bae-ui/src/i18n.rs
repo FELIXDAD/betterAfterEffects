@@ -333,6 +333,7 @@ const ZH: &[(&str, &str)] = &[
     ("None", "无"),
     ("OK", "确定"),
     ("Cancel", "取消"),
+    ("Done", "完成"),
     ("Language", "语言"),
     // Color Picker (`color_picker`); AE's picker labels H/S/B/R/G/B by letter,
     // the full names are for screen readers.

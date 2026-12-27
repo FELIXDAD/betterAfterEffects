@@ -11,6 +11,7 @@ mod cut;
 mod drawing;
 mod effect;
 mod expand;
+mod find;
 mod guides;
 mod live;
 mod look;
@@ -93,6 +94,9 @@ pub fn register_commands(to: &mut CommandRegistry) -> Result<(), CommandError> {
     to.register(text::SetArtText)?;
     to.register(text::SetArtTextStyle)?;
     to.register(text::TypeOnPath)?;
+    to.register(find::ReplaceText)?;
+    to.register(find::ReplaceFont)?;
+    to.register(find::SmartPunctuation)?;
     to.register(outlines::CreateOutlines)?;
     to.register(expand::ExpandAppearance)?;
     to.register(paths::JoinPaths)?;

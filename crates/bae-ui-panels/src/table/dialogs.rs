@@ -70,6 +70,9 @@ pub trait DialogSide: Send + Sync + 'static {
     /// A button of the dialog that does not end it, if it [takes](DialogSide::takes) it.
     fn press(&self, _: &mut PanelContext<'_>, _: &Part, _: &mut Values) {}
 
+    /// A dialog that has only Done was closed.
+    fn closed(&self, _: &mut PanelContext<'_>, _: &Window, _: &Values) {}
+
     /// Whether [`DialogSide::press`] takes this button, or [`DialogSide::listed`] what is done
     /// with this list.
     fn takes(&self, _: &Part) -> bool {
@@ -264,7 +267,7 @@ impl DialogHost for TableDialogs {
         });
         let works = window.runs.is_some_and(|c| side.knows(c));
         let command = |cx: &PanelContext<'_>, values: &Values, ended: Option<&str>| {
-            let command = window.runs.filter(|_| works)?;
+            let command = window.runs.filter(|_| works && !window.done)?;
             let mut all = Map::new();
             all.extend(values.iter().map(|(id, v)| ((*id).to_owned(), v.json())));
             all.extend(ended.map(|id| (id.to_owned(), json!(true))));
@@ -291,7 +294,10 @@ impl DialogHost for TableDialogs {
                 });
                 ui.add_space(8.0);
             }
-            dialog::buttons(ui, can)
+            match window.done {
+                true => dialog::done_button(ui),
+                false => dialog::buttons(ui, can),
+            }
         });
         let outcome = match outcome {
             Some(_) if ended.is_some() => Outcome::Ok,
@@ -300,6 +306,26 @@ impl DialogHost for TableDialogs {
             None => Outcome::Cancel,
         };
         state.preview = preview;
+        if window.done {
+            let mut first = None;
+            window.each(&mut |p| first = first.or((p.kind == Kind::Button).then_some(p)));
+            match outcome {
+                Outcome::Cancel => {
+                    side.closed(cx, window, values);
+                    let values = open.values.unwrap_or_default();
+                    state.last.insert(window.id, values);
+                    return;
+                }
+                Outcome::Ok if works => {
+                    if let Some(button) = first {
+                        side.press(cx, button, values);
+                    }
+                }
+                _ => {}
+            }
+            state.open = Some(open);
+            return;
+        }
         match (outcome, command(cx, values, ended)) {
             (Outcome::Ok, Some(does)) => {
                 side.ran(cx, &does);

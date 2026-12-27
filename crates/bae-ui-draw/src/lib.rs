@@ -15,6 +15,7 @@ mod documents;
 mod edits;
 mod effects;
 mod export;
+mod find;
 mod gradient;
 mod i18n;
 mod info;
@@ -209,6 +210,7 @@ fn handled(action: &str) -> bool {
         || files.contains(&action)
         || export::ACTIONS.contains(&action)
         || effects::ACTIONS.contains(&action)
+        || action == find::NEXT
         || objects::all_items().any(|i| i.id == action)
 }
 
@@ -227,6 +229,7 @@ impl ActionHandler for Views {
             .chain(effects::ACTIONS.iter().copied())
             .chain([
                 canvas::REOPEN,
+                find::NEXT,
                 open::OPEN,
                 open::PLACE,
                 save::SAVE,
@@ -258,6 +261,7 @@ impl ActionHandler for Views {
             || export::act(&action.id, &action.params, cx)
             || edits::act(&action.id, cx)
             || effects::act(&action.id, cx)
+            || find::act(&action.id, cx)
             || tool_options::act(&action.id, &action.params, cx)
         {
             // (Done.)

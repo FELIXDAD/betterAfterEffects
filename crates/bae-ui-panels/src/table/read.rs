@@ -240,6 +240,7 @@ fn window(line: &Line, inside: &[Line], drawn: &Drawings) -> At<Window> {
     let mut line = line.clone();
     let runs = line.take("runs");
     let preview = line.flag("preview");
+    let done = line.flag("done");
     let wide = line.number("wide").map_err(at)?.unwrap_or(0.0) as f32;
     let cell = match place {
         Place::Panel => line.number("cell").map_err(at)?.unwrap_or(0.0) as f32,
@@ -256,6 +257,7 @@ fn window(line: &Line, inside: &[Line], drawn: &Drawings) -> At<Window> {
         title,
         runs,
         preview,
+        done,
         wide,
         cell,
         keys: Default::default(),

@@ -109,6 +109,7 @@ pub struct DrawState {
     pub wand: crate::canvas::wand::Likeness,
     pub tool_options: crate::tool_options::ToolOptions,
     pub wand_from: Option<egui::Pos2>,
+    pub finding: crate::find::Finding,
     /// The canvas is to show this one in its middle.
     pub go_to: Option<PrimPath>,
     /// The style of the warp a line of the menu asked for.
@@ -212,6 +213,7 @@ impl Default for DrawState {
             wand: Default::default(),
             tool_options: Default::default(),
             wand_from: None,
+            finding: Default::default(),
             go_to: None,
             edited: None,
             warp: None,

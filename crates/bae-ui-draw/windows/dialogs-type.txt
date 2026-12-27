@@ -53,50 +53,59 @@ dialog ai.type_on_path "Type on a Path Options" "路径文字选项" runs=text.p
   number spacing "Spacing:" "间距：" -36..36 in=pt decimals=3
   check flip "Flip" "翻转"
 
-dialog ai.find_replace "Find And Replace" "查找和替换" runs=text.replace_all wide=360
-  text find "Find:" "查找："
-  text replace "Replace With:" "替换为："
-  check case "Match Case" "区分大小写"
-  check whole "Find Whole Word" "全字匹配"
-  check backwards "Search Backwards" "向后搜索"
-  check hidden "Check Hidden Layers" "检查隐藏图层"
-  check locked "Check Locked Layers" "检查锁定图层"
+dialog ai.find_replace "Find And Replace" "查找和替换" runs=art.replace_text done wide=440
   row
-    button find_next "Find Next" "查找下一个"
-    button replace_one "Replace" "替换"
-    button replace_find "Replace & Find" "替换和查找"
-    button replace_all "Replace All" "全部替换"
+    column
+      text find "Find:" "查找："
+      text replace "Replace With:" "替换为："
+      row
+        column
+          check case "Match Case" "区分大小写"
+          check whole "Find Whole Word" "全字匹配"
+          check backwards "Search Backwards" "向后搜索"
+        column
+          check hidden "Check Hidden Layers" "检查隐藏图层"
+          check locked "Check Locked Layers" "检查锁定图层"
+    column wide=116
+      button find_next "Find" "查找" wide=116
+      button replace_one "Replace" "替换" wide=116
+      button replace_find "Replace & Find" "替换和查找" wide=116
+      button replace_all "Replace All" "全部替换" wide=116
 
-dialog ai.find_font "Find/Replace Font" "查找/替换字体" runs=text.replace_font wide=380
-  note "Fonts in Document" "文档中的字体"
-  own document_fonts "Fonts in Document" "文档中的字体" high=110
-  choice from "Replace With Font From:" "替换字体来自：" is=document
-    - document "Document" "文档"
-    - recent "Recent" "最近使用"
-    - system "System" "系统"
-  own fonts "Fonts" "字体" high=110
+dialog ai.find_font "Find/Replace Font" "查找/替换字体" runs=art.replace_font done wide=440
   row
-    button find "Find" "查找"
-    button change "Change" "更改"
-    button change_all "Change All" "全部更改"
-    button save_list "Save List..." "存储列表..."
+    column
+      note "Fonts in Document" "文档中的字体"
+      list document_fonts "Fonts in Document" "文档中的字体" high=94
+        - font "Font" "字体" bare
+      choice from "Replace With Font From:" "替换字体来自：" is=recent
+        - document "Document" "文档"
+        - recent "Recent" "最近使用"
+        - system "System" "系统"
+      list fonts "Fonts" "字体" high=130
+        - font "Font" "字体" bare
+    column wide=122
+      button find_font "Find" "查找" wide=122
+      button change_font "Change" "更改" wide=122
+      button change_all_fonts "Change All" "全部更改" wide=122
+      button save_list "Save List..." "存储列表..." wide=122
 
 dialog ai.missing_fonts "Missing Fonts" "缺少字体" runs=text.resolve_fonts wide=380
   own list "Missing Fonts" "缺少的字体" high=140
   row
     button find "Find Fonts..." "查找字体..."
 
-dialog ai.smart_punctuation "Smart Punctuation" "智能标点" runs=text.smart_punctuation
+dialog ai.smart_punctuation "Smart Punctuation" "智能标点" runs=art.smart_punctuation
   group "Replace Punctuation" "替换标点"
     check ligature_ff "ff, fi, ffi Ligatures" "ff、fi、ffi 连字" is=on
     check ligature_fl "ff, fl, ffl Ligatures" "ff、fl、ffl 连字" is=on
     check quotes "Smart Quotes (“ ”)" "智能引号（“ ”）" is=on
     check spaces "Smart Spaces (. )" "智能空格（. ）" is=on
     check dashes "En, Em Dashes (--)" "全角、半角破折号（--）" is=on
-    check ellipses "Ellipses (...)" "省略号（...）" is=on
+    check ellipses "Ellipses (...)" "省略号（...）"
     check fractions "Expert Fractions" "专业分数符号"
   group "Replace In" "替换范围"
-    radio where "Replace In:" "替换范围：" is=document down
+    radio where "Replace In:" "替换范围：" is=selection down
       - selection "Selected Text Only" "仅所选文本"
       - document "Entire Document" "整个文档"
   check report "Report Results" "报告结果" is=on

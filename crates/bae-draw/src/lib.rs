@@ -13,6 +13,7 @@
 
 pub mod commands;
 pub mod effects;
+pub mod find;
 pub mod fit;
 pub mod letters;
 pub mod look;

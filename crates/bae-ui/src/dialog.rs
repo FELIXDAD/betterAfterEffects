@@ -403,6 +403,19 @@ pub fn button_row(ui: &mut Ui, ok_enabled: bool, ok: &str, cancel: &str) -> Outc
     out
 }
 
+/// Done alone at the bottom right, for a dialog whose own buttons do things while it stays open.
+/// `Cancel`: that or Esc; `Ok`: Enter, which is for the first of those.
+pub fn done_button(ui: &mut Ui) -> Outcome {
+    ui.add_space(9.0);
+    let row = vec2(ui.available_width(), CONTROL_H);
+    let layout = Layout::right_to_left(Align::Center);
+    let done = ui.allocate_ui_with_layout(row, layout, |ui| pill(ui, tr("Done"), true, true));
+    match done.inner.clicked() {
+        true => Outcome::Cancel,
+        false => keys(ui.ctx(), true),
+    }
+}
+
 /// AE 26's round dialog button: the default one (OK) solid blue with white
 /// text, the others outlined. 24 pt high, at least 53 wide.
 pub fn pill(ui: &mut Ui, label: &str, default: bool, enabled: bool) -> egui::Response {

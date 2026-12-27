@@ -24,6 +24,7 @@ use egui::{Color32, CursorIcon, Id, Pos2, Stroke, StrokeKind, Ui};
 use serde_json::{Value as Json, json};
 
 use super::select::REACH;
+use crate::find::Found;
 use crate::i18n::tr;
 use crate::state::{DrawState, Typed};
 use crate::tools::Tool;
@@ -367,6 +368,20 @@ impl Open {
     }
 }
 
+/// What was found in a text looks as if it was selected there.
+pub fn mark(ui: &Ui, stage: &Stage, found: &Found, screen: Screen, area: egui::Rect) {
+    let Some(mut open) = Open::there(stage, &found.art) else {
+        return;
+    };
+    open.lay_out(ui.ctx());
+    open.typing.selection = Some(found.range.clone());
+    let p = ui.painter().with_clip_rect(area);
+    let (typing, letters) = (&open.typing, open.letters());
+    open.placed(screen, |place| {
+        typing.paint(ui, &p, place, letters, None, COLOR, Stroke::NONE);
+    });
+}
+
 impl Letters {
     pub fn is_open(&self) -> bool {
         self.open.is_some()
@@ -379,6 +394,16 @@ impl Letters {
         if let Some(open) = self.open.take() {
             open.done(cx, state);
         }
+    }
+
+    /// Types in the text where something was found, and has that selected.
+    pub fn go_to(&mut self, stage: &Stage, state: &mut DrawState, found: Found) {
+        let Some(mut open) = Open::there(stage, &found.art) else {
+            return;
+        };
+        open.typing.select(found.range.start, found.range.end);
+        state.select(vec![found.art]);
+        self.open = Some(open);
     }
 
     /// Types in `art`, with the caret where `at` is.

@@ -25,7 +25,7 @@ dialog ai.offset_path "Offset Path" "偏移路径" runs=art.offset_path preview 
 | 写法 | 是什么 |
 |---|---|
 | `panel` | 停靠的面板 |
-| `dialog` | 对话框，自带“确定”“取消”。`runs=命令`：确定时运行；`preview`：带“预览”；`wide=`：内容多宽 |
+| `dialog` | 对话框，自带“确定”“取消”。`runs=命令`：确定时运行；`preview`：带“预览”；`done`：底部只有“完成”，对话框自己的按钮做事时它一直开着，回车等于按第一个按钮；`wide=`：内容多宽 |
 | `bar` | 一行的选项栏 |
 
 **里面装别的**

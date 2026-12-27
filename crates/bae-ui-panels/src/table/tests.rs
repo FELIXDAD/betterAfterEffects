@@ -111,6 +111,10 @@ dialog test.offset "Offset Path" "偏移路径" runs=art.offset_path preview wid
   number miter_limit "Miter limit:" "斜接限制：" 1..500 is=4 when=joins:miter
   button copy "Copy" "复制" ends
 
+dialog test.find "Find" "查找" runs=art.find done
+  text what "What:" "什么：" is=red
+  button next "Next" "下一个"
+
 bar test.bar "Options" "选项"
   number size "Size:" "大小：" 1..100
   choice joins "Joins:" "连接："
@@ -139,6 +143,7 @@ fn a_table_is_read_as_it_is_written() {
             ("test.list", Place::Panel),
             ("test.tools", Place::Panel),
             ("test.offset", Place::Dialog),
+            ("test.find", Place::Dialog),
             ("test.bar", Place::Bar)
         ]
     );
@@ -167,8 +172,8 @@ fn a_table_is_read_as_it_is_written() {
     assert_eq!(tables.get("test.tools").unwrap().cell, 32.0);
     let offset = tables.get("test.offset").unwrap();
     assert_eq!(
-        (offset.runs, offset.preview),
-        (Some("art.offset_path"), true)
+        (offset.runs, offset.preview, offset.done),
+        (Some("art.offset_path"), true, false)
     );
 }
 
@@ -693,6 +698,59 @@ fn a_dialog_runs_one_command_with_its_values() {
     let copies = Invocation::with_params("art.offset_path", copies);
     assert_eq!(all.last(), Some(&copies));
     assert!(!dialogs.is_open(&seen.resources));
+}
+
+/// Says what its button and its end were called with.
+struct Finds;
+
+impl DialogSide for Finds {
+    fn knows(&self, command: &str) -> bool {
+        command == "art.find"
+    }
+
+    fn takes(&self, button: &Part) -> bool {
+        button.id == "next"
+    }
+
+    fn press(&self, cx: &mut PanelContext<'_>, button: &Part, values: &mut Values) {
+        cx.invoke_with(button.id, values["what"].json());
+    }
+
+    fn closed(&self, cx: &mut PanelContext<'_>, _: &Window, values: &Values) {
+        cx.invoke_with("closed", values["what"].json());
+    }
+}
+
+#[test]
+fn a_dialog_stays_open_until_it_is_done() {
+    let dialogs = TableDialogs::new(tables(), Finds);
+    let mut seen = Seen::new();
+    let mut draw = |ui: &mut Ui, cx: &mut PanelContext<'_>| dialogs.ui(&ui.ctx().clone(), cx);
+    assert!(dialogs.open("test.find"));
+    for _ in 0..3 {
+        seen.frame(vec![], &mut draw);
+    }
+    assert!(
+        seen.named
+            .iter()
+            .all(|(name, ..)| name != "OK" && name != "Cancel")
+    );
+    let does = |id: &str, what: &str| [Invocation::with_params(id, json!(what))];
+    assert_eq!(seen.click("Next", &mut draw), does("next", "red"));
+    // (Enter is for the first button, with what was typed.)
+    seen.click("What:", &mut draw);
+    assert_eq!(seen.typed("blue", &mut draw), does("next", "blue"));
+    assert!(dialogs.is_open(&seen.resources));
+    assert_eq!(seen.click("Done", &mut draw), does("closed", "blue"));
+    assert!(!dialogs.is_open(&seen.resources));
+    // The next time with that.
+    assert!(dialogs.open("test.find"));
+    for _ in 0..3 {
+        seen.frame(vec![], &mut draw);
+    }
+    assert_eq!(seen.click("Next", &mut draw), does("next", "blue"));
+    let closed = seen.frame(vec![key(Key::Escape)], &mut draw);
+    assert_eq!(closed, does("closed", "blue"));
 }
 
 #[test]
