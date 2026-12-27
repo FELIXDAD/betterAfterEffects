@@ -575,6 +575,7 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 let mut params = json!({"clips": own, "up": up, "linked": false});
                 params[bae_model::UNDO_GROUP] = json!(group);
                 cx.invoke_with("clip.move", params);
+                session.moves();
             }
         }
         LIFT | TO_PLAYHEAD => {
