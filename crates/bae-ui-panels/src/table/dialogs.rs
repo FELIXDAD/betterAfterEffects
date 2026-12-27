@@ -32,6 +32,11 @@ pub trait DialogSide: Send + Sync + 'static {
         true
     }
 
+    /// As [`Side::has_choice`].
+    fn has_choice(&self, _: &Window, _: &Part, _: &str) -> bool {
+        true
+    }
+
     /// Whether what is selected has several values of this one: it is empty then, and stays out of
     /// what OK runs until somebody gives it one. Only asked where `values` has none.
     fn is_mixed(&self, _: &Window, _: &Part) -> bool {
@@ -215,6 +220,10 @@ impl Side for Draft<'_> {
 
     fn choices(&self, cx: &PanelContext<'_>, part: &Part) -> Option<Vec<(String, String)>> {
         self.side.choices(cx, part)
+    }
+
+    fn has_choice(&self, part: &Part, choice: &str) -> bool {
+        self.side.has_choice(self.window, part, choice)
     }
 
     fn unit(&self, cx: &PanelContext<'_>, name: &str) -> Unit {

@@ -15,7 +15,7 @@ use bae_vector::{
 
 use crate::place::{self, Placed};
 use crate::query::Shown;
-use crate::{look, query, shape};
+use crate::{look, query, shape, swatches};
 
 /// What this crate cannot make itself: letters need fonts, pictures their files. Where there is
 /// `None`, nothing is drawn.
@@ -502,22 +502,26 @@ impl<'s> Painter<'s> {
                 }))
             }
             Some(kind) => {
-                let swatch = || {
-                    let swatch = of("swatch")?.as_prim_ref()?;
-                    let view = self.stage.prim(swatch)?;
-                    self.color(view.value("color"), view.value("ink"))
+                let is = kind == "swatch";
+                let tint = if is { number("tint", 100.0) } else { 100.0 };
+                let tint = tint.clamp(0.0, 100.0) / 100.0;
+                let (color, ink) = swatches::color(self.stage, view, item);
+                // (Of inks there is less; of light more.)
+                let ink = match ink {
+                    Some(Value::FloatList(all)) => {
+                        Some(Value::FloatList(all.iter().map(|v| v * tint).collect()))
+                    }
+                    ink => ink,
                 };
+                let printed = ink.is_some();
                 let color = match kind {
-                    "swatch" => swatch(),
                     // (A pattern is grey until it is drawn.)
                     "pattern" => Some([0.5; 3]),
-                    _ => None,
+                    _ => self.color(color.as_ref(), ink.as_ref()),
                 };
-                let [r, g, b] = color
-                    .or_else(|| self.color(of("color"), of("ink")))
-                    .unwrap_or([0.0; 3]);
-                let tint = number("tint", 100.0).clamp(0.0, 100.0) / 100.0;
-                let [r, g, b] = [r, g, b].map(|v| (1.0 - (1.0 - v) * tint) as f32);
+                let [r, g, b] = color.unwrap_or([0.0; 3]);
+                let part = if printed { 1.0 } else { tint };
+                let [r, g, b] = [r, g, b].map(|v| (1.0 - (1.0 - v) * part) as f32);
                 let alpha = match of("color") {
                     Some(Value::Color([.., a])) => *a as f32,
                     _ => 1.0,

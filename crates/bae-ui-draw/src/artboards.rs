@@ -1,5 +1,5 @@
 //! The Artboards panel: all of the document in front, in their order.
-// Covers in part: `ai:panel/Adobe Artboard Palette`: new, delete, order, convert and options; no duplicating, names are written in the options, not compared with Illustrator in a window yet
+// Covers in part: `ai:panel/Adobe Artboard Palette`: new, delete, order, convert and options; no duplicating and dragging, names are written in the options, not compared with Illustrator in a window yet
 
 use bae_draw::place;
 use bae_draw::query::{self, ArtboardInfo};
@@ -22,6 +22,8 @@ pub struct Boards {
     /// Those that are chosen; the last of them is the active one.
     chosen: Vec<PrimPath>,
     at: Option<(u64, Option<PrimPath>)>,
+    /// One that was asked for: the canvas goes there when it is there.
+    new: Option<PrimPath>,
 }
 
 fn area(board: &ArtboardInfo) -> Rect {
@@ -59,6 +61,7 @@ impl Boards {
             boards: Vec::new(),
             chosen: Vec::new(),
             at: None,
+            new: None,
         }
     }
 
@@ -72,6 +75,17 @@ impl Boards {
             let all = all.filter_map(|b| query::artboard_info(stage, &b));
             self.boards = all.collect();
             self.at = at;
+        }
+        let new = self.new.as_ref();
+        let new = new.and_then(|new| self.boards.iter().find(|b| b.path == *new));
+        if let (Some(new), Some(drawing)) = (new, &self.drawing) {
+            let middle = area(new).center();
+            if let Some(look) = state.looks.get_mut(drawing) {
+                look.middle = [middle.x, middle.y];
+            }
+            state.choose_board(new.path.clone());
+            self.chosen = vec![new.path.clone()];
+            self.new = None;
         }
         let there = |p: &PrimPath| self.boards.iter().any(|b| b.path == *p);
         self.chosen.retain(there);
@@ -118,22 +132,13 @@ impl Boards {
         self.boards.iter().position(|b| b.path == *last)
     }
 
-    /// Those that are chosen one place up or down, in one step.
+    /// The chosen one a place up or down.
     fn shift(&self, cx: &mut PanelContext<'_>, down: bool) {
-        let mut at: Vec<usize> = (0..self.boards.len())
-            .filter(|i| self.chosen.contains(&self.boards[*i].path))
-            .collect();
-        if down {
-            at.reverse();
-        }
-        let group = UndoGroup::new();
-        for i in at {
-            let to = if down { i + 1 } else { i.wrapping_sub(1) };
-            if to < self.boards.len() {
-                let mut params = json!({"artboard": self.boards[i].path, "index": to});
-                params[UNDO_GROUP] = json!(group);
-                cx.invoke_with("artboard.update", params);
-            }
+        let Some(at) = self.at_chosen() else { return };
+        let to = if down { at + 1 } else { at.wrapping_sub(1) };
+        if to < self.boards.len() {
+            let params = json!({"artboard": self.boards[at].path, "index": to});
+            cx.invoke_with("artboard.update", params);
         }
     }
 }
@@ -152,8 +157,9 @@ impl Side for Boards {
             "delete" => can(any && self.chosen.len() < self.boards.len()),
             "delete_empty" | "rearrange" => can(self.boards.len() > 1),
             "options" | "rename" => can(!self.chosen.is_empty()),
-            "up" => can(any && !is_chosen(self.boards.first())),
-            "down" => can(any && !is_chosen(self.boards.last())),
+            // (One alone: AI-ARTBOARDS-016, 018.)
+            "up" => can(self.chosen.len() == 1 && !is_chosen(self.boards.first())),
+            "down" => can(self.chosen.len() == 1 && !is_chosen(self.boards.last())),
             "convert" => can(!self.rectangles(cx.stage).is_empty()),
             _ => Is::NotDone,
         }
@@ -170,7 +176,15 @@ impl Side for Boards {
                 let size = self.at_chosen().map(|i| self.boards[i].size);
                 let taken: Vec<String> = self.boards.iter().map(|b| b.name.clone()).collect();
                 let name = crate::names::free("Artboard {n}", &taken);
-                let params = json!({"drawing": drawing, "name": name, "size": size});
+                // Under the active one in the list, to the right of all on the canvas, which goes
+                // there (AI-ARTBOARDS-012, 031).
+                let index = self.at_chosen().map(|at| at + 1);
+                let prim = bae_draw::commands::new_name("artboard");
+                let folder = drawing.child(bae_draw::ARTBOARDS);
+                self.new = folder.and_then(|f| f.child(&prim)).ok();
+                let mut params = json!({"drawing": drawing, "name": name, "size": size});
+                params["index"] = json!(index);
+                params["prim"] = json!(prim);
                 cx.invoke_with("artboard.create", params);
             }
             "delete" => {
@@ -235,7 +249,7 @@ impl Side for Boards {
         }
     }
 
-    fn listed(&mut self, cx: &mut PanelContext<'_>, _: &Part, did: Listed) {
+    fn listed(&mut self, _: &mut PanelContext<'_>, _: &Part, did: Listed) {
         let path = |id: &String| PrimPath::new(id).ok();
         match did {
             Listed::Select(all) => {
@@ -244,10 +258,12 @@ impl Side for Boards {
                     self.state.lock().choose_board(last.clone());
                 }
             }
+            // (AI-ARTBOARDS-020, 038: it is seen whole.)
             Listed::Press(id) => {
                 if let Some(board) = path(&id) {
-                    self.state.lock().choose_board(board);
-                    cx.invoke("ai.artboard_options");
+                    let mut state = self.state.lock();
+                    state.choose_board(board);
+                    state.ask(crate::canvas::ids::FIT_ARTBOARD);
                 }
             }
             _ => {}
@@ -319,13 +335,42 @@ mod tests {
             });
             side.look(&desk.stage);
         };
+        // AI-ARTBOARDS-012 to 031: under the active one, to the right of all; the canvas goes there.
+        let look = |desk: &Desk| desk.state.lock().looks[&desk.drawing].middle;
+        let start = bae_ui_panels::view::Look {
+            zoom: 1.0,
+            middle: [960.0, 540.0],
+            turned: 0.0,
+        };
+        let drawing = desk.drawing.clone();
+        desk.state.lock().looks.insert(drawing, start);
         press(&mut desk, &mut side, "new");
         press(&mut desk, &mut side, "new");
         assert_eq!(side.boards.len(), 3);
         assert_eq!(side.boards[2].size, side.boards[0].size);
+        let places = |side: &Boards| side.boards.iter().map(|b| b.origin).collect::<Vec<_>>();
+        let line = [[0.0, 0.0], [1940.0, 0.0], [3880.0, 0.0]];
+        assert_eq!(places(&side), line);
+        assert_eq!(look(&desk), [4840.0, 540.0]);
+        let list = window.part("list").unwrap();
+        let ids: Vec<String> = side.boards.iter().map(|b| b.path.to_string()).collect();
+        desk.go(|cx| side.listed(cx, list, Listed::Select(vec![ids[0].clone()])));
+        assert_eq!(look(&desk), [4840.0, 540.0]);
+        press(&mut desk, &mut side, "new");
+        assert_eq!(places(&side), [line[0], [5820.0, 0.0], line[1], line[2]]);
+        assert_eq!(side.chosen, [side.boards[1].path.clone()]);
+        desk.undo();
+        side.look(&desk.stage);
+        assert_eq!(look(&desk), [6780.0, 540.0]);
+        // Two of them cannot go up or down.
+        let two = vec![ids[0].clone(), ids[2].clone()];
+        desk.go(|cx| side.listed(cx, list, Listed::Select(two)));
+        for id in ["up", "down"] {
+            let part = window.part(id).unwrap();
+            assert_eq!(desk.go(|cx| side.is(cx, part)), Is::Idle(None), "{id}");
+        }
         let first = names(&side);
         // The last one to the front, step by step.
-        let list = window.part("list").unwrap();
         let last = side.boards[2].path.to_string();
         desk.go(|cx| side.listed(cx, list, Listed::Select(vec![last.clone()])));
         assert_eq!(

@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use bae_model::{PrimPath, Stage};
-use bae_photo::query::{self, Layer, LayerKind};
+use bae_photo::query::{self, Layer, LayerKind, PhotoInfo};
 use bae_ui::i18n::tr;
 use bae_ui::icons::{self, Icon};
 use bae_ui::theme::color;
@@ -14,6 +14,7 @@ use egui::{Color32, Modifiers, Rect, Sense, Stroke, StrokeKind, Ui, pos2};
 use serde_json::json;
 
 use crate::state::{self, SharedPhoto};
+use crate::thumbs::Thumbs;
 
 pub const LAYERS: &str = "ps.layers";
 const FOOT: f32 = 26.0;
@@ -41,6 +42,8 @@ struct List {
     layers: HashMap<PrimPath, Layer>,
     photo: Option<PrimPath>,
     selected: Vec<PrimPath>,
+    info: Option<PhotoInfo>,
+    thumbs: Thumbs,
 }
 
 impl Layers {
@@ -52,6 +55,8 @@ impl Layers {
                 layers: HashMap::new(),
                 photo: None,
                 selected: Vec::new(),
+                info: None,
+                thumbs: Thumbs::default(),
             },
         }
     }
@@ -171,7 +176,7 @@ impl Side for Layers {
         cx.invoke_with("photo.update_layers", params);
     }
 
-    // Covers in part: `ps:panel/static.layers`: no thumbnails of what is in a layer, no filters, no styles, no linking, the menu does nothing yet
+    // Covers in part: `ps:panel/static.layers`: no filters, no styles, no linking, the menu does nothing yet
     fn own(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, control: &Part) -> bool {
         if control.id != "list" {
             return false;
@@ -184,6 +189,7 @@ impl Side for Layers {
         self.list.selected = selected;
         self.list.photo.clone_from(&photo);
         let Some(photo) = photo else { return true };
+        self.list.info = query::photo_info(cx.stage, &photo);
         let foot = Rect::from_min_max(pos2(whole.min.x, whole.max.y - FOOT), whole.max);
         let list = Rect::from_min_max(whole.min, pos2(whole.max.x, foot.min.y));
         ui.painter().hline(
@@ -230,7 +236,7 @@ impl List {
                 off,
                 color: label.unwrap_or(COLORS[0]),
                 clipped: layer.clipped.is_some(),
-                lacks: lacks(layer.kind),
+                lacks: lacks(layer.kind, query::has_pixels(stage, &path)),
                 pictures: 1 + usize::from(layer.mask.is_some()),
                 path: path.clone(),
             });
@@ -243,8 +249,53 @@ impl List {
     }
 }
 
-/// What is said of a layer that is not drawn yet.
-fn lacks(kind: LayerKind) -> Option<String> {
+impl List {
+    /// The canvas with what is in a layer or a mask, as large as fits.
+    fn thumb(
+        &mut self,
+        ui: &Ui,
+        cx: &PanelContext<'_>,
+        of: Option<&PrimPath>,
+        is_mask: bool,
+        at: Rect,
+    ) {
+        let (Some(info), Some(of)) = (&self.info, of) else {
+            return;
+        };
+        let [wide, high] = info.size.map(|v| v as f32);
+        let scale = (at.width() / wide).min(at.height() / high);
+        let at = Rect::from_center_size(at.center(), egui::vec2(wide, high) * scale);
+        let p = ui.painter();
+        if !is_mask {
+            squares(p, at);
+        }
+        if let Some(texture) = self.thumbs.of(ui, cx, info, of, is_mask) {
+            let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+            p.image(texture.id(), at, whole, Color32::WHITE);
+        }
+        let edge = Stroke::new(1.0, color::SEPARATOR);
+        p.rect_stroke(at, 0.0, edge, StrokeKind::Outside);
+    }
+}
+
+/// What is not there is seen as squares.
+fn squares(p: &egui::Painter, at: Rect) {
+    const SIDE: f32 = 4.0;
+    p.rect_filled(at, 0.0, Color32::WHITE);
+    let mut mesh = egui::Mesh::default();
+    let count = (at.size() / SIDE).ceil();
+    for y in 0..count.y as usize {
+        for x in (y % 2..count.x as usize).step_by(2) {
+            let from = at.min + egui::vec2(x as f32, y as f32) * SIDE;
+            let square = Rect::from_min_size(from, egui::Vec2::splat(SIDE)).intersect(at);
+            mesh.add_colored_rect(square, Color32::from_rgb(0xcc, 0xcc, 0xcc));
+        }
+    }
+    p.add(mesh);
+}
+
+/// What is said of a layer that is not drawn yet, or only as the file had it.
+fn lacks(kind: LayerKind, has_pixels: bool) -> Option<String> {
     let what = match kind {
         LayerKind::Pixels | LayerKind::Group | LayerKind::Artboard | LayerKind::Frame => {
             return None;
@@ -255,7 +306,11 @@ fn lacks(kind: LayerKind) -> Option<String> {
         LayerKind::Fill => "fill layers",
         LayerKind::Adjustment => "adjustments",
     };
-    Some(tr("Not shown yet: {list}").replace("{list}", tr(what)))
+    let says = match has_pixels {
+        true => "As it was in the file, not editable yet: {list}",
+        false => "Not shown yet: {list}",
+    };
+    Some(tr(says).replace("{list}", tr(what)))
 }
 
 pub fn kind_name(kind: LayerKind) -> &'static str {
@@ -279,6 +334,7 @@ impl LayerSide for List {
         if let Some(photo) = self.photo.clone() {
             self.add(stage, &photo, open, 0, [false; 2], &mut out);
         }
+        self.thumbs.keep(|path| stage.prim(path).is_some());
         out
     }
 
@@ -366,12 +422,13 @@ impl LayerSide for List {
         }
     }
 
-    fn picture(&mut self, ui: &Ui, _: &mut PanelContext<'_>, row: &Row, n: usize, at: Rect) {
+    fn picture(&mut self, ui: &Ui, cx: &mut PanelContext<'_>, row: &Row, n: usize, at: Rect) {
         let p = ui.painter();
-        let kind = self.layers.get(&row.path).map(|l| l.kind);
-        let edge = Stroke::new(1.0, color::SEPARATOR);
+        let layer = self.layers.get(&row.path);
+        let kind = layer.map(|l| l.kind);
         if n == 1 {
-            p.rect(at, 0.0, Color32::WHITE, edge, StrokeKind::Inside);
+            let mask = layer.and_then(|l| l.mask.clone());
+            self.thumb(ui, cx, mask.as_ref(), true, at);
             return;
         }
         let icon = match kind {
@@ -384,9 +441,7 @@ impl LayerSide for List {
         };
         match icon {
             Some(icon) => icons::paint(p, at.shrink(at.width() * 0.2), icon, color::ICON),
-            None => {
-                p.rect(at, 0.0, color::PANEL, edge, StrokeKind::Inside);
-            }
+            None => self.thumb(ui, cx, Some(&row.path), false, at),
         }
     }
 
@@ -417,6 +472,10 @@ pub const ZH: &[(&str, &str)] = &[
     ("Smart Object", "智能对象"),
     ("Frame", "图框"),
     ("Not shown yet: {list}", "还不显示：{list}"),
+    (
+        "As it was in the file, not editable yet: {list}",
+        "照文件里的样子显示，还不能改：{list}",
+    ),
     ("type", "文字"),
     ("shapes", "形状"),
     ("smart objects", "智能对象"),

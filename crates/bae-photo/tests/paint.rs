@@ -330,3 +330,24 @@ fn pixels_that_are_made_already_are_put_there() {
     desk.run("photo.put_pixels", nothing);
     assert_eq!(desk.pixel([100, 50]), [255, 255, 255, 255]);
 }
+
+/// A stroke leaves nothing where it is not selected, and as much as is selected at a soft edge.
+#[test]
+fn a_stroke_stays_in_the_selection() {
+    let mut desk = Desk::new(json!({"size": [300, 300], "background": "transparent"}));
+    let to = desk.layer();
+    let across = |selection: Json| {
+        json!({"to": to, "points": [[20, 100], [280, 100]], "color": [1, 0, 0],
+            "brush": {"size": 40, "hardness": 100}, "selection": selection})
+    };
+    desk.run(
+        "photo.stroke",
+        across(json!([{"rectangle": [100, 0, 200, 105]}])),
+    );
+    let red = [255, 0, 0, 255];
+    let seen = [[150, 100], [99, 100], [200, 100], [150, 105]].map(|at| desk.pixel(at));
+    assert_eq!(seen, [red, [0; 4], [0; 4], [0; 4]]);
+    let soft = across(json!([{"rectangle": [100, 0, 400, 300], "feather": 8}]));
+    desk.run("photo.stroke", soft);
+    assert_eq!(desk.pixel([240, 100]), red);
+}

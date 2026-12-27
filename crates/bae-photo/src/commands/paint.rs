@@ -5,6 +5,7 @@ use crate::blend::Mode;
 use crate::brush::{Area, Brush, Dab, Ink, Point, Tip, Way};
 use crate::paint::{self, Ground, NotHere, Paint, Stroke};
 use crate::query::ColorMode;
+use crate::select::{Part, Selection};
 use crate::tiles;
 use bae_blocks::{Blocks, Record};
 use bae_model::tiles::Content;
@@ -161,6 +162,9 @@ pub struct StrokeParams {
     /// locked it paints `color`.
     #[serde(default)]
     pub erase: bool,
+    /// It paints there only: parts one after the other (default everywhere).
+    #[serde(default)]
+    pub selection: Option<Vec<Part>>,
 }
 
 /// How a stroke covers, for `canvas`.
@@ -234,6 +238,8 @@ pub struct Painter {
     prints: Prints,
     tip: Tip,
     ink: Ink,
+    /// It paints there only.
+    only: Option<Arc<Selection>>,
     /// What came of it so far, by the places.
     made: FxHashMap<[i32; 2], (BlockName, Arc<Record>)>,
 }
@@ -251,6 +257,14 @@ impl Painter {
             keeps_alpha: canvas.keeps_alpha,
             on_white: canvas.on_white,
         };
+        let only = match &p.selection {
+            Some(parts) => {
+                let info = super::area::photo_of(stage, &p.to)?;
+                let whole = super::area::canvas_of(&info);
+                Some(Selection::of(parts, whole, &blocks)?)
+            }
+            None => None,
+        };
         Ok(Painter {
             ground: stroke.ground(&blocks, canvas.format),
             prints: Prints {
@@ -260,6 +274,7 @@ impl Painter {
             tip: Tip::of(&p.brush),
             ink: Ink::new(Tip::of(&p.brush), canvas.within),
             made: FxHashMap::default(),
+            only,
             blocks,
             canvas,
             stroke,
@@ -298,6 +313,11 @@ impl Painter {
         [r, g, b]
     }
 
+    /// Where it paints, if not everywhere; and where the layer's pixels begin.
+    pub fn only(&self) -> Option<(&Arc<Selection>, [i32; 2])> {
+        Some((self.only.as_ref()?, self.canvas.at))
+    }
+
     /// The canvas in the layer's pixels.
     pub fn within(&self) -> Area {
         self.canvas.within
@@ -313,13 +333,21 @@ impl Painter {
         }
         let changed = self.ink.print(&dabs);
         let one = |at: &[i32; 2]| {
-            let ink = self.ink.at(*at).unwrap_or_default();
+            let mut ink = std::borrow::Cow::from(self.ink.at(*at).unwrap_or_default());
+            if let Some(only) = &self.only {
+                let Some(only) = only.ink(*at, self.canvas.at) else {
+                    return Ok(None);
+                };
+                for (ink, only) in ink.to_mut().iter_mut().zip(only) {
+                    *ink = (u32::from(*ink) * u32::from(only) / 65535) as u16;
+                }
+            }
             let (tiles, alpha) = (&self.canvas.tiles, self.canvas.alpha);
             let made = paint::on(
                 &self.blocks,
                 tiles,
                 *at,
-                ink,
+                &ink,
                 &self.stroke,
                 &self.ground,
                 alpha,

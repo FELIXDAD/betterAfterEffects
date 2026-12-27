@@ -23,7 +23,14 @@ pub fn tool_keys(window: &Window, action: &str) -> Vec<Binding> {
     let mut out = Vec::new();
     window.each(&mut |part| {
         if let (Kind::Tool, Some(key)) = (part.kind, part.runs.key) {
-            out.push(Binding::new(key, action).params(json!({"id": part.id})));
+            // (The key with + on it says = without Shift, and + only with it.)
+            let more: &[&str] = match key {
+                "+" => &["=", "Shift+="],
+                _ => &[],
+            };
+            for key in std::iter::once(&key).chain(more) {
+                out.push(Binding::new(key, action).params(json!({"id": part.id})));
+            }
         }
     });
     out

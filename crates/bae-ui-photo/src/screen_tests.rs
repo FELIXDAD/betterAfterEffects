@@ -54,6 +54,32 @@ impl Desk {
         desk
     }
 
+    /// Squares of one color, 16 pixels a side: black, white and what lies between, there wholly or
+    /// in part. With two of them, `n` 0 and 1, each lies on each.
+    fn squares(&self, n: usize) -> Value {
+        const COLORS: [f32; 4] = [0.0, 1.0, 0.5, 0.2];
+        const THERE: [f32; 4] = [1.0, 0.5, 0.3, 0.8];
+        let format = tiles::format(ColorMode::Rgb, self.depth);
+        let side = usize::from(SIDE);
+        let of = |i: usize| [i % 4, i / 4 % 4][n];
+        let one = |i: usize| {
+            let (x, y) = (i % side / 16, i / side / 16);
+            let color = COLORS[of(x)];
+            [color, color, COLORS[of(x + 1)], THERE[of(y)]]
+        };
+        let all = (0..side * side).flat_map(one);
+        let pixels: Vec<u8> = match self.depth {
+            8 => all.map(|v| (v * 255.0).round() as u8).collect(),
+            _ => all
+                .flat_map(|v| ((v * 65535.0).round() as u16).to_le_bytes())
+                .collect(),
+        };
+        let name = self.blocks.put(Record::new(format, pixels).unwrap());
+        let mut out = Tiles::new(format);
+        out.put(ALL.map(|at| (at, Content::Block(name))));
+        Value::Tiles(out.into())
+    }
+
     #[track_caller]
     fn run(&mut self, id: &str, params: Json) -> PrimPath {
         let done = self.commands.execute(&mut self.stage, &me(), id, params);
@@ -162,16 +188,48 @@ fn show(screen: &mut Card, blocks: &Blocks, plan: &Arc<Plan>, level: u32) {
     }
 }
 
-/// The largest difference in levels of 8 bits, and how many of a million values are more than
-/// two apart.
-fn differ(screen: &Card, plan: &Plan, blocks: &Blocks) -> (u8, usize) {
-    let (mut most, mut many, mut count) = (0, 0, 0usize);
+/// How far two pictures are apart.
+struct Off {
+    /// The largest difference, in levels of 8 bits.
+    most: u8,
+    /// How many of a million values are more than two apart.
+    many: usize,
+    /// So many of these pixels touch each other at most: a patch that can be seen, or dust.
+    patch: usize,
+}
+
+/// The largest patch of `off` in a tile.
+fn patch(mut off: Vec<bool>) -> usize {
+    let side = usize::from(SIDE);
+    let mut most = 0;
+    for start in 0..off.len() {
+        let mut open = vec![start];
+        let mut size = 0;
+        while let Some(i) = open.pop() {
+            if !std::mem::take(&mut off[i]) {
+                continue;
+            }
+            size += 1;
+            let (x, y) = (i % side, i / side);
+            open.extend((x > 0).then(|| i - 1));
+            open.extend((x + 1 < side).then(|| i + 1));
+            open.extend((y > 0).then(|| i - side));
+            open.extend((y + 1 < side).then(|| i + side));
+        }
+        most = most.max(size);
+    }
+    most
+}
+
+fn differ(screen: &Card, plan: &Plan, blocks: &Blocks) -> Off {
+    let (mut most, mut many, mut count, mut largest) = (0, 0, 0usize, 0);
     for at in ALL {
         let mut read = |name: BlockName| blocks.read(name).ok();
         let theirs = plan.tile(at, &mut read).rgba;
         let ours = screen.read(at);
         let (ours, theirs) = (ours.as_chunks::<4>().0, theirs.as_chunks::<4>().0);
-        for (ours, theirs) in ours.iter().zip(theirs) {
+        let mut pixels = vec![false; ours.len()];
+        for (i, (ours, theirs)) in ours.iter().zip(theirs).enumerate() {
             let a = f32::from(theirs[3]) / 255.0;
             for c in 0..4 {
                 // (On the screen colors are times how much there is of them.)
@@ -180,11 +238,17 @@ fn differ(screen: &Card, plan: &Plan, blocks: &Blocks) -> (u8, usize) {
                 let off = ours[c].abs_diff(theirs);
                 most = most.max(off);
                 many += usize::from(off > 2);
+                pixels[i] |= off > 2;
                 count += 1;
             }
         }
+        largest = largest.max(patch(pixels));
     }
-    (most, many * 1_000_000 / count)
+    Off {
+        most,
+        many: many * 1_000_000 / count,
+        patch: largest,
+    }
 }
 
 const MODES: [&str; 26] = [
@@ -216,6 +280,97 @@ const MODES: [&str; 26] = [
     "luminosity",
 ];
 
+/// Where a hair decides, areas of one color are the same all over: white that is burnt with black,
+/// halves that lie between two steps.
+#[test]
+fn areas_of_one_color_are_the_same() {
+    let Some(mut screen) = screen() else { return };
+    let mut wrong = Vec::new();
+    for depth in [8, 16] {
+        for mode in MODES {
+            for (opacity, fill) in [(100, 100), (70, 60)] {
+                let mut desk = Desk::new(depth);
+                let photo = desk.photo.clone();
+                let looks = json!({"blend_mode": mode, "opacity": opacity, "fill_opacity": fill});
+                let half = json!({"opacity": 30});
+                for (n, looks) in [(0, json!({})), (0, half), (1, looks)] {
+                    let layer = desk.run("photo.create_layer", json!({"within": photo}));
+                    let pixels = desk.squares(n);
+                    desk.set(&layer, "pixels", pixels);
+                    desk.look(&layer, looks);
+                }
+                let plan = desk.plan();
+                show(&mut screen, &desk.blocks, &plan, 0);
+                let off = differ(&screen, &plan, &desk.blocks);
+                if off.most > 2 {
+                    wrong.push((depth, mode, opacity, fill, off.most, off.many, off.patch));
+                }
+            }
+        }
+    }
+    println!("areas: {wrong:?}");
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+/// No more than it is given: with less it is seen from further away, and what it has goes.
+#[test]
+fn it_keeps_to_its_share_of_the_card() {
+    const TILE: u64 = 256 * 256 * 4;
+    let Some(mut screen) = screen() else { return };
+    let mut desk = Desk::new(8);
+    let photo = desk.photo.clone();
+    (0..3).for_each(|_| _ = desk.layer(&photo, json!({})));
+    let plan = desk.plan();
+    let ctx = egui::Context::default();
+    let draw = |screen: &mut Card, level: u32| {
+        let tiles = if level == 0 { &ALL[..] } else { &ALL[..1] };
+        let seen = Seen {
+            plan: &plan,
+            level,
+            tiles,
+        };
+        screen.draw(&ctx, &desk.blocks, &seen)
+    };
+    show(&mut screen, &desk.blocks, &plan, 0);
+    assert!(screen.held() >= 9 * TILE);
+    // Nine tiles do not fit into four; from twice as far they are three.
+    screen.allow(4 * TILE);
+    assert_eq!(screen.held(), 0);
+    assert_eq!(draw(&mut screen, 0), Drew::TooMuch);
+    show(&mut screen, &desk.blocks, &plan, 1);
+    assert!((3 * TILE..=4 * TILE).contains(&screen.held()));
+    // Nothing is left for it: the processor has to.
+    screen.allow(0);
+    assert_eq!(screen.held(), 0);
+    assert_eq!(draw(&mut screen, 1), Drew::TooMuch);
+    screen.allow(64 * TILE);
+    show(&mut screen, &desk.blocks, &plan, 0);
+}
+
+/// While nothing is drawn its memory can be had; what is drawn next is as it was.
+#[test]
+fn a_canvas_that_rests_gives_its_memory_back() {
+    let Some(mut screen) = screen() else { return };
+    let mut desk = Desk::new(8);
+    let photo = desk.photo.clone();
+    (0..2).for_each(|_| _ = desk.layer(&photo, json!({"opacity": 60})));
+    let plan = desk.plan();
+    show(&mut screen, &desk.blocks, &plan, 0);
+    let before: Vec<_> = ALL.iter().map(|at| screen.read(*at)).collect();
+    // (It is being worked on: nothing goes.)
+    screen.rests(Duration::ZERO);
+    show(&mut screen, &desk.blocks, &plan, 0);
+    screen.rests(Duration::from_secs(5));
+    let still: Vec<_> = ALL.iter().map(|at| screen.read(*at)).collect();
+    assert!(still == before, "what is seen stays");
+    // Something else is to be seen: the tiles are read again.
+    desk.layer(&photo, json!({"opacity": 0}));
+    let plan = desk.plan();
+    show(&mut screen, &desk.blocks, &plan, 0);
+    let after: Vec<_> = ALL.iter().map(|at| screen.read(*at)).collect();
+    assert!(after == before);
+}
+
 #[test]
 fn the_card_blends_as_the_processor() {
     blends(8);
@@ -238,19 +393,9 @@ fn blends(depth: u8) {
         desk.layer(&photo, json!({"blend_mode": mode}));
         let plan = desk.plan();
         show(&mut screen, &desk.blocks, &plan, 0);
-        let (most, many) = differ(&screen, &plan, &desk.blocks);
-        println!("{depth} {mode}: {most}, {many} of a million more than 2");
-        // (Where a color is one or the other a hair decides.)
-        let jumps = [
-            "hard_mix",
-            "darker_color",
-            "lighter_color",
-            "color_burn",
-            "color_dodge",
-            "vivid_light",
-            "divide",
-        ];
-        if most > 2 && !(jumps.contains(&mode) && many < 5000) {
+        let Off { most, many, patch } = differ(&screen, &plan, &desk.blocks);
+        println!("{depth} {mode}: {most}, {many} of a million more than 2, {patch} together");
+        if most > 2 {
             wrong.push((depth, mode, most, many));
         }
     }
@@ -282,7 +427,7 @@ fn groups_masks_and_what_is_clipped_are_the_same() {
     desk.set(&inner, "position", Value::Vec2([37.0, -90.0]));
     let plan = desk.plan();
     show(&mut screen, &desk.blocks, &plan, 0);
-    let (most, many) = differ(&screen, &plan, &desk.blocks);
+    let Off { most, many, .. } = differ(&screen, &plan, &desk.blocks);
     assert!(most <= 2, "{most}, {many} of a million");
 }
 
@@ -293,6 +438,7 @@ fn a_stroke_is_the_same_on_the_way_and_when_it_is_stored() {
     for (erase, mode, hardness) in [
         (false, "normal", 0),
         (false, "multiply", 100),
+        (false, "screen", 20),
         (true, "normal", 50),
     ] {
         let mut desk = Desk::new(8);
@@ -304,6 +450,10 @@ fn a_stroke_is_the_same_on_the_way_and_when_it_is_stored() {
         show(&mut screen, &desk.blocks, &plan, 0);
         let params = json!({"to": layer, "points": [], "color": [0.9, 0.3, 0.1], "opacity": 70,
             "blend_mode": mode, "erase": erase,
+            "selection": (mode == "screen").then(|| json!([
+                {"ellipse": [60, 90, 430, 380], "feather": 3},
+                {"rectangle": [150, 0, 200, 500], "how": "subtract"},
+            ])),
             "brush": {"size": 90, "hardness": hardness, "roundness": 60, "angle": 30, "flow": 40}});
         let params: StrokeParams = serde_json::from_value(params).unwrap();
         let mut painter = Painter::begin(&desk.stage, desk.blocks.clone(), &params).unwrap();
@@ -323,7 +473,7 @@ fn a_stroke_is_the_same_on_the_way_and_when_it_is_stored() {
         painter.end();
         let mut with = (*plan).clone();
         with.put(&layer, after.clone());
-        let (most, many) = differ(&screen, &with, &desk.blocks);
+        let Off { most, many, .. } = differ(&screen, &with, &desk.blocks);
         println!("{mode} {hardness}: {most}, {many} of a million");
         assert!(
             most <= 2 || many < 200,
@@ -338,7 +488,7 @@ fn a_stroke_is_the_same_on_the_way_and_when_it_is_stored() {
             show(&mut screen, &desk.blocks, &plan, 0);
         }
         assert_eq!(screen.open_strokes(), 0);
-        let (most, _) = differ(&screen, &plan, &desk.blocks);
+        let Off { most, .. } = differ(&screen, &plan, &desk.blocks);
         assert!(most <= 2, "{most}");
     }
 }

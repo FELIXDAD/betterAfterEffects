@@ -9,6 +9,7 @@
 //! them ([`project::ItemKind`]): with several packs installed each lists the others' items.
 
 pub mod catalog;
+pub mod colors;
 pub mod columns;
 pub mod dates;
 pub mod disk_frames;
@@ -17,6 +18,7 @@ pub mod effects;
 pub mod fields;
 pub mod fonts;
 pub mod footage_status;
+pub mod gradient;
 pub mod import;
 pub mod key_lanes;
 pub mod layer_tree;

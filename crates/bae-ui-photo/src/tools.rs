@@ -223,8 +223,13 @@ impl Panel for Options {
         let area = egui::ScrollArea::horizontal().auto_shrink(false);
         area.id_salt(bar.id).show(ui, |ui| {
             let frame = egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 0));
-            let mut side = crate::brushes::Settings(self.0.clone());
-            frame.show(ui, |ui| table::show(ui, cx, bar, &mut side))
+            let mut brush = crate::brushes::Settings(self.0.clone());
+            let mut select = crate::selecting::Options(self.0.clone());
+            let side: &mut dyn Side = match crate::selecting::selects(tool) {
+                Some(_) => &mut select,
+                None => &mut brush,
+            };
+            frame.show(ui, |ui| table::show(ui, cx, bar, side))
         });
     }
 }

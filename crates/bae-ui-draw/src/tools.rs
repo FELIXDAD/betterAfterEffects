@@ -3,11 +3,11 @@
 
 use bae_ui::{Binding, PanelContext, PanelSpawn};
 use bae_ui_panels::table::{Is, Part, Side, Step, Value as Shown, Window, tool_keys};
-use egui::Ui;
+use egui::{Rect, Ui, vec2};
 use serde_json::json;
 
 use crate::i18n::tr;
-use crate::selected::Selected;
+use crate::paint::Squares;
 use crate::state::{self, SharedDraw};
 
 /// The action of the tools' keys: `{"id": …}`.
@@ -29,6 +29,7 @@ pub enum Tool {
     Pencil,
     Paintbrush,
     ShapeBuilder,
+    Gradient,
     // Covers in part: `ai:tool/Adobe Scroll Tool`: not compared with Illustrator in a window yet
     Hand,
     // Covers in part: `ai:tool/Adobe Zoom Tool`: not compared with Illustrator in a window yet, no frame around what is to be seen
@@ -87,6 +88,7 @@ impl Tool {
             "pencil" => Tool::Pencil,
             "paintbrush" => Tool::Paintbrush,
             "shape_builder" => Tool::ShapeBuilder,
+            "gradient" => Tool::Gradient,
             "hand" => Tool::Hand,
             "zoom" => Tool::Zoom,
             "rectangle" => Tool::Rectangle,
@@ -122,15 +124,15 @@ pub fn choose(cx: &mut PanelContext<'_>, id: &str) {
 
 pub struct Tools {
     state: SharedDraw,
-    /// The colors of what is selected.
-    selected: Selected,
+    /// What is selected or drawn next is painted with.
+    squares: Squares,
 }
 
 impl Tools {
     pub fn new(spawn: &PanelSpawn<'_>) -> Self {
         Tools {
             state: state::of(spawn.resources),
-            selected: Selected::new(spawn),
+            squares: Squares::default(),
         }
     }
 }
@@ -151,12 +153,15 @@ impl Side for Tools {
 
     /// The fill in front of the stroke, as they are of what is selected or drawn next.
     fn own(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, _: &Part) -> bool {
-        self.selected.look(cx);
-        ui.horizontal(|ui| {
-            for (item, name) in [("fill", tr("Fill")), ("stroke", tr("Stroke"))] {
-                self.selected.paint(ui, cx, item, name);
-            }
-        });
+        // (What is drawn next is under them.)
+        let (all, _) =
+            ui.allocate_exact_size(vec2(ui.available_width(), 46.0), egui::Sense::hover());
+        let at = all.min + vec2(6.0, 4.0);
+        let area = Rect::from_min_size(at, vec2(36.0, 36.0));
+        let state = self.state.clone();
+        let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(area));
+        self.squares.ui(&mut inside, cx, &state, area.size());
+        crate::paint::buttons(ui, cx, area);
         true
     }
 }

@@ -12,6 +12,7 @@ use bae_vector::{
     Paint, PaintKind, StrokeStyle,
 };
 
+use super::palette::Said;
 use super::pattern::Named;
 use crate::doc::AiPath;
 use crate::inks::{printed, with_black};
@@ -23,6 +24,20 @@ use crate::pdf::icc::Cmyk;
 pub(super) enum Ink {
     Rgb([f64; 3]),
     Cmyk([f64; 4]),
+}
+
+impl Ink {
+    /// The line that has it paint, a fill or a `stroke`.
+    pub fn line(&self, stroke: bool) -> String {
+        let list = |v: &[f64]| {
+            let v = v.iter().map(|v| super::write::number(*v));
+            v.collect::<Vec<_>>().join(" ")
+        };
+        match self {
+            Ink::Rgb(c) => format!("0 0 0 0 {} {}", list(c), if stroke { "XA" } else { "Xa" }),
+            Ink::Cmyk(c) => format!("{} {}", list(c), if stroke { "K" } else { "k" }),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -62,6 +77,8 @@ pub(super) struct Look {
     /// The stroke's and the fill's.
     patterns: [Option<Named>; 2],
     pub(super) stroke: Option<Ink>,
+    /// The fill's and the stroke's, if they are colors with a name.
+    pub(super) named: [Option<Said>; 2],
     pub(super) style: StrokeStyle,
     pub(super) even_odd: bool,
     pub opacity: f64,
@@ -74,8 +91,12 @@ pub(super) struct Look {
     /// the paths there.
     on_canvas: Option<Vec2>,
     /// Between `Bb` and `BB`: the fill's and (`1 Bb`) the stroke's.
+    /// They hold after that, too, until a color is said again: Illustrator 30.4 fills what comes
+    /// next with them.
     gradients: [Option<Placed>; 2],
     on_stroke: bool,
+    /// Between `Bb` and `BB`.
+    laying: bool,
 }
 
 /// A gradient on a path.
@@ -99,6 +120,7 @@ impl Default for Look {
             fill: black,
             patterns: [None, None],
             stroke: black,
+            named: [None, None],
             style: StrokeStyle {
                 width: 1.0,
                 miter_limit: 10.0,
@@ -113,6 +135,7 @@ impl Default for Look {
             on_canvas: None,
             gradients: [None, None],
             on_stroke: false,
+            laying: false,
         }
     }
 }
@@ -164,7 +187,7 @@ fn spot(tint: f64, all: Ink) -> Ink {
 }
 
 /// The colour an operator sets, `op` being the one for fills.
-fn ink(args: &str, op: &str, cmyk: bool) -> Option<Ink> {
+pub(super) fn ink(args: &str, op: &str, cmyk: bool) -> Option<Ink> {
     match op {
         "g" => list(args).map(|[v]: [f64; 1]| {
             if cmyk {
@@ -239,9 +262,17 @@ impl Look {
     /// Applies a line of the data. `false`: it says something this module does not know.
     pub fn line(&mut self, args: &str, op: &str, setup: &Setup) -> bool {
         let args = args.trim();
+        if !self.laying {
+            match op {
+                "g" | "k" | "Xa" | "x" | "Xk" | "Xx" | "Xs" | "p" => self.gradients[0] = None,
+                "G" | "K" | "XA" | "X" | "XK" | "XX" | "XS" | "P" => self.gradients[1] = None,
+                _ => {}
+            }
+        }
         match op {
             "g" | "k" | "Xa" | "x" | "Xk" | "Xx" | "Xs" => {
                 self.fill = ink(args, op, setup.cmyk);
+                self.named[0] = Said::read(args, op);
                 return self.fill.is_some();
             }
             "G" | "K" | "XA" | "X" | "XK" | "XX" | "XS" => {
@@ -254,10 +285,17 @@ impl Look {
                     _ => "x",
                 };
                 self.stroke = ink(args, fill, setup.cmyk);
+                self.named[1] = Said::read(args, if op == "XX" { "Xx" } else { fill });
                 return self.stroke.is_some();
             }
-            "p" => (self.fill, self.patterns[1]) = (None, Named::read(args)),
-            "P" => (self.stroke, self.patterns[0]) = (None, Named::read(args)),
+            "p" => {
+                (self.fill, self.patterns[1]) = (None, Named::read(args));
+                self.named[0] = None;
+            }
+            "P" => {
+                (self.stroke, self.patterns[0]) = (None, Named::read(args));
+                self.named[1] = None;
+            }
             "XR" => self.even_odd = args == "1",
             "Xw" => self.hidden = args == "1",
             "Xy" => {
@@ -269,10 +307,11 @@ impl Look {
             }
             "J" | "j" | "w" | "M" | "d" => self.stroke_line(args, op),
             "Bb" => {
+                self.laying = true;
                 self.on_stroke = args == "1";
                 self.gradients[usize::from(self.on_stroke)] = Some(Placed::default());
             }
-            "BB" => self.gradients = [None, None],
+            "BB" => self.laying = false,
             "Bg" | "Bm" | "Xm" | "Bh" => {
                 let to_page = self.canvas_to_paths() * UP;
                 let Some(placed) = &mut self.gradients[usize::from(self.on_stroke)] else {
@@ -494,6 +533,10 @@ impl Setup {
         } else if let Some(scale) = line.strip_prefix("AI24_LargeCanvasScale: ") {
             self.large = scale.trim() != "1";
         }
+    }
+
+    pub fn ramp(&self, name: &str) -> Option<&Ramp> {
+        self.ramps.get(name)?.as_ref()
     }
 
     /// The gradients of the document's list, by name.

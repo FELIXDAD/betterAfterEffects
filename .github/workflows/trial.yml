@@ -75,3 +75,34 @@ jobs:
             out/**/*.txt
           if-no-files-found: warn
           retention-days: 14
+
+  # Used from a new document to a saved file that opens again, with real keys and clicks.
+  walk:
+    needs: windows
+    if: needs.windows.outputs.app == 'bai'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.windows.outputs.app }}-trial-${{ needs.windows.outputs.day }}
+          path: package
+      - shell: pwsh
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          pip install pillow comtypes --quiet
+          Expand-Archive (Get-Item package/*.zip) package/unpacked
+          $exe = (Get-ChildItem -Recurse package/unpacked -Filter '${{ needs.windows.outputs.app }}.exe')[0].FullName
+          python -u tools/windows/walk_${{ needs.windows.outputs.app }}.py $exe out
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: walk
+          path: out
+          if-no-files-found: warn
+          retention-days: 14

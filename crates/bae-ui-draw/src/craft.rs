@@ -175,6 +175,14 @@ mod tests {
         assert!(craft.open().is_empty() && craft.selection().open.is_none());
         assert!(craft.show(&desk.stage, &desk.objects[0], None));
         assert_eq!(craft.selection().open, Some(desk.drawing.clone()));
+        // Or File > Reopen Closed Document.
+        let mut state = desk.state.lock();
+        assert!(!state.can_reopen(&desk.stage));
+        state.close(desk.drawing.clone());
+        assert_eq!(state.drawing(&desk.stage), None);
+        assert!(state.can_reopen(&desk.stage));
+        state.reopen(&desk.stage);
+        assert_eq!(state.drawing(&desk.stage), Some(desk.drawing.clone()));
     }
 
     #[test]

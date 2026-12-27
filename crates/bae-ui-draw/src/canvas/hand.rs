@@ -1334,3 +1334,34 @@ fn guides_on_locked_layers() {
     let there = [&kept, &own].map(|path| hand.desk.stage.has_prim(path));
     assert_eq!(there, [true, false]);
 }
+
+/// A drag says where the gradient goes, whatever is selected; its ends are dragged.
+#[test]
+fn the_gradient_tool_lays_a_gradient() {
+    use crate::gradient::Of;
+    let mut hand = hand(Tool::Selection);
+    hand.click([250.0, 190.0], NONE);
+    hand.click([530.0, 200.0], SHIFT);
+    hand.desk.state.lock().tool = Tool::Gradient;
+    let ends = |hand: &Hand, name: &str| {
+        let path = hand.named(name);
+        let view = hand.desk.stage.prim(&path).unwrap();
+        let to = place::in_drawing(&hand.desk.stage, &path);
+        Of::ends(&view, "fill").map(|ends| {
+            ends.map(|p| {
+                let p = to * p;
+                [p.x.round(), p.y.round()]
+            })
+        })
+    };
+    hand.drag([200.0, 200.0], [500.0, 220.0], NONE);
+    let wanted = Some([[200.0, 200.0], [500.0, 220.0]]);
+    assert_eq!([ends(&hand, "A"), ends(&hand, "B")], [wanted; 2]);
+    // One end of it, straight across.
+    hand.drag([500.0, 220.0], [400.0, 205.0], SHIFT);
+    let wanted = Some([[200.0, 200.0], [400.0, 200.0]]);
+    assert_eq!([ends(&hand, "A"), ends(&hand, "B")], [wanted; 2]);
+    hand.desk.undo();
+    hand.desk.undo();
+    assert_eq!([ends(&hand, "A"), ends(&hand, "B")], [None; 2]);
+}

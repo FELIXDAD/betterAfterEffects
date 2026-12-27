@@ -49,6 +49,7 @@ pub(super) fn add(
     drawing: &PrimPath,
     new: NewArtboard,
     index: Option<usize>,
+    prim: Option<String>,
 ) -> Result<PrimPath, CommandError> {
     let size = new.size.unwrap_or([1920.0, 1080.0]);
     check_size(size)?;
@@ -70,7 +71,10 @@ pub(super) fn add(
         });
     let folder = child(drawing, ARTBOARDS)?;
     ensure_folder(tx, &folder)?;
-    let path = child(&folder, &new_name("artboard"))?;
+    let path = child(&folder, &prim.unwrap_or_else(|| new_name("artboard")))?;
+    if tx.stage().has_prim(&path) {
+        return Err(fail(format!("{path} is there already")));
+    }
     create(tx, &path, PrimType::ARTBOARD, index)?;
     set(tx, &path, "name", Value::String(name))?;
     set(tx, &path, "size", Value::Vec2(size))?;
@@ -162,6 +166,9 @@ pub struct CreateArtboardParams {
     /// Its place in the Artboards panel, 0 the first (default the last).
     #[serde(default)]
     pub index: Option<usize>,
+    /// The last segment of its path (default a random one).
+    #[serde(default)]
+    pub prim: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, JsonSchema)]
@@ -184,7 +191,7 @@ impl Command for CreateArtboard {
         if query::drawing_info(tx.stage(), &p.drawing).is_none() {
             return Err(fail(format!("{} is not a drawing", p.drawing)));
         }
-        let path = add(tx, &p.drawing, p.artboard, p.index)?;
+        let path = add(tx, &p.drawing, p.artboard, p.index, p.prim)?;
         Ok(ArtboardOutput { path })
     }
 }

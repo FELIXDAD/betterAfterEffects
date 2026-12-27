@@ -86,6 +86,7 @@ const ZH: &[(&str, &str)] = &[
         "拖动时间指示器可预览对应帧。",
     ),
     ("Got it", "知道了"),
+    ("Not done yet", "还没做"),
     // Numpad keys in shortcuts (AE: 数字小键盘).
     ("Num Clear", "数字小键盘 清除"),
     ("Num *", "数字小键盘 *"),

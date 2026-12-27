@@ -139,7 +139,7 @@ pub struct PhotoInfo {
 }
 
 /// The largest canvas, either way (Photoshop's).
-pub const MAX_SIDE: u32 = 300_000;
+pub const MAX_SIDE: u32 = bae_model::document::MAX_CANVAS;
 
 pub fn photo_info(stage: &Stage, photo: &PrimPath) -> Option<PhotoInfo> {
     let view = stage.prim(photo).filter(|v| v.is_a(&PrimType::PHOTO))?;
@@ -363,6 +363,13 @@ fn clip(stage: &Stage, layers: &mut [Layer]) {
     }
 }
 
+/// Whether pixels are kept with it: of a text, a shape or a smart object out of a file those that
+/// Photoshop had made of it.
+pub fn has_pixels(stage: &Stage, layer: &PrimPath) -> bool {
+    let view = stage.prim(layer);
+    view.is_some_and(|v| matches!(v.value("pixels"), Some(Value::Tiles(t)) if !t.is_empty()))
+}
+
 /// The photo document `path` is, or is in.
 pub fn photo_of(stage: &Stage, path: &PrimPath) -> Option<PrimPath> {
     let mut at = Some(path.clone());
@@ -389,23 +396,11 @@ pub struct Shown {
 
 /// `None`: `source` is something else.
 pub fn shown(stage: &Stage, source: &PrimPath) -> Option<Shown> {
-    let view = stage.prim(source)?;
-    let of_layer = view.is_a(&PrimType::PHOTO_LAYER);
-    if !of_layer && !view.is_a(&PrimType::PHOTO) {
-        return None;
-    }
-    let photo = photo_info(stage, &photo_of(stage, source)?)?;
-    let (mut origin, mut size) = (photo.origin, photo.size);
-    if view.value("kind").and_then(Value::as_str) == Some("artboard") {
-        origin = whole(point(&view, "position"));
-        if view.value("board:size").is_some() {
-            size = point(&view, "board:size").map(|v| v.clamp(1.0, f64::from(MAX_SIDE)) as u32);
-        }
-    }
+    let shown = bae_model::document::photo(stage, source)?;
     Some(Shown {
-        photo,
-        layer: of_layer.then(|| source.clone()),
-        origin,
-        size,
+        photo: photo_info(stage, &shown.photo)?,
+        layer: shown.layer,
+        origin: shown.origin,
+        size: shown.size,
     })
 }
