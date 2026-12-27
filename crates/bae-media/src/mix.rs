@@ -370,6 +370,7 @@ impl AudioMix {
         Self {
             cache: None,
             live: None,
+            was_held: None,
             alone: Vec::new(),
             tracks: vec![Track {
                 input: Input::File(file),
