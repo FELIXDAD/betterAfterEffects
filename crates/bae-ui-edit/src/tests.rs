@@ -1274,6 +1274,20 @@ fn dialogs_do_what_they_say() {
         (now.size[0], now.frame_rate.num, now.frame_rate.den),
         (1080, 30_000, 1001)
     );
+    // A rate the list does not have stays when something else is changed.
+    let rate = bae_model::FrameRate {
+        num: 120_000,
+        den: 1001,
+    };
+    let sequence = b.timeline().sequence.path.clone();
+    let value = bae_model::Value::FrameRate(rate);
+    let fast = json!({"path": sequence, "attr": "frame_rate", "value": value});
+    b.run("attr.set", fast);
+    b.session.lock().sync(&b.stage);
+    b.dialog("pr.sequence_settings", &[("width", Said::Number(720.0))])
+        .unwrap();
+    let now = b.timeline().sequence;
+    assert_eq!((now.size, now.frame_rate), ([720, 1080], rate));
 
     // A new one is the one that is shown.
     let uhd = [
@@ -1314,6 +1328,49 @@ fn dialogs_do_what_they_say() {
     side.listed(&mut cx, list, one, &mut values);
     assert_eq!(values["width"], Said::Number(3840.0));
     assert_eq!(values["rate"], text("50"));
+}
+
+/// What several clips have several of is empty, and stays what it is for each of them.
+#[test]
+fn speeds_of_several_clips() {
+    let text = |t: &str| Said::Text(t.into());
+    let mut b = Bench::new();
+    b.film(0.0, 4.0);
+    b.film(6.0, 10.0);
+    b.plain();
+    b.click(at("V1", 7.0));
+    b.dialog("pr.speed", &[("speed", Said::Number(200.0))])
+        .unwrap();
+    let all = |b: &Bench| -> Vec<(f64, f64, bool)> {
+        let t = b.timeline();
+        let own = t.tracks[0].clips().iter().map(|c| c.place);
+        own.map(|p| (p.speed, p.duration().as_seconds(), p.reverse))
+            .collect()
+    };
+    assert_eq!(all(&b), [(100.0, 4.0, false), (200.0, 2.0, false)]);
+    b.action("edit.select_all", Value::Null);
+    let window = windows::tables().get("pr.speed").unwrap();
+    let side = dialogs::Dialogs::new(b.session.clone());
+    let mut requests = PanelRequests::default();
+    let cx = PanelContext::new(
+        &b.id,
+        "Timeline",
+        &b.stage,
+        &b.author,
+        &b.resources,
+        &mut requests,
+    );
+    let mut values = Values::new();
+    side.opens(&cx, window, &mut values);
+    let empty = |id: &str| side.is_mixed(window, window.part(id).unwrap());
+    assert!(empty("speed") && empty("duration") && !empty("reverse"));
+    assert_eq!(values.get("speed"), None);
+    b.dialog("pr.speed", &[("reverse", Said::On(true))])
+        .unwrap();
+    assert_eq!(all(&b), [(100.0, 4.0, true), (200.0, 2.0, true)]);
+    b.dialog("pr.speed", &[("duration", text("00:00:01:00"))])
+        .unwrap();
+    assert_eq!(all(&b), [(400.0, 1.0, true), (400.0, 1.0, true)]);
 }
 
 /// A click on a gap selects it, and Delete closes it as far as the other tracks have room; behind

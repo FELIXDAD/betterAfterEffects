@@ -520,14 +520,10 @@ impl Draft<'_> {
         &mut self,
         clips: &[PrimPath],
         linked: bool,
-        speed: f64,
-        reverse: bool,
+        how: Retime,
         ripple: bool,
         sync_lock: bool,
     ) -> Result<(), Refused> {
-        if !(speed.is_finite() && (0.01..=1_000_000.0).contains(&speed)) {
-            return refuse("the speed has to be more than 0");
-        }
         let chosen = self.chosen(clips, linked)?;
         let timeline = self.timeline();
         let rate = timeline.sequence.frame_rate;
@@ -537,7 +533,15 @@ impl Draft<'_> {
         let mut groups: BTreeMap<(Option<&str>, usize), Vec<Change>> = BTreeMap::new();
         for (n, at) in chosen.into_iter().enumerate() {
             let clip = timeline.clip_at(at);
-            let new = clip.place.retimed(speed, reverse, rate);
+            let was = &clip.place;
+            // (How long it would be at 100 %.)
+            let long = was.duration().0 as f64 * was.speed / 100.0;
+            let speed = how.duration.map(|d| long * 100.0 / d.0 as f64);
+            let speed = how.speed.or(speed).unwrap_or(was.speed);
+            if !(speed.is_finite() && (0.01..=1_000_000.0).contains(&speed)) {
+                return refuse("the speed has to be more than 0");
+            }
+            let new = was.retimed(speed, how.reverse.unwrap_or(was.reverse), rate);
             let link = clip.link.as_deref();
             let mut nth = if link.is_some() { 0 } else { n };
             while let Some(group) = groups.get(&(link, nth)) {
@@ -770,6 +774,17 @@ pub struct Points {
     pub source_out: Time,
     /// Percent.
     pub speed: f64,
+}
+
+/// What of a clip's speed is another one ([`Draft::retime`]): what is left out stays what it is
+/// for each of them.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Retime {
+    /// Percent.
+    pub speed: Option<f64>,
+    /// As fast as makes it this long; `speed` goes before it.
+    pub duration: Option<Time>,
+    pub reverse: Option<bool>,
 }
 
 /// What gives way when the in and out points of a source and those of a sequence are not
