@@ -49,26 +49,18 @@ impl Shell {
                 self.ask_aex(effect, action, step);
             }
             if edit {
-                let time = |effect: &PrimPath| self.time_of(effect);
+                let now = |effect: &PrimPath| self.at(effect).map(|at| (at.time, at.own));
                 let stage = self.document.stage();
-                let edits = bae_ui_motion::effects::picked_colors(stage, before, &time);
+                let edits = bae_effects::picked_colors(stage, before, &dialog::renders, &now);
                 self.join_step(edits, step);
             }
         }
         outcome
     }
 
-    /// The current time of the composition `effect` is in.
-    fn time_of(&self, effect: &PrimPath) -> bae_model::Time {
-        let stage = self.document.stage();
-        let is_comp = |p: &PrimPath| {
-            let comp = &bae_model::PrimType::COMP;
-            stage.prim(p).is_some_and(|prim| prim.is_a(comp))
-        };
-        let session = self.app.resource::<bae_ui_motion::SharedSession>();
-        (effect.ancestors().find(is_comp).zip(session))
-            .map(|(comp, session)| session.lock().time(&comp))
-            .unwrap_or_default()
+    /// The playhead of the composition or sequence `effect` is in.
+    fn at(&self, effect: &PrimPath) -> Option<bae_ui::At> {
+        bae_ui::craft::time_of(self.workspace.crafts(), self.document.stage(), effect)
     }
 
     /// Applies `edits` that follow a change of the user's, in its undo `step`
@@ -94,7 +86,7 @@ impl Shell {
     /// Asks the plug-in of `effect` on a thread of its own ([`Question`]); its
     /// answer comes back as an event.
     fn ask_aex(&mut self, effect: PrimPath, action: DialogAction, step: Option<UndoGroup>) {
-        let time = self.time_of(&effect);
+        let time = self.at(&effect).unwrap_or_default().time;
         let question = Question {
             request: dialog::Request {
                 effect,
