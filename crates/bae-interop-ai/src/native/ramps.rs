@@ -71,9 +71,13 @@ impl Ramps {
         }
         let first = parts::find(data, 0, b"%AI5_BeginGradient: ");
         let at = first.or_else(|| {
-            // (Looks and swatches are painted with them: Illustrator opens no file that has them
-            // later.)
-            if let Some(styles) = parts::find(data, 0, b"%AI9_BeginArtStyles") {
+            // (Symbols, looks and swatches are painted with them: Illustrator opens no file that
+            // has them later.)
+            let first = |line: &[u8]| parts::find(data, 0, line);
+            let painted = [first(b"%AI14_BeginSymbol"), first(b"%AI9_BeginArtStyles")];
+            let palette = first(b"%AI5_BeginPalette").unwrap_or(usize::MAX);
+            let painted = painted.into_iter().flatten().filter(|at| *at < palette);
+            if let Some(styles) = painted.min() {
                 let begin = b"%AI5_Begin_NonPrinting";
                 let before = data[..styles]
                     .windows(begin.len())

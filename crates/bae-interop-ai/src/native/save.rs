@@ -34,10 +34,13 @@ use super::look::{BLENDS, Ink, Ramp, UP};
 use super::moved::{Move, TextAt};
 use super::palette;
 use super::parts::{self, Part, PartKind};
+use super::quoted;
 use super::ramps::{self, Ramps};
 use super::setup::Setup;
 use super::write::{self, Ids, number, string};
 use crate::import::blend_token;
+
+pub(super) mod symbols;
 
 /// A drawing as data for an .ai file.
 #[derive(Debug)]
@@ -129,6 +132,7 @@ pub(crate) fn save(
         bare: false,
     };
     out.page = out.ruler.or_else(|| super::setup::page(&out.out));
+    let head_long = out.out.len();
     let layers = query::layers(stage, drawing);
     // (A file without layers has got an empty one: that is no change.)
     let nothing = layers
@@ -139,6 +143,7 @@ pub(crate) fn save(
             out.art(layer, Affine::IDENTITY);
         }
     }
+    out.symbols(drawing, head_long);
     out.out.extend_from_slice(&data[cut.tail]);
     if let Some(Some(texts)) = &out.texts {
         // (Those come after the others.)
@@ -786,6 +791,8 @@ impl<'p> Save<'_, 'p> {
             self.group(art, view, own, to);
         } else if is(&PrimType::ART_TEXT) && self.text(art, view, own, to) {
             // (All of it is written.)
+        } else if is(&PrimType::ART_INSTANCE) && self.instance(view, to) {
+            // (What it shows is written with the symbol.)
         } else if is(&PrimType::ART_IMAGE) && self.image(view, own, to) {
             // (That is another one than was there, or none was.)
         } else {

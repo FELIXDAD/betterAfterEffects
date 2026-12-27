@@ -22,6 +22,7 @@ mod pathfinder;
 mod paths;
 mod points;
 mod swatch;
+mod symbol;
 mod text;
 mod tidy;
 
@@ -53,6 +54,7 @@ pub use pathfinder::{OffsetJoins, PathfinderHow};
 pub use paths::AverageAxis;
 pub use points::{DeletePoints, PointsOf, split};
 pub use swatch::{NewSwatch, NewSwatches, name_of as swatch_name};
+pub use symbol::{LastInstances, SymbolOutput, SymbolsOutput};
 pub use text::{LineForText, along, line_for_text};
 
 pub fn register_commands(to: &mut CommandRegistry) -> Result<(), CommandError> {
@@ -118,6 +120,15 @@ pub fn register_commands(to: &mut CommandRegistry) -> Result<(), CommandError> {
     to.register(order::GroupArt)?;
     // Covers in part: `ai:menu/ungroup`, `ai:menu/releaseMask`: the command only, no menu item
     to.register(order::UngroupArt)?;
+    to.register(symbol::CreateSymbol)?;
+    to.register(symbol::RedefineSymbol)?;
+    to.register(symbol::UpdateSymbol)?;
+    to.register(symbol::DuplicateSymbols)?;
+    to.register(symbol::MoveSymbols)?;
+    to.register(symbol::DeleteSymbols)?;
+    to.register(symbol::BreakSymbol)?;
+    to.register(symbol::ReplaceSymbol)?;
+    to.register(symbol::ResetSymbol)?;
     to.register(swatch::CreateSwatches)?;
     to.register(swatch::UpdateSwatch)?;
     to.register(swatch::DeleteSwatches)?;

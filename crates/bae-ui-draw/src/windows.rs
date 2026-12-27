@@ -152,6 +152,7 @@ impl DialogSide for Dialogs {
     fn knows(&self, command: &str) -> bool {
         let known = TRANSFORMS.iter().chain(documents::COMMANDS);
         let known = known.chain(swatches::COMMANDS);
+        let known = known.chain([&crate::symbols::RUN]);
         let known = known.chain([
             &crate::export::RUN,
             &crate::screens::RUN,
@@ -163,6 +164,7 @@ impl DialogSide for Dialogs {
     fn has(&self, window: &Window, control: &Part) -> bool {
         !documents::is_missing(window.id, control.id)
             && !swatches::is_missing(window.id, control.id)
+            && !crate::symbols::is_missing(window.id, control.id)
             && !crate::effects::is_missing(window.id, control.id)
             && !crate::screens::is_missing(window.id, control.id)
             && !crate::tool_options::is_missing(window, control.id)
@@ -171,6 +173,7 @@ impl DialogSide for Dialogs {
     fn opens(&self, cx: &PanelContext<'_>, window: &Window, values: &mut Values) {
         documents::opens(cx, window, values);
         swatches::opens(cx, window, values);
+        crate::symbols::opens(cx, window, values);
         crate::export::opens(cx, window, values);
         crate::tidy::opens(cx, window, values);
         crate::effects::opens(cx, window, values);
@@ -194,6 +197,7 @@ impl DialogSide for Dialogs {
         values: &mut Values,
     ) -> bool {
         swatches::own(ui, part, values)
+            || crate::symbols::own(ui, part, values)
             || crate::screens::own(ui, cx, part, values)
             || crate::tool_options::own(ui, part, values)
     }
@@ -215,6 +219,9 @@ impl DialogSide for Dialogs {
         }
         if swatches::COMMANDS.contains(&command) {
             return swatches::runs(cx, window.id, &values);
+        }
+        if command == crate::symbols::RUN {
+            return crate::symbols::runs(cx, &values);
         }
         if command == crate::export::RUN {
             return crate::export::runs(window.id, &values);
@@ -353,6 +360,7 @@ pub fn register(app: &mut AppBuilder) {
             appearance::APPEARANCE => Box::new(appearance::AppearancePanel::new(spawn, window)),
             colors::COLOR => Box::new(colors::ColorPanel::new(spawn, window)),
             swatches::SWATCHES => Box::new(swatches::SwatchPanel::new(spawn, window)),
+            crate::symbols::SYMBOLS => Box::new(crate::symbols::SymbolPanel::new(spawn, window)),
             gradient::GRADIENT => Box::new(gradient::GradientPanel::new(spawn, window)),
             wand::PANEL => Box::new(TablePanel::new(window, wand::WandPanel::new(spawn))),
             _ => Box::new(TablePanel::new(window, NotYet)),

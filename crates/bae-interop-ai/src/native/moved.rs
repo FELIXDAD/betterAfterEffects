@@ -12,9 +12,11 @@ use super::write::number;
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Move {
     by: Affine,
-    /// The same on the canvas, which goes down from its corner: gradients say so where they are.
-    /// `None`: it is not known where the page is there.
-    canvas: Option<Affine>,
+    /// The same for what a matrix places: gradients, pictures, symbols.
+    placed: Affine,
+    /// The same on the canvas, which goes down from its corner: gradients say so where they are,
+    /// between the two. `None`: it is not known where the page is there.
+    canvas: Option<[Affine; 2]>,
 }
 
 /// A text by its number in the text engine's data.
@@ -48,15 +50,27 @@ impl Move {
     /// canvas.
     pub fn new(by: Affine, ruler: Option<Vec2>) -> Self {
         let canvas = ruler.map(|r| Affine::translate(r) * by * Affine::translate(-r));
+        let by = UP * by * UP;
         Move {
-            by: UP * by * UP,
-            canvas,
+            by,
+            placed: by,
+            canvas: canvas.map(|canvas| [canvas, Affine::IDENTITY]),
+        }
+    }
+
+    /// What was written as if it were on the page is in a symbol there: about an origin of its
+    /// own, its paths down, its gradients, pictures and symbols on the canvas.
+    pub fn into_symbol(ruler: Vec2) -> Self {
+        Move {
+            by: UP,
+            placed: Affine::translate((-ruler.x, ruler.y)),
+            canvas: Some([Affine::translate(-ruler), Affine::translate(ruler)]),
         }
     }
 
     /// Whether it is only somewhere else.
     fn is_only_shifted(&self) -> bool {
-        let [a, b, c, d, ..] = self.by.as_coeffs();
+        let [a, b, c, d, ..] = self.placed.as_coeffs();
         [a - 1.0, b, c, d - 1.0].iter().all(|v| v.abs() < 1e-9)
     }
 
@@ -170,7 +184,7 @@ impl Move {
             // Its light: `x y angle length`, a way from its middle.
             "Bh" => {
                 let [x, y, ..] = list::<4>(args)?;
-                let [a, b, c, d, ..] = self.by.as_coeffs();
+                let [a, b, c, d, ..] = self.placed.as_coeffs();
                 let way = Vec2::new(a * x + c * y, b * x + d * y);
                 let angle = way.atan2().to_degrees();
                 let all = [way.x, way.y, angle, way.hypot()];
@@ -222,13 +236,15 @@ impl Move {
     /// A matrix that is on the canvas.
     fn on_canvas(&self, args: &str) -> Option<String> {
         let was = Affine::new(list(args)?);
-        Some((self.canvas? * was).as_coeffs().map(exact).join(" "))
+        let [before, after] = self.canvas?;
+        let now = before * was * after;
+        Some(now.as_coeffs().map(exact).join(" "))
     }
 
     fn matrix(&self, args: &str) -> Option<String> {
         let was = Affine::new(list(args)?);
         let words = args.split_whitespace().count();
-        let now = (self.by * was).as_coeffs().map(exact).join(" ");
+        let now = (self.placed * was).as_coeffs().map(exact).join(" ");
         (words == 6).then_some(now)
     }
 
@@ -247,7 +263,7 @@ impl Move {
         let (color, last) = all.split_last_chunk::<8>()?;
         let [x, y, nx, ny, next, bx, by, before] = *last;
         let at = |x: f64, y: f64| {
-            let p = self.by * Point::new(x, y);
+            let p = self.placed * Point::new(x, y);
             [p.x, p.y]
         };
         let ([x, y], [nx, ny], [bx, by]) = (at(x, y), at(nx, ny), at(bx, by));

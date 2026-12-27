@@ -2452,3 +2452,152 @@ fn texts_with_effects_are_read_and_saved() {
     let same = save_drawing_file(&again.0, &again.1, &NoSources, file).unwrap();
     assert!(same.lost.is_empty(), "{:?}", same.lost);
 }
+
+/// Symbols: new ones, one in another, with a gradient and a text in them, others later.
+#[test]
+fn symbols_are_saved() {
+    /// What is seen of the drawing, also through symbols: of paths where they are and where their
+    /// gradient runs, of texts where they begin and which way they go.
+    fn told(shown: &Shown) -> Vec<String> {
+        let stage = &shown.0;
+        let round = |p: Point| [p.x, p.y].map(|v| (v * 10.0).round() / 10.0 + 0.0);
+        let mut out = Vec::new();
+        let layers = query::layers(stage, &shown.1).into_iter();
+        let mut open: Vec<_> = layers.map(|l| (l, Affine::IDENTITY, 100.0)).collect();
+        while let Some((art, within, seen)) = open.pop() {
+            let view = stage.prim(&art).unwrap();
+            let to = within * place::Placed::of(&view).matrix();
+            let opacity = view.value("transform:opacity").and_then(Value::as_f64);
+            let seen = seen * opacity.unwrap_or(100.0) / 100.0;
+            let point = |attr: &str| match view.value(attr) {
+                Some(Value::Vec2([x, y])) => round(to * Point::new(*x, *y)),
+                _ => [0.0; 2],
+            };
+            if view.is_a(&PrimType::ART_PATH) {
+                let is = place::bounds(stage, &art, within).unwrap();
+                let ends = ["fill:start_point", "fill:end_point"].map(point);
+                let corners = [is.origin(), Point::new(is.x1, is.y1)].map(round);
+                out.push(format!("path {corners:?} {ends:?} {seen:.0}"));
+            } else if view.is_a(&PrimType::ART_TEXT) {
+                let ends = [Point::ZERO, Point::new(10.0, 0.0), Point::new(0.0, 10.0)];
+                out.push(format!("text {:?} {seen:.0}", ends.map(|p| round(to * p))));
+            }
+            let source = view.value("source").and_then(Value::as_prim_ref);
+            let inside = query::artwork(stage, source.unwrap_or(&art));
+            open.extend(inside.into_iter().map(|a| (a, to, seen)));
+        }
+        out.sort_unstable();
+        out
+    }
+    let names = |shown: &Shown| -> Vec<String> {
+        let all = query::symbols(&shown.0, &shown.1).into_iter();
+        all.map(|s| {
+            let name = shown.value(&s, "name").unwrap();
+            let dynamic = shown.value(&s, "dynamic") == Some(Value::Bool(true));
+            format!(
+                "{}{}",
+                name.as_str().unwrap(),
+                if dynamic { "*" } else { "" }
+            )
+        })
+        .collect()
+    };
+    let symbol = |shown: &Shown, name: &str| -> PrimPath {
+        let all = query::symbols(&shown.0, &shown.1).into_iter();
+        let is = |s: &PrimPath| shown.value(s, "name") == Some(Value::String(name.into()));
+        all.into_iter().find(is).unwrap()
+    };
+    let check = |shown: &Shown, original: Option<&[u8]>, name: &str| {
+        let saved = save_drawing_file(&shown.0, &shown.1, &NoSources, original).unwrap();
+        assert_eq!(saved.lost, [], "{name}");
+        if let Some(folder) = std::env::var_os("BAE_AI_WRITE_OUT") {
+            std::fs::write(std::path::Path::new(&folder).join(name), &saved.data).unwrap();
+        }
+        let again = Shown::new(open_drawing(&saved.data).unwrap());
+        assert_eq!(told(&again), told(shown), "{name}");
+        assert_eq!(names(&again), names(shown), "{name}");
+        (saved.data, again)
+    };
+
+    let mut stage = Stage::new();
+    let me = AuthorId::new("user:me").unwrap();
+    let mut commands = CommandRegistry::with_builtins();
+    bae_draw::register_commands(&mut commands).unwrap();
+    let new = json!({"name": "New", "artboards": [{"name": "One", "origin": [0, 0], "size": [400, 300]}]});
+    let made = commands.execute(&mut stage, &me, "drawing.create", new);
+    let made = made.unwrap().output;
+    let drawing = PrimPath::new(made["path"].as_str().unwrap()).unwrap();
+    let mut shown = Shown(stage, drawing);
+    let mut text = TextDocument::new("Ho", "Helvetica", 20.0);
+    text.style.fill_color = [0.0, 0.0, 0.0, 1.0];
+    let vec2 = |x: f64, y: f64| json!({"type": "vec2", "value": [x, y]});
+    let ramp = json!({
+        "fill:kind": {"type": "enum", "value": "gradient"},
+        "fill:colors": {"type": "float_list", "value": [0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 1.0]},
+        "fill:start_point": vec2(-20.0, -10.0),
+        "fill:end_point": vec2(20.0, 10.0),
+    });
+    let red = json!({
+        "fill:kind": {"type": "enum", "value": "color"},
+        "fill:color": {"type": "color", "value": [1.0, 0.0, 0.0, 1.0]},
+    });
+    let objects = json!([
+        {"kind": "shape", "shape": "rectangle", "name": "plate", "at": [60, 40], "size": [40, 20], "set": ramp},
+        {"kind": "text", "at": [120, 60], "source": text, "name": "word"},
+        {"kind": "shape", "shape": "ellipse", "name": "dot", "at": [200, 50], "size": [20, 30], "set": red},
+    ]);
+    let within = made["layer"].clone();
+    shown.run("art.create", json!({"within": within, "objects": objects}));
+    let before = told(&shown);
+    let one = json!([shown.named("plate"), shown.named("word")]);
+    shown.run(
+        "symbol.create",
+        json!({"objects": one, "name": "Plate (1)", "instance": "instance_one", "dynamic": true}),
+    );
+    let one = PrimPath::new(within.as_str().unwrap())
+        .unwrap()
+        .child("instance_one")
+        .unwrap();
+    let both = json!([one, shown.named("dot")]);
+    shown.run("symbol.create", json!({"objects": both, "name": "名片"}));
+    assert_eq!(told(&shown), before);
+    let more = json!([
+        {"kind": "instance", "source": symbol(&shown, "Plate (1)"), "at": [80, 200], "name": "turned",
+         "set": {"transform:rotation": {"type": "float", "value": 30.0},
+                 "transform:opacity": {"type": "float", "value": 50.0}}},
+        {"kind": "instance", "source": symbol(&shown, "名片"), "at": [260, 200]},
+    ]);
+    shown.run("art.create", json!({"within": within, "objects": more}));
+    let (first, mut shown) = check(&shown, None, "symbols-1.ai");
+    assert_eq!(names(&shown), ["Plate (1)*", "名片"]);
+
+    // The same again without a change; then another name, others in it, and another order.
+    let same = save_drawing_file(&shown.0, &shown.1, &NoSources, Some(&first)).unwrap();
+    assert_eq!(same.lost, []);
+    let plate = symbol(&shown, "Plate (1)");
+    shown.run("symbol.update", json!({"symbol": plate, "name": "Dish"}));
+    let (_, again) = check(&shown, Some(&first), "symbols-2.ai");
+    assert_eq!(names(&again), ["Dish*", "名片"]);
+    let card = symbol(&shown, "名片");
+    let inside = query::artwork(&shown.0, &card);
+    let dot = inside
+        .iter()
+        .find(|p| shown.value(p, "name") == Some(Value::String("dot".into())));
+    let wide = json!({"objects": [dot], "scale": [200.0, 100.0]});
+    shown.run("art.transform", wide);
+    shown.run("symbol.duplicate", json!({"symbols": [plate]}));
+    shown.run("symbol.move", json!({"symbols": [card]}));
+    let turned = shown.named("turned");
+    let other = json!({"instances": [turned], "symbol": card});
+    shown.run("art.replace_symbol", other);
+    let (second, mut shown) = check(&shown, Some(&first), "symbols-3.ai");
+    assert_eq!(names(&shown), ["Dish*", "Dish 1*", "名片"]);
+
+    // One goes: what showed it is what it was, also in another one.
+    let dish = symbol(&shown, "Dish");
+    let was = told(&shown);
+    shown.run("symbol.delete", json!({"symbols": [dish]}));
+    assert_eq!(told(&shown), was);
+    let (_, shown) = check(&shown, Some(&second), "symbols-4.ai");
+    assert_eq!(names(&shown), ["Dish 1*", "名片"]);
+}

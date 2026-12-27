@@ -114,6 +114,9 @@ pub struct DrawState {
     pub recent: Vec<Mixed>,
     /// The swatches that are selected in their panel, and color groups.
     pub swatches: Vec<PrimPath>,
+    /// The symbols that are selected in their panel, and the one a dialog is asked for.
+    pub symbols: Vec<PrimPath>,
+    pub symbol: Option<PrimPath>,
     /// Where a tool was clicked that asks for a size.
     pub clicked: Point,
     /// The point a dialog is about that a tool opened with a click there.
@@ -201,6 +204,8 @@ impl Default for DrawState {
             stroke_in_front: false,
             recent: Vec::new(),
             swatches: Vec::new(),
+            symbols: Vec::new(),
+            symbol: None,
             clicked: Point::ZERO,
             about: None,
             drawing: None,

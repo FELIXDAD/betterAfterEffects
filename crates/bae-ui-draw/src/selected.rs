@@ -341,33 +341,8 @@ impl Selected {
 
     /// The nine points a number can be about.
     fn nine_points(&self, ui: &mut Ui) {
-        let (rect, response) = ui.allocate_exact_size(Vec2::splat(25.0), Sense::click());
-        let now = self.reference();
-        let at = |v: f64| 3.0 + v as f32 * 18.0;
-        let place = |p: [f64; 2]| {
-            let middle = rect.min + vec2(at(p[0]), at(p[1]));
-            Rect::from_center_size(middle, Vec2::splat(5.0))
-        };
-        let edge = Stroke::new(1.0, color::ICON_DIM);
-        let around = Rect::from_min_max(place([0.0; 2]).center(), place([1.0; 2]).center());
-        ui.painter()
-            .rect_stroke(around, 0.0, edge, StrokeKind::Middle);
-        for p in (0..9).map(|i| [f64::from(i % 3) / 2.0, f64::from(i / 3) / 2.0]) {
-            ui.painter().rect_filled(place(p), 0.0, color::PANEL);
-            match p == now {
-                true => _ = ui.painter().rect_filled(place(p), 0.0, color::TEXT_STRONG),
-                false => {
-                    ui.painter()
-                        .rect_stroke(place(p), 0.0, edge, StrokeKind::Inside);
-                }
-            }
-        }
-        if response.clicked()
-            && let Some(p) = response.interact_pointer_pos()
-        {
-            let by = p - rect.min;
-            let near = |v: f32| f64::from(((v - 3.0) / 9.0).round().clamp(0.0, 2.0)) / 2.0;
-            self.state.lock().reference = [near(by.x), near(by.y)];
+        if let Some(chosen) = nine_points(ui, self.reference()) {
+            self.state.lock().reference = chosen;
         }
     }
 
@@ -497,6 +472,38 @@ fn shown(value: &Value) -> Option<Shown> {
             _ => return None,
         },
     })
+}
+
+/// Nine points of a box, 0 to 1 across and down; the one that was clicked.
+pub fn nine_points(ui: &mut Ui, now: [f64; 2]) -> Option<[f64; 2]> {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(25.0), Sense::click());
+    let at = |v: f64| 3.0 + v as f32 * 18.0;
+    let place = |p: [f64; 2]| {
+        let middle = rect.min + vec2(at(p[0]), at(p[1]));
+        Rect::from_center_size(middle, Vec2::splat(5.0))
+    };
+    let edge = Stroke::new(1.0, color::ICON_DIM);
+    let around = Rect::from_min_max(place([0.0; 2]).center(), place([1.0; 2]).center());
+    ui.painter()
+        .rect_stroke(around, 0.0, edge, StrokeKind::Middle);
+    for p in (0..9).map(|i| [f64::from(i % 3) / 2.0, f64::from(i / 3) / 2.0]) {
+        ui.painter().rect_filled(place(p), 0.0, color::PANEL);
+        match p == now {
+            true => _ = ui.painter().rect_filled(place(p), 0.0, color::TEXT_STRONG),
+            false => {
+                ui.painter()
+                    .rect_stroke(place(p), 0.0, edge, StrokeKind::Inside);
+            }
+        }
+    }
+    if response.clicked()
+        && let Some(p) = response.interact_pointer_pos()
+    {
+        let by = p - rect.min;
+        let near = |v: f32| f64::from(((v - 3.0) / 9.0).round().clamp(0.0, 2.0)) / 2.0;
+        return Some([near(by.x), near(by.y)]);
+    }
+    None
 }
 
 impl Side for Selected {

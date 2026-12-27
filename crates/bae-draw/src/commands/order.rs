@@ -279,7 +279,7 @@ fn check_into(stage: &Stage, object: &PrimPath, into: &PrimPath) -> Result<(), C
 
 /// Puts `object` into `into` at `index` among what is there without it. It stays where it is seen,
 /// and what refers to it finds it.
-fn relocate(
+pub(super) fn relocate(
     tx: &mut Transaction<'_>,
     object: &PrimPath,
     into: &PrimPath,

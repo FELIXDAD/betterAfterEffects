@@ -7,6 +7,7 @@ use bae_model::outline::Outline;
 use bae_model::{
     AuthorId, CommandRegistry, PrimPath, PrimType, Stage, StyleRun, SublayerId, TextDocument, Value,
 };
+use bae_vector::kurbo::Affine;
 use serde_json::{Value as Json, json};
 
 struct Person {
@@ -2573,4 +2574,197 @@ fn a_path_becomes_a_grid() {
     // No room for the gutters.
     let narrow = json!({"objects": [a], "rows": 1, "columns": 9, "gutters": [0.0, 5.0]});
     assert!(me.tries("art.split_grid", narrow).is_err());
+}
+
+/// Where every path of the drawing is seen, by its name, also through instances of symbols.
+fn seen_through(who: &Person, drawing: &Json) -> BTreeMap<String, Vec<[i64; 4]>> {
+    let stage = &who.stage;
+    let mut out: BTreeMap<String, Vec<[i64; 4]>> = BTreeMap::new();
+    let layers = query::layers(stage, &p(drawing));
+    let mut open: Vec<_> = layers.into_iter().map(|l| (l, Affine::IDENTITY)).collect();
+    while let Some((art, to)) = open.pop() {
+        let view = stage.prim(&art).unwrap();
+        if view.is_a(&PrimType::ART_PATH) {
+            let is = place::bounds(stage, &art, to).unwrap();
+            let is = [is.x0, is.y0, is.x1, is.y1].map(|v| (v * 100.0).round() as i64);
+            let name = view.value("name").unwrap().as_str().unwrap();
+            out.entry(name.to_owned()).or_default().push(is);
+        }
+        let to = to * place::Placed::of(&view).matrix();
+        let shown = view.value("source").and_then(Value::as_prim_ref);
+        let inside = query::artwork(stage, shown.unwrap_or(&art));
+        open.extend(inside.into_iter().map(|a| (a, to)));
+    }
+    out.values_mut().for_each(|all| all.sort_unstable());
+    out
+}
+
+/// Symbols: made of what is there, shown elsewhere, changed, taken apart again; nothing moves.
+#[test]
+fn symbols_are_made_and_taken_apart() {
+    let mut me = Person::new("me");
+    let (drawing, layer, [a, b, c]) = abc(&mut me);
+    // One of them in a group that is turned.
+    let group = me.run("art.group", json!({"objects": [b]}))["path"].clone();
+    me.run(
+        "art.transform",
+        json!({"objects": [group], "rotate": 90.0, "about": [0.0, 0.0]}),
+    );
+    let b = json!(query::artwork(&me.stage, &p(&group))[0]);
+    let before = seen_through(&me, &drawing);
+    let steps = me.text();
+    let made = me.run("symbol.create", json!({"objects": [a, b], "name": "Two"}));
+    assert_eq!(seen_through(&me, &drawing), before);
+    let (symbol, instance) = (made["symbol"].clone(), made["instance"].clone());
+    assert_eq!(me.names(&p(&symbol)), "a b");
+    let first = &query::artwork(&me.stage, &p(&layer))[0];
+    assert_eq!(first, &p(&instance), "where the topmost one was");
+    me.undo();
+    assert_eq!(me.text(), steps, "one step");
+    let made = me.run("symbol.create", json!({"objects": [a, b], "name": "Two"}));
+    let (symbol, instance) = (made["symbol"].clone(), made["instance"].clone());
+
+    // A second one of that name has another; one that is made of copies leaves all as it is.
+    let kept = me.run(
+        "symbol.create",
+        json!({"objects": [c], "name": "Two", "keep": true, "about": [0.0, 0.0]}),
+    );
+    assert_eq!(kept["instance"], Json::Null);
+    let name = |me: &Person, s: &Json| me.value(s, "name");
+    assert_eq!(
+        name(&me, &kept["symbol"]),
+        Some(Value::String("Two 1".into()))
+    );
+    assert_eq!(seen_through(&me, &drawing), before);
+    let rename = |s: &Json, name: &str| json!({"symbol": s, "name": name});
+    assert!(me.tries("symbol.update", rename(&symbol, "Two 1")).is_err());
+    assert!(me.tries("symbol.update", rename(&symbol, " ")).is_err());
+    me.run("symbol.update", rename(&symbol, "Pair"));
+
+    // Another instance, half as large and turned: broken up it is seen as before.
+    let new = json!([{"kind": "instance", "source": symbol, "at": [300.0, 200.0]}]);
+    let other = me.run("art.create", json!({"within": layer, "objects": new}));
+    let other = other["paths"][0].clone();
+    me.run(
+        "art.transform",
+        json!({"objects": [other], "rotate": 30.0, "scale": [50.0, 50.0]}),
+    );
+    me.run(
+        "art.set_look",
+        json!({"objects": [other], "set": {"transform:opacity": number(60.0)}}),
+    );
+    let twice = seen_through(&me, &drawing);
+    assert_eq!(twice["a"].len(), 2);
+    let broken = me.run("art.break_symbol", json!({"instances": [other]}));
+    let broken = broken["paths"][0].clone();
+    assert_eq!(seen_through(&me, &drawing), twice);
+    assert_eq!(
+        me.value(&broken, "transform:opacity"),
+        Some(Value::Float(60.0))
+    );
+    // Of a single object nothing else is left.
+    let new = json!([{"kind": "instance", "source": kept["symbol"], "at": [9.0, 0.0]}]);
+    let one = me.run("art.create", json!({"within": layer, "objects": new}));
+    let one = me.run("art.break_symbol", json!({"instances": one["paths"]}));
+    assert_eq!(name(&me, &one["paths"][0]), Some(Value::String("c".into())));
+
+    // Another symbol in its place, where it is.
+    me.run(
+        "art.replace_symbol",
+        json!({"instances": [instance], "symbol": kept["symbol"]}),
+    );
+    let shown = seen_through(&me, &drawing);
+    assert_eq!((shown["a"].len(), shown["c"].len()), (1, 3));
+    me.undo();
+
+    // A symbol in one: it cannot show itself, however that is asked for.
+    let outer = me.run("symbol.create", json!({"objects": [instance, c]}));
+    assert_eq!(
+        name(&me, &outer["symbol"]),
+        Some(Value::String("New Symbol".into()))
+    );
+    let inner = query::artwork(&me.stage, &p(&outer["symbol"]));
+    let ring = json!({"instances": [inner[0]], "symbol": outer["symbol"]});
+    assert!(me.tries("art.replace_symbol", ring).is_err());
+    let ring = json!({"symbol": symbol, "objects": [outer["instance"]]});
+    assert!(me.tries("symbol.redefine", ring).is_err());
+
+    // It goes: what showed it is what it was.
+    let all = seen_through(&me, &drawing);
+    me.run("symbol.delete", json!({"symbols": [symbol]}));
+    assert_eq!(seen_through(&me, &drawing), all);
+    me.run(
+        "symbol.delete",
+        json!({"symbols": [outer["symbol"]], "instances": "delete"}),
+    );
+    assert!(!seen_through(&me, &drawing).contains_key("b") || all["b"].len() > 1);
+    assert_eq!(
+        query::symbols(&me.stage, &p(&drawing)),
+        [p(&kept["symbol"])]
+    );
+}
+
+/// A symbol shows something else; copies of them, and another order.
+#[test]
+fn symbols_are_changed_and_put_in_order() {
+    let mut me = Person::new("me");
+    let (drawing, layer, [a, b, c]) = abc(&mut me);
+    let made = me.run("symbol.create", json!({"objects": [a], "name": "S"}));
+    let symbol = made["symbol"].clone();
+    let new = json!([{"kind": "instance", "source": symbol, "at": [50.0, 60.0]}]);
+    me.run("art.create", json!({"within": layer, "objects": new}));
+    // An instance of it with something else is what it is to be: that shows what it was.
+    let again = me.run(
+        "symbol.redefine",
+        json!({"symbol": symbol, "objects": [made["instance"], b]}),
+    );
+    assert_eq!(me.names(&p(&symbol)), "a b");
+    let shown = seen_through(&me, &drawing);
+    assert_eq!((shown["a"].len(), shown["b"].len()), (2, 2));
+    assert!(again["instance"].is_string());
+    let copy = me.run("symbol.duplicate", json!({"symbols": [symbol]}));
+    let copy = copy["symbols"][0].clone();
+    assert_eq!(me.value(&copy, "name"), Some(Value::String("S 1".into())));
+    let last = me.run("symbol.create", json!({"objects": [c]}))["symbol"].clone();
+    me.run(
+        "symbol.move",
+        json!({"symbols": [last, copy], "before": symbol}),
+    );
+    let order = |all: [&Json; 3]| all.map(p).to_vec();
+    assert_eq!(
+        query::symbols(&me.stage, &p(&drawing)),
+        order([&last, &copy, &symbol])
+    );
+    me.run("symbol.move", json!({"symbols": [last]}));
+    assert_eq!(
+        query::symbols(&me.stage, &p(&drawing)),
+        order([&copy, &symbol, &last])
+    );
+}
+
+/// Two people at once: one changes a symbol, the other breaks an instance of it up.
+#[test]
+fn two_people_and_a_symbol() {
+    let mut a = Person::new("a");
+    let (drawing, layer, [one, ..]) = abc(&mut a);
+    let made = a.run("symbol.create", json!({"objects": [one], "name": "S"}));
+    let new = json!([{"kind": "instance", "source": made["symbol"], "at": [50.0, 60.0]}]);
+    let second = a.run("art.create", json!({"within": layer, "objects": new}));
+    let mut b = Person::new("b");
+    b.takes(&a);
+    let inside = query::artwork(&a.stage, &p(&made["symbol"]))[0].clone();
+    a.run(
+        "art.transform",
+        json!({"objects": [inside], "scale": [200.0, 200.0], "about": [0.0, 0.0]}),
+    );
+    b.run("art.break_symbol", json!({"instances": second["paths"]}));
+    exchange(&mut a, &mut b);
+    let shown = seen_through(&a, &drawing);
+    let wide = |r: &[i64; 4]| r[2] - r[0];
+    let all: Vec<i64> = shown["a"].iter().map(wide).collect();
+    assert_eq!(all.len(), 2);
+    assert!(all.contains(&2000) && all.contains(&4000), "{all:?}");
+    a.undo();
+    let all = seen_through(&a, &drawing);
+    assert!(all["a"].iter().all(|r| wide(r) == 2000), "only their own");
 }

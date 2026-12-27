@@ -29,6 +29,15 @@ fn all(stage: &Stage, drawing: &PrimPath, folder: &str, prim_type: &PrimType) ->
     all
 }
 
+/// The symbols of a drawing, in the order of its Symbols panel.
+pub fn symbols(stage: &Stage, drawing: &PrimPath) -> Vec<PrimPath> {
+    all(stage, drawing, crate::SYMBOLS, &PrimType::SYMBOL)
+}
+
+pub(crate) fn is_symbol(stage: &Stage, path: &PrimPath) -> bool {
+    is(stage, path, &PrimType::SYMBOL)
+}
+
 /// The drawings of the project, wherever they are.
 pub fn drawings(stage: &Stage) -> Vec<PrimPath> {
     stage.prims_of(&PrimType::DRAWING).to_vec()

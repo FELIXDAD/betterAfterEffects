@@ -252,7 +252,7 @@ fn recolor(stage: &Stage, objects: &[PrimPath], how: impl Fn(&Tone) -> Tone, all
 }
 
 /// What an object covers in the drawing, with its strokes and letters.
-fn extent(painter: &Painter<'_>, stage: &Stage, art: &PrimPath) -> Option<Rect> {
+pub fn extent(painter: &Painter<'_>, stage: &Stage, art: &PrimPath) -> Option<Rect> {
     let within = art.parent().map(|p| place::in_drawing(stage, &p));
     scene::bounds(&painter.art(art, within.unwrap_or(Affine::IDENTITY)))
 }

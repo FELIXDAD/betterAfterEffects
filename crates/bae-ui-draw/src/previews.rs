@@ -1,4 +1,4 @@
-//! Small pictures of layers and objects, for the Layers panel. They are made on another thread once
+//! Small pictures of layers and objects, for the Layers panel, and of symbols. They are made on another thread once
 //! nothing has changed for a moment, and again only where something looks otherwise.
 
 use std::collections::HashMap;
@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bae_interop_ai::export::{Pages, drawn};
-use bae_model::PrimPath;
+use bae_model::{PrimPath, PrimType};
 use bae_ui::PanelContext;
 use bae_ui::files::ProjectFile;
 use egui::{ColorImage, TextureHandle, TextureOptions, Ui};
@@ -90,7 +90,16 @@ impl Previews {
         let work = move || {
             bae_gpu::warm_up::lower_priority();
             for art in asked {
-                let of = Pages::Objects(vec![art.clone()]);
+                // (A symbol is what is in it.)
+                let is_symbol = stage.prim(&art).is_some_and(|v| v.is_a(&PrimType::SYMBOL));
+                let of = match is_symbol {
+                    true => bae_draw::query::artwork(&stage, &art),
+                    false => vec![art.clone()],
+                };
+                if of.is_empty() {
+                    continue;
+                }
+                let of = Pages::Objects(of);
                 let page = drawn(&stage, &drawing, &sources, &of).pop();
                 let hash = page
                     .as_ref()

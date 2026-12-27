@@ -449,6 +449,8 @@ pub enum Tile {
     /// And whether it is a round one.
     Gradient(GradientColors, bool),
     Pattern,
+    /// Any other thing, and how large its picture is; `None`: there is none yet.
+    Picture(Option<(egui::TextureId, egui::Vec2)>),
     /// What follows is in it: it begins a line.
     Group,
     /// The same as a line of its own with a name, which can be folded: open or not. (What is in a
@@ -702,6 +704,16 @@ pub fn paint_tile(ui: &Ui, rect: Rect, tile: &Tile) {
             for i in (0..16).filter(|i| (i % 4 + i / 4) % 2 == 0) {
                 let at = rect.min + size * vec2((i % 4) as f32, (i / 4) as f32);
                 p.rect_filled(Rect::from_min_size(at, size), 0.0, Color32::GRAY);
+            }
+        }
+        Tile::Picture(picture) => {
+            p.rect_filled(rect, 0.0, Color32::from_gray(200));
+            if let Some((texture, size)) = picture {
+                let inside = rect.shrink((rect.width() * 0.06).max(1.0));
+                let by = (inside.width() / size.x.max(1.0)).min(inside.height() / size.y.max(1.0));
+                let place = Rect::from_center_size(inside.center(), *size * by);
+                let all = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
+                p.image(*texture, place, all, Color32::WHITE);
             }
         }
         Tile::Group | Tile::Head(_) => {

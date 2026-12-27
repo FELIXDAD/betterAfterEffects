@@ -33,6 +33,7 @@ mod selected;
 mod shell_part;
 mod state;
 mod swatches;
+mod symbols;
 #[cfg(test)]
 mod testing;
 mod tidy;

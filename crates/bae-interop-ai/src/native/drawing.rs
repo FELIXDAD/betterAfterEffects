@@ -21,6 +21,7 @@ use bae_vector::{BlendMode, Gradient, GradientKind, LineCap, LineJoin};
 use super::look::{self, Ink, Look, Ramp, Setup};
 use super::palette::{self, Palette, Swatches};
 use super::parts::{self, MaskPart, Part, PartKind, Parts};
+use super::save::symbols;
 use super::style::Styles;
 use super::text::Texts;
 use super::{bare, image, mesh, plain_name, quoted};
@@ -42,6 +43,8 @@ pub struct OpenedDrawing {
     /// until they are in the project.
     pub layers: Vec<NewArt>,
     pub symbols: Vec<OpenedSymbol>,
+    /// Their numbers in the order of the Symbols panel: those that others show come first there.
+    pub symbol_order: Vec<usize>,
     pub patterns: Vec<OpenedPattern>,
     /// Those in no group first, then each color group.
     pub swatches: Vec<Swatches>,
@@ -55,6 +58,7 @@ pub struct OpenedDrawing {
 #[derive(Debug)]
 pub struct OpenedSymbol {
     pub name: String,
+    pub dynamic: bool,
     pub objects: Vec<NewArt>,
 }
 
@@ -151,6 +155,18 @@ pub(super) fn read(data: &[u8], cut: &Parts, pixels: bool) -> (OpenedDrawing, Ra
             }
         }
     }
+    // (Nor of a symbol that nothing shows. Those that are shown are there already.)
+    let head = &data[cut.head.clone()];
+    for name in symbols::names(head) {
+        reader.symbol(&name);
+        out.symbol_order
+            .extend(reader.known.get(&name).copied().flatten());
+    }
+    for block in symbols::blocks(head).into_iter().filter(|b| b.dynamic) {
+        if let Some(Some(number)) = reader.known.get(&block.name) {
+            reader.symbols[*number].dynamic = true;
+        }
+    }
     reader.notes.truncate(notes);
     out.fingerprint = std::mem::take(&mut reader.fingerprint);
     (out.pictures, out.symbols) = (reader.pictures, reader.symbols);
@@ -221,7 +237,21 @@ impl OpenedDrawing {
             self.settle(pictures, &symbols, &patterns, &swatches);
             let symbol = &mut self.symbols[i];
             let (name, objects) = (symbol.name.clone(), std::mem::take(&mut symbol.objects));
-            symbols.push(build::symbol(tx, &made.path, name, objects)?);
+            let of = Value::String(name.clone());
+            let made = build::symbol(tx, &made.path, name, objects)?;
+            bae_model::making::set(tx, &made, symbols::CALLED, of)?;
+            if self.symbols[i].dynamic {
+                bae_model::making::set(tx, &made, "dynamic", Value::Bool(true))?;
+            }
+            symbols.push(made);
+        }
+        // (As their panel has them.)
+        if !self.symbol_order.is_sorted() {
+            for number in &self.symbol_order {
+                let path = &symbols[*number];
+                let last = symbols.len().checked_sub(1);
+                bae_model::commands::move_everywhere(tx, path, path, last)?;
+            }
         }
         self.settle(pictures, &symbols, &patterns, &swatches);
         for (number, name, of) in refer {
@@ -712,7 +742,12 @@ impl<'d> Reader<'d> {
     ) {
         let to = Affine::translate(-middle.to_vec2()) * self.to * g.transform;
         let [a, b, c, d, ..] = to.as_coeffs();
-        let linear = Affine::new([a, b, c, d, 0.0, 0.0]);
+        // (What a symbol has upside down is only somewhere else.)
+        let mirrored = (a + d).abs() < 1e-9 && (b - c).abs() < 1e-9;
+        let linear = match mirrored {
+            true => Affine::IDENTITY,
+            false => Affine::new([a, b, c, d, 0.0, 0.0]),
+        };
         // (Its scale and rotation are about the object's own origin.)
         let own = |p: Point| {
             let p = linear.inverse() * (to * p);
@@ -733,6 +768,11 @@ impl<'d> Reader<'d> {
         {
             put("gradient_type", Value::Enum("radial".into()));
             if highlight_length != 0.0 {
+                let highlight_angle = if mirrored {
+                    -highlight_angle
+                } else {
+                    highlight_angle
+                };
                 put("highlight_length", Value::Float(highlight_length));
                 put("highlight_angle", Value::Float(highlight_angle));
             }
@@ -780,7 +820,14 @@ impl<'d> Reader<'d> {
         }
         let turn = |v: f64| Affine::rotate(v.to_radians());
         let [w, h] = text.scale.map(|v| v / 100.0);
-        let own = self.to
+        // (The texts of symbols and patterns are about an origin of their own, too: that of the
+        // canvas, and down as here.)
+        let to = match (self.apart, self.ruler) {
+            (true, Some(ruler)) if self.to == look::UP => Affine::translate(ruler),
+            (true, Some(ruler)) => self.to * Affine::translate(ruler),
+            _ => self.to,
+        };
+        let own = to
             * Affine::translate((text.position[0], text.position[1]))
             * turn(text.rotation)
             * Affine::scale_non_uniform(w, h)
@@ -955,6 +1002,7 @@ impl<'d> Reader<'d> {
         }
         self.symbols.push(OpenedSymbol {
             name: name.to_owned(),
+            dynamic: false,
             objects,
         });
         let number = self.symbols.len() - 1;
