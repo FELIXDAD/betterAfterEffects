@@ -13,7 +13,7 @@ fn over(seconds: f64) -> Pos2 {
 }
 
 impl Bench {
-    fn captions(&mut self) -> Vec<String> {
+    fn captions(&self) -> Vec<String> {
         self.session.lock().sync(&self.stage);
         let all = self.picture();
         all.into_iter().filter(|t| t.starts_with('C')).collect()
