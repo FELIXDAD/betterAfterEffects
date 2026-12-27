@@ -990,7 +990,7 @@ mod tests {
         let middle = Value::Vec2([960.0, 540.0]);
         let edit =
             |value: &Value| json!({"path": clip, "attr": position, "time": s(2.0), "value": value});
-        let mut run = |stage: &mut Stage, id: &str, params: serde_json::Value| {
+        let run = |stage: &mut Stage, id: &str, params: serde_json::Value| {
             commands.execute(stage, &author, id, params).unwrap();
         };
         let away = json!({"edits": [edit(&Value::Vec2([10.0, 20.0]))]});
