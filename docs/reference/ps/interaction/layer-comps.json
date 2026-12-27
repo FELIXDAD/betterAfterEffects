@@ -852,6 +852,383 @@
       ]
     },
     {
+      "screenshot": "layer-comps-menu.png",
+      "case": "PS-LAYERCOMPS-004",
+      "sizePx": [
+        287,
+        546
+      ],
+      "size": [
+        191.33,
+        364.0
+      ],
+      "controls": [],
+      "menuItems": [
+        {
+          "kind": "MenuItem",
+          "label": "新建图层复合",
+          "enabled": false,
+          "checked": false,
+          "submenu": false,
+          "en": "New Layer Comp",
+          "ellipsis": true,
+          "shortcutRef": "panels-331"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "复制图层复合",
+          "enabled": false,
+          "checked": false,
+          "submenu": false,
+          "en": "Duplicate Layer Comp",
+          "shortcutRef": "panels-332"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "删除图层复合",
+          "enabled": false,
+          "checked": false,
+          "submenu": false,
+          "en": "Delete Layer Comp",
+          "shortcutRef": "panels-333"
+        },
+        {
+          "kind": "Separator"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "更新图层复合",
+          "enabled": false,
+          "checked": false,
+          "submenu": false,
+          "en": "Update Layer Comp",
+          "shortcutRef": "panels-334"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "更新图层",
+          "enabled": false,
+          "checked": false,
+          "submenu": false,
+          "en": "Update Layers",
+          "shortcutRef": "panels-335"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "更新图层可见性",
+          "enabled": false,
+          "checked": false,
+          "submenu": false,
+          "en": "Update Layer Visibility",
+          "shortcutRef": "panels-336"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "更新图层位置",
+          "enabled": false,
+          "checked": false,
+          "submenu": false,
+          "en": "Update Layer Position",
+          "shortcutRef": "panels-337"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "更新图层外观",
+          "enabled": false,
+          "checked": false,
+          "submenu": false,
+          "en": "Update Layer Appearance",
+          "shortcutRef": "panels-338"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "更新智能对象的图层复合选区",
+          "enabled": false,
+          "checked": false,
+          "submenu": false,
+          "en": "Update Layer Comp Selection for Smart Objects",
+          "shortcutRef": "panels-339"
+        },
+        {
+          "kind": "Separator"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "应用图层复合",
+          "enabled": false,
+          "checked": false,
+          "submenu": false,
+          "en": "Apply Layer Comp",
+          "shortcutRef": "panels-340"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "下一个图层复合",
+          "enabled": false,
+          "checked": false,
+          "submenu": false,
+          "en": "Next Layer Comp",
+          "shortcutRef": "panels-341"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "上一个图层复合",
+          "enabled": false,
+          "checked": false,
+          "submenu": false,
+          "en": "Previous Layer Comp",
+          "shortcutRef": "panels-342"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "恢复最后的文档状态",
+          "enabled": false,
+          "checked": false,
+          "submenu": false,
+          "en": "Restore Last Document State",
+          "shortcutRef": "panels-343"
+        },
+        {
+          "kind": "Separator"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "图层复合选项",
+          "enabled": false,
+          "checked": false,
+          "submenu": false,
+          "en": "Layer Comp Options",
+          "ellipsis": true,
+          "shortcutRef": "panels-344"
+        },
+        {
+          "kind": "Separator"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "关闭",
+          "enabled": true,
+          "checked": false,
+          "submenu": false,
+          "en": "Close",
+          "shortcutRef": "panels-345"
+        },
+        {
+          "kind": "MenuItem",
+          "label": "关闭选项卡组",
+          "enabled": true,
+          "checked": false,
+          "submenu": false,
+          "en": "Close Tab Group",
+          "shortcutRef": "panels-346"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            18.67,
+            6.0,
+            79.33,
+            11.33
+          ],
+          "darkestGray": "#6D6D6D"
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            27.33,
+            72.0,
+            11.33
+          ],
+          "darkestGray": "#6D6D6D"
+        },
+        {
+          "index": 2,
+          "rect": [
+            18.67,
+            48.0,
+            72.67,
+            11.33
+          ],
+          "darkestGray": "#6D6D6D"
+        },
+        {
+          "index": 3,
+          "rect": [
+            2.0,
+            67.33,
+            187.33,
+            0.67
+          ],
+          "darkestGray": "#C0C0C0"
+        },
+        {
+          "index": 4,
+          "rect": [
+            19.33,
+            76.0,
+            72.0,
+            11.33
+          ],
+          "darkestGray": "#6D6D6D"
+        },
+        {
+          "index": 5,
+          "rect": [
+            19.33,
+            96.0,
+            48.67,
+            11.33
+          ],
+          "darkestGray": "#6D6D6D"
+        },
+        {
+          "index": 6,
+          "rect": [
+            19.33,
+            117.33,
+            84.67,
+            12.0
+          ],
+          "darkestGray": "#6D6D6D"
+        },
+        {
+          "index": 7,
+          "rect": [
+            19.33,
+            138.0,
+            72.67,
+            11.33
+          ],
+          "darkestGray": "#6D6D6D"
+        },
+        {
+          "index": 8,
+          "rect": [
+            19.33,
+            158.0,
+            72.0,
+            11.33
+          ],
+          "darkestGray": "#6D6D6D"
+        },
+        {
+          "index": 9,
+          "rect": [
+            19.33,
+            178.67,
+            156.0,
+            12.67
+          ],
+          "darkestGray": "#6D6D6D"
+        },
+        {
+          "index": 10,
+          "rect": [
+            2.0,
+            198.0,
+            187.33,
+            1.33
+          ],
+          "darkestGray": "#C0C0C0"
+        },
+        {
+          "index": 11,
+          "rect": [
+            18.67,
+            206.67,
+            72.67,
+            12.0
+          ],
+          "darkestGray": "#6D6D6D"
+        },
+        {
+          "index": 12,
+          "rect": [
+            19.33,
+            228.0,
+            84.0,
+            11.33
+          ],
+          "darkestGray": "#6D6D6D"
+        },
+        {
+          "index": 13,
+          "rect": [
+            19.33,
+            248.0,
+            84.0,
+            11.33
+          ],
+          "darkestGray": "#6D6D6D"
+        },
+        {
+          "index": 14,
+          "rect": [
+            19.33,
+            268.67,
+            108.0,
+            12.0
+          ],
+          "darkestGray": "#6D6D6D"
+        },
+        {
+          "index": 15,
+          "rect": [
+            2.0,
+            288.0,
+            187.33,
+            1.33
+          ],
+          "darkestGray": "#C0C0C0"
+        },
+        {
+          "index": 16,
+          "rect": [
+            19.33,
+            297.33,
+            78.67,
+            11.33
+          ],
+          "darkestGray": "#6D6D6D"
+        },
+        {
+          "index": 17,
+          "rect": [
+            2.0,
+            316.0,
+            187.33,
+            1.33
+          ],
+          "darkestGray": "#C0C0C0"
+        },
+        {
+          "index": 18,
+          "rect": [
+            19.33,
+            325.33,
+            24.0,
+            11.33
+          ],
+          "darkestGray": "#000000"
+        },
+        {
+          "index": 19,
+          "rect": [
+            19.33,
+            346.0,
+            72.67,
+            11.33
+          ],
+          "darkestGray": "#000000"
+        }
+      ],
+      "frame": "#A0A0A0",
+      "background": "#F0F0F0"
+    },
+    {
       "sizePx": [
         287,
         546
