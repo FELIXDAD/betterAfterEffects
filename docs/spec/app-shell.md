@@ -11,6 +11,7 @@
 bae_shell::main(bae_shell::Program {
     product: &bae_platform::BAI,          // 名字、程序名、第一次打开的工作区
     modules: |app| { app.add_module(bae_ui_draw::DrawUiModule); },
+    packs: &[],                           // 带着的拓展包，用户勾了才装进来（只有 BAE 会有）
 })
 ```
 
