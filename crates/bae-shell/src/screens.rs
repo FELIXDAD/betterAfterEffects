@@ -28,7 +28,10 @@ const SCALE: f32 = 2.0;
 /// A panel's own size: a narrow one, or one that is wide by nature.
 const PANEL: Vec2 = vec2(380.0, 640.0);
 const WIDE: Vec2 = vec2(1180.0, 560.0);
-const GROUPS: [&str; 3] = ["panels", "dialogs", "preferences"];
+const PANELS: &str = "panels";
+const DIALOGS: &str = "dialogs";
+const PREFERENCES: &str = "preferences";
+const GROUPS: [&str; 3] = [PANELS, DIALOGS, PREFERENCES];
 /// egui settles what depends on its own size after a frame or two.
 const FRAMES: usize = 4;
 /// Seconds from one to the next: what fades in is there at the second.
@@ -100,10 +103,12 @@ struct Tour<'a> {
     placeholders: Vec<String>,
 }
 
-/// A program just started, with the demo project where it has compositions.
+/// A program just started, with something open that shows what its workspace can do.
 struct Scene {
     workspace: Workspace,
     document: Document,
+    /// The project as it was then.
+    revision: u64,
 }
 
 impl Scene {
@@ -111,17 +116,20 @@ impl Scene {
         let workspace = Workspace::new(app, bae_ui::WorkbenchState::default());
         let mut document = Document::new(None);
         document.add_module_commands(app);
-        if app.resource::<bae_ui_motion::SharedSession>().is_some() {
-            for step in bae_ui_motion::demo::steps() {
-                if let crate::document::Outcome::Failed(e) = document.run(&step) {
-                    anyhow::bail!("demo step `{}` failed: {e}", step.id);
-                }
+        let parts = bae_ui::shell_part::parts(app);
+        for step in parts.iter().flat_map(|part| part.demo()) {
+            if let crate::document::Outcome::Failed(e) = document.run(&step) {
+                anyhow::bail!("demo step `{}` failed: {e}", step.id);
             }
-            bae_ui_motion::demo::open(app.resources(), document.stage());
         }
+        for part in &parts {
+            part.show_demo(app.resources(), document.stage());
+        }
+        let revision = document.stage().revision();
         Ok(Scene {
             workspace,
             document,
+            revision,
         })
     }
 }
@@ -198,78 +206,84 @@ impl<'a> Tour<'a> {
     }
 
     fn run(mut self, app: &mut App) -> anyhow::Result<usize> {
-        self.panels(app)?;
-        self.preferences(app)?;
-        self.dialogs(app)?;
+        for lang in [Lang::En, Lang::Zh] {
+            set_lang(lang);
+            // (One for all pictures: starting takes longer than drawing.)
+            let mut scene = Scene::new(app)?;
+            self.panels(app, &scene, lang)?;
+            self.preferences(app, &mut scene, lang)?;
+            self.dialogs(app, scene, lang)?;
+        }
         std::fs::write(self.folder.join("index.html"), self.index())?;
         set_lang(Lang::En);
         Ok(self.shown.iter().map(|s| s.files.len()).sum())
     }
 
-    fn panels(&mut self, app: &mut App) -> anyhow::Result<()> {
-        let kinds = app.registry::<PanelKind>().snapshot();
-        for kind in kinds.iter() {
-            let id = kind.id().to_string();
-            if !self.wanted(&id) {
-                continue;
-            }
-            if kind.item().is_placeholder {
-                self.placeholders
-                    .push(format!("{} ({id})", kind.item().title));
-                continue;
-            }
-            let size = if is_wide(&id) { WIDE } else { PANEL };
-            let sheet = [(PanelId::new(&id), size)];
-            let mut files = Vec::new();
-            for lang in [Lang::En, Lang::Zh] {
-                set_lang(lang);
-                let mut scene = Scene::new(app)?;
-                for _ in 0..FRAMES {
-                    let Scene {
-                        workspace,
-                        document,
-                    } = &mut scene;
-                    self.frame(size, Vec::new(), |ui| {
-                        workspace.panel_sheet(ui, &sheet, document, app.resources());
-                    });
-                }
-                files.push(self.save("panels", &id, lang)?);
-            }
-            self.shown.push(Shown {
-                group: "panels",
-                name: id,
-                title: kind.item().title.clone(),
-                files,
-            });
+    /// Writes what was drawn last as the picture of `name` in `lang`.
+    fn keep(
+        &mut self,
+        group: &'static str,
+        name: &str,
+        title: &str,
+        lang: Lang,
+    ) -> anyhow::Result<()> {
+        let file = self.save(group, name, lang)?;
+        let known = |s: &&mut Shown| s.group == group && s.name == name;
+        match self.shown.iter_mut().find(known) {
+            Some(shown) => shown.files.push(file),
+            None => self.shown.push(Shown {
+                group,
+                name: name.to_owned(),
+                title: title.to_owned(),
+                files: vec![file],
+            }),
         }
         Ok(())
     }
 
-    fn preferences(&mut self, app: &mut App) -> anyhow::Result<()> {
+    fn panels(&mut self, app: &mut App, scene: &Scene, lang: Lang) -> anyhow::Result<()> {
+        // (Not the scene's: its panels are in the dock, where they stay as they are.)
+        let mut workspace = Workspace::new(app, bae_ui::WorkbenchState::default());
+        let kinds = app.registry::<PanelKind>().snapshot();
+        for kind in kinds.iter() {
+            let (id, title) = (kind.id().to_string(), &kind.item().title);
+            if !self.wanted(&id) {
+                continue;
+            }
+            if kind.item().is_placeholder {
+                let line = format!("{title} ({id})");
+                if !self.placeholders.contains(&line) {
+                    self.placeholders.push(line);
+                }
+                continue;
+            }
+            let size = if is_wide(&id) { WIDE } else { PANEL };
+            let sheet = [(PanelId::new(&id), size)];
+            for _ in 0..FRAMES {
+                self.frame(size, Vec::new(), |ui| {
+                    workspace.panel_sheet(ui, &sheet, &scene.document, app.resources());
+                });
+            }
+            self.keep(PANELS, &id, title, lang)?;
+        }
+        Ok(())
+    }
+
+    fn preferences(&mut self, app: &mut App, scene: &mut Scene, lang: Lang) -> anyhow::Result<()> {
         for page in bae_prefs::schema::PAGES {
             if !self.wanted(page.id) {
                 continue;
             }
-            let mut files = Vec::new();
-            for lang in [Lang::En, Lang::Zh] {
-                set_lang(lang);
-                let mut scene = Scene::new(app)?;
-                scene.workspace.show_settings(Some(page.id));
-                self.window(app, &mut scene);
-                files.push(self.save("preferences", page.id, lang)?);
-            }
-            self.shown.push(Shown {
-                group: "preferences",
-                name: page.id.to_owned(),
-                title: page.title.to_owned(),
-                files,
-            });
+            scene.workspace.show_settings(Some(page.id));
+            self.window(app, scene);
+            self.keep(PREFERENCES, page.id, page.title, lang)?;
+            self.close(app, scene);
         }
         Ok(())
     }
 
     /// What the menu items with an ellipsis open.
-    fn dialogs(&mut self, app: &mut App) -> anyhow::Result<()> {
+    fn dialogs(&mut self, app: &mut App, mut scene: Scene, lang: Lang) -> anyhow::Result<()> {
         let items = app.registry::<MenuItemSpec>().snapshot();
         for item in items.iter() {
             let (id, spec) = (item.id().to_string(), item.item());
@@ -277,41 +291,32 @@ impl<'a> Tour<'a> {
             if !asks || spec.is_placeholder || !self.wanted(&id) {
                 continue;
             }
-            let path = format!("{} ▸ {}", spec.path.join(" ▸ "), spec.title);
-            let mut files = Vec::new();
-            for lang in [Lang::En, Lang::Zh] {
-                set_lang(lang);
-                let mut scene = Scene::new(app)?;
-                self.window(app, &mut scene);
-                let open = Invocation::with_params(spec.action.clone(), spec.params.clone());
-                if let Some(rest) = scene
-                    .workspace
-                    .handle(open, &scene.document, app.resources())
-                {
-                    scene.document.run(&rest);
-                }
-                self.window(app, &mut scene);
-                if !scene.workspace.modal_open(app.resources()) {
-                    break;
-                }
-                files.push(self.save("dialogs", &id, lang)?);
-                self.close(app, &mut scene);
+            // The last one is gone, and what it changed.
+            let changed = scene.document.stage().revision() != scene.revision;
+            if self.close(app, &mut scene) || changed {
+                scene = Scene::new(app)?;
             }
-            match files.is_empty() {
-                true => self.nothing.push(format!("{path} ({})", spec.action)),
-                false => self.shown.push(Shown {
-                    group: "dialogs",
-                    name: id,
-                    title: path,
-                    files,
-                }),
+            let path = format!("{} ▸ {}", spec.path.join(" ▸ "), spec.title);
+            let open = Invocation::with_params(spec.action.clone(), spec.params.clone());
+            if let Some(rest) = (scene.workspace).handle(open, &scene.document, app.resources()) {
+                scene.document.run(&rest);
+            }
+            self.window(app, &mut scene);
+            if scene.workspace.modal_open(app.resources()) {
+                self.keep(DIALOGS, &id, &path, lang)?;
+                continue;
+            }
+            let line = format!("{path} ({})", spec.action);
+            if !self.nothing.contains(&line) {
+                self.nothing.push(line);
             }
         }
+        self.close(app, &mut scene);
         Ok(())
     }
 
-    /// Dialogs are the app's, not the scene's: the next one starts without.
-    fn close(&mut self, app: &mut App, scene: &mut Scene) {
+    /// Closes what is open. (Dialogs are the app's, not the scene's.) `true`: it stays.
+    fn close(&mut self, app: &mut App, scene: &mut Scene) -> bool {
         for _ in 0..4 {
             if !scene.workspace.modal_open(app.resources()) {
                 break;
@@ -327,6 +332,7 @@ impl<'a> Tour<'a> {
                 self.window_frame(app, scene, vec![escape]);
             }
         }
+        scene.workspace.modal_open(app.resources())
     }
 
     /// Some frames of the whole window.
