@@ -269,7 +269,7 @@ impl<'a> Tour<'a> {
         Ok(())
     }
 
-    fn preferences(&mut self, app: &mut App, scene: &mut Scene, lang: Lang) -> anyhow::Result<()> {
+    fn preferences(&mut self, app: &App, scene: &mut Scene, lang: Lang) -> anyhow::Result<()> {
         for page in bae_prefs::schema::PAGES {
             if !self.wanted(page.id) {
                 continue;
@@ -316,7 +316,7 @@ impl<'a> Tour<'a> {
     }
 
     /// Closes what is open. (Dialogs are the app's, not the scene's.) `true`: it stays.
-    fn close(&mut self, app: &mut App, scene: &mut Scene) -> bool {
+    fn close(&mut self, app: &App, scene: &mut Scene) -> bool {
         for _ in 0..4 {
             if !scene.workspace.modal_open(app.resources()) {
                 break;
@@ -336,13 +336,13 @@ impl<'a> Tour<'a> {
     }
 
     /// Some frames of the whole window.
-    fn window(&mut self, app: &mut App, scene: &mut Scene) {
+    fn window(&mut self, app: &App, scene: &mut Scene) {
         for _ in 0..FRAMES {
             self.window_frame(app, scene, Vec::new());
         }
     }
 
-    fn window_frame(&mut self, app: &mut App, scene: &mut Scene, events: Vec<egui::Event>) {
+    fn window_frame(&mut self, app: &App, scene: &mut Scene, events: Vec<egui::Event>) {
         let status = StatusInfo {
             size_px: pixels(WINDOW),
             pixels_per_point: SCALE,
@@ -397,7 +397,7 @@ impl<'a> Tour<'a> {
     }
 
     /// Writes what was drawn last; its path in the folder.
-    fn save(&mut self, group: &str, id: &str, lang: Lang) -> anyhow::Result<String> {
+    fn save(&self, group: &str, id: &str, lang: Lang) -> anyhow::Result<String> {
         let name = format!("{group}/{}.{}.png", file_name(id), language(lang));
         let drawn = self.drawn.as_ref().context("nothing was drawn")?;
         let image = transfer::read_texture(&self.gpu, drawn)?;
