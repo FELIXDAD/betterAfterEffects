@@ -469,6 +469,14 @@ impl EditSession {
                         self.selected = new;
                     }
                 }
+                // (What the clips became is selected: it can be opened again at once.)
+                if let Some(comp) = &self.made {
+                    let own = t.clips().filter(|(_, c)| c.source.as_ref() == Some(comp));
+                    let own: HashSet<_> = own.map(|(_, c)| c.path.clone()).collect();
+                    if !own.is_empty() {
+                        self.selected = own;
+                    }
+                }
                 // (On another track a clip has the same name and another path.)
                 if let Some(before) = self.moved.take() {
                     let gone = self.selected.iter().filter(|c| t.clip(c).is_none());
