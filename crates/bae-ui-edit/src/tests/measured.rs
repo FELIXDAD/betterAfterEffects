@@ -1331,6 +1331,27 @@ fn how_near_it_sticks() {
     }
 }
 
+/// What is selected already goes to another track with Shift as well; only a click takes it out.
+/// (Measured with nothing selected before.)
+#[test]
+fn shift_on_what_is_selected() {
+    let mut b = four();
+    b.click(at("V1", 3.0));
+    assert_eq!(b.picked(), "V1 2 A1 2");
+    b.with(SHIFT, |b| b.drag(at("V1", 3.0), at("V2", 3.4)));
+    let there = [
+        "V1 0-2@4 4-6@4 6-8@4",
+        "V2 2-4@4",
+        "A1 0-2@4 2-4@4 4-6@4 6-8@4",
+    ];
+    assert_eq!((b.picture(), b.picked()), lines(&there, "V2 2 A1 2"));
+    b.with(SHIFT, |b| b.click(at("V2", 3.0)));
+    assert_eq!(b.picked(), "");
+    b.with(SHIFT, |b| b.click(at("V2", 3.0)));
+    b.with(SHIFT, |b| b.click(at("V1", 1.0)));
+    assert_eq!(b.picked(), "V1 0 V2 2 A1 0 A1 2");
+}
+
 /// PR-TIMELINE-302 to 306: the markers behind what is deleted go along, one in it stays. The
 /// playhead goes to where that began; an undo leaves it there.
 #[test]
