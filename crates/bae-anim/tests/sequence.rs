@@ -390,3 +390,63 @@ fn a_frame_is_held() {
     let opacity = at(&stage, "/cut", 1.0).layers[0].opacity;
     assert!((opacity - 0.5).abs() < 1e-9, "{opacity}");
 }
+
+/// A caption is a text layer over all of the picture, with the look of its track or its own.
+#[test]
+fn captions_are_over_the_picture() {
+    let mut stage = project();
+    edit(&mut stage, |tx| {
+        clip(tx, "/cut/v2/a", "/film", [0.0, 4.0, 0.0], &[]);
+        let kind = [("track_kind", Value::Enum("caption".into()))];
+        create(tx, "/cut/c1", PrimType::TRACK, &kind);
+        for (name, from, to, says) in [("x", 1.0, 2.0, "你好"), ("y", 2.0, 3.0, "two")] {
+            let attrs = [
+                ("anchor", Value::Time(s(from))),
+                ("tail", Value::Time(s(to - from))),
+                ("caption:text", Value::String(says.into())),
+            ];
+            create(tx, &format!("/cut/c1/{name}"), PrimType::CLIP, &attrs);
+        }
+    });
+    assert_eq!(names(&at(&stage, "/cut", 0.5)), ["a"]);
+    let now = at(&stage, "/cut", 1.5);
+    assert_eq!(names(&now), ["x", "a"]);
+    let said = &now.layers[0];
+    let doc = said.text.as_ref().unwrap();
+    assert_eq!((said.kind, doc.text.as_str()), (LayerKind::Text, "你好"));
+    assert_eq!((doc.style.font_size, doc.style.stroke_color), (48.0, None));
+    // At the bottom in the middle, within the frame.
+    let ([x, y], [w, h]) = (doc.box_position.unwrap(), doc.box_size.unwrap());
+    assert_eq!(
+        (x, w, doc.paragraph.justification.as_str()),
+        (96.0, 1728.0, "center")
+    );
+    assert!((y + h - 1022.76).abs() < 0.01, "{y} {h}");
+    assert!(said.visible && said.active);
+    let shadow = &said.effects[0];
+    assert_eq!(shadow.match_name, "ADBE Drop Shadow");
+    assert_eq!(shadow.param(4), Some(&Value::Float(3.0)));
+
+    // The track says it for all, a caption for itself.
+    edit(&mut stage, |tx| {
+        set(tx, "/cut/c1", "caption:shadow", Value::Bool(false));
+        set(
+            tx,
+            "/cut/c1",
+            "caption:area",
+            Value::Enum("top_left".into()),
+        );
+        set(tx, "/cut/c1/y", "caption:shadow", Value::Bool(true));
+    });
+    let [x, y] = [1.5, 2.5].map(|t| at(&stage, "/cut", t));
+    assert!(x.layers[0].effects.is_empty() && y.layers[0].effects.len() == 1);
+    let doc = y.layers[0].text.as_ref().unwrap();
+    assert_eq!(doc.paragraph.justification, "left");
+    assert_eq!(doc.text_box.align, bae_model::BoxAlign::Top);
+
+    // Turned off nothing is said.
+    edit(&mut stage, |tx| {
+        set(tx, "/cut/c1", "enabled", Value::Bool(false))
+    });
+    assert_eq!(names(&at(&stage, "/cut", 1.5)), ["a"]);
+}

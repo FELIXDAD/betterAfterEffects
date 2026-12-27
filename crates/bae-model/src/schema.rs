@@ -368,6 +368,41 @@ const LAYER_TRANSFORM: &[AttrDef] = &[
     vec3("transform:point_of_interest", [0.0, 0.0, 0.0]).kinds(&["camera", "light"]),
 ];
 
+/// How captions look: a track says it for all of them, a caption for itself.
+const CAPTION_STYLE: AttrDef = AttrDef::new(
+    "caption:style",
+    ValueType::TextDocument,
+    DefaultValue::None,
+    false,
+)
+.doc("Its text is not looked at. None: a caption has its track's, a track the usual one.");
+const CAPTION_AREA: AttrDef = choice(
+    "caption:area",
+    "bottom",
+    &[
+        "top_left",
+        "top",
+        "top_right",
+        "left",
+        "center",
+        "right",
+        "bottom_left",
+        "bottom",
+        "bottom_right",
+    ],
+);
+const CAPTION_OFFSET: AttrDef = no_vec2("caption:offset").doc("From there, in pixels.");
+const CAPTION_SHADOW: [AttrDef; 6] = [
+    boolean("caption:shadow", true),
+    color("caption:shadow_color", BLACK),
+    float("caption:shadow_opacity", 100.0)
+        .fixed()
+        .within(0.0, 100.0),
+    float("caption:shadow_angle", 135.0).fixed(),
+    float("caption:shadow_distance", 3.0).fixed(),
+    float("caption:shadow_blur", 12.0).fixed(),
+];
+
 const LAYER: &[AttrDef] = &[
     string("name").doc("Display name (may repeat or contain any character)."),
     choice("kind", "solid", LAYER_KINDS).doc("Layer kind; required."),
@@ -1465,6 +1500,21 @@ pub static SCHEMAS: &[PrimSchema] = &[
             // Keyframes in sequence time.
             float("audio:level", 0.0).within(f64::NEG_INFINITY, CLIP_DB),
             float("audio:pan", 0.0).within(-100.0, 100.0),
+            choice(
+                "caption:format",
+                "subtitle",
+                &["subtitle", "cea608", "cea708", "teletext", "op42", "op47"],
+            ),
+            string("caption:language").doc("Such as zh-CN."),
+            CAPTION_STYLE,
+            CAPTION_AREA,
+            CAPTION_OFFSET,
+            CAPTION_SHADOW[0],
+            CAPTION_SHADOW[1],
+            CAPTION_SHADOW[2],
+            CAPTION_SHADOW[3],
+            CAPTION_SHADOW[4],
+            CAPTION_SHADOW[5],
         ],
     },
     PrimSchema {
@@ -1523,6 +1573,16 @@ pub static SCHEMAS: &[PrimSchema] = &[
             boolean("time:remap_enabled", false),
             AttrDef::new("time:remap", ValueType::Time, DefaultValue::None, true)
                 .doc("The source time shown where the clip would show the key's time."),
+            string("caption:text").doc("On a caption track: what it says. It has no source then."),
+            CAPTION_STYLE,
+            CAPTION_AREA,
+            CAPTION_OFFSET,
+            CAPTION_SHADOW[0],
+            CAPTION_SHADOW[1],
+            CAPTION_SHADOW[2],
+            CAPTION_SHADOW[3],
+            CAPTION_SHADOW[4],
+            CAPTION_SHADOW[5],
         ],
     },
     PrimSchema {

@@ -2,6 +2,7 @@
 //! Nothing here writes.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use bae_model::schema::attr_def;
 use bae_model::{FrameRate, PrimPath, PrimType, PrimView, Stage, Time, Value};
@@ -89,6 +90,8 @@ pub struct Clip {
     pub remapped: bool,
     /// Its picture stands still.
     pub hold: Option<Hold>,
+    /// What a caption says; it has no source.
+    pub caption: Option<Arc<str>>,
     pub transition_in: Option<Transition>,
     pub transition_out: Option<Transition>,
     /// Its place among the track's children: where two overlap the later one
@@ -137,6 +140,7 @@ impl Clip {
             label: 0,
             remapped: false,
             hold: None,
+            caption: None,
             transition_in: None,
             transition_out: None,
             order: 0,
@@ -406,6 +410,10 @@ pub fn clip(stage: &Stage, path: &PrimPath, order: usize) -> Option<Clip> {
             Some("time") => Some(Hold::At(at("frame_hold:time"))),
             _ => None,
         },
+        caption: view
+            .value("caption:text")
+            .and_then(Value::as_str)
+            .map(Arc::from),
         transition_in: (!plain).then(|| transition(TRANSITION_IN)).flatten(),
         transition_out: (!plain).then(|| transition(TRANSITION_OUT)).flatten(),
         order,

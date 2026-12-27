@@ -5,6 +5,7 @@
 //! When a clip shows what is worked out in `bae-edit` alone; here a clip's
 //! keys, effects and masks are evaluated at the time that says.
 
+use bae_edit::captions::Look;
 use bae_edit::query::{Clip, SequenceInfo};
 use bae_edit::{Timeline, source_frame};
 use bae_model::{FrameRate, LayerKind, PrimPath, PrimType, Stage, Time, Value};
@@ -79,6 +80,9 @@ impl Evaluator {
         // Of a transition the one that has it, then the one on its other side.
         let mut shown: Vec<(&Clip, Time)> = Vec::new();
         let mut mixes = Vec::new();
+        // (Captions have no transitions.)
+        let captions = frame.captions.iter().rev();
+        shown.extend(captions.map(|c| (c.clip, c.clip_time)));
         for item in frame.video.iter().rev() {
             let at = shown.len();
             shown.push((item.clip, item.clip_time));
@@ -93,8 +97,9 @@ impl Evaluator {
         for (clip, own) in &shown {
             let known = clips.get(&clip.path).cloned();
             layers.push(known.unwrap_or_else(|| {
-                let layer = Arc::new(with_overrides(&self.overrides, || {
-                    compile_clip(stage, clip, s)
+                let layer = Arc::new(with_overrides(&self.overrides, || match &clip.caption {
+                    Some(says) => compile_caption(stage, clip, says, s),
+                    None => compile_clip(stage, clip, s),
                 }));
                 clips.insert(clip.path.clone(), layer.clone());
                 layer
@@ -318,6 +323,63 @@ fn compile_clip(stage: &Stage, clip: &Clip, s: &SequenceInfo) -> CompiledLayer {
     if sides.iter().any(|s| spec_of(v, s).is_some()) {
         let sides = sides.map(|s| p(s, Value::Float(0.0)));
         layer.crop = Some(Box::new(Crop { sides, size }));
+    }
+    settle(&mut layer);
+    layer
+}
+
+/// What draws the shadow of a caption.
+const SHADOW: &str = "ADBE Drop Shadow";
+
+/// A caption as a text layer that lies on the frame's upper left corner, with its shadow.
+/// (Premiere's shadow has a size too: that is not here yet.)
+fn compile_caption(stage: &Stage, clip: &Clip, says: &str, s: &SequenceInfo) -> CompiledLayer {
+    let view = stage
+        .prim(&clip.path)
+        .expect("the timeline has just read it");
+    let look = Look::of(stage, &clip.path, s);
+    let mut layer = compile_layer(stage, &view, Time::MAX, None);
+    let document = look.document(says, s);
+    layer.kind = LayerKind::Text;
+    layer.source = CompiledSource::None;
+    layer.pixel_aspect = Some(1.0);
+    layer.switches.enabled = clip.enabled;
+    layer.switches.adjustment = false;
+    layer.text = Some(Prop::Static(Value::TextDocument(Box::new(document))));
+    // (An outline is behind the letters, also behind those beside it.)
+    layer.text_fill_and_stroke = bae_model::FillAndStroke::AllFillsOverAllStrokes;
+    let corner = || Prop::Static(Value::Vec2([0.0; 2]));
+    layer.transform.position = Position::Combined(corner());
+    layer.transform.anchor = corner();
+    layer.time_remap = None;
+    layer.source_end = None;
+    layer.audio_levels = None;
+    if let Some(shadow) = look.shadow {
+        let usual = crate::effect_params::effect_params().map(|defs| defs.defaults(SHADOW));
+        let own = [
+            (1, Value::Color(shadow.color)),
+            (2, Value::Float(shadow.opacity * 2.55)),
+            (3, Value::Float(shadow.angle)),
+            (4, Value::Float(shadow.distance)),
+            (5, Value::Float(shadow.blur)),
+        ];
+        let all = usual.into_iter().flatten().chain(own);
+        let params: BTreeMap<String, Value> = all.map(|(id, v)| (format!("{id:04}"), v)).collect();
+        layer.effects.push(CompiledEffect {
+            path: clip.path.clone(),
+            name: String::new(),
+            match_name: SHADOW.to_owned(),
+            enabled: true,
+            params: { params.iter() }
+                .map(|(id, v)| (id.clone(), Prop::Static(v.clone())))
+                .collect(),
+            names: Default::default(),
+            shares: Vec::new(),
+            fixed_params: Some(Arc::new(params)),
+            children: Vec::new(),
+            mask: None,
+            _recorded: None,
+        });
     }
     settle(&mut layer);
     layer

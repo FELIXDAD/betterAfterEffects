@@ -10,6 +10,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::attributes::{ClearAttributes, PasteAttributes};
+use crate::captions::{
+    AddCaption, ImportCaptions, MergeCaptions, SplitCaption, StyleCaptions, WriteCaptions,
+};
 use crate::draft::{Draft, Edge, Refused, refuse};
 use crate::edits::{Fit, Guest, Move, Retime, STILL, Trim, Way, part_of, three_points};
 use crate::groups::{GroupClips, regroup};
@@ -80,6 +83,15 @@ pub fn register_commands(r: &mut CommandRegistry) -> Result<(), CommandError> {
     // Covers in part: `pr:PR-FX-018`, `pr:PR-FX-020`: the command only
     r.register(SetTransition)?;
     r.register(RemoveTransitions)?;
+    // Covers in part: `pr:PR-GFX-011`: subtitles only, no CEA-608, teletext and the like
+    r.register(AddCaption)?;
+    r.register(WriteCaptions)?;
+    r.register(SplitCaption)?;
+    r.register(MergeCaptions)?;
+    // Covers in part: `pr:PR-GFX-015`: .srt and .vtt only
+    r.register(ImportCaptions)?;
+    // Covers in part: `pr:PR-GFX-014`: no background, no styles of the project
+    r.register(StyleCaptions)?;
     Ok(())
 }
 

@@ -235,10 +235,12 @@ impl Plan {
                     link: other,
                 } => {
                     create(tx, clip, PrimType::CLIP, None)?;
-                    set(tx, clip, "source", Value::PrimRef(source.clone()))?;
-                    let label = query::label_of(tx.stage(), source);
-                    if label > 0 {
-                        set(tx, clip, "label", Value::Int(label as i64))?;
+                    if let Some(source) = source {
+                        set(tx, clip, "source", Value::PrimRef(source.clone()))?;
+                        let label = query::label_of(tx.stage(), source);
+                        if label > 0 {
+                            set(tx, clip, "label", Value::Int(label as i64))?;
+                        }
                     }
                     place(tx, clip, new, &usual())?;
                     if other.is_some() {

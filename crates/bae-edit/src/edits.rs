@@ -184,7 +184,7 @@ impl Draft<'_> {
                 speed: put.speed,
                 ..Place::new(start, put.source_in, end - start)
             };
-            let piece = self.new_clip(put.source, place, link.clone());
+            let piece = self.new_clip(Some(put.source), place, link.clone());
             out.push(self.path(track, &piece));
             self.put(track, piece);
         }

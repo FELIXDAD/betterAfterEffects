@@ -113,6 +113,8 @@ pub struct Frame<'t> {
     /// From below.
     pub video: Vec<Item<'t>>,
     pub audio: Vec<Item<'t>>,
+    /// Over all of the picture, from below.
+    pub captions: Vec<Item<'t>>,
 }
 
 impl Timeline {
@@ -381,6 +383,7 @@ impl Timeline {
             let (on, list) = match info.kind {
                 TrackKind::Video => (info.enabled, &mut out.video),
                 TrackKind::Audio => (!info.muted && (info.solo || !solo), &mut out.audio),
+                TrackKind::Caption => (info.enabled, &mut out.captions),
                 _ => continue,
             };
             if on && let Some(item) = track.at(i, t) {

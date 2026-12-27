@@ -31,7 +31,7 @@ const OF_ITS_PLACE: [&str; 8] = [
 /// A clip that was copied.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Copied {
-    /// The tracks it can be on: video or audio.
+    /// The tracks it can be on: video, audio or caption.
     pub kind: String,
     /// How many tracks above the lowest one of that kind something was copied from.
     pub up: usize,
@@ -119,7 +119,7 @@ pub(crate) fn place_in(clip: &PrimTree) -> Place {
 /// One that is pasted, and what it is on.
 struct Guest {
     track: usize,
-    source: PrimPath,
+    source: Option<PrimPath>,
     place: Place,
     link: Option<String>,
 }
@@ -150,7 +150,7 @@ impl Draft<'_> {
             let link = g
                 .link
                 .map(|l| links.entry(l).or_insert_with(|| self.link()).clone());
-            let piece = self.new_clip(&g.source, g.place, link);
+            let piece = self.new_clip(g.source.as_ref(), g.place, link);
             out.push(self.path(g.track, &piece));
             goes.entry(g.track).or_default().push(piece);
         }
@@ -173,6 +173,8 @@ pub struct PasteParams {
     pub video: Option<PrimPath>,
     /// The track for the first sound; the first one when left out.
     pub audio: Option<PrimPath>,
+    /// The same for captions.
+    pub caption: Option<PrimPath>,
     #[serde(default)]
     pub mode: Way,
     /// insert: tracks with their sync lock on move along.
@@ -207,19 +209,28 @@ impl Command for PasteClips {
                 .get("source")
                 .and_then(|a| a.value.as_ref());
             let source = source.and_then(Value::as_prim_ref).cloned();
+            if kind == TrackKind::Caption {
+                wanted.push((kind, None));
+                continue;
+            }
             let known = source.filter(|s| tx.stage().has_prim(s));
             let source = known.ok_or_else(|| failed("its source is not in this project".into()))?;
             if query::shows(tx.stage(), &source, &p.sequence) {
                 return Err(failed("the sequence would show itself".into()));
             }
-            wanted.push((kind, source));
+            wanted.push((kind, Some(source)));
         }
         if wanted.is_empty() {
             return Err(failed("no clip".into()));
         }
         // From which track on, and those that are missing.
         let mut first: BTreeMap<&str, usize> = BTreeMap::new();
-        for (kind, own) in [(TrackKind::Video, &p.video), (TrackKind::Audio, &p.audio)] {
+        let tracks = [
+            (TrackKind::Video, &p.video),
+            (TrackKind::Audio, &p.audio),
+            (TrackKind::Caption, &p.caption),
+        ];
+        for (kind, own) in tracks {
             let there = query::tracks(tx.stage(), &p.sequence);
             let there: Vec<_> = there.into_iter().filter(|t| t.kind == kind).collect();
             let from = match own {

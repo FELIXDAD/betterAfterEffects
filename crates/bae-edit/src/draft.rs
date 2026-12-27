@@ -54,7 +54,8 @@ pub enum Step {
     },
     New {
         clip: PrimPath,
-        source: PrimPath,
+        /// None: a caption.
+        source: Option<PrimPath>,
         place: Place,
         link: Option<String>,
     },
@@ -432,16 +433,16 @@ impl<'t> Draft<'t> {
         out.into_iter().flatten().collect()
     }
 
-    /// A new clip of a source, not yet on a track.
+    /// A new clip of a source, or a caption, not yet on a track.
     pub(crate) fn new_clip(
         &mut self,
-        source: &PrimPath,
+        source: Option<&PrimPath>,
         place: Place,
         link: Option<String>,
     ) -> Piece {
         Piece {
             of: None,
-            new: Some((self.name(), Some(source.clone()))),
+            new: Some((self.name(), source.cloned())),
             place,
             link,
             has_in: false,
@@ -493,7 +494,7 @@ impl<'t> Draft<'t> {
             for p in pieces {
                 let was = p.of.map(|of| self.timeline.clip_at(of));
                 match (&p.new, was) {
-                    (Some((_, Some(source))), None) => comes.push(Step::New {
+                    (Some((_, source)), None) => comes.push(Step::New {
                         clip: self.path(track, p),
                         source: source.clone(),
                         place: p.place,
@@ -543,7 +544,7 @@ impl<'t> Draft<'t> {
                             });
                         }
                     }
-                    (Some((_, None)), None) | (None, None) => unreachable!("of nothing"),
+                    (None, None) => unreachable!("of nothing"),
                 }
             }
         }
@@ -623,10 +624,11 @@ impl Plan {
                     place,
                     link,
                 } => {
-                    let new = Clip::new(clip.clone(), source.clone(), *place);
+                    let new = Clip::new(clip.clone(), clip.clone(), *place);
                     (
                         clip,
                         Some(Clip {
+                            source: source.clone(),
                             link: link.clone(),
                             ..new
                         }),
