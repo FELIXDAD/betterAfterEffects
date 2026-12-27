@@ -414,6 +414,7 @@ mod tests {
                 name: None,
                 set: [].into(),
                 mask: None,
+                effects: Vec::new(),
             }
         };
         Desk::new(vec![one(12.0, 0.0), one(20.0, 200.0)])

@@ -13,6 +13,7 @@ mod context;
 mod craft;
 mod documents;
 mod edits;
+mod effects;
 mod export;
 mod gradient;
 mod i18n;
@@ -198,6 +199,7 @@ fn handled(action: &str) -> bool {
     VIEWS.contains(&action)
         || files.contains(&action)
         || export::ACTIONS.contains(&action)
+        || effects::ACTIONS.contains(&action)
         || objects::all_items().any(|i| i.id == action)
 }
 
@@ -213,6 +215,7 @@ impl ActionHandler for Views {
             .chain(objects)
             .chain(clip::ACTIONS.iter().copied())
             .chain(export::ACTIONS.iter().copied())
+            .chain(effects::ACTIONS.iter().copied())
             .chain([
                 canvas::REOPEN,
                 open::OPEN,
@@ -244,6 +247,7 @@ impl ActionHandler for Views {
         } else if clip::act(&action.id, cx)
             || export::act(&action.id, &action.params, cx)
             || edits::act(&action.id, cx)
+            || effects::act(&action.id, cx)
         {
             // (Done.)
         } else if action.id == paint::PAINT {

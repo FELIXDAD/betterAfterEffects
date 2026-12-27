@@ -91,6 +91,12 @@ pub struct DrawState {
     pub transformed: Option<serde_json::Value>,
     /// What is put where the caret is in the text that is typed.
     pub inserted: Vec<char>,
+    /// The effect that was applied last, with its numbers.
+    pub last_effect: Option<bae_draw::effects::Set>,
+    /// The style of the warp a line of the menu asked for.
+    pub warp: Option<&'static str>,
+    /// The effect a dialog is asked for, and whether it is open with it.
+    pub edited: Option<(PrimPath, bool)>,
     /// What was selected when a dialog last asked: what it shows may be without them.
     pub asked_about: Vec<PrimPath>,
     /// Pictures the pointer has, until they are put somewhere: the first one next.
@@ -175,6 +181,9 @@ impl Default for DrawState {
             inserted: Vec::new(),
             placing: Vec::new(),
             asked_about: Vec::new(),
+            last_effect: None,
+            edited: None,
+            warp: None,
             stroke_in_front: false,
             recent: Vec::new(),
             swatches: Vec::new(),

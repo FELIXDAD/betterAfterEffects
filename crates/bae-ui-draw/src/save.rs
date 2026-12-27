@@ -218,6 +218,7 @@ fn title(kind: LostKind) -> &'static str {
         LostKind::Stroke => "{n} strokes have no arrowheads, uneven width or brush",
         LostKind::Look => "The fills and strokes of {n} groups themselves are missing",
         LostKind::Mask => "{n} masks are missing",
+        LostKind::Effect => "{n} objects are saved without their effects",
         LostKind::Document => "Artboards, units, bleed or resolution are as they were",
     }
 }
@@ -290,6 +291,10 @@ pub const ZH: &[(&str, &str)] = &[
     ),
     ("{n} fills or strokes are grey", "{n} 处填色或描边变成灰色"),
     ("{n} masks are missing", "少 {n} 个蒙版"),
+    (
+        "{n} objects are saved without their effects",
+        "{n} 个对象的效果存不进去",
+    ),
     (
         "Artboards, units, bleed or resolution are as they were",
         "画板、单位、出血或分辨率还是原来的",

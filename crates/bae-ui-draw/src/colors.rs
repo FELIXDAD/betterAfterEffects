@@ -323,6 +323,7 @@ mod tests {
             name: None,
             set: Default::default(),
             mask: None,
+            effects: Vec::new(),
         };
         let mut desk = Desk::new(vec![text, rectangle([0.0, 0.0, 9.0, 9.0], &[])]);
         let objects = desk.objects.clone();

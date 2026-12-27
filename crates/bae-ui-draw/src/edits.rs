@@ -931,6 +931,7 @@ mod tests {
             name: None,
             set: Default::default(),
             mask: None,
+            effects: Vec::new(),
         };
         let black = [0.0; 3];
         let mut desk = Desk::new(vec![

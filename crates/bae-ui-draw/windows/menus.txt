@@ -559,7 +559,7 @@ menubar ai.menus "Menu Bar" "菜单栏"
     menu ps_blur "Blur" "模糊"
       item ps_radial_blur "Radial Blur..." "径向模糊..."
       item ps_smart_blur "Smart Blur..." "特殊模糊..."
-      item ps_gaussian_blur "Gaussian Blur..." "高斯模糊..."
+      item ps_gaussian_blur "Gaussian Blur..." "高斯模糊..." opens=ai.fx.gaussian_blur
     menu ps_brush "Brush Strokes" "画笔描边"
       item ps_spatter "Spatter..." "喷溅..."
       item ps_sprayed "Sprayed Strokes..." "喷色描边..."
