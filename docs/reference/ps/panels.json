@@ -566,7 +566,8 @@
       ],
       "visible": false,
       "observations": [
-        "timeline"
+        "timeline",
+        "timeline-options"
       ],
       "en": "Timeline",
       "enSource": "menu"

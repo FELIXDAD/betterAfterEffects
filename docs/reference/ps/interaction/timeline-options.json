@@ -1,0 +1,239 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "此处为会话初值。操作坐标用屏幕物理像素。菜单行见 [PS-TIMELINE-006](timeline.md)。界面为简体中文，英文为对照译名。没有可调整大小的系统边框，其他改宽方式没看清。",
+  "cases": [
+    {
+      "id": "PS-ANIMATIONOPTIONS-001",
+      "covers": [
+        "ps:panel/static.animation",
+        "ps:menu/window-1188"
+      ],
+      "start": "普通像素层 A 选中，无选区。时间轴面板在前",
+      "action": "单击面板菜单 (3276, 1880)，再点“面板选项” (3398, 1736)",
+      "result": "时间轴菜单里的面板选项打开动画面板选项。选中中缩览图，时间轴单位为时间码，另可选帧号。",
+      "screenshot": "timeline-options.png",
+      "nativeCommand": 4400,
+      "sourceCase": "PS-TIMELINE-006"
+    },
+    {
+      "id": "PS-ANIMATIONOPTIONS-002",
+      "covers": [
+        "ps:panel/static.animation",
+        "ps:menu/window-1188"
+      ],
+      "start": "动画面板选项，初次打开",
+      "action": "单击取消 (2034, 584)",
+      "result": "关闭对话框，文档当前历史项和步数不变。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        383,
+        616
+      ],
+      "size": [
+        255.33,
+        410.67
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "无",
+          "rect": [
+            37.33,
+            72.0,
+            70.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "None",
+          "accessKey": "N",
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "小缩览图",
+          "rect": [
+            37.33,
+            105.33,
+            26.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Small Thumbnail",
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "中缩览图",
+          "rect": [
+            37.33,
+            158.67,
+            26.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Medium Thumbnail",
+          "checked": true
+        },
+        {
+          "kind": "Button",
+          "label": "大缩览图",
+          "rect": [
+            37.33,
+            237.33,
+            26.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Large Thumbnail",
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "帧号",
+          "rect": [
+            27.33,
+            338.0,
+            82.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Frame Number",
+          "accessKey": "F",
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "时间码",
+          "rect": [
+            27.33,
+            364.67,
+            96.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Timecode",
+          "accessKey": "T",
+          "checked": true
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            185.33,
+            46.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            185.33,
+            80.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Cancel"
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#262626",
+        "#171717",
+        "#E1E1E1",
+        "#2D2D2D",
+        "#3C3C3C"
+      ],
+      "screenshot": "timeline-options.png",
+      "originPx": [
+        1717,
+        445
+      ],
+      "styleResizable": false,
+      "ink": [
+        {
+          "label": "小缩览图",
+          "rect": [
+            68.67,
+            100.0,
+            31.33,
+            31.33
+          ]
+        },
+        {
+          "label": "中缩览图",
+          "rect": [
+            68.67,
+            140.67,
+            56.0,
+            56.0
+          ]
+        },
+        {
+          "label": "大缩览图",
+          "rect": [
+            68.67,
+            206.67,
+            81.33,
+            81.33
+          ]
+        }
+      ],
+      "case": "PS-ANIMATIONOPTIONS-001"
+    }
+  ]
+}

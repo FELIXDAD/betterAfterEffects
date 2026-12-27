@@ -20793,7 +20793,8 @@
         "on"
       ],
       "observations": [
-        "timeline"
+        "timeline",
+        "timeline-options"
       ]
     },
     {
