@@ -51,6 +51,17 @@
       "action": "单击组右边缘向左 12 px、顶边向下 14.67 px 处",
       "result": "显示 12 项。弹层折算 131.33 × 281.33 px。按 Esc 收起。",
       "screenshot": "paragraph-styles-menu.png"
+    },
+    {
+      "id": "PS-PARAGRAPHSTYLES-005",
+      "covers": [
+        "ps:panel/static.textparastyle",
+        "ps:menu/window-9067"
+      ],
+      "start": "普通像素层 A，无选区，段落样式在前",
+      "action": "单击面板菜单按钮 (3277, 509)",
+      "result": "共 12 项，灰显 4 项，另有 4 条分隔线。",
+      "screenshot": "popup-paragraph-styles.png"
     }
   ],
   "layout": [
@@ -349,6 +360,400 @@
             12.0
           ]
         }
+      ]
+    },
+    {
+      "sizePx": [
+        197,
+        422
+      ],
+      "size": [
+        131.33,
+        281.33
+      ],
+      "origin": [
+        2194.67,
+        332.67
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            127.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 8361,
+          "label": "新建段落样式",
+          "en": "New Paragraph Style",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            127.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 8362,
+          "label": "样式选项",
+          "en": "Style Options",
+          "submenu": false,
+          "ellipsis": true
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            43.33,
+            127.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            50.67,
+            127.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 8371,
+          "label": "重命名样式",
+          "en": "Rename Style",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            71.33,
+            127.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 8363,
+          "label": "复制样式",
+          "en": "Duplicate Style",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            92.0,
+            127.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 8364,
+          "label": "删除样式",
+          "en": "Delete Style",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            112.67,
+            127.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 8365,
+          "label": "重新定义样式",
+          "en": "Redefine Style",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            133.33,
+            127.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 8366,
+          "label": "载入段落样式",
+          "en": "Load Paragraph Styles",
+          "submenu": false,
+          "ellipsis": true
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            154.0,
+            127.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            161.33,
+            127.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 8368,
+          "label": "清除覆盖",
+          "en": "Clear Overrides",
+          "submenu": false
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            182.0,
+            127.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            189.33,
+            127.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 9121,
+          "label": "载入默认文字样式",
+          "en": "Load Default Type Styles",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            210.0,
+            127.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 9122,
+          "label": "存储默认文字样式",
+          "en": "Save Default Type Styles",
+          "submenu": false
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            230.67,
+            127.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            238.0,
+            127.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 8369,
+          "label": "关闭",
+          "en": "Close",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            258.67,
+            127.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 8370,
+          "label": "关闭选项卡组",
+          "en": "Close Tab Group",
+          "submenu": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            18.67,
+            6.0,
+            72.67,
+            12.0
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            27.33,
+            54.67,
+            12.0
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            2.0,
+            46.0,
+            127.33,
+            1.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            19.33,
+            55.33,
+            60.0,
+            12.0
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            19.33,
+            76.0,
+            48.0,
+            12.0
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            18.67,
+            96.0,
+            48.67,
+            12.0
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            19.33,
+            117.33,
+            72.0,
+            12.0
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            19.33,
+            138.0,
+            78.67,
+            12.0
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            2.0,
+            157.33,
+            127.33,
+            0.67
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            19.33,
+            166.0,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            2.0,
+            185.33,
+            127.33,
+            0.67
+          ]
+        },
+        {
+          "index": 11,
+          "rect": [
+            19.33,
+            193.33,
+            96.0,
+            12.67
+          ]
+        },
+        {
+          "index": 12,
+          "rect": [
+            19.33,
+            213.33,
+            96.0,
+            12.67
+          ]
+        },
+        {
+          "index": 13,
+          "rect": [
+            2.0,
+            234.0,
+            127.33,
+            1.33
+          ]
+        },
+        {
+          "index": 14,
+          "rect": [
+            19.33,
+            242.0,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 15,
+          "rect": [
+            19.33,
+            263.33,
+            72.67,
+            11.33
+          ]
+        }
+      ],
+      "case": "PS-PARAGRAPHSTYLES-005",
+      "screenshot": "popup-paragraph-styles.png",
+      "originPx": [
+        3292,
+        499
+      ],
+      "frequentColors": [
+        "#F0F0F0",
+        "#000000",
+        "#A0A0A0",
+        "#C0C0C0",
+        "#6D6D6D",
+        "#0060AB"
       ]
     }
   ],
