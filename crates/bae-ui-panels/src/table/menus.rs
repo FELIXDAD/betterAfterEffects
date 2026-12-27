@@ -7,7 +7,7 @@ use bae_ui::menu::{MenuItemSpec, MenuPos};
 use bae_ui::{Binding, Chord, Invocation};
 use serde_json::json;
 
-use super::{Kind, Part, Place, Tables};
+use super::{Kind, Names, Part, Place, Tables};
 
 /// A craft's menu bar.
 #[derive(Clone, Copy)]
@@ -24,6 +24,7 @@ pub struct Menus {
 /// A line of it.
 struct Line {
     path: Vec<&'static str>,
+    path_zh: Vec<&'static str>,
     levels: Vec<MenuPos>,
     part: &'static Part,
 }
@@ -69,6 +70,7 @@ impl Menus {
                 .at(line.levels)
                 .workspace(self.workspace);
             item.title_zh = Some(part.name.zh.to_owned());
+            item.path_zh = line.path_zh.iter().map(|zh| (*zh).to_owned()).collect();
             let item = match part.kind {
                 Kind::Item => item.needs_handler(),
                 // A title over the lines under it.
@@ -157,13 +159,17 @@ impl Menus {
 }
 
 /// The lines of `menu` and of those in it.
-fn go(menu: &'static Part, path: &[&'static str], above: &[MenuPos], out: &mut Vec<Line>) {
+fn go(menu: &'static Part, path: &[Names], above: &[MenuPos], out: &mut Vec<Line>) {
     let mut path = path.to_vec();
-    path.push(menu.name.en);
+    path.push(menu.name);
     let mut group = 0;
     let mut line = |part: &'static Part, levels: Vec<MenuPos>| {
-        let path = path.clone();
-        out.push(Line { path, levels, part });
+        out.push(Line {
+            path: path.iter().map(|name| name.en).collect(),
+            path_zh: path.iter().map(|name| name.zh).collect(),
+            levels,
+            part,
+        });
     };
     let mut inside = Vec::new();
     let system = match cfg!(target_os = "macos") {

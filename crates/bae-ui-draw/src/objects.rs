@@ -10,6 +10,7 @@ use bae_ui::PanelContext;
 use serde_json::{Value as Json, json};
 
 use crate::same;
+use crate::selected::ALIGN;
 use crate::state;
 use crate::tools::Tool;
 
@@ -39,6 +40,22 @@ pub const ITEMS: &[Item] = &[
     item("draw.group", true),
     // Covers in part: `ai:menu/ungroup`: undo has another name
     item("draw.ungroup", true),
+    // Covers in part: `ai:menu/Horizontal Align Left`, `ai:menu/Horizontal Align Center`, `ai:menu/Horizontal Align Right`: not compared in a window yet
+    item("draw.align_left", true),
+    item("draw.align_center", true),
+    item("draw.align_right", true),
+    // Covers in part: `ai:menu/Vertical Align Top`, `ai:menu/Vertical Align Center`, `ai:menu/Vertical Align Bottom`: not compared in a window yet
+    item("draw.align_top", true),
+    item("draw.align_middle", true),
+    item("draw.align_bottom", true),
+    // Covers in part: `ai:menu/Horizontal Distribute Left`, `ai:menu/Horizontal Distribute Center`, `ai:menu/Horizontal Distribute Right`: not compared in a window yet
+    item("draw.dist_left", true),
+    item("draw.dist_center", true),
+    item("draw.dist_right", true),
+    // Covers in part: `ai:menu/Vertical Distribute Top`, `ai:menu/Vertical Distribute Center`, `ai:menu/Vertical Distribute Bottom`: not compared in a window yet
+    item("draw.dist_top", true),
+    item("draw.dist_middle", true),
+    item("draw.dist_bottom", true),
     // Covers in part: `ai:menu/lock`: not compared in a window yet
     item("draw.lock", true),
     // Covers in part: `ai:menu/unlockAll`: not compared in a window yet
@@ -246,6 +263,13 @@ pub fn act(id: &str, cx: &mut PanelContext<'_>) -> bool {
         id if id.starts_with("draw.same_") => {
             state.select(same::like(stage, &drawing, &selection, id));
         }
+        _ if let Some(how) = aligns(id) => {
+            let mut params = json!({"objects": selection, "how": how});
+            if selection.len() == 1 {
+                params["to"] = json!(state.board(stage));
+            }
+            run("art.align", params);
+        }
         "draw.to_front" => run("art.reorder", to("front")),
         "draw.forward" => run("art.reorder", to("forward")),
         "draw.backward" => run("art.reorder", to("backward")),
@@ -285,6 +309,14 @@ pub fn act(id: &str, cx: &mut PanelContext<'_>) -> bool {
         }
     }
     true
+}
+
+/// What a line of Object ▸ Align or Distribute is to `art.align`.
+fn aligns(id: &str) -> Option<&'static str> {
+    let id = id.strip_prefix("draw.")?;
+    let id = id.strip_prefix("align_").unwrap_or(id);
+    let how = ALIGN.iter().find(|(button, _)| *button == id)?;
+    Some(how.1)
 }
 
 /// Everything that a click could select.

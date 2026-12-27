@@ -540,6 +540,72 @@ fn a_panel_shows_all_and_changes_what_works() {
     assert!(last.1.number().unwrap() > 12.0, "{drags:?}");
 }
 
+/// A side that keeps what it is given: a weight of 2, an opacity of 63.5.
+struct Keeps {
+    now: [f64; 2],
+    did: Vec<(&'static str, f64, Step)>,
+}
+
+impl Side for Keeps {
+    fn is(&self, _: &PanelContext<'_>, control: &Part) -> Is {
+        let at = usize::from(control.id == "opacity");
+        Is::Now(Value::Number(self.now[at]))
+    }
+
+    fn set(&mut self, _: &mut PanelContext<'_>, control: &Part, value: Value, step: Step) {
+        let value = value.number().unwrap();
+        self.now[usize::from(control.id == "opacity")] = value;
+        self.did.push((control.id, value, step));
+    }
+}
+
+/// As measured in Illustrator (AI-STROKE-034, 038, AI-TRANSPARENCY-016, 019, 023): Esc keeps what
+/// was typed, Shift and an arrow go to the next ten, an opacity is seen while it is typed, and what
+/// is shown shorter than it is stays what it is.
+#[test]
+fn numbers_with_the_keys_of_illustrator() {
+    const TEXT: &str = r#"
+keys illustrator
+
+panel test.numbers "Numbers" "数"
+  number weight "Weight:" "粗细：" 0..1000 in=length decimals=4
+  number opacity "Opacity:" "不透明度：" 0..100 in=percent live
+"#;
+    let tables = Tables::read(&[("numbers.txt", TEXT)]).unwrap();
+    let window = tables.get("test.numbers").unwrap();
+    let mut side = Keeps {
+        now: [2.0, 63.5],
+        did: Vec::new(),
+    };
+    let mut seen = Seen::new();
+    let mut run = |side: &mut Keeps, name: &str, text: &str, then: Key| {
+        let mut draw = |ui: &mut Ui, cx: &mut PanelContext<'_>| show(ui, cx, window, side);
+        for _ in 0..2 {
+            seen.frame(vec![], &mut draw);
+        }
+        seen.click_at(seen.first(name), &mut draw);
+        match text {
+            "" => drop(seen.frame(vec![key(then)], &mut draw)),
+            text => drop(seen.typed_and(text, then, &mut draw)),
+        }
+        seen.frame(vec![], &mut draw);
+        std::mem::take(&mut side.did)
+    };
+    use Step::{Done, Going};
+    let weight = |v: f64| vec![("weight", v, Done)];
+    assert_eq!(run(&mut side, "Weight:", "6", Key::Escape), weight(6.0));
+    assert_eq!(run(&mut side, "Weight:", "3+4", Key::Enter), weight(7.0));
+    assert!(run(&mut side, "Weight:", "--.", Key::Enter).is_empty());
+    // Opened and left again: nothing changes.
+    assert!(run(&mut side, "Opacity:", "", Key::Enter).is_empty());
+    assert!(run(&mut side, "Opacity:", "", Key::Escape).is_empty());
+    assert_eq!(side.now[1], 63.5);
+    let typed = run(&mut side, "Opacity:", "40", Key::Enter);
+    assert_eq!(typed, [("opacity", 40.0, Going), ("opacity", 40.0, Done)]);
+    let typed = run(&mut side, "Opacity:", "120", Key::Escape);
+    assert_eq!(typed, [("opacity", 100.0, Going), ("opacity", 100.0, Done)]);
+}
+
 #[derive(Default)]
 struct Knows(Arc<Mutex<bool>>);
 
@@ -689,6 +755,8 @@ fn a_menu_bar_has_all_its_lines_and_those_nobody_handles_are_grey() {
         ("Window", "All History"),
     ];
     assert_eq!(all, is.map(|(t, e)| (t, e.to_owned())));
+    // (Whatever these words are elsewhere.)
+    assert_eq!(tree.names_zh["Object"], "对象");
     // What each runs, and with which key.
     let (stage, resources) = (Stage::new(), Resources::new());
     let handled = std::collections::HashSet::from(["test.group".to_owned()]);
@@ -759,10 +827,13 @@ fn tools_of_a_slot_are_behind_each_other() {
     let read = Tables::read(&[("tools.txt", TOOLS)]).unwrap();
     let window = &read.all()[0];
     let keys = tool_keys(window, "test.tool");
-    let keys = keys.iter().map(|k| (k.action.as_str(), &k.params["id"]));
+    let keys = keys
+        .iter()
+        .map(|k| (k.action.as_str(), k.params["id"].clone()));
     assert_eq!(
         keys.collect::<Vec<_>>(),
-        [("test.tool", &json!("pen")), ("test.tool", &json!("add"))]
+        // (+ is = where Shift is not down.)
+        ["pen", "add", "add", "add"].map(|id| ("test.tool", json!(id)))
     );
     let mut seen = Seen::new();
     let mut side = Uses("pen");

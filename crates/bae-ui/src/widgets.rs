@@ -20,6 +20,66 @@ use crate::theme::{self, color};
 /// Reads typed text as a value ([`HotNumber::text`]).
 type ParseText<'a> = &'a dyn Fn(&str) -> Option<f64>;
 
+/// What the keys do in a number that is typed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum NumberKeys {
+    /// Esc leaves the value as it was; Shift and an arrow go ten further.
+    #[default]
+    AfterEffects,
+    /// As measured in Illustrator 30.1 (docs/reference/ai/interaction, AI-STROKE-034 to 041,
+    /// AI-TRANSFORM-026 to 038): Esc keeps what was typed, as Enter does; Shift and an arrow go to
+    /// the next full ten; a mouse wheel over the number steps it, too.
+    Illustrator,
+}
+
+impl NumberKeys {
+    fn step(self, from: f64, by: f64) -> f64 {
+        match self {
+            NumberKeys::Illustrator if by >= 10.0 => ((from / 10.0).floor() + 1.0) * 10.0,
+            NumberKeys::Illustrator if by <= -10.0 => ((from / 10.0).ceil() - 1.0) * 10.0,
+            _ => from + by,
+        }
+    }
+
+    /// How far a wheel over `at` goes: 1 for a notch, 10 with Shift. (Two fingers on a trackpad
+    /// are no wheel: they would change numbers while a panel is scrolled.)
+    fn wheel(self, ui: &Ui, at: egui::Rect) -> Option<f64> {
+        if self != NumberKeys::Illustrator || !ui.is_enabled() || !ui.rect_contains_pointer(at) {
+            return None;
+        }
+        ui.input_mut(|i| {
+            let mut by = 0.0;
+            for event in &i.events {
+                if let egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Line,
+                    delta,
+                    modifiers,
+                    ..
+                } = event
+                {
+                    // (macOS turns the wheel sideways with Shift.)
+                    let along = if delta.y != 0.0 { delta.y } else { delta.x };
+                    let far = if modifiers.shift { 10.0 } else { 1.0 };
+                    if along != 0.0 {
+                        by += f64::from(along.signum()) * far;
+                    }
+                }
+            }
+            if by == 0.0 {
+                return None;
+            }
+            i.smooth_scroll_delta = Vec2::ZERO;
+            Some(by)
+        })
+    }
+}
+
+/// Whether a number that is [live](HotNumber::live) is still being typed.
+pub fn is_typed(ui: &Ui, number: &Response) -> bool {
+    let typed = ui.data(|d| d.get_temp::<bool>(number.id.with("typed")));
+    typed.unwrap_or(false)
+}
+
 /// Hot text: a blue number that changes when dragged and turns into a text
 /// field when clicked, like AE's property values.
 pub struct HotNumber<'a> {
@@ -39,6 +99,9 @@ pub struct HotNumber<'a> {
     display: Option<&'a dyn Fn(f64) -> String>,
     parse: Option<ParseText<'a>>,
     edit_now: bool,
+    keys: NumberKeys,
+    live: bool,
+    round: Option<(Id, u8)>,
 }
 
 impl<'a> HotNumber<'a> {
@@ -58,7 +121,28 @@ impl<'a> HotNumber<'a> {
             display: None,
             parse: None,
             edit_now: false,
+            keys: NumberKeys::default(),
+            live: false,
+            round: None,
         }
+    }
+
+    pub fn keys(mut self, keys: NumberKeys) -> Self {
+        self.keys = keys;
+        self
+    }
+
+    /// Tab stays among the numbers with this `id`, the lowest `turn` first, and goes from the last
+    /// to the first again.
+    pub fn round(mut self, id: Id, turn: u8) -> Self {
+        self.round = Some((id, turn));
+        self
+    }
+
+    /// Each character that is typed changes the value at once; [`is_typed`] says until when.
+    pub fn live(mut self, live: bool) -> Self {
+        self.live = live;
+        self
     }
 
     /// Open the text field now with the value selected, so typing replaces it
@@ -166,15 +250,27 @@ struct HotState {
 #[derive(Clone, Default)]
 struct HotOrder {
     pass: u64,
-    now: Vec<(Id, egui::LayerId)>,
-    last: Vec<(Id, egui::LayerId)>,
+    now: Vec<HotPlace>,
+    last: Vec<HotPlace>,
+}
+
+#[derive(Clone, Copy)]
+struct HotPlace {
+    id: Id,
+    layer: egui::LayerId,
+    /// [`HotNumber::round`].
+    round: Option<(Id, u8)>,
 }
 
 const HOT_ORDER: &str = "bae.hot_order";
 /// The hot number Tab moved to: it opens for editing when drawn.
 const HOT_NEXT: &str = "bae.hot_next";
 
-fn register_hot(ui: &Ui, id: Id) {
+fn register_hot(ui: &Ui, id: Id, round: Option<(Id, u8)>) {
+    // (Tab goes past one that cannot be changed.)
+    if !ui.is_enabled() {
+        return;
+    }
     let pass = ui.ctx().cumulative_pass_nr();
     ui.data_mut(|d| {
         let o = d.get_temp_mut_or_default::<HotOrder>(Id::new(HOT_ORDER));
@@ -182,7 +278,8 @@ fn register_hot(ui: &Ui, id: Id) {
             o.last = std::mem::take(&mut o.now);
             o.pass = pass;
         }
-        o.now.push((id, ui.layer_id()));
+        let layer = ui.layer_id();
+        o.now.push(HotPlace { id, layer, round });
     });
 }
 
@@ -190,15 +287,32 @@ fn hot_neighbour(ui: &Ui, id: Id, back: bool) -> Option<Id> {
     ui.data(|d| {
         let o = d.get_temp::<HotOrder>(Id::new(HOT_ORDER))?;
         let layer = ui.layer_id();
-        let list = if o.last.iter().any(|x| x.0 == id) {
+        let list = if o.last.iter().any(|x| x.id == id) {
             &o.last
         } else {
             &o.now
         };
-        let same: Vec<Id> = list.iter().filter(|x| x.1 == layer).map(|x| x.0).collect();
-        let i = same.iter().position(|x| *x == id)?;
-        let j = if back { i.checked_sub(1)? } else { i + 1 };
-        same.get(j).copied()
+        let own = list.iter().find(|x| x.id == id)?.round;
+        let among = |x: &&HotPlace| match (own, x.round) {
+            (Some((own, _)), Some((other, _))) => own == other,
+            (None, _) => true,
+            _ => false,
+        };
+        let same = list.iter().filter(|x| x.layer == layer).filter(among);
+        let mut same: Vec<&HotPlace> = same.collect();
+        if own.is_some() {
+            // (Those without a turn are the last.)
+            same.sort_by_key(|x| x.round.map(|(_, turn)| turn.wrapping_sub(1)));
+        }
+        let i = same.iter().position(|x| x.id == id)?;
+        let (last, round) = (same.len() - 1, own.is_some());
+        let next = match (back, i) {
+            (true, 0) if round => last,
+            (true, i) => i.checked_sub(1)?,
+            (false, i) if i == last && round => 0,
+            (false, i) => i + 1,
+        };
+        Some(same.get(next)?.id)
     })
 }
 
@@ -226,7 +340,7 @@ impl Widget for HotNumber<'_> {
                 self.format(*self.value)
             };
             let height = ui.spacing().interact_size.y;
-            register_hot(ui, id);
+            register_hot(ui, id, self.round);
             if self.edit_now && state.editing.is_none() {
                 state.editing = Some(text.clone());
                 state.focus = true;
@@ -312,9 +426,28 @@ impl Widget for HotNumber<'_> {
                     (None, None)
                 };
                 let mut stepped = None;
-                if let Some(d) = step {
-                    let v = (eval(&buf).unwrap_or(*self.value) + d)
-                        .clamp(*self.range.start(), *self.range.end());
+                let (display, decimals, parse) = (self.display, self.decimals, self.parse);
+                let read = move |buf: &str| parse.map_or_else(|| eval(buf), |p| p(buf));
+                // (What is shown can be shorter than the value: it is not what was typed.)
+                let mixed = self.mixed;
+                let as_shown = move |buf: &str, value: f64| {
+                    let shown = match display {
+                        Some(display) => display(value),
+                        None => format!("{value:.decimals$}"),
+                    };
+                    !mixed && buf == shown
+                };
+                let wheel = || {
+                    let field = ui.ctx().read_response(edit_id)?;
+                    self.keys.wheel(ui, field.rect)
+                };
+                if let Some(d) = step.or_else(wheel) {
+                    let from = match as_shown(&buf, *self.value) {
+                        true => *self.value,
+                        false => read(&buf).unwrap_or(*self.value),
+                    };
+                    let v = self.keys.step(from, d);
+                    let v = v.clamp(*self.range.start(), *self.range.end());
                     buf = self.format(v);
                     stepped = Some(v);
                 }
@@ -331,7 +464,18 @@ impl Widget for HotNumber<'_> {
                 // The open field keeps the number's name (screen readers, tests).
                 let mut resp = ui.add(edit).labeled(egui::WidgetType::TextEdit, self.label);
                 // (Its text changes with every key, the number once: when it is entered.)
+                let typed = resp.changed();
                 resp.flags.remove(egui::response::Flags::CHANGED);
+                if self.live && typed {
+                    ui.data_mut(|d| d.insert_temp(resp.id.with("typed"), true));
+                    if let Some(v) = read(&buf) {
+                        let v = v.clamp(*self.range.start(), *self.range.end());
+                        if v != *self.value || self.mixed {
+                            *self.value = v;
+                            resp.mark_changed();
+                        }
+                    }
+                }
                 if entering {
                     resp.request_focus();
                     // Opened by a click or Tab: the whole value shows selected (AE).
@@ -354,10 +498,17 @@ impl Widget for HotNumber<'_> {
                 }
                 let enter = ui.input(|i| i.key_pressed(Key::Enter));
                 let escape = ui.input(|i| i.key_pressed(Key::Escape));
-                if escape {
+                let leaves = escape && self.keys == NumberKeys::AfterEffects;
+                let ends = escape || enter || tab.is_some() || resp.lost_focus();
+                if ends && self.live {
+                    ui.data_mut(|d| d.remove::<bool>(resp.id.with("typed")));
+                }
+                if leaves {
                     ui.data_mut(|d| d.insert_temp(id, HotState::default()));
-                } else if enter || tab.is_some() || resp.lost_focus() {
-                    if let Some(v) = self.parse.map_or_else(|| eval(&buf), |p| p(&buf)) {
+                } else if ends {
+                    if !as_shown(&buf, *self.value)
+                        && let Some(v) = read(&buf)
+                    {
                         let v = v.clamp(*self.range.start(), *self.range.end());
                         if v != *self.value || self.mixed {
                             *self.value = v;
@@ -406,6 +557,16 @@ impl Widget for HotNumber<'_> {
             let resp_hover = resp.hovered() || resp.dragged_by(egui::PointerButton::Primary);
             if resp_hover {
                 ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
+            }
+            if let Some(by) = self.keys.wheel(ui, rect)
+                && !self.mixed
+            {
+                let v = self.keys.step(*self.value, by);
+                let v = v.clamp(*self.range.start(), *self.range.end());
+                if v != *self.value {
+                    *self.value = v;
+                    resp.mark_changed();
+                }
             }
 
             if resp.dragged_by(egui::PointerButton::Primary) {
@@ -1693,6 +1854,86 @@ mod tests {
             h.run();
             assert_eq!(h.state().0, value, "{pasted:?}");
         }
+    }
+
+    /// The keys of After Effects and those of Illustrator; a value that is shown shorter than it is
+    /// stays as it is when nothing is typed.
+    #[test]
+    fn keys_in_a_number() {
+        use NumberKeys::{AfterEffects, Illustrator};
+        type H = egui_kittest::Harness<'static, (f64, bool)>;
+        let run = |keys: NumberKeys, from: f64, press: &dyn Fn(&mut H)| {
+            let mut h = egui_kittest::Harness::new_ui_state(
+                move |ui, (value, edit): &mut (f64, bool)| {
+                    let edit = std::mem::take(edit);
+                    ui.add(HotNumber::new(value).keys(keys).edit_now(edit));
+                },
+                (from, true),
+            );
+            h.run();
+            press(&mut h);
+            h.run();
+            h.state().0
+        };
+        let typed = |then: Key| {
+            move |h: &mut H| {
+                h.event(egui::Event::Text("7".into()));
+                h.run();
+                h.key_press(then);
+            }
+        };
+        assert_eq!(run(AfterEffects, 2.0, &typed(Key::Escape)), 2.0);
+        assert_eq!(run(Illustrator, 2.0, &typed(Key::Escape)), 7.0);
+        for keys in [AfterEffects, Illustrator] {
+            assert_eq!(run(keys, 2.0, &typed(Key::Enter)), 7.0);
+            assert_eq!(run(keys, 63.5, &|h| h.key_press(Key::Enter)), 63.5);
+            assert_eq!(run(keys, 63.5, &|h| h.key_press(Key::ArrowUp)), 64.5);
+        }
+        let far = |key: Key| move |h: &mut H| h.key_press_modifiers(Modifiers::SHIFT, key);
+        assert_eq!(run(AfterEffects, 2.0, &far(Key::ArrowUp)), 12.0);
+        for (from, key, to) in [
+            (2.0, Key::ArrowUp, 10.0),
+            (260.0, Key::ArrowUp, 270.0),
+            (160.0, Key::ArrowDown, 150.0),
+            (2.0, Key::ArrowDown, 0.0),
+        ] {
+            assert_eq!(run(Illustrator, from, &far(key)), to);
+        }
+    }
+
+    /// AI-TRANSFORM-027, 039 to 043: Tab goes by turns, past what is grey, and round.
+    #[test]
+    fn tab_goes_round_by_turns() {
+        // (X and W beside each other, Y and H under them.)
+        let mut h = egui_kittest::Harness::new_ui_state(
+            |ui, (all, edit): &mut ([f64; 5], bool)| {
+                let turns = [1, 3, 2, 4, 5];
+                for (i, (value, turn)) in all.iter_mut().zip(turns).enumerate() {
+                    let edit = i == 0 && std::mem::take(edit);
+                    let number = HotNumber::new(value).round(Id::new("panel"), turn);
+                    ui.add_enabled(i != 4, number.edit_now(edit));
+                }
+            },
+            ([0.0; 5], true),
+        );
+        h.run();
+        for text in ["1", "2", "3", "4", "5"] {
+            h.event(egui::Event::Text(text.into()));
+            h.run();
+            h.key_press(Key::Tab);
+            h.run();
+            h.run();
+        }
+        // (The fifth is the first again.)
+        assert_eq!(h.state().0, [5.0, 3.0, 2.0, 4.0, 0.0]);
+        h.key_press_modifiers(Modifiers::SHIFT, Key::Tab);
+        h.run();
+        h.run();
+        h.event(egui::Event::Text("6".into()));
+        h.run();
+        h.key_press(Key::Enter);
+        h.run();
+        assert_eq!(h.state().0, [6.0, 3.0, 2.0, 4.0, 0.0]);
     }
 
     #[test]

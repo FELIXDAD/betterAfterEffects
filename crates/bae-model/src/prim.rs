@@ -87,6 +87,8 @@ prim_types! {
     ART_MASK = "ArtMask";
     SYMBOL = "Symbol";
     SWATCH = "Swatch";
+    /// Swatches of a drawing that belong together: they are in it.
+    SWATCH_GROUP = "SwatchGroup";
     PATTERN = "Pattern";
     BRUSH = "Brush";
     GRAPHIC_STYLE = "GraphicStyle";

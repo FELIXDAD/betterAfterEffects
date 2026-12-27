@@ -42,13 +42,15 @@ dialog ai.offset_path "Offset Path" "偏移路径" runs=art.offset_path preview 
 
 | 写法 | 是什么 |
 |---|---|
-| `number` | 数。`0..100` 范围（可以只写一头）；`in=` 单位：`length`（按文档的单位显示，能打 `10 mm`）、`percent`、`angle`、`px`、`pt`、`ppi`、`seconds`；`decimals=` 最多几位小数；`by=` 拖一个点变多少；`slider` 左边带滑块；里面写 `- 12` 就多一个预设菜单 |
+| `number` | 数。`0..100` 范围（可以只写一头）；`in=` 单位：`length`（按文档的单位显示，能打 `10 mm`）、`percent`、`angle`、`px`、`pt`、`ppi`、`seconds`；`decimals=` 最多几位小数；`by=` 拖一个点变多少；`slider` 左边带滑块；`live` 打字时当场就变，不等回车；里面写 `- 12` 就多一个预设菜单 |
 | `check`、`toggle icon=` | 开关：带字的，带图标的 |
 | `choice`、`radio`、`icons` | 几个里面选一个：菜单、圆点、图标。里面一行一个：`- round "Round" "圆角" icon=`，`line` 是分隔线。`radio`、`icons` 加 `down`：一行一个往下排；不写就并排，放不下才往下排 |
 | `color`、`text`、`button` | 颜色、文字、按钮（可以带 `icon=`）。按钮写 `opens=窗口`（面板写 `opens=panel:编号`）或 `runs=动作`，不接代码就能打开。对话框里的按钮加 `ends`：等于另一个“确定”，命令多收到一个“编号 = true”，例如“复制”；编号写 `reset` 的那个是公用的：全部回到表里的初值 |
 | `note`、`line`、`space` | 一段说明、一条线、一段空。`note 编号`：文字由代码给（“当前大小：3.3 MB”），没给之前是表里的 |
 | `list high=` | 表头加行。里面一栏写一行：`- name "Name" "名称" wide=80`，没写宽度的分剩下的；写了 `icon=` 的，那一栏的开关开着时画这个图标（眼睛、锁），没写就画勾；栏名都写 `bare` 就没有表头。`high=0`（或不写）：在面板里一直占到底，给后面几行留地方，在对话框里是 160。行由代码给，见下面 |
 | `own high=` | 表里写不了的（预览、曲线），由各包自己画；没画之前是一块写着名字的灰 |
+
+**数值框里的按键**：一个文件里单写一行 `keys illustrator`，这一套表的数值框就按 Illustrator 来：Esc 和回车一样算数，Tab 只在这个窗口的数里转，到最后一个再回第一个（次序不是画的次序时，给每个数写 `tab=1`、`tab=2` ……），Shift 加上下键走到下一个整十，鼠标滚轮放在数上也能改。不写就照 After Effects：Esc 是不改了，Shift 加上下键是加减十。
 
 谁都能加：`is=` 一开始的值；`wide=` 宽度；`deep=1` 往右缩一级（从属于上面那项）；`bare` 名字不画出来，只给读屏和悬停用；`when=joins:miter` 只在那时能用，否则变灰；几个值写成 `joins:miter|round`；`when=dashed` 那个开着时，`when=!dashed` 关着时。`shown=` 写法一样，不是那时就不画出来；菜单里的 `item` 也能写，菜单栏里的不能（那里的行一直都在，名字要变就在 `register` 里用 `label_when`）。
 

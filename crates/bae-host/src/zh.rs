@@ -222,6 +222,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "图层样式“{style}”的一个参数",
     ),
     (
+        "a document, which After Effects does not have (layers that show it are missing footage there)",
+        "文档，After Effects 里没有这种东西（用它的图层在那边是缺失的素材）",
+    ),
+    (
         "“{what}”, which an AE project has no place for",
         "“{what}”（AE 项目里没有对应的设置）",
     ),

@@ -16,7 +16,7 @@ pub(super) fn delete(tx: &mut Transaction<'_>, path: &PrimPath) -> Result<(), Co
 }
 
 /// Where among the children of `within` something directly above `above` is; `None`: on top.
-fn index_above(
+pub(super) fn index_above(
     stage: &Stage,
     within: &PrimPath,
     above: Option<&PrimPath>,
@@ -625,13 +625,8 @@ impl Command for TransformArt {
     }
 }
 
-/// Copies of `objects`, each right above its own.
-pub(super) fn copies(
-    tx: &mut Transaction<'_>,
-    objects: &[PrimPath],
-    names: Vec<String>,
-) -> Result<Vec<PrimPath>, CommandError> {
-    /// (A name is one object's, wherever it goes.)
+/// The same with other names of prims, `name` its own: a name is one object's, wherever it goes.
+pub(super) fn renamed(mut tree: PrimTree, name: Option<String>) -> PrimTree {
     fn rename(tree: &mut PrimTree) {
         if tree.spec.prim_type.as_ref().is_some_and(query::is_artwork) {
             let kind = tree.name.rsplit_once('_').map_or("art", |(kind, _)| kind);
@@ -639,15 +634,24 @@ pub(super) fn copies(
         }
         tree.children.iter_mut().for_each(rename);
     }
+    rename(&mut tree);
+    if let Some(name) = name {
+        tree.name = name;
+    }
+    tree
+}
+
+/// Copies of `objects`, each right above its own.
+pub(super) fn copies(
+    tx: &mut Transaction<'_>,
+    objects: &[PrimPath],
+    names: Vec<String>,
+) -> Result<Vec<PrimPath>, CommandError> {
     let mut names = names.into_iter();
     let mut out = Vec::with_capacity(objects.len());
     for object in objects {
         let parent = object.parent().ok_or(ModelError::RootNotEditable)?;
-        let mut tree = PrimTree::of(tx.stage(), object);
-        rename(&mut tree);
-        if let Some(name) = names.next() {
-            tree.name = name;
-        }
+        let tree = renamed(PrimTree::of(tx.stage(), object), names.next());
         let path = child(&parent, &tree.name)?;
         if tx.stage().has_prim(&path) {
             return Err(fail(format!("{path} is there already")));

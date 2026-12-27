@@ -11,15 +11,17 @@
 // Covers in part: `ai:panel/Adobe Transparency Palette Menu Item`: opacity, blending and isolation; no masks and knockout groups
 // Covers in part: `ai:panel/Adobe Property Palette`: place, color, weight, opacity and aligning of the selection, units and rulers of the document
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use bae_draw::{look, query};
 use bae_model::{PREVIEW, PrimPath, PrimType, Stage, Value};
 use bae_ui::action::ids::REVERT_PREVIEW;
 use bae_ui::color_picker::{self, ColorEdit};
+use bae_ui::form;
 use bae_ui::theme::color;
 use bae_ui::{Panel, PanelContext, PanelSpawn, TabInfo};
+use bae_ui_panels::colors::{Mixed, Tile};
 use bae_ui_panels::table::{self, Is, Part, Side, Step, Unit, Value as Shown, Window};
 use egui::{Rect, Sense, Stroke, StrokeKind, Ui, Vec2, vec2};
 use serde_json::{Value as Json, json};
@@ -27,6 +29,7 @@ use serde_json::{Value as Json, json};
 use crate::canvas::select::Frame;
 use crate::i18n::tr;
 use crate::live::Live;
+use crate::paint::{self, Paint, Painted, Shows};
 use crate::state::{self, SharedDraw};
 use crate::windows::unit;
 
@@ -47,7 +50,7 @@ const OBJECT: &[(&str, &str)] = &[
 ];
 const DASHES: &str = "stroke:dashes";
 /// The buttons of the Align panel, as the command calls them.
-const ALIGN: &[(&str, &str)] = &[
+pub const ALIGN: &[(&str, &str)] = &[
     ("left", "left"),
     ("center", "center"),
     ("right", "right"),
@@ -118,8 +121,7 @@ impl Seen {
             frame: Frame::of(stage, &selection),
             name: match selection.as_slice() {
                 [] => tr("No Selection").to_owned(),
-                [one] => crate::layers::name_of(stage, one),
-                all => tr("{n} objects").replace("{n}", &all.len().to_string()),
+                all => crate::layers::kind_of(stage, all).to_owned(),
             },
             ..Seen::default()
         };
@@ -179,6 +181,10 @@ fn same(stage: &Stage, objects: &[PrimPath], attr: &str) -> Option<Value> {
     let mut all = objects.iter().take(MOST).map(|o| {
         let view = stage.prim(o)?;
         let value = view.static_value(attr);
+        let value = match view.is_a(&PrimType::ART_TEXT) {
+            true => paint::of_text(&view, attr).or(value),
+            false => value,
+        };
         // (No dashes at all are none of them.)
         value.or_else(|| (attr == DASHES).then(|| Value::FloatList(Vec::new())))
     });
@@ -193,6 +199,8 @@ pub struct Selected {
     /// The command that is being shown.
     shown: Option<Json>,
     live: Live,
+    painted: Painted,
+    shows: Shows,
     /// Where all was before a number began to be dragged.
     before: Option<Frame>,
     /// Width and height go together.
@@ -213,6 +221,8 @@ impl Selected {
             frame: None,
             shown: None,
             live: Live::default(),
+            painted: Painted::default(),
+            shows: Shows::default(),
             before: None,
             linked: false,
             to_artboard: false,
@@ -251,8 +261,15 @@ impl Selected {
     }
 
     fn set_look(&mut self, cx: &mut PanelContext<'_>, objects: &[PrimPath], set: Json, step: Step) {
-        let params = json!({"objects": objects, "set": set});
-        self.run(cx, "art.set_look", params, step);
+        let set: BTreeMap<String, Value> = serde_json::from_value(set).unwrap_or_default();
+        let mut names = set.keys();
+        let is_paint = names.all(|n| n.starts_with("fill") || n.starts_with("stroke"));
+        let all = match is_paint {
+            true => paint::commands(cx.stage, objects, &set),
+            // (Of the objects themselves: of a text as of all others.)
+            false => vec![("art.set_look", json!({"objects": objects, "set": set}))],
+        };
+        self.shows.run(cx, all, step);
     }
 
     /// The point of the frame that the numbers are about.
@@ -352,50 +369,127 @@ impl Selected {
 
     /// The color of the fill or the stroke; of what is drawn next while nothing is selected.
     pub fn paint(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, item: &str, name: &str) {
-        let attrs = ["kind", "color"].map(|what| look::attr(item, what));
-        let selected = !self.seen.painted.is_empty();
-        let [kind, now] = attrs.each_ref().map(|attr| match selected {
-            true => self.seen.values.get(attr).cloned().flatten(),
-            false => self.state.lock().paint.get(attr).cloned(),
-        });
-        let mut rgba = match now {
-            Some(Value::Color(c)) => c,
-            _ => [0.0, 0.0, 0.0, 1.0],
-        };
-        let is = match kind.as_ref().and_then(Value::as_str) {
-            None if selected => tr("Mixed"),
-            None | Some("none") => tr("None"),
-            Some("gradient") => tr("Gradient"),
-            Some("pattern") => tr("Pattern"),
-            Some("swatch") => tr("Swatch"),
-            Some(_) => "",
+        self.painted.look(&self.state, cx.stage);
+        let stroke = item == "stroke";
+        let paint = self.painted.front(stroke).cloned();
+        let is = match &paint {
+            None => tr("Mixed"),
+            Some(Paint::None) => tr("None"),
+            Some(Paint::Gradient(_)) => tr("Gradient"),
+            Some(Paint::Pattern) => tr("Pattern"),
+            Some(Paint::Color(_, Some(_))) => tr("Swatch"),
+            Some(Paint::Color(_, None)) => "",
         };
         let says = match is {
             "" => name.to_owned(),
             is => format!("{name} · {is}"),
         };
+        let [r, g, b] = match paint.map(|p| p.tile()) {
+            Some(Tile::Color(rgb)) => rgb,
+            _ => [0.0; 3],
+        };
+        let mut rgba = [r, g, b, 1.0];
         let size = vec2(26.0, 18.0);
         let edit = color_picker::color_button(ui, item, &mut rgba, size, name, &says);
         let (rgba, step) = match edit {
             ColorEdit::None => return,
             ColorEdit::Live(c) => (c, Step::Going),
             ColorEdit::Commit(c) => (c, Step::Done),
-            ColorEdit::Cancel => (rgba, Step::Back),
+            ColorEdit::Cancel => return self.shows.run(cx, Vec::new(), Step::Back),
         };
-        if !selected {
-            if step == Step::Done {
-                let paint = &mut self.state.lock().paint;
-                let [kind, color] = attrs;
-                paint.insert(kind, Value::Enum("color".into()));
-                paint.insert(color, Value::Color(rgba));
-            }
+        // (Of what is drawn next nothing is seen before it is chosen.)
+        if self.painted.objects.is_empty() && step == Step::Going {
             return;
         }
-        let set = json!({
-            look::attr(item, "kind"): {"type": "enum", "value": "color"},
-            look::attr(item, "color"): {"type": "color", "value": rgba},
-        });
-        self.set_look(cx, &self.seen.painted.clone(), set, step);
+        let color = Mixed {
+            rgb: [rgba[0], rgba[1], rgba[2]],
+            ink: None,
+        };
+        let all = paint::values(color, self.painted.cmyk);
+        let all = self.painted.set(cx.stage, &self.state, stroke, all);
+        self.shows.run(cx, all, step);
+    }
+}
+
+/// A button of the quick actions: its name, and the action it is. Without one it is still to be made.
+type Quick = (&'static str, Option<&'static str>);
+
+const OFFSET: Quick = ("Offset Path", Some("ai.offset_path"));
+const GROUP: Quick = ("Group", Some("draw.group"));
+const UNGROUP: Quick = ("Ungroup", Some("draw.ungroup"));
+const MASK: Quick = ("Make Clipping Mask", Some("draw.make_mask"));
+const ARRANGE: Quick = ("Arrange", Some(""));
+const RECOLOR: Quick = ("Recolor", None);
+const PIXELS: Quick = ("Align to Pixel Grid", None);
+const GLOBAL: Quick = ("Start Global Edit", None);
+const EXPAND: Quick = ("Expand Shape", None);
+const OUTLINES: Quick = ("Create Outlines", None);
+const RETYPE: Quick = ("Retype", None);
+
+/// The menu of [`ARRANGE`].
+const ORDERS: &[(&str, &str)] = &[
+    ("Bring to Front", "draw.to_front"),
+    ("Bring Forward", "draw.forward"),
+    ("Send Backward", "draw.backward"),
+    ("Send to Back", "draw.to_back"),
+];
+
+/// The rows of quick actions, as in Illustrator 30.1 (docs/reference/ai/interaction,
+/// properties.md); what Adobe's servers make is not there.
+fn quick(stage: &Stage, selection: &[PrimPath]) -> &'static [&'static [Quick]] {
+    let is = |path: &PrimPath, t: &PrimType| stage.prim(path).is_some_and(|v| v.is_a(t));
+    let texts = selection
+        .iter()
+        .take(1000)
+        .filter(|p| is(p, &PrimType::ART_TEXT));
+    let texts = texts.count();
+    let live = |path: &PrimPath| {
+        let kind = stage.prim(path)?.value("shape:kind")?.as_str()?.to_owned();
+        Some(kind != "none")
+    };
+    match selection {
+        [] => &[],
+        all if texts == all.len().min(1000) => &[&[OUTLINES, ARRANGE]],
+        _ if texts > 0 => &[&[GROUP, RECOLOR], &[PIXELS, MASK], &[RETYPE]],
+        [one] if is(one, &PrimType::ART_GROUP) => &[&[OFFSET, UNGROUP], &[RECOLOR], &[GLOBAL]],
+        [one] if live(one) == Some(true) => {
+            &[&[OFFSET, EXPAND], &[ARRANGE, PIXELS], &[RECOLOR], &[GLOBAL]]
+        }
+        [_] => &[&[OFFSET, RECOLOR], &[PIXELS, ARRANGE], &[GLOBAL]],
+        _ => &[&[OFFSET, GROUP], &[RECOLOR]],
+    }
+}
+
+impl Selected {
+    fn quick_actions(&self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
+        let wide = ((ui.available_width() - 10.0) / 2.0).clamp(80.0, 109.0);
+        for row in quick(cx.stage, &self.seen.selection) {
+            ui.horizontal(|ui| {
+                for (name, does) in *row {
+                    let wide = if row.len() == 1 {
+                        2.0 * wide + 10.0
+                    } else {
+                        wide
+                    };
+                    let button = form::button_enabled(ui, does.is_some(), tr(name), wide);
+                    match does {
+                        None => _ = button.on_disabled_hover_text(tr("Not done yet")),
+                        Some("") => {
+                            _ = egui::Popup::menu(&button).show(|ui| {
+                                for (name, action) in ORDERS {
+                                    if ui.button(tr(name)).clicked() {
+                                        cx.invoke(action);
+                                        ui.close();
+                                    }
+                                }
+                            })
+                        }
+                        Some(action) if button.clicked() => cx.invoke(action),
+                        Some(_) => {}
+                    }
+                }
+            });
+        }
     }
 }
 
@@ -411,7 +505,7 @@ fn shown(value: &Value) -> Option<Shown> {
 }
 
 impl Side for Selected {
-    fn is(&self, _: &PanelContext<'_>, control: &Part) -> Is {
+    fn is(&self, cx: &PanelContext<'_>, control: &Part) -> Is {
         let id = control.id;
         let nothing = self.seen.selection.is_empty();
         let known = |value: Option<Shown>| match value {
@@ -439,7 +533,6 @@ impl Side for Selected {
         if ALIGN.iter().any(|(button, _)| *button == id) {
             return match self.seen.selection.len() {
                 0 => Is::Idle(None),
-                1 if !self.to_artboard => Is::Idle(None),
                 _ => Is::Now(Shown::On(false)),
             };
         }
@@ -450,6 +543,15 @@ impl Side for Selected {
             };
         }
         match id {
+            // (Its group is there only for texts.)
+            "open_character" | "open_paragraph" => {
+                let text = self
+                    .seen
+                    .painted
+                    .iter()
+                    .any(|p| paint::is_text(cx.stage, p));
+                Is::Now(Shown::On(text))
+            }
             "x" | "y" | "w" | "h" | "rotate" | "shear" => match self.place(id) {
                 Some(v) => Is::Now(Shown::Number(v)),
                 None => Is::Idle(None),
@@ -517,7 +619,8 @@ impl Side for Selected {
         let selection = json!(self.seen.selection);
         if let Some((_, how)) = ALIGN.iter().find(|(button, _)| *button == id) {
             let mut params = json!({"objects": selection, "how": how});
-            if self.to_artboard {
+            // (One alone goes to the artboard: AI-ALIGN-062 to 067.)
+            if self.to_artboard || self.seen.selection.len() == 1 {
                 params["to"] = json!(self.state.lock().board(cx.stage));
             }
             return cx.invoke_with("art.align", params);
@@ -569,6 +672,7 @@ impl Side for Selected {
                 self.live.ui(ui, cx, &paths, unit);
             }
             "fill" | "stroke" => self.paint(ui, cx, part.id, part.name.get()),
+            "actions" => self.quick_actions(ui, cx),
             _ => return false,
         }
         true
@@ -734,6 +838,20 @@ pub const ZH: &[(&str, &str)] = &[
     ("Pattern", "图案"),
     ("Swatch", "色板"),
     ("No Selection", "未选择对象"),
+    ("Offset Path", "偏移路径"),
+    ("Group", "编组"),
+    ("Ungroup", "取消编组"),
+    ("Make Clipping Mask", "建立剪切蒙版"),
+    ("Arrange", "排列"),
+    ("Recolor", "重新着色"),
+    ("Align to Pixel Grid", "对齐像素网格"),
+    ("Start Global Edit", "启动全局编辑"),
+    ("Expand Shape", "扩展形状"),
+    ("Create Outlines", "创建轮廓"),
+    ("Bring to Front", "置于顶层"),
+    ("Bring Forward", "前移一层"),
+    ("Send Backward", "后移一层"),
+    ("Send to Back", "置于底层"),
     ("{n} objects", "{n} 个对象"),
 ];
 
@@ -855,5 +973,37 @@ mod tests {
         let left = window.part("left").unwrap();
         desk.go(|side, cx| side.press(cx, left));
         assert_eq!([desk.number("x"), desk.number("w")], [5.0, 10.0]);
+    }
+
+    /// The first line and the last buttons go by what is selected.
+    #[test]
+    fn what_is_selected_has_its_actions() {
+        let mut desk = desk();
+        let of = |desk: &Desk| {
+            let stage = &desk.desk.stage;
+            let selection = desk.side.state.lock().selection(stage);
+            let rows = quick(stage, &selection);
+            let first: Vec<&str> = rows[0].iter().map(|(name, _)| *name).collect();
+            (crate::layers::kind_of(stage, &selection), first.join(" "))
+        };
+        assert_eq!(of(&desk), ("Rectangle", "Offset Path Group".into()));
+        let one = desk.desk.objects[..1].to_vec();
+        desk.side.state.lock().select(one);
+        assert_eq!(of(&desk), ("Rectangle", "Offset Path Expand Shape".into()));
+        // Every one of them is something somebody does.
+        let tables = crate::windows::tables();
+        for (_, action) in [OFFSET, GROUP, UNGROUP, MASK] {
+            let action = action.unwrap();
+            let known = crate::objects::ITEMS.iter().any(|i| i.id == action);
+            assert!(known || tables.get(action).is_some(), "{action}");
+        }
+        for (_, action) in ORDERS {
+            assert!(
+                crate::objects::ITEMS.iter().any(|i| i.id == *action),
+                "{action}"
+            );
+        }
+        // One alone can be aligned, to the artboard.
+        assert_eq!(desk.is("ai.align", "left"), Is::Now(Shown::On(false)));
     }
 }

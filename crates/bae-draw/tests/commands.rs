@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use bae_draw::{place, query, shape};
+use bae_draw::{place, query, shape, swatches};
 use bae_model::outline::Outline;
 use bae_model::{AuthorId, CommandRegistry, PrimPath, PrimType, Stage, SublayerId, Value};
 use serde_json::{Value as Json, json};
@@ -1688,6 +1688,28 @@ fn a_path_is_split_and_cut() {
         me.tries("art.cut_path", json!({"path": path, "anchor": 0}))
             .is_err()
     );
+    // An anchor or a place that is not there is an error, not another one.
+    let triangle = json!({"kind": "path", "outline": [
+        {"closed": true, "anchors": [[0, 0], [50, 0], [50, 50]]},
+    ]});
+    let new = me.run(
+        "art.create",
+        json!({"within": made["layer"], "objects": [triangle]}),
+    );
+    let triangle = p(&new["paths"][0]);
+    let closed = of(&me, &triangle);
+    for wrong in [
+        json!({"path": triangle, "anchor": 3}),
+        json!({"path": triangle, "anchor": 4, "t": 0.5}),
+        json!({"path": triangle, "anchor": 4, "t": 1.0}),
+        json!({"path": triangle, "anchor": 0, "t": 1.5}),
+        json!({"path": triangle, "anchor": 0, "t": -0.5}),
+        json!({"path": triangle, "contour": 1, "anchor": 0}),
+    ] {
+        assert!(me.tries("art.cut_path", wrong.clone()).is_err(), "{wrong}");
+        assert_eq!(of(&me, &triangle), closed);
+    }
+    me.undo();
     me.undo();
     assert_eq!(of(&me, &path), was);
 }
@@ -1810,4 +1832,200 @@ fn live_shapes_get_other_numbers() {
     assert!(me.tries("art.set_shape", wrong).is_err());
     let none = json!({"objects": [new["paths"][0]], "set": {"sides": six}});
     assert!(me.tries("art.set_shape", none).is_err());
+}
+
+/// A color that is changed changes what is painted with it; when it goes, all looks as it did.
+#[test]
+fn swatches_are_kept_grouped_and_followed() {
+    let mut me = Person::new("me");
+    let made = me.run("drawing.create", json!({}));
+    let drawing = made["path"].clone();
+    let flag = |v: bool| json!({"type": "bool", "value": v});
+    let new = me.run(
+        "swatch.create",
+        json!({"drawing": drawing, "swatches": [
+            {"set": {"color": color(1.0)}},
+            {"name": "Mine", "set": {"color": color(0.4), "global": flag(true)}},
+        ]}),
+    );
+    let [red, mine] = [0, 1].map(|i| new["swatches"][i].clone());
+    assert_eq!(me.value(&red, "name"), Some(Value::from("R=255 G=0 B=0")));
+    let grouped = json!({"drawing": drawing, "group": "Dark", "with": [red],
+        "swatches": [{"set": {"color": color(0.2)}}]});
+    let group = me.run("swatch.create", grouped)["group"].clone();
+    // (The next one comes before the groups.)
+    me.run(
+        "swatch.create",
+        json!({"drawing": drawing, "swatches": [{"name": "next"}]}),
+    );
+    let names = |me: &Person| {
+        let name = |path: &PrimPath| {
+            let view = me.stage.prim(path).unwrap();
+            view.value("name")
+                .and_then(Value::as_str)
+                .unwrap()
+                .to_owned()
+        };
+        let all = swatches::entries(&me.stage, &p(&drawing)).into_iter();
+        let all = all.map(|entry| match entry {
+            swatches::Entry::Swatch(one) => name(&one),
+            swatches::Entry::Group(group, inside) => {
+                let inside: Vec<_> = inside.iter().map(name).collect();
+                format!("{}({})", name(&group), inside.join(", "))
+            }
+        });
+        all.collect::<Vec<_>>().join(", ")
+    };
+    let both = "Dark(R=255 G=0 B=0, R=51 G=0 B=0)";
+    assert_eq!(names(&me), format!("Mine, next, {both}"));
+
+    let set: serde_json::Map<String, Json> = swatches::paint(&me.stage, &p(&mine))
+        .into_iter()
+        .map(|(name, value)| (format!("fill:{name}"), json!(value)))
+        .collect();
+    let mut square = rectangle("square", [0.0; 2], [9.0; 2]);
+    square["set"] = json!(set);
+    let art = me.run(
+        "art.create",
+        json!({"within": made["layer"], "objects": [square]}),
+    );
+    let art = art["paths"][0].clone();
+    let is = |me: &Person| {
+        let view = me.stage.prim(&p(&art)).unwrap();
+        match swatches::color(&me.stage, &view, "fill").0 {
+            Some(Value::Color([red, ..])) => red,
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!(is(&me), 0.4);
+    me.run(
+        "swatch.update",
+        json!({"swatch": mine, "name": "Yours", "set": {"color": color(0.6)}}),
+    );
+    assert_eq!(is(&me), 0.6);
+    // A gradient is in no group.
+    let ramp = json!({"name": "ramp", "set": {"swatch_kind": kind("gradient")}});
+    let ramp = json!({"drawing": drawing, "into": group, "swatches": [ramp]});
+    let ramp = me.run("swatch.create", ramp)["swatches"][0].clone();
+    assert_eq!(names(&me), format!("Yours, next, ramp, {both}"));
+    me.run("swatch.move", json!({"swatches": [ramp], "into": group}));
+    assert_eq!(names(&me), format!("Yours, next, ramp, {both}"));
+    me.run("swatch.delete", json!({"swatches": [ramp]}));
+    // Into the group: what is painted with it finds it there.
+    let moved = me.run(
+        "swatch.move",
+        json!({"swatches": [mine], "into": group, "before": format!("{}/{}",
+            group.as_str().unwrap(), p(&red).name())}),
+    );
+    assert_eq!(names(&me), "next, Dark(Yours, R=255 G=0 B=0, R=51 G=0 B=0)");
+    let there = moved["swatches"][0].clone();
+    assert_eq!(
+        me.value(&art, "fill:swatch"),
+        Some(Value::PrimRef(p(&there)))
+    );
+    assert_eq!(is(&me), 0.6);
+    me.run("swatch.ungroup", json!({"group": group}));
+    assert_eq!(names(&me), "next, Yours, R=255 G=0 B=0, R=51 G=0 B=0");
+    me.undo();
+    assert_eq!(is(&me), 0.6);
+    // Half of it, and gone.
+    let half = json!({"objects": [art], "set": {"fill:tint": number(50.0)}});
+    me.run("art.set_look", half);
+    let before = me.text();
+    me.run("swatch.delete", json!({"swatches": [group]}));
+    assert_eq!(names(&me), "next");
+    assert_eq!(
+        me.value(&art, "fill:kind"),
+        Some(Value::Enum("color".into()))
+    );
+    assert_eq!(
+        me.value(&art, "fill:color"),
+        Some(Value::Color([0.8, 0.5, 0.5, 1.0]))
+    );
+    assert_eq!(me.value(&art, "fill:swatch"), None);
+    me.undo();
+    assert_eq!(me.text(), before);
+    // Not global any more: the same.
+    me.run(
+        "swatch.update",
+        json!({"swatch": there, "set": {"global": flag(false)}}),
+    );
+    assert_eq!(
+        me.value(&art, "fill:kind"),
+        Some(Value::Enum("color".into()))
+    );
+    assert!(
+        me.tries("swatch.delete", json!({"swatches": [art]}))
+            .is_err()
+    );
+}
+
+/// One paints with a color while the other changes it.
+#[test]
+fn a_swatch_is_changed_and_used_at_the_same_time() {
+    let (mut me, mut other) = (Person::new("me"), Person::new("other"));
+    let made = me.run("drawing.create", json!({}));
+    let on = json!({"type": "bool", "value": true});
+    let new = me.run(
+        "swatch.create",
+        json!({"drawing": made["path"], "swatches": [{"set": {"color": color(0.4), "global": on}}]}),
+    );
+    let swatch = new["swatches"][0].clone();
+    let square = rectangle("square", [0.0; 2], [9.0; 2]);
+    let art = me.run(
+        "art.create",
+        json!({"within": made["layer"], "objects": [square]}),
+    );
+    let art = art["paths"][0].clone();
+    exchange(&mut me, &mut other);
+    let of = json!({"type": "prim_ref", "value": swatch});
+    let set = json!({"fill:kind": kind("swatch"), "fill:swatch": of, "fill:color": color(0.4)});
+    me.run("art.set_look", json!({"objects": [art], "set": set}));
+    other.run(
+        "swatch.update",
+        json!({"swatch": swatch, "set": {"color": color(0.9)}}),
+    );
+    exchange(&mut me, &mut other);
+    for one in [&me, &other] {
+        let view = one.stage.prim(&p(&art)).unwrap();
+        let (is, _) = swatches::color(&one.stage, &view, "fill");
+        assert_eq!(is, Some(Value::Color([0.9, 0.0, 0.0, 1.0])));
+    }
+}
+
+/// Tints of each other, as two people or a broken file make them: painting with one ends.
+#[test]
+fn tints_in_a_circle_paint_something() {
+    let mut me = Person::new("me");
+    let made = me.run("drawing.create", json!({}));
+    let one = |name: &str| json!({"name": name, "set": {"color": color(0.5), "global": {"type": "bool", "value": true}}});
+    let both = [one("A"), one("B")];
+    let new = me.run(
+        "swatch.create",
+        json!({"drawing": made["path"], "swatches": both}),
+    );
+    let [a, b] = [0, 1].map(|i| p(&new["swatches"][i]));
+    let author = me.author.clone();
+    let point = |me: &mut Person, from: &PrimPath, to: &PrimPath| {
+        let to = Value::PrimRef(to.clone());
+        let set = |tx: &mut bae_model::Transaction<'_>| {
+            bae_model::making::set(tx, from, "tint", Value::Float(40.0))?;
+            bae_model::making::set(tx, from, "swatch", to)
+        };
+        me.stage.transact(&author, "Tint", set).unwrap();
+    };
+    let of = |me: &Person, swatch: &PrimPath| {
+        let all: BTreeMap<_, _> = swatches::paint(&me.stage, swatch).into_iter().collect();
+        (all["swatch"].clone(), all["tint"].clone())
+    };
+    let tint = |v: f64| Value::Float(v);
+    assert_eq!(of(&me, &a), (Value::PrimRef(a.clone()), tint(100.0)));
+    point(&mut me, &a, &b);
+    assert_eq!(of(&me, &a), (Value::PrimRef(b.clone()), tint(40.0)));
+    point(&mut me, &b, &a);
+    assert_eq!(of(&me, &a), (Value::PrimRef(b.clone()), tint(40.0)));
+    assert_eq!(of(&me, &b), (Value::PrimRef(a.clone()), tint(40.0)));
+    // Of itself.
+    point(&mut me, &a, &a);
+    assert_eq!(of(&me, &a).0, Value::PrimRef(a.clone()));
 }

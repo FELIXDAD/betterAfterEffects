@@ -28,6 +28,9 @@ pub struct Habits {
     /// The panels and what they are called.
     pub panels: &'static [(&'static str, &'static str)],
     pub layout: Layout,
+    /// Where the panels the workspace has no place for open: beside which, and who. All others
+    /// go to the first.
+    pub beside: &'static [(&'static [&'static str], &'static [&'static str])],
     /// The tools in their order, and what they are called.
     pub tools: &'static [(Tool, &'static str)],
     /// What is done, as the window of the keys lists it.
@@ -229,6 +232,12 @@ impl Habits {
     pub(crate) fn line(&self, id: &str) -> Option<Doing> {
         let known = self.lines.iter().find(|(line, _)| *line == id);
         known.map(|(_, doing)| *doing)
+    }
+
+    /// Beside which panels `id` opens.
+    pub(crate) fn near(&self, id: &str) -> &'static [&'static str] {
+        let known = self.beside.iter().find(|(_, who)| who.contains(&id));
+        known.or(self.beside.first()).map_or(&[], |(near, _)| near)
     }
 
     pub fn tool(&self, tool: Tool) -> &'static str {

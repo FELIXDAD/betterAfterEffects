@@ -10,7 +10,7 @@ use bae_ui::action::ids::REVERT_PREVIEW;
 use bae_ui::color_picker::{self, ColorEdit};
 use bae_ui::icons::Icon;
 use bae_ui::theme::color;
-use bae_ui::widgets::{self, HotNumber};
+use bae_ui::widgets::{self, HotNumber, NumberKeys};
 use bae_ui::{Accessible as _, Panel, PanelContext, PanelSpawn, TabInfo};
 use bae_ui_panels::table::{self, Is, Part, Side, Step, Value as Shown, Window};
 use egui::{Rect, Sense, Stroke, Ui, pos2, vec2};
@@ -459,6 +459,7 @@ fn number(
         .suffix(sign)
         .range(*range.start() * times..=*range.end() * times)
         .field_width(60.0)
+        .keys(NumberKeys::Illustrator)
         .label(tr(label));
     let field = ui.add(hot);
     if field.drag_stopped() {

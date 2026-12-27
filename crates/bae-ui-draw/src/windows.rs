@@ -17,12 +17,15 @@ use bae_ui_panels::table::{
 use serde_json::{Map, Value as Json, json};
 
 use crate::selected::SelectedPanel;
-use crate::{WORKSPACE, appearance, artboards, documents, info, state, tools, type_panels};
+use crate::{
+    WORKSPACE, appearance, artboards, colors, documents, gradient, info, state, swatches, tools,
+    type_panels,
+};
 
 bae_ui_panels::tables!(tables);
 
 /// The panels with code of their own.
-const OWN: &[&str] = &[crate::LAYERS, DOCUMENT];
+const OWN: &[&str] = &[DOCUMENT];
 /// The panels about what is selected.
 const SELECTED: &[&str] = &[
     crate::PROPERTIES,
@@ -147,15 +150,28 @@ const TRANSFORMS: &[&str] = &[
 impl DialogSide for Dialogs {
     fn knows(&self, command: &str) -> bool {
         let known = TRANSFORMS.iter().chain(documents::COMMANDS);
+        let known = known.chain(swatches::COMMANDS);
         known.into_iter().any(|c| *c == command) || self.commands.contains(command)
     }
 
     fn has(&self, window: &Window, control: &Part) -> bool {
         !documents::is_missing(window.id, control.id)
+            && !swatches::is_missing(window.id, control.id)
     }
 
     fn opens(&self, cx: &PanelContext<'_>, window: &Window, values: &mut Values) {
         documents::opens(cx, window, values);
+        swatches::opens(cx, window, values);
+    }
+
+    fn own(
+        &self,
+        ui: &mut egui::Ui,
+        _: &mut PanelContext<'_>,
+        part: &Part,
+        values: &mut Values,
+    ) -> bool {
+        swatches::own(ui, part, values)
     }
 
     fn changed(&self, _: &PanelContext<'_>, _: &Window, control: &Part, values: &mut Values) {
@@ -171,6 +187,9 @@ impl DialogSide for Dialogs {
     ) -> Option<Invocation> {
         if documents::COMMANDS.contains(&command) {
             return documents::runs(cx, window.id, &values);
+        }
+        if swatches::COMMANDS.contains(&command) {
+            return swatches::runs(cx, window.id, &values);
         }
         if command == "art.create" {
             let shape = crate::canvas::shapes::asked(cx, window.id, &values)?;
@@ -240,7 +259,8 @@ pub fn register(app: &mut AppBuilder) {
     let mut commands = CommandRegistry::new();
     let known = bae_draw::register_commands(&mut commands);
     debug_assert!(known.is_ok(), "their names are different");
-    let commands = commands.infos().map(|i| i.id.clone()).collect();
+    let commands: HashSet<String> = commands.infos().map(|i| i.id.clone()).collect();
+    let known = commands.clone();
     let dialogs = Arc::new(TableDialogs::new(tables(), Dialogs { commands }));
     let registered = app
         .register_arc::<dyn DialogHost>(WORKSPACE, dialogs.clone())
@@ -266,9 +286,13 @@ pub fn register(app: &mut AppBuilder) {
             type_panels::CHARACTER | type_panels::PARAGRAPH => {
                 Box::new(type_panels::TypePanel::new(spawn, window))
             }
+            crate::LAYERS => Box::new(crate::layers::Layers::new(spawn, window)),
             artboards::ARTBOARDS => Box::new(artboards::ArtboardsPanel::new(spawn, window)),
             info::INFO | info::DOCUMENT_INFO => Box::new(info::InfoPanel::new(spawn, window)),
             appearance::APPEARANCE => Box::new(appearance::AppearancePanel::new(spawn, window)),
+            colors::COLOR => Box::new(colors::ColorPanel::new(spawn, window)),
+            swatches::SWATCHES => Box::new(swatches::SwatchPanel::new(spawn, window)),
+            gradient::GRADIENT => Box::new(gradient::GradientPanel::new(spawn, window)),
             _ => Box::new(TablePanel::new(window, NotYet)),
         });
         // (The menus say where it is in the Window menu.)
@@ -292,8 +316,24 @@ pub fn register(app: &mut AppBuilder) {
             Some(on) => item.checked_when(move |cx| on(&state::of(cx.resources).lock())),
             None => item,
         };
+        // (No effect can be applied yet: its dialog would be one to look at.)
+        let effect = id.starts_with("draw.fx_") || id.starts_with("draw.ps_");
+        if effect && !known.contains("art.add_effect") {
+            let mut item = item;
+            item.action = format!("{id}.not_yet");
+            return item;
+        }
+        if id == crate::canvas::REOPEN {
+            return item.and_when(|cx| state::of(cx.resources).lock().can_reopen(cx.stage));
+        }
         let needs = crate::objects::ITEMS.iter().any(|i| i.id == id && i.needs);
-        match needs {
+        let copies = [crate::clip::CUT, crate::clip::COPY].contains(&item.action.as_str());
+        let pastes = crate::clip::ACTIONS.contains(&item.action.as_str());
+        if pastes && !copies {
+            let state = |cx: &bae_ui::menu::MenuContext<'_>| state::of(cx.resources);
+            return item.and_when(move |cx| !state(cx).lock().clipboard.is_empty());
+        }
+        match needs || copies {
             true => item.and_when(|cx| crate::objects::has_selection(cx.stage, cx.resources)),
             false => item,
         }
@@ -303,6 +343,8 @@ pub fn register(app: &mut AppBuilder) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bae_ui::widgets::NumberKeys;
+    use bae_ui_panels::table::Kind;
 
     #[test]
     fn the_tables_are_right() {
@@ -320,6 +362,75 @@ mod tests {
         for window in panels.filter(|w| w.id != DOCUMENT) {
             assert!(opened.contains(window.id), "{}", window.id);
         }
+    }
+
+    /// Where 99999 and -99999 end in Illustrator 30.1 (docs/reference/ai/interaction,
+    /// dialog-index.md), and that Esc keeps what was typed.
+    #[test]
+    fn numbers_end_where_they_do_in_illustrator() {
+        const ENDS: &[(&str, &str, f64, f64)] = &[
+            ("ai.document_setup", "bleed_top", 0.0, 1728.0),
+            ("ai.document_setup", "bleed_bottom", 0.0, 1728.0),
+            ("ai.document_setup", "bleed_left", 0.0, 1728.0),
+            ("ai.document_setup", "bleed_right", 0.0, 1728.0),
+            ("ai.document_setup", "super_size", 0.0, 100.0),
+            ("ai.document_setup", "super_position", 0.0, 100.0),
+            ("ai.document_setup", "sub_size", 0.0, 100.0),
+            ("ai.document_setup", "sub_position", 0.0, 100.0),
+            ("ai.document_setup", "small_caps", 0.0, 100.0),
+            ("ai.overprint_black", "percent", 0.0, 100.0),
+            ("ai.color_balance", "one", -100.0, 100.0),
+            ("ai.color_balance", "two", -100.0, 100.0),
+            ("ai.color_balance", "three", -100.0, 100.0),
+            ("ai.saturate", "intensity", -100.0, 100.0),
+            ("ai.transform_each", "scale_x", -4000.0, 4000.0),
+            ("ai.transform_each", "scale_y", -4000.0, 4000.0),
+            ("ai.transform_each", "move_x", -4000.0, 4000.0),
+            ("ai.transform_each", "move_y", -4000.0, 4000.0),
+            ("ai.transform_each", "angle", -360.0, 360.0),
+            ("ai.rasterize", "around", 0.0, 720.0),
+            ("ai.gradient_mesh", "rows", 1.0, 50.0),
+            ("ai.gradient_mesh", "columns", 1.0, 50.0),
+            ("ai.gradient_mesh", "highlight", 0.0, 100.0),
+            ("ai.flatten_transparency", "balance", 0.0, 100.0),
+            ("ai.flatten_transparency", "line_ppi", 1.0, 9600.0),
+            ("ai.flatten_transparency", "gradient_ppi", 1.0, 9600.0),
+            ("ai.offset_path", "offset", -16000.0, 16000.0),
+            ("ai.offset_path", "miter_limit", -16000.0, 16000.0),
+            ("ai.split_grid", "rows", 1.0, 1000.0),
+            ("ai.split_grid", "columns", 1.0, 1000.0),
+            ("ai.repeat_options", "instances", 1.0, 100.0),
+            ("ai.repeat_options", "horizontal", -16383.0, 16383.0),
+            ("ai.repeat_options", "vertical", -16383.0, 16383.0),
+            ("ai.repeat_options", "axis", 0.0, 360.0),
+            ("ai.objects_on_path", "rotation", -360.0, 360.0),
+            ("ai.warp", "bend", -100.0, 100.0),
+            ("ai.warp", "horizontal", -100.0, 100.0),
+            ("ai.warp", "vertical", -100.0, 100.0),
+            ("ai.envelope_mesh", "rows", 1.0, 50.0),
+            ("ai.envelope_mesh", "columns", 1.0, 50.0),
+            ("ai.envelope_options", "fidelity", 0.0, 100.0),
+            ("ai.text_wrap", "offset", -100.0, 100.0),
+            ("ai.perspective_grid", "gridline", 5.0, 16383.0),
+            ("ai.perspective_grid", "angle", 1.0, 89.0),
+            ("ai.perspective_grid", "distance", 1.0, 16383.0),
+            ("ai.perspective_grid", "horizon", -16383.0, 16383.0),
+            ("ai.perspective_grid", "opacity", 0.0, 100.0),
+            ("ai.trap", "thickness", 0.01, 5000.0),
+            ("ai.trap", "ratio", 25.0, 400.0),
+            ("ai.trap", "tint", 0.0, 100.0),
+            ("ai.pathfinder_options", "precision", 0.001, 100.0),
+        ];
+        assert_eq!(ENDS.len(), 51);
+        for &(window, id, from, to) in ENDS {
+            let part = tables().get(window).and_then(|w| w.part(id));
+            let Kind::Number(n) = part.unwrap_or_else(|| panic!("{window} {id}")).kind else {
+                panic!("{window} {id} is no number");
+            };
+            assert_eq!((n.from, n.to), (from, to), "{window} {id}");
+        }
+        let all = tables().all().iter();
+        assert!(all.map(|w| w.keys).all(|k| k == NumberKeys::Illustrator));
     }
 
     #[test]

@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use bae_ui::Icon;
+use bae_ui::widgets::NumberKeys;
 
 use super::{Drawing, Kind, Names, Number, Part, Picture, Place, Runs, Value, When, Window};
 
@@ -89,13 +90,23 @@ pub fn windows(text: &'static str, drawn: &Drawings) -> Result<Vec<Window>> {
     let mut out = Vec::new();
     while let Some((line, more)) = rest.split_first() {
         let inside = inside(line, more);
-        if line.kind != "drawing" {
+        if !["drawing", "keys"].contains(&line.kind) {
             let window = window(line, &more[..inside], drawn);
             out.push(window.map_err(|(n, e)| format!("{n}: {e}"))?);
         }
         rest = &more[inside..];
     }
     Ok(out)
+}
+
+/// `keys illustrator`: what the keys do in the numbers of all windows of the craft.
+pub fn keys(text: &'static str) -> Result<Option<NumberKeys>> {
+    let line = lines(text)?.into_iter().find(|l| l.kind == "keys");
+    let Some(line) = line else { return Ok(None) };
+    match line.id {
+        "illustrator" => Ok(Some(NumberKeys::Illustrator)),
+        other => Err(format!("{}: nobody has the keys of `{other}`", line.at)),
+    }
 }
 
 /// How many of `more` are in `line`.
@@ -247,6 +258,7 @@ fn window(line: &Line, inside: &[Line], drawn: &Drawings) -> At<Window> {
         preview,
         wide,
         cell,
+        keys: Default::default(),
         parts: parts(inside, drawn)?,
     };
     let mut wrong = None;
@@ -348,6 +360,8 @@ fn part(line: &Line, inside: &[Line], drawn: &Drawings) -> At<Part> {
                 by: by.unwrap_or(1.0),
                 unit: line.take("in").unwrap_or_default(),
                 slider: line.flag("slider"),
+                live: line.flag("live"),
+                turn: line.number("tab").map_err(at)?.unwrap_or(0.0) as u8,
             })
         }
         other => return Err(at(format!("there is no `{other}`"))),

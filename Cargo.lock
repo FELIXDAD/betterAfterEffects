@@ -1592,6 +1592,7 @@ dependencies = [
  "bae-blocks",
  "bae-gpu",
  "bae-interop-photo",
+ "bae-media",
  "bae-model",
  "bae-photo",
  "bae-ui",
