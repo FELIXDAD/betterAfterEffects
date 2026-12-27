@@ -66,6 +66,22 @@ def check_dropdown(view):
         raise ValueError(f"{name}: multiple selected rows in a combo box")
 
 
+def check_track(image, track, name):
+    """Both ends share a row pattern. A thumb may interrupt its interior."""
+    from PIL import Image, ImageChops
+
+    x, y, w, h = (round(n * 144 / 96) for n in track["rect"])
+    rail = image.crop((x, y, x + w, y + h)).convert("RGB")
+    edge = rail.crop((0, 0, 1, h))
+    colors = ["#%02X%02X%02X" % edge.getpixel((0, j)) for j in range(h)]
+    if list(dict.fromkeys(colors)) != track["colors"]:
+        raise ValueError(f"{name}: wrong track colors at {x}, {y}")
+    reference = edge.resize(rail.size, Image.Resampling.NEAREST)
+    gap = ImageChops.difference(rail, reference).getbbox()
+    if gap and (gap[0] == 0 or gap[2] == w or gap[2] - gap[0] > 17):
+        raise ValueError(f"{name}: review track ends and thumb at {x}, {y}")
+
+
 def verify(root, shots):
     count = states = rects = 0
     seen = set()
@@ -127,6 +143,9 @@ def verify(root, shots):
                 with Image.open(shots / name) as image:
                     if list(image.size) != raw:
                         raise ValueError(f"{name}: image and window sizes differ")
+                    for track in view.get("tracks", []):
+                        if "colors" in track:
+                            check_track(image, track, name)
                     if "menuItems" in view:
                         from menu_ink import measure_menu_ink
                         if measure_menu_ink(image, view["menuItems"]) != view["ink"]:
