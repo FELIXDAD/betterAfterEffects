@@ -54,7 +54,7 @@ half.workspace = true
 # accesskit: VoiceOver / Narrator / UI Automation see the labelled widgets (issue #116).
 egui-winit = { workspace = true, features = ["accesskit"] }
 muda.workspace = true
-# The pictures of `bae screens` (already in the app via bae-ui-motion).
+# The pictures of `bae screens` (already in the app via bae-render).
 png.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -97,7 +97,6 @@ bae-hub = { path = "../../services/bae-hub" }
 # BAE is what the shell's tests run; the shell itself knows no workspace's library
 # (tools/ci/test_pack_crates.py).
 bae-ui-motion.workspace = true
-png.workspace = true
 # Unpacks the .aep test fixtures of bae-interop-ae (already a workspace dependency).
 flate2.workspace = true
 # Glyph coverage test (ui_text.rs) reads font character maps; already linked through

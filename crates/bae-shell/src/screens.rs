@@ -180,7 +180,7 @@ impl<'a> Tour<'a> {
         let desc = app.resource::<GpuContextDescriptor>().cloned();
         let gpu = GpuContext::new_headless(desc.unwrap_or_default())?;
         app.insert_resource(gpu.clone());
-        if let Some(desktop) = app.resource::<bae_ui_motion::script_services::Desktop>() {
+        if let Some(desktop) = app.resource::<bae_host::script_services::Desktop>() {
             desktop.use_gpu(&gpu);
         }
         let ctx = egui::Context::default();
