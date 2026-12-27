@@ -20718,7 +20718,9 @@
         "on"
       ],
       "observations": [
-        "history"
+        "history",
+        "history-options",
+        "history-snapshot"
       ]
     },
     {

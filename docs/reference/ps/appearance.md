@@ -2,7 +2,7 @@
 
 Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图像素除以 1.5 换算到 100%。
 
-共 333 对记录、2165 条用例。324 对包含 layout 数组，共 1417 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
+共 335 对记录、2170 条用例。326 对包含 layout 数组，共 1420 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
 
 顶层位置和取色见 [工作区](interaction/workspace.md)，此记录用 areas 存放矩形。
 
@@ -32,7 +32,7 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 | 仿制源 | `static.clonesource` | 可用 | [clone-source](interaction/clone-source.md) |
 | 测量记录 | `static.measurement` | 可用 | [measurement-log](interaction/measurement-log.md) |
 | Transmute Sandbox | `static.transmutesandbox` | 未对应 | 未测 |
-| 历史记录 | `static.history` | 可用 | [history](interaction/history.md) |
+| 历史记录 | `static.history` | 可用 | [history](interaction/history.md)、[history-options](interaction/history-options.md)、[history-snapshot](interaction/history-snapshot.md) |
 | 导航器 | `static.navigator` | 可用 | [navigator](interaction/navigator.md) |
 | 预览 | `static.patchmatchfillpreview` | 未对应 | [content-aware-fill](interaction/content-aware-fill.md)、[content-aware-fill-limits](interaction/content-aware-fill-limits.md) |
 | 字符 | `static.textcharacter` | 可用 | [character](interaction/character.md) |
@@ -193,6 +193,8 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 | [HDR 色调](interaction/hdr-toning.md) | 2 | 1 | 0 | 0 | — |
 | [高反差保留](interaction/high-pass.md) | 2 | 1 | 0 | 0 | — |
 | [直方图](interaction/histogram.md) | 5 | 4 | 1 | 1 | 8 |
+| [历史记录选项](interaction/history-options.md) | 2 | 1 | 0 | 0 | — |
+| [新建快照](interaction/history-snapshot.md) | 3 | 2 | 0 | 0 | — |
 | [历史记录](interaction/history.md) | 5 | 4 | 1 | 1 | 9 |
 | [主屏幕](interaction/home.md) | 3 | 3 | 1 | 0 | — |
 | [HSB/HSL 参数](interaction/hsb-hsl.md) | 2 | 1 | 0 | 0 | — |

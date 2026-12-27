@@ -1,0 +1,195 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "此处为会话初值。操作坐标用屏幕物理像素。菜单行见 [PS-HISTORY-005](history.md)。界面为简体中文，英文为对照译名。没有可调整大小的系统边框，其他改宽方式没看清。",
+  "cases": [
+    {
+      "id": "PS-HISTORYOPTIONS-001",
+      "covers": [
+        "ps:panel/static.history",
+        "ps:menu/window-1199"
+      ],
+      "start": "普通像素层 A 选中，无选区。历史记录面板在前",
+      "action": "单击面板菜单 (3277, 137)，再点“历史记录选项” (3379, 364)",
+      "result": "五项中勾选第一和第五项。允许非线性历史记录未勾选。",
+      "screenshot": "history-options.png",
+      "nativeCommand": 5123,
+      "sourceCase": "PS-HISTORY-005"
+    },
+    {
+      "id": "PS-HISTORYOPTIONS-002",
+      "covers": [
+        "ps:panel/static.history",
+        "ps:menu/window-1199"
+      ],
+      "start": "历史记录选项，初次打开",
+      "action": "单击取消 (2070, 690)",
+      "result": "关闭对话框，文档当前历史项和步数不变。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        457,
+        272
+      ],
+      "size": [
+        304.67,
+        181.33
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "自动创建第一幅快照",
+          "rect": [
+            17.33,
+            40.0,
+            176.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Initial Snapshot",
+          "accessKey": "A",
+          "checked": true
+        },
+        {
+          "kind": "Button",
+          "label": "存储时自动创建新快照",
+          "rect": [
+            17.33,
+            66.0,
+            189.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Snapshot on Save",
+          "accessKey": "C",
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "允许非线性历史记录",
+          "rect": [
+            17.33,
+            92.67,
+            176.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Allow Non-Linear History",
+          "accessKey": "N",
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "默认显示新快照对话框",
+          "rect": [
+            17.33,
+            119.33,
+            188.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Show New Snapshot Dialog",
+          "accessKey": "S",
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "使图层可见性更改可还原",
+          "rect": [
+            17.33,
+            145.33,
+            202.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Undo Layer Visibility Changes",
+          "accessKey": "L",
+          "checked": true
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            234.0,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            234.0,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Cancel"
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#E1E1E1",
+        "#3C3C3C",
+        "#171717",
+        "#2D2D2D",
+        "#161616"
+      ],
+      "screenshot": "history-options.png",
+      "originPx": [
+        1680,
+        560
+      ],
+      "styleResizable": false,
+      "ink": [],
+      "case": "PS-HISTORYOPTIONS-001"
+    }
+  ]
+}
