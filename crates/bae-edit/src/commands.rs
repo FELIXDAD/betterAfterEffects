@@ -125,12 +125,34 @@ pub(crate) fn edit<T>(
     of: &PrimPath,
     f: impl FnOnce(&mut Draft<'_>) -> Result<T, Refused>,
 ) -> Result<T, CommandError> {
+    edit_with(tx, of, false, f)
+}
+
+/// `markers`: those of the sequence go along where something ripples.
+pub(crate) fn edit_with<T>(
+    tx: &mut Transaction<'_>,
+    of: &PrimPath,
+    markers: bool,
+    f: impl FnOnce(&mut Draft<'_>) -> Result<T, Refused>,
+) -> Result<T, CommandError> {
     let stage = tx.stage();
     let timeline = sequence_with(stage, of)?;
     let mut draft = Draft::new(stage, &timeline);
     let out = f(&mut draft)?;
     let plan = draft.plan();
+    let mut moved = Vec::new();
+    if markers {
+        for m in query::markers(stage, &timeline.sequence.path) {
+            let to = draft.goes_to(m.time);
+            if to != m.time {
+                moved.push((m.path, to));
+            }
+        }
+    }
     plan.write(tx)?;
+    for (marker, to) in moved {
+        set(tx, &marker, "time", Value::Time(to))?;
+    }
     Ok(out)
 }
 
@@ -587,6 +609,9 @@ pub struct PlaceParams {
     /// insert: tracks with their sync lock on move along.
     #[serde(default = "yes")]
     pub sync_lock: bool,
+    /// The markers of the sequence go along (Ripple Sequence Markers).
+    #[serde(default = "yes")]
+    pub markers: bool,
     /// The sequence's in and out points have been used: they go.
     #[serde(default)]
     pub clear_marks: bool,
@@ -661,7 +686,7 @@ impl Command for PlaceClip {
             all.push(guest);
         }
         let onto = [p.video.as_ref(), p.audio.as_ref()];
-        let clips = edit(tx, &track, |draft| {
+        let clips = edit_with(tx, &track, p.markers, |draft| {
             draft.put_in_turn(&all, at, onto, p.mode, p.sync_lock)
         })?;
         if p.clear_marks {
@@ -700,6 +725,9 @@ pub struct MoveParams {
     /// Where there is no track to move to one is added.
     #[serde(default)]
     pub new_tracks: bool,
+    /// The markers of the sequence go along (Ripple Sequence Markers).
+    #[serde(default = "yes")]
+    pub markers: bool,
 }
 
 impl Command for MoveClips {
@@ -743,7 +771,7 @@ impl Command for MoveClips {
                 }
             }
         }
-        let (clips, by) = edit(tx, &first, |draft| draft.move_clips(&goes))?;
+        let (clips, by) = edit_with(tx, &first, p.markers, |draft| draft.move_clips(&goes))?;
         if p.copy {
             regroup(tx, &clips)?;
         }
@@ -794,6 +822,9 @@ pub struct TrimParams {
     pub linked: bool,
     #[serde(default = "yes")]
     pub sync_lock: bool,
+    /// The markers of the sequence go along (Ripple Sequence Markers).
+    #[serde(default = "yes")]
+    pub markers: bool,
 }
 
 impl Command for TrimClips {
@@ -808,7 +839,7 @@ impl Command for TrimClips {
         let ends = p.ends.iter().map(|e| (e.clip.clone(), e.edge.into()));
         let ends: Vec<(PrimPath, Edge)> = ends.collect();
         let clips: Vec<PrimPath> = ends.iter().map(|(c, _)| c.clone()).collect();
-        let by = edit(tx, &first(&clips)?.clone(), |draft| {
+        let by = edit_with(tx, &first(&clips)?.clone(), p.markers, |draft| {
             draft.trim(&ends, p.linked, p.by, p.mode, p.sync_lock)
         })?;
         Ok(Edited {
@@ -892,6 +923,9 @@ pub struct HoldParams {
     pub insert: Option<Time>,
     #[serde(default = "yes")]
     pub sync_lock: bool,
+    /// The markers of the sequence go along (Ripple Sequence Markers).
+    #[serde(default = "yes")]
+    pub markers: bool,
 }
 
 impl Command for HoldFrame {
@@ -902,7 +936,7 @@ impl Command for HoldFrame {
     const DESCRIPTION: &'static str = "Let the picture of clips stand still from a time on, or for a while in between (Insert Frame Hold Segment). Their sounds go on. `frame_hold` of a clip says which frame it holds.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: HoldParams) -> Result<Edited, CommandError> {
-        let held = edit(tx, &first(&p.clips)?.clone(), |draft| {
+        let held = edit_with(tx, &first(&p.clips)?.clone(), p.markers, |draft| {
             draft.hold_frame(&p.clips, p.at, p.insert, p.sync_lock)
         })?;
         for (clip, shows) in &held {
@@ -928,6 +962,9 @@ pub struct DeleteParams {
     pub linked: bool,
     #[serde(default = "yes")]
     pub sync_lock: bool,
+    /// The markers of the sequence go along (Ripple Sequence Markers).
+    #[serde(default = "yes")]
+    pub markers: bool,
 }
 
 impl Command for DeleteClips {
@@ -938,7 +975,7 @@ impl Command for DeleteClips {
     const DESCRIPTION: &'static str = "Delete clips and leave a gap, or close it.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: DeleteParams) -> Result<(), CommandError> {
-        edit(tx, &first(&p.clips)?.clone(), |draft| {
+        edit_with(tx, &first(&p.clips)?.clone(), p.markers, |draft| {
             draft.delete(&p.clips, p.linked, p.ripple, p.sync_lock)
         })
     }
@@ -955,6 +992,9 @@ pub struct CloseGapParams {
     pub at: Time,
     #[serde(default = "yes")]
     pub sync_lock: bool,
+    /// The markers of the sequence go along (Ripple Sequence Markers).
+    #[serde(default = "yes")]
+    pub markers: bool,
 }
 
 impl Command for CloseGap {
@@ -965,7 +1005,7 @@ impl Command for CloseGap {
     const DESCRIPTION: &'static str = "Close a gap between clips: what follows moves up, on the tracks with their sync lock on too, as far as all of them have room.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: CloseGapParams) -> Result<(), CommandError> {
-        edit(tx, &p.sequence, |draft| {
+        edit_with(tx, &p.sequence, p.markers, |draft| {
             let Some(track) = &p.track else {
                 return draft.close_gaps().map(|_| ());
             };
@@ -1016,6 +1056,9 @@ pub struct RemoveRangeParams {
     pub close: bool,
     #[serde(default = "yes")]
     pub sync_lock: bool,
+    /// The markers of the sequence go along (Ripple Sequence Markers).
+    #[serde(default = "yes")]
+    pub markers: bool,
     /// The sequence's in and out points have been used: they go.
     #[serde(default)]
     pub clear_marks: bool,
@@ -1029,7 +1072,7 @@ impl Command for RemoveRange {
     const DESCRIPTION: &'static str = "Take away what is on tracks between two times, clips that go beyond are cut there; what follows stays (lift) or moves up (extract).";
 
     fn run(&self, tx: &mut Transaction<'_>, p: RemoveRangeParams) -> Result<(), CommandError> {
-        edit(tx, &p.sequence, |draft| {
+        edit_with(tx, &p.sequence, p.markers, |draft| {
             draft.remove_range(&p.tracks, (p.from, p.to), p.close, p.sync_lock)
         })?;
         if p.clear_marks {
@@ -1137,6 +1180,9 @@ pub struct SpeedParams {
     pub linked: bool,
     #[serde(default = "yes")]
     pub sync_lock: bool,
+    /// The markers of the sequence go along (Ripple Sequence Markers).
+    #[serde(default = "yes")]
+    pub markers: bool,
 }
 
 impl Command for SetSpeed {
@@ -1152,7 +1198,7 @@ impl Command for SetSpeed {
             duration: p.duration,
             reverse: p.reverse,
         };
-        edit(tx, &first(&p.clips)?.clone(), |draft| {
+        edit_with(tx, &first(&p.clips)?.clone(), p.markers, |draft| {
             draft.retime(&p.clips, p.linked, how, p.ripple, p.sync_lock)
         })
     }

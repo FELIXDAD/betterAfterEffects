@@ -437,6 +437,7 @@ impl Draft<'_> {
         let longer = (edge == Edge::Out) == (by > Time::ZERO);
         let long = Time(by.0.abs());
         if longer {
+            self.rippled(first, long);
             for (track, t) in &along {
                 self.shift(*track, *t, long);
             }
@@ -604,6 +605,9 @@ impl Draft<'_> {
             };
             let ends = |t: &usize| own.get(t).copied().unwrap_or((first.end(), was));
             if by > Time::ZERO {
+                if !along.is_empty() {
+                    self.rippled(was, by);
+                }
                 for t in &along {
                     self.shift(*t, ends(t).1, by);
                 }

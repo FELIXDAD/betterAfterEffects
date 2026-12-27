@@ -329,6 +329,8 @@ pub struct EditSession {
     pub snap: bool,
     /// A clip brings what it is linked with (Linked Selection).
     pub linked: bool,
+    /// Where something ripples the markers of the sequence go along (Ripple Sequence Markers).
+    pub markers_along: bool,
     pub shows: Shows,
     /// The default transition of pictures and that of sounds, and how long one is.
     pub(crate) fades: [String; 2],
@@ -378,6 +380,7 @@ impl Default for EditSession {
             tool: Tool::default(),
             snap: true,
             linked: true,
+            markers_along: true,
             shows: Shows::default(),
             fades: PREMIERE.fades.map(str::to_owned),
             fade_long: Time::from_seconds(1.0),
@@ -527,6 +530,12 @@ impl EditSession {
     pub fn view(&mut self) -> Option<&mut View> {
         let active = self.active.clone()?;
         Some(self.views.entry(active).or_default())
+    }
+
+    /// How many points a second is wide.
+    pub(crate) fn scale(&self) -> f64 {
+        let view = self.active.as_ref().and_then(|p| self.views.get(p));
+        view.map_or(0.0, |v| v.scale)
     }
 
     pub fn playhead(&self) -> Time {
@@ -742,6 +751,25 @@ impl EditSession {
         let every = every || !t.tracks.iter().any(|t| own(&t.info));
         let on = move |track: &TrackInfo| every || own(track);
         Some(t.clips().filter(move |(i, _)| on(&t.tracks[*i].info)))
+    }
+
+    /// How a switch stands, by the action that turns it.
+    pub(crate) fn switched(&self, action: &str) -> Option<bool> {
+        Some(match action {
+            "edit.snap" => self.snap,
+            "edit.linked" => self.linked,
+            "edit.markers_along" => self.markers_along,
+            "edit.loop" => self.repeat,
+            _ => return None,
+        })
+    }
+
+    /// `params` of something that ripples: whether the markers go along.
+    pub(crate) fn along(&self, mut params: serde_json::Value) -> serde_json::Value {
+        if !self.markers_along {
+            params["markers"] = serde_json::Value::Bool(false);
+        }
+        params
     }
 
     /// The tracks that are targeted.

@@ -18,7 +18,7 @@ use crate::markers;
 use crate::monitor::cut_of;
 use crate::project;
 use crate::session::{Deck, EditSession, Points, SharedEdit, Tool};
-use crate::timeline::{HIGH, LARGE, LOW, ROW, fit, zoom};
+use crate::timeline::{HIGH, LARGE, LOW, ROW, fit, look_at};
 
 pub(crate) const TOOL: &str = "edit.tool";
 pub(crate) const GO: &str = "edit.go";
@@ -66,6 +66,7 @@ const TO_PLAYHEAD: &str = "edit.trim_to_playhead";
 const EXTEND: &str = "edit.extend_edit";
 const MATCH_FRAME: &str = "edit.match_frame";
 const LINKED: &str = "edit.linked";
+const MARKERS_ALONG: &str = "edit.markers_along";
 const SELECT_LABEL: &str = "edit.select_label_group";
 pub(crate) const CLIP_SET: &str = "edit.clip_set";
 const REVEAL: &str = "edit.reveal";
@@ -221,7 +222,7 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 session.go_to(to);
             }
         }
-        CLOSE_GAP => cx.invoke_with("gap.close", json!({ "sequence": sequence })),
+        CLOSE_GAP => cx.invoke_with("gap.close", session.along(json!({ "sequence": sequence }))),
         STEP => session.step(number("frames")),
         PLAY => match session.plays() {
             Some(_) => session.stop(),
@@ -297,9 +298,11 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             cx.invoke_with("sequence.mark", params);
         }
         ZOOM_IN | ZOOM_OUT => {
-            let times = if action.id == ZOOM_IN { 1.5 } else { 1.0 / 1.5 };
+            // (Twice as large, the playhead in the middle as far as that goes: PR-TIMELINE-270 to
+            // 274.)
+            let times = if action.id == ZOOM_IN { 2.0 } else { 0.5 };
             if let Some(view) = session.view() {
-                zoom(view, times, view.playhead);
+                look_at(view, view.scale * times, view.playhead);
             }
         }
         ZOOM_FIT => {
@@ -382,7 +385,7 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 if word("of").is_some_and(|w| w != of) {
                     continue;
                 }
-                let ends = effects::meant(&session, sound);
+                let ends = effects::meant(&session, sound, word("of").is_some());
                 // (Both are asked for: what there is of them is enough.)
                 if ends.is_empty() && word("of").is_none() {
                     continue;
@@ -414,14 +417,22 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 .timeline()
                 .map(|t| t.tracks[track].info.path.clone());
             let params = json!({"sequence": sequence, "track": track, "at": gap.start});
-            cx.invoke_with("gap.close", params);
+            cx.invoke_with("gap.close", session.along(params));
         }
         CLEAR | RIPPLE_DELETE if chosen.is_empty() => cx.notice("No clip is selected."),
         CLEAR | RIPPLE_DELETE => {
             let ripple = action.id == RIPPLE_DELETE;
             // (What is linked is selected with it: a picture alone goes alone, PR-TIMELINE-161.)
             let params = json!({"clips": chosen, "ripple": ripple, "linked": false});
-            cx.invoke_with("clip.delete", params);
+            cx.invoke_with("clip.delete", session.along(params));
+            // (To where they began, and there it stays when that is undone: PR-TIMELINE-303 to 306.)
+            let began = session.timeline().and_then(|t| {
+                let all = chosen.iter().filter_map(|c| Some(t.clip(c)?.1));
+                all.map(|c| c.place.start()).min()
+            });
+            if let Some(began) = began.filter(|_| ripple) {
+                session.go_to(began);
+            }
         }
         CUT | COPY | ENABLE if chosen.is_empty() => cx.notice("No clip is selected."),
         CUT | COPY => {
@@ -453,7 +464,7 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 "video": video, "audio": audio,
                 "mode": if insert { "insert" } else { "overwrite" },
             });
-            cx.invoke_with("clip.paste", params);
+            cx.invoke_with("clip.paste", session.along(params));
             session.pasted(at, at + long);
             session.go_to(at + long);
         }
@@ -497,6 +508,7 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             cx.invoke_with("clip.link", json!({"clips": chosen, "on": on}));
         }
         LINKED => session.linked = !session.linked,
+        MARKERS_ALONG => session.markers_along = !session.markers_along,
         CLIP_SET | REVEAL if chosen.is_empty() => cx.notice("No clip is selected."),
         CLIP_SET => {
             let value = json!(set_to(params));
@@ -589,7 +601,7 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 "sequence": sequence, "from": from, "to": to, "tracks": tracks,
                 "close": close, "clear_marks": lifts,
             });
-            cx.invoke_with("sequence.remove_range", params);
+            cx.invoke_with("sequence.remove_range", session.along(params));
             // (What was before it is there now.)
             if lifts || (close && from < now) {
                 session.go_to(from);
@@ -619,7 +631,7 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 return true;
             };
             if cut != now {
-                cx.invoke_with("clip.trim", trim(&points, now - cut));
+                cx.invoke_with("clip.trim", session.along(trim(&points, now - cut)));
             }
         }
         MATCH_FRAME if word("to") == Some("sequence") => {
@@ -740,7 +752,7 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 return true;
             };
             let by = Time(frame.map_or(0, |f| f.0) * number("by"));
-            cx.invoke_with("clip.trim", trim(&points, by));
+            cx.invoke_with("clip.trim", session.along(trim(&points, by)));
             session.follows_cut = session.trims.is_some();
         }
         GROUP if chosen.is_empty() => cx.notice("No clip is selected."),
@@ -781,7 +793,7 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             if params.get("insert").and_then(Value::as_bool) == Some(true) {
                 own["insert"] = json!(HELD);
             }
-            cx.invoke_with("clip.hold_frame", own);
+            cx.invoke_with("clip.hold_frame", session.along(own));
         }
         FIT_FRAME => {
             let Some(t) = session.timeline() else {
@@ -1070,7 +1082,7 @@ pub(crate) fn placing(
 fn place(session: &mut EditSession, mode: &'static str, cx: &mut PanelContext<'_>) {
     match placing(session, mode, None, cx.stage) {
         Ok((params, end)) => {
-            cx.invoke_with("clip.place", params);
+            cx.invoke_with("clip.place", session.along(params));
             // On to where it ends, for the next one.
             session.go_to(end);
         }

@@ -1345,3 +1345,44 @@ fn gaps_are_closed() {
     // The gap that is left is none for the sound under it.
     assert!(try_run(&mut stage, "gap.close", one(9.0)).is_err());
 }
+
+/// A marker of the sequence behind what goes or comes goes along; one in what goes stays
+/// (PR-TIMELINE-302 to 306, measured with Ripple Delete).
+#[test]
+fn markers_go_along_with_what_ripples() {
+    let after = |command: &str, params: serde_json::Value| {
+        let mut stage = film(&[(0.0, 4.0), (4.0, 8.0), (9.0, 10.0)]);
+        edit(&mut stage, |tx| {
+            create(tx, clip("markers").as_str(), PrimType::FOLDER, &[]);
+            for (i, time) in [1.0, 6.0, 9.5].into_iter().enumerate() {
+                let path = format!("{}/m{i}", clip("markers"));
+                create(
+                    tx,
+                    &path,
+                    PrimType::MARKER,
+                    &[("time", Value::Time(s(time)))],
+                );
+            }
+        });
+        run(&mut stage, command, params);
+        let all = bae_edit::query::markers(&stage, &p(SEQUENCE));
+        all.iter().map(|m| m.time.as_seconds()).collect::<Vec<_>>()
+    };
+    let second = clip("v1/v1_1");
+    let delete = json!({"clips": [second], "ripple": true});
+    assert_eq!(after("clip.delete", delete), [1.0, 5.5, 6.0]);
+    let stay = json!({"clips": [second], "ripple": true, "markers": false});
+    assert_eq!(after("clip.delete", stay), [1.0, 6.0, 9.5]);
+    let gap = json!({"clips": [second]});
+    assert_eq!(after("clip.delete", gap), [1.0, 6.0, 9.5]);
+    let close = json!({"sequence": SEQUENCE, "track": clip("v1"), "at": s(8.5)});
+    assert_eq!(after("gap.close", close), [1.0, 6.0, 8.5]);
+    let trim = |by: f64| {
+        let ends = [json!({"clip": second, "edge": "out"})];
+        json!({"ends": ends, "by": s(by), "mode": "ripple"})
+    };
+    assert_eq!(after("clip.trim", trim(-1.0)), [1.0, 6.0, 8.5]);
+    assert_eq!(after("clip.trim", trim(1.0)), [1.0, 6.0, 10.5]);
+    let insert = json!({"clips": [clip("v1/v1_2")], "by": s(-5.0), "mode": "insert"});
+    assert_eq!(after("clip.move", insert), [1.0, 7.0, 10.5]);
+}

@@ -495,7 +495,7 @@ impl TimelinePanel {
             }
             if let Some((shown, id, params)) = held.and_then(|_| grip.done(&t)) {
                 session.points = None;
-                cx.invoke_with(id, params);
+                cx.invoke_with(id, session.along(params));
                 self.settling = Some(Settling {
                     shown,
                     revision,
@@ -1293,6 +1293,7 @@ pub(crate) fn fit(view: &mut View, long: Time, wide: f32) {
 }
 
 /// Shows it `times` as large; `at` stays where it is.
+/// (The wheel's; the keys have the playhead in the middle.)
 pub(crate) fn zoom(view: &mut View, times: f64, at: Time) {
     let before = view.scale;
     view.scale = (before * times).clamp(LEAST, MOST);
@@ -1301,7 +1302,7 @@ pub(crate) fn zoom(view: &mut View, times: f64, at: Time) {
 }
 
 /// Shows `scale` points a second, with `middle` in the middle.
-fn look_at(view: &mut View, scale: f64, middle: Time) {
+pub(crate) fn look_at(view: &mut View, scale: f64, middle: Time) {
     view.scale = scale.clamp(LEAST, MOST);
     let half = Time::from_seconds(f64::from(view.wide) / 2.0 / view.scale);
     view.from = (middle - half).max(Time::ZERO);

@@ -342,41 +342,64 @@ pub(crate) fn is_fade(name: &str) -> bool {
     FADES.contains(&name)
 }
 
-/// The ends a default transition goes on: the edit points that are selected, else every end of
-/// the clips that are, else the cut under the playhead on the targeted tracks. `sound`: of
-/// sounds or of pictures.
-pub(crate) fn meant(session: &EditSession, sound: bool) -> Vec<(PrimPath, Edge)> {
+/// How near the playhead has to be to a cut, in points (PR-TIMELINE-296 to 301).
+const NEAR_CUT: f64 = 15.0;
+
+/// The ends a transition goes on: the edit points that are selected, else ends of the clips that
+/// are, else on each targeted track the cut that is near the playhead. `sound`: of sounds or of
+/// pictures. `one`: of clips only the ends where no other clip is (PR-TIMELINE-291 to 293;
+/// measured with sounds).
+pub(crate) fn meant(session: &EditSession, sound: bool, one: bool) -> Vec<(PrimPath, Edge)> {
     use bae_edit::query::TrackKind;
     let Some(t) = session.timeline() else {
         return Vec::new();
     };
-    let is = |clip: &PrimPath| {
-        let track = t.clip(clip).map(|(i, _)| t.tracks[i].info.kind);
-        track.is_some_and(|k| (k == TrackKind::Audio) == sound)
-    };
+    let of_kind = |track: usize| (t.tracks[track].info.kind == TrackKind::Audio) == sound;
+    let is = |clip: &PrimPath| t.clip(clip).is_some_and(|(track, _)| of_kind(track));
     if let Some(points) = &session.points {
         return points.ends.iter().filter(|(c, _)| is(c)).cloned().collect();
     }
     let chosen = session.chosen();
     if !chosen.is_empty() {
-        let both = |c: PrimPath| [(c.clone(), Edge::In), (c, Edge::Out)];
-        return chosen
-            .into_iter()
-            .filter(|c| is(c))
-            .flat_map(both)
-            .collect();
-    }
-    let now = session.playhead();
-    let all = session.aimed(false).into_iter().flatten();
-    let all = all.filter(|(_, c)| is(&c.path));
-    let mut out: Vec<(PrimPath, Edge)> = Vec::new();
-    for (_, c) in all {
-        // (A cut is one: the clip that comes says so for both.)
-        if c.place.start() == now {
-            out.push((c.path.clone(), Edge::In));
-        } else if c.place.end() == now {
-            out.push((c.path.clone(), Edge::Out));
+        let mut out = Vec::new();
+        for clip in chosen {
+            let Some((track, own)) = t.clip(&clip).filter(|(track, _)| of_kind(*track)) else {
+                continue;
+            };
+            let (start, end) = (own.place.start(), own.place.end());
+            let mut others = t.tracks[track].clips().iter().map(|c| &c.place);
+            let met = others.clone().any(|p| p.end() == start);
+            let meets = others.any(|p| p.start() == end);
+            for (edge, taken) in [(Edge::In, met), (Edge::Out, meets)] {
+                if !(one && taken) {
+                    out.push((clip.clone(), edge));
+                }
+            }
         }
+        return out;
+    }
+    let (now, targets) = (session.playhead(), session.targets());
+    let off = |at: Time| (at - now).as_seconds().abs() * session.scale();
+    let mut out = Vec::new();
+    for (i, track) in t.tracks.iter().enumerate() {
+        if !of_kind(i) || !targets.contains(&track.info.path) {
+            continue;
+        }
+        // (A cut is one: the clip that comes says so for both.)
+        let ends = track.clips().iter().flat_map(|c| {
+            [
+                (c.place.start(), &c.path, Edge::In),
+                (c.place.end(), &c.path, Edge::Out),
+            ]
+        });
+        let near = ends.filter(|(at, ..)| off(*at) <= NEAR_CUT + 1e-6);
+        let nearest = near.min_by(|a, b| {
+            let first = |edge: &Edge| *edge == Edge::Out;
+            off(a.0)
+                .total_cmp(&off(b.0))
+                .then(first(&a.2).cmp(&first(&b.2)))
+        });
+        out.extend(nearest.map(|(_, clip, edge)| (clip.clone(), edge)));
     }
     out
 }
@@ -421,7 +444,7 @@ impl CatalogSide for Side {
                 put_effect(&self.lists, name, &clips, cx);
             }
             What::Transition(name) => {
-                let ends = meant(&session, is_fade(name));
+                let ends = meant(&session, is_fade(name), false);
                 let long = session.fade_long;
                 drop(session);
                 put_transition(name, &ends, long, bae_edit::Align::Center, cx);

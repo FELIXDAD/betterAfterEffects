@@ -207,7 +207,7 @@ impl TimelinePanel {
         self.awaited = None;
         if let Some((id, mut params)) = done {
             params[UNDO_GROUP] = json!(group);
-            cx.invoke_with(id, params);
+            cx.invoke_with(id, session.along(params));
         }
     }
 }

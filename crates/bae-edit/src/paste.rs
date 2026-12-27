@@ -7,7 +7,7 @@ use bae_model::{Command, CommandError, Op, PrimPath, PrimTree, Stage, Time, Tran
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::commands::{Edited, add_tracks, edit};
+use crate::commands::{Edited, add_tracks, edit_with};
 use crate::draft::{Draft, Refused, refuse};
 use crate::edits::Way;
 use crate::groups::regroup;
@@ -178,6 +178,9 @@ pub struct PasteParams {
     /// insert: tracks with their sync lock on move along.
     #[serde(default = "yes")]
     pub sync_lock: bool,
+    /// The markers of the sequence go along (Ripple Sequence Markers).
+    #[serde(default = "yes")]
+    pub markers: bool,
 }
 
 fn yes() -> bool {
@@ -233,7 +236,7 @@ impl Command for PasteClips {
                 add_tracks(tx, &p.sequence, kind, more, None)?;
             }
         }
-        let clips = edit(tx, &p.sequence, |draft| {
+        let clips = edit_with(tx, &p.sequence, p.markers, |draft| {
             let at = draft.snap(p.at).max(Time::ZERO);
             let tracks = &draft.timeline().tracks;
             let mut guests = Vec::new();

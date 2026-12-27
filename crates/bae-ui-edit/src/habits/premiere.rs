@@ -112,6 +112,7 @@ pub static PREMIERE: Habits = Habits {
         ("edit.add_edit", "Add Edit"),
         ("edit.link", "Link"),
         ("edit.linked", "Linked Selection"),
+        ("edit.markers_along", "Ripple Sequence Markers"),
         ("edit.group", "Group"),
         ("edit.trim", "Trim Edit"),
         ("edit.lift", "Lift"),
@@ -359,6 +360,10 @@ pub static PREMIERE: Habits = Habits {
         ("sequence_zoom_out", ("edit.zoom_out", "")),
         ("sequence_snap_in_timeline", ("edit.snap", "")),
         ("sequence_linked_selection", ("edit.linked", "")),
+        (
+            "markers_ripple_sequence_markers",
+            ("edit.markers_along", ""),
+        ),
         ("markers_mark_in", ("edit.mark", r#"{"what":"in"}"#)),
         ("markers_mark_out", ("edit.mark", r#"{"what":"out"}"#)),
         ("markers_go_to_in", ("edit.go", r#"{"to":"in"}"#)),

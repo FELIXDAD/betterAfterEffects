@@ -1330,3 +1330,143 @@ fn how_near_it_sticks() {
         b.undo();
     }
 }
+
+/// PR-TIMELINE-302 to 306: the markers behind what is deleted go along, one in it stays. The
+/// playhead goes to where that began; an undo leaves it there.
+#[test]
+fn markers_go_along_where_clips_go() {
+    let mut b = four();
+    let sequence = b.timeline().sequence.path;
+    for time in [1.9, 5.32] {
+        b.run("marker.add", json!({"owner": sequence, "time": s(time)}));
+    }
+    let marks = |b: &Bench| {
+        let all = bae_edit::query::markers(&b.stage, &sequence);
+        let time = |t: Time| (t.as_seconds() * 100.0).round() / 100.0;
+        all.iter().map(|m| time(m.time)).collect::<Vec<_>>()
+    };
+    for (along, clip, after, now) in [
+        (true, 3.0, [1.9, 3.32], 2.0),
+        (true, 1.0, [1.9, 3.32], 0.0),
+        (false, 3.0, [1.9, 5.32], 2.0),
+        (false, 1.0, [1.9, 5.32], 0.0),
+    ] {
+        if b.session.lock().markers_along != along {
+            b.action("edit.markers_along", Value::Null);
+        }
+        b.look_at(5.32);
+        b.click(at("V1", clip));
+        b.action("edit.ripple_delete", Value::Null);
+        assert_eq!(b.timeline().duration(), s(6.0));
+        assert_eq!((marks(&b), b.now()), (after.to_vec(), now));
+        assert_eq!(b.picked(), "");
+        assert!(b.stage.undo(&b.author).is_some());
+        b.frame(Vec::new());
+        assert_eq!((marks(&b), b.now()), (vec![1.9, 5.32], now));
+        b.action("edit.deselect_all", Value::Null);
+    }
+}
+
+/// PR-TIMELINE-283 to 301: a transition of sounds goes on the cut the playhead is near, by what is
+/// seen and not by the time, on the tracks that are targeted; of clips that are selected on their
+/// free ends.
+#[test]
+fn a_transition_needs_a_cut_nearby() {
+    let mut b = four();
+    let mut goes = |b: &mut Bench, params: Value| {
+        b.action("edit.transition", params);
+        let t = b.timeline();
+        let mut all = Vec::new();
+        for (track, c) in t.clips() {
+            let kind = t.tracks[track].info.kind.as_str();
+            let start = c.place.start().as_seconds().round();
+            for (fade, edge) in [(&c.transition_in, "in"), (&c.transition_out, "out")] {
+                if fade.is_some() {
+                    all.push(format!("{kind} {start} {edge}"));
+                }
+            }
+        }
+        if !all.is_empty() {
+            assert!(b.stage.undo(&b.author).is_some());
+            b.frame(Vec::new());
+        }
+        all.join(", ")
+    };
+    let sound = json!({"of": "audio"});
+    // (A second is a hundred points: fifteen are three frames and a little.)
+    for (scale, now, wanted) in [
+        (100.0, 2.0, "audio 2 in"),
+        (100.0, 2.12, "audio 2 in"),
+        (100.0, 1.88, "audio 2 in"),
+        (100.0, 2.16, ""),
+        (100.0, 1.84, ""),
+        (50.0, 2.28, "audio 2 in"),
+        (50.0, 2.32, ""),
+        (100.0, 2.6, ""),
+        (100.0, 0.0, "audio 0 in"),
+        (100.0, 8.0, "audio 6 out"),
+    ] {
+        b.session.lock().view().unwrap().scale = scale;
+        b.look_at(now);
+        assert_eq!(goes(&mut b, sound.clone()), wanted, "{now} at {scale}");
+        assert_eq!(b.now(), now);
+    }
+    b.session.lock().view().unwrap().scale = 100.0;
+    b.look_at(2.6);
+    b.click(at("A1", 3.0));
+    assert_eq!(goes(&mut b, sound.clone()), "");
+    assert_eq!(b.picked(), "V1 2 A1 2");
+    b.click(at("A1", 1.0));
+    assert_eq!(goes(&mut b, sound.clone()), "audio 0 in");
+    // The end of a clip is selected: of the sounds, and of both.
+    b.click(at("A1", 2.05));
+    assert!(b.session.lock().points.is_some());
+    assert_eq!(goes(&mut b, sound.clone()), "audio 2 in");
+    b.click(at("A1", 2.05));
+    assert_eq!(goes(&mut b, Value::Null), "video 2 in, audio 2 in");
+    // The tracks.
+    b.action("edit.deselect_all", Value::Null);
+    b.look_at(2.0);
+    let target = |b: &mut Bench, of: &str| b.action("edit.target", json!({"of": of}));
+    target(&mut b, "audio");
+    assert_eq!(goes(&mut b, sound.clone()), "");
+    target(&mut b, "video");
+    assert_eq!(goes(&mut b, sound.clone()), "");
+    target(&mut b, "audio");
+    assert_eq!(goes(&mut b, sound), "audio 2 in");
+}
+
+/// PR-TIMELINE-270 to 275: twice as large, half as large, the playhead in the middle as far as
+/// there is something before it.
+#[test]
+fn the_keys_zoom_by_two() {
+    let mut b = four();
+    b.look_at(2.4);
+    b.action("edit.zoom_fit", Value::Null);
+    let seen = |b: &Bench| {
+        let mut session = b.session.lock();
+        let view = session.view().unwrap();
+        let middle = view.from.as_seconds() + f64::from(view.wide) / 2.0 / view.scale;
+        (view.scale, view.from, (middle * 100.0).round() / 100.0)
+    };
+    let (fits, from, _) = seen(&b);
+    assert_eq!(from, Time::ZERO);
+    for (key, times) in [
+        ("in", 2.0),
+        ("in", 4.0),
+        ("out", 2.0),
+        ("out", 1.0),
+        ("out", 0.5),
+    ] {
+        b.action(&format!("edit.zoom_{key}"), Value::Null);
+        let (scale, from, middle) = seen(&b);
+        assert!((scale / fits - times).abs() < 1e-9, "{key}: {scale}");
+        match times > 1.0 {
+            true => assert_eq!(middle, 2.4),
+            false => assert_eq!(from, Time::ZERO),
+        }
+        assert_eq!(b.now(), 2.4);
+    }
+    b.action("edit.zoom_fit", Value::Null);
+    assert_eq!(seen(&b).0, fits);
+}
