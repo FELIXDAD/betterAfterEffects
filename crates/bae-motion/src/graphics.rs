@@ -6,7 +6,7 @@ use bae_edit::Timeline;
 use bae_edit::commands::PlaceClip;
 use bae_edit::query::{GRAPHICS, SequenceInfo, TrackKind};
 use bae_model::{
-    Command, CommandError, LineOrientation, PrimPath, PrimType, Stage, Time, Transaction, Value,
+    Command, CommandError, LineOrientation, PrimPath, Stage, Time, Transaction, Value,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -26,10 +26,7 @@ const MOST: Time = Time(3600 * Time::FLICKS_PER_SECOND);
 
 /// Whether a comp is a graphic of a sequence.
 pub fn is_graphic(stage: &Stage, comp: &PrimPath) -> bool {
-    let folder = comp.parent().filter(|f| f.name() == GRAPHICS);
-    let sequence = folder.and_then(|f| f.parent());
-    sequence.is_some_and(|s| bae_edit::query::is_sequence(stage, &s))
-        && stage.prim(comp).is_some_and(|v| v.is_a(&PrimType::COMP))
+    bae_edit::graphics::sequence_of(stage, comp).is_some()
 }
 
 /// The text layers of a comp from the top to the bottom, with what they say at first.

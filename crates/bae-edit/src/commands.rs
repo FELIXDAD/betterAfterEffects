@@ -15,6 +15,7 @@ use crate::captions::{
 };
 use crate::draft::{Draft, Edge, Refused, refuse};
 use crate::edits::{Fit, Guest, Move, Retime, STILL, Trim, Way, part_of, three_points};
+use crate::graphics;
 use crate::groups::{GroupClips, regroup};
 use crate::nest::{NestClips, Subsequence};
 use crate::paste::PasteClips;
@@ -786,6 +787,7 @@ impl Command for MoveClips {
         let (clips, by) = edit_with(tx, &first, p.markers, |draft| draft.move_clips(&goes))?;
         if p.copy {
             regroup(tx, &clips)?;
+            graphics::apart(tx, &clips)?;
         }
         Ok(Edited {
             clips,

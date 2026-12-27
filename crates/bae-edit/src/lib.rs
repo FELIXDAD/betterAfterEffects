@@ -17,6 +17,7 @@ pub mod captions;
 pub mod commands;
 mod draft;
 mod edits;
+pub mod graphics;
 mod groups;
 pub mod level;
 mod nest;
