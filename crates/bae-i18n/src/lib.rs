@@ -8,8 +8,9 @@
 //! Apart from the interface (`bae-ui` has its strings in the same table), so that
 //! programs and crates without a window word their messages with it too.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use std::sync::{OnceLock, RwLock};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
@@ -48,6 +49,65 @@ fn tables() -> &'static RwLock<Table> {
     TABLE.get_or_init(Default::default)
 }
 
+/// The words of one workspace: BAE says 组 where BAI says 编组, and both can be in one program.
+struct Own {
+    of: &'static str,
+    table: Table,
+}
+
+static OWN: RwLock<Vec<Own>> = RwLock::new(Vec::new());
+
+/// Whose words come first: 0 those of all, else one more than the place in [`OWN`].
+static FRONT: AtomicUsize = AtomicUsize::new(0);
+/// How many workspaces have words of their own.
+static OWNERS: AtomicUsize = AtomicUsize::new(0);
+
+thread_local! {
+    /// Whose table [`register`] fills on this thread now.
+    static ADDING: Cell<Option<usize>> = const { Cell::new(None) };
+}
+
+/// What `add` registers are the words of the workspace `of`: they come first while it is in
+/// front ([`set_front`]), and change nobody else's.
+pub fn register_for<R>(of: &'static str, add: impl FnOnce() -> R) -> R {
+    let at = {
+        let mut own = OWN.write().unwrap();
+        own.iter().position(|o| o.of == of).unwrap_or_else(|| {
+            own.push(Own {
+                of,
+                table: Table::new(),
+            });
+            OWNERS.store(own.len(), Ordering::Release);
+            own.len() - 1
+        })
+    };
+    let before = ADDING.replace(Some(at));
+    let out = add();
+    ADDING.set(before);
+    out
+}
+
+/// The workspace `of` is in front from now on.
+pub fn set_front(of: &str) {
+    let own = OWN.read().unwrap();
+    let at = own.iter().position(|o| o.of == of);
+    FRONT.store(at.map_or(0, |at| at + 1), Ordering::Relaxed);
+}
+
+/// The Chinese for `en`: of the workspace in front, else everybody's, else of whichever has it.
+fn find(en: &str) -> Option<&'static str> {
+    let shared = || tables().read().unwrap().get(en).copied();
+    if OWNERS.load(Ordering::Acquire) == 0 {
+        return shared();
+    }
+    let own = OWN.read().unwrap();
+    let front = FRONT.load(Ordering::Relaxed).checked_sub(1);
+    let front = front.and_then(|at| own.get(at)?.table.get(en).copied());
+    front
+        .or_else(shared)
+        .or_else(|| own.iter().find_map(|o| o.table.get(en).copied()))
+}
+
 pub fn set_lang(lang: Lang) {
     LANG.store(lang as u8, Ordering::Relaxed);
 }
@@ -82,8 +142,13 @@ pub fn lang_for_setting(value: &str) -> Lang {
     }
 }
 
-/// Add (English, Chinese) pairs. Later registrations override earlier ones.
+/// Add (English, Chinese) pairs. Later registrations override earlier ones. (Within
+/// [`register_for`] they are that workspace's.)
 pub fn register(pairs: &[(&'static str, &'static str)]) {
+    if let Some(at) = ADDING.get() {
+        OWN.write().unwrap()[at].table.extend(pairs.iter().copied());
+        return;
+    }
     let mut t = tables().write().unwrap();
     t.extend(pairs.iter().copied());
 }
@@ -102,7 +167,7 @@ pub fn register_base(pairs: impl IntoIterator<Item = (&'static str, &'static str
 pub fn tr(en: &str) -> &str {
     let text = match lang() {
         Lang::En => en,
-        Lang::Zh => tables().read().unwrap().get(en).copied().unwrap_or(en),
+        Lang::Zh => find(en).unwrap_or(en),
     };
     match PROGRAM.get() {
         Some(name) if text.contains(BAE) => with_name(text, name),
@@ -176,20 +241,22 @@ const BEFORE: &[&str] = &["Open in ", "用 "];
 
 /// Whether `en` has a Chinese translation in the registered tables, whatever the
 /// current language (for tests that check coverage without switching the global
-/// language under other tests).
+/// language under other tests). Within [`register_for`]: in that workspace's own.
 pub fn has_translation(en: &str) -> bool {
-    let t = tables().read().unwrap();
-    t.contains_key(en)
+    match ADDING.get() {
+        Some(at) => OWN.read().unwrap()[at].table.contains_key(en),
+        None => find(en).is_some(),
+    }
 }
 
 /// The Chinese for `en`, whatever the current language (`None` when there is none).
 /// For tests and tools that check translations without switching the global language.
 pub fn translation(en: &str) -> Option<&'static str> {
-    let t = tables().read().unwrap();
-    t.get(en).copied()
+    find(en)
 }
 
-/// Every registered (English, Chinese) pair, sorted by the English key.
+/// Every registered (English, Chinese) pair that is not a workspace's own, sorted by the
+/// English key.
 pub fn all_pairs() -> Vec<(&'static str, &'static str)> {
     let t = tables().read().unwrap();
     let mut pairs: Vec<_> = t.iter().map(|(en, zh)| (*en, *zh)).collect();
@@ -243,6 +310,29 @@ mod tests {
         // BAE itself changes nothing.
         set_program("BAE");
         assert_eq!(tr("About BAE"), "About BAE");
+    }
+
+    /// Two workspaces of one program can have another word for the same thing.
+    #[test]
+    fn a_workspace_has_its_own_words() {
+        register(&[("Own: Group", "组"), ("Own: File", "文件")]);
+        let known = register_for("own-draw", || {
+            let known = has_translation("Own: Group");
+            register(&[("Own: Group", "编组"), ("Own: Artboard", "画板")]);
+            known || !has_translation("Own: Artboard")
+        });
+        assert!(!known, "a workspace sees only its own while it adds them");
+        // Everybody's stay what they were, and what only it has is found, too.
+        assert_eq!(translation("Own: Group"), Some("组"));
+        assert_eq!(translation("Own: Artboard"), Some("画板"));
+        set_front("own-draw");
+        let drawn = ["Own: Group", "Own: File"].map(translation);
+        set_front("own-motion");
+        assert_eq!(drawn, [Some("编组"), Some("文件")]);
+        assert_eq!(translation("Own: Group"), Some("组"));
+        register(&[("Own: Later", "以后")]);
+        assert!(all_pairs().contains(&("Own: Later", "以后")));
+        assert!(!all_pairs().iter().any(|(en, _)| *en == "Own: Artboard"));
     }
 
     #[test]

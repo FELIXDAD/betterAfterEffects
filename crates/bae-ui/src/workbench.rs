@@ -288,6 +288,7 @@ impl Workbench {
         if self.front.as_ref() == Some(&front) {
             return;
         }
+        crate::i18n::set_front(&front);
         let before = self.front.replace(front.clone());
         for (id, now) in [(before, false), (Some(front), true)] {
             if let Some(craft) = id.and_then(|id| self.crafts.get(&id)) {
