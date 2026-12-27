@@ -20678,6 +20678,8 @@
         "on"
       ],
       "observations": [
+        "gradient-group-new",
+        "gradient-preset-new",
         "gradients"
       ]
     },

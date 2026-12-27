@@ -115,6 +115,8 @@
       ],
       "visible": false,
       "observations": [
+        "gradient-group-new",
+        "gradient-preset-new",
         "gradients"
       ],
       "en": "Gradients",

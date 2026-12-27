@@ -2,7 +2,7 @@
 
 Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图像素除以 1.5 换算到 100%。
 
-共 356 对记录、2247 条用例。347 对包含 layout 数组，共 1476 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
+共 358 对记录、2251 条用例。349 对包含 layout 数组，共 1478 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
 
 顶层位置和取色见 [工作区](interaction/workspace.md)，此记录用 areas 存放矩形。
 
@@ -15,7 +15,7 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 | 工具 | `static.toolbar` | 可用 | [background-color](interaction/background-color.md)、[foreground-color](interaction/foreground-color.md)、[tool-groups](interaction/tool-groups.md)、[toolbar](interaction/toolbar.md)、[workspace](interaction/workspace.md) |
 | 选项 | `static.options` | 可用 | [option-limits-canvas](interaction/option-limits-canvas.md)、[option-limits-erase](interaction/option-limits-erase.md)、[option-limits-paint](interaction/option-limits-paint.md)、[option-limits-retouch](interaction/option-limits-retouch.md)、[option-limits-select](interaction/option-limits-select.md)、[option-limits-shape](interaction/option-limits-shape.md)、[option-lists](interaction/option-lists.md)、[options](interaction/options.md)、[workspace](interaction/workspace.md) |
 | 动作 | `static.actions` | 可用 | [action-set-new](interaction/action-set-new.md)、[actions](interaction/actions.md)、[actions-playback](interaction/actions-playback.md) |
-| 渐变 | `static.gradients` | 可用 | [gradients](interaction/gradients.md) |
+| 渐变 | `static.gradients` | 可用 | [gradient-group-new](interaction/gradient-group-new.md)、[gradient-preset-new](interaction/gradient-preset-new.md)、[gradients](interaction/gradients.md) |
 | 样式 | `static.styles` | 可用 | [style-group-new](interaction/style-group-new.md)、[styles](interaction/styles.md) |
 | 色板 | `static.swatches` | 可用 | [swatch-group-new](interaction/swatch-group-new.md)、[swatch-new](interaction/swatch-new.md)、[swatches](interaction/swatches.md) |
 | 图案 | `static.patterns` | 可用 | [pattern-group-new](interaction/pattern-group-new.md)、[pattern-new](interaction/pattern-new.md)、[patterns](interaction/patterns.md) |
@@ -191,7 +191,9 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 | [字形](interaction/glyphs.md) | 5 | 4 | 1 | 1 | 5 |
 | [GPU 兼容性](interaction/gpu-compatibility.md) | 4 | 3 | 1 | 1 | — |
 | [渐变编辑器](interaction/gradient-editor.md) | 4 | 3 | 1 | 1 | — |
+| [新建渐变组（组名称）](interaction/gradient-group-new.md) | 2 | 1 | 0 | 0 | — |
 | [渐变映射](interaction/gradient-map.md) | 2 | 1 | 0 | 0 | — |
+| [新建渐变预设（渐变编辑器）](interaction/gradient-preset-new.md) | 2 | 1 | 0 | 0 | — |
 | [渐变](interaction/gradients.md) | 5 | 4 | 1 | 1 | 17 |
 | [从图层建立组](interaction/group-from-layers.md) | 2 | 1 | 0 | 0 | — |
 | [从 32 位转为 16 位时的 HDR 色调](interaction/hdr-conversion.md) | 2 | 1 | 0 | 0 | — |
