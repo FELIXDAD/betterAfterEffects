@@ -1759,3 +1759,55 @@ fn shapes_are_built_of_pieces() {
     let none = json!({"objects": both, "points": [[500.0, 60.0]]});
     assert!(me.tries("art.build_shape", none).is_err());
 }
+
+#[test]
+fn an_artboard_gets_another_place_among_the_others() {
+    let mut me = Person::new("me");
+    let made = me.run("drawing.create", json!({}));
+    let drawing = p(&made["path"]);
+    for name in ["b", "c"] {
+        me.run(
+            "artboard.create",
+            json!({"drawing": made["path"], "name": name}),
+        );
+    }
+    let first = query::artboards(&me.stage, &drawing);
+    let before = me.text();
+    me.run("artboard.update", json!({"artboard": first[2], "index": 0}));
+    let now = query::artboards(&me.stage, &drawing);
+    assert_eq!(now, [2, 0, 1].map(|i| first[i].clone()));
+    me.undo();
+    assert_eq!(query::artboards(&me.stage, &drawing), first);
+    assert_eq!(me.text(), before);
+}
+
+#[test]
+fn live_shapes_get_other_numbers() {
+    let mut me = Person::new("me");
+    let made = me.run("drawing.create", json!({}));
+    let star = json!({"kind": "shape", "shape": "star", "at": [0, 0], "size": [80, 80]});
+    let objects = json!([rectangle("card", [0.0; 2], [60.0, 40.0]), star]);
+    let new = me.run(
+        "art.create",
+        json!({"within": made["layer"], "objects": objects}),
+    );
+    let count = |me: &Person, i: usize| {
+        let view = me.stage.prim(&p(&new["paths"][i])).unwrap();
+        shape::outline(&view).unwrap().contours[0].anchors.len()
+    };
+    let before = me.text();
+    let six = json!({"type": "int", "value": 7});
+    let set = json!({"corner_1": number(5.0), "corner_3": number(5.0), "sides": six});
+    me.run(
+        "art.set_shape",
+        json!({"objects": [made["layer"]], "set": set}),
+    );
+    // (Two of four are round; seven points and as many between them.)
+    assert_eq!([count(&me, 0), count(&me, 1)], [6, 14]);
+    me.undo();
+    assert_eq!(me.text(), before);
+    let wrong = json!({"objects": new["paths"], "set": {"legs": six}});
+    assert!(me.tries("art.set_shape", wrong).is_err());
+    let none = json!({"objects": [new["paths"][0]], "set": {"sides": six}});
+    assert!(me.tries("art.set_shape", none).is_err());
+}

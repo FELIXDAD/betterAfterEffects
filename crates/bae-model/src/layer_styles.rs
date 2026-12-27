@@ -1,6 +1,6 @@
 //! Photoshop layer style properties in AE timeline order. Each style owns a
 //! fixed block of parameter IDs in the layer's single animatable style prim.
-use crate::{PrimPath, Stage, Value};
+use crate::{PrimPath, PrimType, Stage, Value};
 
 pub const PRIM: &str = "layer_styles";
 /// Imported Blend If thresholds, eight normalized source/destination black
@@ -867,12 +867,15 @@ pub fn range(id: u32) -> Option<[f64; 2]> {
 pub const USE_SOURCE: &str = "layer_styles:use_source";
 
 pub fn source_styles(stage: &Stage, layer: &PrimPath) -> Option<PrimPath> {
-    let source = stage
-        .prim(layer)?
-        .value("source")?
-        .as_prim_ref()?
-        .child(PRIM)
-        .ok()?;
+    let view = stage.prim(layer)?;
+    let source = view.value("source")?.as_prim_ref()?;
+    // (Of a layer of a photo document that is shown as it is seen there they are in the picture.)
+    if crate::document::Take::of(&view) == crate::document::Take::Look
+        && stage.prim(source)?.is_a(&PrimType::PHOTO_LAYER)
+    {
+        return None;
+    }
+    let source = source.child(PRIM).ok()?;
     stage.has_prim(&source).then_some(source)
 }
 
