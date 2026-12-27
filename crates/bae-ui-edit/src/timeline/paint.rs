@@ -171,22 +171,16 @@ impl Look<'_> {
         }
     }
 
-    /// A cut through which the same goes on: broken, with a small triangle on each side. (How it
-    /// looks in Premiere was not measured.)
+    /// A cut through which the same goes on: a small triangle on each side, ten points wide and
+    /// nine high together, in the middle of the row (PR-TIMELINE-267; which way they point was
+    /// not written down).
     fn through(&self, p: &Painter, x: f32, row: Rect) {
-        let row = row.shrink2(vec2(0.0, 2.0));
-        let line = Stroke::new(1.0, colors::TEXT_STRONG);
-        let ends = [pos2(x, row.top()), pos2(x, row.bottom())];
-        p.extend(Shape::dashed_line(&ends, line, 3.0, 3.0));
+        let ink = Color32::from_rgb(0xdb, 0xe7, 0xf3);
         for side in [-1.0, 1.0] {
             let y = row.center().y;
-            let all = [(1.5, 0.0), (6.0, -3.5), (6.0, 3.5)];
+            let all = [(0.5, 0.0), (5.0, -4.7), (5.0, 4.7)];
             let all = all.map(|(dx, dy)| pos2(x + side * dx, y + dy)).to_vec();
-            p.add(Shape::convex_polygon(
-                all,
-                colors::TEXT_STRONG,
-                Stroke::NONE,
-            ));
+            p.add(Shape::convex_polygon(all, ink, Stroke::NONE));
         }
     }
 
