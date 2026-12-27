@@ -266,7 +266,7 @@ impl Draw<'_, '_> {
     }
 
     /// What is selected after a click on row `i`.
-    fn selected(&mut self, ui: &Ui, part: &Part, i: usize, row: &Row) -> Listed {
+    fn selected(&self, ui: &Ui, part: &Part, i: usize, row: &Row) -> Listed {
         // Where the last click was: Shift goes from there on.
         let key = ui.id().with((part.id, "from"));
         let from: Option<usize> = ui.data(|d| d.get_temp(key));
