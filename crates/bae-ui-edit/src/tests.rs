@@ -941,7 +941,11 @@ fn effects_and_transitions_are_dropped_on_clips() {
         })
     };
     let push = || EffectDrag::Transition("AE_Impact_Dissolve".into());
-    for (place, before, after) in [(3.0, 12, 13), (3.4, 0, 25), (2.6, 25, 0)] {
+    // (PR-EFFECTS-109 to 112.)
+    for beside in [2.8, 3.2] {
+        assert!(!drop(&mut b, push(), at("V1", beside)));
+    }
+    for (place, before, after) in [(3.0, 12, 13), (3.1, 0, 25), (2.9, 25, 0)] {
         assert!(drop(&mut b, push(), at("V1", place)));
         let is = Some(("AE_Impact_Dissolve".to_owned(), before, after));
         assert_eq!(cut(&b, TrackKind::Video), is);
