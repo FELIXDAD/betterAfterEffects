@@ -263,7 +263,7 @@ impl Mixer {
     }
 
     /// The balance: turned, or with two clicks back in the middle.
-    fn knob(&mut self, ui: &Ui, cx: &mut PanelContext<'_>, at: Pos2, strip: &Strip) {
+    fn knob(&mut self, ui: &Ui, cx: &PanelContext<'_>, at: Pos2, strip: &Strip) {
         let wide = self.kind.knob();
         let rect = Rect::from_center_size(at, vec2(wide, wide));
         let id = ui.id().with((&strip.track, "pan"));
