@@ -155,22 +155,55 @@ impl Panel for TimelinePanel {
         }
     }
 
-    /// The sequences that are not open.
+    /// The sequences that are not open, and what the one in front looks like.
     fn menu(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
         let mut session = self.session.lock();
         let all = cx.stage.prims_of(&PrimType::SEQUENCE);
         let closed: Vec<_> = all.iter().filter(|p| !session.open.contains(p)).collect();
-        if closed.is_empty() {
-            return;
+        if !closed.is_empty() {
+            ui.menu_button(tr("Open Sequence"), |ui| {
+                for p in closed {
+                    if ui.button(crate::name_of(cx.stage, p)).clicked() {
+                        session.show(p);
+                        ui.close();
+                    }
+                }
+            });
+            ui.separator();
         }
-        ui.menu_button(tr("Open Sequence"), |ui| {
-            for p in closed {
-                if ui.button(crate::name_of(cx.stage, p)).clicked() {
-                    session.show(p);
-                    ui.close();
+        let active = session.active.clone();
+        let view = active.as_ref().and_then(|p| cx.stage.prim(p));
+        let label = view.and_then(|v| v.static_value("label")?.as_f64());
+        let number = |line: &str| line.strip_prefix("sequence_label_")?.parse::<i64>().ok();
+        let own = |line: &str| {
+            let on = number(line).map(|n| label == Some(n as f64));
+            let there = on.or((line == "reveal_sequence").then_some(false));
+            there.map(|on| State {
+                off: active.is_none(),
+                on,
+            })
+        };
+        let state = |_: &str, _: &Value| State::default();
+        let of = (session.habits, "panel_timeline");
+        let Some(done) = windows::menu_with(ui, cx, of, &state, &own) else {
+            return;
+        };
+        match (number(done.line), active) {
+            (Some(n), Some(sequence)) => {
+                let label = bae_model::Value::Int(n);
+                let params = json!({"path": sequence, "attr": "label", "value": label});
+                cx.invoke_with("attr.set", params);
+            }
+            (_, Some(sequence)) if done.line == "reveal_sequence" => {
+                session.reveal = Some(sequence);
+                cx.open_panel("edit_project");
+            }
+            _ => {
+                if let Some(does) = done.does {
+                    cx.invoke_with(&does.id, does.params);
                 }
             }
-        });
+        }
     }
 
     fn ui(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {

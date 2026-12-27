@@ -102,6 +102,28 @@ impl Panel for MonitorPanel {
         }
     }
 
+    fn menu(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
+        let mut session = self.session.lock();
+        let own = |line: &str| {
+            line.starts_with("close").then_some(State {
+                off: session.active.is_none(),
+                on: false,
+            })
+        };
+        let state = |_: &str, _: &Value| State::default();
+        let of = (session.habits, "panel_monitor");
+        let Some(done) = windows::menu_with(ui, cx, of, &state, &own) else {
+            return;
+        };
+        let gone: Vec<_> = match done.line {
+            "close_all" => session.open.clone(),
+            _ => session.active.iter().cloned().collect(),
+        };
+        for one in gone {
+            session.close(&one);
+        }
+    }
+
     fn on_action(&mut self, action: &Invocation, cx: &mut PanelContext<'_>) -> bool {
         self.run(action, cx)
     }
