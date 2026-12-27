@@ -1,0 +1,892 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "13 个输入框，13 个读到范围。RGB 8 位，1280 × 900 px，普通像素层 A 有蓝色矩形，无选区。每项测试打开对应的原窗口。点输入框，按 Ctrl+A 全选，输入后用 Tab 移走焦点。每项读回并核对原值。整窗用 Esc 取消。未提交到图层。\n\n“提示”表示从越界警告直接读取两端。“双向输入”表示分别输入大正数和大负数，记录移走焦点后自动改写的值。仅测试当前选项组合与单位。初始显示值可能受本次打开状态影响。单位未标明的保留空值。\n\n色阶的输入黑、白点相互约束。输入白点为 255、黑点为 0 时分别测到 0 至 253、2 至 255。其他组合待测。中间调首次打开显示 1.00，本次聚焦时回读 1。亮度与对比度没有开启旧版。色相和明度输入时焦点没有稳定停在框里，没看清。\n\n没看清或未量到的有色相/饱和度的色相、色相/饱和度的明度。",
+  "cases": [
+    {
+      "id": "PS-TONALRANGE-001",
+      "covers": [
+        "ps:filter/image-1803",
+        "ps:menu/image-1803"
+      ],
+      "start": "亮度/对比度，亮度为 0",
+      "action": "框内全选，键入 9999999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 150。",
+      "field": "亮度",
+      "before": "0",
+      "keys": "9999999",
+      "echo": "9999999",
+      "after": "150",
+      "restored": "0",
+      "screenshot": "range-brightness-contrast-1-post.png",
+      "filterRange": {
+        "filterId": "ps:filter/image-1803",
+        "label": "亮度",
+        "minimum": -150,
+        "maximum": 150,
+        "unit": null,
+        "method": "双向输入",
+        "tests": [
+          "PS-TONALRANGE-001",
+          "PS-TONALRANGE-002"
+        ]
+      }
+    },
+    {
+      "id": "PS-TONALRANGE-002",
+      "covers": [
+        "ps:filter/image-1803",
+        "ps:menu/image-1803"
+      ],
+      "start": "亮度/对比度，亮度为 0",
+      "action": "框内全选，键入 -9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 -150。",
+      "field": "亮度",
+      "before": "0",
+      "keys": "-9999",
+      "echo": "-9999",
+      "after": "-150",
+      "restored": "0",
+      "screenshot": "range-brightness-contrast-1-min-post.png"
+    },
+    {
+      "id": "PS-TONALRANGE-003",
+      "covers": [
+        "ps:filter/image-1803",
+        "ps:menu/image-1803"
+      ],
+      "start": "亮度/对比度，对比度为 0",
+      "action": "框内全选，键入 9999999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 100。",
+      "field": "对比度",
+      "before": "0",
+      "keys": "9999999",
+      "echo": "9999999",
+      "after": "100",
+      "restored": "0",
+      "screenshot": "range-brightness-contrast-2-post.png",
+      "filterRange": {
+        "filterId": "ps:filter/image-1803",
+        "label": "对比度",
+        "minimum": -50,
+        "maximum": 100,
+        "unit": null,
+        "method": "双向输入",
+        "tests": [
+          "PS-TONALRANGE-003",
+          "PS-TONALRANGE-004"
+        ]
+      }
+    },
+    {
+      "id": "PS-TONALRANGE-004",
+      "covers": [
+        "ps:filter/image-1803",
+        "ps:menu/image-1803"
+      ],
+      "start": "亮度/对比度，对比度为 0",
+      "action": "框内全选，键入 -9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 -50。",
+      "field": "对比度",
+      "before": "0",
+      "keys": "-9999",
+      "echo": "-9999",
+      "after": "-50",
+      "restored": "0",
+      "screenshot": "range-brightness-contrast-2-min-post.png"
+    },
+    {
+      "id": "PS-TONALRANGE-005",
+      "covers": [
+        "ps:filter/image-1801",
+        "ps:menu/image-1801"
+      ],
+      "start": "色阶，输入黑点为 0",
+      "action": "框内全选，键入 9999999，按 Tab",
+      "result": "提示 0 至 253，Enter 确认后显示 253。",
+      "field": "输入黑点",
+      "before": "0",
+      "keys": "9999999",
+      "echo": "9999999",
+      "after": "253",
+      "restored": "0",
+      "screenshot": "range-levels-1-post.png",
+      "prompt": {
+        "screenshot": "range-levels-1.png",
+        "rangeText": [
+          "0",
+          "253"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/image-1801",
+        "label": "输入黑点",
+        "minimum": 0,
+        "maximum": 253,
+        "unit": null,
+        "method": "提示",
+        "tests": [
+          "PS-TONALRANGE-005"
+        ]
+      }
+    },
+    {
+      "id": "PS-TONALRANGE-006",
+      "covers": [
+        "ps:filter/image-1801",
+        "ps:menu/image-1801"
+      ],
+      "start": "色阶，输入中间调为 1",
+      "action": "框内全选，键入 9999999，按 Tab",
+      "result": "提示 0.01 至 9.99，Enter 确认后显示 9.99。",
+      "field": "输入中间调",
+      "before": "1",
+      "keys": "9999999",
+      "echo": "9999999",
+      "after": "9.99",
+      "restored": "1",
+      "screenshot": "range-levels-2-post.png",
+      "prompt": {
+        "screenshot": "range-levels-2.png",
+        "rangeText": [
+          "0.01",
+          "9.99"
+        ],
+        "integer": false
+      },
+      "filterRange": {
+        "filterId": "ps:filter/image-1801",
+        "label": "输入中间调",
+        "minimum": 0.01,
+        "maximum": 9.99,
+        "unit": null,
+        "method": "提示",
+        "tests": [
+          "PS-TONALRANGE-006"
+        ]
+      }
+    },
+    {
+      "id": "PS-TONALRANGE-007",
+      "covers": [
+        "ps:filter/image-1801",
+        "ps:menu/image-1801"
+      ],
+      "start": "色阶，输入白点为 255",
+      "action": "框内全选，键入 9999999，按 Tab",
+      "result": "提示 2 至 255，Enter 确认后显示 255。",
+      "field": "输入白点",
+      "before": "255",
+      "keys": "9999999",
+      "echo": "9999999",
+      "after": "255",
+      "restored": "255",
+      "screenshot": "range-levels-3-post.png",
+      "prompt": {
+        "screenshot": "range-levels-3.png",
+        "rangeText": [
+          "2",
+          "255"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/image-1801",
+        "label": "输入白点",
+        "minimum": 2,
+        "maximum": 255,
+        "unit": null,
+        "method": "提示",
+        "tests": [
+          "PS-TONALRANGE-007"
+        ]
+      }
+    },
+    {
+      "id": "PS-TONALRANGE-008",
+      "covers": [
+        "ps:filter/image-1801",
+        "ps:menu/image-1801"
+      ],
+      "start": "色阶，输出黑点为 0",
+      "action": "框内全选，键入 9999999，按 Tab",
+      "result": "提示 0 至 255，Enter 确认后显示 255。",
+      "field": "输出黑点",
+      "before": "0",
+      "keys": "9999999",
+      "echo": "9999999",
+      "after": "255",
+      "restored": "0",
+      "screenshot": "range-levels-4-post.png",
+      "prompt": {
+        "screenshot": "range-levels-4.png",
+        "rangeText": [
+          "0",
+          "255"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/image-1801",
+        "label": "输出黑点",
+        "minimum": 0,
+        "maximum": 255,
+        "unit": null,
+        "method": "提示",
+        "tests": [
+          "PS-TONALRANGE-008"
+        ]
+      }
+    },
+    {
+      "id": "PS-TONALRANGE-009",
+      "covers": [
+        "ps:filter/image-1801",
+        "ps:menu/image-1801"
+      ],
+      "start": "色阶，输出白点为 255",
+      "action": "框内全选，键入 9999999，按 Tab",
+      "result": "提示 0 至 255，Enter 确认后显示 255。",
+      "field": "输出白点",
+      "before": "255",
+      "keys": "9999999",
+      "echo": "9999999",
+      "after": "255",
+      "restored": "255",
+      "screenshot": "range-levels-5-post.png",
+      "prompt": {
+        "screenshot": "range-levels-5.png",
+        "rangeText": [
+          "0",
+          "255"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/image-1801",
+        "label": "输出白点",
+        "minimum": 0,
+        "maximum": 255,
+        "unit": null,
+        "method": "提示",
+        "tests": [
+          "PS-TONALRANGE-009"
+        ]
+      }
+    },
+    {
+      "id": "PS-TONALRANGE-010",
+      "covers": [
+        "ps:filter/image-3067",
+        "ps:menu/image-3067"
+      ],
+      "start": "曝光度，曝光度为 0",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 +20。",
+      "field": "曝光度",
+      "before": "0",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "+20",
+      "restored": "0",
+      "screenshot": "range-exposure-1-post.png",
+      "filterRange": {
+        "filterId": "ps:filter/image-3067",
+        "label": "曝光度",
+        "minimum": -20,
+        "maximum": 20,
+        "unit": null,
+        "method": "双向输入",
+        "tests": [
+          "PS-TONALRANGE-010",
+          "PS-TONALRANGE-011"
+        ]
+      }
+    },
+    {
+      "id": "PS-TONALRANGE-011",
+      "covers": [
+        "ps:filter/image-3067",
+        "ps:menu/image-3067"
+      ],
+      "start": "曝光度，曝光度为 0",
+      "action": "框内全选，键入 -9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 -20。",
+      "field": "曝光度",
+      "before": "0",
+      "keys": "-9999",
+      "echo": "-9999",
+      "after": "-20",
+      "restored": "0",
+      "screenshot": "range-exposure-1-min-post.png"
+    },
+    {
+      "id": "PS-TONALRANGE-012",
+      "covers": [
+        "ps:filter/image-3067",
+        "ps:menu/image-3067"
+      ],
+      "start": "曝光度，位移为 0",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 0.5。",
+      "field": "位移",
+      "before": "0",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "0.5",
+      "restored": "0",
+      "screenshot": "range-exposure-2-post.png",
+      "filterRange": {
+        "filterId": "ps:filter/image-3067",
+        "label": "位移",
+        "minimum": -0.5,
+        "maximum": 0.5,
+        "unit": null,
+        "method": "双向输入",
+        "tests": [
+          "PS-TONALRANGE-012",
+          "PS-TONALRANGE-013"
+        ]
+      }
+    },
+    {
+      "id": "PS-TONALRANGE-013",
+      "covers": [
+        "ps:filter/image-3067",
+        "ps:menu/image-3067"
+      ],
+      "start": "曝光度，位移为 0",
+      "action": "框内全选，键入 -9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 -0.5。",
+      "field": "位移",
+      "before": "0",
+      "keys": "-9999",
+      "echo": "-9999",
+      "after": "-0.5",
+      "restored": "0",
+      "screenshot": "range-exposure-2-min-post.png"
+    },
+    {
+      "id": "PS-TONALRANGE-014",
+      "covers": [
+        "ps:filter/image-3067",
+        "ps:menu/image-3067"
+      ],
+      "start": "曝光度，灰度系数校正为 +1",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 +9.99。",
+      "field": "灰度系数校正",
+      "before": "+1",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "+9.99",
+      "restored": "+1",
+      "screenshot": "range-exposure-3-post.png",
+      "filterRange": {
+        "filterId": "ps:filter/image-3067",
+        "label": "灰度系数校正",
+        "minimum": 0.01,
+        "maximum": 9.99,
+        "unit": null,
+        "method": "双向输入",
+        "tests": [
+          "PS-TONALRANGE-014",
+          "PS-TONALRANGE-015"
+        ]
+      }
+    },
+    {
+      "id": "PS-TONALRANGE-015",
+      "covers": [
+        "ps:filter/image-3067",
+        "ps:menu/image-3067"
+      ],
+      "start": "曝光度，灰度系数校正为 +1",
+      "action": "框内全选，键入 -9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 0.01。",
+      "field": "灰度系数校正",
+      "before": "+1",
+      "keys": "-9999",
+      "echo": "-9999",
+      "after": "0.01",
+      "restored": "+1",
+      "screenshot": "range-exposure-3-min-post.png"
+    },
+    {
+      "id": "PS-TONALRANGE-016",
+      "covers": [
+        "ps:filter/image-1827",
+        "ps:menu/image-1827"
+      ],
+      "start": "自然饱和度，自然饱和度为 0",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 +100。",
+      "field": "自然饱和度",
+      "before": "0",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "+100",
+      "restored": "0",
+      "screenshot": "range-vibrance-1-post.png",
+      "filterRange": {
+        "filterId": "ps:filter/image-1827",
+        "label": "自然饱和度",
+        "minimum": -100,
+        "maximum": 100,
+        "unit": null,
+        "method": "双向输入",
+        "tests": [
+          "PS-TONALRANGE-016",
+          "PS-TONALRANGE-017"
+        ]
+      }
+    },
+    {
+      "id": "PS-TONALRANGE-017",
+      "covers": [
+        "ps:filter/image-1827",
+        "ps:menu/image-1827"
+      ],
+      "start": "自然饱和度，自然饱和度为 0",
+      "action": "框内全选，键入 -9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 -100。",
+      "field": "自然饱和度",
+      "before": "0",
+      "keys": "-9999",
+      "echo": "-9999",
+      "after": "-100",
+      "restored": "0",
+      "screenshot": "range-vibrance-1-min-post.png"
+    },
+    {
+      "id": "PS-TONALRANGE-018",
+      "covers": [
+        "ps:filter/image-1827",
+        "ps:menu/image-1827"
+      ],
+      "start": "自然饱和度，饱和度为 0",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 +100。",
+      "field": "饱和度",
+      "before": "0",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "+100",
+      "restored": "0",
+      "screenshot": "range-vibrance-2-post.png",
+      "filterRange": {
+        "filterId": "ps:filter/image-1827",
+        "label": "饱和度",
+        "minimum": -100,
+        "maximum": 100,
+        "unit": null,
+        "method": "双向输入",
+        "tests": [
+          "PS-TONALRANGE-018",
+          "PS-TONALRANGE-019"
+        ]
+      }
+    },
+    {
+      "id": "PS-TONALRANGE-019",
+      "covers": [
+        "ps:filter/image-1827",
+        "ps:menu/image-1827"
+      ],
+      "start": "自然饱和度，饱和度为 0",
+      "action": "框内全选，键入 -9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 -100。",
+      "field": "饱和度",
+      "before": "0",
+      "keys": "-9999",
+      "echo": "-9999",
+      "after": "-100",
+      "restored": "0",
+      "screenshot": "range-vibrance-2-min-post.png"
+    },
+    {
+      "id": "PS-TONALRANGE-020",
+      "covers": [
+        "ps:filter/image-1805",
+        "ps:menu/image-1805"
+      ],
+      "start": "色相/饱和度，饱和度为 0",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 100。",
+      "field": "饱和度",
+      "before": "0",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100",
+      "restored": "0",
+      "screenshot": "range-hue-saturation-2-post.png",
+      "filterRange": {
+        "filterId": "ps:filter/image-1805",
+        "label": "饱和度",
+        "minimum": -100,
+        "maximum": 100,
+        "unit": null,
+        "method": "双向输入",
+        "tests": [
+          "PS-TONALRANGE-020",
+          "PS-TONALRANGE-021"
+        ]
+      }
+    },
+    {
+      "id": "PS-TONALRANGE-021",
+      "covers": [
+        "ps:filter/image-1805",
+        "ps:menu/image-1805"
+      ],
+      "start": "色相/饱和度，饱和度为 0",
+      "action": "框内全选，键入 -9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 -100。",
+      "field": "饱和度",
+      "before": "0",
+      "keys": "-9999",
+      "echo": "-9999",
+      "after": "-100",
+      "restored": "0",
+      "screenshot": "range-hue-saturation-2-min-post.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        512,
+        191
+      ],
+      "size": [
+        341.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            260.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            132.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#232323",
+        "#4A4A4A",
+        "#252525"
+      ],
+      "case": "PS-TONALRANGE-005",
+      "screenshot": "range-levels-1.png"
+    },
+    {
+      "sizePx": [
+        527,
+        191
+      ],
+      "size": [
+        351.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            270.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            137.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#252525",
+        "#232323",
+        "#262626"
+      ],
+      "case": "PS-TONALRANGE-006",
+      "screenshot": "range-levels-2.png"
+    },
+    {
+      "sizePx": [
+        512,
+        191
+      ],
+      "size": [
+        341.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            260.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            132.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#232323",
+        "#4A4A4A",
+        "#252525"
+      ],
+      "case": "PS-TONALRANGE-007",
+      "screenshot": "range-levels-3.png"
+    },
+    {
+      "sizePx": [
+        512,
+        191
+      ],
+      "size": [
+        341.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            260.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            132.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#232323",
+        "#4A4A4A",
+        "#252525"
+      ],
+      "case": "PS-TONALRANGE-008",
+      "screenshot": "range-levels-4.png"
+    },
+    {
+      "sizePx": [
+        512,
+        191
+      ],
+      "size": [
+        341.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            260.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            132.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#232323",
+        "#4A4A4A",
+        "#252525"
+      ],
+      "case": "PS-TONALRANGE-009",
+      "screenshot": "range-levels-5.png"
+    }
+  ]
+}

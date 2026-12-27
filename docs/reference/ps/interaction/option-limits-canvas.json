@@ -1,0 +1,1303 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "8 种工具，12 个数值框，12 次读到范围提示。文档见[选项栏](options.md)的同尺寸 RGB 8 位样本。本轮选中有蓝色矩形的像素层 A，无选区。点入对应输入框，Ctrl+A 全选。每项确认后重新输入原数值或核对已相同的值。未重置工具。前值是这次实机显示，未核实出厂默认值。\n\n范围直接读越界提示。上下限保留提示的小数位。标“整数”表示弹窗明确要求整数。上限后的显示取确认后的输入框。没有逐个试下限、小数步长、换单位或混合单位。英文名为对照译名，未切换英文界面。\n\n普通裁剪用比例，透视裁剪按当前单位输入。空框测试后按 Tab 离开，读取显示，再单击选项栏清除。普通裁剪的宽度框输入了七个 9，发完最后一个键时回读只见一个 9。按 Tab 后出现越界提示，确认后读到 300000。清除后用 Esc 取消裁剪预览，没有提交到文档。",
+  "cases": [
+    {
+      "id": "PS-LIMITCANVAS-001",
+      "covers": [
+        "ps:tool/artboardTool",
+        "ps:panel/static.options"
+      ],
+      "start": "画板工具，宽度为 750 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1.00–32000.00 px。按 Enter 确认后显示 32000 像素。",
+      "submit": "Enter",
+      "toolEn": "Artboard",
+      "fieldEn": "Width",
+      "label": "宽度",
+      "before": "750 像素",
+      "typed": "9999999",
+      "after": "32000 像素",
+      "restored": "750 像素",
+      "afterView": {
+        "screenshot": "limit-artboardTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/artboardTool",
+        "label": "宽度",
+        "unit": "px",
+        "minimum": 1.0,
+        "maximum": 32000.0,
+        "display": [
+          "1.00",
+          "32000.00"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-artboardTool-1.png"
+    },
+    {
+      "id": "PS-LIMITCANVAS-002",
+      "covers": [
+        "ps:tool/artboardTool",
+        "ps:panel/static.options"
+      ],
+      "start": "画板工具，高度为 1334 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1.00–32000.00 px。按 Enter 确认后显示 32000 像素。",
+      "submit": "Enter",
+      "toolEn": "Artboard",
+      "fieldEn": "Height",
+      "label": "高度",
+      "before": "1334 像素",
+      "typed": "9999999",
+      "after": "32000 像素",
+      "restored": "1334 像素",
+      "afterView": {
+        "screenshot": "limit-artboardTool-2-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/artboardTool",
+        "label": "高度",
+        "unit": "px",
+        "minimum": 1.0,
+        "maximum": 32000.0,
+        "display": [
+          "1.00",
+          "32000.00"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-artboardTool-2.png"
+    },
+    {
+      "id": "PS-LIMITCANVAS-003",
+      "covers": [
+        "ps:tool/cropTool",
+        "ps:panel/static.options"
+      ],
+      "start": "裁剪工具，宽为 空",
+      "action": "在框内全选，键入 9999999，按 Tab",
+      "result": "提示 1.000–300000.000。按 Enter 确认后显示 300000。",
+      "submit": "Tab",
+      "toolEn": "Crop",
+      "fieldEn": "Width",
+      "label": "宽",
+      "before": "",
+      "typed": "9999999",
+      "after": "300000",
+      "restored": "",
+      "afterView": {
+        "screenshot": "limit-cropTool-1-post.png"
+      },
+      "intermediateText": "9",
+      "optionRange": {
+        "toolId": "ps:tool/cropTool",
+        "label": "宽",
+        "unit": null,
+        "minimum": 1.0,
+        "maximum": 300000.0,
+        "display": [
+          "1.000",
+          "300000.000"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-cropTool-1.png"
+    },
+    {
+      "id": "PS-LIMITCANVAS-004",
+      "covers": [
+        "ps:tool/cropTool",
+        "ps:panel/static.options"
+      ],
+      "start": "裁剪工具，高为 空",
+      "action": "在框内全选，键入 9999999，按 Tab",
+      "result": "提示 1.000–300000.000。按 Enter 确认后显示 300000。",
+      "submit": "Tab",
+      "toolEn": "Crop",
+      "fieldEn": "Height",
+      "label": "高",
+      "before": "",
+      "typed": "9999999",
+      "after": "300000",
+      "restored": "",
+      "afterView": {
+        "screenshot": "limit-cropTool-2-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/cropTool",
+        "label": "高",
+        "unit": null,
+        "minimum": 1.0,
+        "maximum": 300000.0,
+        "display": [
+          "1.000",
+          "300000.000"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-cropTool-2.png"
+    },
+    {
+      "id": "PS-LIMITCANVAS-005",
+      "covers": [
+        "ps:tool/perspectiveCropTool",
+        "ps:panel/static.options"
+      ],
+      "start": "透视裁剪工具，宽为 空",
+      "action": "在框内全选，键入 9999999，按 Tab",
+      "result": "提示 1.000–300000.000 px。按 Enter 确认后显示 300000 像素。",
+      "submit": "Tab",
+      "toolEn": "Perspective Crop",
+      "fieldEn": "Width",
+      "label": "宽",
+      "before": "",
+      "typed": "9999999",
+      "after": "300000 像素",
+      "restored": "",
+      "afterView": {
+        "screenshot": "limit-perspectiveCropTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/perspectiveCropTool",
+        "label": "宽",
+        "unit": "px",
+        "minimum": 1.0,
+        "maximum": 300000.0,
+        "display": [
+          "1.000",
+          "300000.000"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-perspectiveCropTool-1.png"
+    },
+    {
+      "id": "PS-LIMITCANVAS-006",
+      "covers": [
+        "ps:tool/perspectiveCropTool",
+        "ps:panel/static.options"
+      ],
+      "start": "透视裁剪工具，高为 空",
+      "action": "在框内全选，键入 9999999，按 Tab",
+      "result": "提示 1.000–300000.000 px。按 Enter 确认后显示 300000 像素。",
+      "submit": "Tab",
+      "toolEn": "Perspective Crop",
+      "fieldEn": "Height",
+      "label": "高",
+      "before": "",
+      "typed": "9999999",
+      "after": "300000 像素",
+      "restored": "",
+      "afterView": {
+        "screenshot": "limit-perspectiveCropTool-2-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/perspectiveCropTool",
+        "label": "高",
+        "unit": "px",
+        "minimum": 1.0,
+        "maximum": 300000.0,
+        "display": [
+          "1.000",
+          "300000.000"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-perspectiveCropTool-2.png"
+    },
+    {
+      "id": "PS-LIMITCANVAS-007",
+      "covers": [
+        "ps:tool/perspectiveCropTool",
+        "ps:panel/static.options"
+      ],
+      "start": "透视裁剪工具，分辨率为 空",
+      "action": "在框内全选，键入 9999999，按 Tab",
+      "result": "提示 1.000–29999.999 ppi。按 Enter 确认后显示 29999.999。",
+      "submit": "Tab",
+      "toolEn": "Perspective Crop",
+      "fieldEn": "Resolution",
+      "label": "分辨率",
+      "before": "",
+      "typed": "9999999",
+      "after": "29999.999",
+      "restored": "",
+      "afterView": {
+        "screenshot": "limit-perspectiveCropTool-3-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/perspectiveCropTool",
+        "label": "分辨率",
+        "unit": "ppi",
+        "minimum": 1.0,
+        "maximum": 29999.999,
+        "display": [
+          "1.000",
+          "29999.999"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-perspectiveCropTool-3.png"
+    },
+    {
+      "id": "PS-LIMITCANVAS-008",
+      "covers": [
+        "ps:tool/typeCreateOrEditTool",
+        "ps:panel/static.options"
+      ],
+      "start": "横排文字工具，字号为 50 点",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.01–1296.00 pt。按 Enter 确认后显示 1296 点。",
+      "submit": "Enter",
+      "toolEn": "Horizontal Type",
+      "fieldEn": "Font Size",
+      "label": "字号",
+      "before": "50 点",
+      "typed": "9999999",
+      "after": "1296 点",
+      "restored": "50 点",
+      "afterView": {
+        "screenshot": "limit-typeCreateOrEditTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/typeCreateOrEditTool",
+        "label": "字号",
+        "unit": "pt",
+        "minimum": 0.01,
+        "maximum": 1296.0,
+        "display": [
+          "0.01",
+          "1296.00"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-typeCreateOrEditTool-1.png"
+    },
+    {
+      "id": "PS-LIMITCANVAS-009",
+      "covers": [
+        "ps:tool/typeVerticalCreateOrEditTool",
+        "ps:panel/static.options"
+      ],
+      "start": "直排文字工具，字号为 50 点",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.01–1296.00 pt。按 Enter 确认后显示 1296 点。",
+      "submit": "Enter",
+      "toolEn": "Vertical Type",
+      "fieldEn": "Font Size",
+      "label": "字号",
+      "before": "50 点",
+      "typed": "9999999",
+      "after": "1296 点",
+      "restored": "50 点",
+      "afterView": {
+        "screenshot": "limit-typeVerticalCreateOrEditTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/typeVerticalCreateOrEditTool",
+        "label": "字号",
+        "unit": "pt",
+        "minimum": 0.01,
+        "maximum": 1296.0,
+        "display": [
+          "0.01",
+          "1296.00"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-typeVerticalCreateOrEditTool-1.png"
+    },
+    {
+      "id": "PS-LIMITCANVAS-010",
+      "covers": [
+        "ps:tool/typeVerticalCreateMaskTool",
+        "ps:panel/static.options"
+      ],
+      "start": "直排文字蒙版工具，字号为 50 点",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.01–1296.00 pt。按 Enter 确认后显示 1296 点。",
+      "submit": "Enter",
+      "toolEn": "Vertical Type Mask",
+      "fieldEn": "Font Size",
+      "label": "字号",
+      "before": "50 点",
+      "typed": "9999999",
+      "after": "1296 点",
+      "restored": "50 点",
+      "afterView": {
+        "screenshot": "limit-typeVerticalCreateMaskTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/typeVerticalCreateMaskTool",
+        "label": "字号",
+        "unit": "pt",
+        "minimum": 0.01,
+        "maximum": 1296.0,
+        "display": [
+          "0.01",
+          "1296.00"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-typeVerticalCreateMaskTool-1.png"
+    },
+    {
+      "id": "PS-LIMITCANVAS-011",
+      "covers": [
+        "ps:tool/typeCreateMaskTool",
+        "ps:panel/static.options"
+      ],
+      "start": "横排文字蒙版工具，字号为 50 点",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0.01–1296.00 pt。按 Enter 确认后显示 1296 点。",
+      "submit": "Enter",
+      "toolEn": "Horizontal Type Mask",
+      "fieldEn": "Font Size",
+      "label": "字号",
+      "before": "50 点",
+      "typed": "9999999",
+      "after": "1296 点",
+      "restored": "50 点",
+      "afterView": {
+        "screenshot": "limit-typeCreateMaskTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/typeCreateMaskTool",
+        "label": "字号",
+        "unit": "pt",
+        "minimum": 0.01,
+        "maximum": 1296.0,
+        "display": [
+          "0.01",
+          "1296.00"
+        ],
+        "integerPrompt": false
+      },
+      "screenshot": "limit-typeCreateMaskTool-1.png"
+    },
+    {
+      "id": "PS-LIMITCANVAS-012",
+      "covers": [
+        "ps:tool/rotateTool",
+        "ps:panel/static.options"
+      ],
+      "start": "旋转视图工具，旋转角度为 0°",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 -180–180 °，整数。按 Enter 确认后显示 180°。",
+      "submit": "Enter",
+      "toolEn": "Rotate View",
+      "fieldEn": "Rotation Angle",
+      "label": "旋转角度",
+      "before": "0°",
+      "typed": "9999999",
+      "after": "180°",
+      "restored": "0°",
+      "afterView": {
+        "screenshot": "limit-rotateTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/rotateTool",
+        "label": "旋转角度",
+        "unit": "°",
+        "minimum": -180,
+        "maximum": 180,
+        "display": [
+          "-180",
+          "180"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-rotateTool-1.png"
+    },
+    {
+      "id": "PS-LIMITCANVAS-013",
+      "covers": [
+        "ps:tool/cropTool",
+        "ps:panel/static.options"
+      ],
+      "start": "普通裁剪比例的高度框已确认越界提示",
+      "action": "单击选项栏“清除”",
+      "result": "宽和高都空了。右边的取消和提交按钮仍可见。",
+      "screenshot": "limit-cropTool-cleared.png"
+    },
+    {
+      "id": "PS-LIMITCANVAS-014",
+      "covers": [
+        "ps:tool/cropTool",
+        "ps:panel/static.options"
+      ],
+      "start": "宽、高已清空，右边有取消和提交按钮",
+      "action": "按 Esc",
+      "result": "取消和提交按钮消失，复位图标变暗。",
+      "screenshot": "limit-cropTool-cancel.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        527,
+        191
+      ],
+      "size": [
+        351.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            270.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            137.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#AEAEAE",
+        "#B9B9B9",
+        "#2D2D2D",
+        "#F4F4F4"
+      ],
+      "screenshot": "limit-artboardTool-1.png",
+      "case": "PS-LIMITCANVAS-001"
+    },
+    {
+      "sizePx": [
+        527,
+        191
+      ],
+      "size": [
+        351.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            270.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            137.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#FAFAFA",
+        "#EFEFEF",
+        "#B7B7B7"
+      ],
+      "screenshot": "limit-artboardTool-2.png",
+      "case": "PS-LIMITCANVAS-002"
+    },
+    {
+      "sizePx": [
+        547,
+        191
+      ],
+      "size": [
+        364.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            282.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F4F4F4",
+        "#FDFDFD",
+        "#E3E3E3",
+        "#171717",
+        "#E5E5E5",
+        "#F3F3F3"
+      ],
+      "screenshot": "limit-cropTool-1.png",
+      "case": "PS-LIMITCANVAS-003"
+    },
+    {
+      "sizePx": [
+        547,
+        191
+      ],
+      "size": [
+        364.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            282.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#000000",
+        "#B9B9B9"
+      ],
+      "screenshot": "limit-cropTool-2.png",
+      "case": "PS-LIMITCANVAS-004"
+    },
+    {
+      "sizePx": [
+        523,
+        191
+      ],
+      "size": [
+        348.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            266.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            136.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#E8E8E8",
+        "#3A3A3A",
+        "#EDEDED",
+        "#3C3C3C"
+      ],
+      "screenshot": "limit-perspectiveCropTool-1.png",
+      "case": "PS-LIMITCANVAS-005"
+    },
+    {
+      "sizePx": [
+        523,
+        191
+      ],
+      "size": [
+        348.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            266.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            136.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#000000",
+        "#B9B9B9"
+      ],
+      "screenshot": "limit-perspectiveCropTool-2.png",
+      "case": "PS-LIMITCANVAS-006"
+    },
+    {
+      "sizePx": [
+        536,
+        191
+      ],
+      "size": [
+        357.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            276.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            140.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#000000",
+        "#B9B9B9"
+      ],
+      "screenshot": "limit-perspectiveCropTool-3.png",
+      "case": "PS-LIMITCANVAS-007"
+    },
+    {
+      "sizePx": [
+        517,
+        191
+      ],
+      "size": [
+        344.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            262.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            134.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#FEFEFE",
+        "#DEDEDE",
+        "#363636",
+        "#E4E4E4"
+      ],
+      "screenshot": "limit-typeCreateOrEditTool-1.png",
+      "case": "PS-LIMITCANVAS-008"
+    },
+    {
+      "sizePx": [
+        517,
+        191
+      ],
+      "size": [
+        344.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            262.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            134.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#DCDCDC",
+        "#383838",
+        "#D9D9D9",
+        "#3C3C3C"
+      ],
+      "screenshot": "limit-typeVerticalCreateOrEditTool-1.png",
+      "case": "PS-LIMITCANVAS-009"
+    },
+    {
+      "sizePx": [
+        517,
+        191
+      ],
+      "size": [
+        344.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            262.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            134.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F6F6F6",
+        "#FDFDFD",
+        "#BEBEBE",
+        "#171717",
+        "#F3F3F3",
+        "#181818"
+      ],
+      "screenshot": "limit-typeVerticalCreateMaskTool-1.png",
+      "case": "PS-LIMITCANVAS-010"
+    },
+    {
+      "sizePx": [
+        517,
+        191
+      ],
+      "size": [
+        344.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            262.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            134.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#000000",
+        "#B9B9B9"
+      ],
+      "screenshot": "limit-typeCreateMaskTool-1.png",
+      "case": "PS-LIMITCANVAS-011"
+    },
+    {
+      "sizePx": [
+        533,
+        191
+      ],
+      "size": [
+        355.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            274.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#151515",
+        "#B6B6B6",
+        "#B7B7B7",
+        "#131313"
+      ],
+      "screenshot": "limit-rotateTool-1.png",
+      "case": "PS-LIMITCANVAS-012"
+    },
+    {
+      "screenshot": "limit-cropTool-cleared.png",
+      "case": "PS-LIMITCANVAS-013",
+      "controls": [],
+      "ink": [
+        {
+          "label": "复位",
+          "rect": [
+            1076.67,
+            11.33,
+            18.0,
+            14.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            1111.33,
+            10.67,
+            15.33,
+            15.33
+          ]
+        },
+        {
+          "label": "提交",
+          "rect": [
+            1146.0,
+            11.33,
+            15.33,
+            13.33
+          ]
+        }
+      ],
+      "sizePx": [
+        1880,
+        56
+      ],
+      "size": [
+        1253.33,
+        37.33
+      ]
+    },
+    {
+      "screenshot": "limit-cropTool-cancel.png",
+      "case": "PS-LIMITCANVAS-014",
+      "controls": [],
+      "ink": [
+        {
+          "label": "复位",
+          "rect": [
+            1076.67,
+            11.33,
+            18.0,
+            14.0
+          ]
+        }
+      ],
+      "sizePx": [
+        1880,
+        56
+      ],
+      "size": [
+        1253.33,
+        37.33
+      ]
+    }
+  ]
+}

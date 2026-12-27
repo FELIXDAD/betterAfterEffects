@@ -1,0 +1,347 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "两层 RGB 8 位测试副本。普通层有透明区域时该入口依旧灰显。建立显示选区蒙版后，蒙版通道激活时入口灰显。切回同一层的 RGB 通道，入口可用。两份独立副本均读到相同结果。第一次截图时界面尚未绘制完整，系统已能读到控件位置。比对请用 decontaminate-ready.png。闭合后换另一份副本重新打开。无系统调宽边框，未测输入极限和提交后的效果。",
+  "cases": [
+    {
+      "id": "PS-DECONTAMINATE-001",
+      "covers": [
+        "ps:menu/layer-1295",
+        "ps:menu/layer-1158",
+        "ps:panel/static.layers"
+      ],
+      "start": "普通层创建 (220,180) 到 (760,560) 的矩形选区。图层 → 图层蒙版 → 显示选区，切回 RGB 通道",
+      "action": "图层 → 修边 → 颜色净化，等 1.25 秒",
+      "result": "数量 50%，数值全选，滑块在中点，预览已勾。首张只有数值框清楚，预览及滑轨以第二次打开为准。",
+      "screenshot": "decontaminate.png"
+    },
+    {
+      "id": "PS-DECONTAMINATE-002",
+      "covers": [
+        "ps:menu/layer-1295",
+        "ps:menu/layer-1158",
+        "ps:panel/static.layers"
+      ],
+      "start": "未改初值",
+      "action": "按 Esc",
+      "result": "回到测试文档。"
+    },
+    {
+      "id": "PS-DECONTAMINATE-003",
+      "covers": [
+        "ps:menu/layer-1295",
+        "ps:menu/layer-1158",
+        "ps:panel/static.layers"
+      ],
+      "start": "普通层创建 (220,180) 到 (760,560) 的矩形选区。图层 → 图层蒙版 → 显示选区，切回 RGB 通道",
+      "action": "图层 → 修边 → 颜色净化，等 4.38 秒",
+      "result": "右列确认、取消按钮均清晰。数量 50%，数值全选，滑块在中点，预览已勾。随后按 Esc 关闭。",
+      "screenshot": "decontaminate-ready.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        509,
+        227
+      ],
+      "size": [
+        339.33,
+        151.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "数量",
+          "rect": [
+            17.33,
+            44.0,
+            53.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "数量 50%",
+          "rect": [
+            179.33,
+            44.0,
+            44.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            242.0,
+            40.0,
+            80.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            242.0,
+            74.0,
+            80.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            242.0,
+            115.33,
+            80.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#3C3C3C",
+        "#171717",
+        "#292929",
+        "#0078D4",
+        "#161616"
+      ],
+      "ink": [],
+      "screenshot": "decontaminate.png",
+      "fields": [
+        {
+          "label": "数量",
+          "display": "50%"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 77708
+        },
+        {
+          "color": "#292929",
+          "pixels": 616
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 554
+        },
+        {
+          "color": "#FFFFFF",
+          "pixels": 60
+        },
+        {
+          "color": "#FFFFF1",
+          "pixels": 19
+        },
+        {
+          "color": "#0078DB",
+          "pixels": 19
+        },
+        {
+          "color": "#6678D4",
+          "pixels": 17
+        },
+        {
+          "color": "#FFD4E2",
+          "pixels": 16
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        509,
+        227
+      ],
+      "size": [
+        339.33,
+        151.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "数量",
+          "rect": [
+            17.33,
+            44.0,
+            53.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "数量 50%",
+          "rect": [
+            179.33,
+            44.0,
+            44.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            242.0,
+            40.0,
+            80.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            242.0,
+            74.0,
+            80.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            242.0,
+            115.33,
+            80.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#575757",
+        "#292929",
+        "#3C3C3C",
+        "#171717",
+        "#0078D4"
+      ],
+      "ink": [
+        {
+          "label": "数量滑轨和手柄",
+          "rect": [
+            25.33,
+            66.0,
+            194.0,
+            10.0
+          ]
+        }
+      ],
+      "screenshot": "decontaminate-ready.png",
+      "fields": [
+        {
+          "label": "数量",
+          "display": "50%"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 71846
+        },
+        {
+          "color": "#575757",
+          "pixels": 1409
+        },
+        {
+          "color": "#292929",
+          "pixels": 1405
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 554
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 215
+        },
+        {
+          "color": "#CCCCCC",
+          "pixels": 211
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 205
+        },
+        {
+          "color": "#616161",
+          "pixels": 175
+        }
+      ]
+    }
+  ]
+}

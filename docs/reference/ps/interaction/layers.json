@@ -1,0 +1,845 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "基本功能副本右侧停靠栏。标签到内容区高 30 px。记录了同一停靠列的三种宽度，最窄受同列其他面板约束。自绘控件的精确字高、独立浮窗尺寸和焦点操作尚未测。",
+  "cases": [
+    {
+      "id": "PS-LAYERS-001",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/window-1098"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本右侧停靠栏",
+      "action": "打开图层",
+      "result": "485 × 1175 物理像素。折算 323.33 × 783.33 px。顶部依次为按类型筛选、混合模式与不透明度、锁定和填充。仅背景层时，不透明度和填充均为 100% 且灰显。列表底部依次是链接、样式、蒙版、填充或调整、组、新层和删除。",
+      "screenshot": "layers.png"
+    },
+    {
+      "id": "PS-LAYERS-002",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/window-1098"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本右侧停靠栏",
+      "action": "向右拖左边缘到最窄，使面板组宽度达到 395 物理像素",
+      "result": "395 × 1175 物理像素。折算 263.33 × 783.33 px。",
+      "screenshot": "layers-min.png"
+    },
+    {
+      "id": "PS-LAYERS-003",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/window-1098"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本右侧停靠栏",
+      "action": "向左拖左边缘拉宽，使面板组宽度达到 848 物理像素",
+      "result": "848 × 1175 物理像素。折算 565.33 × 783.33 px。",
+      "screenshot": "layers-wide.png"
+    },
+    {
+      "id": "PS-LAYERS-004",
+      "covers": [
+        "ps:panel/static.layers",
+        "ps:menu/window-1098"
+      ],
+      "start": "前述文档，图层在前",
+      "action": "单击组右边缘向左 12 px、顶边向下 14.67 px 处",
+      "result": "显示 15 项。弹层折算 207.33 × 358.0 px。按 Esc 收起。",
+      "screenshot": "layers-menu.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        485,
+        1175
+      ],
+      "size": [
+        323.33,
+        783.33
+      ],
+      "controls": [
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            306.0,
+            122.0,
+            16.0,
+            635.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "100%",
+          "rect": [
+            187.33,
+            98.0,
+            32.67,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "填充:",
+          "rect": [
+            148.67,
+            98.67,
+            33.33,
+            12.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "锁定:",
+          "rect": [
+            5.33,
+            98.67,
+            33.33,
+            12.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "100%",
+          "rect": [
+            187.33,
+            69.33,
+            32.67,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "不透明度:",
+          "rect": [
+            124.0,
+            69.33,
+            58.0,
+            12.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": null,
+          "rect": [
+            3.33,
+            66.67,
+            118.67,
+            21.33
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ComboBox",
+          "label": null,
+          "rect": [
+            3.33,
+            37.33,
+            86.67,
+            21.33
+          ],
+          "enabled": false
+        }
+      ],
+      "frequentColors": [
+        "#2B2B2B",
+        "#323232",
+        "#292929",
+        "#262626",
+        "#4A4A4A",
+        "#212121",
+        "#FFFFFF"
+      ],
+      "rules": [
+        {
+          "top": 60.67,
+          "thickness": 1.33,
+          "color": "#262626"
+        },
+        {
+          "top": 90.0,
+          "thickness": 1.33,
+          "color": "#262626"
+        },
+        {
+          "top": 757.33,
+          "thickness": 1.33,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "layers.png",
+      "originPx": [
+        3355,
+        913
+      ],
+      "body": [
+        0.67,
+        30.0,
+        321.33,
+        752.67
+      ],
+      "footerInk": [
+        {
+          "label": "链接",
+          "rect": [
+            118.67,
+            766.67,
+            14.0,
+            7.33
+          ]
+        },
+        {
+          "label": "样式",
+          "rect": [
+            148.0,
+            764.0,
+            14.67,
+            14.0
+          ]
+        },
+        {
+          "label": "蒙版",
+          "rect": [
+            174.0,
+            764.67,
+            12.67,
+            10.0
+          ]
+        },
+        {
+          "label": "填充或调整",
+          "rect": [
+            202.0,
+            764.0,
+            14.67,
+            14.0
+          ]
+        },
+        {
+          "label": "组",
+          "rect": [
+            228.0,
+            764.67,
+            12.0,
+            10.67
+          ]
+        },
+        {
+          "label": "新建",
+          "rect": [
+            255.33,
+            764.0,
+            11.33,
+            12.0
+          ]
+        },
+        {
+          "label": "删除",
+          "rect": [
+            282.67,
+            764.0,
+            10.67,
+            12.0
+          ]
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        395,
+        1175
+      ],
+      "size": [
+        263.33,
+        783.33
+      ],
+      "controls": [
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            246.0,
+            122.0,
+            16.0,
+            635.33
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Edit",
+          "label": "100%",
+          "rect": [
+            187.33,
+            98.0,
+            32.67,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "填充:",
+          "rect": [
+            148.67,
+            98.67,
+            33.33,
+            12.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "锁定:",
+          "rect": [
+            5.33,
+            98.67,
+            33.33,
+            12.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "100%",
+          "rect": [
+            187.33,
+            69.33,
+            32.67,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "不透明度:",
+          "rect": [
+            124.0,
+            69.33,
+            58.0,
+            12.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": null,
+          "rect": [
+            3.33,
+            66.67,
+            118.67,
+            21.33
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ComboBox",
+          "label": null,
+          "rect": [
+            3.33,
+            37.33,
+            86.67,
+            21.33
+          ],
+          "enabled": false
+        }
+      ],
+      "frequentColors": [
+        "#2B2B2B",
+        "#323232",
+        "#292929",
+        "#262626",
+        "#4A4A4A",
+        "#212121",
+        "#FFFFFF"
+      ],
+      "rules": [
+        {
+          "top": 60.67,
+          "thickness": 1.33,
+          "color": "#262626"
+        },
+        {
+          "top": 90.0,
+          "thickness": 1.33,
+          "color": "#262626"
+        },
+        {
+          "top": 757.33,
+          "thickness": 1.33,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "layers-min.png",
+      "originPx": [
+        3445,
+        913
+      ],
+      "body": [
+        0.67,
+        30.0,
+        261.33,
+        752.67
+      ],
+      "footerInk": [
+        {
+          "label": "链接",
+          "rect": [
+            58.67,
+            766.67,
+            14.0,
+            7.33
+          ]
+        },
+        {
+          "label": "样式",
+          "rect": [
+            88.0,
+            764.0,
+            14.67,
+            14.0
+          ]
+        },
+        {
+          "label": "蒙版",
+          "rect": [
+            114.0,
+            764.67,
+            12.67,
+            10.0
+          ]
+        },
+        {
+          "label": "填充或调整",
+          "rect": [
+            142.0,
+            764.0,
+            14.67,
+            14.0
+          ]
+        },
+        {
+          "label": "组",
+          "rect": [
+            168.0,
+            764.67,
+            12.0,
+            10.67
+          ]
+        },
+        {
+          "label": "新建",
+          "rect": [
+            195.33,
+            764.0,
+            11.33,
+            12.0
+          ]
+        },
+        {
+          "label": "删除",
+          "rect": [
+            222.67,
+            764.0,
+            10.67,
+            12.0
+          ]
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        848,
+        1175
+      ],
+      "size": [
+        565.33,
+        783.33
+      ],
+      "controls": [
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            548.0,
+            122.0,
+            16.0,
+            635.33
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Edit",
+          "label": "100%",
+          "rect": [
+            187.33,
+            98.0,
+            32.67,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "填充:",
+          "rect": [
+            148.67,
+            98.67,
+            33.33,
+            12.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "锁定:",
+          "rect": [
+            5.33,
+            98.67,
+            33.33,
+            12.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "100%",
+          "rect": [
+            187.33,
+            69.33,
+            32.67,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "不透明度:",
+          "rect": [
+            124.0,
+            69.33,
+            58.0,
+            12.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": null,
+          "rect": [
+            3.33,
+            66.67,
+            118.67,
+            21.33
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ComboBox",
+          "label": null,
+          "rect": [
+            3.33,
+            37.33,
+            86.67,
+            21.33
+          ],
+          "enabled": false
+        }
+      ],
+      "frequentColors": [
+        "#2B2B2B",
+        "#323232",
+        "#4A4A4A",
+        "#262626",
+        "#292929",
+        "#212121",
+        "#FFFFFF"
+      ],
+      "rules": [
+        {
+          "top": 60.67,
+          "thickness": 1.33,
+          "color": "#262626"
+        },
+        {
+          "top": 90.0,
+          "thickness": 1.33,
+          "color": "#262626"
+        },
+        {
+          "top": 757.33,
+          "thickness": 1.33,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "layers-wide.png",
+      "originPx": [
+        2992,
+        913
+      ],
+      "body": [
+        0.67,
+        30.0,
+        563.33,
+        752.67
+      ],
+      "footerInk": [
+        {
+          "label": "链接",
+          "rect": [
+            360.67,
+            766.67,
+            14.0,
+            7.33
+          ]
+        },
+        {
+          "label": "样式",
+          "rect": [
+            390.0,
+            764.0,
+            14.67,
+            14.0
+          ]
+        },
+        {
+          "label": "蒙版",
+          "rect": [
+            416.0,
+            764.67,
+            12.67,
+            10.0
+          ]
+        },
+        {
+          "label": "填充或调整",
+          "rect": [
+            444.0,
+            764.0,
+            14.67,
+            14.0
+          ]
+        },
+        {
+          "label": "组",
+          "rect": [
+            470.0,
+            764.67,
+            12.0,
+            10.67
+          ]
+        },
+        {
+          "label": "新建",
+          "rect": [
+            497.33,
+            764.0,
+            11.33,
+            12.0
+          ]
+        },
+        {
+          "label": "删除",
+          "rect": [
+            524.67,
+            764.0,
+            10.67,
+            12.0
+          ]
+        }
+      ]
+    }
+  ],
+  "menuGroups": [
+    [
+      {
+        "label": "背景图层",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "新建图层",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "新建组",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "复制图层",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "快速导出为PNG",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "导出为",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "新建画板",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "来自图层的画板",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "转换为智能对象",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "遮住所有对象",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "筛选选项",
+        "enabled": true,
+        "checked": false,
+        "submenu": true
+      },
+      {
+        "label": "动画选项",
+        "enabled": true,
+        "checked": false,
+        "submenu": true
+      },
+      {
+        "label": "面板选项",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "关闭",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "关闭选项卡组",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ]
+  ]
+}

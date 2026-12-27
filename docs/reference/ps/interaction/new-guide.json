@@ -1,0 +1,223 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-NEWGUIDE-001",
+      "covers": [
+        "ps:menu/view-5613"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "视图 → 参考线 → 新建参考线",
+      "result": "窗口 433 × 355 物理像素，折算 288.67 × 236.67 px。窗口标题是新参考线。取向选垂直，上方为水平。位置 0 像素，颜色青色，右侧有独立色样。",
+      "screenshot": "new-guide.png"
+    },
+    {
+      "id": "PS-NEWGUIDE-002",
+      "covers": [
+        "ps:menu/view-5613"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        433,
+        355
+      ],
+      "size": [
+        288.67,
+        236.67
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "水平",
+          "rect": [
+            27.33,
+            62.0,
+            84.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "垂直",
+          "rect": [
+            27.33,
+            88.0,
+            83.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "位置",
+          "rect": [
+            27.33,
+            118.67,
+            52.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "位置 0 像素",
+          "rect": [
+            86.0,
+            118.67,
+            50.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "青色",
+          "rect": [
+            27.33,
+            183.33,
+            130.67,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            218.0,
+            46.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            218.0,
+            80.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#4AFFFF",
+        "#262626",
+        "#171717",
+        "#3C3C3C"
+      ],
+      "ink": [
+        {
+          "label": "取向组",
+          "rect": [
+            18.0,
+            41.33,
+            184.67,
+            106.0
+          ]
+        },
+        {
+          "label": "色样",
+          "rect": [
+            161.33,
+            178.0,
+            32.0,
+            32.0
+          ]
+        }
+      ],
+      "screenshot": "new-guide.png",
+      "fields": [
+        {
+          "label": "位置",
+          "display": "0 像素"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 101372
+        },
+        {
+          "color": "#292929",
+          "pixels": 5541
+        },
+        {
+          "color": "#4AFFFF",
+          "pixels": 2186
+        },
+        {
+          "color": "#262626",
+          "pixels": 1446
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 739
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 547
+        },
+        {
+          "color": "#3AFFFF",
+          "pixels": 270
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 231
+        }
+      ]
+    }
+  ]
+}

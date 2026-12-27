@@ -1,0 +1,4673 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "窗口 → 排列（Window → Arrange）。按表中顺序采集。每次增加数量时新建空白 RGB 文档。第一份有普通层和背景层，另五份仅背景层。标签都在 100% 图像缩放下，系统缩放 150%。前两条为标签本身，清单无独立面板 ID。浮动窗口、改顺序拖曳和溢出没测。\n\n主窗口客户区截图 3840 × 2088，以下坐标以其左上角为原点，长宽和位置均除以 1.5。每组上沿到文档区顶端 30 px。按标签分隔线 #212121 的起点计宽，活动底色 #323232，非活动 #262626。文字最亮像素分别为 #E1E1E1 和 #878787。关闭图形与标题分列，按离底色至少 10 级的可见像素包围框量，点击热区和自绘字体字号没看清。缩放框系统回报 Tahoma 12 px。JSON 的 controls 另列文档区、视口、缩放框、横竖滚动条。",
+  "cases": [
+    {
+      "id": "PS-DOCTABS-001",
+      "covers": [],
+      "start": "两层 RGB 测试图",
+      "action": "保留一个文档",
+      "result": "单标签仍占一整行。标题中有当前层名和彩色模式，末尾有未存储星号。",
+      "screenshot": "document-tabs.png"
+    },
+    {
+      "id": "PS-DOCTABS-002",
+      "covers": [],
+      "start": "一份图像激活",
+      "action": "新建第二个文档",
+      "result": "右侧新建的空白文档高亮，首个标签变暗。",
+      "screenshot": "document-tabs-pair.png"
+    },
+    {
+      "id": "PS-DOCTABS-003",
+      "covers": [
+        "ps:menu/window-5935"
+      ],
+      "start": "打开 2 份测试文档",
+      "action": "双联水平 / 2-up Horizontal",
+      "result": "上下两组，活动文档移到上面。",
+      "screenshot": "two-horizontal.png"
+    },
+    {
+      "id": "PS-DOCTABS-004",
+      "covers": [
+        "ps:menu/window-5936"
+      ],
+      "start": "打开 2 份测试文档",
+      "action": "双联垂直 / 2-up Vertical",
+      "result": "左右两组，活动文档在左。",
+      "screenshot": "two-vertical.png"
+    },
+    {
+      "id": "PS-DOCTABS-005",
+      "covers": [
+        "ps:menu/window-5998"
+      ],
+      "start": "打开 2 份测试文档",
+      "action": "将所有内容合并到选项卡中 / Consolidate All to Tabs",
+      "result": "合并后活动标签从原先第二位变成第一位。",
+      "screenshot": "document-tabs-joined.png"
+    },
+    {
+      "id": "PS-DOCTABS-006",
+      "covers": [
+        "ps:menu/window-5937"
+      ],
+      "start": "打开 3 份测试文档",
+      "action": "三联水平 / 3-up Horizontal",
+      "result": "三个横向长条，纵向依次排列。",
+      "screenshot": "three-horizontal.png"
+    },
+    {
+      "id": "PS-DOCTABS-007",
+      "covers": [
+        "ps:menu/window-5938"
+      ],
+      "start": "打开 3 份测试文档",
+      "action": "三联垂直 / 3-up Vertical",
+      "result": "三列，第一列稍宽。",
+      "screenshot": "three-vertical.png"
+    },
+    {
+      "id": "PS-DOCTABS-008",
+      "covers": [
+        "ps:menu/window-5939"
+      ],
+      "start": "打开 3 份测试文档",
+      "action": "三联堆积 / 3-up Stacked",
+      "result": "左一整列，右上下两行。",
+      "screenshot": "three-stacked.png"
+    },
+    {
+      "id": "PS-DOCTABS-009",
+      "covers": [
+        "ps:menu/window-5940"
+      ],
+      "start": "打开 4 份测试文档",
+      "action": "四联 / 4-up",
+      "result": "两列各两行。左侧横缝比右侧低 2 px。",
+      "screenshot": "four-up.png"
+    },
+    {
+      "id": "PS-DOCTABS-010",
+      "covers": [
+        "ps:menu/window-5941"
+      ],
+      "start": "打开 6 份测试文档",
+      "action": "六联 / 6-up",
+      "result": "三列各两行。左侧横缝比另两列低 2 px。",
+      "screenshot": "six-up.png"
+    },
+    {
+      "id": "PS-DOCTABS-011",
+      "covers": [
+        "ps:menu/window-5933"
+      ],
+      "start": "打开 6 份测试文档",
+      "action": "全部垂直拼贴 / Tile All Vertically",
+      "result": "六列。每列都有各自的滚动条和缩放输入框。",
+      "screenshot": "tile-vertical.png"
+    },
+    {
+      "id": "PS-DOCTABS-012",
+      "covers": [
+        "ps:menu/window-5934"
+      ],
+      "start": "打开 6 份测试文档",
+      "action": "全部水平拼贴 / Tile All Horizontally",
+      "result": "六行。最后一行比第一行高 2 px。",
+      "screenshot": "tile-horizontal.png"
+    },
+    {
+      "id": "PS-DOCTABS-013",
+      "covers": [
+        "ps:menu/window-5998"
+      ],
+      "start": "打开 6 份测试文档",
+      "action": "将所有内容合并到选项卡中 / Consolidate All to Tabs",
+      "result": "六标签在一行，左一激活。原始含图层名标签排到第二。",
+      "screenshot": "document-tabs-six.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        3840,
+        2088
+      ],
+      "size": [
+        2560.0,
+        1392.0
+      ],
+      "controls": [
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            41.33,
+            62.67,
+            2402.0,
+            1329.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            42.0,
+            92.67,
+            2400.0,
+            1298.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            42.0,
+            92.67,
+            2384.0,
+            1282.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            42.67,
+            1376.0,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            274.0,
+            1375.33,
+            2152.0,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            2426.0,
+            92.67,
+            16.0,
+            1282.0
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#191919",
+        "#FFFFFF",
+        "#323232",
+        "#262626",
+        "#292929",
+        "#0D66D0",
+        "#3669AD"
+      ],
+      "screenshot": "document-tabs.png",
+      "ink": [
+        {
+          "label": "活动标签 1 标题",
+          "rect": [
+            53.33,
+            72.0,
+            216.67,
+            12.0
+          ],
+          "peak": "#E1E1E1"
+        },
+        {
+          "label": "活动标签 1 关闭",
+          "rect": [
+            278.67,
+            75.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        }
+      ],
+      "containers": [
+        {
+          "label": "活动标签 1",
+          "rect": [
+            41.33,
+            62.67,
+            254.0,
+            30.0
+          ],
+          "fill": "#323232",
+          "active": true
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        3840,
+        2088
+      ],
+      "size": [
+        2560.0,
+        1392.0
+      ],
+      "controls": [
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            41.33,
+            62.67,
+            2402.0,
+            1329.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            42.0,
+            92.67,
+            2400.0,
+            1298.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            42.0,
+            92.67,
+            2384.0,
+            1282.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            42.67,
+            1376.0,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            274.0,
+            1375.33,
+            2152.0,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            2426.0,
+            92.67,
+            16.0,
+            1282.0
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#191919",
+        "#323232",
+        "#FFFFFF",
+        "#262626",
+        "#0D66D0",
+        "#292929",
+        "#474747"
+      ],
+      "screenshot": "document-tabs-pair.png",
+      "ink": [
+        {
+          "label": "非活动标签 1 标题",
+          "rect": [
+            53.33,
+            72.0,
+            216.67,
+            12.0
+          ],
+          "peak": "#878787"
+        },
+        {
+          "label": "非活动标签 1 关闭",
+          "rect": [
+            278.67,
+            75.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        },
+        {
+          "label": "活动标签 2 标题",
+          "rect": [
+            307.33,
+            72.0,
+            156.0,
+            12.0
+          ],
+          "peak": "#E1E1E1"
+        },
+        {
+          "label": "活动标签 2 关闭",
+          "rect": [
+            471.33,
+            75.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        }
+      ],
+      "containers": [
+        {
+          "label": "非活动标签 1",
+          "rect": [
+            41.33,
+            62.67,
+            254.0,
+            30.0
+          ],
+          "fill": "#262626",
+          "active": false
+        },
+        {
+          "label": "活动标签 2",
+          "rect": [
+            295.33,
+            62.67,
+            193.33,
+            30.0
+          ],
+          "fill": "#323232",
+          "active": true
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        3840,
+        2088
+      ],
+      "size": [
+        2560.0,
+        1392.0
+      ],
+      "controls": [
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            41.33,
+            726.67,
+            2402.0,
+            665.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            42.0,
+            756.67,
+            2400.0,
+            634.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            42.0,
+            756.67,
+            2384.0,
+            618.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            42.67,
+            1376.0,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            274.0,
+            1375.33,
+            2152.0,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            2426.0,
+            756.67,
+            16.0,
+            618.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            41.33,
+            62.67,
+            2402.0,
+            663.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            42.0,
+            92.67,
+            2400.0,
+            632.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            42.0,
+            92.67,
+            2384.0,
+            616.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            42.67,
+            710.0,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            274.0,
+            709.33,
+            2152.0,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            2426.0,
+            92.67,
+            16.0,
+            616.67
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#191919",
+        "#FFFFFF",
+        "#323232",
+        "#262626",
+        "#292929",
+        "#0D66D0",
+        "#474747"
+      ],
+      "screenshot": "two-horizontal.png",
+      "ink": [
+        {
+          "label": "活动标签 1 标题",
+          "rect": [
+            53.33,
+            72.0,
+            156.0,
+            12.0
+          ],
+          "peak": "#E1E1E1"
+        },
+        {
+          "label": "活动标签 1 关闭",
+          "rect": [
+            217.33,
+            75.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        },
+        {
+          "label": "非活动标签 2 标题",
+          "rect": [
+            53.33,
+            736.0,
+            216.67,
+            12.0
+          ],
+          "peak": "#878787"
+        },
+        {
+          "label": "非活动标签 2 关闭",
+          "rect": [
+            278.67,
+            739.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        }
+      ],
+      "containers": [
+        {
+          "label": "活动标签 1",
+          "rect": [
+            41.33,
+            62.67,
+            193.33,
+            30.0
+          ],
+          "fill": "#323232",
+          "active": true
+        },
+        {
+          "label": "非活动标签 2",
+          "rect": [
+            41.33,
+            726.67,
+            254.0,
+            30.0
+          ],
+          "fill": "#262626",
+          "active": false
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        3840,
+        2088
+      ],
+      "size": [
+        2560.0,
+        1392.0
+      ],
+      "controls": [
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            1243.33,
+            62.67,
+            1200.0,
+            1329.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            1244.0,
+            92.67,
+            1198.0,
+            1298.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            1244.0,
+            92.67,
+            1182.0,
+            1282.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            1244.67,
+            1376.0,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            1476.0,
+            1375.33,
+            950.0,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            2426.0,
+            92.67,
+            16.0,
+            1282.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            41.33,
+            62.67,
+            1201.33,
+            1329.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            42.0,
+            92.67,
+            1199.33,
+            1298.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            42.0,
+            92.67,
+            1183.33,
+            1282.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            42.67,
+            1376.0,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            274.0,
+            1375.33,
+            951.33,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            1225.33,
+            92.67,
+            16.0,
+            1282.0
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#191919",
+        "#FFFFFF",
+        "#323232",
+        "#262626",
+        "#292929",
+        "#0D66D0",
+        "#3669AD"
+      ],
+      "screenshot": "two-vertical.png",
+      "ink": [
+        {
+          "label": "活动标签 1 标题",
+          "rect": [
+            53.33,
+            72.0,
+            156.0,
+            12.0
+          ],
+          "peak": "#E1E1E1"
+        },
+        {
+          "label": "活动标签 1 关闭",
+          "rect": [
+            217.33,
+            75.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        },
+        {
+          "label": "非活动标签 2 标题",
+          "rect": [
+            1255.33,
+            72.0,
+            216.67,
+            12.0
+          ],
+          "peak": "#878787"
+        },
+        {
+          "label": "非活动标签 2 关闭",
+          "rect": [
+            1480.67,
+            75.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        }
+      ],
+      "containers": [
+        {
+          "label": "活动标签 1",
+          "rect": [
+            41.33,
+            62.67,
+            193.33,
+            30.0
+          ],
+          "fill": "#323232",
+          "active": true
+        },
+        {
+          "label": "非活动标签 2",
+          "rect": [
+            1243.33,
+            62.67,
+            254.0,
+            30.0
+          ],
+          "fill": "#262626",
+          "active": false
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        3840,
+        2088
+      ],
+      "size": [
+        2560.0,
+        1392.0
+      ],
+      "controls": [
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            41.33,
+            62.67,
+            2402.0,
+            1329.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            42.0,
+            92.67,
+            2400.0,
+            1298.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            42.0,
+            92.67,
+            2384.0,
+            1282.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            42.67,
+            1376.0,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            274.0,
+            1375.33,
+            2152.0,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            2426.0,
+            92.67,
+            16.0,
+            1282.0
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#191919",
+        "#323232",
+        "#FFFFFF",
+        "#262626",
+        "#0D66D0",
+        "#292929",
+        "#474747"
+      ],
+      "screenshot": "document-tabs-joined.png",
+      "ink": [
+        {
+          "label": "活动标签 1 标题",
+          "rect": [
+            53.33,
+            72.0,
+            156.0,
+            12.0
+          ],
+          "peak": "#E1E1E1"
+        },
+        {
+          "label": "活动标签 1 关闭",
+          "rect": [
+            217.33,
+            75.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        },
+        {
+          "label": "非活动标签 2 标题",
+          "rect": [
+            246.0,
+            72.0,
+            217.33,
+            12.0
+          ],
+          "peak": "#878787"
+        },
+        {
+          "label": "非活动标签 2 关闭",
+          "rect": [
+            471.33,
+            75.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        }
+      ],
+      "containers": [
+        {
+          "label": "活动标签 1",
+          "rect": [
+            41.33,
+            62.67,
+            193.33,
+            30.0
+          ],
+          "fill": "#323232",
+          "active": true
+        },
+        {
+          "label": "非活动标签 2",
+          "rect": [
+            234.67,
+            62.67,
+            254.0,
+            30.0
+          ],
+          "fill": "#262626",
+          "active": false
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        3840,
+        2088
+      ],
+      "size": [
+        2560.0,
+        1392.0
+      ],
+      "controls": [
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            41.33,
+            949.33,
+            2402.0,
+            442.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            42.0,
+            979.33,
+            2400.0,
+            412.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            42.0,
+            979.33,
+            2384.0,
+            396.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            42.67,
+            1376.0,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            274.0,
+            1375.33,
+            2152.0,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            2426.0,
+            979.33,
+            16.0,
+            396.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            41.33,
+            506.0,
+            2402.0,
+            442.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            42.0,
+            536.0,
+            2400.0,
+            412.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            42.0,
+            536.0,
+            2384.0,
+            396.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            42.67,
+            932.67,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            274.0,
+            932.0,
+            2152.0,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            2426.0,
+            536.0,
+            16.0,
+            396.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            41.33,
+            62.67,
+            2402.0,
+            442.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            42.0,
+            92.67,
+            2400.0,
+            412.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            42.0,
+            92.67,
+            2384.0,
+            396.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            42.67,
+            489.33,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            274.0,
+            488.67,
+            2152.0,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            2426.0,
+            92.67,
+            16.0,
+            396.0
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#191919",
+        "#FFFFFF",
+        "#323232",
+        "#262626",
+        "#292929",
+        "#474747",
+        "#0D66D0"
+      ],
+      "screenshot": "three-horizontal.png",
+      "ink": [
+        {
+          "label": "活动标签 1 标题",
+          "rect": [
+            53.33,
+            72.0,
+            156.0,
+            12.0
+          ],
+          "peak": "#E1E1E1"
+        },
+        {
+          "label": "活动标签 1 关闭",
+          "rect": [
+            217.33,
+            75.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        },
+        {
+          "label": "非活动标签 2 标题",
+          "rect": [
+            53.33,
+            515.33,
+            216.67,
+            12.0
+          ],
+          "peak": "#878787"
+        },
+        {
+          "label": "非活动标签 2 关闭",
+          "rect": [
+            278.67,
+            518.67,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        },
+        {
+          "label": "非活动标签 3 标题",
+          "rect": [
+            53.33,
+            958.67,
+            156.0,
+            12.0
+          ],
+          "peak": "#878787"
+        },
+        {
+          "label": "非活动标签 3 关闭",
+          "rect": [
+            217.33,
+            962.0,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        }
+      ],
+      "containers": [
+        {
+          "label": "活动标签 1",
+          "rect": [
+            41.33,
+            62.67,
+            193.33,
+            30.0
+          ],
+          "fill": "#323232",
+          "active": true
+        },
+        {
+          "label": "非活动标签 2",
+          "rect": [
+            41.33,
+            506.0,
+            254.0,
+            30.0
+          ],
+          "fill": "#262626",
+          "active": false
+        },
+        {
+          "label": "非活动标签 3",
+          "rect": [
+            41.33,
+            949.33,
+            193.33,
+            30.0
+          ],
+          "fill": "#262626",
+          "active": false
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        3840,
+        2088
+      ],
+      "size": [
+        2560.0,
+        1392.0
+      ],
+      "controls": [
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            1644.0,
+            62.67,
+            799.33,
+            1329.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            1644.67,
+            92.67,
+            797.33,
+            1298.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            1644.67,
+            92.67,
+            781.33,
+            1282.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            1645.33,
+            1376.0,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            1876.67,
+            1375.33,
+            548.67,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            2426.0,
+            92.67,
+            16.0,
+            1282.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            844.0,
+            62.67,
+            799.33,
+            1329.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            844.67,
+            92.67,
+            797.33,
+            1298.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            844.67,
+            92.67,
+            781.33,
+            1282.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            845.33,
+            1376.0,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            1076.67,
+            1375.33,
+            548.67,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            1626.0,
+            92.67,
+            16.0,
+            1282.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            41.33,
+            62.67,
+            802.0,
+            1329.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            42.0,
+            92.67,
+            800.0,
+            1298.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            42.0,
+            92.67,
+            784.0,
+            1282.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            42.67,
+            1376.0,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            274.0,
+            1375.33,
+            552.0,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            826.0,
+            92.67,
+            16.0,
+            1282.0
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#191919",
+        "#FFFFFF",
+        "#323232",
+        "#262626",
+        "#292929",
+        "#0D66D0",
+        "#3669AD"
+      ],
+      "screenshot": "three-vertical.png",
+      "ink": [
+        {
+          "label": "活动标签 1 标题",
+          "rect": [
+            53.33,
+            72.0,
+            156.0,
+            12.0
+          ],
+          "peak": "#E1E1E1"
+        },
+        {
+          "label": "活动标签 1 关闭",
+          "rect": [
+            217.33,
+            75.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        },
+        {
+          "label": "非活动标签 2 标题",
+          "rect": [
+            856.0,
+            72.0,
+            216.67,
+            12.0
+          ],
+          "peak": "#878787"
+        },
+        {
+          "label": "非活动标签 2 关闭",
+          "rect": [
+            1081.33,
+            75.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        },
+        {
+          "label": "非活动标签 3 标题",
+          "rect": [
+            1656.0,
+            72.0,
+            156.0,
+            12.0
+          ],
+          "peak": "#878787"
+        },
+        {
+          "label": "非活动标签 3 关闭",
+          "rect": [
+            1820.0,
+            75.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        }
+      ],
+      "containers": [
+        {
+          "label": "活动标签 1",
+          "rect": [
+            41.33,
+            62.67,
+            193.33,
+            30.0
+          ],
+          "fill": "#323232",
+          "active": true
+        },
+        {
+          "label": "非活动标签 2",
+          "rect": [
+            844.0,
+            62.67,
+            254.0,
+            30.0
+          ],
+          "fill": "#262626",
+          "active": false
+        },
+        {
+          "label": "非活动标签 3",
+          "rect": [
+            1644.0,
+            62.67,
+            193.33,
+            30.0
+          ],
+          "fill": "#262626",
+          "active": false
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        3840,
+        2088
+      ],
+      "size": [
+        2560.0,
+        1392.0
+      ],
+      "controls": [
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            1243.33,
+            726.67,
+            1200.0,
+            665.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            1244.0,
+            756.67,
+            1198.0,
+            634.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            1244.0,
+            756.67,
+            1182.0,
+            618.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            1244.67,
+            1376.0,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            1476.0,
+            1375.33,
+            950.0,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            2426.0,
+            756.67,
+            16.0,
+            618.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            1243.33,
+            62.67,
+            1200.0,
+            663.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            1244.0,
+            92.67,
+            1198.0,
+            632.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            1244.0,
+            92.67,
+            1182.0,
+            616.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            1244.67,
+            710.0,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            1476.0,
+            709.33,
+            950.0,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            2426.0,
+            92.67,
+            16.0,
+            616.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            41.33,
+            62.67,
+            1201.33,
+            1329.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            42.0,
+            92.67,
+            1199.33,
+            1298.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            42.0,
+            92.67,
+            1183.33,
+            1282.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            42.67,
+            1376.0,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            274.0,
+            1375.33,
+            951.33,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            1225.33,
+            92.67,
+            16.0,
+            1282.0
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#191919",
+        "#FFFFFF",
+        "#323232",
+        "#262626",
+        "#292929",
+        "#0D66D0",
+        "#3669AD"
+      ],
+      "screenshot": "three-stacked.png",
+      "ink": [
+        {
+          "label": "活动标签 1 标题",
+          "rect": [
+            53.33,
+            72.0,
+            156.0,
+            12.0
+          ],
+          "peak": "#E1E1E1"
+        },
+        {
+          "label": "活动标签 1 关闭",
+          "rect": [
+            217.33,
+            75.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        },
+        {
+          "label": "非活动标签 2 标题",
+          "rect": [
+            1255.33,
+            72.0,
+            216.67,
+            12.0
+          ],
+          "peak": "#878787"
+        },
+        {
+          "label": "非活动标签 2 关闭",
+          "rect": [
+            1480.67,
+            75.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        },
+        {
+          "label": "非活动标签 3 标题",
+          "rect": [
+            1255.33,
+            736.0,
+            156.0,
+            12.0
+          ],
+          "peak": "#878787"
+        },
+        {
+          "label": "非活动标签 3 关闭",
+          "rect": [
+            1419.33,
+            739.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        }
+      ],
+      "containers": [
+        {
+          "label": "活动标签 1",
+          "rect": [
+            41.33,
+            62.67,
+            193.33,
+            30.0
+          ],
+          "fill": "#323232",
+          "active": true
+        },
+        {
+          "label": "非活动标签 2",
+          "rect": [
+            1243.33,
+            62.67,
+            254.0,
+            30.0
+          ],
+          "fill": "#262626",
+          "active": false
+        },
+        {
+          "label": "非活动标签 3",
+          "rect": [
+            1243.33,
+            726.67,
+            193.33,
+            30.0
+          ],
+          "fill": "#262626",
+          "active": false
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        3840,
+        2088
+      ],
+      "size": [
+        2560.0,
+        1392.0
+      ],
+      "controls": [
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            1243.33,
+            726.67,
+            1200.0,
+            665.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            1244.0,
+            756.67,
+            1198.0,
+            634.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            1244.0,
+            756.67,
+            1182.0,
+            618.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            1244.67,
+            1376.0,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            1476.0,
+            1375.33,
+            950.0,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            2426.0,
+            756.67,
+            16.0,
+            618.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            1243.33,
+            62.67,
+            1200.0,
+            663.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            1244.0,
+            92.67,
+            1198.0,
+            632.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            1244.0,
+            92.67,
+            1182.0,
+            616.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            1244.67,
+            710.0,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            1476.0,
+            709.33,
+            950.0,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            2426.0,
+            92.67,
+            16.0,
+            616.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            41.33,
+            728.67,
+            1201.33,
+            663.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            42.0,
+            758.67,
+            1199.33,
+            632.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            42.0,
+            758.67,
+            1183.33,
+            616.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            42.67,
+            1376.0,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            274.0,
+            1375.33,
+            951.33,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            1225.33,
+            758.67,
+            16.0,
+            616.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            41.33,
+            62.67,
+            1201.33,
+            665.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            42.0,
+            92.67,
+            1199.33,
+            634.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            42.0,
+            92.67,
+            1183.33,
+            618.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            42.67,
+            712.0,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            274.0,
+            711.33,
+            951.33,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            1225.33,
+            92.67,
+            16.0,
+            618.67
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#191919",
+        "#FFFFFF",
+        "#323232",
+        "#262626",
+        "#292929",
+        "#0D66D0",
+        "#474747"
+      ],
+      "screenshot": "four-up.png",
+      "ink": [
+        {
+          "label": "活动标签 1 标题",
+          "rect": [
+            53.33,
+            72.0,
+            156.0,
+            12.0
+          ],
+          "peak": "#E1E1E1"
+        },
+        {
+          "label": "活动标签 1 关闭",
+          "rect": [
+            217.33,
+            75.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        },
+        {
+          "label": "非活动标签 2 标题",
+          "rect": [
+            1255.33,
+            72.0,
+            156.0,
+            12.0
+          ],
+          "peak": "#878787"
+        },
+        {
+          "label": "非活动标签 2 关闭",
+          "rect": [
+            1419.33,
+            75.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        },
+        {
+          "label": "非活动标签 3 标题",
+          "rect": [
+            1255.33,
+            736.0,
+            156.0,
+            12.0
+          ],
+          "peak": "#878787"
+        },
+        {
+          "label": "非活动标签 3 关闭",
+          "rect": [
+            1419.33,
+            739.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        },
+        {
+          "label": "非活动标签 4 标题",
+          "rect": [
+            53.33,
+            738.0,
+            216.67,
+            12.0
+          ],
+          "peak": "#878787"
+        },
+        {
+          "label": "非活动标签 4 关闭",
+          "rect": [
+            278.67,
+            741.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        }
+      ],
+      "containers": [
+        {
+          "label": "活动标签 1",
+          "rect": [
+            41.33,
+            62.67,
+            193.33,
+            30.0
+          ],
+          "fill": "#323232",
+          "active": true
+        },
+        {
+          "label": "非活动标签 2",
+          "rect": [
+            1243.33,
+            62.67,
+            193.33,
+            30.0
+          ],
+          "fill": "#262626",
+          "active": false
+        },
+        {
+          "label": "非活动标签 3",
+          "rect": [
+            1243.33,
+            726.67,
+            193.33,
+            30.0
+          ],
+          "fill": "#262626",
+          "active": false
+        },
+        {
+          "label": "非活动标签 4",
+          "rect": [
+            41.33,
+            728.67,
+            254.0,
+            30.0
+          ],
+          "fill": "#262626",
+          "active": false
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        3840,
+        2088
+      ],
+      "size": [
+        2560.0,
+        1392.0
+      ],
+      "controls": [
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            1644.0,
+            726.67,
+            799.33,
+            665.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            1644.67,
+            756.67,
+            797.33,
+            634.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            1644.67,
+            756.67,
+            781.33,
+            618.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            1645.33,
+            1376.0,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            1876.67,
+            1375.33,
+            548.67,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            2426.0,
+            756.67,
+            16.0,
+            618.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            1644.0,
+            62.67,
+            799.33,
+            663.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            1644.67,
+            92.67,
+            797.33,
+            632.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            1644.67,
+            92.67,
+            781.33,
+            616.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            1645.33,
+            710.0,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            1876.67,
+            709.33,
+            548.67,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            2426.0,
+            92.67,
+            16.0,
+            616.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            844.0,
+            726.67,
+            799.33,
+            665.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            844.67,
+            756.67,
+            797.33,
+            634.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            844.67,
+            756.67,
+            781.33,
+            618.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            845.33,
+            1376.0,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            1076.67,
+            1375.33,
+            548.67,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            1626.0,
+            756.67,
+            16.0,
+            618.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            844.0,
+            62.67,
+            799.33,
+            663.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            844.67,
+            92.67,
+            797.33,
+            632.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            844.67,
+            92.67,
+            781.33,
+            616.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            845.33,
+            710.0,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            1076.67,
+            709.33,
+            548.67,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            1626.0,
+            92.67,
+            16.0,
+            616.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            41.33,
+            728.67,
+            802.0,
+            663.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            42.0,
+            758.67,
+            800.0,
+            632.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            42.0,
+            758.67,
+            784.0,
+            616.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            42.67,
+            1376.0,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            274.0,
+            1375.33,
+            552.0,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            826.0,
+            758.67,
+            16.0,
+            616.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            41.33,
+            62.67,
+            802.0,
+            665.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            42.0,
+            92.67,
+            800.0,
+            634.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            42.0,
+            92.67,
+            784.0,
+            618.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            42.67,
+            712.0,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            274.0,
+            711.33,
+            552.0,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            826.0,
+            92.67,
+            16.0,
+            618.67
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#191919",
+        "#FFFFFF",
+        "#323232",
+        "#262626",
+        "#292929",
+        "#0D66D0",
+        "#474747"
+      ],
+      "screenshot": "six-up.png",
+      "ink": [
+        {
+          "label": "活动标签 1 标题",
+          "rect": [
+            53.33,
+            72.0,
+            156.0,
+            12.0
+          ],
+          "peak": "#E1E1E1"
+        },
+        {
+          "label": "活动标签 1 关闭",
+          "rect": [
+            217.33,
+            75.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        },
+        {
+          "label": "非活动标签 2 标题",
+          "rect": [
+            856.0,
+            72.0,
+            156.0,
+            12.0
+          ],
+          "peak": "#878787"
+        },
+        {
+          "label": "非活动标签 2 关闭",
+          "rect": [
+            1020.0,
+            75.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        },
+        {
+          "label": "非活动标签 3 标题",
+          "rect": [
+            1656.0,
+            72.0,
+            156.0,
+            12.0
+          ],
+          "peak": "#878787"
+        },
+        {
+          "label": "非活动标签 3 关闭",
+          "rect": [
+            1820.0,
+            75.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        },
+        {
+          "label": "非活动标签 4 标题",
+          "rect": [
+            856.0,
+            736.0,
+            156.0,
+            12.0
+          ],
+          "peak": "#878787"
+        },
+        {
+          "label": "非活动标签 4 关闭",
+          "rect": [
+            1020.0,
+            739.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        },
+        {
+          "label": "非活动标签 5 标题",
+          "rect": [
+            1656.0,
+            736.0,
+            156.0,
+            12.0
+          ],
+          "peak": "#878787"
+        },
+        {
+          "label": "非活动标签 5 关闭",
+          "rect": [
+            1820.0,
+            739.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        },
+        {
+          "label": "非活动标签 6 标题",
+          "rect": [
+            53.33,
+            738.0,
+            216.67,
+            12.0
+          ],
+          "peak": "#878787"
+        },
+        {
+          "label": "非活动标签 6 关闭",
+          "rect": [
+            278.67,
+            741.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        }
+      ],
+      "containers": [
+        {
+          "label": "活动标签 1",
+          "rect": [
+            41.33,
+            62.67,
+            193.33,
+            30.0
+          ],
+          "fill": "#323232",
+          "active": true
+        },
+        {
+          "label": "非活动标签 2",
+          "rect": [
+            844.0,
+            62.67,
+            193.33,
+            30.0
+          ],
+          "fill": "#262626",
+          "active": false
+        },
+        {
+          "label": "非活动标签 3",
+          "rect": [
+            1644.0,
+            62.67,
+            193.33,
+            30.0
+          ],
+          "fill": "#262626",
+          "active": false
+        },
+        {
+          "label": "非活动标签 4",
+          "rect": [
+            844.0,
+            726.67,
+            193.33,
+            30.0
+          ],
+          "fill": "#262626",
+          "active": false
+        },
+        {
+          "label": "非活动标签 5",
+          "rect": [
+            1644.0,
+            726.67,
+            193.33,
+            30.0
+          ],
+          "fill": "#262626",
+          "active": false
+        },
+        {
+          "label": "非活动标签 6",
+          "rect": [
+            41.33,
+            728.67,
+            254.0,
+            30.0
+          ],
+          "fill": "#262626",
+          "active": false
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        3840,
+        2088
+      ],
+      "size": [
+        2560.0,
+        1392.0
+      ],
+      "controls": [
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            2044.0,
+            62.67,
+            399.33,
+            1329.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            2044.67,
+            92.67,
+            397.33,
+            1298.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            2044.67,
+            92.67,
+            381.33,
+            1282.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            2045.33,
+            1376.0,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            2091.33,
+            1375.33,
+            334.0,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            2426.0,
+            92.67,
+            16.0,
+            1282.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            1644.0,
+            62.67,
+            399.33,
+            1329.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            1644.67,
+            92.67,
+            397.33,
+            1298.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            1644.67,
+            92.67,
+            381.33,
+            1282.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            1645.33,
+            1376.0,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            1691.33,
+            1375.33,
+            334.0,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            2026.0,
+            92.67,
+            16.0,
+            1282.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            1244.0,
+            62.67,
+            399.33,
+            1329.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            1244.67,
+            92.67,
+            397.33,
+            1298.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            1244.67,
+            92.67,
+            381.33,
+            1282.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            1245.33,
+            1376.0,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            1291.33,
+            1375.33,
+            334.0,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            1626.0,
+            92.67,
+            16.0,
+            1282.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            844.0,
+            62.67,
+            399.33,
+            1329.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            844.67,
+            92.67,
+            397.33,
+            1298.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            844.67,
+            92.67,
+            381.33,
+            1282.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            845.33,
+            1376.0,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            891.33,
+            1375.33,
+            334.0,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            1226.0,
+            92.67,
+            16.0,
+            1282.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            444.0,
+            62.67,
+            399.33,
+            1329.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            444.67,
+            92.67,
+            397.33,
+            1298.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            444.67,
+            92.67,
+            381.33,
+            1282.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            445.33,
+            1376.0,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            491.33,
+            1375.33,
+            334.0,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            826.0,
+            92.67,
+            16.0,
+            1282.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            41.33,
+            62.67,
+            402.0,
+            1329.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            42.0,
+            92.67,
+            400.0,
+            1298.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            42.0,
+            92.67,
+            384.0,
+            1282.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            42.67,
+            1376.0,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            88.67,
+            1375.33,
+            336.67,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            426.0,
+            92.67,
+            16.0,
+            1282.0
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#191919",
+        "#FFFFFF",
+        "#323232",
+        "#292929",
+        "#262626",
+        "#474747",
+        "#0D66D0"
+      ],
+      "screenshot": "tile-vertical.png",
+      "ink": [
+        {
+          "label": "活动标签 1 标题",
+          "rect": [
+            53.33,
+            72.0,
+            156.0,
+            12.0
+          ],
+          "peak": "#E1E1E1"
+        },
+        {
+          "label": "活动标签 1 关闭",
+          "rect": [
+            217.33,
+            75.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        },
+        {
+          "label": "非活动标签 2 标题",
+          "rect": [
+            456.0,
+            72.0,
+            216.67,
+            12.0
+          ],
+          "peak": "#878787"
+        },
+        {
+          "label": "非活动标签 2 关闭",
+          "rect": [
+            681.33,
+            75.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        },
+        {
+          "label": "非活动标签 3 标题",
+          "rect": [
+            856.0,
+            72.0,
+            156.0,
+            12.0
+          ],
+          "peak": "#878787"
+        },
+        {
+          "label": "非活动标签 3 关闭",
+          "rect": [
+            1020.0,
+            75.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        },
+        {
+          "label": "非活动标签 4 标题",
+          "rect": [
+            1256.0,
+            72.0,
+            156.0,
+            12.0
+          ],
+          "peak": "#878787"
+        },
+        {
+          "label": "非活动标签 4 关闭",
+          "rect": [
+            1420.0,
+            75.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        },
+        {
+          "label": "非活动标签 5 标题",
+          "rect": [
+            1656.0,
+            72.0,
+            156.0,
+            12.0
+          ],
+          "peak": "#878787"
+        },
+        {
+          "label": "非活动标签 5 关闭",
+          "rect": [
+            1820.0,
+            75.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        },
+        {
+          "label": "非活动标签 6 标题",
+          "rect": [
+            2056.0,
+            72.0,
+            156.0,
+            12.0
+          ],
+          "peak": "#878787"
+        },
+        {
+          "label": "非活动标签 6 关闭",
+          "rect": [
+            2220.0,
+            75.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        }
+      ],
+      "containers": [
+        {
+          "label": "活动标签 1",
+          "rect": [
+            41.33,
+            62.67,
+            193.33,
+            30.0
+          ],
+          "fill": "#323232",
+          "active": true
+        },
+        {
+          "label": "非活动标签 2",
+          "rect": [
+            444.0,
+            62.67,
+            254.0,
+            30.0
+          ],
+          "fill": "#262626",
+          "active": false
+        },
+        {
+          "label": "非活动标签 3",
+          "rect": [
+            844.0,
+            62.67,
+            193.33,
+            30.0
+          ],
+          "fill": "#262626",
+          "active": false
+        },
+        {
+          "label": "非活动标签 4",
+          "rect": [
+            1244.0,
+            62.67,
+            193.33,
+            30.0
+          ],
+          "fill": "#262626",
+          "active": false
+        },
+        {
+          "label": "非活动标签 5",
+          "rect": [
+            1644.0,
+            62.67,
+            193.33,
+            30.0
+          ],
+          "fill": "#262626",
+          "active": false
+        },
+        {
+          "label": "非活动标签 6",
+          "rect": [
+            2044.0,
+            62.67,
+            193.33,
+            30.0
+          ],
+          "fill": "#262626",
+          "active": false
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        3840,
+        2088
+      ],
+      "size": [
+        2560.0,
+        1392.0
+      ],
+      "controls": [
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            41.33,
+            1169.33,
+            2402.0,
+            222.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            42.0,
+            1199.33,
+            2400.0,
+            192.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            42.0,
+            1199.33,
+            2384.0,
+            176.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            42.67,
+            1376.0,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            274.0,
+            1375.33,
+            2152.0,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            2426.0,
+            1199.33,
+            16.0,
+            176.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            41.33,
+            948.0,
+            2402.0,
+            220.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            42.0,
+            978.0,
+            2400.0,
+            190.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            42.0,
+            978.0,
+            2384.0,
+            174.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            42.67,
+            1152.67,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            274.0,
+            1152.0,
+            2152.0,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            2426.0,
+            978.0,
+            16.0,
+            174.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            41.33,
+            726.67,
+            2402.0,
+            220.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            42.0,
+            756.67,
+            2400.0,
+            190.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            42.0,
+            756.67,
+            2384.0,
+            174.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            42.67,
+            931.33,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            274.0,
+            930.67,
+            2152.0,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            2426.0,
+            756.67,
+            16.0,
+            174.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            41.33,
+            505.33,
+            2402.0,
+            220.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            42.0,
+            535.33,
+            2400.0,
+            190.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            42.0,
+            535.33,
+            2384.0,
+            174.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            42.67,
+            710.0,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            274.0,
+            709.33,
+            2152.0,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            2426.0,
+            535.33,
+            16.0,
+            174.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            41.33,
+            284.0,
+            2402.0,
+            220.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            42.0,
+            314.0,
+            2400.0,
+            190.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            42.0,
+            314.0,
+            2384.0,
+            174.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            42.67,
+            488.67,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            274.0,
+            488.0,
+            2152.0,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            2426.0,
+            314.0,
+            16.0,
+            174.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            41.33,
+            62.67,
+            2402.0,
+            220.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            42.0,
+            92.67,
+            2400.0,
+            190.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            42.0,
+            92.67,
+            2384.0,
+            174.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            42.67,
+            267.33,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            274.0,
+            266.67,
+            2152.0,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            2426.0,
+            92.67,
+            16.0,
+            174.0
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#191919",
+        "#FFFFFF",
+        "#262626",
+        "#323232",
+        "#292929",
+        "#474747",
+        "#212121"
+      ],
+      "screenshot": "tile-horizontal.png",
+      "ink": [
+        {
+          "label": "活动标签 1 标题",
+          "rect": [
+            53.33,
+            72.0,
+            156.0,
+            12.0
+          ],
+          "peak": "#E1E1E1"
+        },
+        {
+          "label": "活动标签 1 关闭",
+          "rect": [
+            217.33,
+            75.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        },
+        {
+          "label": "非活动标签 2 标题",
+          "rect": [
+            53.33,
+            293.33,
+            216.67,
+            12.0
+          ],
+          "peak": "#878787"
+        },
+        {
+          "label": "非活动标签 2 关闭",
+          "rect": [
+            278.67,
+            296.67,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        },
+        {
+          "label": "非活动标签 3 标题",
+          "rect": [
+            53.33,
+            514.67,
+            156.0,
+            12.0
+          ],
+          "peak": "#878787"
+        },
+        {
+          "label": "非活动标签 3 关闭",
+          "rect": [
+            217.33,
+            518.0,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        },
+        {
+          "label": "非活动标签 4 标题",
+          "rect": [
+            53.33,
+            736.0,
+            156.0,
+            12.0
+          ],
+          "peak": "#878787"
+        },
+        {
+          "label": "非活动标签 4 关闭",
+          "rect": [
+            217.33,
+            739.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        },
+        {
+          "label": "非活动标签 5 标题",
+          "rect": [
+            53.33,
+            957.33,
+            156.0,
+            12.0
+          ],
+          "peak": "#878787"
+        },
+        {
+          "label": "非活动标签 5 关闭",
+          "rect": [
+            217.33,
+            960.67,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        },
+        {
+          "label": "非活动标签 6 标题",
+          "rect": [
+            53.33,
+            1178.67,
+            156.0,
+            12.0
+          ],
+          "peak": "#878787"
+        },
+        {
+          "label": "非活动标签 6 关闭",
+          "rect": [
+            217.33,
+            1182.0,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        }
+      ],
+      "containers": [
+        {
+          "label": "活动标签 1",
+          "rect": [
+            41.33,
+            62.67,
+            193.33,
+            30.0
+          ],
+          "fill": "#323232",
+          "active": true
+        },
+        {
+          "label": "非活动标签 2",
+          "rect": [
+            41.33,
+            284.0,
+            254.0,
+            30.0
+          ],
+          "fill": "#262626",
+          "active": false
+        },
+        {
+          "label": "非活动标签 3",
+          "rect": [
+            41.33,
+            505.33,
+            193.33,
+            30.0
+          ],
+          "fill": "#262626",
+          "active": false
+        },
+        {
+          "label": "非活动标签 4",
+          "rect": [
+            41.33,
+            726.67,
+            193.33,
+            30.0
+          ],
+          "fill": "#262626",
+          "active": false
+        },
+        {
+          "label": "非活动标签 5",
+          "rect": [
+            41.33,
+            948.0,
+            193.33,
+            30.0
+          ],
+          "fill": "#262626",
+          "active": false
+        },
+        {
+          "label": "非活动标签 6",
+          "rect": [
+            41.33,
+            1169.33,
+            193.33,
+            30.0
+          ],
+          "fill": "#262626",
+          "active": false
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        3840,
+        2088
+      ],
+      "size": [
+        2560.0,
+        1392.0
+      ],
+      "controls": [
+        {
+          "kind": "OWL.TabGroup",
+          "label": "标签组",
+          "rect": [
+            41.33,
+            62.67,
+            2402.0,
+            1329.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "OWL.Document",
+          "label": "文档区",
+          "rect": [
+            42.0,
+            92.67,
+            2400.0,
+            1298.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "画布视口",
+          "rect": [
+            42.0,
+            92.67,
+            2384.0,
+            1282.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放比例",
+          "rect": [
+            42.67,
+            1376.0,
+            46.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "水平滚动条",
+          "rect": [
+            274.0,
+            1375.33,
+            2152.0,
+            16.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": "垂直滚动条",
+          "rect": [
+            2426.0,
+            92.67,
+            16.0,
+            1282.0
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#191919",
+        "#323232",
+        "#FFFFFF",
+        "#262626",
+        "#292929",
+        "#0D66D0",
+        "#474747"
+      ],
+      "screenshot": "document-tabs-six.png",
+      "ink": [
+        {
+          "label": "活动标签 1 标题",
+          "rect": [
+            53.33,
+            72.0,
+            156.0,
+            12.0
+          ],
+          "peak": "#E1E1E1"
+        },
+        {
+          "label": "活动标签 1 关闭",
+          "rect": [
+            217.33,
+            75.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        },
+        {
+          "label": "非活动标签 2 标题",
+          "rect": [
+            246.0,
+            72.0,
+            217.33,
+            12.0
+          ],
+          "peak": "#878787"
+        },
+        {
+          "label": "非活动标签 2 关闭",
+          "rect": [
+            471.33,
+            75.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        },
+        {
+          "label": "非活动标签 3 标题",
+          "rect": [
+            500.0,
+            72.0,
+            156.0,
+            12.0
+          ],
+          "peak": "#878787"
+        },
+        {
+          "label": "非活动标签 3 关闭",
+          "rect": [
+            664.67,
+            75.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        },
+        {
+          "label": "非活动标签 4 标题",
+          "rect": [
+            693.33,
+            72.0,
+            156.0,
+            12.0
+          ],
+          "peak": "#878787"
+        },
+        {
+          "label": "非活动标签 4 关闭",
+          "rect": [
+            857.33,
+            75.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        },
+        {
+          "label": "非活动标签 5 标题",
+          "rect": [
+            886.0,
+            72.0,
+            156.0,
+            12.0
+          ],
+          "peak": "#878787"
+        },
+        {
+          "label": "非活动标签 5 关闭",
+          "rect": [
+            1050.67,
+            75.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        },
+        {
+          "label": "非活动标签 6 标题",
+          "rect": [
+            1079.33,
+            72.0,
+            156.0,
+            12.0
+          ],
+          "peak": "#878787"
+        },
+        {
+          "label": "非活动标签 6 关闭",
+          "rect": [
+            1243.33,
+            75.33,
+            6.0,
+            6.0
+          ],
+          "peak": "#808080"
+        }
+      ],
+      "containers": [
+        {
+          "label": "活动标签 1",
+          "rect": [
+            41.33,
+            62.67,
+            193.33,
+            30.0
+          ],
+          "fill": "#323232",
+          "active": true
+        },
+        {
+          "label": "非活动标签 2",
+          "rect": [
+            234.67,
+            62.67,
+            254.0,
+            30.0
+          ],
+          "fill": "#262626",
+          "active": false
+        },
+        {
+          "label": "非活动标签 3",
+          "rect": [
+            488.67,
+            62.67,
+            192.67,
+            30.0
+          ],
+          "fill": "#262626",
+          "active": false
+        },
+        {
+          "label": "非活动标签 4",
+          "rect": [
+            681.33,
+            62.67,
+            193.33,
+            30.0
+          ],
+          "fill": "#262626",
+          "active": false
+        },
+        {
+          "label": "非活动标签 5",
+          "rect": [
+            874.67,
+            62.67,
+            192.67,
+            30.0
+          ],
+          "fill": "#262626",
+          "active": false
+        },
+        {
+          "label": "非活动标签 6",
+          "rect": [
+            1067.33,
+            62.67,
+            193.33,
+            30.0
+          ],
+          "fill": "#262626",
+          "active": false
+        }
+      ]
+    }
+  ]
+}

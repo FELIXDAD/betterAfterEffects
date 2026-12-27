@@ -1,0 +1,3575 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "status": "主菜单 125 个非效果省略号入口，107 个已找到实机记录，18 个未执行。面板菜单基准状态中另有 74 个省略号入口，已从面板执行 68 个，余 6 个。",
+  "method": "按清单中的非效果省略号入口和各面板首次采样的省略号命令分别计数。复用既有操作编号。基准灰显仅指原面板记录对应的选择状态。",
+  "menus": [
+    {
+      "ordinal": 1,
+      "id": "ai:menu/new",
+      "path": "文件 ▸ 新建...",
+      "observed": true,
+      "result": "新建及更多设置",
+      "records": [
+        {
+          "record": "new-document.md",
+          "cases": [
+            "AI-NEWDOC-001",
+            "AI-NEWDOC-002",
+            "AI-NEWDOC-003",
+            "AI-NEWDOC-004",
+            "AI-NEWDOC-005",
+            "AI-NEWDOC-006",
+            "AI-NEWDOC-007",
+            "AI-NEWDOC-008",
+            "AI-NEWDOC-009",
+            "AI-NEWDOC-010",
+            "AI-NEWDOC-011",
+            "AI-NEWDOC-012",
+            "AI-NEWDOC-013",
+            "AI-NEWDOC-014",
+            "AI-NEWDOC-015"
+          ]
+        },
+        {
+          "record": "new-document-more.md",
+          "cases": [
+            "AI-NEWMORE-001",
+            "AI-NEWMORE-002",
+            "AI-NEWMORE-003",
+            "AI-NEWMORE-004",
+            "AI-NEWMORE-005"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 2,
+      "id": "ai:menu/newFromTemplate",
+      "path": "文件 ▸ 从模板新建...",
+      "observed": true,
+      "result": "系统文件窗口",
+      "records": [
+        {
+          "record": "new-from-template.md",
+          "cases": [
+            "AI-TEMPLATE-001",
+            "AI-TEMPLATE-002",
+            "AI-TEMPLATE-003",
+            "AI-TEMPLATE-004",
+            "AI-TEMPLATE-005",
+            "AI-TEMPLATE-006"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 3,
+      "id": "ai:menu/open",
+      "path": "文件 ▸ 打开...",
+      "observed": true,
+      "result": "系统文件窗口",
+      "records": [
+        {
+          "record": "open-file.md",
+          "cases": [
+            "AI-OPENFILE-001",
+            "AI-OPENFILE-002",
+            "AI-OPENFILE-003",
+            "AI-OPENFILE-004",
+            "AI-OPENFILE-005"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 4,
+      "id": "ai:menu/Adobe Bridge Browse",
+      "path": "文件 ▸ 在 Bridge 中浏览...",
+      "observed": false,
+      "result": "未执行。外部应用入口",
+      "records": []
+    },
+    {
+      "ordinal": 5,
+      "id": "ai:menu/saveas",
+      "path": "文件 ▸ 存储为...",
+      "observed": true,
+      "result": "系统文件窗口",
+      "records": [
+        {
+          "record": "save-as.md",
+          "cases": [
+            "AI-SAVEAS-001",
+            "AI-SAVEAS-002",
+            "AI-SAVEAS-003",
+            "AI-SAVEAS-004",
+            "AI-SAVEAS-005"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 6,
+      "id": "ai:menu/saveacopy",
+      "path": "文件 ▸ 存储副本...",
+      "observed": true,
+      "result": "系统文件窗口",
+      "records": [
+        {
+          "record": "save-a-copy.md",
+          "cases": [
+            "AI-SAVECOPY-001",
+            "AI-SAVECOPY-002",
+            "AI-SAVECOPY-003",
+            "AI-SAVECOPY-004",
+            "AI-SAVECOPY-005"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 7,
+      "id": "ai:menu/Adobe AI Save Selected Slices",
+      "path": "文件 ▸ 存储选中的切片...",
+      "observed": true,
+      "result": "系统文件窗口",
+      "records": [
+        {
+          "record": "save-selected-slices.md",
+          "cases": [
+            "AI-SAVESLICES-001",
+            "AI-SAVESLICES-002",
+            "AI-SAVESLICES-003",
+            "AI-SAVESLICES-004",
+            "AI-SAVESLICES-005"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 8,
+      "id": "ai:menu/saveasTemplate",
+      "path": "文件 ▸ 存储为模板...",
+      "observed": true,
+      "result": "系统文件窗口",
+      "records": [
+        {
+          "record": "save-as-template.md",
+          "cases": [
+            "AI-SAVETEMPLATE-001",
+            "AI-SAVETEMPLATE-002",
+            "AI-SAVETEMPLATE-003",
+            "AI-SAVETEMPLATE-004",
+            "AI-SAVETEMPLATE-005"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 9,
+      "id": "ai:menu/Search Adobe Stock",
+      "path": "文件 ▸ 搜索 Adobe Stock...",
+      "observed": false,
+      "result": "未执行。Adobe Stock",
+      "records": []
+    },
+    {
+      "ordinal": 10,
+      "id": "ai:menu/AI Place",
+      "path": "文件 ▸ 置入...",
+      "observed": true,
+      "result": "系统文件窗口",
+      "records": [
+        {
+          "record": "place.md",
+          "cases": [
+            "AI-PLACE-001",
+            "AI-PLACE-002",
+            "AI-PLACE-003",
+            "AI-PLACE-004",
+            "AI-PLACE-005",
+            "AI-PLACE-006"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 11,
+      "id": "ai:menu/Invite People",
+      "path": "文件 ▸ 邀请编辑...",
+      "observed": false,
+      "result": "未执行。协同编辑",
+      "records": []
+    },
+    {
+      "ordinal": 12,
+      "id": "ai:menu/Share For Review",
+      "path": "文件 ▸ 共享以供审阅...",
+      "observed": false,
+      "result": "未执行。云端审阅",
+      "records": []
+    },
+    {
+      "ordinal": 13,
+      "id": "ai:menu/exportForScreens",
+      "path": "文件 ▸ 导出 ▸ 导出为多种屏幕所用格式...",
+      "observed": true,
+      "result": "导出窗口，画板和资源两页",
+      "records": [
+        {
+          "record": "export-for-screens.md",
+          "cases": [
+            "AI-SCREENS-001",
+            "AI-SCREENS-002",
+            "AI-SCREENS-003",
+            "AI-SCREENS-004",
+            "AI-SCREENS-005",
+            "AI-SCREENS-006",
+            "AI-SCREENS-007",
+            "AI-SCREENS-008",
+            "AI-SCREENS-009"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 14,
+      "id": "ai:menu/export",
+      "path": "文件 ▸ 导出 ▸ 导出为...",
+      "observed": true,
+      "result": "系统文件窗口",
+      "records": [
+        {
+          "record": "export-as.md",
+          "cases": [
+            "AI-EXPORTAS-001",
+            "AI-EXPORTAS-002",
+            "AI-EXPORTAS-003",
+            "AI-EXPORTAS-004",
+            "AI-EXPORTAS-005"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 15,
+      "id": "ai:menu/Adobe AI Save For Web",
+      "path": "文件 ▸ 导出 ▸ 存储为 Web 所用格式（旧版）...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "save-for-web.md",
+          "cases": [
+            "AI-SAVEWEB-001",
+            "AI-SAVEWEB-002",
+            "AI-SAVEWEB-003",
+            "AI-SAVEWEB-004",
+            "AI-SAVEWEB-005",
+            "AI-SAVEWEB-006"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 16,
+      "id": "ai:menu/exportSelection",
+      "path": "文件 ▸ 导出所选项目...",
+      "observed": true,
+      "result": "导出窗口，定位至资源",
+      "records": [
+        {
+          "record": "export-selection.md",
+          "cases": [
+            "AI-EXPORTSEL-001",
+            "AI-EXPORTSEL-002",
+            "AI-EXPORTSEL-003"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 17,
+      "id": "ai:menu/Package Menu Item",
+      "path": "文件 ▸ 打包...",
+      "observed": true,
+      "result": "未存时灰显，本地 SVG 可打开",
+      "records": [
+        {
+          "record": "package.md",
+          "cases": [
+            "AI-PACKAGE-001",
+            "AI-PACKAGE-002",
+            "AI-PACKAGE-003"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 18,
+      "id": "ai:menu/ai_browse_for_script",
+      "path": "文件 ▸ 脚本 ▸ 其它脚本...",
+      "observed": true,
+      "result": "系统文件窗口",
+      "records": [
+        {
+          "record": "other-script.md",
+          "cases": [
+            "AI-OTHERSCRIPT-001",
+            "AI-OTHERSCRIPT-002",
+            "AI-OTHERSCRIPT-003",
+            "AI-OTHERSCRIPT-004",
+            "AI-OTHERSCRIPT-005",
+            "AI-OTHERSCRIPT-006"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 19,
+      "id": "ai:menu/document",
+      "path": "文件 ▸ 文档设置...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "document-setup.md",
+          "cases": [
+            "AI-DOCSET-001",
+            "AI-DOCSET-002",
+            "AI-DOCSET-003"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 20,
+      "id": "ai:menu/File Info",
+      "path": "文件 ▸ 文件信息...",
+      "observed": true,
+      "result": "文件信息，已看 12 页中的 10 页",
+      "records": [
+        {
+          "record": "file-info.md",
+          "cases": [
+            "AI-FILEINFO-001",
+            "AI-FILEINFO-002",
+            "AI-FILEINFO-003",
+            "AI-FILEINFO-004",
+            "AI-FILEINFO-005",
+            "AI-FILEINFO-006",
+            "AI-FILEINFO-007",
+            "AI-FILEINFO-008",
+            "AI-FILEINFO-009",
+            "AI-FILEINFO-010",
+            "AI-FILEINFO-011",
+            "AI-FILEINFO-012",
+            "AI-FILEINFO-013",
+            "AI-FILEINFO-014"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 21,
+      "id": "ai:menu/Print",
+      "path": "文件 ▸ 打印...",
+      "observed": true,
+      "result": "打印窗口，未打印",
+      "records": [
+        {
+          "record": "print.md",
+          "cases": [
+            "AI-PRINT-001",
+            "AI-PRINT-002",
+            "AI-PRINT-003",
+            "AI-PRINT-004",
+            "AI-PRINT-005",
+            "AI-PRINT-006",
+            "AI-PRINT-007",
+            "AI-PRINT-008"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 22,
+      "id": "ai:menu/Find and Replace",
+      "path": "编辑 ▸ 查找和替换...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "find-and-replace.md",
+          "cases": [
+            "AI-FINDTEXT-001",
+            "AI-FINDTEXT-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 23,
+      "id": "ai:menu/Check Spelling",
+      "path": "编辑 ▸ 拼写检查 ▸ 拼写检查...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "check-spelling.md",
+          "cases": [
+            "AI-SPELL-001",
+            "AI-SPELL-002",
+            "AI-SPELL-003"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 24,
+      "id": "ai:menu/Edit Custom Dictionary...",
+      "path": "编辑 ▸ 编辑自定词典...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "custom-dictionary.md",
+          "cases": [
+            "AI-DICT-001",
+            "AI-DICT-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 25,
+      "id": "ai:menu/Recolor Art Dialog",
+      "path": "编辑 ▸ 编辑颜色 ▸ 重新着色图稿...",
+      "observed": true,
+      "result": "重新着色及高级选项",
+      "records": [
+        {
+          "record": "recolor-artwork.md",
+          "cases": [
+            "AI-RECOLOR-001",
+            "AI-RECOLOR-002",
+            "AI-RECOLOR-003"
+          ]
+        },
+        {
+          "record": "recolor-artwork-advanced.md",
+          "cases": [
+            "AI-RECOLORADV-001",
+            "AI-RECOLORADV-002",
+            "AI-RECOLORADV-003",
+            "AI-RECOLORADV-004",
+            "AI-RECOLORADV-005"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 26,
+      "id": "ai:menu/#-2147483229",
+      "path": "编辑 ▸ 编辑颜色 ▸ 使用预设值重新着色 ▸ 颜色库...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "color-library.md",
+          "cases": [
+            "AI-COLORLIB-001",
+            "AI-COLORLIB-002",
+            "AI-COLORLIB-003"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 27,
+      "id": "ai:menu/Overprint2",
+      "path": "编辑 ▸ 编辑颜色 ▸ 叠印黑色...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "overprint-black.md",
+          "cases": [
+            "AI-OVERBLACK-001",
+            "AI-OVERBLACK-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 28,
+      "id": "ai:menu/Adjust3",
+      "path": "编辑 ▸ 编辑颜色 ▸ 调整色彩平衡...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "adjust-color-balance.md",
+          "cases": [
+            "AI-ADJUSTCOLOR-001",
+            "AI-ADJUSTCOLOR-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 29,
+      "id": "ai:menu/Saturate3",
+      "path": "编辑 ▸ 编辑颜色 ▸ 调整饱和度...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "saturate.md",
+          "cases": [
+            "AI-SATURATE-001",
+            "AI-SATURATE-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 30,
+      "id": "ai:menu/Transparency Presets",
+      "path": "编辑 ▸ 透明度拼合器预设...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "flattener-presets.md",
+          "cases": [
+            "AI-FLATPRESETS-001",
+            "AI-FLATPRESETS-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 31,
+      "id": "ai:menu/Print Presets",
+      "path": "编辑 ▸ 打印预设...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "print-presets.md",
+          "cases": [
+            "AI-PRINTPRESETS-001",
+            "AI-PRINTPRESETS-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 32,
+      "id": "ai:menu/PDF Presets",
+      "path": "编辑 ▸ Adobe PDF 预设...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "pdf-presets.md",
+          "cases": [
+            "AI-PDFPRESETS-001",
+            "AI-PDFPRESETS-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 33,
+      "id": "ai:menu/PerspectiveGridPresets",
+      "path": "编辑 ▸ 透视网格预设...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "perspective-grid-presets.md",
+          "cases": [
+            "AI-GRIDPRESETS-001",
+            "AI-GRIDPRESETS-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 34,
+      "id": "ai:menu/color",
+      "path": "编辑 ▸ 颜色设置...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "color-settings.md",
+          "cases": [
+            "AI-COLORSET-001",
+            "AI-COLORSET-002",
+            "AI-COLORSET-003"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 35,
+      "id": "ai:menu/assignprofile",
+      "path": "编辑 ▸ 指定配置文件...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "assign-profile.md",
+          "cases": [
+            "AI-PROFILE-001",
+            "AI-PROFILE-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 36,
+      "id": "ai:menu/KBSC Menu Item",
+      "path": "编辑 ▸ 键盘快捷键...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "keyboard-shortcuts.md",
+          "cases": [
+            "AI-KEYS-001",
+            "AI-KEYS-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 37,
+      "id": "ai:menu/#339",
+      "path": "编辑 ▸ 我的设置 ▸ 导出设置...",
+      "observed": true,
+      "result": "系统文件窗口",
+      "records": [
+        {
+          "record": "export-settings.md",
+          "cases": [
+            "AI-EXPORTPREFS-001",
+            "AI-EXPORTPREFS-002",
+            "AI-EXPORTPREFS-003",
+            "AI-EXPORTPREFS-004",
+            "AI-EXPORTPREFS-005"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 38,
+      "id": "ai:menu/#340",
+      "path": "编辑 ▸ 我的设置 ▸ 导入设置...",
+      "observed": true,
+      "result": "只到覆盖设置的警告，已取消",
+      "records": [
+        {
+          "record": "import-settings.md",
+          "cases": [
+            "AI-IMPORTPREFS-001",
+            "AI-IMPORTPREFS-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 39,
+      "id": "ai:menu/preference",
+      "path": "编辑 ▸ 首选项 ▸ 常规...",
+      "observed": true,
+      "result": "首选项页内切换",
+      "records": [
+        {
+          "record": "preferences.md",
+          "cases": [
+            "AI-PREFS-001"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 40,
+      "id": "ai:menu/selectPref",
+      "path": "编辑 ▸ 首选项 ▸ 选择和锚点显示...",
+      "observed": true,
+      "result": "首选项页内切换",
+      "records": [
+        {
+          "record": "preferences.md",
+          "cases": [
+            "AI-PREFS-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 41,
+      "id": "ai:menu/keyboardPref",
+      "path": "编辑 ▸ 首选项 ▸ 文字...",
+      "observed": true,
+      "result": "首选项页内切换",
+      "records": [
+        {
+          "record": "preferences.md",
+          "cases": [
+            "AI-PREFS-003"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 42,
+      "id": "ai:menu/unitundoPref",
+      "path": "编辑 ▸ 首选项 ▸ 单位...",
+      "observed": true,
+      "result": "首选项页内切换",
+      "records": [
+        {
+          "record": "preferences.md",
+          "cases": [
+            "AI-PREFS-004"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 43,
+      "id": "ai:menu/guidegridPref",
+      "path": "编辑 ▸ 首选项 ▸ 参考线和网格...",
+      "observed": true,
+      "result": "页内切换。另测度量工具双击",
+      "records": [
+        {
+          "record": "preferences.md",
+          "cases": [
+            "AI-PREFS-005"
+          ]
+        },
+        {
+          "record": "preferences-guides-grid.md",
+          "cases": [
+            "AI-GRIDPREF-001",
+            "AI-GRIDPREF-002",
+            "AI-GRIDPREF-003",
+            "AI-GRIDPREF-004",
+            "AI-GRIDPAGE-001",
+            "AI-GRIDPAGE-002",
+            "AI-GRIDPAGE-003"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 44,
+      "id": "ai:menu/snapPref",
+      "path": "编辑 ▸ 首选项 ▸ 智能参考线...",
+      "observed": true,
+      "result": "首选项页内切换",
+      "records": [
+        {
+          "record": "preferences.md",
+          "cases": [
+            "AI-PREFS-006"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 45,
+      "id": "ai:menu/slicePref",
+      "path": "编辑 ▸ 首选项 ▸ 切片...",
+      "observed": true,
+      "result": "首选项页内切换",
+      "records": [
+        {
+          "record": "preferences.md",
+          "cases": [
+            "AI-PREFS-007"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 46,
+      "id": "ai:menu/hyphenPref",
+      "path": "编辑 ▸ 首选项 ▸ 连字...",
+      "observed": true,
+      "result": "首选项页内切换",
+      "records": [
+        {
+          "record": "preferences.md",
+          "cases": [
+            "AI-PREFS-008"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 47,
+      "id": "ai:menu/pluginPref",
+      "path": "编辑 ▸ 首选项 ▸ 增效工具和暂存盘...",
+      "observed": true,
+      "result": "首选项页内切换",
+      "records": [
+        {
+          "record": "preferences.md",
+          "cases": [
+            "AI-PREFS-009"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 48,
+      "id": "ai:menu/UIPref",
+      "path": "编辑 ▸ 首选项 ▸ 用户界面...",
+      "observed": true,
+      "result": "首选项页内切换",
+      "records": [
+        {
+          "record": "preferences.md",
+          "cases": [
+            "AI-PREFS-010"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 49,
+      "id": "ai:menu/GPUPerformancePref",
+      "path": "编辑 ▸ 首选项 ▸ 性能...",
+      "observed": true,
+      "result": "首选项页内切换",
+      "records": [
+        {
+          "record": "preferences.md",
+          "cases": [
+            "AI-PREFS-011"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 50,
+      "id": "ai:menu/FilePref",
+      "path": "编辑 ▸ 首选项 ▸ 文件处理...",
+      "observed": true,
+      "result": "首选项页内切换",
+      "records": [
+        {
+          "record": "preferences.md",
+          "cases": [
+            "AI-PREFS-012"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 51,
+      "id": "ai:menu/ClipboardPref",
+      "path": "编辑 ▸ 首选项 ▸ 剪贴板处理...",
+      "observed": true,
+      "result": "首选项页内切换",
+      "records": [
+        {
+          "record": "preferences.md",
+          "cases": [
+            "AI-PREFS-013"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 52,
+      "id": "ai:menu/BlackPref",
+      "path": "编辑 ▸ 首选项 ▸ 黑色外观...",
+      "observed": true,
+      "result": "首选项页内切换",
+      "records": [
+        {
+          "record": "preferences.md",
+          "cases": [
+            "AI-PREFS-014"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 53,
+      "id": "ai:menu/DevicesPref",
+      "path": "编辑 ▸ 首选项 ▸ 设备...",
+      "observed": true,
+      "result": "首选项页内切换",
+      "records": [
+        {
+          "record": "preferences.md",
+          "cases": [
+            "AI-PREFS-016"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 54,
+      "id": "ai:menu/TouchPref",
+      "path": "编辑 ▸ 首选项 ▸ 触摸工作区...",
+      "observed": true,
+      "result": "首选项页内切换",
+      "records": [
+        {
+          "record": "preferences.md",
+          "cases": [
+            "AI-PREFS-015"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 55,
+      "id": "ai:menu/transformmove",
+      "path": "对象 ▸ 变换 ▸ 移动...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "move.md",
+          "cases": [
+            "AI-MOVE-001",
+            "AI-MOVE-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 56,
+      "id": "ai:menu/transformrotate",
+      "path": "对象 ▸ 变换 ▸ 旋转...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "rotate.md",
+          "cases": [
+            "AI-ROTATE-001",
+            "AI-ROTATE-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 57,
+      "id": "ai:menu/transformreflect",
+      "path": "对象 ▸ 变换 ▸ 镜像...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "reflect.md",
+          "cases": [
+            "AI-REFLECT-001",
+            "AI-REFLECT-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 58,
+      "id": "ai:menu/transformscale",
+      "path": "对象 ▸ 变换 ▸ 缩放...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "scale.md",
+          "cases": [
+            "AI-SCALE-001",
+            "AI-SCALE-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 59,
+      "id": "ai:menu/transformshear",
+      "path": "对象 ▸ 变换 ▸ 倾斜...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "shear.md",
+          "cases": [
+            "AI-SHEAR-001",
+            "AI-SHEAR-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 60,
+      "id": "ai:menu/Transform3",
+      "path": "对象 ▸ 变换 ▸ 分别变换...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "transform-each.md",
+          "cases": [
+            "AI-EACH-001",
+            "AI-EACH-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 61,
+      "id": "ai:menu/Expand3",
+      "path": "对象 ▸ 扩展...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "expand.md",
+          "cases": [
+            "AI-EXPAND-001",
+            "AI-EXPAND-002",
+            "AI-EXPAND-003"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 62,
+      "id": "ai:menu/Rasterize 8 menu item",
+      "path": "对象 ▸ 栅格化...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "rasterize-object.md",
+          "cases": [
+            "AI-OBJRASTER-001",
+            "AI-OBJRASTER-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 63,
+      "id": "ai:menu/make mesh",
+      "path": "对象 ▸ 创建渐变网格...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "create-gradient-mesh.md",
+          "cases": [
+            "AI-CREATEMESH-001",
+            "AI-CREATEMESH-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 64,
+      "id": "ai:menu/AI Object Mosaic Plug-in4",
+      "path": "对象 ▸ 创建对象马赛克...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "create-object-mosaic.md",
+          "cases": [
+            "AI-MOSAIC-001",
+            "AI-MOSAIC-002",
+            "AI-MOSAIC-003"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 65,
+      "id": "ai:menu/Flatten Transparency",
+      "path": "对象 ▸ 拼合透明度...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "flatten-transparency.md",
+          "cases": [
+            "AI-OBJFLAT-001",
+            "AI-OBJFLAT-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 66,
+      "id": "ai:menu/GenAIConsolidatedGenerateVectors",
+      "path": "对象 ▸ 生成式 ▸ 生成矢量...",
+      "observed": false,
+      "result": "未执行。生成式功能",
+      "records": []
+    },
+    {
+      "ordinal": 67,
+      "id": "ai:menu/AISlice Divide",
+      "path": "对象 ▸ 切片 ▸ 划分切片...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "divide-slice.md",
+          "cases": [
+            "AI-DIVIDESLICE-001",
+            "AI-DIVIDESLICE-002",
+            "AI-DIVIDESLICE-003",
+            "AI-DIVIDESLICE-005"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 68,
+      "id": "ai:menu/AISlice Slice Options",
+      "path": "对象 ▸ 切片 ▸ 切片选项...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "slice-options.md",
+          "cases": [
+            "AI-SLICEOPTS-003",
+            "AI-SLICEOPTS-004",
+            "AI-SLICEOPTS-005"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 69,
+      "id": "ai:menu/average",
+      "path": "对象 ▸ 路径 ▸ 平均...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "average.md",
+          "cases": [
+            "AI-AVERAGE-001",
+            "AI-AVERAGE-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 70,
+      "id": "ai:menu/OffsetPath v23",
+      "path": "对象 ▸ 路径 ▸ 偏移路径...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "offset-path.md",
+          "cases": [
+            "AI-OBJOFFSET-001",
+            "AI-OBJOFFSET-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 71,
+      "id": "ai:menu/simplify menu item",
+      "path": "对象 ▸ 路径 ▸ 简化...",
+      "observed": true,
+      "result": "浮动条，齿轮开进一步选项",
+      "records": [
+        {
+          "record": "simplify.md",
+          "cases": [
+            "AI-SIMPLIFY-001",
+            "AI-SIMPLIFY-002",
+            "AI-SIMPLIFY-003",
+            "AI-SIMPLIFY-004"
+          ]
+        },
+        {
+          "record": "simplify-options.md",
+          "cases": [
+            "AI-SIMPLIFYOPT-001",
+            "AI-SIMPLIFYOPT-002",
+            "AI-SIMPLIFYOPT-003",
+            "AI-SIMPLIFYOPT-004"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 72,
+      "id": "ai:menu/smooth menu item",
+      "path": "对象 ▸ 路径 ▸ 平滑...",
+      "observed": true,
+      "result": "画布浮动条",
+      "records": [
+        {
+          "record": "smooth.md",
+          "cases": [
+            "AI-SMOOTHBAR-001",
+            "AI-SMOOTHBAR-002",
+            "AI-SMOOTHBAR-003",
+            "AI-SMOOTHBAR-004"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 73,
+      "id": "ai:menu/Rows and Columns....",
+      "path": "对象 ▸ 路径 ▸ 分割为网格...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "split-into-grid.md",
+          "cases": [
+            "AI-SPLITGRID-001",
+            "AI-SPLITGRID-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 74,
+      "id": "ai:menu/cleanup menu item",
+      "path": "对象 ▸ 路径 ▸ 清理...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "clean-up.md",
+          "cases": [
+            "AI-CLEANUP-001",
+            "AI-CLEANUP-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 75,
+      "id": "ai:menu/Adobe Pattern Tile Color",
+      "path": "对象 ▸ 图案 ▸ 拼贴边缘颜色...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "tile-edge-color.md",
+          "cases": [
+            "AI-TILEEDGE-001",
+            "AI-TILEEDGE-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 76,
+      "id": "ai:menu/Repeat Art Options",
+      "path": "对象 ▸ 重复 ▸ 选项...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "repeat-options.md",
+          "cases": [
+            "AI-REPEAT-001",
+            "AI-REPEAT-002",
+            "AI-REPEAT-003",
+            "AI-REPEAT-004"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 77,
+      "id": "ai:menu/Attach Objects on Path",
+      "path": "对象 ▸ 路径上的对象 ▸ 附加...",
+      "observed": true,
+      "result": "画布等待选路径。另一个浮层内容没看清",
+      "records": [
+        {
+          "record": "objects-on-path-attach.md",
+          "cases": [
+            "AI-ATTACHPATH-001",
+            "AI-ATTACHPATH-002",
+            "AI-ATTACHPATH-003",
+            "AI-ATTACHPATH-004"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 78,
+      "id": "ai:menu/Options Objects on Path",
+      "path": "对象 ▸ 路径上的对象 ▸ 选项...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "objects-on-path.md",
+          "cases": [
+            "AI-OBJPATH-001",
+            "AI-OBJPATH-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 79,
+      "id": "ai:menu/Path Blend Options",
+      "path": "对象 ▸ 混合 ▸ 混合选项...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "blend-options-menu.md",
+          "cases": [
+            "AI-MENUBLEND-001",
+            "AI-MENUBLEND-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 80,
+      "id": "ai:menu/Make Warp",
+      "path": "对象 ▸ 封套扭曲 ▸ 用变形建立...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "make-with-warp.md",
+          "cases": [
+            "AI-ENVWARP-001",
+            "AI-ENVWARP-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 81,
+      "id": "ai:menu/Create Envelope Grid",
+      "path": "对象 ▸ 封套扭曲 ▸ 用网格建立...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "make-with-mesh.md",
+          "cases": [
+            "AI-ENVMESH-001",
+            "AI-ENVMESH-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 82,
+      "id": "ai:menu/Envelope Options",
+      "path": "对象 ▸ 封套扭曲 ▸ 封套选项...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "envelope-options.md",
+          "cases": [
+            "AI-ENVOPT-001",
+            "AI-ENVOPT-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 83,
+      "id": "ai:menu/Planet X Options",
+      "path": "对象 ▸ 实时上色 ▸ 间隙选项...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "gap-options.md",
+          "cases": [
+            "AI-PAINTGAP-001",
+            "AI-PAINTGAP-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 84,
+      "id": "ai:menu/Text Wrap Options...",
+      "path": "对象 ▸ 文本绕排 ▸ 文本绕排选项...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "text-wrap-options.md",
+          "cases": [
+            "AI-WRAPTEXT-001",
+            "AI-WRAPTEXT-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 85,
+      "id": "ai:menu/setGraphStyle",
+      "path": "对象 ▸ 图表 ▸ 类型...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "graph-type-menu.md",
+          "cases": [
+            "AI-MENUGRAPH-001",
+            "AI-MENUGRAPH-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 86,
+      "id": "ai:menu/editGraphData",
+      "path": "对象 ▸ 图表 ▸ 数据...",
+      "observed": true,
+      "result": "非模态数据表，见第 7 条",
+      "records": [
+        {
+          "record": "graph-data.md",
+          "cases": [
+            "AI-GRAPHDATA-002",
+            "AI-GRAPHDATA-003",
+            "AI-GRAPHDATA-004",
+            "AI-GRAPHDATA-005",
+            "AI-GRAPHDATA-006",
+            "AI-GRAPHDATA-007",
+            "AI-GRAPHDATA-008"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 87,
+      "id": "ai:menu/graphDesigns",
+      "path": "对象 ▸ 图表 ▸ 设计...",
+      "observed": true,
+      "result": "设计及重命名",
+      "records": [
+        {
+          "record": "graph-design.md",
+          "cases": [
+            "AI-GRAPHDESIGN-001",
+            "AI-GRAPHDESIGN-002",
+            "AI-GRAPHDESIGN-003",
+            "AI-GRAPHDESIGN-004",
+            "AI-GRAPHDESIGN-005",
+            "AI-GRAPHDESIGN-006",
+            "AI-GRAPHDESIGN-007"
+          ]
+        },
+        {
+          "record": "graph-rename-design.md",
+          "cases": [
+            "AI-GRAPHRENAME-001",
+            "AI-GRAPHRENAME-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 88,
+      "id": "ai:menu/setBarDesign",
+      "path": "对象 ▸ 图表 ▸ 柱形图...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "graph-column.md",
+          "cases": [
+            "AI-GRAPHCOLUMN-001",
+            "AI-GRAPHCOLUMN-002",
+            "AI-GRAPHCOLUMN-003"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 89,
+      "id": "ai:menu/setIconDesign",
+      "path": "对象 ▸ 图表 ▸ 标记...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "graph-marker.md",
+          "cases": [
+            "AI-GRAPHMARKER-001",
+            "AI-GRAPHMARKER-002",
+            "AI-GRAPHMARKER-003"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 90,
+      "id": "ai:menu/Browse Typekit Fonts Menu IllustratorUI",
+      "path": "文字 ▸ Adobe Fonts 提供更多字体与功能...",
+      "observed": false,
+      "result": "未执行。在线字体服务",
+      "records": []
+    },
+    {
+      "ordinal": 91,
+      "id": "ai:menu/#1936292367",
+      "path": "文字 ▸ 大小 ▸ 其它...",
+      "observed": true,
+      "result": "浮出字符面板，未见单独窗口",
+      "records": [
+        {
+          "record": "type-other-size.md",
+          "cases": [
+            "AI-OTHERSIZE-001",
+            "AI-OTHERSIZE-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 92,
+      "id": "ai:menu/area-type-options",
+      "path": "文字 ▸ 区域文字选项...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "area-type-options.md",
+          "cases": [
+            "AI-AREATYPE-001",
+            "AI-AREATYPE-002",
+            "AI-AREATYPE-003"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 93,
+      "id": "ai:menu/typeOnPathOptions",
+      "path": "文字 ▸ 路径文字 ▸ 路径文字选项...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "type-on-a-path-options.md",
+          "cases": [
+            "AI-PATHTYPE-001",
+            "AI-PATHTYPE-002",
+            "AI-PATHTYPE-003"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 94,
+      "id": "ai:menu/#-2147483634",
+      "path": "文字 ▸ 复合字体...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "composite-fonts.md",
+          "cases": [
+            "AI-COMPFONT-001",
+            "AI-COMPFONT-002",
+            "AI-COMPFONT-003",
+            "AI-COMPFONT-004",
+            "AI-COMPFONT-005",
+            "AI-COMPFONT-006"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 95,
+      "id": "ai:menu/#-2147482999",
+      "path": "文字 ▸ 避头尾法则设置...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "kinsoku-settings.md",
+          "cases": [
+            "AI-KINSOKU-001",
+            "AI-KINSOKU-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 96,
+      "id": "ai:menu/#-2147483627",
+      "path": "文字 ▸ 标点挤压设置...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "mojikumi-settings.md",
+          "cases": [
+            "AI-MOJIKUMI-001",
+            "AI-MOJIKUMI-002",
+            "AI-MOJIKUMI-003",
+            "AI-MOJIKUMI-004",
+            "AI-MOJIKUMI-005"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 97,
+      "id": "ai:menu/Adobe IllustratorUI Resolve Missing Font",
+      "path": "文字 ▸ 解决缺失字体...",
+      "observed": false,
+      "result": "未执行。缺失字体场景和在线字体流程未验证",
+      "records": []
+    },
+    {
+      "ordinal": 98,
+      "id": "ai:menu/Adobe Illustrator Find Font Menu Item",
+      "path": "文字 ▸ 查找/替换字体...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "find-replace-font.md",
+          "cases": [
+            "AI-FINDFONT-001",
+            "AI-FINDFONT-002",
+            "AI-FINDFONT-003",
+            "AI-FINDFONT-004",
+            "AI-FINDFONT-005"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 99,
+      "id": "ai:menu/Adobe Illustrator Smart Punctuation Menu Item",
+      "path": "文字 ▸ 智能标点...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "smart-punctuation.md",
+          "cases": [
+            "AI-SMARTPUNCT-001",
+            "AI-SMARTPUNCT-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 100,
+      "id": "ai:menu/Selection Hat 10",
+      "path": "选择 ▸ 存储所选对象...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "save-selection.md",
+          "cases": [
+            "AI-SAVESELECT-001",
+            "AI-SAVESELECT-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 101,
+      "id": "ai:menu/Selection Hat 11",
+      "path": "选择 ▸ 编辑所选对象...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "edit-selection.md",
+          "cases": [
+            "AI-EDITSELECT-001",
+            "AI-EDITSELECT-002",
+            "AI-EDITSELECT-003"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 102,
+      "id": "ai:menu/proof-custom",
+      "path": "视图 ▸ 校样设置 ▸ 自定...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "custom-proof.md",
+          "cases": [
+            "AI-PROOF-001",
+            "AI-PROOF-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 103,
+      "id": "ai:menu/Define Perspective Grid",
+      "path": "视图 ▸ 透视网格 ▸ 定义网格...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "define-grid.md",
+          "cases": [
+            "AI-DEFINEGRID-001",
+            "AI-DEFINEGRID-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 104,
+      "id": "ai:menu/Save Perspective Grid as Preset",
+      "path": "视图 ▸ 透视网格 ▸ 将网格存储为预设...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "save-grid-as-preset.md",
+          "cases": [
+            "AI-SAVEGRID-001",
+            "AI-SAVEGRID-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 105,
+      "id": "ai:menu/newview",
+      "path": "视图 ▸ 新建视图...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "new-view.md",
+          "cases": [
+            "AI-NEWVIEW-001",
+            "AI-NEWVIEW-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 106,
+      "id": "ai:menu/editview",
+      "path": "视图 ▸ 编辑视图...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "edit-views.md",
+          "cases": [
+            "AI-EDITVIEWS-001",
+            "AI-EDITVIEWS-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 107,
+      "id": "ai:menu/Browse Add-Ons Menu",
+      "path": "窗口 ▸ 查找有关 Exchange 的扩展功能...",
+      "observed": false,
+      "result": "未执行。在线扩展服务",
+      "records": []
+    },
+    {
+      "ordinal": 108,
+      "id": "ai:menu/Adobe New Workspace",
+      "path": "窗口 ▸ 工作区 ▸ 新建工作区...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "new-workspace.md",
+          "cases": [
+            "AI-NEWWORK-001",
+            "AI-NEWWORK-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 109,
+      "id": "ai:menu/Adobe Manage Workspace",
+      "path": "窗口 ▸ 工作区 ▸ 管理工作区...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "manage-workspaces.md",
+          "cases": [
+            "AI-MANAGEWORK-001",
+            "AI-MANAGEWORK-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 110,
+      "id": "ai:menu/New Tools Panel",
+      "path": "窗口 ▸ 工具栏 ▸ 新建工具栏...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "new-toolbar.md",
+          "cases": [
+            "AI-NEWTOOLBAR-001",
+            "AI-NEWTOOLBAR-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 111,
+      "id": "ai:menu/Manage Tools Panel",
+      "path": "窗口 ▸ 工具栏 ▸ 管理工具栏...",
+      "observed": true,
+      "result": "窗口",
+      "records": [
+        {
+          "record": "manage-toolbars.md",
+          "cases": [
+            "AI-MANAGETOOLBAR-001",
+            "AI-MANAGETOOLBAR-002"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 112,
+      "id": "ai:menu/Adobe Art Style Plugin Other libraries menu item",
+      "path": "窗口 ▸ 图形样式库 ▸ 其它库...",
+      "observed": true,
+      "result": "系统文件窗口",
+      "records": [
+        {
+          "record": "other-graphic-styles.md",
+          "cases": [
+            "AI-STYLELIB-001",
+            "AI-STYLELIB-002",
+            "AI-STYLELIB-003",
+            "AI-STYLELIB-004",
+            "AI-STYLELIB-005",
+            "AI-STYLELIB-006"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 113,
+      "id": "ai:menu/AdobeBrushMgrUI Other libraries menu item",
+      "path": "窗口 ▸ 画笔库 ▸ 其它库...",
+      "observed": true,
+      "result": "系统文件窗口",
+      "records": [
+        {
+          "record": "other-brush-library.md",
+          "cases": [
+            "AI-BRUSHLIB-001",
+            "AI-BRUSHLIB-002",
+            "AI-BRUSHLIB-003",
+            "AI-BRUSHLIB-004",
+            "AI-BRUSHLIB-005",
+            "AI-BRUSHLIB-006"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 114,
+      "id": "ai:menu/Adobe Symbol Palette Plugin Other libraries menu item",
+      "path": "窗口 ▸ 符号库 ▸ 其它库...",
+      "observed": true,
+      "result": "系统文件窗口",
+      "records": [
+        {
+          "record": "other-symbol-library.md",
+          "cases": [
+            "AI-SYMBOLLIB-001",
+            "AI-SYMBOLLIB-002",
+            "AI-SYMBOLLIB-003",
+            "AI-SYMBOLLIB-004",
+            "AI-SYMBOLLIB-005",
+            "AI-SYMBOLLIB-006"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 115,
+      "id": "ai:menu/AdobeSwatch_ Other libraries menu item",
+      "path": "窗口 ▸ 色板库 ▸ 其它库...",
+      "observed": true,
+      "result": "系统文件窗口",
+      "records": [
+        {
+          "record": "other-swatch-library.md",
+          "cases": [
+            "AI-SWATCHLIB-001",
+            "AI-SWATCHLIB-002",
+            "AI-SWATCHLIB-003",
+            "AI-SWATCHLIB-004",
+            "AI-SWATCHLIB-005",
+            "AI-SWATCHLIB-006"
+          ]
+        }
+      ]
+    },
+    {
+      "ordinal": 116,
+      "id": "ai:menu/helpcontent",
+      "path": "帮助 ▸ Illustrator 帮助...",
+      "observed": false,
+      "result": "未执行。帮助服务",
+      "records": []
+    },
+    {
+      "ordinal": 117,
+      "id": "ai:menu/#204",
+      "path": "帮助 ▸ 教程...",
+      "observed": false,
+      "result": "未执行。教程",
+      "records": []
+    },
+    {
+      "ordinal": 118,
+      "id": "ai:menu/whatsNewContent",
+      "path": "帮助 ▸ 新增功能...",
+      "observed": false,
+      "result": "未执行。新增功能",
+      "records": []
+    },
+    {
+      "ordinal": 119,
+      "id": "ai:menu/wishform",
+      "path": "帮助 ▸ 提交错误/功能请求...",
+      "observed": false,
+      "result": "未执行。反馈服务",
+      "records": []
+    },
+    {
+      "ordinal": 120,
+      "id": "ai:menu/systemInfo",
+      "path": "帮助 ▸ 系统信息...",
+      "observed": false,
+      "result": "未执行。系统信息含本机数据",
+      "records": []
+    },
+    {
+      "ordinal": 121,
+      "id": "ai:menu/about",
+      "path": "帮助 ▸ 关于 Illustrator...",
+      "observed": false,
+      "result": "未执行。未采集关于和授权信息",
+      "records": []
+    },
+    {
+      "ordinal": 122,
+      "id": "ai:menu/#414",
+      "path": "帮助 ▸ 系统兼容性报告...",
+      "observed": false,
+      "result": "未执行。未采集本机兼容性报告",
+      "records": []
+    },
+    {
+      "ordinal": 123,
+      "id": "ai:menu/#-2147483644",
+      "path": "帮助 ▸ 管理我的帐户...",
+      "observed": false,
+      "result": "未执行。账户管理",
+      "records": []
+    },
+    {
+      "ordinal": 124,
+      "id": "ai:menu/#-2147483643",
+      "path": "帮助 ▸ 登录...",
+      "observed": false,
+      "result": "未执行。登录",
+      "records": []
+    },
+    {
+      "ordinal": 125,
+      "id": "ai:menu/Updates...",
+      "path": "帮助 ▸ 更新...",
+      "observed": false,
+      "result": "未执行。更新",
+      "records": []
+    }
+  ],
+  "panelCommands": [
+    {
+      "parent": "actions.md",
+      "id": "ai:panel/Adobe Action Palette",
+      "label": "新建动作...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "new-action.md",
+          "cases": [
+            "AI-NEWACTION-001",
+            "AI-NEWACTION-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "actions.md",
+      "id": "ai:panel/Adobe Action Palette",
+      "label": "新建动作集...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "new-action-set.md",
+          "cases": [
+            "AI-NEWACTIONSET-001",
+            "AI-NEWACTIONSET-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "actions.md",
+      "id": "ai:panel/Adobe Action Palette",
+      "label": "再次记录...",
+      "disabledInBaseline": true,
+      "observed": false,
+      "result": "未执行。未改动作集或启动录制",
+      "records": []
+    },
+    {
+      "parent": "actions.md",
+      "id": "ai:panel/Adobe Action Palette",
+      "label": "插入菜单项...",
+      "disabledInBaseline": true,
+      "observed": true,
+      "result": "实测，选内置动作后打开并取消",
+      "records": [
+        {
+          "record": "insert-menu-item.md",
+          "cases": [
+            "AI-INSERTMENUITEM-001",
+            "AI-INSERTMENUITEM-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "actions.md",
+      "id": "ai:panel/Adobe Action Palette",
+      "label": "插入停止...",
+      "disabledInBaseline": true,
+      "observed": true,
+      "result": "实测，选内置动作后打开并取消",
+      "records": [
+        {
+          "record": "insert-stop.md",
+          "cases": [
+            "AI-INSERTSTOP-001",
+            "AI-INSERTSTOP-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "actions.md",
+      "id": "ai:panel/Adobe Action Palette",
+      "label": "选择对象...",
+      "disabledInBaseline": true,
+      "observed": true,
+      "result": "实测，选内置动作后打开并取消",
+      "records": [
+        {
+          "record": "action-select-object.md",
+          "cases": [
+            "AI-ACTIONSELECT-001",
+            "AI-ACTIONSELECT-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "actions.md",
+      "id": "ai:panel/Adobe Action Palette",
+      "label": "动作选项...",
+      "disabledInBaseline": true,
+      "observed": true,
+      "result": "实测，选内置动作后打开并取消",
+      "records": [
+        {
+          "record": "action-options.md",
+          "cases": [
+            "AI-ACTIONOPTIONS-001",
+            "AI-ACTIONOPTIONS-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "actions.md",
+      "id": "ai:panel/Adobe Action Palette",
+      "label": "回放选项...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "playback-options.md",
+          "cases": [
+            "AI-PLAYBACKOPT-001",
+            "AI-PLAYBACKOPT-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "actions.md",
+      "id": "ai:panel/Adobe Action Palette",
+      "label": "载入动作...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "load-actions.md",
+          "cases": [
+            "AI-LOADACTIONS-001",
+            "AI-LOADACTIONS-002",
+            "AI-LOADACTIONS-003",
+            "AI-LOADACTIONS-004",
+            "AI-LOADACTIONS-005"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "actions.md",
+      "id": "ai:panel/Adobe Action Palette",
+      "label": "替换动作...",
+      "disabledInBaseline": false,
+      "observed": false,
+      "result": "未执行。未改动作集或启动录制",
+      "records": []
+    },
+    {
+      "parent": "actions.md",
+      "id": "ai:panel/Adobe Action Palette",
+      "label": "存储动作...",
+      "disabledInBaseline": true,
+      "observed": true,
+      "result": "实测，选内置动作集后打开并取消",
+      "records": [
+        {
+          "record": "save-actions.md",
+          "cases": [
+            "AI-SAVEACTIONS-001",
+            "AI-SAVEACTIONS-002",
+            "AI-SAVEACTIONS-003",
+            "AI-SAVEACTIONS-004",
+            "AI-SAVEACTIONS-005"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "actions.md",
+      "id": "ai:panel/Adobe Action Palette",
+      "label": "批处理...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "batch.md",
+          "cases": [
+            "AI-BATCH-001",
+            "AI-BATCH-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "artboards.md",
+      "id": "ai:panel/Adobe Artboard Palette",
+      "label": "画板选项...",
+      "disabledInBaseline": true,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "artboard-panel-options.md",
+          "cases": [
+            "AI-ABPANELOPT-001",
+            "AI-ABPANELOPT-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "artboards.md",
+      "id": "ai:panel/Adobe Artboard Palette",
+      "label": "重新排列...",
+      "disabledInBaseline": true,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "artboards-rearrange.md",
+          "cases": [
+            "AI-ABREARRANGE-001",
+            "AI-ABREARRANGE-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "asset-export.md",
+      "id": "ai:panel/Adobe SmartExport Panel Menu Item",
+      "label": "格式设置...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "format-settings.md",
+          "cases": [
+            "AI-ASSETFMT-001",
+            "AI-ASSETFMT-002",
+            "AI-ASSETFMT-003",
+            "AI-ASSETFMT-004",
+            "AI-ASSETFMT-005",
+            "AI-ASSETFMT-006",
+            "AI-ASSETFMT-007"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "brushes.md",
+      "id": "ai:panel/Adobe BrushManager Menu Item",
+      "label": "新建画笔...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测，含五种画笔",
+      "records": [
+        {
+          "record": "new-brush.md",
+          "cases": [
+            "AI-NEWBRUSH-001",
+            "AI-NEWBRUSH-002"
+          ]
+        },
+        {
+          "record": "art-brush-options.md",
+          "cases": [
+            "AI-ARTBRUSH-001",
+            "AI-ARTBRUSH-002",
+            "AI-ARTBRUSH-003"
+          ]
+        },
+        {
+          "record": "bristle-brush-options.md",
+          "cases": [
+            "AI-BRISTLE-001",
+            "AI-BRISTLE-002",
+            "AI-BRISTLE-003"
+          ]
+        },
+        {
+          "record": "calligraphic-brush-options.md",
+          "cases": [
+            "AI-CALLIGRAPHIC-001",
+            "AI-CALLIGRAPHIC-002",
+            "AI-CALLIGRAPHIC-003"
+          ]
+        },
+        {
+          "record": "pattern-brush-options.md",
+          "cases": [
+            "AI-PATTERNBRUSH-001",
+            "AI-PATTERNBRUSH-002",
+            "AI-PATTERNBRUSH-003"
+          ]
+        },
+        {
+          "record": "scatter-brush-options.md",
+          "cases": [
+            "AI-SCATTER-001",
+            "AI-SCATTER-002",
+            "AI-SCATTER-003"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "brushes.md",
+      "id": "ai:panel/Adobe BrushManager Menu Item",
+      "label": "所选对象的选项...",
+      "disabledInBaseline": true,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "selected-brush-options.md",
+          "cases": [
+            "AI-BRUSHSTROKE-001",
+            "AI-BRUSHSTROKE-002",
+            "AI-BRUSHSTROKE-003",
+            "AI-BRUSHSTROKE-004"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "brushes.md",
+      "id": "ai:panel/Adobe BrushManager Menu Item",
+      "label": "画笔选项...",
+      "disabledInBaseline": true,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "brush-options.md",
+          "cases": [
+            "AI-BRUSHOPTIONS-001",
+            "AI-BRUSHOPTIONS-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "brushes.md",
+      "id": "ai:panel/Adobe BrushManager Menu Item",
+      "label": "存储画笔库...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "save-brush-library.md",
+          "cases": [
+            "AI-BRUSHSAVE-001",
+            "AI-BRUSHSAVE-002",
+            "AI-BRUSHSAVE-003",
+            "AI-BRUSHSAVE-004",
+            "AI-BRUSHSAVE-005"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "character-styles.md",
+      "id": "ai:panel/Character Styles",
+      "label": "新建字符样式...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "new-character-style.md",
+          "cases": [
+            "AI-NEWCHARSTYLE-001",
+            "AI-NEWCHARSTYLE-002",
+            "AI-NEWCHARSTYLE-003",
+            "AI-NEWCHARSTYLE-004",
+            "AI-NEWCHARSTYLE-005",
+            "AI-NEWCHARSTYLE-006",
+            "AI-NEWCHARSTYLE-007",
+            "AI-NEWCHARSTYLE-008"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "character-styles.md",
+      "id": "ai:panel/Character Styles",
+      "label": "字符样式选项...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "character-style-options.md",
+          "cases": [
+            "AI-CHAROPTIONS-001",
+            "AI-CHAROPTIONS-002",
+            "AI-CHAROPTIONS-003",
+            "AI-CHAROPTIONS-004",
+            "AI-CHAROPTIONS-005",
+            "AI-CHAROPTIONS-006",
+            "AI-CHAROPTIONS-007",
+            "AI-CHAROPTIONS-008"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "character-styles.md",
+      "id": "ai:panel/Character Styles",
+      "label": "载入字符样式...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "load-character-styles.md",
+          "cases": [
+            "AI-LOADCHAR-001",
+            "AI-LOADCHAR-002",
+            "AI-LOADCHAR-003",
+            "AI-LOADCHAR-004",
+            "AI-LOADCHAR-005"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "character-styles.md",
+      "id": "ai:panel/Character Styles",
+      "label": "载入所有样式...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "load-all-character-styles.md",
+          "cases": [
+            "AI-CHARLOADALL-001",
+            "AI-CHARLOADALL-002",
+            "AI-CHARLOADALL-003",
+            "AI-CHARLOADALL-004",
+            "AI-CHARLOADALL-005"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "character.md",
+      "id": "ai:panel/internal palettes posing as plug-in menus-character",
+      "label": "直排内横排设置...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "tate-chu-yoko.md",
+          "cases": [
+            "AI-TATECHU-001",
+            "AI-TATECHU-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "character.md",
+      "id": "ai:panel/internal palettes posing as plug-in menus-character",
+      "label": "分行缩排设置...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "warichu.md",
+          "cases": [
+            "AI-WARICHU-001",
+            "AI-WARICHU-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "color-guide.md",
+      "id": "ai:panel/Adobe Harmony Palette",
+      "label": "编辑颜色...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "edit-colors.md",
+          "cases": [
+            "AI-GUIDEEDIT-001",
+            "AI-GUIDEEDIT-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "color-guide.md",
+      "id": "ai:panel/Adobe Harmony Palette",
+      "label": "颜色参考选项...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "color-guide-options.md",
+          "cases": [
+            "AI-GUIDEOPT-001",
+            "AI-GUIDEOPT-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "color.md",
+      "id": "ai:panel/Adobe Color Palette",
+      "label": "创建新色板...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "color-create-swatch.md",
+          "cases": [
+            "AI-COLORNEWSWATCH-001",
+            "AI-COLORNEWSWATCH-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "css-properties.md",
+      "id": "ai:panel/CSS Menu Item",
+      "label": "导出所选 CSS...",
+      "disabledInBaseline": true,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "export-selected-css.md",
+          "cases": [
+            "AI-EXPORTCSSSEL-001",
+            "AI-EXPORTCSSSEL-002",
+            "AI-EXPORTCSSSEL-003",
+            "AI-EXPORTCSSSEL-004",
+            "AI-EXPORTCSSSEL-005"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "css-properties.md",
+      "id": "ai:panel/CSS Menu Item",
+      "label": "全部导出...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "export-all-css.md",
+          "cases": [
+            "AI-ALLCSS-001",
+            "AI-ALLCSS-002",
+            "AI-ALLCSS-003",
+            "AI-ALLCSS-004",
+            "AI-ALLCSS-005"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "css-properties.md",
+      "id": "ai:panel/CSS Menu Item",
+      "label": "导出选项...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "css-export-options.md",
+          "cases": [
+            "AI-CSSOPT-001",
+            "AI-CSSOPT-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "document-info.md",
+      "id": "ai:panel/DocInfo1",
+      "label": "存储...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "save-document-info.md",
+          "cases": [
+            "AI-SAVEDOCINFO-001",
+            "AI-SAVEDOCINFO-002",
+            "AI-SAVEDOCINFO-003",
+            "AI-SAVEDOCINFO-004",
+            "AI-SAVEDOCINFO-005"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "flattener-preview.md",
+      "id": "ai:panel/Adobe Flattening Preview",
+      "label": "存储透明度拼合器预设...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "save-flattener-preset.md",
+          "cases": [
+            "AI-FLATTENSAVE-001",
+            "AI-FLATTENSAVE-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "graphic-styles.md",
+      "id": "ai:panel/Adobe Style Palette",
+      "label": "新建图形样式...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "new-graphic-style.md",
+          "cases": [
+            "AI-NEWGRAPHIC-001",
+            "AI-NEWGRAPHIC-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "graphic-styles.md",
+      "id": "ai:panel/Adobe Style Palette",
+      "label": "图形样式选项...",
+      "disabledInBaseline": true,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "graphic-style-options.md",
+          "cases": [
+            "AI-GSOPTIONS-001",
+            "AI-GSOPTIONS-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "graphic-styles.md",
+      "id": "ai:panel/Adobe Style Palette",
+      "label": "存储图形样式库...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "save-graphic-style-library.md",
+          "cases": [
+            "AI-STYLESAVE-001",
+            "AI-STYLESAVE-002",
+            "AI-STYLESAVE-003",
+            "AI-STYLESAVE-004",
+            "AI-STYLESAVE-005"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "layers.md",
+      "id": "ai:panel/AdobeLayerPalette1",
+      "label": "新建图层...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "new-layer.md",
+          "cases": [
+            "AI-NEWLAYER-001",
+            "AI-NEWLAYER-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "layers.md",
+      "id": "ai:panel/AdobeLayerPalette1",
+      "label": "新建子图层...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "new-sublayer.md",
+          "cases": [
+            "AI-NEWSUBLAYER-001",
+            "AI-NEWSUBLAYER-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "layers.md",
+      "id": "ai:panel/AdobeLayerPalette1",
+      "label": "当前层的选项...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "layer-options.md",
+          "cases": [
+            "AI-LAYEROPT-001",
+            "AI-LAYEROPT-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "layers.md",
+      "id": "ai:panel/AdobeLayerPalette1",
+      "label": "面板选项...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "layers-panel-options.md",
+          "cases": [
+            "AI-LAYERSPANEL-001",
+            "AI-LAYERSPANEL-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "links.md",
+      "id": "ai:panel/Adobe LinkPalette Menu Item",
+      "label": "从 CC 库重新链接...",
+      "disabledInBaseline": true,
+      "observed": false,
+      "result": "未执行。在线服务或外部应用",
+      "records": []
+    },
+    {
+      "parent": "links.md",
+      "id": "ai:panel/Adobe LinkPalette Menu Item",
+      "label": "重新链接...",
+      "disabledInBaseline": true,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "relink.md",
+          "cases": [
+            "AI-RELINK-001",
+            "AI-RELINK-002",
+            "AI-RELINK-003",
+            "AI-RELINK-004",
+            "AI-RELINK-005"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "links.md",
+      "id": "ai:panel/Adobe LinkPalette Menu Item",
+      "label": "授权图像...",
+      "disabledInBaseline": true,
+      "observed": false,
+      "result": "未执行。在线服务或外部应用",
+      "records": []
+    },
+    {
+      "parent": "links.md",
+      "id": "ai:panel/Adobe LinkPalette Menu Item",
+      "label": "置入选项...",
+      "disabledInBaseline": true,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "placement-options.md",
+          "cases": [
+            "AI-PLACEMENT-001",
+            "AI-PLACEMENT-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "links.md",
+      "id": "ai:panel/Adobe LinkPalette Menu Item",
+      "label": "在 Bridge 中显示...",
+      "disabledInBaseline": true,
+      "observed": false,
+      "result": "未执行。在线服务或外部应用",
+      "records": []
+    },
+    {
+      "parent": "links.md",
+      "id": "ai:panel/Adobe LinkPalette Menu Item",
+      "label": "显示在资源管理器中...",
+      "disabledInBaseline": true,
+      "observed": false,
+      "result": "未执行。在线服务或外部应用",
+      "records": []
+    },
+    {
+      "parent": "links.md",
+      "id": "ai:panel/Adobe LinkPalette Menu Item",
+      "label": "链接文件信息...",
+      "disabledInBaseline": true,
+      "observed": true,
+      "result": "带 XMP 的本地 JPEG 可打开。去掉 XMP 后灰显",
+      "records": [
+        {
+          "record": "link-file-info.md",
+          "cases": [
+            "AI-LINKFILEINFO-001",
+            "AI-LINKFILEINFO-002",
+            "AI-LINKFILEINFO-003",
+            "AI-LINKFILEINFO-004",
+            "AI-LINKFILEINFO-005",
+            "AI-LINKFILEINFO-006",
+            "AI-LINKFILEINFO-007"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "links.md",
+      "id": "ai:panel/Adobe LinkPalette Menu Item",
+      "label": "面板选项...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "links-panel-options.md",
+          "cases": [
+            "AI-LINKSOPT-001",
+            "AI-LINKSOPT-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "navigator.md",
+      "id": "ai:panel/AdobeNavigator",
+      "label": "面板选项...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "navigator-panel-options.md",
+          "cases": [
+            "AI-NAVOPT-001",
+            "AI-NAVOPT-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "paragraph-styles.md",
+      "id": "ai:panel/Adobe Paragraph Styles Palette",
+      "label": "新建段落样式...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "new-paragraph-style.md",
+          "cases": [
+            "AI-NEWPARASTYLE-001",
+            "AI-NEWPARASTYLE-002",
+            "AI-NEWPARASTYLE-003",
+            "AI-NEWPARASTYLE-004",
+            "AI-NEWPARASTYLE-005",
+            "AI-NEWPARASTYLE-006",
+            "AI-NEWPARASTYLE-007",
+            "AI-NEWPARASTYLE-008",
+            "AI-NEWPARASTYLE-009",
+            "AI-NEWPARASTYLE-010",
+            "AI-NEWPARASTYLE-011",
+            "AI-NEWPARASTYLE-012",
+            "AI-NEWPARASTYLE-013",
+            "AI-NEWPARASTYLE-014",
+            "AI-NEWPARASTYLE-015"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "paragraph-styles.md",
+      "id": "ai:panel/Adobe Paragraph Styles Palette",
+      "label": "段落样式选项...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "paragraph-style-options.md",
+          "cases": [
+            "AI-PARAOPTIONS-001",
+            "AI-PARAOPTIONS-002",
+            "AI-PARAOPTIONS-003",
+            "AI-PARAOPTIONS-004",
+            "AI-PARAOPTIONS-005",
+            "AI-PARAOPTIONS-006",
+            "AI-PARAOPTIONS-007",
+            "AI-PARAOPTIONS-008",
+            "AI-PARAOPTIONS-009",
+            "AI-PARAOPTIONS-010",
+            "AI-PARAOPTIONS-011",
+            "AI-PARAOPTIONS-012",
+            "AI-PARAOPTIONS-013",
+            "AI-PARAOPTIONS-014",
+            "AI-PARAOPTIONS-015"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "paragraph-styles.md",
+      "id": "ai:panel/Adobe Paragraph Styles Palette",
+      "label": "载入段落样式...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "load-paragraph-styles.md",
+          "cases": [
+            "AI-LOADPARA-001",
+            "AI-LOADPARA-002",
+            "AI-LOADPARA-003",
+            "AI-LOADPARA-004",
+            "AI-LOADPARA-005"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "paragraph-styles.md",
+      "id": "ai:panel/Adobe Paragraph Styles Palette",
+      "label": "载入所有样式...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "load-all-paragraph-styles.md",
+          "cases": [
+            "AI-PARALOADALL-001",
+            "AI-PARALOADALL-002",
+            "AI-PARALOADALL-003",
+            "AI-PARALOADALL-004",
+            "AI-PARALOADALL-005"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "paragraph.md",
+      "id": "ai:panel/internal palettes posing as plug-in menus-paragraph",
+      "label": "字距调整...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "justification.md",
+          "cases": [
+            "AI-JUSTIFY-001",
+            "AI-JUSTIFY-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "paragraph.md",
+      "id": "ai:panel/internal palettes posing as plug-in menus-paragraph",
+      "label": "连字...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "hyphenation.md",
+          "cases": [
+            "AI-HYPHEN-001",
+            "AI-HYPHEN-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "pathfinder.md",
+      "id": "ai:panel/AdobePathfinderPalette1",
+      "label": "陷印...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "trap.md",
+          "cases": [
+            "AI-PATHTRAP-001",
+            "AI-PATHTRAP-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "pathfinder.md",
+      "id": "ai:panel/AdobePathfinderPalette1",
+      "label": "路径查找器选项...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "pathfinder-options.md",
+          "cases": [
+            "AI-PATHFINDEROPT-001",
+            "AI-PATHFINDEROPT-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "pattern-options.md",
+      "id": "ai:panel/Adobe Pattern Panel Toggle",
+      "label": "拼贴边缘颜色...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "pattern-edge-color.md",
+          "cases": [
+            "AI-PATTERNEDGE-001",
+            "AI-PATTERNEDGE-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "svg-interactivity.md",
+      "id": "ai:panel/Adobe SVG Interactivity Palette",
+      "label": "JavaScript 文件...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "javascript-files.md",
+          "cases": [
+            "AI-SVGJS-001",
+            "AI-SVGJS-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "swatches.md",
+      "id": "ai:panel/Adobe Swatches Menu Item",
+      "label": "新建色板...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "new-swatch.md",
+          "cases": [
+            "AI-NEWSWATCH-001",
+            "AI-NEWSWATCH-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "swatches.md",
+      "id": "ai:panel/Adobe Swatches Menu Item",
+      "label": "新建色板组...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "new-swatch-group.md",
+          "cases": [
+            "AI-NEWSWATCHGROUP-001",
+            "AI-NEWSWATCHGROUP-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "swatches.md",
+      "id": "ai:panel/Adobe Swatches Menu Item",
+      "label": "创建色板信息... (新建)",
+      "disabledInBaseline": true,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "swatch-info.md",
+          "cases": [
+            "AI-SWATCHINFO-001",
+            "AI-SWATCHINFO-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "swatches.md",
+      "id": "ai:panel/Adobe Swatches Menu Item",
+      "label": "色板选项...",
+      "disabledInBaseline": true,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "swatch-options.md",
+          "cases": [
+            "AI-SWATCHOPTIONS-001",
+            "AI-SWATCHOPTIONS-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "swatches.md",
+      "id": "ai:panel/Adobe Swatches Menu Item",
+      "label": "专色...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "spot-colors.md",
+          "cases": [
+            "AI-SPOTOPT-001",
+            "AI-SPOTOPT-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "swatches.md",
+      "id": "ai:panel/Adobe Swatches Menu Item",
+      "label": "将色板库存储为 ASE...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "save-swatch-library-ase.md",
+          "cases": [
+            "AI-SWATCHASE-001",
+            "AI-SWATCHASE-002",
+            "AI-SWATCHASE-003",
+            "AI-SWATCHASE-004",
+            "AI-SWATCHASE-005"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "swatches.md",
+      "id": "ai:panel/Adobe Swatches Menu Item",
+      "label": "将色板库存储为 AI...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "save-swatch-library-ai.md",
+          "cases": [
+            "AI-SWATCHAI-001",
+            "AI-SWATCHAI-002",
+            "AI-SWATCHAI-003",
+            "AI-SWATCHAI-004",
+            "AI-SWATCHAI-005"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "symbols.md",
+      "id": "ai:panel/Adobe Symbol Palette",
+      "label": "新建符号...",
+      "disabledInBaseline": true,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "new-symbol.md",
+          "cases": [
+            "AI-NEWSYMBOL-001",
+            "AI-NEWSYMBOL-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "symbols.md",
+      "id": "ai:panel/Adobe Symbol Palette",
+      "label": "符号选项...",
+      "disabledInBaseline": true,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "symbol-options.md",
+          "cases": [
+            "AI-SYMBOLOPTIONS-001",
+            "AI-SYMBOLOPTIONS-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "symbols.md",
+      "id": "ai:panel/Adobe Symbol Palette",
+      "label": "存储符号库...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "save-symbol-library.md",
+          "cases": [
+            "AI-SYMBOLSAVE-001",
+            "AI-SYMBOLSAVE-002",
+            "AI-SYMBOLSAVE-003",
+            "AI-SYMBOLSAVE-004",
+            "AI-SYMBOLSAVE-005"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "variables.md",
+      "id": "ai:panel/Adobe Variables Palette Menu Item",
+      "label": "新建变量...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "new-variable.md",
+          "cases": [
+            "AI-NEWVARIABLE-001",
+            "AI-NEWVARIABLE-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "variables.md",
+      "id": "ai:panel/Adobe Variables Palette Menu Item",
+      "label": "变量选项...",
+      "disabledInBaseline": true,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "variable-options.md",
+          "cases": [
+            "AI-VARIABLEOPTIONS-001",
+            "AI-VARIABLEOPTIONS-002"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "variables.md",
+      "id": "ai:panel/Adobe Variables Palette Menu Item",
+      "label": "载入变量库...",
+      "disabledInBaseline": false,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "load-variable-library.md",
+          "cases": [
+            "AI-LOADVARS-001",
+            "AI-LOADVARS-002",
+            "AI-LOADVARS-003",
+            "AI-LOADVARS-004",
+            "AI-LOADVARS-005"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "variables.md",
+      "id": "ai:panel/Adobe Variables Palette Menu Item",
+      "label": "存储变量库...",
+      "disabledInBaseline": true,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "save-variable-library.md",
+          "cases": [
+            "AI-SAVEVARIABLES-001",
+            "AI-SAVEVARIABLES-002",
+            "AI-SAVEVARIABLES-003",
+            "AI-SAVEVARIABLES-004",
+            "AI-SAVEVARIABLES-005"
+          ]
+        }
+      ]
+    },
+    {
+      "parent": "variables.md",
+      "id": "ai:panel/Adobe Variables Palette Menu Item",
+      "label": "重命名数据组...",
+      "disabledInBaseline": true,
+      "observed": true,
+      "result": "实测",
+      "records": [
+        {
+          "record": "rename-dataset.md",
+          "cases": [
+            "AI-RENAMESET-001",
+            "AI-RENAMESET-002"
+          ]
+        }
+      ]
+    }
+  ],
+  "otherRecords": [
+    {
+      "record": "rearrange-artboards.md",
+      "cases": [
+        "AI-REARRANGE-001",
+        "AI-REARRANGE-002"
+      ]
+    },
+    {
+      "record": "artboard-options.md",
+      "cases": [
+        "AI-DBL-084",
+        "AI-ARTBOARDFIELDS-001",
+        "AI-ARTBOARDFIELDS-002",
+        "AI-ARTBOARDFIELDS-003",
+        "AI-ARTBOARDFIELDS-004",
+        "AI-ARTBOARDFIELDS-005",
+        "AI-ARTBOARDFIELDS-006",
+        "AI-ARTBOARDFIELDS-007",
+        "AI-ARTBOARDFIELDS-008",
+        "AI-ARTBOARDFIELDS-009",
+        "AI-ARTBOARDFIELDS-010"
+      ]
+    },
+    {
+      "record": "color-picker.md",
+      "cases": [
+        "AI-PICKER-001",
+        "AI-PICKER-002",
+        "AI-PICKER-003",
+        "AI-PICKER-004",
+        "AI-PICKER-005"
+      ]
+    },
+    {
+      "record": "place-unsupported.md",
+      "cases": [
+        "AI-PLACEWARNING-001",
+        "AI-PLACEWARNING-002",
+        "AI-PLACEWARNING-003",
+        "AI-PLACEWARNING-004"
+      ]
+    },
+    {
+      "record": "rectangle-size.md",
+      "cases": [
+        "AI-RECTDRAW-001",
+        "AI-RECTDRAW-002",
+        "AI-RECTDRAW-003",
+        "AI-RECTDRAW-004",
+        "AI-RECTDRAW-005",
+        "AI-RECTDRAW-006"
+      ]
+    },
+    {
+      "record": "rounded-rectangle-size.md",
+      "cases": [
+        "AI-ROUNDDRAW-001",
+        "AI-ROUNDDRAW-002",
+        "AI-ROUNDDRAW-003",
+        "AI-ROUNDDRAW-004",
+        "AI-ROUNDDRAW-005",
+        "AI-ROUNDDRAW-006",
+        "AI-ROUNDDRAW-007",
+        "AI-ROUNDDRAW-008"
+      ]
+    },
+    {
+      "record": "ellipse-size.md",
+      "cases": [
+        "AI-ELLIPSEDRAW-001",
+        "AI-ELLIPSEDRAW-002",
+        "AI-ELLIPSEDRAW-003",
+        "AI-ELLIPSEDRAW-004",
+        "AI-ELLIPSEDRAW-005",
+        "AI-ELLIPSEDRAW-006"
+      ]
+    },
+    {
+      "record": "polygon-size.md",
+      "cases": [
+        "AI-POLYDRAW-001",
+        "AI-POLYDRAW-002",
+        "AI-POLYDRAW-003",
+        "AI-POLYDRAW-004",
+        "AI-POLYDRAW-005",
+        "AI-POLYDRAW-006"
+      ]
+    },
+    {
+      "record": "star-size.md",
+      "cases": [
+        "AI-STARDRAW-001",
+        "AI-STARDRAW-002",
+        "AI-STARDRAW-003",
+        "AI-STARDRAW-004",
+        "AI-STARDRAW-005",
+        "AI-STARDRAW-006",
+        "AI-STARDRAW-007",
+        "AI-STARDRAW-008"
+      ]
+    },
+    {
+      "record": "flare-size.md",
+      "cases": [
+        "AI-FLAREDRAW-001",
+        "AI-FLAREDRAW-002"
+      ]
+    },
+    {
+      "record": "line-segment-size.md",
+      "cases": [
+        "AI-LINEDRAW-001",
+        "AI-LINEDRAW-002"
+      ]
+    },
+    {
+      "record": "arc-size.md",
+      "cases": [
+        "AI-ARCDRAW-001",
+        "AI-ARCDRAW-002"
+      ]
+    },
+    {
+      "record": "spiral-size.md",
+      "cases": [
+        "AI-SPIRALDRAW-001",
+        "AI-SPIRALDRAW-002",
+        "AI-SPIRALDRAW-003",
+        "AI-SPIRALDRAW-004",
+        "AI-SPIRALDRAW-005",
+        "AI-SPIRALDRAW-006",
+        "AI-SPIRALDRAW-007",
+        "AI-SPIRALDRAW-008"
+      ]
+    },
+    {
+      "record": "rectangular-grid-size.md",
+      "cases": [
+        "AI-RECTGRIDDRAW-001",
+        "AI-RECTGRIDDRAW-002"
+      ]
+    },
+    {
+      "record": "polar-grid-size.md",
+      "cases": [
+        "AI-POLARGRIDDRAW-001",
+        "AI-POLARGRIDDRAW-002"
+      ]
+    },
+    {
+      "record": "graph-size.md",
+      "cases": [
+        "AI-GRAPHDRAW-001",
+        "AI-GRAPHDRAW-002",
+        "AI-GRAPHDRAW-003",
+        "AI-GRAPHDRAW-004",
+        "AI-GRAPHDRAW-005",
+        "AI-GRAPHDRAW-006",
+        "AI-GRAPHDRAW-007",
+        "AI-GRAPHDRAW-008",
+        "AI-GRAPHDRAW-009",
+        "AI-GRAPHDRAW-010",
+        "AI-GRAPHDRAW-011",
+        "AI-GRAPHDRAW-012",
+        "AI-GRAPHDRAW-013",
+        "AI-GRAPHDRAW-014"
+      ]
+    },
+    {
+      "record": "action-set-options.md",
+      "cases": [
+        "AI-ACTIONSETOPTIONS-001",
+        "AI-ACTIONSETOPTIONS-002"
+      ]
+    }
+  ],
+  "related": [
+    "panel-index.md",
+    "effects-index.md",
+    "tool-double-click.md"
+  ]
+}

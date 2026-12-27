@@ -1,0 +1,270 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-COMPSTOFILES-001",
+      "covers": [
+        "ps:menu/file-d749"
+      ],
+      "start": "本地测试文档有两个图层复合。未改导出设置",
+      "action": "文件 → 导出 → 图层复合导出到文件",
+      "result": "窗口 713 × 713 物理像素，折算 475.33 × 475.33 px。已保存的测试副本。目标右边有浏览按钮。文件名前缀勾选，仅限选中的图层复合未勾。文件类型 PSD，包含 ICC 配置文件、最大兼容均已勾。",
+      "screenshot": "comps-to-files.png"
+    },
+    {
+      "id": "PS-COMPSTOFILES-002",
+      "covers": [
+        "ps:menu/file-d749"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        713,
+        713
+      ],
+      "size": [
+        475.33,
+        475.33
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "目标",
+          "rect": [
+            29.33,
+            84.0,
+            216.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "文件名前缀",
+          "rect": [
+            29.33,
+            144.0,
+            246.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "文件名前缀",
+          "rect": [
+            282.67,
+            144.0,
+            90.67,
+            17.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "仅限选中的图层复合",
+          "rect": [
+            22.67,
+            174.0,
+            150.67,
+            17.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "包含 ICC 配置文件",
+          "rect": [
+            39.33,
+            246.67,
+            140.0,
+            16.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "最大兼容",
+          "rect": [
+            153.33,
+            318.0,
+            93.33,
+            17.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#262626",
+        "#474747",
+        "#282828",
+        "#E1E1E1"
+      ],
+      "ink": [
+        {
+          "label": "目标标签",
+          "rect": [
+            24.67,
+            47.33,
+            25.33,
+            11.33
+          ]
+        },
+        {
+          "label": "浏览",
+          "rect": [
+            252.67,
+            81.33,
+            70.0,
+            24.67
+          ]
+        },
+        {
+          "label": "运行",
+          "rect": [
+            394.0,
+            76.67,
+            55.33,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            394.0,
+            112.0,
+            55.33,
+            24.0
+          ]
+        },
+        {
+          "label": "文件类型标题",
+          "rect": [
+            41.33,
+            197.33,
+            76.0,
+            11.33
+          ]
+        },
+        {
+          "label": "文件类型",
+          "rect": [
+            40.0,
+            215.33,
+            99.33,
+            21.33
+          ]
+        },
+        {
+          "label": "PSD选项标题",
+          "rect": [
+            58.67,
+            274.67,
+            67.33,
+            11.33
+          ]
+        },
+        {
+          "label": "说明区",
+          "rect": [
+            22.67,
+            400.0,
+            430.67,
+            54.0
+          ]
+        }
+      ],
+      "screenshot": "comps-to-files.png",
+      "fields": [
+        {
+          "label": "目标",
+          "display": null
+        },
+        {
+          "label": "文件名前缀",
+          "display": null
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 397458
+        },
+        {
+          "color": "#292929",
+          "pixels": 23592
+        },
+        {
+          "color": "#262626",
+          "pixels": 4094
+        },
+        {
+          "color": "#474747",
+          "pixels": 1806
+        },
+        {
+          "color": "#282828",
+          "pixels": 1589
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 1095
+        },
+        {
+          "color": "#CCCCCC",
+          "pixels": 711
+        },
+        {
+          "color": "#727272",
+          "pixels": 527
+        }
+      ]
+    }
+  ]
+}

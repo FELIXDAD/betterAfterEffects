@@ -4,14 +4,19 @@
 //! Panels register themselves as `PanelKind` under the ids the layout below uses, menu items and
 //! shortcuts as in `docs/spec/ui-shell.md`. Those that are still to come are placeholders.
 
+mod appearance;
 mod canvas;
+mod craft;
 mod documents;
 mod i18n;
 mod layers;
 mod names;
 mod objects;
 mod open;
+mod selected;
 mod state;
+#[cfg(test)]
+mod testing;
 mod tools;
 mod windows;
 
@@ -42,7 +47,12 @@ impl AppModule for DrawUiModule {
         app.add_module(bae_draw::DrawModule);
         i18n::register();
         register_opening(app);
-        app.insert_resource(state::SharedDraw::default());
+        let state = state::SharedDraw::default();
+        let craft = Arc::new(craft::DrawCraft::new(state.clone()));
+        if let Err(error) = app.register_arc::<dyn bae_ui::Craft>(WORKSPACE, craft) {
+            debug_assert!(false, "craft: {error}");
+        }
+        app.insert_resource(state);
         if let Err(error) = app.register_arc::<dyn ActionHandler>(WORKSPACE, Arc::new(Views)) {
             debug_assert!(false, "actions: {error}");
         }
@@ -151,8 +161,13 @@ impl ActionHandler for Views {
         } else if action.id == tools::CHOOSE {
             let id = action.params.get("id").and_then(|id| id.as_str());
             tools::choose(cx, id.unwrap_or_default());
-        } else if !objects::act(&action.id, cx) {
-            state::of(cx.resources).lock().ask(&action.id);
+        } else {
+            let state = state::of(cx.resources);
+            // (Single anchors are the canvas's.)
+            let anchors = !state.lock().anchors.is_empty();
+            if action.id == canvas::ids::CLEAR && anchors || !objects::act(&action.id, cx) {
+                state.lock().ask(&action.id);
+            }
         }
         true
     }

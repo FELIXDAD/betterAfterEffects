@@ -1,0 +1,177 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "带可调大小边框，最小尺寸、拉宽未测。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-APPLYDATASET-001",
+      "covers": [
+        "ps:menu/image-7800"
+      ],
+      "start": "两层 RGB 8 位图像副本，普通像素层定义一个可见性变量，已建立第一组数据",
+      "action": "图像 → 应用数据组",
+      "result": "窗口 685 × 499 物理像素，折算 456.67 × 332.67 px。列表仅一项，首行高亮。右上应用可用。系统还返回取消和预览两个控件，截图中这两处没有可辨标签，显示状态没看清。",
+      "screenshot": "apply-data-set.png"
+    },
+    {
+      "id": "PS-APPLYDATASET-002",
+      "covers": [
+        "ps:menu/image-7800"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        685,
+        499
+      ],
+      "size": [
+        456.67,
+        332.67
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "数据组",
+          "rect": [
+            17.33,
+            40.0,
+            318.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            333.33,
+            64.0,
+            16.0,
+            238.67
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Button",
+          "label": "应用",
+          "rect": [
+            372.0,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            372.0,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            358.67,
+            108.67,
+            80.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#2B2B2B",
+        "#323232",
+        "#F3F3F3",
+        "#4A4A4A",
+        "#292929",
+        "#3C3C3C",
+        "#171717"
+      ],
+      "ink": [
+        {
+          "label": "数据组列表",
+          "rect": [
+            18.0,
+            62.67,
+            332.0,
+            241.33
+          ]
+        }
+      ],
+      "screenshot": "apply-data-set.png",
+      "fields": [],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#2B2B2B",
+          "pixels": 155487
+        },
+        {
+          "color": "#323232",
+          "pixels": 105816
+        },
+        {
+          "color": "#4A4A4A",
+          "pixels": 12535
+        },
+        {
+          "color": "#292929",
+          "pixels": 8973
+        },
+        {
+          "color": "#262626",
+          "pixels": 1355
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 152
+        },
+        {
+          "color": "#ADADAD",
+          "pixels": 115
+        },
+        {
+          "color": "#A8A8A8",
+          "pixels": 86
+        }
+      ]
+    }
+  ]
+}

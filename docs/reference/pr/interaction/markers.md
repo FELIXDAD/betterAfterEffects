@@ -1,8 +1,8 @@
 # 标记 / Markers
 
-Premiere 26.0.2.2 · Windows 11 x64 · 简体中文 · 2026-12-27。外观实测。操作细节、键盘焦点、撤销、错误与其他内容状态另测。共 5 项。
+Premiere 26.0.2.2 · Windows 11 x64 · 简体中文 · 2026-12-27。外观 5 项，标记行、缩略图、选择范围及命中区 9 项。其他类型、编辑、筛选、键盘及异常输入待测。共 14 项。
 
-以下各项覆盖 「pr:panel/markers」、「pr:menu/window.markers」。详见 [markers.json](markers.json)。
+101 至 105 覆盖 「pr:panel/markers」、「pr:menu/window.markers」。详见 [markers.json](markers.json)。
 
 ## 面板布局
 
@@ -15,7 +15,7 @@ Premiere 26.0.2.2 · Windows 11 x64 · 简体中文 · 2026-12-27。外观实测
 | 编号 | 初态及操作 | 结果 | 宽 × 高（100%） | 本机图名 |
 |---|---|---|---|---|
 | PR-MARKERS-101 | 序列没有标记。激活停靠面板，读取面板组外沿。 | 第一块 x=226.67，最后一块 x=450.67，全部八色可见。其下无列表行。 | 584 × 1293.33 | markers.png |
-| PR-MARKERS-102 | 面板停靠，标签可见。单击标签右侧的面板菜单，按从上到下的顺序读取。 | 灰、勾分别表示不可用、已选。方括号内是子菜单。 | 见菜单 | markers-menu.png |
+| PR-MARKERS-102 | 面板停靠，标签可见。单击标签右侧的面板菜单，按从上到下的顺序读取。 | 灰表示不可用，勾表示已选。〔〕内列出子项。 | 197.33 × 228.67 | markers-menu.png |
 | PR-MARKERS-103 | 在面板菜单中选浮动面板。调宽浮窗，量取标题栏以下的客户区。 | 第一块 x=226，搜索框没有随面板一直加宽，右侧留空。 | 1521.33 × 878.67 | markers-wide.png |
 | PR-MARKERS-104 | 浮动面板。把客户区收至 320 × 540。 | 搜索框缩短，第一块移到 x=138。只看到五个完整色块和部分白色，没有换行。 | 320 × 540 | markers-narrow.png |
 | PR-MARKERS-105 | 从窄窗开始。拖右下角越过左上角，松开。量外框。 | 外框只容下标题栏和关闭按钮。看不到面板正文。 | 39.33 × 37.33 | markers-min.png |
@@ -37,6 +37,10 @@ Premiere 26.0.2.2 · Windows 11 x64 · 简体中文 · 2026-12-27。外观实测
 
 ## 面板菜单
 
+菜单外框在 150% 下为 296 × 343，折算为 197.33 × 228.67。从左上角起，首项文字位于 (37.33, 8)，墨高 11.33。第 4、7 项后有分隔线。线宽 180，高 0.67。底色 #F9F9F9，普通文字 #000000。横线 #D7D7D7。
+
+JSON 的 sample.ink100 按菜单顺序列出顶层各项的文字范围。左侧标记、快捷键、右箭头如有，分别按菜单项编号列在 leftMarkInk100、shortcutInk100、arrowInk100，编号从 1 开始。separator100 记录分隔线。各框均为 100% 下的 x、y、宽、高。
+
 1. 关闭面板
 2. 浮动面板
 3. 关闭组中的其他面板
@@ -49,4 +53,164 @@ Premiere 26.0.2.2 · Windows 11 x64 · 简体中文 · 2026-12-27。外观实测
 
 ## 量尺与颜色
 
-JSON 的每个 sample 按行列出亮字和控件的可见范围。相邻笔画可能合在一起，不能从中推断点击区域。色值取自界面显示。停靠图包含标签栏，浮窗图从系统标题栏下缘起算，最小图含系统边框。
+JSON 的 sample 按行列出文字和控件的可见范围。相邻笔画可能合在一起，不能从中推断点击区域。色值取自界面显示。停靠图包含标签栏，浮窗图从系统标题栏下缘起算，最小图含系统边框。
+
+## 有标记时的行、选中和命中区
+
+新项目，25 fps。V1/A1 各一段，互链，序列和源均从 0 开始。片段标记在第 500 帧，序列标记在第 750 帧。面板左上在屏幕 (2964,118)〔1976,78.67〕，面板图均从这里量。时间轴图从屏幕 (823,1120)〔548.67,746.67〕 量。裁切小图仍按相应面板的坐标说明。下文点位先给 150% 实测物理像素，〔〕内为 100% 像素。表格为 100% 像素。
+
+### PR-MARKERS-106 单个片段标记
+
+「pr:panel/markers」、「pr:panel/timeline」、「pr:menu/markers.add-marker」
+
+选中互链片段，英语输入，时间轴有焦点。在第 500 帧按 M，再按 M 后用 Esc 关掉标记窗口。切到标记面板。
+
+搜索框和八色筛选下方出现一行，亮底 #2F2F2F。左侧绿色条 #718637，右邻是取自第 500 帧的视频缩略图。名称空，入点和出点均显示 00:00:20:00，蓝字墨高约 12〔8〕。右侧注释框底色 #0E0E0E，未填字。切回时间轴点空白，再把播放头移到 750，此时行仍高亮。
+
+| 控件 | x | y | 宽 | 高 |
+|---|---:|---:|---:|---:|
+| 搜索 | 6 | 38 | 204.67 | 24 |
+| 绿色条 | 8.67 | 84.67 | 6 | 76.67 |
+| 缩略图 | 16 | 84.67 | 135.33 | 76.67 |
+| 名称标签 | 163.33 | 91.33 | 26.67 | 11.33 |
+| 入点标签 | 163.33 | 117.33 | 26.67 | 11.33 |
+| 出点标签 | 163.33 | 143.33 | 26.67 | 11.33 |
+| 入点读数 | 198.67 | 120 | 57.33 | 8 |
+| 出点读数 | 198.67 | 146 | 57.33 | 8 |
+| 注释内框 | 301.33 | 86 | 265.33 | 74 |
+
+本机图名为 markers-b-clip.png。尺寸 876 × 692〔584 × 461.33〕。
+
+另见本机图 markers-b-none.png。
+
+### PR-MARKERS-107 双行与行距
+
+「pr:panel/markers」、「pr:panel/timeline」、「pr:menu/markers.add-marker」
+
+片段有第 500 帧标记，序列暂时没有标记。时间轴上不选片段，在 750 按 M。播放头退回 50。
+
+上行仍为 500，下行新增 750，入点和出点均为 00:00:30:00。第一行底色 #1D1D1D，第二行高亮 #2F2F2F。相邻绿色条起点 y 为 127、259〔84.67、172.67〕，步距 132〔88〕。行间分隔线在 y 250〔166.67〕。播放头离开后第二行仍亮。
+
+| 控件 | x | y | 宽 | 高 |
+|---|---:|---:|---:|---:|
+| 第一行 | 2 | 80 | 571.33 | 86.67 |
+| 第二行 | 2 | 168 | 571.33 | 86.67 |
+| 第二行缩略图 | 16 | 172.67 | 135.33 | 76.67 |
+
+本机图名为 markers-b-full.png。尺寸 876 × 1940〔584 × 1293.33〕。
+
+另见本机图 markers-b-both.png、timeline-b-markstwo.png。
+
+### PR-MARKERS-108 点第一行缩略图
+
+「pr:panel/markers」、「pr:panel/timeline」、「pr:menu/markers.add-marker」
+
+有两行，播放头在 50。点标记面板 (121,184)〔80.67,122.67〕。
+
+播放头到第 500 帧。第一行高亮，第二行退回暗底。
+
+本机图名为 markers-b-thumb1.png。尺寸 876 × 692〔584 × 461.33〕。
+
+另见本机图 timeline-b-thumb1.png。
+
+### PR-MARKERS-109 点第二行缩略图
+
+「pr:panel/markers」、「pr:panel/timeline」、「pr:menu/markers.add-marker」
+
+第一行正高亮。点标记面板 (121,318)〔80.67,212〕。
+
+播放头到第 750 帧。第一行变暗，第二行高亮。
+
+本机图名为 markers-b-thumb2.png。尺寸 876 × 692〔584 × 461.33〕。
+
+另见本机图 timeline-b-thumb2.png。
+
+### PR-MARKERS-110 筛到片段的标记
+
+「pr:panel/markers」、「pr:panel/timeline」、「pr:menu/markers.add-marker」、「pr:tool/selection」
+
+完整序列里同时有片段标记、序列标记。时间轴上点 V1 (452,463)〔301.33,308.67〕，再点空白 (742,360)〔494.67,240〕。
+
+选中片段时只列片段自己的 500 行，行底为 #1D1D1D。取消片段选择后两行都在，750 行重新亮起。
+
+本机图名为 markers-b-clipselected.png。尺寸 876 × 692〔584 × 461.33〕。
+
+另见本机图 markers-b-seqonly.png、timeline-b-markedempty.png。
+
+### PR-MARKERS-111 点片段上的图标
+
+「pr:panel/markers」、「pr:panel/timeline」、「pr:menu/markers.add-marker」、「pr:tool/selection」
+
+选择工具，轨高 61 或 62〔41〕，播放头在 50。点 V1 图标内部 (541,497)〔360.67,331.33〕。另在展开后的音频轨点 A1 图标 (542,604)〔361.33,402.67〕。
+
+两次均选中链接的 V1 和 A1，片段有白框。播放头仍为第 50 帧，面板只列 500 行，行底仍暗。不能把图标范围当作选中标记的热区。原轨高下，V1 图标约 x 536 至 548、y 491 至 509〔357.33 至 365.33、327.33 至 339.33〕，A1 的 y 为 559 至 577〔372.67 至 384.67〕，含深色轮廓约 13 × 19〔8.67 × 12.67〕，尖端向下，贴近下沿。
+
+本机图名为 markers-b-afterclipclick.png。尺寸 876 × 692〔584 × 461.33〕。
+
+另见本机图 timeline-b-clipmarkclick.png、timeline-b-audclick.png、timeline-b-edgebase.png、markers-b-audclick.png。
+
+### PR-MARKERS-112 点标尺上的图标
+
+「pr:panel/markers」、「pr:panel/timeline」、「pr:menu/markers.add-marker」
+
+时间轴未选中任何片段，播放头在 50。点时间轴 (655,75)〔436.67,50〕。
+
+播放头到第 750 帧，面板有两行，750 行高亮。标尺图标的深色轮廓约 x 648 至 660、y 64 至 82〔432 至 440、42.67 至 54.67〕，约 13 × 19〔8.67 × 12.67〕，尖端向下。
+
+本机图名为 markers-b-afterseqclick.png。尺寸 876 × 692〔584 × 461.33〕。
+
+另见本机图 timeline-b-seqmarkclick.png。
+
+### PR-MARKERS-113 标尺图标的点击范围
+
+「pr:panel/markers」、「pr:panel/timeline」、「pr:menu/markers.add-marker」
+
+保持时间轴可见范围不变，750 图标中心横坐标约 654〔436〕。每次先点标尺 (377,113)〔251.33,75.33〕，再在图标附近单击，保存后读播放头。以精确跳到第 750 帧判命中。
+
+横扫 y 70〔46.67〕，x 645〔430〕停 721，646〔430.67〕至 660〔440〕的采样点均到 750，661〔440.67〕停 140。纵扫 x 654〔436〕，y 60〔40〕停 140，61〔40.67〕至 83〔55.33〕的采样点均到 750，84〔56〕停 740。两条线量出约 15 × 23〔10 × 15.33〕。未测四角。落在 740 时面板第二行也曾保持高亮，单看行底无法判定是否跳到标记。
+
+本机图名为 markers-b-r646-70.png。尺寸 876 × 276〔584 × 184〕。
+
+| 时间轴点位（100%） | 播放头（帧） | 本机标尺图 | 本机标记列表图 |
+|---|---:|---|---|
+| 428, 46.67 | 140 | timeline-b-r642-70.png | markers-b-r642-70.png |
+| 431.33, 46.67 | 750 | timeline-b-r647-70.png | markers-b-r647-70.png |
+| 432, 46.67 | 750 | timeline-b-r648-70.png | markers-b-r648-70.png |
+| 440, 46.67 | 750 | timeline-b-r660-70.png | markers-b-r660-70.png |
+| 440.67, 46.67 | 140 | timeline-b-r661-70.png | markers-b-r661-70.png |
+| 445.33, 46.67 | 773 | timeline-b-r668-70.png | markers-b-r668-70.png |
+| 436, 41.33 | 750 | timeline-b-r654-62.png | markers-b-r654-62.png |
+| 436, 42.67 | 750 | timeline-b-r654-64.png | markers-b-r654-64.png |
+| 436, 54 | 750 | timeline-b-r654-81.png | markers-b-r654-81.png |
+| 436, 55.33 | 750 | timeline-b-r654-83.png | markers-b-r654-83.png |
+| 436, 58.67 | 740 | timeline-b-r654-88.png | markers-b-r654-88.png |
+| 430.67, 46.67 | 750 | timeline-b-r646-70.png | markers-b-r646-70.png |
+| 432.67, 46.67 | 750 | timeline-b-r649-70.png | markers-b-r649-70.png |
+| 439.33, 46.67 | 750 | timeline-b-r659-70.png | markers-b-r659-70.png |
+| 441.33, 46.67 | 140 | timeline-b-r662-70.png | markers-b-r662-70.png |
+| 436, 39.33 | 134 | timeline-b-r654-59.png | markers-b-r654-59.png |
+| 436, 40.67 | 750 | timeline-b-r654-61.png | markers-b-r654-61.png |
+| 436, 56 | 740 | timeline-b-r654-84.png | markers-b-r654-84.png |
+| 436, 56.67 | 740 | timeline-b-r654-85.png | markers-b-r654-85.png |
+| 436, 57.33 | 740 | timeline-b-r654-86.png | markers-b-r654-86.png |
+| 428.67, 46.67 | 140 | timeline-b-last643-70.png | markers-b-last643-70.png |
+| 429.33, 46.67 | 721 | timeline-b-last644-70.png | markers-b-last644-70.png |
+| 430, 46.67 | 721 | timeline-b-last645-70.png | markers-b-last645-70.png |
+| 436, 40 | 140 | timeline-b-last654-60.png | markers-b-last654-60.png |
+| 436, 55.33 | 750 | timeline-b-last654-83.png | markers-b-last654-83.png |
+| 440, 46 | 750 | timeline-b-last660-69.png | markers-b-last660-69.png |
+| 440.67, 46 | 140 | timeline-b-last661-69.png | markers-b-last661-69.png |
+
+首组从时间轴双击片段后开始，右侧一度只列源片段那一行。余下两组先点空白，能同时看到两行。
+
+### PR-MARKERS-114 双击片段标记
+
+「pr:panel/markers」、「pr:panel/source-monitor」、「pr:panel/timeline」、「pr:tool/selection」
+
+轨道展开，播放头在第 50 帧。在时间轴 (542,497)〔361.33,331.33〕 和 (542,501)〔361.33,334〕 各从未选状态双击。
+
+两次都看到链接片段白框，没有标记对话框。第二次检查源监视器，载入的是时间轴里的片段，当前时间 00:00:02:00，入出点覆盖整段。对照双击项目面板中的源素材，源标签中不带序列名。
+
+本机图名为 source-monitor-b-double-icon.png。尺寸 1448 × 1002〔965.33 × 668〕。
+
+另见本机图 timeline-b-dblclip.png、timeline-b-double-icon.png、source-monitor-b-initial.png。

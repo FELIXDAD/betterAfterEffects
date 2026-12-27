@@ -1,0 +1,115 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "panel": "插入菜单项",
+  "english": "Insert Menu Item",
+  "method": "坐标和尺寸均为系统缩放 100% 的 px，由实测物理像素除以 1.5，保留至多两位小数。矩形为左、上、宽、高。以各截图左上角为原点。画布缩放不影响界面读数。",
+  "status": "实测首次显示和取消。没有提交修改，输入上限、确认后的结果和撤销均未测。",
+  "states": {
+    "normal": {
+      "screenshot": "insert-menu-item.png",
+      "contentAreas": [],
+      "editorFaces": [
+        "宋体"
+      ],
+      "size": [322.0, 232.67],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#FCFCFC",
+        "#393939",
+        "#282828",
+        "#CDCDCD"
+      ],
+      "edges": [],
+      "textHeights": [
+        13.33
+      ],
+      "editBoxes": [
+        [108.67, 80.0, 188.67, 16.0]
+      ],
+      "visibleGroups": [
+        [45.33, 54.0, 38.67, 12.0],
+        [89.33, 58.0, 2.67, 6.67],
+        [104.67, 54.0, 38.67, 12.0],
+        [43.33, 83.33, 22.67, 12.0],
+        [104.0, 78.0, 196.67, 21.33],
+        [22.67, 114.0, 82.0, 12.0],
+        [113.33, 114.0, 134.0, 12.0],
+        [256.67, 114.0, 39.33, 12.0],
+        [22.67, 129.33, 77.33, 12.0],
+        [106.0, 129.33, 40.67, 12.0],
+        [152.67, 129.33, 31.33, 12.0],
+        [111.33, 168.67, 92.0, 26.67],
+        [208.0, 168.67, 92.67, 26.67]
+      ],
+      "label": "首次打开",
+      "controls": [
+        {
+          "name": "菜单项 / Menu Item",
+          "rect": [45.33, 54.0, 98.0, 12.0],
+          "value": "未选择"
+        },
+        {
+          "name": "查找 / Find",
+          "rect": [22.0, 78.0, 72.67, 21.33],
+          "value": "灰显"
+        },
+        {
+          "name": "查找文本 / Search text",
+          "rect": [104.0, 78.0, 196.67, 21.33],
+          "value": "空，插入点在左边"
+        },
+        {
+          "name": "操作说明 / Instructions",
+          "rect": [22.67, 114.0, 273.33, 27.33],
+          "value": "两行"
+        },
+        {
+          "name": "确定 / OK",
+          "rect": [111.33, 168.67, 92.0, 26.67],
+          "value": "粗边"
+        },
+        {
+          "name": "取消 / Cancel",
+          "rect": [208.0, 168.67, 92.67, 26.67],
+          "value": "细边"
+        }
+      ]
+    }
+  },
+  "parent": "actions.md",
+  "menuItem": "插入菜单项",
+  "cases": [
+    {
+      "id": "AI-INSERTMENUITEM-001",
+      "covers": [
+        "ai:panel/Adobe Action Palette",
+        "ai:menu/Adobe Action Palette"
+      ],
+      "before": "RGB 单画板 1200 × 720 pt，47.06%，未选图稿，选中第一条内置动作",
+      "action": "单击动作面板菜单 ▸ 插入菜单项...",
+      "result": "顶部菜单项显示未选择。查找按钮在输入框左侧，灰显。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-INSERTMENUITEM-002",
+      "covers": [
+        "ai:panel/Adobe Action Palette",
+        "ai:menu/Adobe Action Palette"
+      ],
+      "before": "对话框打开，未改值",
+      "action": "按 Esc",
+      "result": "窗口关闭，仍在原文档。",
+      "status": "实测"
+    }
+  ]
+}

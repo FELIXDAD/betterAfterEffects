@@ -1,0 +1,171 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "panel": "多边形",
+  "english": "Polygon",
+  "method": "坐标和尺寸均为系统缩放 100% 的 px，由实测物理像素除以 1.5，保留至多两位小数。矩形为左、上、宽、高。以各截图左上角为原点。画布缩放不影响界面读数。",
+  "status": "实测画板单击、初始控件和 Esc 退出。另测数值超限。未测确定后的构造结果和撤销。",
+  "states": {
+    "normal": {
+      "label": "画板单击",
+      "screenshot": "polygon-size.png",
+      "contentAreas": [],
+      "editorFaces": [
+        "宋体"
+      ],
+      "size": [234.0, 201.33],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#262626",
+        "#FCFCFC",
+        "#CDCDCD",
+        "#2A2A2A"
+      ],
+      "edges": [],
+      "textHeights": [
+        13.33
+      ],
+      "editBoxes": [
+        [84.67, 54.0, 84.67, 16.0],
+        [101.33, 97.33, 52.67, 15.33]
+      ],
+      "visibleGroups": [
+        [23.33, 57.33, 26.0, 12.0],
+        [54.67, 57.33, 15.33, 12.0],
+        [74.0, 61.33, 2.0, 6.67],
+        [86.0, 56.0, 13.33, 9.33],
+        [106.0, 57.33, 12.67, 10.0],
+        [23.33, 100.0, 26.0, 12.0],
+        [54.67, 100.0, 15.33, 12.0],
+        [74.0, 104.0, 2.0, 6.67],
+        [81.33, 94.67, 76.67, 21.33],
+        [23.33, 138.0, 92.0, 26.0],
+        [120.0, 138.0, 92.67, 26.0]
+      ]
+    }
+  },
+  "controls": [
+    {
+      "label": "半径",
+      "rect": [81.33, 52.0, 91.33, 21.33],
+      "value": "50 pt"
+    },
+    {
+      "label": "边数",
+      "rect": [81.33, 94.67, 76.0, 21.33],
+      "value": "6，全选，带上下箭头"
+    },
+    {
+      "label": "确定",
+      "rect": [23.33, 138.0, 92.67, 26.0],
+      "value": "粗框"
+    },
+    {
+      "label": "取消",
+      "rect": [120.0, 138.0, 92.67, 26.0],
+      "value": "可用"
+    }
+  ],
+  "canvasClick": [1212.67, 686.0],
+  "values": [
+    {
+      "field": "半径",
+      "before": "50 pt",
+      "input": "99999",
+      "after": "8191.5 pt",
+      "warning": false
+    },
+    {
+      "field": "半径",
+      "before": "8191.5 pt",
+      "input": "-1",
+      "after": "0.0001 pt",
+      "warning": false
+    },
+    {
+      "field": "边数",
+      "before": "6",
+      "input": "99999",
+      "after": "1000",
+      "warning": false
+    },
+    {
+      "field": "边数",
+      "before": "1000",
+      "input": "-1",
+      "after": "3",
+      "warning": false
+    }
+  ],
+  "cases": [
+    {
+      "id": "AI-POLYDRAW-001",
+      "covers": [
+        "ai:tool/Adobe Shape Construction Regular Polygon Tool"
+      ],
+      "before": "单画板 RGB，1200 × 720 pt，画布 47.06%，没有选择。用多边形工具",
+      "action": "在画板空白处单击。相对应用左上 (1212.67,686)",
+      "result": "打开「多边形」。半径 50 pt。初始焦点在边数 6。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-POLYDRAW-002",
+      "covers": [
+        "ai:tool/Adobe Shape Construction Regular Polygon Tool"
+      ],
+      "before": "初次打开，未改值",
+      "action": "按 Esc",
+      "result": "窗口关闭，未选中对象，路径数仍为 9。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-POLYDRAW-003",
+      "covers": [
+        "ai:tool/Adobe Shape Construction Regular Polygon Tool"
+      ],
+      "before": "在原点位再单击打开，「半径」显示 50 pt",
+      "action": "点该框，Ctrl+A，输入 99999，按 Tab",
+      "result": "框中显示 8191.5 pt。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-POLYDRAW-004",
+      "covers": [
+        "ai:tool/Adobe Shape Construction Regular Polygon Tool"
+      ],
+      "before": "「半径」显示 8191.5 pt",
+      "action": "点该框，Ctrl+A，输入 -1，按 Tab",
+      "result": "框中显示 0.0001 pt。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-POLYDRAW-005",
+      "covers": [
+        "ai:tool/Adobe Shape Construction Regular Polygon Tool"
+      ],
+      "before": "「边数」显示 6",
+      "action": "点该框，Ctrl+A，输入 99999，按 Tab",
+      "result": "框中显示 1000。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-POLYDRAW-006",
+      "covers": [
+        "ai:tool/Adobe Shape Construction Regular Polygon Tool"
+      ],
+      "before": "「边数」显示 1000",
+      "action": "点该框，Ctrl+A，输入 -1，按 Tab",
+      "result": "框中显示 3。",
+      "status": "实测"
+    }
+  ]
+}

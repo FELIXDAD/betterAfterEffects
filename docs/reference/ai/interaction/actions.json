@@ -341,6 +341,169 @@
         [11.33, 60.67, 19.33, 9.33],
         [38.67, 60.0, 24.0, 12.0]
       ]
+    },
+    "actions-first": {
+      "screenshot": "actions-first.png",
+      "contentAreas": [
+        [0.67, 41.33, 240.0, 125.33]
+      ],
+      "editorFaces": [],
+      "size": [242.0, 176.67],
+      "colors": [
+        "#323232",
+        "#262626",
+        "#374E63",
+        "#3E3E3E",
+        "#383838",
+        "#2A2A2A"
+      ],
+      "edges": [
+        [0.67, "#242424"],
+        [1.33, "#272727"],
+        [39.33, "#242424"],
+        [40.0, "#232323"],
+        [40.67, "#333333"],
+        [46.0, "#383838"],
+        [46.67, "#3E3E3E"],
+        [66.0, "#383838"],
+        [66.67, "#3E3E3E"],
+        [85.33, "#3E3E3E"],
+        [86.0, "#383838"],
+        [104.0, "#383838"],
+        [104.67, "#3E3E3E"],
+        [123.33, "#3E3E3E"],
+        [124.0, "#383838"],
+        [142.0, "#383838"],
+        [142.67, "#3E3E3E"],
+        [146.0, "#383838"],
+        [146.67, "#3E3E3E"],
+        [166.67, "#1B1B1B"],
+        [167.33, "#191919"],
+        [168.0, "#212121"],
+        [175.33, "#212121"]
+      ],
+      "textHeights": [],
+      "editBoxes": [],
+      "visibleGroups": [
+        [212.0, 5.33, 6.67, 4.67],
+        [229.33, 4.67, 6.0, 6.0],
+        [10.67, 20.0, 24.0, 11.33],
+        [53.33, 20.0, 24.0, 12.0],
+        [224.67, 23.33, 10.67, 7.33],
+        [11.33, 52.0, 11.33, 10.0],
+        [32.67, 52.67, 9.33, 9.33],
+        [55.33, 54.67, 8.0, 4.67],
+        [72.67, 51.33, 78.0, 12.67],
+        [224.67, 50.67, 7.33, 4.0],
+        [6.67, 67.33, 216.0, 18.0],
+        [11.33, 90.0, 11.33, 10.0],
+        [78.0, 90.67, 4.67, 8.0],
+        [94.67, 90.67, 48.0, 11.33],
+        [148.67, 92.0, 16.0, 9.33],
+        [171.33, 91.33, 18.67, 10.67],
+        [194.0, 99.33, 14.67, 1.33],
+        [11.33, 108.67, 11.33, 10.0],
+        [78.0, 110.0, 4.67, 8.0],
+        [94.67, 109.33, 72.0, 11.33],
+        [172.67, 109.33, 36.0, 11.33],
+        [11.33, 128.0, 11.33, 10.0],
+        [32.67, 128.67, 9.33, 9.33],
+        [78.0, 128.67, 4.67, 8.0],
+        [94.67, 128.67, 36.0, 11.33],
+        [136.0, 130.0, 18.67, 8.67],
+        [160.67, 128.67, 23.33, 11.33],
+        [188.0, 137.33, 14.67, 1.33],
+        [224.67, 138.67, 7.33, 4.0],
+        [72.67, 152.67, 9.33, 9.33],
+        [98.67, 152.67, 9.33, 9.33],
+        [124.67, 152.67, 9.33, 9.33],
+        [148.67, 151.33, 13.33, 10.67],
+        [176.67, 151.33, 11.33, 11.33],
+        [202.0, 150.67, 11.33, 12.0]
+      ],
+      "label": "选中动作"
+    },
+    "actions-set": {
+      "screenshot": "actions-set.png",
+      "contentAreas": [
+        [0.67, 41.33, 240.0, 125.33]
+      ],
+      "editorFaces": [],
+      "size": [242.0, 176.67],
+      "colors": [
+        "#323232",
+        "#262626",
+        "#374E63",
+        "#3E3E3E",
+        "#383838",
+        "#2A2A2A"
+      ],
+      "edges": [
+        [0.67, "#242424"],
+        [1.33, "#272727"],
+        [39.33, "#242424"],
+        [40.0, "#232323"],
+        [40.67, "#333333"],
+        [46.0, "#383838"],
+        [46.67, "#3E3E3E"],
+        [48.0, "#353535"],
+        [66.0, "#3A3A3A"],
+        [66.67, "#3E3E3E"],
+        [85.33, "#3E3E3E"],
+        [86.0, "#383838"],
+        [104.0, "#383838"],
+        [104.67, "#3E3E3E"],
+        [123.33, "#3E3E3E"],
+        [124.0, "#383838"],
+        [142.0, "#383838"],
+        [142.67, "#3E3E3E"],
+        [146.0, "#383838"],
+        [146.67, "#3E3E3E"],
+        [166.67, "#1B1B1B"],
+        [167.33, "#191919"],
+        [168.0, "#212121"],
+        [175.33, "#212121"]
+      ],
+      "textHeights": [],
+      "editBoxes": [],
+      "visibleGroups": [
+        [212.0, 5.33, 6.67, 4.67],
+        [229.33, 4.67, 6.0, 6.0],
+        [10.67, 20.0, 24.0, 11.33],
+        [53.33, 20.0, 24.0, 12.0],
+        [224.67, 23.33, 10.67, 7.33],
+        [6.67, 48.0, 225.33, 18.0],
+        [11.33, 70.67, 11.33, 10.0],
+        [78.0, 72.0, 4.67, 8.0],
+        [94.67, 71.33, 48.0, 11.33],
+        [148.67, 73.33, 12.0, 8.0],
+        [166.67, 71.33, 36.0, 11.33],
+        [11.33, 90.0, 11.33, 10.0],
+        [78.0, 90.67, 4.67, 8.0],
+        [94.67, 90.67, 48.0, 11.33],
+        [148.67, 92.0, 16.0, 9.33],
+        [171.33, 91.33, 18.67, 10.67],
+        [194.0, 99.33, 14.67, 1.33],
+        [11.33, 108.67, 11.33, 10.0],
+        [78.0, 110.0, 4.67, 8.0],
+        [94.67, 109.33, 72.0, 11.33],
+        [172.67, 109.33, 36.0, 11.33],
+        [11.33, 128.0, 11.33, 10.0],
+        [32.67, 128.67, 9.33, 9.33],
+        [78.0, 128.67, 4.67, 8.0],
+        [94.67, 128.67, 36.0, 11.33],
+        [136.0, 130.0, 18.67, 8.67],
+        [160.67, 128.67, 23.33, 11.33],
+        [188.0, 137.33, 14.67, 1.33],
+        [224.67, 138.67, 7.33, 4.0],
+        [72.67, 152.67, 9.33, 9.33],
+        [98.67, 152.67, 9.33, 9.33],
+        [124.67, 152.67, 9.33, 9.33],
+        [148.67, 151.33, 13.33, 10.67],
+        [176.67, 151.33, 11.33, 11.33],
+        [202.0, 150.67, 11.33, 12.0]
+      ],
+      "label": "选中动作集"
     }
   },
   "layout": [
@@ -437,6 +600,1114 @@
       "action": "单击顶条双箭头",
       "result": "面板重新展开。",
       "status": "实测"
+    },
+    {
+      "id": "AI-ACTIONS-007",
+      "covers": [
+        "ai:panel/Adobe Action Palette",
+        "ai:menu/Adobe Action Palette"
+      ],
+      "before": "动作，未选图稿",
+      "action": "单击菜单按钮 (230, 27.33)",
+      "result": "178.67 × 507.33，20 项。11 项灰显，0 项勾选。",
+      "status": "实测",
+      "menuState": "actions-panel-menu"
+    },
+    {
+      "id": "AI-ACTIONS-008",
+      "covers": [
+        "ai:panel/Adobe Action Palette",
+        "ai:menu/Adobe Action Palette"
+      ],
+      "before": "动作为活动标签，已收起菜单",
+      "action": "右击当前标签 (30, 28)",
+      "result": "185.33 × 174.67，7 项。0 项灰显，1 项勾选。",
+      "status": "实测",
+      "menuState": "actions-tab-menu"
+    },
+    {
+      "id": "AI-ACTIONS-009",
+      "covers": [
+        "ai:panel/Adobe Action Palette",
+        "ai:menu/Adobe Action Palette"
+      ],
+      "before": "未选图稿，内置动作集已展开",
+      "action": "单击第一条动作的名称 (131.33, 77.33)",
+      "result": "此行铺蓝灰底。停止灰显，记录与播放按钮亮起。未执行动作。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-ACTIONS-010",
+      "covers": [
+        "ai:panel/Adobe Action Palette",
+        "ai:menu/Adobe Action Palette"
+      ],
+      "before": "选中第一条动作",
+      "action": "点菜单 (230, 27.33)",
+      "result": "上次灰显的 9 个命令可用。插入选择路径、存储动作仍灰显。",
+      "status": "实测",
+      "menuState": "actions-first-menu"
+    },
+    {
+      "id": "AI-ACTIONS-011",
+      "covers": [
+        "ai:panel/Adobe Action Palette",
+        "ai:menu/Adobe Action Palette"
+      ],
+      "before": "已收起菜单，选中第一条动作",
+      "action": "单击动作集名称 (132.67, 57.33)",
+      "result": "高亮移至动作集行。记录按钮变灰，播放按钮仍亮。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-ACTIONS-012",
+      "covers": [
+        "ai:panel/Adobe Action Palette",
+        "ai:menu/Adobe Action Palette"
+      ],
+      "before": "选中动作集",
+      "action": "点菜单 (230, 27.33)",
+      "result": "选项一行改为动作集选项，存储动作变亮。记录和插入一组均变灰。",
+      "status": "实测",
+      "menuState": "actions-set-menu"
+    },
+    {
+      "id": "AI-ACTIONS-013",
+      "covers": [
+        "ai:panel/Adobe Action Palette",
+        "ai:menu/Adobe Action Palette"
+      ],
+      "before": "已选动作集，关闭整个选项卡组",
+      "action": "从窗口菜单重开动作",
+      "result": "动作集行保持蓝灰底。",
+      "status": "实测"
     }
-  ]
+  ],
+  "menuMeasurements": {
+    "method": "单画板 RGB，1200 × 720 pt，画布 47.06%，未选图稿。浮窗外框 242 × 176。按系统 150% 实测值除以 1.5，以下单位均为 100% 下的 px。点击位置和菜单起点相对浮窗左上角。行矩形相对各自菜单，依次为左、上、宽、高。",
+    "style": "系统菜单字体 Microsoft YaHei UI，Windows 在 144 dpi 下返回高度 18 物理 px，折合 12 px，字重 400。底色 #F9F9F9，主字 #000000，灰字 #9F9F9F，分隔线 #D7D7D7，外边 #E5E5E5。",
+    "states": {
+      "actions-panel-menu": {
+        "screenshot": "actions-panel-menu.png",
+        "offset": [239.33, 20.67],
+        "size": [178.67, 507.33],
+        "rows": [
+          {
+            "role": "item",
+            "label": "新建动作...",
+            "english": "New Action...",
+            "rect": [2.0, 2.0, 174.67, 23.33],
+            "visible": [
+              [37.33, 8.0, 74.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "N",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "新建动作集...",
+            "english": "New Set...",
+            "rect": [2.0, 25.33, 174.67, 23.33],
+            "visible": [
+              [37.33, 31.33, 82.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "T",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "复制",
+            "english": "Duplicate",
+            "rect": [2.0, 48.67, 174.67, 23.33],
+            "visible": [
+              [37.33, 54.67, 40.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "U",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "删除",
+            "english": "Delete",
+            "rect": [2.0, 72.0, 174.67, 23.33],
+            "visible": [
+              [37.33, 78.0, 40.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "D",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "播放",
+            "english": "Play",
+            "rect": [2.0, 95.33, 174.67, 23.33],
+            "visible": [
+              [37.33, 101.33, 38.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "Y",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 118.67, 174.67, 7.33],
+            "visible": [
+              [8.67, 122.0, 161.33, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "开始记录",
+            "english": "Start Recording",
+            "rect": [2.0, 126.0, 174.67, 23.33],
+            "visible": [
+              [37.33, 132.0, 63.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "C",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "再次记录...",
+            "english": "Record Again...",
+            "rect": [2.0, 149.33, 174.67, 23.33],
+            "visible": [
+              [37.33, 155.33, 72.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "G",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "插入菜单项...",
+            "english": "Insert Menu Item...",
+            "rect": [2.0, 172.67, 174.67, 23.33],
+            "visible": [
+              [37.33, 178.67, 87.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "M",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "插入停止...",
+            "english": "Insert Stop...",
+            "rect": [2.0, 196.0, 174.67, 23.33],
+            "visible": [
+              [37.33, 202.0, 66.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "I",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "插入选择路径",
+            "english": "Insert Select Path",
+            "rect": [2.0, 219.33, 174.67, 23.33],
+            "visible": [
+              [37.33, 225.33, 88.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "H",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "选择对象...",
+            "english": "Select Object...",
+            "rect": [2.0, 242.67, 174.67, 23.33],
+            "visible": [
+              [37.33, 248.67, 73.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "O",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 266.0, 174.67, 7.33],
+            "visible": [
+              [8.67, 269.33, 161.33, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "动作选项...",
+            "english": "Action Options...",
+            "rect": [2.0, 273.33, 174.67, 23.33],
+            "visible": [
+              [38.0, 279.33, 69.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "S",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "回放选项...",
+            "english": "Playback Options...",
+            "rect": [2.0, 296.67, 174.67, 23.33],
+            "visible": [
+              [38.0, 302.67, 70.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "P",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 320.0, 174.67, 7.33],
+            "visible": [
+              [8.67, 323.33, 161.33, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "清除动作",
+            "english": "Clear Actions",
+            "rect": [2.0, 327.33, 174.67, 23.33],
+            "visible": [
+              [37.33, 333.33, 62.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "E",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "重置动作",
+            "english": "Reset Actions",
+            "rect": [2.0, 350.67, 174.67, 23.33],
+            "visible": [
+              [37.33, 356.67, 58.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "I",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "载入动作...",
+            "english": "Load Actions...",
+            "rect": [2.0, 374.0, 174.67, 23.33],
+            "visible": [
+              [37.33, 380.0, 70.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "L",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "替换动作...",
+            "english": "Replace Actions...",
+            "rect": [2.0, 397.33, 174.67, 23.33],
+            "visible": [
+              [37.33, 403.33, 72.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "R",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "存储动作...",
+            "english": "Save Actions...",
+            "rect": [2.0, 420.67, 174.67, 23.33],
+            "visible": [
+              [37.33, 426.67, 71.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "V",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 444.0, 174.67, 7.33],
+            "visible": [
+              [8.67, 447.33, 161.33, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "按钮模式",
+            "english": "Button Mode",
+            "rect": [2.0, 451.33, 174.67, 23.33],
+            "visible": [
+              [37.33, 457.33, 62.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "B",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 474.67, 174.67, 7.33],
+            "visible": [
+              [8.67, 478.0, 161.33, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "批处理...",
+            "english": "Batch...",
+            "rect": [2.0, 482.0, 174.67, 23.33],
+            "visible": [
+              [37.33, 488.0, 60.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "A",
+            "shortcut": ""
+          }
+        ],
+        "click": [230.0, 27.33],
+        "title": "面板菜单 / Panel Menu"
+      },
+      "actions-tab-menu": {
+        "screenshot": "actions-tab-menu.png",
+        "offset": [30.0, 28.0],
+        "size": [185.33, 174.67],
+        "rows": [
+          {
+            "role": "item",
+            "label": "关闭",
+            "english": "Close",
+            "rect": [2.0, 2.0, 181.33, 23.33],
+            "visible": [
+              [37.33, 8.0, 23.33, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "关闭选项卡组",
+            "english": "Close Tab Group",
+            "rect": [2.0, 25.33, 181.33, 23.33],
+            "visible": [
+              [37.33, 31.33, 72.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "最小化",
+            "english": "Minimize",
+            "rect": [2.0, 48.67, 181.33, 23.33],
+            "visible": [
+              [37.33, 54.67, 36.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 72.0, 181.33, 7.33],
+            "visible": [
+              [8.67, 75.33, 168.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "折叠为图标",
+            "english": "Collapse to Icons",
+            "rect": [2.0, 79.33, 181.33, 23.33],
+            "visible": [
+              [37.33, 85.33, 60.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "自动折叠图标面板",
+            "english": "Auto-Collapse Iconic Panels",
+            "rect": [2.0, 102.67, 181.33, 23.33],
+            "visible": [
+              [38.67, 108.67, 94.67, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "自动显示隐藏面板",
+            "english": "Auto-Show Hidden Panels",
+            "rect": [2.0, 126.0, 181.33, 23.33],
+            "visible": [
+              [12.67, 134.67, 9.33, 6.0],
+              [38.67, 132.0, 94.67, 12.0]
+            ],
+            "checked": true,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "用户界面首选项...",
+            "english": "User Interface Preferences...",
+            "rect": [2.0, 149.33, 181.33, 23.33],
+            "visible": [
+              [37.33, 155.33, 92.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          }
+        ],
+        "click": [30.0, 28.0],
+        "title": "标签右键菜单 / Tab Menu"
+      },
+      "actions-first-menu": {
+        "screenshot": "actions-first-menu.png",
+        "offset": [239.33, 20.0],
+        "size": [178.67, 507.33],
+        "rows": [
+          {
+            "role": "item",
+            "label": "新建动作...",
+            "english": "New Action...",
+            "rect": [2.0, 2.0, 174.67, 23.33],
+            "visible": [
+              [37.33, 8.0, 74.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "N",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "新建动作集...",
+            "english": "New Set...",
+            "rect": [2.0, 25.33, 174.67, 23.33],
+            "visible": [
+              [37.33, 31.33, 82.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "T",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "复制",
+            "english": "Duplicate",
+            "rect": [2.0, 48.67, 174.67, 23.33],
+            "visible": [
+              [37.33, 54.67, 40.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "U",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "删除",
+            "english": "Delete",
+            "rect": [2.0, 72.0, 174.67, 23.33],
+            "visible": [
+              [37.33, 78.0, 40.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "D",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "播放",
+            "english": "Play",
+            "rect": [2.0, 95.33, 174.67, 23.33],
+            "visible": [
+              [37.33, 101.33, 38.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "Y",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 118.67, 174.67, 7.33],
+            "visible": [
+              [8.67, 122.0, 161.33, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "开始记录",
+            "english": "Start Recording",
+            "rect": [2.0, 126.0, 174.67, 23.33],
+            "visible": [
+              [37.33, 132.0, 63.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "C",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "再次记录...",
+            "english": "Record Again...",
+            "rect": [2.0, 149.33, 174.67, 23.33],
+            "visible": [
+              [37.33, 155.33, 72.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "G",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "插入菜单项...",
+            "english": "Insert Menu Item...",
+            "rect": [2.0, 172.67, 174.67, 23.33],
+            "visible": [
+              [37.33, 178.67, 88.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "M",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "插入停止...",
+            "english": "Insert Stop...",
+            "rect": [2.0, 196.0, 174.67, 23.33],
+            "visible": [
+              [37.33, 202.0, 67.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "I",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "插入选择路径",
+            "english": "Insert Select Path",
+            "rect": [2.0, 219.33, 174.67, 23.33],
+            "visible": [
+              [37.33, 225.33, 88.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "H",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "选择对象...",
+            "english": "Select Object...",
+            "rect": [2.0, 242.67, 174.67, 23.33],
+            "visible": [
+              [37.33, 248.67, 74.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "O",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 266.0, 174.67, 7.33],
+            "visible": [
+              [8.67, 269.33, 161.33, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "动作选项...",
+            "english": "Action Options...",
+            "rect": [2.0, 273.33, 174.67, 23.33],
+            "visible": [
+              [37.33, 279.33, 70.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "S",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "回放选项...",
+            "english": "Playback Options...",
+            "rect": [2.0, 296.67, 174.67, 23.33],
+            "visible": [
+              [38.0, 302.67, 70.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "P",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 320.0, 174.67, 7.33],
+            "visible": [
+              [8.67, 323.33, 161.33, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "清除动作",
+            "english": "Clear Actions",
+            "rect": [2.0, 327.33, 174.67, 23.33],
+            "visible": [
+              [37.33, 333.33, 62.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "E",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "重置动作",
+            "english": "Reset Actions",
+            "rect": [2.0, 350.67, 174.67, 23.33],
+            "visible": [
+              [37.33, 356.67, 58.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "I",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "载入动作...",
+            "english": "Load Actions...",
+            "rect": [2.0, 374.0, 174.67, 23.33],
+            "visible": [
+              [37.33, 380.0, 70.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "L",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "替换动作...",
+            "english": "Replace Actions...",
+            "rect": [2.0, 397.33, 174.67, 23.33],
+            "visible": [
+              [37.33, 403.33, 72.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "R",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "存储动作...",
+            "english": "Save Actions...",
+            "rect": [2.0, 420.67, 174.67, 23.33],
+            "visible": [
+              [37.33, 426.67, 71.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "V",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 444.0, 174.67, 7.33],
+            "visible": [
+              [8.67, 447.33, 161.33, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "按钮模式",
+            "english": "Button Mode",
+            "rect": [2.0, 451.33, 174.67, 23.33],
+            "visible": [
+              [37.33, 457.33, 62.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "B",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 474.67, 174.67, 7.33],
+            "visible": [
+              [8.67, 478.0, 161.33, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "批处理...",
+            "english": "Batch...",
+            "rect": [2.0, 482.0, 174.67, 23.33],
+            "visible": [
+              [37.33, 488.0, 60.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "A",
+            "shortcut": ""
+          }
+        ],
+        "click": [230.0, 27.33],
+        "title": "选中动作时的面板菜单"
+      },
+      "actions-set-menu": {
+        "screenshot": "actions-set-menu.png",
+        "offset": [239.33, 20.0],
+        "size": [178.67, 507.33],
+        "rows": [
+          {
+            "role": "item",
+            "label": "新建动作...",
+            "english": "New Action...",
+            "rect": [2.0, 2.0, 174.67, 23.33],
+            "visible": [
+              [37.33, 8.0, 74.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "N",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "新建动作集...",
+            "english": "New Set...",
+            "rect": [2.0, 25.33, 174.67, 23.33],
+            "visible": [
+              [37.33, 31.33, 82.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "T",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "复制",
+            "english": "Duplicate",
+            "rect": [2.0, 48.67, 174.67, 23.33],
+            "visible": [
+              [37.33, 54.67, 40.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "U",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "删除",
+            "english": "Delete",
+            "rect": [2.0, 72.0, 174.67, 23.33],
+            "visible": [
+              [37.33, 78.0, 40.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "D",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "播放",
+            "english": "Play",
+            "rect": [2.0, 95.33, 174.67, 23.33],
+            "visible": [
+              [37.33, 101.33, 38.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "Y",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 118.67, 174.67, 7.33],
+            "visible": [
+              [8.67, 122.0, 161.33, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "开始记录",
+            "english": "Start Recording",
+            "rect": [2.0, 126.0, 174.67, 23.33],
+            "visible": [
+              [37.33, 132.0, 63.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "C",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "再次记录...",
+            "english": "Record Again...",
+            "rect": [2.0, 149.33, 174.67, 23.33],
+            "visible": [
+              [37.33, 155.33, 72.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "G",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "插入菜单项...",
+            "english": "Insert Menu Item...",
+            "rect": [2.0, 172.67, 174.67, 23.33],
+            "visible": [
+              [37.33, 178.67, 87.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "M",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "插入停止...",
+            "english": "Insert Stop...",
+            "rect": [2.0, 196.0, 174.67, 23.33],
+            "visible": [
+              [37.33, 202.0, 66.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "I",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "插入选择路径",
+            "english": "Insert Select Path",
+            "rect": [2.0, 219.33, 174.67, 23.33],
+            "visible": [
+              [37.33, 225.33, 88.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "H",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "选择对象...",
+            "english": "Select Object...",
+            "rect": [2.0, 242.67, 174.67, 23.33],
+            "visible": [
+              [37.33, 248.67, 73.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "O",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 266.0, 174.67, 7.33],
+            "visible": [
+              [8.67, 269.33, 161.33, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "动作集选项...",
+            "english": "Set Options...",
+            "rect": [2.0, 273.33, 174.67, 23.33],
+            "visible": [
+              [37.33, 279.33, 82.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "S",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "回放选项...",
+            "english": "Playback Options...",
+            "rect": [2.0, 296.67, 174.67, 23.33],
+            "visible": [
+              [38.0, 302.67, 70.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "P",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 320.0, 174.67, 7.33],
+            "visible": [
+              [8.67, 323.33, 161.33, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "清除动作",
+            "english": "Clear Actions",
+            "rect": [2.0, 327.33, 174.67, 23.33],
+            "visible": [
+              [37.33, 333.33, 62.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "E",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "重置动作",
+            "english": "Reset Actions",
+            "rect": [2.0, 350.67, 174.67, 23.33],
+            "visible": [
+              [37.33, 356.67, 58.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "I",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "载入动作...",
+            "english": "Load Actions...",
+            "rect": [2.0, 374.0, 174.67, 23.33],
+            "visible": [
+              [37.33, 380.0, 70.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "L",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "替换动作...",
+            "english": "Replace Actions...",
+            "rect": [2.0, 397.33, 174.67, 23.33],
+            "visible": [
+              [37.33, 403.33, 72.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "R",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "存储动作...",
+            "english": "Save Actions...",
+            "rect": [2.0, 420.67, 174.67, 23.33],
+            "visible": [
+              [37.33, 426.67, 72.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "V",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 444.0, 174.67, 7.33],
+            "visible": [
+              [8.67, 447.33, 161.33, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "按钮模式",
+            "english": "Button Mode",
+            "rect": [2.0, 451.33, 174.67, 23.33],
+            "visible": [
+              [37.33, 457.33, 62.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "B",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 474.67, 174.67, 7.33],
+            "visible": [
+              [8.67, 478.0, 161.33, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "批处理...",
+            "english": "Batch...",
+            "rect": [2.0, 482.0, 174.67, 23.33],
+            "visible": [
+              [37.33, 488.0, 60.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "A",
+            "shortcut": ""
+          }
+        ],
+        "click": [230.0, 27.33],
+        "title": "选中动作集时的面板菜单"
+      }
+    }
+  },
+  "selectionColor": "#374E63"
 }

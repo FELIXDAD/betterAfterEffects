@@ -1,0 +1,2468 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "title": "变形工具组的七种选项（Liquify Tools）",
+  "coverage": {
+    "total": 98,
+    "observed": 98,
+    "remaining": "七窗均已逐框测量输入越界后的显示值。未试压感设备、变形效果和确认后的保存。"
+  },
+  "setup": [
+    "- 实机在单画板 RGB 文档中双击。高级工具栏双列停靠在左边。先切到目标工具，确认高亮，再在同一按钮连续单击两次，间隔约 70 ms。模态选项用 Esc 退出。",
+    "- 以下位置和大小都是系统显示缩放 100% 的 px，用 150% 实测值除以 1.5。双击点相对应用窗口左上角。对话框内部坐标相对系统窗口外接框，含透明边缘。画布显示 47.06%，只影响画布。",
+    "- 记录的是这次打开时的初值，保留本机原有设置。工具关闭后没有提交参数。清单提供工具 ID 和槽位，开窗结果来自实机。"
+  ],
+  "cases": [
+    {
+      "id": "AI-DBL-046",
+      "covers": [
+        "ai:tool/Adobe Warp Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "变形",
+      "slot": "14.1",
+      "before": "未选对象",
+      "action": "展开第 14 槽，点第 2 项。在高级工具栏双击变形工具 (25.33, 246.67)",
+      "result": "变形工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": "Shift+R",
+      "button": [
+        25.33,
+        246.67
+      ],
+      "statusBar": "tool-warp-before.png",
+      "dialogTitle": "变形工具选项",
+      "evidence": [
+        "tool-warp.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-047",
+      "covers": [
+        "ai:tool/Adobe New Twirl Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "旋转扭曲",
+      "slot": "14.2",
+      "before": "未选对象",
+      "action": "展开第 14 槽，点第 3 项。在高级工具栏双击旋转扭曲工具 (25.33, 246.67)",
+      "result": "旋转扭曲工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        246.67
+      ],
+      "statusBar": "tool-new-twirl-before.png",
+      "dialogTitle": "旋转扭曲工具选项",
+      "evidence": [
+        "tool-new-twirl.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-048",
+      "covers": [
+        "ai:tool/Adobe Pucker Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "收缩",
+      "slot": "14.3",
+      "before": "未选对象",
+      "action": "展开第 14 槽，点第 4 项。在高级工具栏双击收缩工具 (25.33, 246.67)",
+      "result": "收缩工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        246.67
+      ],
+      "statusBar": "tool-pucker-before.png",
+      "dialogTitle": "收缩工具选项",
+      "evidence": [
+        "tool-pucker.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-049",
+      "covers": [
+        "ai:tool/Adobe Bloat Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "膨胀",
+      "slot": "14.4",
+      "before": "未选对象",
+      "action": "展开第 14 槽，点第 5 项。在高级工具栏双击膨胀工具 (25.33, 246.67)",
+      "result": "膨胀工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        246.67
+      ],
+      "statusBar": "tool-bloat-before.png",
+      "dialogTitle": "膨胀工具选项",
+      "evidence": [
+        "tool-bloat.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-050",
+      "covers": [
+        "ai:tool/Adobe Scallop Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "扇贝",
+      "slot": "14.5",
+      "before": "未选对象",
+      "action": "展开第 14 槽，点第 6 项。在高级工具栏双击扇贝工具 (25.33, 246.67)",
+      "result": "扇贝工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        246.67
+      ],
+      "statusBar": "tool-scallop-before.png",
+      "dialogTitle": "扇贝工具选项",
+      "evidence": [
+        "tool-scallop.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-051",
+      "covers": [
+        "ai:tool/Adobe Cyrstallize Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "晶格化",
+      "slot": "14.6",
+      "before": "未选对象",
+      "action": "展开第 14 槽，点第 7 项。在高级工具栏双击晶格化工具 (25.33, 246.67)",
+      "result": "晶格化工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        246.67
+      ],
+      "statusBar": "tool-cyrstallize-before.png",
+      "dialogTitle": "晶格化工具选项",
+      "evidence": [
+        "tool-cyrstallize.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-DBL-052",
+      "covers": [
+        "ai:tool/Adobe Wrinkle Tool",
+        "ai:menu/Adobe Advanced Toolbar Menu"
+      ],
+      "tool": "皱褶",
+      "slot": "14.7",
+      "before": "未选对象",
+      "action": "展开第 14 槽，点第 8 项。在高级工具栏双击皱褶工具 (25.33, 246.67)",
+      "result": "皱褶工具选项。",
+      "status": "实测",
+      "shortcutFromCatalog": null,
+      "button": [
+        25.33,
+        246.67
+      ],
+      "statusBar": "tool-wrinkle-before.png",
+      "dialogTitle": "皱褶工具选项",
+      "evidence": [
+        "tool-wrinkle.png"
+      ],
+      "kind": "dialog"
+    },
+    {
+      "id": "AI-WRINKLE-001",
+      "tool": "皱褶",
+      "dialog": "皱褶工具选项",
+      "field": "宽度",
+      "covers": [
+        "ai:tool/Adobe Wrinkle Tool"
+      ],
+      "before": "宽度 为 100 pt",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "1000 pt",
+      "status": "实测",
+      "input": "99999",
+      "initial": "100 pt"
+    },
+    {
+      "id": "AI-WRINKLE-002",
+      "tool": "皱褶",
+      "dialog": "皱褶工具选项",
+      "field": "宽度",
+      "covers": [
+        "ai:tool/Adobe Wrinkle Tool"
+      ],
+      "before": "宽度 为 1000 pt",
+      "action": "全选并键入 -99，按 Tab",
+      "result": "1 pt",
+      "status": "实测",
+      "input": "-99",
+      "initial": "100 pt"
+    },
+    {
+      "id": "AI-WRINKLE-003",
+      "tool": "皱褶",
+      "dialog": "皱褶工具选项",
+      "field": "高度",
+      "covers": [
+        "ai:tool/Adobe Wrinkle Tool"
+      ],
+      "before": "高度 为 100 pt",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "1000 pt",
+      "status": "实测",
+      "input": "99999",
+      "initial": "100 pt"
+    },
+    {
+      "id": "AI-WRINKLE-004",
+      "tool": "皱褶",
+      "dialog": "皱褶工具选项",
+      "field": "高度",
+      "covers": [
+        "ai:tool/Adobe Wrinkle Tool"
+      ],
+      "before": "高度 为 1000 pt",
+      "action": "全选并键入 -99，按 Tab",
+      "result": "1 pt",
+      "status": "实测",
+      "input": "-99",
+      "initial": "100 pt"
+    },
+    {
+      "id": "AI-WRINKLE-005",
+      "tool": "皱褶",
+      "dialog": "皱褶工具选项",
+      "field": "角度",
+      "covers": [
+        "ai:tool/Adobe Wrinkle Tool"
+      ],
+      "before": "角度 为 0°",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "360°",
+      "status": "实测",
+      "input": "99999",
+      "initial": "0°"
+    },
+    {
+      "id": "AI-WRINKLE-006",
+      "tool": "皱褶",
+      "dialog": "皱褶工具选项",
+      "field": "角度",
+      "covers": [
+        "ai:tool/Adobe Wrinkle Tool"
+      ],
+      "before": "角度 为 360°",
+      "action": "全选并键入 -99，按 Tab",
+      "result": "-99°",
+      "status": "实测",
+      "input": "-99",
+      "initial": "0°"
+    },
+    {
+      "id": "AI-WRINKLE-007",
+      "tool": "皱褶",
+      "dialog": "皱褶工具选项",
+      "field": "角度",
+      "covers": [
+        "ai:tool/Adobe Wrinkle Tool"
+      ],
+      "before": "角度 为 0°",
+      "action": "全选并键入 -99999，按 Tab",
+      "result": "-360°",
+      "status": "实测",
+      "input": "-99999",
+      "initial": "0°"
+    },
+    {
+      "id": "AI-WRINKLE-008",
+      "tool": "皱褶",
+      "dialog": "皱褶工具选项",
+      "field": "强度",
+      "covers": [
+        "ai:tool/Adobe Wrinkle Tool"
+      ],
+      "before": "强度 为 50%",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "100%",
+      "status": "实测",
+      "input": "99999",
+      "initial": "50%"
+    },
+    {
+      "id": "AI-WRINKLE-009",
+      "tool": "皱褶",
+      "dialog": "皱褶工具选项",
+      "field": "强度",
+      "covers": [
+        "ai:tool/Adobe Wrinkle Tool"
+      ],
+      "before": "强度 为 100%",
+      "action": "全选并键入 -99，按 Tab",
+      "result": "1%",
+      "status": "实测",
+      "input": "-99",
+      "initial": "50%"
+    },
+    {
+      "id": "AI-WRINKLE-010",
+      "tool": "皱褶",
+      "dialog": "皱褶工具选项",
+      "field": "水平",
+      "covers": [
+        "ai:tool/Adobe Wrinkle Tool"
+      ],
+      "before": "水平 为 0%",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "100%",
+      "status": "实测",
+      "input": "99999",
+      "initial": "0%"
+    },
+    {
+      "id": "AI-WRINKLE-011",
+      "tool": "皱褶",
+      "dialog": "皱褶工具选项",
+      "field": "水平",
+      "covers": [
+        "ai:tool/Adobe Wrinkle Tool"
+      ],
+      "before": "水平 为 100%",
+      "action": "全选并键入 -99，按 Tab",
+      "result": "0%",
+      "status": "实测",
+      "input": "-99",
+      "initial": "0%"
+    },
+    {
+      "id": "AI-WRINKLE-012",
+      "tool": "皱褶",
+      "dialog": "皱褶工具选项",
+      "field": "垂直",
+      "covers": [
+        "ai:tool/Adobe Wrinkle Tool"
+      ],
+      "before": "垂直 为 100%",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "100%",
+      "status": "实测",
+      "input": "99999",
+      "initial": "100%"
+    },
+    {
+      "id": "AI-WRINKLE-013",
+      "tool": "皱褶",
+      "dialog": "皱褶工具选项",
+      "field": "垂直",
+      "covers": [
+        "ai:tool/Adobe Wrinkle Tool"
+      ],
+      "before": "垂直 为 100%",
+      "action": "全选并键入 -99，按 Tab",
+      "result": "0%",
+      "status": "实测",
+      "input": "-99",
+      "initial": "100%"
+    },
+    {
+      "id": "AI-WRINKLE-014",
+      "tool": "皱褶",
+      "dialog": "皱褶工具选项",
+      "field": "复杂性",
+      "covers": [
+        "ai:tool/Adobe Wrinkle Tool"
+      ],
+      "before": "复杂性 为 1",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "15",
+      "status": "实测",
+      "input": "99999",
+      "initial": "1"
+    },
+    {
+      "id": "AI-WRINKLE-015",
+      "tool": "皱褶",
+      "dialog": "皱褶工具选项",
+      "field": "复杂性",
+      "covers": [
+        "ai:tool/Adobe Wrinkle Tool"
+      ],
+      "before": "复杂性 为 15",
+      "action": "全选并键入 -99，按 Tab",
+      "result": "0",
+      "status": "实测",
+      "input": "-99",
+      "initial": "1"
+    },
+    {
+      "id": "AI-WRINKLE-016",
+      "tool": "皱褶",
+      "dialog": "皱褶工具选项",
+      "field": "细节",
+      "covers": [
+        "ai:tool/Adobe Wrinkle Tool"
+      ],
+      "before": "细节 为 2",
+      "action": "全选并键入 99999，按 Tab",
+      "result": "10",
+      "status": "实测",
+      "input": "99999",
+      "initial": "2"
+    },
+    {
+      "id": "AI-WRINKLE-017",
+      "tool": "皱褶",
+      "dialog": "皱褶工具选项",
+      "field": "细节",
+      "covers": [
+        "ai:tool/Adobe Wrinkle Tool"
+      ],
+      "before": "细节 为 10",
+      "action": "全选并键入 -99，按 Tab",
+      "result": "1",
+      "status": "实测",
+      "input": "-99",
+      "initial": "2"
+    },
+    {
+      "id": "AI-WARPINPUT-001",
+      "tool": "变形",
+      "dialog": "变形工具选项",
+      "field": "宽度 / Width",
+      "initial": "100 pt",
+      "editorCenter": [
+        172.0,
+        86.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Warp Tool"
+      ],
+      "before": "宽度 100 pt",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "1000 pt",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-002",
+      "tool": "变形",
+      "dialog": "变形工具选项",
+      "field": "宽度 / Width",
+      "initial": "100 pt",
+      "editorCenter": [
+        172.0,
+        86.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Warp Tool"
+      ],
+      "before": "宽度 1000 pt",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1 pt",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-003",
+      "tool": "变形",
+      "dialog": "变形工具选项",
+      "field": "高度 / Height",
+      "initial": "100 pt",
+      "editorCenter": [
+        172.0,
+        118.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Warp Tool"
+      ],
+      "before": "高度 100 pt",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "1000 pt",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-004",
+      "tool": "变形",
+      "dialog": "变形工具选项",
+      "field": "高度 / Height",
+      "initial": "100 pt",
+      "editorCenter": [
+        172.0,
+        118.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Warp Tool"
+      ],
+      "before": "高度 1000 pt",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1 pt",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-005",
+      "tool": "变形",
+      "dialog": "变形工具选项",
+      "field": "角度 / Angle",
+      "initial": "0°",
+      "editorCenter": [
+        172.0,
+        148.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Warp Tool"
+      ],
+      "before": "角度 0°",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "360°",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-006",
+      "tool": "变形",
+      "dialog": "变形工具选项",
+      "field": "角度 / Angle",
+      "initial": "0°",
+      "editorCenter": [
+        172.0,
+        148.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Warp Tool"
+      ],
+      "before": "角度 360°",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "-360°",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-007",
+      "tool": "变形",
+      "dialog": "变形工具选项",
+      "field": "强度 / Intensity",
+      "initial": "50%",
+      "editorCenter": [
+        172.0,
+        180.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Warp Tool"
+      ],
+      "before": "强度 50%",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "100%",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-008",
+      "tool": "变形",
+      "dialog": "变形工具选项",
+      "field": "强度 / Intensity",
+      "initial": "50%",
+      "editorCenter": [
+        172.0,
+        180.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Warp Tool"
+      ],
+      "before": "强度 100%",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1%",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-009",
+      "tool": "变形",
+      "dialog": "变形工具选项",
+      "field": "细节 / Detail",
+      "initial": "2",
+      "editorCenter": [
+        323.33,
+        280.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Warp Tool"
+      ],
+      "before": "细节 2",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "10",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-010",
+      "tool": "变形",
+      "dialog": "变形工具选项",
+      "field": "细节 / Detail",
+      "initial": "2",
+      "editorCenter": [
+        323.33,
+        280.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Warp Tool"
+      ],
+      "before": "细节 10",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-011",
+      "tool": "变形",
+      "dialog": "变形工具选项",
+      "field": "简化 / Simplify",
+      "initial": "50",
+      "editorCenter": [
+        323.33,
+        310.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Warp Tool"
+      ],
+      "before": "简化 50",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "100",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-012",
+      "tool": "变形",
+      "dialog": "变形工具选项",
+      "field": "简化 / Simplify",
+      "initial": "50",
+      "editorCenter": [
+        323.33,
+        310.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Warp Tool"
+      ],
+      "before": "简化 100",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "0.2",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-013",
+      "tool": "旋转扭曲",
+      "dialog": "旋转扭曲工具选项",
+      "field": "宽度 / Width",
+      "initial": "100 pt",
+      "editorCenter": [
+        183.33,
+        86.67
+      ],
+      "covers": [
+        "ai:tool/Adobe New Twirl Tool"
+      ],
+      "before": "宽度 100 pt",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "1000 pt",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-014",
+      "tool": "旋转扭曲",
+      "dialog": "旋转扭曲工具选项",
+      "field": "宽度 / Width",
+      "initial": "100 pt",
+      "editorCenter": [
+        183.33,
+        86.67
+      ],
+      "covers": [
+        "ai:tool/Adobe New Twirl Tool"
+      ],
+      "before": "宽度 1000 pt",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1 pt",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-015",
+      "tool": "旋转扭曲",
+      "dialog": "旋转扭曲工具选项",
+      "field": "高度 / Height",
+      "initial": "100 pt",
+      "editorCenter": [
+        183.33,
+        118.0
+      ],
+      "covers": [
+        "ai:tool/Adobe New Twirl Tool"
+      ],
+      "before": "高度 100 pt",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "1000 pt",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-016",
+      "tool": "旋转扭曲",
+      "dialog": "旋转扭曲工具选项",
+      "field": "高度 / Height",
+      "initial": "100 pt",
+      "editorCenter": [
+        183.33,
+        118.0
+      ],
+      "covers": [
+        "ai:tool/Adobe New Twirl Tool"
+      ],
+      "before": "高度 1000 pt",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1 pt",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-017",
+      "tool": "旋转扭曲",
+      "dialog": "旋转扭曲工具选项",
+      "field": "角度 / Angle",
+      "initial": "0°",
+      "editorCenter": [
+        183.33,
+        148.67
+      ],
+      "covers": [
+        "ai:tool/Adobe New Twirl Tool"
+      ],
+      "before": "角度 0°",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "360°",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-018",
+      "tool": "旋转扭曲",
+      "dialog": "旋转扭曲工具选项",
+      "field": "角度 / Angle",
+      "initial": "0°",
+      "editorCenter": [
+        183.33,
+        148.67
+      ],
+      "covers": [
+        "ai:tool/Adobe New Twirl Tool"
+      ],
+      "before": "角度 360°",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "-360°",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-019",
+      "tool": "旋转扭曲",
+      "dialog": "旋转扭曲工具选项",
+      "field": "强度 / Intensity",
+      "initial": "50%",
+      "editorCenter": [
+        183.33,
+        180.0
+      ],
+      "covers": [
+        "ai:tool/Adobe New Twirl Tool"
+      ],
+      "before": "强度 50%",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "100%",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-020",
+      "tool": "旋转扭曲",
+      "dialog": "旋转扭曲工具选项",
+      "field": "强度 / Intensity",
+      "initial": "50%",
+      "editorCenter": [
+        183.33,
+        180.0
+      ],
+      "covers": [
+        "ai:tool/Adobe New Twirl Tool"
+      ],
+      "before": "强度 100%",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1%",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-021",
+      "tool": "旋转扭曲",
+      "dialog": "旋转扭曲工具选项",
+      "field": "旋转扭曲速率 / Twirl Rate",
+      "initial": "40°",
+      "editorCenter": [
+        324.67,
+        280.67
+      ],
+      "covers": [
+        "ai:tool/Adobe New Twirl Tool"
+      ],
+      "before": "旋转扭曲速率 40°",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "180°",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-022",
+      "tool": "旋转扭曲",
+      "dialog": "旋转扭曲工具选项",
+      "field": "旋转扭曲速率 / Twirl Rate",
+      "initial": "40°",
+      "editorCenter": [
+        324.67,
+        280.67
+      ],
+      "covers": [
+        "ai:tool/Adobe New Twirl Tool"
+      ],
+      "before": "旋转扭曲速率 180°",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "-180°",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-023",
+      "tool": "旋转扭曲",
+      "dialog": "旋转扭曲工具选项",
+      "field": "细节 / Detail",
+      "initial": "2",
+      "editorCenter": [
+        324.67,
+        310.67
+      ],
+      "covers": [
+        "ai:tool/Adobe New Twirl Tool"
+      ],
+      "before": "细节 2",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "10",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-024",
+      "tool": "旋转扭曲",
+      "dialog": "旋转扭曲工具选项",
+      "field": "细节 / Detail",
+      "initial": "2",
+      "editorCenter": [
+        324.67,
+        310.67
+      ],
+      "covers": [
+        "ai:tool/Adobe New Twirl Tool"
+      ],
+      "before": "细节 10",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-025",
+      "tool": "旋转扭曲",
+      "dialog": "旋转扭曲工具选项",
+      "field": "简化 / Simplify",
+      "initial": "50",
+      "editorCenter": [
+        324.67,
+        340.67
+      ],
+      "covers": [
+        "ai:tool/Adobe New Twirl Tool"
+      ],
+      "before": "简化 50",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "100",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-026",
+      "tool": "旋转扭曲",
+      "dialog": "旋转扭曲工具选项",
+      "field": "简化 / Simplify",
+      "initial": "50",
+      "editorCenter": [
+        324.67,
+        340.67
+      ],
+      "covers": [
+        "ai:tool/Adobe New Twirl Tool"
+      ],
+      "before": "简化 100",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "0.2",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-027",
+      "tool": "收缩",
+      "dialog": "收缩工具选项",
+      "field": "宽度 / Width",
+      "initial": "100 pt",
+      "editorCenter": [
+        172.0,
+        86.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Pucker Tool"
+      ],
+      "before": "宽度 100 pt",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "1000 pt",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-028",
+      "tool": "收缩",
+      "dialog": "收缩工具选项",
+      "field": "宽度 / Width",
+      "initial": "100 pt",
+      "editorCenter": [
+        172.0,
+        86.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Pucker Tool"
+      ],
+      "before": "宽度 1000 pt",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1 pt",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-029",
+      "tool": "收缩",
+      "dialog": "收缩工具选项",
+      "field": "高度 / Height",
+      "initial": "100 pt",
+      "editorCenter": [
+        172.0,
+        118.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Pucker Tool"
+      ],
+      "before": "高度 100 pt",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "1000 pt",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-030",
+      "tool": "收缩",
+      "dialog": "收缩工具选项",
+      "field": "高度 / Height",
+      "initial": "100 pt",
+      "editorCenter": [
+        172.0,
+        118.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Pucker Tool"
+      ],
+      "before": "高度 1000 pt",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1 pt",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-031",
+      "tool": "收缩",
+      "dialog": "收缩工具选项",
+      "field": "角度 / Angle",
+      "initial": "0°",
+      "editorCenter": [
+        172.0,
+        148.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Pucker Tool"
+      ],
+      "before": "角度 0°",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "360°",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-032",
+      "tool": "收缩",
+      "dialog": "收缩工具选项",
+      "field": "角度 / Angle",
+      "initial": "0°",
+      "editorCenter": [
+        172.0,
+        148.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Pucker Tool"
+      ],
+      "before": "角度 360°",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "-360°",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-033",
+      "tool": "收缩",
+      "dialog": "收缩工具选项",
+      "field": "强度 / Intensity",
+      "initial": "50%",
+      "editorCenter": [
+        172.0,
+        180.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Pucker Tool"
+      ],
+      "before": "强度 50%",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "100%",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-034",
+      "tool": "收缩",
+      "dialog": "收缩工具选项",
+      "field": "强度 / Intensity",
+      "initial": "50%",
+      "editorCenter": [
+        172.0,
+        180.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Pucker Tool"
+      ],
+      "before": "强度 100%",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1%",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-035",
+      "tool": "收缩",
+      "dialog": "收缩工具选项",
+      "field": "细节 / Detail",
+      "initial": "2",
+      "editorCenter": [
+        323.33,
+        280.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Pucker Tool"
+      ],
+      "before": "细节 2",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "10",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-036",
+      "tool": "收缩",
+      "dialog": "收缩工具选项",
+      "field": "细节 / Detail",
+      "initial": "2",
+      "editorCenter": [
+        323.33,
+        280.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Pucker Tool"
+      ],
+      "before": "细节 10",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-037",
+      "tool": "收缩",
+      "dialog": "收缩工具选项",
+      "field": "简化 / Simplify",
+      "initial": "50",
+      "editorCenter": [
+        323.33,
+        310.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Pucker Tool"
+      ],
+      "before": "简化 50",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "100",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-038",
+      "tool": "收缩",
+      "dialog": "收缩工具选项",
+      "field": "简化 / Simplify",
+      "initial": "50",
+      "editorCenter": [
+        323.33,
+        310.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Pucker Tool"
+      ],
+      "before": "简化 100",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "0.2",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-039",
+      "tool": "膨胀",
+      "dialog": "膨胀工具选项",
+      "field": "宽度 / Width",
+      "initial": "100 pt",
+      "editorCenter": [
+        172.0,
+        86.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Bloat Tool"
+      ],
+      "before": "宽度 100 pt",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "1000 pt",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-040",
+      "tool": "膨胀",
+      "dialog": "膨胀工具选项",
+      "field": "宽度 / Width",
+      "initial": "100 pt",
+      "editorCenter": [
+        172.0,
+        86.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Bloat Tool"
+      ],
+      "before": "宽度 1000 pt",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1 pt",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-041",
+      "tool": "膨胀",
+      "dialog": "膨胀工具选项",
+      "field": "高度 / Height",
+      "initial": "100 pt",
+      "editorCenter": [
+        172.0,
+        118.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Bloat Tool"
+      ],
+      "before": "高度 100 pt",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "1000 pt",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-042",
+      "tool": "膨胀",
+      "dialog": "膨胀工具选项",
+      "field": "高度 / Height",
+      "initial": "100 pt",
+      "editorCenter": [
+        172.0,
+        118.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Bloat Tool"
+      ],
+      "before": "高度 1000 pt",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1 pt",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-043",
+      "tool": "膨胀",
+      "dialog": "膨胀工具选项",
+      "field": "角度 / Angle",
+      "initial": "0°",
+      "editorCenter": [
+        172.0,
+        148.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Bloat Tool"
+      ],
+      "before": "角度 0°",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "360°",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-044",
+      "tool": "膨胀",
+      "dialog": "膨胀工具选项",
+      "field": "角度 / Angle",
+      "initial": "0°",
+      "editorCenter": [
+        172.0,
+        148.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Bloat Tool"
+      ],
+      "before": "角度 360°",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "-360°",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-045",
+      "tool": "膨胀",
+      "dialog": "膨胀工具选项",
+      "field": "强度 / Intensity",
+      "initial": "50%",
+      "editorCenter": [
+        172.0,
+        180.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Bloat Tool"
+      ],
+      "before": "强度 50%",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "100%",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-046",
+      "tool": "膨胀",
+      "dialog": "膨胀工具选项",
+      "field": "强度 / Intensity",
+      "initial": "50%",
+      "editorCenter": [
+        172.0,
+        180.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Bloat Tool"
+      ],
+      "before": "强度 100%",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1%",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-047",
+      "tool": "膨胀",
+      "dialog": "膨胀工具选项",
+      "field": "细节 / Detail",
+      "initial": "2",
+      "editorCenter": [
+        323.33,
+        280.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Bloat Tool"
+      ],
+      "before": "细节 2",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "10",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-048",
+      "tool": "膨胀",
+      "dialog": "膨胀工具选项",
+      "field": "细节 / Detail",
+      "initial": "2",
+      "editorCenter": [
+        323.33,
+        280.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Bloat Tool"
+      ],
+      "before": "细节 10",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-049",
+      "tool": "膨胀",
+      "dialog": "膨胀工具选项",
+      "field": "简化 / Simplify",
+      "initial": "50",
+      "editorCenter": [
+        323.33,
+        310.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Bloat Tool"
+      ],
+      "before": "简化 50",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "100",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-050",
+      "tool": "膨胀",
+      "dialog": "膨胀工具选项",
+      "field": "简化 / Simplify",
+      "initial": "50",
+      "editorCenter": [
+        323.33,
+        310.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Bloat Tool"
+      ],
+      "before": "简化 100",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "0.2",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-051",
+      "tool": "扇贝",
+      "dialog": "扇贝工具选项",
+      "field": "宽度 / Width",
+      "initial": "100 pt",
+      "editorCenter": [
+        172.0,
+        86.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Scallop Tool"
+      ],
+      "before": "宽度 100 pt",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "1000 pt",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-052",
+      "tool": "扇贝",
+      "dialog": "扇贝工具选项",
+      "field": "宽度 / Width",
+      "initial": "100 pt",
+      "editorCenter": [
+        172.0,
+        86.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Scallop Tool"
+      ],
+      "before": "宽度 1000 pt",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1 pt",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-053",
+      "tool": "扇贝",
+      "dialog": "扇贝工具选项",
+      "field": "高度 / Height",
+      "initial": "100 pt",
+      "editorCenter": [
+        172.0,
+        118.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Scallop Tool"
+      ],
+      "before": "高度 100 pt",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "1000 pt",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-054",
+      "tool": "扇贝",
+      "dialog": "扇贝工具选项",
+      "field": "高度 / Height",
+      "initial": "100 pt",
+      "editorCenter": [
+        172.0,
+        118.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Scallop Tool"
+      ],
+      "before": "高度 1000 pt",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1 pt",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-055",
+      "tool": "扇贝",
+      "dialog": "扇贝工具选项",
+      "field": "角度 / Angle",
+      "initial": "0°",
+      "editorCenter": [
+        172.0,
+        148.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Scallop Tool"
+      ],
+      "before": "角度 0°",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "360°",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-056",
+      "tool": "扇贝",
+      "dialog": "扇贝工具选项",
+      "field": "角度 / Angle",
+      "initial": "0°",
+      "editorCenter": [
+        172.0,
+        148.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Scallop Tool"
+      ],
+      "before": "角度 360°",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "-360°",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-057",
+      "tool": "扇贝",
+      "dialog": "扇贝工具选项",
+      "field": "强度 / Intensity",
+      "initial": "50%",
+      "editorCenter": [
+        172.0,
+        180.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Scallop Tool"
+      ],
+      "before": "强度 50%",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "100%",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-058",
+      "tool": "扇贝",
+      "dialog": "扇贝工具选项",
+      "field": "强度 / Intensity",
+      "initial": "50%",
+      "editorCenter": [
+        172.0,
+        180.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Scallop Tool"
+      ],
+      "before": "强度 100%",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1%",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-059",
+      "tool": "扇贝",
+      "dialog": "扇贝工具选项",
+      "field": "复杂性 / Complexity",
+      "initial": "1",
+      "editorCenter": [
+        172.0,
+        280.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Scallop Tool"
+      ],
+      "before": "复杂性 1",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "15",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-060",
+      "tool": "扇贝",
+      "dialog": "扇贝工具选项",
+      "field": "复杂性 / Complexity",
+      "initial": "1",
+      "editorCenter": [
+        172.0,
+        280.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Scallop Tool"
+      ],
+      "before": "复杂性 15",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "0",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-061",
+      "tool": "扇贝",
+      "dialog": "扇贝工具选项",
+      "field": "细节 / Detail",
+      "initial": "2",
+      "editorCenter": [
+        323.33,
+        312.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Scallop Tool"
+      ],
+      "before": "细节 2",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "10",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-062",
+      "tool": "扇贝",
+      "dialog": "扇贝工具选项",
+      "field": "细节 / Detail",
+      "initial": "2",
+      "editorCenter": [
+        323.33,
+        312.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Scallop Tool"
+      ],
+      "before": "细节 10",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-063",
+      "tool": "晶格化",
+      "dialog": "晶格化工具选项",
+      "field": "宽度 / Width",
+      "initial": "100 pt",
+      "editorCenter": [
+        172.0,
+        86.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Cyrstallize Tool"
+      ],
+      "before": "宽度 100 pt",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "1000 pt",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-064",
+      "tool": "晶格化",
+      "dialog": "晶格化工具选项",
+      "field": "宽度 / Width",
+      "initial": "100 pt",
+      "editorCenter": [
+        172.0,
+        86.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Cyrstallize Tool"
+      ],
+      "before": "宽度 1000 pt",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1 pt",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-065",
+      "tool": "晶格化",
+      "dialog": "晶格化工具选项",
+      "field": "高度 / Height",
+      "initial": "100 pt",
+      "editorCenter": [
+        172.0,
+        118.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Cyrstallize Tool"
+      ],
+      "before": "高度 100 pt",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "1000 pt",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-066",
+      "tool": "晶格化",
+      "dialog": "晶格化工具选项",
+      "field": "高度 / Height",
+      "initial": "100 pt",
+      "editorCenter": [
+        172.0,
+        118.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Cyrstallize Tool"
+      ],
+      "before": "高度 1000 pt",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1 pt",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-067",
+      "tool": "晶格化",
+      "dialog": "晶格化工具选项",
+      "field": "角度 / Angle",
+      "initial": "0°",
+      "editorCenter": [
+        172.0,
+        148.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Cyrstallize Tool"
+      ],
+      "before": "角度 0°",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "360°",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-068",
+      "tool": "晶格化",
+      "dialog": "晶格化工具选项",
+      "field": "角度 / Angle",
+      "initial": "0°",
+      "editorCenter": [
+        172.0,
+        148.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Cyrstallize Tool"
+      ],
+      "before": "角度 360°",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "-360°",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-069",
+      "tool": "晶格化",
+      "dialog": "晶格化工具选项",
+      "field": "强度 / Intensity",
+      "initial": "50%",
+      "editorCenter": [
+        172.0,
+        180.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Cyrstallize Tool"
+      ],
+      "before": "强度 50%",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "100%",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-070",
+      "tool": "晶格化",
+      "dialog": "晶格化工具选项",
+      "field": "强度 / Intensity",
+      "initial": "50%",
+      "editorCenter": [
+        172.0,
+        180.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Cyrstallize Tool"
+      ],
+      "before": "强度 100%",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1%",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-071",
+      "tool": "晶格化",
+      "dialog": "晶格化工具选项",
+      "field": "复杂性 / Complexity",
+      "initial": "1",
+      "editorCenter": [
+        172.0,
+        280.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Cyrstallize Tool"
+      ],
+      "before": "复杂性 1",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "15",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-072",
+      "tool": "晶格化",
+      "dialog": "晶格化工具选项",
+      "field": "复杂性 / Complexity",
+      "initial": "1",
+      "editorCenter": [
+        172.0,
+        280.67
+      ],
+      "covers": [
+        "ai:tool/Adobe Cyrstallize Tool"
+      ],
+      "before": "复杂性 15",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "0",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    },
+    {
+      "id": "AI-WARPINPUT-073",
+      "tool": "晶格化",
+      "dialog": "晶格化工具选项",
+      "field": "细节 / Detail",
+      "initial": "2",
+      "editorCenter": [
+        323.33,
+        312.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Cyrstallize Tool"
+      ],
+      "before": "细节 2",
+      "action": "全选，输入 99999，按 Tab",
+      "result": "10",
+      "status": "实测",
+      "input": "99999",
+      "beforeTab": "99999"
+    },
+    {
+      "id": "AI-WARPINPUT-074",
+      "tool": "晶格化",
+      "dialog": "晶格化工具选项",
+      "field": "细节 / Detail",
+      "initial": "2",
+      "editorCenter": [
+        323.33,
+        312.0
+      ],
+      "covers": [
+        "ai:tool/Adobe Cyrstallize Tool"
+      ],
+      "before": "细节 10",
+      "action": "全选，输入 -99999，按 Tab",
+      "result": "1",
+      "status": "实测",
+      "input": "-99999",
+      "beforeTab": "-99999"
+    }
+  ],
+  "layouts": [
+    {
+      "tool": "变形",
+      "dialog": "变形工具选项",
+      "size": [
+        382.0,
+        501.33
+      ],
+      "screenshot": "tool-warp.png",
+      "nativeEditBoxes": [
+        [
+          139.33,
+          79.33,
+          66.0,
+          15.33
+        ],
+        [
+          139.33,
+          110.0,
+          66.0,
+          16.0
+        ],
+        [
+          139.33,
+          141.33,
+          66.0,
+          15.33
+        ],
+        [
+          139.33,
+          172.0,
+          66.0,
+          16.0
+        ],
+        [
+          301.33,
+          273.33,
+          44.67,
+          15.33
+        ],
+        [
+          301.33,
+          303.33,
+          44.67,
+          15.33
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ],
+      "editorFaces": [
+        "宋体"
+      ],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#262626",
+        "#2A2A2A",
+        "#2E2E2E",
+        "#3E3E3E"
+      ]
+    },
+    {
+      "tool": "旋转扭曲",
+      "dialog": "旋转扭曲工具选项",
+      "size": [
+        382.0,
+        531.33
+      ],
+      "screenshot": "tool-new-twirl.png",
+      "nativeEditBoxes": [
+        [
+          150.67,
+          79.33,
+          65.33,
+          15.33
+        ],
+        [
+          150.67,
+          110.0,
+          65.33,
+          16.0
+        ],
+        [
+          150.67,
+          141.33,
+          65.33,
+          15.33
+        ],
+        [
+          150.67,
+          172.0,
+          65.33,
+          16.0
+        ],
+        [
+          302.67,
+          273.33,
+          44.67,
+          15.33
+        ],
+        [
+          302.67,
+          303.33,
+          44.67,
+          15.33
+        ],
+        [
+          302.67,
+          333.33,
+          44.67,
+          15.33
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ],
+      "editorFaces": [
+        "宋体"
+      ],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#262626",
+        "#2A2A2A",
+        "#2E2E2E",
+        "#525252"
+      ]
+    },
+    {
+      "tool": "收缩",
+      "dialog": "收缩工具选项",
+      "size": [
+        382.0,
+        501.33
+      ],
+      "screenshot": "tool-pucker.png",
+      "nativeEditBoxes": [
+        [
+          139.33,
+          79.33,
+          66.0,
+          15.33
+        ],
+        [
+          139.33,
+          110.0,
+          66.0,
+          16.0
+        ],
+        [
+          139.33,
+          141.33,
+          66.0,
+          15.33
+        ],
+        [
+          139.33,
+          172.0,
+          66.0,
+          16.0
+        ],
+        [
+          301.33,
+          273.33,
+          44.67,
+          15.33
+        ],
+        [
+          301.33,
+          303.33,
+          44.67,
+          15.33
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ],
+      "editorFaces": [
+        "宋体"
+      ],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#262626",
+        "#2A2A2A",
+        "#2E2E2E",
+        "#3E3E3E"
+      ]
+    },
+    {
+      "tool": "膨胀",
+      "dialog": "膨胀工具选项",
+      "size": [
+        382.0,
+        501.33
+      ],
+      "screenshot": "tool-bloat.png",
+      "nativeEditBoxes": [
+        [
+          139.33,
+          79.33,
+          66.0,
+          15.33
+        ],
+        [
+          139.33,
+          110.0,
+          66.0,
+          16.0
+        ],
+        [
+          139.33,
+          141.33,
+          66.0,
+          15.33
+        ],
+        [
+          139.33,
+          172.0,
+          66.0,
+          16.0
+        ],
+        [
+          301.33,
+          273.33,
+          44.67,
+          15.33
+        ],
+        [
+          301.33,
+          303.33,
+          44.67,
+          15.33
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ],
+      "editorFaces": [
+        "宋体"
+      ],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#262626",
+        "#2A2A2A",
+        "#2E2E2E",
+        "#3E3E3E"
+      ]
+    },
+    {
+      "tool": "扇贝",
+      "dialog": "扇贝工具选项",
+      "size": [
+        382.0,
+        577.33
+      ],
+      "screenshot": "tool-scallop.png",
+      "nativeEditBoxes": [
+        [
+          139.33,
+          79.33,
+          66.0,
+          15.33
+        ],
+        [
+          139.33,
+          110.0,
+          66.0,
+          16.0
+        ],
+        [
+          139.33,
+          141.33,
+          66.0,
+          15.33
+        ],
+        [
+          139.33,
+          172.0,
+          66.0,
+          16.0
+        ],
+        [
+          139.33,
+          273.33,
+          66.0,
+          15.33
+        ],
+        [
+          301.33,
+          304.0,
+          44.67,
+          16.0
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ],
+      "editorFaces": [
+        "宋体"
+      ],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#262626",
+        "#2A2A2A",
+        "#2E2E2E",
+        "#3E3E3E"
+      ]
+    },
+    {
+      "tool": "晶格化",
+      "dialog": "晶格化工具选项",
+      "size": [
+        382.0,
+        577.33
+      ],
+      "screenshot": "tool-cyrstallize.png",
+      "nativeEditBoxes": [
+        [
+          139.33,
+          79.33,
+          66.0,
+          15.33
+        ],
+        [
+          139.33,
+          110.0,
+          66.0,
+          16.0
+        ],
+        [
+          139.33,
+          141.33,
+          66.0,
+          15.33
+        ],
+        [
+          139.33,
+          172.0,
+          66.0,
+          16.0
+        ],
+        [
+          139.33,
+          273.33,
+          66.0,
+          15.33
+        ],
+        [
+          301.33,
+          304.0,
+          44.67,
+          16.0
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ],
+      "editorFaces": [
+        "宋体"
+      ],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#262626",
+        "#2A2A2A",
+        "#2E2E2E",
+        "#3E3E3E"
+      ]
+    },
+    {
+      "tool": "皱褶",
+      "dialog": "皱褶工具选项",
+      "size": [
+        382.0,
+        639.33
+      ],
+      "screenshot": "tool-wrinkle.png",
+      "nativeEditBoxes": [
+        [
+          139.33,
+          79.33,
+          66.0,
+          15.33
+        ],
+        [
+          139.33,
+          110.0,
+          66.0,
+          16.0
+        ],
+        [
+          139.33,
+          141.33,
+          66.0,
+          15.33
+        ],
+        [
+          139.33,
+          172.0,
+          66.0,
+          16.0
+        ],
+        [
+          139.33,
+          273.33,
+          66.0,
+          15.33
+        ],
+        [
+          139.33,
+          304.0,
+          66.0,
+          16.0
+        ],
+        [
+          139.33,
+          335.33,
+          66.0,
+          15.33
+        ],
+        [
+          301.33,
+          366.0,
+          44.67,
+          16.0
+        ]
+      ],
+      "nativeEditTextHeights": [
+        13.33
+      ],
+      "editorFaces": [
+        "宋体"
+      ],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#262626",
+        "#2A2A2A",
+        "#2E2E2E",
+        "#3E3E3E"
+      ],
+      "hasResizeStyle": false,
+      "hasMinimizeStyle": false,
+      "hasMaximizeStyle": false
+    }
+  ],
+  "sections": [
+    {
+      "heading": "七个窗口共有的部分",
+      "body": [
+        "第一组全局画笔尺寸约 (22.67,59.33,336.67,171.33)。标题栏高约 30，底 #F3F3F3，主体 #323232，未聚焦输入区 #262626。字段名可见字高约 12。",
+        "宽度、高度、角度、强度从上到下依次为 100 pt、100 pt、0°、50%。首框文字被全选。四框左 119.33、宽 106.67、高约 21，顶 77.33、108、139.33、170。旋转扭曲窗整列右移约 11.33。每框左侧上下步进，右端向下箭头。使用压感笔在其下，空且灰。",
+        "第二组从 y≈253.33 起。其后显示画笔大小都有勾，再下一行提示可用 Alt 调笔刷尺寸。底部重置、确定、取消从 x≈22.67、170.67、267.33 开始，各约 92 × 26。确定描边更粗。"
+      ]
+    },
+    {
+      "heading": "变形、旋转扭曲、收缩、膨胀",
+      "body": [
+        "变形、收缩、膨胀的第二组相同。细节和简化都勾选，分别为 2 和 50，右侧未显示单位。勾选方块左 33.33，边长 12，中心 y≈280、310。两滑杆 x≈120.67–292，右侧各有数值框。",
+        "旋转扭曲在这两行上面增加旋转扭曲速率，初值 40°。三条滑杆 x≈131.33–293.33，中心 y≈281、311、341。速率行没有勾选框。"
+      ]
+    },
+    {
+      "heading": "扇贝、晶格化、皱褶",
+      "body": [
+        "扇贝和晶格化均为复杂性 1，细节已勾、值 2。复杂性框约 (119.33,271.33,106.67,21.33)，细节滑杆 x≈120.67–292，中心 y≈312。下有三项控制画笔影响，勾选框左约 33.33，中心 y≈339.33、364、389。",
+        "扇贝的锚点空且灰，内、外切线手柄均勾。晶格化的锚点勾，内、外手柄都没勾。皱褶的锚点空但可见亮字，内、外手柄均勾。",
+        "皱褶把水平和垂直放在复杂性前。三框左 119.33、顶 271.33、302.67、333.33，分别 0%、100%、1。细节 2，勾选，滑杆中心 y=374。下方三项勾选框中心 y≈401.33、426、451.33。",
+        "皱褶实测失焦范围为宽高各 1–1000 pt、角度 −360° 至 360°、强度 1–100%、水平和垂直各 0–100%、复杂性 0–15、细节 1–10。初次输入 −99° 原值保留，再打开输入 −99999 才触到 −360°。"
+      ]
+    }
+  ],
+  "inputChecks": {
+    "method": "本组另用单列高级工具栏。画布 47.06%，未选图稿。切到目标工具后双击同一按钮。下表双击点相对主窗，字段点击点相对选项窗左上角。两者均为系统 100% 的 px，由 150% 实测值除以 1.5。英文为对照译名。",
+    "steps": "依次点入各框，核对文本框焦点，按 Ctrl+A 后输入，不带单位。失焦前读回键入的全部字符，再按 Tab 读回显示值。各框先试正数，再试负数。未弹出提示。最后按 Esc 取消整个窗口。结果适用于本次失焦，不推断提交后精度。",
+    "findings": "变形、旋转扭曲、收缩、膨胀的简化为 0.2 到 100。扇贝与晶格化的复杂性为 0 到 15。六窗细节都为 1 到 10。六窗全局画笔宽、高均为 1 到 1000 pt，角度 −360° 至 360°，强度 1% 至 100%。旋转扭曲速率单独限制在 −180° 至 180°。",
+    "screens": [
+      {
+        "tool": "变形",
+        "button": [
+          24.0,
+          448.0
+        ],
+        "opening": "tool-warp.png",
+        "last": "tool-warp-input-after.png",
+        "openingSource": "首轮双击"
+      },
+      {
+        "tool": "旋转扭曲",
+        "button": [
+          24.0,
+          448.0
+        ],
+        "opening": "tool-new-twirl-input.png",
+        "last": "tool-new-twirl-input-after.png"
+      },
+      {
+        "tool": "收缩",
+        "button": [
+          24.0,
+          448.0
+        ],
+        "opening": "tool-pucker-input.png",
+        "last": "tool-pucker-input-after.png"
+      },
+      {
+        "tool": "膨胀",
+        "button": [
+          24.0,
+          448.0
+        ],
+        "opening": "tool-bloat.png",
+        "last": "tool-bloat-input-after.png",
+        "openingSource": "首轮双击"
+      },
+      {
+        "tool": "扇贝",
+        "button": [
+          24.0,
+          448.0
+        ],
+        "opening": "tool-scallop-input.png",
+        "last": "tool-scallop-input-after.png"
+      },
+      {
+        "tool": "晶格化",
+        "button": [
+          24.0,
+          448.0
+        ],
+        "opening": "tool-cyrstallize-input.png",
+        "last": "tool-cyrstallize-input-after.png"
+      }
+    ],
+    "openingSource": "变形和膨胀两张输入前截图取自首轮双击。补测打开时的窗口尚未绘完，以编辑框实读值核对原图。输入后截图均取自本轮。"
+  }
+}

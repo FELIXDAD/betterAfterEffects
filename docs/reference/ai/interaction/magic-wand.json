@@ -10,7 +10,7 @@
     "capturedDate": "2026-12-27"
   },
   "title": "魔棒工具和魔棒面板（Magic Wand）",
-  "status": "共 26 条，实测 26 条。",
+  "status": "共 28 条，实测 28 条。",
   "remaining": "已测外观、菜单和画布取样。输入极值、算式、滚轮、跨图层、文字焦点及无文档待测。",
   "method": "实机用 Windows 键鼠操作。用 Illustrator 脚本创建测试图形，读取选区、锚点和几何框。用菜单文字和画面核对界面状态。清单只用于关联 ID。",
   "setup": [
@@ -471,6 +471,30 @@
           ]
         ]
       }
+    },
+    {
+      "id": "AI-WAND-027",
+      "covers": [
+        "ai:panel/AI Magic Wand",
+        "ai:menu/AI Magic Wand"
+      ],
+      "before": "魔棒，未选图稿",
+      "action": "单击菜单按钮 (220, 27.33)",
+      "result": "178 × 112，4 项。0 项灰显，1 项勾选。",
+      "status": "实测",
+      "menuState": "magic-wand-panel-menu"
+    },
+    {
+      "id": "AI-WAND-028",
+      "covers": [
+        "ai:panel/AI Magic Wand",
+        "ai:menu/AI Magic Wand"
+      ],
+      "before": "魔棒为活动标签，已收起菜单",
+      "action": "右击当前标签 (24.67, 28)",
+      "result": "185.33 × 174.67，7 项。0 项灰显，1 项勾选。",
+      "status": "实测",
+      "menuState": "magic-wand-tab-menu"
     }
   ],
   "layout": {
@@ -744,5 +768,195 @@
       "面板底色 #323232，顶部和启用的数值框 #262626，禁用框 #393939，勾选框边线 #999999。两条横分隔线的暗部为 #2A2A2A，纵坐标约 73.33 和 132。",
       "勾选框到行文字间距约 5.33 px。容差标签从 x = 126.67 起，右侧小箭头约在 x = 213.33 至 217.33。"
     ]
+  },
+  "menuMeasurements": {
+    "method": "单画板 RGB，1200 × 720 pt，画布 47.06%，未选图稿。浮窗外框 232 × 186。按系统 150% 实测值除以 1.5，以下单位均为 100% 下的 px。点击位置和菜单起点相对浮窗左上角。行矩形相对各自菜单，依次为左、上、宽、高。",
+    "style": "系统菜单字体 Microsoft YaHei UI，Windows 在 144 dpi 下返回高度 18 物理 px，折合 12 px，字重 400。底色 #F9F9F9，主字 #000000，灰字 #9F9F9F，分隔线 #D7D7D7，外边 #E5E5E5。",
+    "states": {
+      "magic-wand-panel-menu": {
+        "screenshot": "magic-wand-panel-menu.png",
+        "offset": [229.33, 20.67],
+        "size": [178.0, 112.0],
+        "rows": [
+          {
+            "role": "item",
+            "label": "隐藏描边选项",
+            "english": "Hide Stroke Options",
+            "rect": [2.0, 2.0, 174.0, 23.33],
+            "visible": [
+              [38.0, 8.0, 85.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "S",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "隐藏透明选项",
+            "english": "Hide Transparency Options",
+            "rect": [2.0, 25.33, 174.0, 23.33],
+            "visible": [
+              [38.0, 31.33, 85.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "T",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 48.67, 174.0, 7.33],
+            "visible": [
+              [8.67, 52.0, 160.67, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "重置",
+            "english": "Reset",
+            "rect": [2.0, 56.0, 174.0, 23.33],
+            "visible": [
+              [37.33, 62.67, 39.33, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "R",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 79.33, 174.0, 7.33],
+            "visible": [
+              [8.67, 82.67, 160.67, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "使用所有图层",
+            "english": "Use All Layers",
+            "rect": [2.0, 86.67, 174.0, 23.33],
+            "visible": [
+              [12.67, 95.33, 9.33, 6.0],
+              [37.33, 92.67, 88.0, 12.0]
+            ],
+            "checked": true,
+            "disabled": false,
+            "mnemonic": "U",
+            "shortcut": ""
+          }
+        ],
+        "click": [220.0, 27.33],
+        "title": "面板菜单 / Panel Menu"
+      },
+      "magic-wand-tab-menu": {
+        "screenshot": "magic-wand-tab-menu.png",
+        "offset": [24.67, 28.0],
+        "size": [185.33, 174.67],
+        "rows": [
+          {
+            "role": "item",
+            "label": "关闭",
+            "english": "Close",
+            "rect": [2.0, 2.0, 181.33, 23.33],
+            "visible": [
+              [37.33, 8.0, 23.33, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "关闭选项卡组",
+            "english": "Close Tab Group",
+            "rect": [2.0, 25.33, 181.33, 23.33],
+            "visible": [
+              [37.33, 31.33, 72.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "最小化",
+            "english": "Minimize",
+            "rect": [2.0, 48.67, 181.33, 23.33],
+            "visible": [
+              [37.33, 54.67, 36.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 72.0, 181.33, 7.33],
+            "visible": [
+              [8.67, 75.33, 168.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "折叠为图标",
+            "english": "Collapse to Icons",
+            "rect": [2.0, 79.33, 181.33, 23.33],
+            "visible": [
+              [37.33, 85.33, 60.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "自动折叠图标面板",
+            "english": "Auto-Collapse Iconic Panels",
+            "rect": [2.0, 102.67, 181.33, 23.33],
+            "visible": [
+              [38.67, 108.67, 94.67, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "自动显示隐藏面板",
+            "english": "Auto-Show Hidden Panels",
+            "rect": [2.0, 126.0, 181.33, 23.33],
+            "visible": [
+              [12.67, 134.67, 9.33, 6.0],
+              [38.67, 132.0, 94.67, 12.0]
+            ],
+            "checked": true,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "用户界面首选项...",
+            "english": "User Interface Preferences...",
+            "rect": [2.0, 149.33, 181.33, 23.33],
+            "visible": [
+              [37.33, 155.33, 92.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          }
+        ],
+        "click": [24.67, 28.0],
+        "title": "标签右键菜单 / Tab Menu"
+      }
+    }
   }
 }

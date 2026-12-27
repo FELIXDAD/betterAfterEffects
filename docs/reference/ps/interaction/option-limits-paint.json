@@ -1,0 +1,2687 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "8 种工具，27 个数值框，27 次读到范围提示。文档见[选项栏](options.md)的同尺寸 RGB 8 位样本。本轮选中有蓝色矩形的像素层 A，无选区。点入对应输入框，Ctrl+A 全选。每项确认后重新输入原数值或核对已相同的值。未重置工具。前值是这次实机显示，未核实出厂默认值。\n\n范围直接读越界提示。上下限保留提示的小数位。标“整数”表示弹窗明确要求整数。上限后的显示取确认后的输入框。没有逐个试下限、小数步长、换单位或混合单位。英文名为对照译名，未切换英文界面。",
+  "cases": [
+    {
+      "id": "PS-LIMITPAINT-001",
+      "covers": [
+        "ps:tool/paintbrushTool",
+        "ps:panel/static.options"
+      ],
+      "start": "画笔工具，不透明度为 100%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "Brush",
+      "fieldEn": "Opacity",
+      "label": "不透明度",
+      "before": "100%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "100%",
+      "afterView": {
+        "screenshot": "limit-paintbrushTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/paintbrushTool",
+        "label": "不透明度",
+        "unit": "%",
+        "minimum": 1,
+        "maximum": 100,
+        "display": [
+          "1",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-paintbrushTool-1.png"
+    },
+    {
+      "id": "PS-LIMITPAINT-002",
+      "covers": [
+        "ps:tool/paintbrushTool",
+        "ps:panel/static.options"
+      ],
+      "start": "画笔工具，流量为 100%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "Brush",
+      "fieldEn": "Flow",
+      "label": "流量",
+      "before": "100%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "100%",
+      "afterView": {
+        "screenshot": "limit-paintbrushTool-2-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/paintbrushTool",
+        "label": "流量",
+        "unit": "%",
+        "minimum": 1,
+        "maximum": 100,
+        "display": [
+          "1",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-paintbrushTool-2.png"
+    },
+    {
+      "id": "PS-LIMITPAINT-003",
+      "covers": [
+        "ps:tool/paintbrushTool",
+        "ps:panel/static.options"
+      ],
+      "start": "画笔工具，角度为 0°",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 -180–180 °，整数。按 Enter 确认后显示 180°。",
+      "toolEn": "Brush",
+      "fieldEn": "Angle",
+      "label": "角度",
+      "before": "0°",
+      "typed": "9999999",
+      "after": "180°",
+      "restored": "0°",
+      "afterView": {
+        "screenshot": "limit-paintbrushTool-3-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/paintbrushTool",
+        "label": "角度",
+        "unit": "°",
+        "minimum": -180,
+        "maximum": 180,
+        "display": [
+          "-180",
+          "180"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-paintbrushTool-3.png"
+    },
+    {
+      "id": "PS-LIMITPAINT-004",
+      "covers": [
+        "ps:tool/pencilTool",
+        "ps:panel/static.options"
+      ],
+      "start": "铅笔工具，不透明度为 100%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "Pencil",
+      "fieldEn": "Opacity",
+      "label": "不透明度",
+      "before": "100%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "100%",
+      "afterView": {
+        "screenshot": "limit-pencilTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/pencilTool",
+        "label": "不透明度",
+        "unit": "%",
+        "minimum": 1,
+        "maximum": 100,
+        "display": [
+          "1",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-pencilTool-1.png"
+    },
+    {
+      "id": "PS-LIMITPAINT-005",
+      "covers": [
+        "ps:tool/pencilTool",
+        "ps:panel/static.options"
+      ],
+      "start": "铅笔工具，平滑为 10%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "Pencil",
+      "fieldEn": "Smoothing",
+      "label": "平滑",
+      "before": "10%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "10%",
+      "afterView": {
+        "screenshot": "limit-pencilTool-2-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/pencilTool",
+        "label": "平滑",
+        "unit": "%",
+        "minimum": 0,
+        "maximum": 100,
+        "display": [
+          "0",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-pencilTool-2.png"
+    },
+    {
+      "id": "PS-LIMITPAINT-006",
+      "covers": [
+        "ps:tool/pencilTool",
+        "ps:panel/static.options"
+      ],
+      "start": "铅笔工具，角度值为 0°",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 -180–180 °，整数。按 Enter 确认后显示 180°。",
+      "toolEn": "Pencil",
+      "fieldEn": "Angle",
+      "label": "角度值",
+      "before": "0°",
+      "typed": "9999999",
+      "after": "180°",
+      "restored": "0°",
+      "afterView": {
+        "screenshot": "limit-pencilTool-3-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/pencilTool",
+        "label": "角度值",
+        "unit": "°",
+        "minimum": -180,
+        "maximum": 180,
+        "display": [
+          "-180",
+          "180"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-pencilTool-3.png"
+    },
+    {
+      "id": "PS-LIMITPAINT-007",
+      "covers": [
+        "ps:tool/colorReplacementBrushTool",
+        "ps:panel/static.options"
+      ],
+      "start": "颜色替换工具，容差为 30%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "Color Replacement",
+      "fieldEn": "Tolerance",
+      "label": "容差",
+      "before": "30%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "30%",
+      "afterView": {
+        "screenshot": "limit-colorReplacementBrushTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/colorReplacementBrushTool",
+        "label": "容差",
+        "unit": "%",
+        "minimum": 1,
+        "maximum": 100,
+        "display": [
+          "1",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-colorReplacementBrushTool-1.png"
+    },
+    {
+      "id": "PS-LIMITPAINT-008",
+      "covers": [
+        "ps:tool/colorReplacementBrushTool",
+        "ps:panel/static.options"
+      ],
+      "start": "颜色替换工具，角度为 0°",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 -180–180 °，整数。按 Enter 确认后显示 180°。",
+      "toolEn": "Color Replacement",
+      "fieldEn": "Angle",
+      "label": "角度",
+      "before": "0°",
+      "typed": "9999999",
+      "after": "180°",
+      "restored": "0°",
+      "afterView": {
+        "screenshot": "limit-colorReplacementBrushTool-2-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/colorReplacementBrushTool",
+        "label": "角度",
+        "unit": "°",
+        "minimum": -180,
+        "maximum": 180,
+        "display": [
+          "-180",
+          "180"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-colorReplacementBrushTool-2.png"
+    },
+    {
+      "id": "PS-LIMITPAINT-009",
+      "covers": [
+        "ps:tool/wetBrushTool",
+        "ps:panel/static.options"
+      ],
+      "start": "混合器画笔工具，潮湿为 80%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "Mixer Brush",
+      "fieldEn": "Wet",
+      "label": "潮湿",
+      "before": "80%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "80%",
+      "afterView": {
+        "screenshot": "limit-wetBrushTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/wetBrushTool",
+        "label": "潮湿",
+        "unit": "%",
+        "minimum": 0,
+        "maximum": 100,
+        "display": [
+          "0",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-wetBrushTool-1.png"
+    },
+    {
+      "id": "PS-LIMITPAINT-010",
+      "covers": [
+        "ps:tool/wetBrushTool",
+        "ps:panel/static.options"
+      ],
+      "start": "混合器画笔工具，载入为 75%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "Mixer Brush",
+      "fieldEn": "Load",
+      "label": "载入",
+      "before": "75%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "75%",
+      "afterView": {
+        "screenshot": "limit-wetBrushTool-2-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/wetBrushTool",
+        "label": "载入",
+        "unit": "%",
+        "minimum": 1,
+        "maximum": 100,
+        "display": [
+          "1",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-wetBrushTool-2.png"
+    },
+    {
+      "id": "PS-LIMITPAINT-011",
+      "covers": [
+        "ps:tool/wetBrushTool",
+        "ps:panel/static.options"
+      ],
+      "start": "混合器画笔工具，混合为 90%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "Mixer Brush",
+      "fieldEn": "Mix",
+      "label": "混合",
+      "before": "90%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "90%",
+      "afterView": {
+        "screenshot": "limit-wetBrushTool-3-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/wetBrushTool",
+        "label": "混合",
+        "unit": "%",
+        "minimum": 0,
+        "maximum": 100,
+        "display": [
+          "0",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-wetBrushTool-3.png"
+    },
+    {
+      "id": "PS-LIMITPAINT-012",
+      "covers": [
+        "ps:tool/wetBrushTool",
+        "ps:panel/static.options"
+      ],
+      "start": "混合器画笔工具，流量为 100%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "Mixer Brush",
+      "fieldEn": "Flow",
+      "label": "流量",
+      "before": "100%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "100%",
+      "afterView": {
+        "screenshot": "limit-wetBrushTool-4-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/wetBrushTool",
+        "label": "流量",
+        "unit": "%",
+        "minimum": 1,
+        "maximum": 100,
+        "display": [
+          "1",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-wetBrushTool-4.png"
+    },
+    {
+      "id": "PS-LIMITPAINT-013",
+      "covers": [
+        "ps:tool/wetBrushTool",
+        "ps:panel/static.options"
+      ],
+      "start": "混合器画笔工具，平滑为 10%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "Mixer Brush",
+      "fieldEn": "Smoothing",
+      "label": "平滑",
+      "before": "10%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "10%",
+      "afterView": {
+        "screenshot": "limit-wetBrushTool-5-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/wetBrushTool",
+        "label": "平滑",
+        "unit": "%",
+        "minimum": 0,
+        "maximum": 100,
+        "display": [
+          "0",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-wetBrushTool-5.png"
+    },
+    {
+      "id": "PS-LIMITPAINT-014",
+      "covers": [
+        "ps:tool/wetBrushTool",
+        "ps:panel/static.options"
+      ],
+      "start": "混合器画笔工具，角度为 0°",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 -180–180 °，整数。按 Enter 确认后显示 180°。",
+      "toolEn": "Mixer Brush",
+      "fieldEn": "Angle",
+      "label": "角度",
+      "before": "0°",
+      "typed": "9999999",
+      "after": "180°",
+      "restored": "0°",
+      "afterView": {
+        "screenshot": "limit-wetBrushTool-6-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/wetBrushTool",
+        "label": "角度",
+        "unit": "°",
+        "minimum": -180,
+        "maximum": 180,
+        "display": [
+          "-180",
+          "180"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-wetBrushTool-6.png"
+    },
+    {
+      "id": "PS-LIMITPAINT-015",
+      "covers": [
+        "ps:tool/cloneStampTool",
+        "ps:panel/static.options"
+      ],
+      "start": "仿制图章工具，不透明度为 100%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "Clone Stamp",
+      "fieldEn": "Opacity",
+      "label": "不透明度",
+      "before": "100%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "100%",
+      "afterView": {
+        "screenshot": "limit-cloneStampTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/cloneStampTool",
+        "label": "不透明度",
+        "unit": "%",
+        "minimum": 1,
+        "maximum": 100,
+        "display": [
+          "1",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-cloneStampTool-1.png"
+    },
+    {
+      "id": "PS-LIMITPAINT-016",
+      "covers": [
+        "ps:tool/cloneStampTool",
+        "ps:panel/static.options"
+      ],
+      "start": "仿制图章工具，流量为 100%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "Clone Stamp",
+      "fieldEn": "Flow",
+      "label": "流量",
+      "before": "100%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "100%",
+      "afterView": {
+        "screenshot": "limit-cloneStampTool-2-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/cloneStampTool",
+        "label": "流量",
+        "unit": "%",
+        "minimum": 1,
+        "maximum": 100,
+        "display": [
+          "1",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-cloneStampTool-2.png"
+    },
+    {
+      "id": "PS-LIMITPAINT-017",
+      "covers": [
+        "ps:tool/cloneStampTool",
+        "ps:panel/static.options"
+      ],
+      "start": "仿制图章工具，角度为 0°",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 -180–180 °，整数。按 Enter 确认后显示 180°。",
+      "toolEn": "Clone Stamp",
+      "fieldEn": "Angle",
+      "label": "角度",
+      "before": "0°",
+      "typed": "9999999",
+      "after": "180°",
+      "restored": "0°",
+      "afterView": {
+        "screenshot": "limit-cloneStampTool-3-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/cloneStampTool",
+        "label": "角度",
+        "unit": "°",
+        "minimum": -180,
+        "maximum": 180,
+        "display": [
+          "-180",
+          "180"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-cloneStampTool-3.png"
+    },
+    {
+      "id": "PS-LIMITPAINT-018",
+      "covers": [
+        "ps:tool/patternStampTool",
+        "ps:panel/static.options"
+      ],
+      "start": "图案图章工具，不透明度为 100%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "Pattern Stamp",
+      "fieldEn": "Opacity",
+      "label": "不透明度",
+      "before": "100%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "100%",
+      "afterView": {
+        "screenshot": "limit-patternStampTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/patternStampTool",
+        "label": "不透明度",
+        "unit": "%",
+        "minimum": 1,
+        "maximum": 100,
+        "display": [
+          "1",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-patternStampTool-1.png"
+    },
+    {
+      "id": "PS-LIMITPAINT-019",
+      "covers": [
+        "ps:tool/patternStampTool",
+        "ps:panel/static.options"
+      ],
+      "start": "图案图章工具，流量为 100%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "Pattern Stamp",
+      "fieldEn": "Flow",
+      "label": "流量",
+      "before": "100%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "100%",
+      "afterView": {
+        "screenshot": "limit-patternStampTool-2-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/patternStampTool",
+        "label": "流量",
+        "unit": "%",
+        "minimum": 1,
+        "maximum": 100,
+        "display": [
+          "1",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-patternStampTool-2.png"
+    },
+    {
+      "id": "PS-LIMITPAINT-020",
+      "covers": [
+        "ps:tool/patternStampTool",
+        "ps:panel/static.options"
+      ],
+      "start": "图案图章工具，角度为 0°",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 -180–180 °，整数。按 Enter 确认后显示 180°。",
+      "toolEn": "Pattern Stamp",
+      "fieldEn": "Angle",
+      "label": "角度",
+      "before": "0°",
+      "typed": "9999999",
+      "after": "180°",
+      "restored": "0°",
+      "afterView": {
+        "screenshot": "limit-patternStampTool-3-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/patternStampTool",
+        "label": "角度",
+        "unit": "°",
+        "minimum": -180,
+        "maximum": 180,
+        "display": [
+          "-180",
+          "180"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-patternStampTool-3.png"
+    },
+    {
+      "id": "PS-LIMITPAINT-021",
+      "covers": [
+        "ps:tool/historyBrushTool",
+        "ps:panel/static.options"
+      ],
+      "start": "历史记录画笔工具，不透明度为 100%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "History Brush",
+      "fieldEn": "Opacity",
+      "label": "不透明度",
+      "before": "100%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "100%",
+      "afterView": {
+        "screenshot": "limit-historyBrushTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/historyBrushTool",
+        "label": "不透明度",
+        "unit": "%",
+        "minimum": 1,
+        "maximum": 100,
+        "display": [
+          "1",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-historyBrushTool-1.png"
+    },
+    {
+      "id": "PS-LIMITPAINT-022",
+      "covers": [
+        "ps:tool/historyBrushTool",
+        "ps:panel/static.options"
+      ],
+      "start": "历史记录画笔工具，流量为 100%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "History Brush",
+      "fieldEn": "Flow",
+      "label": "流量",
+      "before": "100%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "100%",
+      "afterView": {
+        "screenshot": "limit-historyBrushTool-2-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/historyBrushTool",
+        "label": "流量",
+        "unit": "%",
+        "minimum": 1,
+        "maximum": 100,
+        "display": [
+          "1",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-historyBrushTool-2.png"
+    },
+    {
+      "id": "PS-LIMITPAINT-023",
+      "covers": [
+        "ps:tool/historyBrushTool",
+        "ps:panel/static.options"
+      ],
+      "start": "历史记录画笔工具，角度为 0°",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 -180–180 °，整数。按 Enter 确认后显示 180°。",
+      "toolEn": "History Brush",
+      "fieldEn": "Angle",
+      "label": "角度",
+      "before": "0°",
+      "typed": "9999999",
+      "after": "180°",
+      "restored": "0°",
+      "afterView": {
+        "screenshot": "limit-historyBrushTool-3-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/historyBrushTool",
+        "label": "角度",
+        "unit": "°",
+        "minimum": -180,
+        "maximum": 180,
+        "display": [
+          "-180",
+          "180"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-historyBrushTool-3.png"
+    },
+    {
+      "id": "PS-LIMITPAINT-024",
+      "covers": [
+        "ps:tool/artBrushTool",
+        "ps:panel/static.options"
+      ],
+      "start": "历史记录艺术画笔工具，不透明度为 100%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 1–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "Art History Brush",
+      "fieldEn": "Opacity",
+      "label": "不透明度",
+      "before": "100%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "100%",
+      "afterView": {
+        "screenshot": "limit-artBrushTool-1-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/artBrushTool",
+        "label": "不透明度",
+        "unit": "%",
+        "minimum": 1,
+        "maximum": 100,
+        "display": [
+          "1",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-artBrushTool-1.png"
+    },
+    {
+      "id": "PS-LIMITPAINT-025",
+      "covers": [
+        "ps:tool/artBrushTool",
+        "ps:panel/static.options"
+      ],
+      "start": "历史记录艺术画笔工具，区域为 50 像素",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0–500 px，整数。按 Enter 确认后显示 500 像素。",
+      "toolEn": "Art History Brush",
+      "fieldEn": "Area",
+      "label": "区域",
+      "before": "50 像素",
+      "typed": "9999999",
+      "after": "500 像素",
+      "restored": "50 像素",
+      "afterView": {
+        "screenshot": "limit-artBrushTool-2-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/artBrushTool",
+        "label": "区域",
+        "unit": "px",
+        "minimum": 0,
+        "maximum": 500,
+        "display": [
+          "0",
+          "500"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-artBrushTool-2.png"
+    },
+    {
+      "id": "PS-LIMITPAINT-026",
+      "covers": [
+        "ps:tool/artBrushTool",
+        "ps:panel/static.options"
+      ],
+      "start": "历史记录艺术画笔工具，容差为 0%",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 0–100 %，整数。按 Enter 确认后显示 100%。",
+      "toolEn": "Art History Brush",
+      "fieldEn": "Tolerance",
+      "label": "容差",
+      "before": "0%",
+      "typed": "9999999",
+      "after": "100%",
+      "restored": "0%",
+      "afterView": {
+        "screenshot": "limit-artBrushTool-3-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/artBrushTool",
+        "label": "容差",
+        "unit": "%",
+        "minimum": 0,
+        "maximum": 100,
+        "display": [
+          "0",
+          "100"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-artBrushTool-3.png"
+    },
+    {
+      "id": "PS-LIMITPAINT-027",
+      "covers": [
+        "ps:tool/artBrushTool",
+        "ps:panel/static.options"
+      ],
+      "start": "历史记录艺术画笔工具，角度为 0°",
+      "action": "在框内全选，键入 9999999，按 Enter",
+      "result": "提示 -180–180 °，整数。按 Enter 确认后显示 180°。",
+      "toolEn": "Art History Brush",
+      "fieldEn": "Angle",
+      "label": "角度",
+      "before": "0°",
+      "typed": "9999999",
+      "after": "180°",
+      "restored": "0°",
+      "afterView": {
+        "screenshot": "limit-artBrushTool-4-post.png"
+      },
+      "optionRange": {
+        "toolId": "ps:tool/artBrushTool",
+        "label": "角度",
+        "unit": "°",
+        "minimum": -180,
+        "maximum": 180,
+        "display": [
+          "-180",
+          "180"
+        ],
+        "integerPrompt": true
+      },
+      "screenshot": "limit-artBrushTool-4.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#FAFAFA",
+        "#EFEFEF",
+        "#B7B7B7"
+      ],
+      "screenshot": "limit-paintbrushTool-1.png",
+      "case": "PS-LIMITPAINT-001"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#ABABAB",
+        "#2D2D2D",
+        "#B9B9B9",
+        "#B6B6B6"
+      ],
+      "screenshot": "limit-paintbrushTool-2.png",
+      "case": "PS-LIMITPAINT-002"
+    },
+    {
+      "sizePx": [
+        533,
+        191
+      ],
+      "size": [
+        355.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            274.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#F1F1F1",
+        "#B7B7B7",
+        "#B9B9B9"
+      ],
+      "screenshot": "limit-paintbrushTool-3.png",
+      "case": "PS-LIMITPAINT-003"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#191919",
+        "#4F4F4F",
+        "#B9B9B9",
+        "#BCBCBC"
+      ],
+      "screenshot": "limit-pencilTool-1.png",
+      "case": "PS-LIMITPAINT-004"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#1D1D1D",
+        "#E2E2E2",
+        "#BBBBBB",
+        "#B6B6B6"
+      ],
+      "screenshot": "limit-pencilTool-2.png",
+      "case": "PS-LIMITPAINT-005"
+    },
+    {
+      "sizePx": [
+        533,
+        191
+      ],
+      "size": [
+        355.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            274.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "screenshot": "limit-pencilTool-3.png",
+      "case": "PS-LIMITPAINT-006"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#E2E2E2",
+        "#B9B9B9",
+        "#3C3C3C",
+        "#393939"
+      ],
+      "screenshot": "limit-colorReplacementBrushTool-1.png",
+      "case": "PS-LIMITPAINT-007"
+    },
+    {
+      "sizePx": [
+        533,
+        191
+      ],
+      "size": [
+        355.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            274.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#262626",
+        "#B9B9B9",
+        "#BEBEBE",
+        "#8D8D8D"
+      ],
+      "screenshot": "limit-colorReplacementBrushTool-2.png",
+      "case": "PS-LIMITPAINT-008"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#D5D5D5",
+        "#363636",
+        "#B9B9B9",
+        "#3C3C3C"
+      ],
+      "screenshot": "limit-wetBrushTool-1.png",
+      "case": "PS-LIMITPAINT-009"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "screenshot": "limit-wetBrushTool-2.png",
+      "case": "PS-LIMITPAINT-010"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#9F9F9F",
+        "#2B2B2B",
+        "#DEDEDE",
+        "#B9B9B9"
+      ],
+      "screenshot": "limit-wetBrushTool-3.png",
+      "case": "PS-LIMITPAINT-011"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#CACACA",
+        "#BCBCBC",
+        "#B9B9B9",
+        "#3C3C3C"
+      ],
+      "screenshot": "limit-wetBrushTool-4.png",
+      "case": "PS-LIMITPAINT-012"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "screenshot": "limit-wetBrushTool-5.png",
+      "case": "PS-LIMITPAINT-013"
+    },
+    {
+      "sizePx": [
+        533,
+        191
+      ],
+      "size": [
+        355.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            274.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#686868",
+        "#B9B9B9",
+        "#BBBBBB",
+        "#B6B6B6"
+      ],
+      "screenshot": "limit-wetBrushTool-6.png",
+      "case": "PS-LIMITPAINT-014"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#BFBFBF",
+        "#313131",
+        "#B9B9B9",
+        "#3C3C3C"
+      ],
+      "screenshot": "limit-cloneStampTool-1.png",
+      "case": "PS-LIMITPAINT-015"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "screenshot": "limit-cloneStampTool-2.png",
+      "case": "PS-LIMITPAINT-016"
+    },
+    {
+      "sizePx": [
+        533,
+        191
+      ],
+      "size": [
+        355.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            274.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#E7E7E7",
+        "#3A3A3A",
+        "#EBEBEB",
+        "#B9B9B9"
+      ],
+      "screenshot": "limit-cloneStampTool-3.png",
+      "case": "PS-LIMITPAINT-017"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#191919",
+        "#515151",
+        "#B9B9B9",
+        "#BCBCBC"
+      ],
+      "screenshot": "limit-patternStampTool-1.png",
+      "case": "PS-LIMITPAINT-018"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#F1F1F1",
+        "#B7B7B7",
+        "#B9B9B9"
+      ],
+      "screenshot": "limit-patternStampTool-2.png",
+      "case": "PS-LIMITPAINT-019"
+    },
+    {
+      "sizePx": [
+        533,
+        191
+      ],
+      "size": [
+        355.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            274.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#DCDCDC",
+        "#383838",
+        "#D8D8D8",
+        "#3C3C3C"
+      ],
+      "screenshot": "limit-patternStampTool-3.png",
+      "case": "PS-LIMITPAINT-020"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#B7B7B7",
+        "#B9B9B9",
+        "#B5B5B5",
+        "#3C3C3C"
+      ],
+      "screenshot": "limit-historyBrushTool-1.png",
+      "case": "PS-LIMITPAINT-021"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#D5D5D5",
+        "#363636",
+        "#B9B9B9",
+        "#3C3C3C"
+      ],
+      "screenshot": "limit-historyBrushTool-2.png",
+      "case": "PS-LIMITPAINT-022"
+    },
+    {
+      "sizePx": [
+        533,
+        191
+      ],
+      "size": [
+        355.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            274.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "screenshot": "limit-historyBrushTool-3.png",
+      "case": "PS-LIMITPAINT-023"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#F9F9F9",
+        "#EFEFEF",
+        "#B7B7B7"
+      ],
+      "screenshot": "limit-artBrushTool-1.png",
+      "case": "PS-LIMITPAINT-024"
+    },
+    {
+      "sizePx": [
+        506,
+        191
+      ],
+      "size": [
+        337.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            256.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            130.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#F1F1F1",
+        "#B6B6B6",
+        "#B9B9B9"
+      ],
+      "screenshot": "limit-artBrushTool-2.png",
+      "case": "PS-LIMITPAINT-025"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#B9B9B9",
+        "#323232",
+        "#C4C4C4",
+        "#B5B5B5"
+      ],
+      "screenshot": "limit-artBrushTool-3.png",
+      "case": "PS-LIMITPAINT-026"
+    },
+    {
+      "sizePx": [
+        533,
+        191
+      ],
+      "size": [
+        355.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            274.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "screenshot": "limit-artBrushTool-4.png",
+      "case": "PS-LIMITPAINT-027"
+    }
+  ]
+}

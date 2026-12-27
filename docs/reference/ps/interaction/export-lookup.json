@@ -1,0 +1,315 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-EXPORTLOOKUP-001",
+      "covers": [
+        "ps:menu/file-d750"
+      ],
+      "start": "RGB 8 位，背景、像素副本、亮度/对比度调整层，调整参数保持初始值",
+      "action": "文件 → 导出 → 颜色查找表",
+      "result": "窗口 705 × 556 物理像素，折算 470.0 × 370.67 px。说明框带当前文档名。下方为版权输入框，使用小写扩展名未勾。品质组网格点 32，等级中，下面有滑轨。格式区 3DL、CUBE、CSP、ICC 配置文件全部勾选。未导出。",
+      "screenshot": "export-lookup.png"
+    },
+    {
+      "id": "PS-EXPORTLOOKUP-002",
+      "covers": [
+        "ps:menu/file-d750"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        705,
+        556
+      ],
+      "size": [
+        470.0,
+        370.67
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "说明",
+          "rect": [
+            70.67,
+            47.33,
+            296.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "版权",
+          "rect": [
+            70.67,
+            79.33,
+            296.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "使用小写的文件扩展名",
+          "rect": [
+            22.67,
+            109.33,
+            346.0,
+            16.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "网格点",
+          "rect": [
+            99.33,
+            156.67,
+            36.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "3DL",
+          "rect": [
+            39.33,
+            238.67,
+            47.33,
+            16.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "CUBE",
+          "rect": [
+            39.33,
+            265.33,
+            56.0,
+            17.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "CSP",
+          "rect": [
+            39.33,
+            292.67,
+            47.33,
+            16.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "ICC 配置文件",
+          "rect": [
+            39.33,
+            319.33,
+            98.0,
+            17.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#F3F3F3",
+        "#474747",
+        "#262626",
+        "#575757",
+        "#CCCCCC"
+      ],
+      "ink": [
+        {
+          "label": "说明标签",
+          "rect": [
+            22.67,
+            50.0,
+            27.33,
+            11.33
+          ]
+        },
+        {
+          "label": "版权标签",
+          "rect": [
+            22.67,
+            82.0,
+            27.33,
+            11.33
+          ]
+        },
+        {
+          "label": "品质标题",
+          "rect": [
+            45.33,
+            137.33,
+            22.0,
+            11.33
+          ]
+        },
+        {
+          "label": "网格点标签",
+          "rect": [
+            40.67,
+            160.0,
+            38.67,
+            11.33
+          ]
+        },
+        {
+          "label": "品质级别",
+          "rect": [
+            148.0,
+            155.33,
+            75.33,
+            21.33
+          ]
+        },
+        {
+          "label": "网格点滑轨",
+          "rect": [
+            44.0,
+            190.0,
+            303.33,
+            8.0
+          ]
+        },
+        {
+          "label": "格式标题",
+          "rect": [
+            44.67,
+            221.33,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            388.67,
+            46.0,
+            55.33,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            388.67,
+            80.67,
+            55.33,
+            24.0
+          ]
+        }
+      ],
+      "screenshot": "export-lookup.png",
+      "fields": [
+        {
+          "label": "说明",
+          "display": null
+        },
+        {
+          "label": "版权",
+          "display": null
+        },
+        {
+          "label": "网格点",
+          "display": null
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 286830
+        },
+        {
+          "color": "#292929",
+          "pixels": 30343
+        },
+        {
+          "color": "#474747",
+          "pixels": 2587
+        },
+        {
+          "color": "#262626",
+          "pixels": 2496
+        },
+        {
+          "color": "#575757",
+          "pixels": 1768
+        },
+        {
+          "color": "#CCCCCC",
+          "pixels": 948
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 634
+        },
+        {
+          "color": "#282828",
+          "pixels": 359
+        }
+      ]
+    }
+  ]
+}

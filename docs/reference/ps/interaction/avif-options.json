@@ -1,0 +1,348 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-AVIFOPTIONS-001",
+      "covers": [
+        "ps:menu/file-33"
+      ],
+      "start": "RGB 8 位 1280 × 900 px，普通像素层在背景上，未存储的新文档",
+      "action": "文件 → 存储副本，保存类型选 AVIF，填入未占用的临时名称，点保存",
+      "result": "窗口 475 × 666 物理像素，折算 316.67 × 444.0 px。颜色压缩选有损，质量 75，高。颜色保真度为高，4∶4∶4。元数据区的 XMP、EXIF 和 Photoshop 附加功能全勾。速度选快，确定和取消在底部并排。",
+      "screenshot": "avif-options.png"
+    },
+    {
+      "id": "PS-AVIFOPTIONS-002",
+      "covers": [
+        "ps:menu/file-33"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        475,
+        666
+      ],
+      "size": [
+        316.67,
+        444.0
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "无损",
+          "rect": [
+            32.0,
+            62.67,
+            82.0,
+            18.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "有损",
+          "rect": [
+            32.0,
+            86.0,
+            80.67,
+            18.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "质量",
+          "rect": [
+            32.0,
+            116.67,
+            50.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "质量",
+          "rect": [
+            93.33,
+            116.67,
+            30.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "质量档位",
+          "rect": [
+            134.0,
+            114.0,
+            150.0,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "小文件",
+          "rect": [
+            32.0,
+            144.0,
+            42.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "大文件",
+          "rect": [
+            241.33,
+            144.0,
+            42.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "格式",
+          "rect": [
+            32.0,
+            218.67,
+            36.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "颜色保真度",
+          "rect": [
+            77.33,
+            216.0,
+            206.67,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "包括 XMP 元数据",
+          "rect": [
+            32.0,
+            274.67,
+            156.67,
+            18.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "包括 EXIF 元数据",
+          "rect": [
+            32.0,
+            298.0,
+            158.67,
+            18.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "Photoshop 附加功能",
+          "rect": [
+            32.0,
+            320.67,
+            204.0,
+            18.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "速度",
+          "rect": [
+            22.0,
+            362.67,
+            36.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "速度",
+          "rect": [
+            67.33,
+            360.0,
+            226.67,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            118.0,
+            394.67,
+            84.0,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            210.0,
+            394.67,
+            84.0,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#F3F3F3",
+        "#262626",
+        "#E1E1E1",
+        "#171717",
+        "#161616"
+      ],
+      "ink": [
+        {
+          "label": "滑轨与手柄",
+          "rect": [
+            40.0,
+            167.33,
+            236.0,
+            10.0
+          ]
+        }
+      ],
+      "screenshot": "avif-options.png",
+      "fields": [
+        {
+          "label": "质量",
+          "display": null
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 222298
+        },
+        {
+          "color": "#292929",
+          "pixels": 22008
+        },
+        {
+          "color": "#262626",
+          "pixels": 2899
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 2484
+        },
+        {
+          "color": "#575757",
+          "pixels": 1729
+        },
+        {
+          "color": "#474747",
+          "pixels": 1087
+        },
+        {
+          "color": "#313131",
+          "pixels": 973
+        },
+        {
+          "color": "#2F2F2F",
+          "pixels": 933
+        }
+      ]
+    }
+  ]
+}

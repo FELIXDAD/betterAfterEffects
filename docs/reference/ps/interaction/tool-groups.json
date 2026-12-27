@@ -1,0 +1,3289 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "RGB 8 位，两层，图像缩放 100%。从上到下右击 23 个工具位置，未点取组内工具。屏幕点位为物理像素。弹层尺寸和图文外接矩形均按 144 DPI 折算至 100%。分组次序与实际弹层逐项核对。单成员位置只记这次有没有弹出。未测长按延迟、拖离热区或改键。\n\n方块表示本次弹层实见的小方标记，和首次开工的状态可不同。第 9、17、20 格本次分别标记混合器画笔、转换点和自定形状。背景 #323232，边框 #262626，文字亮部 #E1E1E1。图文边界按与底色相差至少 10 级取值。自绘字体名、字号没看清。",
+  "cases": [
+    {
+      "id": "PS-TOOLMENU-001",
+      "covers": [
+        "ps:panel/static.toolbar",
+        "ps:tool/moveTool",
+        "ps:tool/artboardTool"
+      ],
+      "start": "单列第 1 格，移动工具组",
+      "action": "右击屏幕 (26, 157)，观察后按 Esc",
+      "result": "宽 123.33，高 42.67 px。▪ 移动工具 V → 画板工具 V。",
+      "screenshot": "tool-groups.png"
+    },
+    {
+      "id": "PS-TOOLMENU-002",
+      "covers": [
+        "ps:panel/static.toolbar",
+        "ps:tool/marqueeRectTool",
+        "ps:tool/marqueeEllipTool",
+        "ps:tool/marqueeSingleRowTool",
+        "ps:tool/marqueeSingleColumnTool"
+      ],
+      "start": "单列第 2 格，矩形选框工具组",
+      "action": "右击屏幕 (26, 196)，观察后按 Esc",
+      "result": "宽 150.0，高 80.67 px。▪ 矩形选框工具 M → 椭圆选框工具 M → 单行选框工具 → 单列选框工具。",
+      "screenshot": "tool-groups-02.png"
+    },
+    {
+      "id": "PS-TOOLMENU-003",
+      "covers": [
+        "ps:panel/static.toolbar",
+        "ps:tool/selectionBrushTool",
+        "ps:tool/lassoTool",
+        "ps:tool/polySelTool",
+        "ps:tool/magneticLassoTool"
+      ],
+      "start": "单列第 3 格，选区画笔工具组",
+      "action": "右击屏幕 (26, 235)，观察后按 Esc",
+      "result": "宽 159.33，高 80.67 px。▪ 选区画笔工具 L → 套索工具 L → 多边形套索工具 L → 磁性套索工具 L。",
+      "screenshot": "tool-groups-03.png"
+    },
+    {
+      "id": "PS-TOOLMENU-004",
+      "covers": [
+        "ps:panel/static.toolbar",
+        "ps:tool/magicLassoTool",
+        "ps:tool/quickSelectTool",
+        "ps:tool/magicWandTool"
+      ],
+      "start": "单列第 4 格，对象选择工具组",
+      "action": "右击屏幕 (26, 274)，观察后按 Esc",
+      "result": "宽 151.33，高 61.33 px。▪ 对象选择工具 W → 快速选择工具 W → 魔棒工具 W。",
+      "screenshot": "tool-groups-04.png"
+    },
+    {
+      "id": "PS-TOOLMENU-005",
+      "covers": [
+        "ps:panel/static.toolbar",
+        "ps:tool/cropTool",
+        "ps:tool/perspectiveCropTool",
+        "ps:tool/sliceTool",
+        "ps:tool/sliceSelectTool"
+      ],
+      "start": "单列第 5 格，裁剪工具组",
+      "action": "右击屏幕 (26, 313)，观察后按 Esc",
+      "result": "宽 148.0，高 80.67 px。▪ 裁剪工具 C → 透视裁剪工具 C → 切片工具 C → 切片选择工具 C。",
+      "screenshot": "tool-groups-05.png"
+    },
+    {
+      "id": "PS-TOOLMENU-006",
+      "covers": [
+        "ps:panel/static.toolbar",
+        "ps:tool/framedGroupTool"
+      ],
+      "start": "单列第 6 格，图框工具",
+      "action": "右击屏幕 (26, 352)，观察后按 Esc",
+      "result": "未检到工具组弹层。"
+    },
+    {
+      "id": "PS-TOOLMENU-007",
+      "covers": [
+        "ps:panel/static.toolbar",
+        "ps:tool/eyedropperTool",
+        "ps:tool/colorSamplerTool",
+        "ps:tool/rulerTool",
+        "ps:tool/textAnnotTool",
+        "ps:tool/countTool"
+      ],
+      "start": "单列第 7 格，吸管工具组",
+      "action": "右击屏幕 (26, 391)，观察后按 Esc",
+      "result": "宽 158.0，高 99.33 px。▪ 吸管工具 I → 颜色取样器工具 I → 标尺工具 I → 注释工具 I → 计数工具 I。",
+      "screenshot": "tool-groups-07.png"
+    },
+    {
+      "id": "PS-TOOLMENU-008",
+      "covers": [
+        "ps:panel/static.toolbar",
+        "ps:tool/spotHealingBrushTool",
+        "ps:tool/removeTool",
+        "ps:tool/magicStampTool",
+        "ps:tool/patchSelection",
+        "ps:tool/recomposeSelection",
+        "ps:tool/redEyeTool"
+      ],
+      "start": "单列第 8 格，污点修复画笔工具组",
+      "action": "右击屏幕 (26, 430)，观察后按 Esc",
+      "result": "宽 171.33，高 118.67 px。▪ 污点修复画笔工具 J → 移除工具 J → 修复画笔工具 J → 修补工具 J → 内容感知移动工具 J → 红眼工具 J。",
+      "screenshot": "tool-groups-08.png"
+    },
+    {
+      "id": "PS-TOOLMENU-009",
+      "covers": [
+        "ps:panel/static.toolbar",
+        "ps:tool/paintbrushTool",
+        "ps:tool/pencilTool",
+        "ps:tool/colorReplacementBrushTool",
+        "ps:tool/wetBrushTool"
+      ],
+      "start": "单列第 9 格，画笔工具组",
+      "action": "右击屏幕 (26, 469)，观察后按 Esc",
+      "result": "宽 160.67，高 80.67 px。画笔工具 B → 铅笔工具 B → 颜色替换工具 B → ▪ 混合器画笔工具 B。",
+      "screenshot": "tool-groups-09.png"
+    },
+    {
+      "id": "PS-TOOLMENU-010",
+      "covers": [
+        "ps:panel/static.toolbar",
+        "ps:tool/cloneStampTool",
+        "ps:tool/patternStampTool"
+      ],
+      "start": "单列第 10 格，仿制图章工具组",
+      "action": "右击屏幕 (26, 508)，观察后按 Esc",
+      "result": "宽 148.0，高 42.67 px。▪ 仿制图章工具 S → 图案图章工具 S。",
+      "screenshot": "tool-groups-10.png"
+    },
+    {
+      "id": "PS-TOOLMENU-011",
+      "covers": [
+        "ps:panel/static.toolbar",
+        "ps:tool/historyBrushTool",
+        "ps:tool/artBrushTool"
+      ],
+      "start": "单列第 11 格，历史记录画笔工具组",
+      "action": "右击屏幕 (26, 547)，观察后按 Esc",
+      "result": "宽 198.0，高 42.67 px。▪ 历史记录画笔工具 Y → 历史记录艺术画笔工具 Y。",
+      "screenshot": "tool-groups-11.png"
+    },
+    {
+      "id": "PS-TOOLMENU-012",
+      "covers": [
+        "ps:panel/static.toolbar",
+        "ps:tool/eraserTool",
+        "ps:tool/backgroundEraserTool",
+        "ps:tool/magicEraserTool"
+      ],
+      "start": "单列第 12 格，橡皮擦工具组",
+      "action": "右击屏幕 (26, 586)，观察后按 Esc",
+      "result": "宽 160.0，高 61.33 px。▪ 橡皮擦工具 E → 背景橡皮擦工具 E → 魔术橡皮擦工具 E。",
+      "screenshot": "tool-groups-12.png"
+    },
+    {
+      "id": "PS-TOOLMENU-013",
+      "covers": [
+        "ps:panel/static.toolbar",
+        "ps:tool/gradientTool",
+        "ps:tool/bucketTool"
+      ],
+      "start": "单列第 13 格，渐变工具组",
+      "action": "右击屏幕 (26, 625)，观察后按 Esc",
+      "result": "宽 136.67，高 42.67 px。▪ 渐变工具 G → 油漆桶工具 G。",
+      "screenshot": "tool-groups-13.png"
+    },
+    {
+      "id": "PS-TOOLMENU-014",
+      "covers": [
+        "ps:panel/static.toolbar",
+        "ps:tool/blurTool",
+        "ps:tool/sharpenTool",
+        "ps:tool/smudgeTool"
+      ],
+      "start": "单列第 14 格，模糊工具组",
+      "action": "右击屏幕 (26, 664)，观察后按 Esc",
+      "result": "宽 112.67，高 61.33 px。▪ 模糊工具 → 锐化工具 → 涂抹工具。",
+      "screenshot": "tool-groups-14.png"
+    },
+    {
+      "id": "PS-TOOLMENU-015",
+      "covers": [
+        "ps:panel/static.toolbar",
+        "ps:tool/adjustmentBrushTool"
+      ],
+      "start": "单列第 15 格，调整画笔工具",
+      "action": "右击屏幕 (26, 703)，观察后按 Esc",
+      "result": "未检到工具组弹层。"
+    },
+    {
+      "id": "PS-TOOLMENU-016",
+      "covers": [
+        "ps:panel/static.toolbar",
+        "ps:tool/dodgeTool",
+        "ps:tool/burnInTool",
+        "ps:tool/saturationTool"
+      ],
+      "start": "单列第 16 格，减淡工具组",
+      "action": "右击屏幕 (26, 742)，观察后按 Esc",
+      "result": "宽 124.67，高 61.33 px。▪ 减淡工具 O → 加深工具 O → 海绵工具 O。",
+      "screenshot": "tool-groups-16.png"
+    },
+    {
+      "id": "PS-TOOLMENU-017",
+      "covers": [
+        "ps:panel/static.toolbar",
+        "ps:tool/penTool",
+        "ps:tool/freeformPenTool",
+        "ps:tool/curvaturePenTool",
+        "ps:tool/addKnotTool",
+        "ps:tool/deleteKnotTool",
+        "ps:tool/convertKnotTool"
+      ],
+      "start": "单列第 17 格，钢笔工具组",
+      "action": "右击屏幕 (26, 781)，观察后按 Esc",
+      "result": "宽 148.0，高 118.67 px。钢笔工具 P → 自由钢笔工具 P → 弯度钢笔工具 P → 添加锚点工具 → 删除锚点工具 → ▪ 转换点工具。",
+      "screenshot": "tool-groups-17.png"
+    },
+    {
+      "id": "PS-TOOLMENU-018",
+      "covers": [
+        "ps:panel/static.toolbar",
+        "ps:tool/typeCreateOrEditTool",
+        "ps:tool/typeVerticalCreateOrEditTool",
+        "ps:tool/typeVerticalCreateMaskTool",
+        "ps:tool/typeCreateMaskTool"
+      ],
+      "start": "单列第 18 格，横排文字工具组",
+      "action": "右击屏幕 (26, 820)，观察后按 Esc",
+      "result": "宽 172.67，高 80.67 px。▪ 横排文字工具 T → 直排文字工具 T → 直排文字蒙版工具 T → 横排文字蒙版工具 T。",
+      "screenshot": "tool-groups-18.png"
+    },
+    {
+      "id": "PS-TOOLMENU-019",
+      "covers": [
+        "ps:panel/static.toolbar",
+        "ps:tool/pathComponentSelectTool",
+        "ps:tool/directSelectTool"
+      ],
+      "start": "单列第 19 格，路径选择工具组",
+      "action": "右击屏幕 (26, 859)，观察后按 Esc",
+      "result": "宽 148.0，高 42.67 px。▪ 路径选择工具 A → 直接选择工具 A。",
+      "screenshot": "tool-groups-19.png"
+    },
+    {
+      "id": "PS-TOOLMENU-020",
+      "covers": [
+        "ps:panel/static.toolbar",
+        "ps:tool/rectangleTool",
+        "ps:tool/ellipseTool",
+        "ps:tool/triangleTool",
+        "ps:tool/polygonTool",
+        "ps:tool/StarTool",
+        "ps:tool/lineTool",
+        "ps:tool/customShapeTool"
+      ],
+      "start": "单列第 20 格，矩形工具组",
+      "action": "右击屏幕 (26, 898)，观察后按 Esc",
+      "result": "宽 148.67，高 137.33 px。矩形工具 U → 椭圆工具 U → 三角形工具 U → 多边形工具 U → 星形工具 U → 直线工具 U → ▪ 自定形状工具 U。",
+      "screenshot": "tool-groups-20.png"
+    },
+    {
+      "id": "PS-TOOLMENU-021",
+      "covers": [
+        "ps:panel/static.toolbar",
+        "ps:tool/handTool",
+        "ps:tool/rotateTool"
+      ],
+      "start": "单列第 21 格，抓手工具组",
+      "action": "右击屏幕 (26, 937)，观察后按 Esc",
+      "result": "宽 149.33，高 42.67 px。▪ 抓手工具 H → 旋转视图工具 R。",
+      "screenshot": "tool-groups-21.png"
+    },
+    {
+      "id": "PS-TOOLMENU-022",
+      "covers": [
+        "ps:panel/static.toolbar",
+        "ps:tool/zoomTool"
+      ],
+      "start": "单列第 22 格，缩放工具",
+      "action": "右击屏幕 (26, 976)，观察后按 Esc",
+      "result": "未检到工具组弹层。"
+    },
+    {
+      "id": "PS-TOOLMENU-023",
+      "covers": [
+        "ps:panel/static.toolbar",
+        "ps:tool/editToolbar"
+      ],
+      "start": "单列第 23 格，编辑工具栏",
+      "action": "右击屏幕 (26, 1015)，观察后按 Esc",
+      "result": "宽 135.33，高 23.33 px。▪ 编辑工具栏...。",
+      "screenshot": "tool-groups-23.png"
+    }
+  ],
+  "layout": [
+    {
+      "screenshot": "tool-groups.png",
+      "originPx": [
+        53,
+        139
+      ],
+      "sizePx": [
+        185,
+        64
+      ],
+      "size": [
+        123.33,
+        42.67
+      ],
+      "controls": [],
+      "ink": [
+        {
+          "label": "移动工具 代表标记",
+          "rect": [
+            8.0,
+            8.0,
+            4.0,
+            4.0
+          ]
+        },
+        {
+          "label": "移动工具 图形",
+          "rect": [
+            22.0,
+            4.0,
+            15.33,
+            15.33
+          ]
+        },
+        {
+          "label": "移动工具 名称",
+          "rect": [
+            44.0,
+            6.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "移动工具 快捷键",
+          "rect": [
+            106.0,
+            8.0,
+            7.33,
+            8.0
+          ]
+        },
+        {
+          "label": "画板工具 图形",
+          "rect": [
+            20.0,
+            21.33,
+            17.33,
+            16.0
+          ]
+        },
+        {
+          "label": "画板工具 名称",
+          "rect": [
+            44.0,
+            25.33,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "画板工具 快捷键",
+          "rect": [
+            106.0,
+            27.33,
+            7.33,
+            8.0
+          ]
+        }
+      ],
+      "group": 1,
+      "items": [
+        {
+          "tool": "ps:tool/moveTool",
+          "label": "移动工具",
+          "visibleKey": "V",
+          "marked": true
+        },
+        {
+          "tool": "ps:tool/artboardTool",
+          "label": "画板工具",
+          "visibleKey": "V",
+          "marked": false
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#E1E1E1",
+        "#D6D6D6",
+        "#848484",
+        "#5795C9",
+        "#325795"
+      ]
+    },
+    {
+      "screenshot": "tool-groups-02.png",
+      "originPx": [
+        53,
+        178
+      ],
+      "sizePx": [
+        225,
+        121
+      ],
+      "size": [
+        150.0,
+        80.67
+      ],
+      "controls": [],
+      "ink": [
+        {
+          "label": "矩形选框工具 代表标记",
+          "rect": [
+            8.0,
+            8.0,
+            4.0,
+            4.0
+          ]
+        },
+        {
+          "label": "矩形选框工具 图形",
+          "rect": [
+            22.0,
+            4.0,
+            16.0,
+            13.33
+          ]
+        },
+        {
+          "label": "矩形选框工具 名称",
+          "rect": [
+            44.0,
+            6.0,
+            71.33,
+            11.33
+          ]
+        },
+        {
+          "label": "矩形选框工具 快捷键",
+          "rect": [
+            132.0,
+            8.0,
+            8.0,
+            8.0
+          ]
+        },
+        {
+          "label": "椭圆选框工具 图形",
+          "rect": [
+            22.0,
+            23.33,
+            16.0,
+            14.0
+          ]
+        },
+        {
+          "label": "椭圆选框工具 名称",
+          "rect": [
+            43.33,
+            25.33,
+            72.0,
+            11.33
+          ]
+        },
+        {
+          "label": "椭圆选框工具 快捷键",
+          "rect": [
+            132.0,
+            27.33,
+            8.0,
+            8.0
+          ]
+        },
+        {
+          "label": "单行选框工具 图形",
+          "rect": [
+            22.0,
+            48.0,
+            16.0,
+            3.33
+          ]
+        },
+        {
+          "label": "单行选框工具 名称",
+          "rect": [
+            44.0,
+            44.0,
+            71.33,
+            11.33
+          ]
+        },
+        {
+          "label": "单列选框工具 图形",
+          "rect": [
+            28.0,
+            60.0,
+            3.33,
+            15.33
+          ]
+        },
+        {
+          "label": "单列选框工具 名称",
+          "rect": [
+            44.0,
+            63.33,
+            71.33,
+            11.33
+          ]
+        }
+      ],
+      "group": 2,
+      "items": [
+        {
+          "tool": "ps:tool/marqueeRectTool",
+          "label": "矩形选框工具",
+          "visibleKey": "M",
+          "marked": true
+        },
+        {
+          "tool": "ps:tool/marqueeEllipTool",
+          "label": "椭圆选框工具",
+          "visibleKey": "M",
+          "marked": false
+        },
+        {
+          "tool": "ps:tool/marqueeSingleRowTool",
+          "label": "单行选框工具",
+          "visibleKey": "",
+          "marked": false
+        },
+        {
+          "tool": "ps:tool/marqueeSingleColumnTool",
+          "label": "单列选框工具",
+          "visibleKey": "",
+          "marked": false
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#E1E1E1",
+        "#783232",
+        "#323278",
+        "#323257",
+        "#5795C9"
+      ]
+    },
+    {
+      "screenshot": "tool-groups-03.png",
+      "originPx": [
+        53,
+        217
+      ],
+      "sizePx": [
+        239,
+        121
+      ],
+      "size": [
+        159.33,
+        80.67
+      ],
+      "controls": [],
+      "ink": [
+        {
+          "label": "选区画笔工具 代表标记",
+          "rect": [
+            8.0,
+            8.0,
+            4.0,
+            4.0
+          ]
+        },
+        {
+          "label": "选区画笔工具 图形",
+          "rect": [
+            22.0,
+            2.0,
+            16.0,
+            18.0
+          ]
+        },
+        {
+          "label": "选区画笔工具 名称",
+          "rect": [
+            44.0,
+            6.0,
+            71.33,
+            11.33
+          ]
+        },
+        {
+          "label": "选区画笔工具 快捷键",
+          "rect": [
+            144.0,
+            8.0,
+            6.0,
+            8.0
+          ]
+        },
+        {
+          "label": "套索工具 图形",
+          "rect": [
+            22.67,
+            23.33,
+            16.67,
+            16.0
+          ]
+        },
+        {
+          "label": "套索工具 名称",
+          "rect": [
+            44.0,
+            25.33,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "套索工具 快捷键",
+          "rect": [
+            144.0,
+            27.33,
+            6.0,
+            8.0
+          ]
+        },
+        {
+          "label": "多边形套索工具 图形",
+          "rect": [
+            22.0,
+            40.67,
+            16.0,
+            17.33
+          ]
+        },
+        {
+          "label": "多边形套索工具 名称",
+          "rect": [
+            44.0,
+            44.0,
+            83.33,
+            11.33
+          ]
+        },
+        {
+          "label": "多边形套索工具 快捷键",
+          "rect": [
+            144.0,
+            46.0,
+            6.0,
+            8.0
+          ]
+        },
+        {
+          "label": "磁性套索工具 图形",
+          "rect": [
+            22.0,
+            60.0,
+            16.0,
+            17.33
+          ]
+        },
+        {
+          "label": "磁性套索工具 名称",
+          "rect": [
+            44.0,
+            63.33,
+            71.33,
+            11.33
+          ]
+        },
+        {
+          "label": "磁性套索工具 快捷键",
+          "rect": [
+            144.0,
+            65.33,
+            6.0,
+            8.0
+          ]
+        }
+      ],
+      "group": 3,
+      "items": [
+        {
+          "tool": "ps:tool/selectionBrushTool",
+          "label": "选区画笔工具",
+          "visibleKey": "L",
+          "marked": true
+        },
+        {
+          "tool": "ps:tool/lassoTool",
+          "label": "套索工具",
+          "visibleKey": "L",
+          "marked": false
+        },
+        {
+          "tool": "ps:tool/polySelTool",
+          "label": "多边形套索工具",
+          "visibleKey": "L",
+          "marked": false
+        },
+        {
+          "tool": "ps:tool/magneticLassoTool",
+          "label": "磁性套索工具",
+          "visibleKey": "L",
+          "marked": false
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#E1E1E1",
+        "#783232",
+        "#323278",
+        "#323257",
+        "#5795C9"
+      ]
+    },
+    {
+      "screenshot": "tool-groups-04.png",
+      "originPx": [
+        53,
+        256
+      ],
+      "sizePx": [
+        227,
+        92
+      ],
+      "size": [
+        151.33,
+        61.33
+      ],
+      "controls": [],
+      "ink": [
+        {
+          "label": "对象选择工具 代表标记",
+          "rect": [
+            8.0,
+            8.0,
+            4.0,
+            4.0
+          ]
+        },
+        {
+          "label": "对象选择工具 图形",
+          "rect": [
+            22.67,
+            2.67,
+            16.0,
+            17.33
+          ]
+        },
+        {
+          "label": "对象选择工具 名称",
+          "rect": [
+            43.33,
+            6.0,
+            72.0,
+            11.33
+          ]
+        },
+        {
+          "label": "对象选择工具 快捷键",
+          "rect": [
+            132.0,
+            8.0,
+            10.0,
+            8.0
+          ]
+        },
+        {
+          "label": "快速选择工具 图形",
+          "rect": [
+            20.67,
+            24.0,
+            18.67,
+            13.33
+          ]
+        },
+        {
+          "label": "快速选择工具 名称",
+          "rect": [
+            44.0,
+            25.33,
+            71.33,
+            11.33
+          ]
+        },
+        {
+          "label": "快速选择工具 快捷键",
+          "rect": [
+            132.0,
+            27.33,
+            10.0,
+            8.0
+          ]
+        },
+        {
+          "label": "魔棒工具 图形",
+          "rect": [
+            22.0,
+            40.0,
+            18.67,
+            18.0
+          ]
+        },
+        {
+          "label": "魔棒工具 名称",
+          "rect": [
+            43.33,
+            44.0,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "label": "魔棒工具 快捷键",
+          "rect": [
+            132.0,
+            46.0,
+            10.0,
+            8.0
+          ]
+        }
+      ],
+      "group": 4,
+      "items": [
+        {
+          "tool": "ps:tool/magicLassoTool",
+          "label": "对象选择工具",
+          "visibleKey": "W",
+          "marked": true
+        },
+        {
+          "tool": "ps:tool/quickSelectTool",
+          "label": "快速选择工具",
+          "visibleKey": "W",
+          "marked": false
+        },
+        {
+          "tool": "ps:tool/magicWandTool",
+          "label": "魔棒工具",
+          "visibleKey": "W",
+          "marked": false
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#E1E1E1",
+        "#D6D6D6",
+        "#325795",
+        "#783232",
+        "#323278"
+      ]
+    },
+    {
+      "screenshot": "tool-groups-05.png",
+      "originPx": [
+        53,
+        295
+      ],
+      "sizePx": [
+        222,
+        121
+      ],
+      "size": [
+        148.0,
+        80.67
+      ],
+      "controls": [],
+      "ink": [
+        {
+          "label": "裁剪工具 代表标记",
+          "rect": [
+            8.0,
+            8.0,
+            4.0,
+            4.0
+          ]
+        },
+        {
+          "label": "裁剪工具 图形",
+          "rect": [
+            20.0,
+            2.0,
+            19.33,
+            17.33
+          ]
+        },
+        {
+          "label": "裁剪工具 名称",
+          "rect": [
+            44.0,
+            6.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "裁剪工具 快捷键",
+          "rect": [
+            132.0,
+            8.0,
+            6.67,
+            8.0
+          ]
+        },
+        {
+          "label": "透视裁剪工具 图形",
+          "rect": [
+            24.0,
+            21.33,
+            13.33,
+            17.33
+          ]
+        },
+        {
+          "label": "透视裁剪工具 名称",
+          "rect": [
+            43.33,
+            25.33,
+            72.0,
+            11.33
+          ]
+        },
+        {
+          "label": "透视裁剪工具 快捷键",
+          "rect": [
+            132.0,
+            27.33,
+            6.67,
+            8.0
+          ]
+        },
+        {
+          "label": "切片工具 图形",
+          "rect": [
+            22.0,
+            44.0,
+            17.33,
+            12.0
+          ]
+        },
+        {
+          "label": "切片工具 名称",
+          "rect": [
+            44.0,
+            44.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "切片工具 快捷键",
+          "rect": [
+            132.0,
+            46.0,
+            6.67,
+            8.0
+          ]
+        },
+        {
+          "label": "切片选择工具 图形",
+          "rect": [
+            20.67,
+            61.33,
+            18.67,
+            14.0
+          ]
+        },
+        {
+          "label": "切片选择工具 名称",
+          "rect": [
+            44.0,
+            63.33,
+            71.33,
+            11.33
+          ]
+        },
+        {
+          "label": "切片选择工具 快捷键",
+          "rect": [
+            132.0,
+            65.33,
+            6.67,
+            8.0
+          ]
+        }
+      ],
+      "group": 5,
+      "items": [
+        {
+          "tool": "ps:tool/cropTool",
+          "label": "裁剪工具",
+          "visibleKey": "C",
+          "marked": true
+        },
+        {
+          "tool": "ps:tool/perspectiveCropTool",
+          "label": "透视裁剪工具",
+          "visibleKey": "C",
+          "marked": false
+        },
+        {
+          "tool": "ps:tool/sliceTool",
+          "label": "切片工具",
+          "visibleKey": "C",
+          "marked": false
+        },
+        {
+          "tool": "ps:tool/sliceSelectTool",
+          "label": "切片选择工具",
+          "visibleKey": "C",
+          "marked": false
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#E1E1E1",
+        "#D6D6D6",
+        "#783232",
+        "#5795C9",
+        "#323278"
+      ]
+    },
+    {
+      "screenshot": "tool-groups-07.png",
+      "originPx": [
+        53,
+        373
+      ],
+      "sizePx": [
+        237,
+        149
+      ],
+      "size": [
+        158.0,
+        99.33
+      ],
+      "controls": [],
+      "ink": [
+        {
+          "label": "吸管工具 代表标记",
+          "rect": [
+            8.0,
+            8.0,
+            4.0,
+            4.0
+          ]
+        },
+        {
+          "label": "吸管工具 图形",
+          "rect": [
+            22.0,
+            3.33,
+            16.0,
+            16.0
+          ]
+        },
+        {
+          "label": "吸管工具 名称",
+          "rect": [
+            44.0,
+            6.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "吸管工具 快捷键",
+          "rect": [
+            144.0,
+            8.0,
+            4.0,
+            8.0
+          ]
+        },
+        {
+          "label": "颜色取样器工具 图形",
+          "rect": [
+            18.67,
+            21.33,
+            20.67,
+            17.33
+          ]
+        },
+        {
+          "label": "颜色取样器工具 名称",
+          "rect": [
+            44.0,
+            25.33,
+            83.33,
+            11.33
+          ]
+        },
+        {
+          "label": "颜色取样器工具 快捷键",
+          "rect": [
+            144.0,
+            27.33,
+            4.0,
+            8.0
+          ]
+        },
+        {
+          "label": "标尺工具 图形",
+          "rect": [
+            22.0,
+            44.67,
+            17.33,
+            7.33
+          ]
+        },
+        {
+          "label": "标尺工具 名称",
+          "rect": [
+            44.0,
+            44.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "标尺工具 快捷键",
+          "rect": [
+            144.0,
+            46.0,
+            4.0,
+            8.0
+          ]
+        },
+        {
+          "label": "注释工具 图形",
+          "rect": [
+            24.0,
+            61.33,
+            13.33,
+            14.0
+          ]
+        },
+        {
+          "label": "注释工具 名称",
+          "rect": [
+            43.33,
+            64.0,
+            48.0,
+            10.67
+          ]
+        },
+        {
+          "label": "注释工具 快捷键",
+          "rect": [
+            144.0,
+            65.33,
+            4.0,
+            8.0
+          ]
+        },
+        {
+          "label": "计数工具 图形",
+          "rect": [
+            20.67,
+            78.67,
+            19.33,
+            16.0
+          ]
+        },
+        {
+          "label": "计数工具 名称",
+          "rect": [
+            44.0,
+            81.33,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "计数工具 快捷键",
+          "rect": [
+            144.0,
+            83.33,
+            4.0,
+            8.0
+          ]
+        }
+      ],
+      "group": 7,
+      "items": [
+        {
+          "tool": "ps:tool/eyedropperTool",
+          "label": "吸管工具",
+          "visibleKey": "I",
+          "marked": true
+        },
+        {
+          "tool": "ps:tool/colorSamplerTool",
+          "label": "颜色取样器工具",
+          "visibleKey": "I",
+          "marked": false
+        },
+        {
+          "tool": "ps:tool/rulerTool",
+          "label": "标尺工具",
+          "visibleKey": "I",
+          "marked": false
+        },
+        {
+          "tool": "ps:tool/textAnnotTool",
+          "label": "注释工具",
+          "visibleKey": "I",
+          "marked": false
+        },
+        {
+          "tool": "ps:tool/countTool",
+          "label": "计数工具",
+          "visibleKey": "I",
+          "marked": false
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#E1E1E1",
+        "#D6D6D6",
+        "#323278",
+        "#783232",
+        "#323257"
+      ]
+    },
+    {
+      "screenshot": "tool-groups-08.png",
+      "originPx": [
+        53,
+        412
+      ],
+      "sizePx": [
+        257,
+        178
+      ],
+      "size": [
+        171.33,
+        118.67
+      ],
+      "controls": [],
+      "ink": [
+        {
+          "label": "污点修复画笔工具 代表标记",
+          "rect": [
+            8.0,
+            8.0,
+            4.0,
+            4.0
+          ]
+        },
+        {
+          "label": "污点修复画笔工具 图形",
+          "rect": [
+            20.67,
+            2.0,
+            17.33,
+            17.33
+          ]
+        },
+        {
+          "label": "污点修复画笔工具 名称",
+          "rect": [
+            44.0,
+            6.0,
+            95.33,
+            11.33
+          ]
+        },
+        {
+          "label": "污点修复画笔工具 快捷键",
+          "rect": [
+            156.0,
+            8.0,
+            4.67,
+            8.0
+          ]
+        },
+        {
+          "label": "移除工具 图形",
+          "rect": [
+            21.33,
+            21.33,
+            16.67,
+            18.0
+          ]
+        },
+        {
+          "label": "移除工具 名称",
+          "rect": [
+            44.0,
+            25.33,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "移除工具 快捷键",
+          "rect": [
+            156.0,
+            27.33,
+            4.67,
+            8.0
+          ]
+        },
+        {
+          "label": "修复画笔工具 图形",
+          "rect": [
+            22.0,
+            41.33,
+            16.0,
+            16.0
+          ]
+        },
+        {
+          "label": "修复画笔工具 名称",
+          "rect": [
+            44.0,
+            44.0,
+            71.33,
+            11.33
+          ]
+        },
+        {
+          "label": "修复画笔工具 快捷键",
+          "rect": [
+            156.0,
+            46.0,
+            4.67,
+            8.0
+          ]
+        },
+        {
+          "label": "修补工具 图形",
+          "rect": [
+            22.0,
+            60.67,
+            16.0,
+            15.33
+          ]
+        },
+        {
+          "label": "修补工具 名称",
+          "rect": [
+            44.0,
+            63.33,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "修补工具 快捷键",
+          "rect": [
+            156.0,
+            65.33,
+            4.67,
+            8.0
+          ]
+        },
+        {
+          "label": "内容感知移动工具 图形",
+          "rect": [
+            21.33,
+            80.67,
+            17.33,
+            13.33
+          ]
+        },
+        {
+          "label": "内容感知移动工具 名称",
+          "rect": [
+            45.33,
+            81.33,
+            94.0,
+            11.33
+          ]
+        },
+        {
+          "label": "内容感知移动工具 快捷键",
+          "rect": [
+            156.0,
+            83.33,
+            4.67,
+            8.0
+          ]
+        },
+        {
+          "label": "红眼工具 图形",
+          "rect": [
+            20.67,
+            97.33,
+            18.0,
+            17.33
+          ]
+        },
+        {
+          "label": "红眼工具 名称",
+          "rect": [
+            44.0,
+            102.0,
+            47.33,
+            10.67
+          ]
+        },
+        {
+          "label": "红眼工具 快捷键",
+          "rect": [
+            156.0,
+            103.33,
+            4.67,
+            8.0
+          ]
+        }
+      ],
+      "group": 8,
+      "items": [
+        {
+          "tool": "ps:tool/spotHealingBrushTool",
+          "label": "污点修复画笔工具",
+          "visibleKey": "J",
+          "marked": true
+        },
+        {
+          "tool": "ps:tool/removeTool",
+          "label": "移除工具",
+          "visibleKey": "J",
+          "marked": false
+        },
+        {
+          "tool": "ps:tool/magicStampTool",
+          "label": "修复画笔工具",
+          "visibleKey": "J",
+          "marked": false
+        },
+        {
+          "tool": "ps:tool/patchSelection",
+          "label": "修补工具",
+          "visibleKey": "J",
+          "marked": false
+        },
+        {
+          "tool": "ps:tool/recomposeSelection",
+          "label": "内容感知移动工具",
+          "visibleKey": "J",
+          "marked": false
+        },
+        {
+          "tool": "ps:tool/redEyeTool",
+          "label": "红眼工具",
+          "visibleKey": "J",
+          "marked": false
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#E1E1E1",
+        "#D6D6D6",
+        "#C99557",
+        "#323278",
+        "#5795C9"
+      ]
+    },
+    {
+      "screenshot": "tool-groups-09.png",
+      "originPx": [
+        53,
+        451
+      ],
+      "sizePx": [
+        241,
+        121
+      ],
+      "size": [
+        160.67,
+        80.67
+      ],
+      "controls": [],
+      "ink": [
+        {
+          "label": "画笔工具 图形",
+          "rect": [
+            22.0,
+            3.33,
+            15.33,
+            16.0
+          ]
+        },
+        {
+          "label": "画笔工具 名称",
+          "rect": [
+            44.0,
+            6.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "画笔工具 快捷键",
+          "rect": [
+            144.0,
+            8.0,
+            6.67,
+            8.0
+          ]
+        },
+        {
+          "label": "铅笔工具 图形",
+          "rect": [
+            22.0,
+            22.0,
+            16.0,
+            16.67
+          ]
+        },
+        {
+          "label": "铅笔工具 名称",
+          "rect": [
+            44.0,
+            25.33,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "铅笔工具 快捷键",
+          "rect": [
+            144.0,
+            27.33,
+            6.67,
+            8.0
+          ]
+        },
+        {
+          "label": "颜色替换工具 图形",
+          "rect": [
+            18.67,
+            40.0,
+            18.67,
+            17.33
+          ]
+        },
+        {
+          "label": "颜色替换工具 名称",
+          "rect": [
+            44.0,
+            44.0,
+            71.33,
+            11.33
+          ]
+        },
+        {
+          "label": "颜色替换工具 快捷键",
+          "rect": [
+            144.0,
+            46.0,
+            6.67,
+            8.0
+          ]
+        },
+        {
+          "label": "混合器画笔工具 代表标记",
+          "rect": [
+            8.0,
+            65.33,
+            4.0,
+            4.0
+          ]
+        },
+        {
+          "label": "混合器画笔工具 图形",
+          "rect": [
+            18.67,
+            61.33,
+            19.33,
+            15.33
+          ]
+        },
+        {
+          "label": "混合器画笔工具 名称",
+          "rect": [
+            44.0,
+            63.33,
+            83.33,
+            11.33
+          ]
+        },
+        {
+          "label": "混合器画笔工具 快捷键",
+          "rect": [
+            144.0,
+            65.33,
+            6.67,
+            8.0
+          ]
+        }
+      ],
+      "group": 9,
+      "items": [
+        {
+          "tool": "ps:tool/paintbrushTool",
+          "label": "画笔工具",
+          "visibleKey": "B",
+          "marked": false
+        },
+        {
+          "tool": "ps:tool/pencilTool",
+          "label": "铅笔工具",
+          "visibleKey": "B",
+          "marked": false
+        },
+        {
+          "tool": "ps:tool/colorReplacementBrushTool",
+          "label": "颜色替换工具",
+          "visibleKey": "B",
+          "marked": false
+        },
+        {
+          "tool": "ps:tool/wetBrushTool",
+          "label": "混合器画笔工具",
+          "visibleKey": "B",
+          "marked": true
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#E1E1E1",
+        "#D6D6D6",
+        "#783232",
+        "#323278",
+        "#323257"
+      ]
+    },
+    {
+      "screenshot": "tool-groups-10.png",
+      "originPx": [
+        53,
+        490
+      ],
+      "sizePx": [
+        222,
+        64
+      ],
+      "size": [
+        148.0,
+        42.67
+      ],
+      "controls": [],
+      "ink": [
+        {
+          "label": "仿制图章工具 代表标记",
+          "rect": [
+            8.0,
+            8.0,
+            4.0,
+            4.0
+          ]
+        },
+        {
+          "label": "仿制图章工具 图形",
+          "rect": [
+            24.0,
+            4.0,
+            13.33,
+            15.33
+          ]
+        },
+        {
+          "label": "仿制图章工具 名称",
+          "rect": [
+            44.0,
+            6.0,
+            71.33,
+            11.33
+          ]
+        },
+        {
+          "label": "仿制图章工具 快捷键",
+          "rect": [
+            132.0,
+            8.0,
+            6.0,
+            8.0
+          ]
+        },
+        {
+          "label": "图案图章工具 图形",
+          "rect": [
+            18.67,
+            23.33,
+            18.67,
+            15.33
+          ]
+        },
+        {
+          "label": "图案图章工具 名称",
+          "rect": [
+            44.67,
+            25.33,
+            70.67,
+            11.33
+          ]
+        },
+        {
+          "label": "图案图章工具 快捷键",
+          "rect": [
+            132.0,
+            27.33,
+            6.0,
+            8.0
+          ]
+        }
+      ],
+      "group": 10,
+      "items": [
+        {
+          "tool": "ps:tool/cloneStampTool",
+          "label": "仿制图章工具",
+          "visibleKey": "S",
+          "marked": true
+        },
+        {
+          "tool": "ps:tool/patternStampTool",
+          "label": "图案图章工具",
+          "visibleKey": "S",
+          "marked": false
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#E1E1E1",
+        "#D6D6D6",
+        "#323278",
+        "#C99557",
+        "#5795C9"
+      ]
+    },
+    {
+      "screenshot": "tool-groups-11.png",
+      "originPx": [
+        53,
+        529
+      ],
+      "sizePx": [
+        297,
+        64
+      ],
+      "size": [
+        198.0,
+        42.67
+      ],
+      "controls": [],
+      "ink": [
+        {
+          "label": "历史记录画笔工具 代表标记",
+          "rect": [
+            8.0,
+            8.0,
+            4.0,
+            4.0
+          ]
+        },
+        {
+          "label": "历史记录画笔工具 图形",
+          "rect": [
+            20.67,
+            3.33,
+            17.33,
+            16.0
+          ]
+        },
+        {
+          "label": "历史记录画笔工具 名称",
+          "rect": [
+            44.0,
+            6.0,
+            95.33,
+            11.33
+          ]
+        },
+        {
+          "label": "历史记录画笔工具 快捷键",
+          "rect": [
+            180.67,
+            8.0,
+            7.33,
+            8.0
+          ]
+        },
+        {
+          "label": "历史记录艺术画笔工具 图形",
+          "rect": [
+            22.0,
+            21.33,
+            17.33,
+            17.33
+          ]
+        },
+        {
+          "label": "历史记录艺术画笔工具 名称",
+          "rect": [
+            44.0,
+            25.33,
+            119.33,
+            11.33
+          ]
+        },
+        {
+          "label": "历史记录艺术画笔工具 快捷键",
+          "rect": [
+            180.67,
+            27.33,
+            7.33,
+            8.0
+          ]
+        }
+      ],
+      "group": 11,
+      "items": [
+        {
+          "tool": "ps:tool/historyBrushTool",
+          "label": "历史记录画笔工具",
+          "visibleKey": "Y",
+          "marked": true
+        },
+        {
+          "tool": "ps:tool/artBrushTool",
+          "label": "历史记录艺术画笔工具",
+          "visibleKey": "Y",
+          "marked": false
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#E1E1E1",
+        "#D6D6D6",
+        "#783232",
+        "#5795C9",
+        "#325795"
+      ]
+    },
+    {
+      "screenshot": "tool-groups-12.png",
+      "originPx": [
+        53,
+        568
+      ],
+      "sizePx": [
+        240,
+        92
+      ],
+      "size": [
+        160.0,
+        61.33
+      ],
+      "controls": [],
+      "ink": [
+        {
+          "label": "橡皮擦工具 代表标记",
+          "rect": [
+            8.0,
+            8.0,
+            4.0,
+            4.0
+          ]
+        },
+        {
+          "label": "橡皮擦工具 图形",
+          "rect": [
+            22.0,
+            4.0,
+            15.33,
+            14.0
+          ]
+        },
+        {
+          "label": "橡皮擦工具 名称",
+          "rect": [
+            44.0,
+            6.0,
+            59.33,
+            11.33
+          ]
+        },
+        {
+          "label": "橡皮擦工具 快捷键",
+          "rect": [
+            144.0,
+            8.0,
+            6.0,
+            8.0
+          ]
+        },
+        {
+          "label": "背景橡皮擦工具 图形",
+          "rect": [
+            20.67,
+            21.33,
+            17.33,
+            16.0
+          ]
+        },
+        {
+          "label": "背景橡皮擦工具 名称",
+          "rect": [
+            44.0,
+            25.33,
+            83.33,
+            11.33
+          ]
+        },
+        {
+          "label": "背景橡皮擦工具 快捷键",
+          "rect": [
+            144.0,
+            27.33,
+            6.0,
+            8.0
+          ]
+        },
+        {
+          "label": "魔术橡皮擦工具 图形",
+          "rect": [
+            18.67,
+            40.0,
+            19.33,
+            16.0
+          ]
+        },
+        {
+          "label": "魔术橡皮擦工具 名称",
+          "rect": [
+            43.33,
+            44.0,
+            84.0,
+            11.33
+          ]
+        },
+        {
+          "label": "魔术橡皮擦工具 快捷键",
+          "rect": [
+            144.0,
+            46.0,
+            6.0,
+            8.0
+          ]
+        }
+      ],
+      "group": 12,
+      "items": [
+        {
+          "tool": "ps:tool/eraserTool",
+          "label": "橡皮擦工具",
+          "visibleKey": "E",
+          "marked": true
+        },
+        {
+          "tool": "ps:tool/backgroundEraserTool",
+          "label": "背景橡皮擦工具",
+          "visibleKey": "E",
+          "marked": false
+        },
+        {
+          "tool": "ps:tool/magicEraserTool",
+          "label": "魔术橡皮擦工具",
+          "visibleKey": "E",
+          "marked": false
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#E1E1E1",
+        "#D6D6D6",
+        "#325795",
+        "#573232",
+        "#323257"
+      ]
+    },
+    {
+      "screenshot": "tool-groups-13.png",
+      "originPx": [
+        53,
+        607
+      ],
+      "sizePx": [
+        205,
+        64
+      ],
+      "size": [
+        136.67,
+        42.67
+      ],
+      "controls": [],
+      "ink": [
+        {
+          "label": "渐变工具 代表标记",
+          "rect": [
+            8.0,
+            8.0,
+            4.0,
+            4.0
+          ]
+        },
+        {
+          "label": "渐变工具 图形",
+          "rect": [
+            22.0,
+            4.0,
+            16.0,
+            13.33
+          ]
+        },
+        {
+          "label": "渐变工具 名称",
+          "rect": [
+            44.0,
+            6.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "渐变工具 快捷键",
+          "rect": [
+            119.33,
+            8.0,
+            7.33,
+            8.0
+          ]
+        },
+        {
+          "label": "油漆桶工具 图形",
+          "rect": [
+            21.33,
+            21.33,
+            18.67,
+            17.33
+          ]
+        },
+        {
+          "label": "油漆桶工具 名称",
+          "rect": [
+            44.0,
+            25.33,
+            59.33,
+            11.33
+          ]
+        },
+        {
+          "label": "油漆桶工具 快捷键",
+          "rect": [
+            119.33,
+            27.33,
+            7.33,
+            8.0
+          ]
+        }
+      ],
+      "group": 13,
+      "items": [
+        {
+          "tool": "ps:tool/gradientTool",
+          "label": "渐变工具",
+          "visibleKey": "G",
+          "marked": true
+        },
+        {
+          "tool": "ps:tool/bucketTool",
+          "label": "油漆桶工具",
+          "visibleKey": "G",
+          "marked": false
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#E1E1E1",
+        "#D6D6D6",
+        "#783232",
+        "#323278",
+        "#C99557"
+      ]
+    },
+    {
+      "screenshot": "tool-groups-14.png",
+      "originPx": [
+        53,
+        646
+      ],
+      "sizePx": [
+        169,
+        92
+      ],
+      "size": [
+        112.67,
+        61.33
+      ],
+      "controls": [],
+      "ink": [
+        {
+          "label": "模糊工具 代表标记",
+          "rect": [
+            8.0,
+            8.0,
+            4.0,
+            4.0
+          ]
+        },
+        {
+          "label": "模糊工具 图形",
+          "rect": [
+            24.67,
+            2.67,
+            10.67,
+            15.33
+          ]
+        },
+        {
+          "label": "模糊工具 名称",
+          "rect": [
+            43.33,
+            6.0,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "label": "锐化工具 图形",
+          "rect": [
+            24.0,
+            22.67,
+            13.33,
+            14.67
+          ]
+        },
+        {
+          "label": "锐化工具 名称",
+          "rect": [
+            44.0,
+            25.33,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "涂抹工具 图形",
+          "rect": [
+            24.0,
+            42.0,
+            13.33,
+            15.33
+          ]
+        },
+        {
+          "label": "涂抹工具 名称",
+          "rect": [
+            44.0,
+            44.0,
+            47.33,
+            11.33
+          ]
+        }
+      ],
+      "group": 14,
+      "items": [
+        {
+          "tool": "ps:tool/blurTool",
+          "label": "模糊工具",
+          "visibleKey": "",
+          "marked": true
+        },
+        {
+          "tool": "ps:tool/sharpenTool",
+          "label": "锐化工具",
+          "visibleKey": "",
+          "marked": false
+        },
+        {
+          "tool": "ps:tool/smudgeTool",
+          "label": "涂抹工具",
+          "visibleKey": "",
+          "marked": false
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#D6D6D6",
+        "#E1E1E1",
+        "#5795C9",
+        "#783232",
+        "#323257"
+      ]
+    },
+    {
+      "screenshot": "tool-groups-16.png",
+      "originPx": [
+        53,
+        724
+      ],
+      "sizePx": [
+        187,
+        92
+      ],
+      "size": [
+        124.67,
+        61.33
+      ],
+      "controls": [],
+      "ink": [
+        {
+          "label": "减淡工具 代表标记",
+          "rect": [
+            8.0,
+            8.0,
+            4.0,
+            4.0
+          ]
+        },
+        {
+          "label": "减淡工具 图形",
+          "rect": [
+            22.0,
+            4.0,
+            15.33,
+            15.33
+          ]
+        },
+        {
+          "label": "减淡工具 名称",
+          "rect": [
+            44.0,
+            6.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "减淡工具 快捷键",
+          "rect": [
+            106.67,
+            8.0,
+            8.0,
+            8.0
+          ]
+        },
+        {
+          "label": "加深工具 图形",
+          "rect": [
+            22.0,
+            24.0,
+            16.0,
+            12.67
+          ]
+        },
+        {
+          "label": "加深工具 名称",
+          "rect": [
+            44.0,
+            25.33,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "加深工具 快捷键",
+          "rect": [
+            106.67,
+            27.33,
+            8.0,
+            8.0
+          ]
+        },
+        {
+          "label": "海绵工具 图形",
+          "rect": [
+            22.0,
+            42.0,
+            16.0,
+            14.0
+          ]
+        },
+        {
+          "label": "海绵工具 名称",
+          "rect": [
+            43.33,
+            44.0,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "label": "海绵工具 快捷键",
+          "rect": [
+            106.67,
+            46.0,
+            8.0,
+            8.0
+          ]
+        }
+      ],
+      "group": 16,
+      "items": [
+        {
+          "tool": "ps:tool/dodgeTool",
+          "label": "减淡工具",
+          "visibleKey": "O",
+          "marked": true
+        },
+        {
+          "tool": "ps:tool/burnInTool",
+          "label": "加深工具",
+          "visibleKey": "O",
+          "marked": false
+        },
+        {
+          "tool": "ps:tool/saturationTool",
+          "label": "海绵工具",
+          "visibleKey": "O",
+          "marked": false
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#E1E1E1",
+        "#D6D6D6",
+        "#323278",
+        "#783232",
+        "#3278AF"
+      ]
+    },
+    {
+      "screenshot": "tool-groups-17.png",
+      "originPx": [
+        53,
+        763
+      ],
+      "sizePx": [
+        222,
+        178
+      ],
+      "size": [
+        148.0,
+        118.67
+      ],
+      "controls": [],
+      "ink": [
+        {
+          "label": "钢笔工具 图形",
+          "rect": [
+            22.67,
+            4.0,
+            15.33,
+            15.33
+          ]
+        },
+        {
+          "label": "钢笔工具 名称",
+          "rect": [
+            43.33,
+            6.0,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "label": "钢笔工具 快捷键",
+          "rect": [
+            132.0,
+            8.0,
+            6.0,
+            8.0
+          ]
+        },
+        {
+          "label": "自由钢笔工具 图形",
+          "rect": [
+            18.67,
+            22.0,
+            20.67,
+            15.33
+          ]
+        },
+        {
+          "label": "自由钢笔工具 名称",
+          "rect": [
+            45.33,
+            25.33,
+            70.0,
+            11.33
+          ]
+        },
+        {
+          "label": "自由钢笔工具 快捷键",
+          "rect": [
+            132.0,
+            27.33,
+            6.0,
+            8.0
+          ]
+        },
+        {
+          "label": "弯度钢笔工具 图形",
+          "rect": [
+            20.67,
+            40.67,
+            20.0,
+            15.33
+          ]
+        },
+        {
+          "label": "弯度钢笔工具 名称",
+          "rect": [
+            44.0,
+            44.0,
+            71.33,
+            11.33
+          ]
+        },
+        {
+          "label": "弯度钢笔工具 快捷键",
+          "rect": [
+            132.0,
+            46.0,
+            6.0,
+            8.0
+          ]
+        },
+        {
+          "label": "添加锚点工具 图形",
+          "rect": [
+            20.67,
+            60.0,
+            17.33,
+            16.67
+          ]
+        },
+        {
+          "label": "添加锚点工具 名称",
+          "rect": [
+            44.0,
+            63.33,
+            71.33,
+            11.33
+          ]
+        },
+        {
+          "label": "删除锚点工具 图形",
+          "rect": [
+            20.67,
+            80.0,
+            17.33,
+            15.33
+          ]
+        },
+        {
+          "label": "删除锚点工具 名称",
+          "rect": [
+            43.33,
+            81.33,
+            72.0,
+            11.33
+          ]
+        },
+        {
+          "label": "转换点工具 代表标记",
+          "rect": [
+            8.0,
+            103.33,
+            4.0,
+            4.0
+          ]
+        },
+        {
+          "label": "转换点工具 图形",
+          "rect": [
+            26.67,
+            99.33,
+            10.67,
+            14.0
+          ]
+        },
+        {
+          "label": "转换点工具 名称",
+          "rect": [
+            44.0,
+            101.33,
+            59.33,
+            11.33
+          ]
+        }
+      ],
+      "group": 17,
+      "items": [
+        {
+          "tool": "ps:tool/penTool",
+          "label": "钢笔工具",
+          "visibleKey": "P",
+          "marked": false
+        },
+        {
+          "tool": "ps:tool/freeformPenTool",
+          "label": "自由钢笔工具",
+          "visibleKey": "P",
+          "marked": false
+        },
+        {
+          "tool": "ps:tool/curvaturePenTool",
+          "label": "弯度钢笔工具",
+          "visibleKey": "P",
+          "marked": false
+        },
+        {
+          "tool": "ps:tool/addKnotTool",
+          "label": "添加锚点工具",
+          "visibleKey": "",
+          "marked": false
+        },
+        {
+          "tool": "ps:tool/deleteKnotTool",
+          "label": "删除锚点工具",
+          "visibleKey": "",
+          "marked": false
+        },
+        {
+          "tool": "ps:tool/convertKnotTool",
+          "label": "转换点工具",
+          "visibleKey": "",
+          "marked": true
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#E1E1E1",
+        "#573232",
+        "#323278",
+        "#5795C9",
+        "#323257"
+      ]
+    },
+    {
+      "screenshot": "tool-groups-18.png",
+      "originPx": [
+        53,
+        802
+      ],
+      "sizePx": [
+        259,
+        121
+      ],
+      "size": [
+        172.67,
+        80.67
+      ],
+      "controls": [],
+      "ink": [
+        {
+          "label": "横排文字工具 代表标记",
+          "rect": [
+            8.0,
+            8.0,
+            4.0,
+            4.0
+          ]
+        },
+        {
+          "label": "横排文字工具 图形",
+          "rect": [
+            24.67,
+            4.0,
+            12.67,
+            14.0
+          ]
+        },
+        {
+          "label": "横排文字工具 名称",
+          "rect": [
+            44.0,
+            6.0,
+            71.33,
+            11.33
+          ]
+        },
+        {
+          "label": "横排文字工具 快捷键",
+          "rect": [
+            156.0,
+            8.0,
+            7.33,
+            8.0
+          ]
+        },
+        {
+          "label": "直排文字工具 图形",
+          "rect": [
+            18.67,
+            23.33,
+            18.67,
+            14.0
+          ]
+        },
+        {
+          "label": "直排文字工具 名称",
+          "rect": [
+            44.0,
+            25.33,
+            71.33,
+            11.33
+          ]
+        },
+        {
+          "label": "直排文字工具 快捷键",
+          "rect": [
+            156.0,
+            27.33,
+            7.33,
+            8.0
+          ]
+        },
+        {
+          "label": "直排文字蒙版工具 图形",
+          "rect": [
+            18.67,
+            42.0,
+            19.33,
+            14.0
+          ]
+        },
+        {
+          "label": "直排文字蒙版工具 名称",
+          "rect": [
+            44.0,
+            44.0,
+            95.33,
+            11.33
+          ]
+        },
+        {
+          "label": "直排文字蒙版工具 快捷键",
+          "rect": [
+            156.0,
+            46.0,
+            7.33,
+            8.0
+          ]
+        },
+        {
+          "label": "横排文字蒙版工具 图形",
+          "rect": [
+            24.0,
+            61.33,
+            14.0,
+            14.0
+          ]
+        },
+        {
+          "label": "横排文字蒙版工具 名称",
+          "rect": [
+            44.0,
+            63.33,
+            95.33,
+            11.33
+          ]
+        },
+        {
+          "label": "横排文字蒙版工具 快捷键",
+          "rect": [
+            156.0,
+            65.33,
+            7.33,
+            8.0
+          ]
+        }
+      ],
+      "group": 18,
+      "items": [
+        {
+          "tool": "ps:tool/typeCreateOrEditTool",
+          "label": "横排文字工具",
+          "visibleKey": "T",
+          "marked": true
+        },
+        {
+          "tool": "ps:tool/typeVerticalCreateOrEditTool",
+          "label": "直排文字工具",
+          "visibleKey": "T",
+          "marked": false
+        },
+        {
+          "tool": "ps:tool/typeVerticalCreateMaskTool",
+          "label": "直排文字蒙版工具",
+          "visibleKey": "T",
+          "marked": false
+        },
+        {
+          "tool": "ps:tool/typeCreateMaskTool",
+          "label": "横排文字蒙版工具",
+          "visibleKey": "T",
+          "marked": false
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#E1E1E1",
+        "#D6D6D6",
+        "#323278",
+        "#783232",
+        "#323257"
+      ]
+    },
+    {
+      "screenshot": "tool-groups-19.png",
+      "originPx": [
+        53,
+        841
+      ],
+      "sizePx": [
+        222,
+        64
+      ],
+      "size": [
+        148.0,
+        42.67
+      ],
+      "controls": [],
+      "ink": [
+        {
+          "label": "路径选择工具 代表标记",
+          "rect": [
+            8.0,
+            8.0,
+            4.0,
+            4.0
+          ]
+        },
+        {
+          "label": "路径选择工具 图形",
+          "rect": [
+            26.0,
+            3.33,
+            10.0,
+            16.67
+          ]
+        },
+        {
+          "label": "路径选择工具 名称",
+          "rect": [
+            44.0,
+            6.0,
+            71.33,
+            11.33
+          ]
+        },
+        {
+          "label": "路径选择工具 快捷键",
+          "rect": [
+            131.33,
+            8.0,
+            7.33,
+            8.0
+          ]
+        },
+        {
+          "label": "直接选择工具 图形",
+          "rect": [
+            24.67,
+            22.0,
+            10.67,
+            17.33
+          ]
+        },
+        {
+          "label": "直接选择工具 名称",
+          "rect": [
+            44.0,
+            25.33,
+            71.33,
+            11.33
+          ]
+        },
+        {
+          "label": "直接选择工具 快捷键",
+          "rect": [
+            131.33,
+            27.33,
+            7.33,
+            8.0
+          ]
+        }
+      ],
+      "group": 19,
+      "items": [
+        {
+          "tool": "ps:tool/pathComponentSelectTool",
+          "label": "路径选择工具",
+          "visibleKey": "A",
+          "marked": true
+        },
+        {
+          "tool": "ps:tool/directSelectTool",
+          "label": "直接选择工具",
+          "visibleKey": "A",
+          "marked": false
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#E1E1E1",
+        "#D6D6D6",
+        "#325795",
+        "#573232",
+        "#5795C9"
+      ]
+    },
+    {
+      "screenshot": "tool-groups-20.png",
+      "originPx": [
+        53,
+        880
+      ],
+      "sizePx": [
+        223,
+        206
+      ],
+      "size": [
+        148.67,
+        137.33
+      ],
+      "controls": [],
+      "ink": [
+        {
+          "label": "矩形工具 图形",
+          "rect": [
+            22.0,
+            4.0,
+            16.0,
+            13.33
+          ]
+        },
+        {
+          "label": "矩形工具 名称",
+          "rect": [
+            44.0,
+            6.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "矩形工具 快捷键",
+          "rect": [
+            132.0,
+            8.0,
+            6.67,
+            8.0
+          ]
+        },
+        {
+          "label": "椭圆工具 图形",
+          "rect": [
+            21.33,
+            22.67,
+            16.67,
+            14.67
+          ]
+        },
+        {
+          "label": "椭圆工具 名称",
+          "rect": [
+            43.33,
+            25.33,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "label": "椭圆工具 快捷键",
+          "rect": [
+            132.0,
+            27.33,
+            6.67,
+            8.0
+          ]
+        },
+        {
+          "label": "三角形工具 图形",
+          "rect": [
+            22.0,
+            41.33,
+            16.0,
+            14.0
+          ]
+        },
+        {
+          "label": "三角形工具 名称",
+          "rect": [
+            44.0,
+            44.0,
+            59.33,
+            11.33
+          ]
+        },
+        {
+          "label": "三角形工具 快捷键",
+          "rect": [
+            132.0,
+            46.0,
+            6.67,
+            8.0
+          ]
+        },
+        {
+          "label": "多边形工具 图形",
+          "rect": [
+            22.67,
+            61.33,
+            15.33,
+            13.33
+          ]
+        },
+        {
+          "label": "多边形工具 名称",
+          "rect": [
+            44.0,
+            63.33,
+            59.33,
+            11.33
+          ]
+        },
+        {
+          "label": "多边形工具 快捷键",
+          "rect": [
+            132.0,
+            65.33,
+            6.67,
+            8.0
+          ]
+        },
+        {
+          "label": "星形工具 图形",
+          "rect": [
+            21.33,
+            78.67,
+            18.0,
+            17.33
+          ]
+        },
+        {
+          "label": "星形工具 名称",
+          "rect": [
+            44.0,
+            82.0,
+            47.33,
+            10.67
+          ]
+        },
+        {
+          "label": "星形工具 快捷键",
+          "rect": [
+            132.0,
+            83.33,
+            6.67,
+            8.0
+          ]
+        },
+        {
+          "label": "直线工具 图形",
+          "rect": [
+            22.67,
+            99.33,
+            14.67,
+            14.0
+          ]
+        },
+        {
+          "label": "直线工具 名称",
+          "rect": [
+            44.0,
+            101.33,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "直线工具 快捷键",
+          "rect": [
+            132.0,
+            103.33,
+            6.67,
+            8.0
+          ]
+        },
+        {
+          "label": "自定形状工具 代表标记",
+          "rect": [
+            8.0,
+            122.0,
+            4.0,
+            4.0
+          ]
+        },
+        {
+          "label": "自定形状工具 图形",
+          "rect": [
+            20.67,
+            116.67,
+            18.67,
+            15.33
+          ]
+        },
+        {
+          "label": "自定形状工具 名称",
+          "rect": [
+            45.33,
+            119.33,
+            70.0,
+            11.33
+          ]
+        },
+        {
+          "label": "自定形状工具 快捷键",
+          "rect": [
+            132.0,
+            121.33,
+            6.67,
+            8.0
+          ]
+        }
+      ],
+      "group": 20,
+      "items": [
+        {
+          "tool": "ps:tool/rectangleTool",
+          "label": "矩形工具",
+          "visibleKey": "U",
+          "marked": false
+        },
+        {
+          "tool": "ps:tool/ellipseTool",
+          "label": "椭圆工具",
+          "visibleKey": "U",
+          "marked": false
+        },
+        {
+          "tool": "ps:tool/triangleTool",
+          "label": "三角形工具",
+          "visibleKey": "U",
+          "marked": false
+        },
+        {
+          "tool": "ps:tool/polygonTool",
+          "label": "多边形工具",
+          "visibleKey": "U",
+          "marked": false
+        },
+        {
+          "tool": "ps:tool/StarTool",
+          "label": "星形工具",
+          "visibleKey": "U",
+          "marked": false
+        },
+        {
+          "tool": "ps:tool/lineTool",
+          "label": "直线工具",
+          "visibleKey": "U",
+          "marked": false
+        },
+        {
+          "tool": "ps:tool/customShapeTool",
+          "label": "自定形状工具",
+          "visibleKey": "U",
+          "marked": true
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#535353",
+        "#E1E1E1",
+        "#C99557",
+        "#323278",
+        "#783232"
+      ]
+    },
+    {
+      "screenshot": "tool-groups-21.png",
+      "originPx": [
+        53,
+        919
+      ],
+      "sizePx": [
+        224,
+        64
+      ],
+      "size": [
+        149.33,
+        42.67
+      ],
+      "controls": [],
+      "ink": [
+        {
+          "label": "抓手工具 代表标记",
+          "rect": [
+            8.0,
+            8.0,
+            4.0,
+            4.0
+          ]
+        },
+        {
+          "label": "抓手工具 图形",
+          "rect": [
+            22.0,
+            2.67,
+            16.67,
+            17.33
+          ]
+        },
+        {
+          "label": "抓手工具 名称",
+          "rect": [
+            44.0,
+            6.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "抓手工具 快捷键",
+          "rect": [
+            132.0,
+            8.0,
+            6.67,
+            8.0
+          ]
+        },
+        {
+          "label": "旋转视图工具 图形",
+          "rect": [
+            22.0,
+            21.33,
+            18.0,
+            17.33
+          ]
+        },
+        {
+          "label": "旋转视图工具 名称",
+          "rect": [
+            44.0,
+            25.33,
+            71.33,
+            11.33
+          ]
+        },
+        {
+          "label": "旋转视图工具 快捷键",
+          "rect": [
+            132.0,
+            27.33,
+            7.33,
+            8.0
+          ]
+        }
+      ],
+      "group": 21,
+      "items": [
+        {
+          "tool": "ps:tool/handTool",
+          "label": "抓手工具",
+          "visibleKey": "H",
+          "marked": true
+        },
+        {
+          "tool": "ps:tool/rotateTool",
+          "label": "旋转视图工具",
+          "visibleKey": "R",
+          "marked": false
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#E1E1E1",
+        "#D6D6D6",
+        "#323278",
+        "#573232",
+        "#C99557"
+      ]
+    },
+    {
+      "screenshot": "tool-groups-23.png",
+      "originPx": [
+        53,
+        997
+      ],
+      "sizePx": [
+        203,
+        35
+      ],
+      "size": [
+        135.33,
+        23.33
+      ],
+      "controls": [],
+      "ink": [
+        {
+          "label": "编辑工具栏... 代表标记",
+          "rect": [
+            8.0,
+            8.0,
+            4.0,
+            4.0
+          ]
+        },
+        {
+          "label": "编辑工具栏... 图形",
+          "rect": [
+            22.0,
+            8.67,
+            16.0,
+            4.67
+          ]
+        },
+        {
+          "label": "编辑工具栏... 名称",
+          "rect": [
+            44.0,
+            6.0,
+            71.33,
+            11.33
+          ]
+        }
+      ],
+      "group": 23,
+      "items": [
+        {
+          "tool": "ps:tool/editToolbar",
+          "label": "编辑工具栏...",
+          "visibleKey": "",
+          "marked": true
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#E1E1E1",
+        "#323278",
+        "#783232",
+        "#5795C9",
+        "#D6D6D6"
+      ]
+    }
+  ]
+}

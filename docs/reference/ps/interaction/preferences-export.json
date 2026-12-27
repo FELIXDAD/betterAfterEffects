@@ -1,0 +1,337 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-PREFERENCESEXPORT-001",
+      "covers": [
+        "ps:menu/edit-2332",
+        "ps:menu/file-2332"
+      ],
+      "start": "打开 RGB 8 位测试图，直接从编辑菜单进入当前页。仅查看",
+      "action": "编辑 → 首选项 → 导出",
+      "result": "窗口 1512 × 968 物理像素，折算 1008.0 × 645.33 px。快速导出为 PNG，透明开，小文件关。每次询问位置，不包含元数据，转换为 sRGB 开。导出为沿用上一位置，旧版关。",
+      "screenshot": "preferences-export.png"
+    },
+    {
+      "id": "PS-PREFERENCESEXPORT-002",
+      "covers": [
+        "ps:menu/edit-2332",
+        "ps:menu/file-2332"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        1512,
+        968
+      ],
+      "size": [
+        1008.0,
+        645.33
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "搜索",
+          "rect": [
+            692.0,
+            5.33,
+            268.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "PNG",
+          "rect": [
+            204.0,
+            70.0,
+            80.0,
+            20.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "透明度",
+          "rect": [
+            299.33,
+            70.67,
+            70.0,
+            18.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": true
+        },
+        {
+          "kind": "Button",
+          "label": "小文件（8 位）",
+          "rect": [
+            377.33,
+            70.67,
+            120.67,
+            18.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "询问导出位置",
+          "rect": [
+            204.0,
+            140.67,
+            682.0,
+            18.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": true
+        },
+        {
+          "kind": "Button",
+          "label": "导出到资源文件夹",
+          "rect": [
+            204.0,
+            168.0,
+            682.0,
+            18.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": false
+        },
+        {
+          "kind": "ComboBox",
+          "label": "无",
+          "rect": [
+            204.0,
+            236.67,
+            224.67,
+            20.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "转换为 sRGB",
+          "rect": [
+            204.0,
+            308.0,
+            682.0,
+            18.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": true
+        },
+        {
+          "kind": "Button",
+          "label": "当前文档位置",
+          "rect": [
+            204.0,
+            376.67,
+            682.0,
+            18.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "上次位置",
+          "rect": [
+            204.0,
+            404.0,
+            682.0,
+            18.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": true
+        },
+        {
+          "kind": "Button",
+          "label": "旧版导出为",
+          "rect": [
+            204.0,
+            472.67,
+            682.0,
+            18.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            904.67,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            904.67,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "上一个",
+          "rect": [
+            904.67,
+            108.67,
+            91.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "下一个",
+          "rect": [
+            904.67,
+            143.33,
+            92.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#262626",
+        "#4A4A4A",
+        "#E1E1E1",
+        "#3C3C3C",
+        "#3B3B3B"
+      ],
+      "ink": [],
+      "screenshot": "preferences-export.png",
+      "fields": [
+        {
+          "label": "搜索",
+          "display": null
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 1277595
+        },
+        {
+          "color": "#262626",
+          "pixels": 14280
+        },
+        {
+          "color": "#292929",
+          "pixels": 11671
+        },
+        {
+          "color": "#4A4A4A",
+          "pixels": 6835
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 5288
+        },
+        {
+          "color": "#783232",
+          "pixels": 1325
+        },
+        {
+          "color": "#325795",
+          "pixels": 1313
+        },
+        {
+          "color": "#573232",
+          "pixels": 1179
+        }
+      ]
+    }
+  ]
+}

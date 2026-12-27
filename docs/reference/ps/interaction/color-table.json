@@ -1,0 +1,218 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-COLORTABLE-001",
+      "covers": [
+        "ps:menu/image-1045"
+      ],
+      "start": "从灰度转至 RGB，再以本地自适应调板转换为索引颜色，16 色，无仿色",
+      "action": "图像 → 模式 → 颜色表",
+      "result": "窗口 595 × 515 物理像素，折算 396.67 × 343.33 px。下拉为自定。16 列 × 16 行。当前按 16 色转换，首行黑、白、灰阶和透明格，下方为空位。右边确定、取消、载入、存储、预览和吸管，预览勾选。",
+      "screenshot": "color-table.png"
+    },
+    {
+      "id": "PS-COLORTABLE-002",
+      "covers": [
+        "ps:menu/image-1045"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        595,
+        515
+      ],
+      "size": [
+        396.67,
+        343.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "颜色表",
+          "rect": [
+            17.33,
+            42.67,
+            74.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "颜色表",
+          "rect": [
+            95.33,
+            40.0,
+            179.33,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            290.0,
+            40.0,
+            88.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            290.0,
+            74.0,
+            88.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "载入...",
+          "rect": [
+            290.0,
+            115.33,
+            88.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "存储...",
+          "rect": [
+            290.0,
+            150.0,
+            88.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            290.0,
+            191.33,
+            88.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#707070",
+        "#F3F3F3",
+        "#545454",
+        "#8B8B8B",
+        "#292929",
+        "#262626"
+      ],
+      "ink": [
+        {
+          "label": "色表网格",
+          "rect": [
+            17.33,
+            68.67,
+            258.0,
+            258.0
+          ]
+        },
+        {
+          "label": "吸管",
+          "rect": [
+            298.0,
+            268.0,
+            16.67,
+            16.0
+          ]
+        }
+      ],
+      "screenshot": "color-table.png",
+      "fields": [],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 126888
+        },
+        {
+          "color": "#707070",
+          "pixels": 59550
+        },
+        {
+          "color": "#545454",
+          "pixels": 23527
+        },
+        {
+          "color": "#8B8B8B",
+          "pixels": 23520
+        },
+        {
+          "color": "#292929",
+          "pixels": 7131
+        },
+        {
+          "color": "#262626",
+          "pixels": 1543
+        },
+        {
+          "color": "#616161",
+          "pixels": 1034
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 462
+        }
+      ]
+    }
+  ]
+}

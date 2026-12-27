@@ -1,0 +1,307 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-FILLPATTERN-001",
+      "covers": [
+        "ps:menu/layer-6302"
+      ],
+      "start": "RGB 8 位，无选区，像素层，前景色 #3669AD",
+      "action": "图层 → 新建填充图层 → 图案",
+      "result": "窗口 635 × 274 物理像素，折算 423.33 × 182.67 px。保留新建图层初值按 Enter。图案在左上，缩略图右侧有下拉和加号。右栏依次为角度 0°、缩放 100%、与图层链接（已勾）、贴紧原点。",
+      "screenshot": "fill-pattern.png"
+    },
+    {
+      "id": "PS-FILLPATTERN-002",
+      "covers": [
+        "ps:menu/layer-6302"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        635,
+        274
+      ],
+      "size": [
+        423.33,
+        182.67
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "角度",
+          "rect": [
+            134.0,
+            50.67,
+            53.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "角度 0",
+          "rect": [
+            236.67,
+            50.0,
+            78.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "度",
+          "rect": [
+            319.33,
+            50.67,
+            18.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "缩放",
+          "rect": [
+            134.0,
+            86.67,
+            52.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "缩放 100",
+          "rect": [
+            192.0,
+            86.67,
+            38.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "%",
+          "rect": [
+            252.67,
+            86.67,
+            16.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "与图层链接",
+          "rect": [
+            172.0,
+            112.67,
+            120.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "贴紧原点",
+          "rect": [
+            172.0,
+            139.33,
+            106.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            353.33,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            353.33,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#060C0D",
+        "#3C3C3C",
+        "#474747",
+        "#171717"
+      ],
+      "ink": [
+        {
+          "label": "图案缩略图",
+          "rect": [
+            18.0,
+            41.33,
+            63.33,
+            63.33
+          ]
+        },
+        {
+          "label": "选择图案",
+          "rect": [
+            80.67,
+            41.33,
+            13.33,
+            63.33
+          ]
+        },
+        {
+          "label": "加号",
+          "rect": [
+            108.0,
+            66.67,
+            12.0,
+            12.0
+          ]
+        },
+        {
+          "label": "角度盘",
+          "rect": [
+            190.0,
+            40.0,
+            36.0,
+            36.0
+          ]
+        },
+        {
+          "label": "缩放下拉",
+          "rect": [
+            235.33,
+            84.67,
+            14.67,
+            19.33
+          ]
+        }
+      ],
+      "screenshot": "fill-pattern.png",
+      "fields": [
+        {
+          "label": "角度",
+          "display": "0"
+        },
+        {
+          "label": "缩放",
+          "display": "100"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 101290
+        },
+        {
+          "color": "#292929",
+          "pixels": 11324
+        },
+        {
+          "color": "#060C0D",
+          "pixels": 2029
+        },
+        {
+          "color": "#474747",
+          "pixels": 850
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 535
+        },
+        {
+          "color": "#060D0D",
+          "pixels": 446
+        },
+        {
+          "color": "#ADADAD",
+          "pixels": 267
+        },
+        {
+          "color": "#060E0E",
+          "pixels": 233
+        }
+      ]
+    }
+  ]
+}

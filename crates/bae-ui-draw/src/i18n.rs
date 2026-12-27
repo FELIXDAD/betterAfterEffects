@@ -10,10 +10,12 @@ type Words = &'static [(&'static str, &'static str)];
 
 const ALL: &[Words] = &[
     crate::ZH,
+    crate::appearance::ZH,
+    crate::craft::ZH,
     crate::layers::ZH,
     crate::names::ZH,
     crate::open::ZH,
-    crate::tools::ZH,
+    crate::selected::ZH,
 ];
 
 static OWN: LazyLock<HashMap<&str, &str>> =

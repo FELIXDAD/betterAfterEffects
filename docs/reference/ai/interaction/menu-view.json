@@ -1,0 +1,2685 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "panel": "视图菜单",
+  "english": "View Menu",
+  "englishSource": "英文对照译名，未切换语言实测",
+  "status": "11 条实测，涉及 10 / 10 个菜单节点。已展开清单内本分支的全部菜单层级。本页记录展开和各行状态，未逐项执行菜单命令。",
+  "unopened": [],
+  "setup": "本地未保存的 1200 × 720 pt RGB 文档，画布 47.06%。测试层上有矩形、嵌套组和锁定或隐藏的路径。两矩形分别为红色 160 × 100 pt 和蓝色 100 × 140 pt，均无描边。",
+  "method": "坐标和尺寸均为系统缩放 100% 的 px，由实测物理像素除以 1.5，保留至多两位小数。矩形为左、上、宽、高。以各截图左上角为原点。画布缩放不影响界面读数。菜单起点为相对主窗口的坐标。",
+  "style": "系统菜单字体 Microsoft YaHei UI，Windows 在 144 dpi 下返回高度 18 物理 px，折合 12 px，字重 400。底色 #F9F9F9，主字 #000000，灰字 #9F9F9F，分隔线 #D7D7D7，外边 #E5E5E5。",
+  "shortcuts": "表中的快捷键只读自实机菜单，未在本轮按键。† 表示这台电脑上被别的程序占用，没有真按过。",
+  "states": {
+    "menu-view": {
+      "screenshot": "menu-view.png",
+      "label": "视图",
+      "origin": [413.33, 26.67],
+      "size": [306.0, 1062.0],
+      "rows": [
+        {
+          "label": "使用 CPU 查看",
+          "english": "Preview on CPU",
+          "role": "item",
+          "id": "ai:menu/OpenGLCompositorPreview",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "V",
+          "shortcut": "Ctrl+E",
+          "occupied": false,
+          "rect": [2.0, 2.0, 302.0, 23.33],
+          "visible": [
+            [37.33, 7.33, 94.0, 12.67],
+            [246.0, 8.67, 36.0, 9.33]
+          ]
+        },
+        {
+          "label": "轮廓",
+          "english": "Outline",
+          "role": "item",
+          "id": "ai:menu/preview",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "O",
+          "shortcut": "Ctrl+Y",
+          "occupied": false,
+          "rect": [2.0, 25.33, 302.0, 23.33],
+          "visible": [
+            [37.33, 31.33, 41.33, 12.0],
+            [245.33, 32.0, 36.67, 9.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 48.67, 302.0, 7.33],
+          "visible": [
+            [8.67, 52.0, 288.67, 0.67]
+          ]
+        },
+        {
+          "label": "叠印预览",
+          "english": "Overprint Preview",
+          "role": "item",
+          "id": "ai:menu/ink",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "V",
+          "shortcut": "Alt+Shift+Ctrl+Y",
+          "occupied": false,
+          "rect": [2.0, 56.0, 302.0, 23.33],
+          "visible": [
+            [37.33, 62.0, 63.33, 12.0],
+            [185.33, 62.67, 96.67, 9.33]
+          ]
+        },
+        {
+          "label": "像素预览",
+          "english": "Pixel Preview",
+          "role": "item",
+          "id": "ai:menu/raster",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "X",
+          "shortcut": "Alt+Ctrl+Y",
+          "occupied": false,
+          "rect": [2.0, 79.33, 302.0, 23.33],
+          "visible": [
+            [37.33, 84.67, 63.33, 12.67],
+            [220.0, 86.0, 62.0, 9.33]
+          ]
+        },
+        {
+          "label": "裁切视图",
+          "english": "Trim View",
+          "role": "item",
+          "id": "ai:menu/#396",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "M",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 102.67, 302.0, 23.33],
+          "visible": [
+            [37.33, 108.67, 67.33, 12.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 126.0, 302.0, 7.33],
+          "visible": [
+            [8.67, 129.33, 288.67, 0.67]
+          ]
+        },
+        {
+          "label": "显示文稿模式",
+          "english": "Presentation Mode",
+          "role": "item",
+          "id": "ai:menu/#397",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "S",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 133.33, 302.0, 23.33],
+          "visible": [
+            [37.33, 138.67, 86.0, 12.67]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 156.67, 302.0, 7.33],
+          "visible": [
+            [8.67, 160.0, 288.67, 0.67]
+          ]
+        },
+        {
+          "label": "屏幕模式",
+          "english": "Screen Mode",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 164.0, 302.0, 23.33],
+          "visible": [
+            [37.33, 170.0, 48.0, 11.33],
+            [286.67, 171.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 187.33, 302.0, 7.33],
+          "visible": [
+            [8.67, 190.67, 288.67, 0.67]
+          ]
+        },
+        {
+          "label": "校样设置",
+          "english": "Proof Setup",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "F",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 194.67, 302.0, 23.33],
+          "visible": [
+            [37.33, 200.67, 62.0, 12.0],
+            [286.67, 202.0, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "校样颜色",
+          "english": "Proof Colors",
+          "role": "item",
+          "id": "ai:menu/proofColors",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "C",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 218.0, 302.0, 23.33],
+          "visible": [
+            [37.33, 223.33, 63.33, 12.67]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 241.33, 302.0, 7.33],
+          "visible": [
+            [8.67, 244.67, 288.67, 0.67]
+          ]
+        },
+        {
+          "label": "放大",
+          "english": "Zoom In",
+          "role": "item",
+          "id": "ai:menu/zoomin",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "Z",
+          "shortcut": "Ctrl++",
+          "occupied": false,
+          "rect": [2.0, 248.67, 302.0, 23.33],
+          "visible": [
+            [37.33, 254.67, 38.67, 12.0],
+            [244.0, 255.33, 37.33, 9.33]
+          ]
+        },
+        {
+          "label": "缩小",
+          "english": "Zoom Out",
+          "role": "item",
+          "id": "ai:menu/zoomout",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "M",
+          "shortcut": "Ctrl+-",
+          "occupied": false,
+          "rect": [2.0, 272.0, 302.0, 23.33],
+          "visible": [
+            [37.33, 277.33, 43.33, 12.67],
+            [247.33, 278.67, 34.0, 9.33]
+          ]
+        },
+        {
+          "label": "画板适合窗口大小",
+          "english": "Fit Artboard in Window",
+          "role": "item",
+          "id": "ai:menu/fitin",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "W",
+          "shortcut": "Ctrl+0",
+          "occupied": false,
+          "rect": [2.0, 295.33, 302.0, 23.33],
+          "visible": [
+            [37.33, 301.33, 115.33, 12.0],
+            [245.33, 302.0, 36.67, 9.33]
+          ]
+        },
+        {
+          "label": "全部适合窗口大小",
+          "english": "Fit All in Window",
+          "role": "item",
+          "id": "ai:menu/fitall",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "L",
+          "shortcut": "Alt+Ctrl+0",
+          "occupied": false,
+          "rect": [2.0, 318.67, 302.0, 23.33],
+          "visible": [
+            [37.33, 324.67, 109.33, 12.0],
+            [220.0, 325.33, 62.0, 9.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 342.0, 302.0, 7.33],
+          "visible": [
+            [8.67, 345.33, 288.67, 0.67]
+          ]
+        },
+        {
+          "label": "旋转视图",
+          "english": "Rotate View",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 349.33, 302.0, 23.33],
+          "visible": [
+            [37.33, 355.33, 47.33, 12.0],
+            [286.67, 356.67, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "重置旋转视图",
+          "english": "Reset Rotate View",
+          "role": "item",
+          "id": "ai:menu/resetRotationView",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "Shift+Ctrl+1",
+          "occupied": false,
+          "rect": [2.0, 372.67, 302.0, 23.33],
+          "visible": [
+            [37.33, 378.67, 71.33, 12.0],
+            [211.33, 379.33, 68.0, 9.33]
+          ]
+        },
+        {
+          "label": "针对所选对象旋转视图",
+          "english": "Rotate View to Selection",
+          "role": "item",
+          "id": "ai:menu/#415",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 396.0, 302.0, 23.33],
+          "visible": [
+            [37.33, 402.0, 119.33, 12.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 419.33, 302.0, 7.33],
+          "visible": [
+            [8.67, 422.67, 288.67, 0.67]
+          ]
+        },
+        {
+          "label": "显示切片",
+          "english": "Show Slices",
+          "role": "item",
+          "id": "ai:menu/AISlice Feedback Menu",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "S",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 426.67, 302.0, 23.33],
+          "visible": [
+            [37.33, 432.67, 62.0, 12.0]
+          ]
+        },
+        {
+          "label": "锁定切片",
+          "english": "Lock Slices",
+          "role": "item",
+          "id": "ai:menu/AISlice Lock Menu",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "K",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 450.0, 302.0, 23.33],
+          "visible": [
+            [37.33, 456.0, 62.67, 12.0]
+          ]
+        },
+        {
+          "label": "隐藏定界框",
+          "english": "Hide Bounding Box",
+          "role": "item",
+          "id": "ai:menu/AI Bounding Box Toggle",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "J",
+          "shortcut": "Shift+Ctrl+B",
+          "occupied": true,
+          "rect": [2.0, 473.33, 302.0, 23.33],
+          "visible": [
+            [38.0, 479.33, 71.33, 12.0],
+            [210.67, 480.0, 71.33, 9.33]
+          ]
+        },
+        {
+          "label": "显示透明度网格",
+          "english": "Show Transparency Grid",
+          "role": "item",
+          "id": "ai:menu/TransparencyGrid Menu Item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "Y",
+          "shortcut": "Shift+Ctrl+D",
+          "occupied": false,
+          "rect": [2.0, 496.67, 302.0, 23.33],
+          "visible": [
+            [37.33, 502.67, 98.67, 12.0],
+            [208.67, 503.33, 73.33, 9.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 520.0, 302.0, 7.33],
+          "visible": [
+            [8.67, 523.33, 288.67, 0.67]
+          ]
+        },
+        {
+          "label": "实际大小",
+          "english": "Actual Size",
+          "role": "item",
+          "id": "ai:menu/actualsize",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "E",
+          "shortcut": "Ctrl+1",
+          "occupied": false,
+          "rect": [2.0, 527.33, 302.0, 23.33],
+          "visible": [
+            [37.33, 533.33, 62.0, 12.0],
+            [245.33, 534.0, 34.67, 9.33]
+          ]
+        },
+        {
+          "label": "显示实时上色间隙",
+          "english": "Show Live Paint Gaps",
+          "role": "item",
+          "id": "ai:menu/Show Gaps Planet X",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 550.67, 302.0, 23.33],
+          "visible": [
+            [37.33, 556.0, 96.0, 12.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 574.0, 302.0, 7.33],
+          "visible": [
+            [8.67, 577.33, 288.67, 0.67]
+          ]
+        },
+        {
+          "label": "隐藏渐变批注者",
+          "english": "Hide Gradient Annotator",
+          "role": "item",
+          "id": "ai:menu/Gradient Feedback",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "Alt+Ctrl+G",
+          "occupied": false,
+          "rect": [2.0, 581.33, 302.0, 23.33],
+          "visible": [
+            [38.0, 587.33, 83.33, 12.0],
+            [218.67, 588.0, 62.67, 9.33]
+          ]
+        },
+        {
+          "label": "隐藏边角构件",
+          "english": "Hide Corner Widget",
+          "role": "item",
+          "id": "ai:menu/Live Corner Annotator",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "W",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 604.67, 302.0, 23.33],
+          "visible": [
+            [38.0, 610.0, 90.67, 12.67]
+          ]
+        },
+        {
+          "label": "隐藏边缘",
+          "english": "Hide Edges",
+          "role": "item",
+          "id": "ai:menu/edge",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "D",
+          "shortcut": "Ctrl+H",
+          "occupied": false,
+          "rect": [2.0, 628.0, 302.0, 23.33],
+          "visible": [
+            [38.0, 634.0, 64.0, 12.0],
+            [243.33, 634.67, 38.0, 9.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 651.33, 302.0, 7.33],
+          "visible": [
+            [8.67, 654.67, 288.67, 0.67]
+          ]
+        },
+        {
+          "label": "透视网格",
+          "english": "Perspective Grid",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "P",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 658.67, 302.0, 23.33],
+          "visible": [
+            [37.33, 664.67, 62.67, 12.0],
+            [286.67, 666.0, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "隐藏画板",
+          "english": "Hide Artboards",
+          "role": "item",
+          "id": "ai:menu/artboard",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "B",
+          "shortcut": "Shift+Ctrl+H",
+          "occupied": false,
+          "rect": [2.0, 682.0, 302.0, 23.33],
+          "visible": [
+            [38.0, 688.0, 62.0, 12.0],
+            [208.67, 688.67, 72.67, 9.33]
+          ]
+        },
+        {
+          "label": "显示打印拼贴",
+          "english": "Show Print Tiling",
+          "role": "item",
+          "id": "ai:menu/pagetiling",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "T",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 705.33, 302.0, 23.33],
+          "visible": [
+            [37.33, 711.33, 86.0, 12.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 728.67, 302.0, 7.33],
+          "visible": [
+            [8.67, 732.0, 288.67, 0.67]
+          ]
+        },
+        {
+          "label": "隐藏模板",
+          "english": "Hide Template",
+          "role": "item",
+          "id": "ai:menu/showtemplate",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "L",
+          "shortcut": "Shift+Ctrl+W",
+          "occupied": true,
+          "rect": [2.0, 736.0, 302.0, 23.33],
+          "visible": [
+            [38.0, 742.0, 60.67, 12.0],
+            [206.67, 742.67, 75.33, 9.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 759.33, 302.0, 7.33],
+          "visible": [
+            [8.67, 762.67, 288.67, 0.67]
+          ]
+        },
+        {
+          "label": "标尺",
+          "english": "Rulers",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "R",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 766.67, 302.0, 23.33],
+          "visible": [
+            [37.33, 772.67, 39.33, 12.0],
+            [286.67, 774.0, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "隐藏文本串接",
+          "english": "Hide Text Threads",
+          "role": "item",
+          "id": "ai:menu/textthreads",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "H",
+          "shortcut": "Shift+Ctrl+Y",
+          "occupied": false,
+          "rect": [2.0, 790.0, 302.0, 23.33],
+          "visible": [
+            [38.0, 795.33, 88.0, 12.67],
+            [210.67, 796.67, 71.33, 9.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 813.33, 302.0, 7.33],
+          "visible": [
+            [8.67, 816.67, 288.67, 0.67]
+          ]
+        },
+        {
+          "label": "参考线",
+          "english": "Guides",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "U",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 820.67, 302.0, 23.33],
+          "visible": [
+            [37.33, 826.67, 52.0, 12.0],
+            [286.67, 828.0, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "显示网格",
+          "english": "Show Grid",
+          "role": "item",
+          "id": "ai:menu/showgrid",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "G",
+          "shortcut": "Ctrl+\"",
+          "occupied": false,
+          "rect": [2.0, 844.0, 302.0, 23.33],
+          "visible": [
+            [37.33, 850.0, 64.0, 12.0],
+            [247.33, 850.67, 34.0, 9.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 867.33, 302.0, 7.33],
+          "visible": [
+            [8.67, 870.67, 288.67, 0.67]
+          ]
+        },
+        {
+          "label": "对齐网格",
+          "english": "Snap to Grid",
+          "role": "item",
+          "id": "ai:menu/snapgrid",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "Shift+Ctrl+\"",
+          "occupied": false,
+          "rect": [2.0, 874.67, 302.0, 23.33],
+          "visible": [
+            [37.33, 880.67, 48.0, 11.33],
+            [212.67, 881.33, 68.67, 9.33]
+          ]
+        },
+        {
+          "label": "对齐像素",
+          "english": "Snap to Pixel",
+          "role": "item",
+          "id": "ai:menu/#353",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "S",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 898.0, 302.0, 23.33],
+          "visible": [
+            [37.33, 903.33, 62.0, 12.67]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 921.33, 302.0, 7.33],
+          "visible": [
+            [8.67, 924.67, 288.67, 0.67]
+          ]
+        },
+        {
+          "label": "对齐点",
+          "english": "Snap to Point",
+          "role": "item",
+          "id": "ai:menu/snappoint",
+          "disabled": false,
+          "checked": true,
+          "mnemonic": "N",
+          "shortcut": "Alt+Ctrl+\"",
+          "occupied": false,
+          "rect": [2.0, 928.67, 302.0, 23.33],
+          "visible": [
+            [12.67, 937.33, 9.33, 6.0],
+            [37.33, 934.67, 53.33, 12.0],
+            [222.0, 935.33, 59.33, 9.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 952.0, 302.0, 7.33],
+          "visible": [
+            [8.67, 955.33, 288.67, 0.67]
+          ]
+        },
+        {
+          "label": "智能参考线",
+          "english": "Smart Guides",
+          "role": "item",
+          "id": "ai:menu/Snapomatic on-off menu item",
+          "disabled": false,
+          "checked": true,
+          "mnemonic": "",
+          "shortcut": "Ctrl+U",
+          "occupied": false,
+          "rect": [2.0, 959.33, 302.0, 23.33],
+          "visible": [
+            [12.67, 968.0, 9.33, 6.0],
+            [37.33, 964.67, 60.0, 12.67],
+            [244.0, 966.0, 37.33, 9.33]
+          ]
+        },
+        {
+          "label": "对齐字形",
+          "english": "Snap to Glyph",
+          "role": "item",
+          "id": "ai:menu/#411",
+          "disabled": false,
+          "checked": true,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 982.67, 302.0, 23.33],
+          "visible": [
+            [12.67, 991.33, 9.33, 6.0],
+            [37.33, 988.0, 48.0, 12.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 1006.0, 302.0, 7.33],
+          "visible": [
+            [8.67, 1009.33, 288.67, 0.67]
+          ]
+        },
+        {
+          "label": "新建视图...",
+          "english": "New View...",
+          "role": "item",
+          "id": "ai:menu/newview",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "I",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 1013.33, 302.0, 23.33],
+          "visible": [
+            [37.33, 1019.33, 67.33, 12.0]
+          ]
+        },
+        {
+          "label": "编辑视图...",
+          "english": "Edit Views...",
+          "role": "item",
+          "id": "ai:menu/editview",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 1036.67, 302.0, 23.33],
+          "visible": [
+            [37.33, 1042.0, 56.0, 12.67]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-view"
+    },
+    "menu-view-01": {
+      "screenshot": "menu-view-01.png",
+      "label": "视图 ▸ 屏幕模式",
+      "origin": [715.33, 188.67],
+      "size": [209.33, 74.0],
+      "rows": [
+        {
+          "label": "正常屏幕模式",
+          "english": "Normal Screen Mode",
+          "role": "item",
+          "id": "ai:menu/#404",
+          "disabled": false,
+          "checked": true,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 205.33, 23.33],
+          "visible": [
+            [12.67, 10.67, 9.33, 6.0],
+            [37.33, 8.0, 72.0, 11.33]
+          ]
+        },
+        {
+          "label": "带有菜单栏的全屏模式",
+          "english": "Full Screen Mode with Menu Bar",
+          "role": "item",
+          "id": "ai:menu/#405",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 205.33, 23.33],
+          "visible": [
+            [37.33, 31.33, 120.0, 12.0]
+          ]
+        },
+        {
+          "label": "全屏模式",
+          "english": "Full Screen Mode",
+          "role": "item",
+          "id": "ai:menu/#406",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 205.33, 23.33],
+          "visible": [
+            [37.33, 54.67, 48.0, 11.33]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-view-01"
+    },
+    "menu-view-02": {
+      "screenshot": "menu-view-02.png",
+      "label": "视图 ▸ 校样设置",
+      "origin": [715.33, 219.33],
+      "size": [346.0, 189.33],
+      "rows": [
+        {
+          "label": "工作中的 CMYK，后接配置名",
+          "english": "Current CMYK Profile",
+          "role": "item",
+          "id": "ai:menu/proof-document",
+          "disabled": false,
+          "checked": true,
+          "mnemonic": "W",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 342.0, 23.33],
+          "visible": [
+            [12.67, 10.67, 9.33, 6.0],
+            [37.33, 8.0, 256.0, 12.67]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 25.33, 342.0, 7.33],
+          "visible": [
+            [8.67, 28.67, 328.67, 0.67]
+          ]
+        },
+        {
+          "label": "旧版 Macintosh RGB（灰度系数 1.8）",
+          "english": "Legacy Macintosh RGB (Gamma 1.8)",
+          "role": "item",
+          "id": "ai:menu/proof-mac-rgb",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "L",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 32.67, 342.0, 23.33],
+          "visible": [
+            [38.0, 38.67, 220.0, 12.0]
+          ]
+        },
+        {
+          "label": "Internet 标准 RGB (sRGB)",
+          "english": "Internet Standard RGB (sRGB)",
+          "role": "item",
+          "id": "ai:menu/proof-win-rgb",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "I",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 56.0, 342.0, 23.33],
+          "visible": [
+            [38.0, 62.0, 150.67, 12.0]
+          ]
+        },
+        {
+          "label": "显示器 RGB",
+          "english": "Monitor RGB",
+          "role": "item",
+          "id": "ai:menu/proof-monitor-rgb",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "R",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 79.33, 342.0, 23.33],
+          "visible": [
+            [37.33, 86.0, 78.67, 11.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 102.67, 342.0, 7.33],
+          "visible": [
+            [8.67, 106.0, 328.67, 0.67]
+          ]
+        },
+        {
+          "label": "色盲 - 红色色盲类型",
+          "english": "Color Blindness – Protanopia-type",
+          "role": "item",
+          "id": "ai:menu/proof-colorblindp",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 110.0, 342.0, 23.33],
+          "visible": [
+            [37.33, 115.33, 108.0, 12.67]
+          ]
+        },
+        {
+          "label": "色盲 - 绿色色盲类型",
+          "english": "Color Blindness – Deuteranopia-type",
+          "role": "item",
+          "id": "ai:menu/proof-colorblindd",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 133.33, 342.0, 23.33],
+          "visible": [
+            [37.33, 138.67, 108.0, 12.67]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 156.67, 342.0, 7.33],
+          "visible": [
+            [8.67, 160.0, 328.67, 0.67]
+          ]
+        },
+        {
+          "label": "自定...",
+          "english": "Customize...",
+          "role": "item",
+          "id": "ai:menu/proof-custom",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "C",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 164.0, 342.0, 23.33],
+          "visible": [
+            [38.67, 170.0, 46.67, 12.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-view-02"
+    },
+    "menu-view-03": {
+      "screenshot": "menu-view-03.png",
+      "label": "视图 ▸ 旋转视图",
+      "origin": [715.33, 374.0],
+      "size": [116.67, 462.0],
+      "rows": [
+        {
+          "label": "180",
+          "english": "180",
+          "role": "item",
+          "id": "ai:menu/#417",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 112.67, 23.33],
+          "visible": [
+            [38.0, 8.67, 21.33, 9.33]
+          ]
+        },
+        {
+          "label": "150",
+          "english": "150",
+          "role": "item",
+          "id": "ai:menu/#418",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 112.67, 23.33],
+          "visible": [
+            [38.0, 32.0, 21.33, 9.33]
+          ]
+        },
+        {
+          "label": "135",
+          "english": "135",
+          "role": "item",
+          "id": "ai:menu/#419",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 112.67, 23.33],
+          "visible": [
+            [38.0, 55.33, 20.67, 9.33]
+          ]
+        },
+        {
+          "label": "120",
+          "english": "120",
+          "role": "item",
+          "id": "ai:menu/#420",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 72.0, 112.67, 23.33],
+          "visible": [
+            [38.0, 78.67, 21.33, 9.33]
+          ]
+        },
+        {
+          "label": "90",
+          "english": "90",
+          "role": "item",
+          "id": "ai:menu/#421",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 95.33, 112.67, 23.33],
+          "visible": [
+            [37.33, 102.0, 14.67, 9.33]
+          ]
+        },
+        {
+          "label": "60",
+          "english": "60",
+          "role": "item",
+          "id": "ai:menu/#422",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 118.67, 112.67, 23.33],
+          "visible": [
+            [38.0, 125.33, 14.0, 9.33]
+          ]
+        },
+        {
+          "label": "45",
+          "english": "45",
+          "role": "item",
+          "id": "ai:menu/#423",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 142.0, 112.67, 23.33],
+          "visible": [
+            [37.33, 148.67, 14.0, 9.33]
+          ]
+        },
+        {
+          "label": "30",
+          "english": "30",
+          "role": "item",
+          "id": "ai:menu/#424",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 165.33, 112.67, 23.33],
+          "visible": [
+            [38.0, 172.0, 14.0, 9.33]
+          ]
+        },
+        {
+          "label": "15",
+          "english": "15",
+          "role": "item",
+          "id": "ai:menu/#425",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 188.67, 112.67, 23.33],
+          "visible": [
+            [38.0, 195.33, 13.33, 9.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 212.0, 112.67, 7.33],
+          "visible": [
+            [8.67, 215.33, 99.33, 0.67]
+          ]
+        },
+        {
+          "label": "0",
+          "english": "0",
+          "role": "item",
+          "id": "ai:menu/#426",
+          "disabled": false,
+          "checked": true,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 219.33, 112.67, 23.33],
+          "visible": [
+            [12.67, 228.0, 9.33, 6.0],
+            [37.33, 226.0, 7.33, 9.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 242.67, 112.67, 7.33],
+          "visible": [
+            [8.67, 246.0, 99.33, 0.67]
+          ]
+        },
+        {
+          "label": "-15",
+          "english": "-15",
+          "role": "item",
+          "id": "ai:menu/#427",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 250.0, 112.67, 23.33],
+          "visible": [
+            [38.0, 256.67, 18.67, 9.33]
+          ]
+        },
+        {
+          "label": "-30",
+          "english": "-30",
+          "role": "item",
+          "id": "ai:menu/#428",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 273.33, 112.67, 23.33],
+          "visible": [
+            [38.0, 280.0, 19.33, 9.33]
+          ]
+        },
+        {
+          "label": "-45",
+          "english": "-45",
+          "role": "item",
+          "id": "ai:menu/#429",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 296.67, 112.67, 23.33],
+          "visible": [
+            [38.0, 303.33, 18.67, 9.33]
+          ]
+        },
+        {
+          "label": "-60",
+          "english": "-60",
+          "role": "item",
+          "id": "ai:menu/#430",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 320.0, 112.67, 23.33],
+          "visible": [
+            [38.0, 326.67, 19.33, 9.33]
+          ]
+        },
+        {
+          "label": "-90",
+          "english": "-90",
+          "role": "item",
+          "id": "ai:menu/#431",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 343.33, 112.67, 23.33],
+          "visible": [
+            [38.0, 350.0, 19.33, 9.33]
+          ]
+        },
+        {
+          "label": "-120",
+          "english": "-120",
+          "role": "item",
+          "id": "ai:menu/#432",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 366.67, 112.67, 23.33],
+          "visible": [
+            [38.0, 373.33, 26.67, 9.33]
+          ]
+        },
+        {
+          "label": "-135",
+          "english": "-135",
+          "role": "item",
+          "id": "ai:menu/#433",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 390.0, 112.67, 23.33],
+          "visible": [
+            [38.0, 396.67, 26.0, 9.33]
+          ]
+        },
+        {
+          "label": "-150",
+          "english": "-150",
+          "role": "item",
+          "id": "ai:menu/#434",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 413.33, 112.67, 23.33],
+          "visible": [
+            [38.0, 420.0, 26.67, 9.33]
+          ]
+        },
+        {
+          "label": "-180",
+          "english": "-180",
+          "role": "item",
+          "id": "ai:menu/#435",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 436.67, 112.67, 23.33],
+          "visible": [
+            [38.0, 443.33, 26.67, 9.33]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-view-03"
+    },
+    "menu-view-04": {
+      "screenshot": "menu-view-04.png",
+      "label": "视图 ▸ 透视网格",
+      "origin": [715.33, 683.33],
+      "size": [276.0, 259.33],
+      "rows": [
+        {
+          "label": "显示网格",
+          "english": "Show Grid",
+          "role": "item",
+          "id": "ai:menu/Show Perspective Grid",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "G",
+          "shortcut": "Shift+Ctrl+I",
+          "occupied": false,
+          "rect": [2.0, 2.0, 272.0, 23.33],
+          "visible": [
+            [37.33, 8.0, 64.0, 12.0],
+            [184.67, 8.67, 66.67, 9.33]
+          ]
+        },
+        {
+          "label": "显示标尺",
+          "english": "Show Rulers",
+          "role": "item",
+          "id": "ai:menu/Show Ruler",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "R",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 272.0, 23.33],
+          "visible": [
+            [37.33, 31.33, 63.33, 12.0]
+          ]
+        },
+        {
+          "label": "对齐网格",
+          "english": "Snap to Grid",
+          "role": "item",
+          "id": "ai:menu/Snap to Grid",
+          "disabled": false,
+          "checked": true,
+          "mnemonic": "N",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 272.0, 23.33],
+          "visible": [
+            [12.67, 57.33, 9.33, 6.0],
+            [37.33, 54.67, 65.33, 12.0]
+          ]
+        },
+        {
+          "label": "锁定网格",
+          "english": "Lock Grid",
+          "role": "item",
+          "id": "ai:menu/Lock Perspective Grid",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "K",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 72.0, 272.0, 23.33],
+          "visible": [
+            [37.33, 78.0, 62.67, 12.0]
+          ]
+        },
+        {
+          "label": "锁定站点",
+          "english": "Lock Station Point",
+          "role": "item",
+          "id": "ai:menu/Lock Station Point",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "S",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 95.33, 272.0, 23.33],
+          "visible": [
+            [37.33, 101.33, 62.0, 12.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 118.67, 272.0, 7.33],
+          "visible": [
+            [8.67, 122.0, 258.67, 0.67]
+          ]
+        },
+        {
+          "label": "定义网格...",
+          "english": "Define Grid...",
+          "role": "item",
+          "id": "ai:menu/Define Perspective Grid",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "D",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 126.0, 272.0, 23.33],
+          "visible": [
+            [37.33, 132.0, 73.33, 12.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 149.33, 272.0, 7.33],
+          "visible": [
+            [8.67, 152.67, 258.67, 0.67]
+          ]
+        },
+        {
+          "label": "一点透视",
+          "english": "One Point Perspective",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "O",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 156.67, 272.0, 23.33],
+          "visible": [
+            [37.33, 162.67, 65.33, 12.0],
+            [256.67, 164.0, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "两点透视",
+          "english": "Two Point Perspective",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "T",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 180.0, 272.0, 23.33],
+          "visible": [
+            [37.33, 186.0, 62.0, 12.0],
+            [256.67, 187.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "三点透视",
+          "english": "Three Point Perspective",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "H",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 203.33, 272.0, 23.33],
+          "visible": [
+            [37.33, 209.33, 64.67, 12.0],
+            [256.67, 210.67, 4.0, 8.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 226.67, 272.0, 7.33],
+          "visible": [
+            [8.67, 230.0, 258.67, 0.67]
+          ]
+        },
+        {
+          "label": "将网格存储为预设...",
+          "english": "Save Grid as Preset...",
+          "role": "item",
+          "id": "ai:menu/Save Perspective Grid as Preset",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "P",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 234.0, 272.0, 23.33],
+          "visible": [
+            [37.33, 240.0, 118.67, 12.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-view-04"
+    },
+    "menu-view-04-01": {
+      "screenshot": "menu-view-04-01.png",
+      "label": "视图 ▸ 透视网格 ▸ 一点透视",
+      "origin": [987.33, 838.0],
+      "size": [174.67, 27.33],
+      "rows": [
+        {
+          "label": "[一点-正常视图]",
+          "english": "One Point – Normal View",
+          "role": "item",
+          "id": "ai:menu/XOnePointX[1P-Normal View]",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 170.67, 23.33],
+          "visible": [
+            [38.0, 8.0, 84.0, 12.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-view-04-01"
+    },
+    "menu-view-04-02": {
+      "screenshot": "menu-view-04-02.png",
+      "label": "视图 ▸ 透视网格 ▸ 两点透视",
+      "origin": [987.33, 861.33],
+      "size": [174.67, 27.33],
+      "rows": [
+        {
+          "label": "[两点-正常视图]",
+          "english": "Two Point – Normal View",
+          "role": "item",
+          "id": "ai:menu/XTwoPointX[2P-Normal View]",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 170.67, 23.33],
+          "visible": [
+            [38.0, 8.0, 84.0, 12.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-view-04-02"
+    },
+    "menu-view-04-03": {
+      "screenshot": "menu-view-04-03.png",
+      "label": "视图 ▸ 透视网格 ▸ 三点透视",
+      "origin": [987.33, 884.67],
+      "size": [174.67, 27.33],
+      "rows": [
+        {
+          "label": "[三点-正常视图]",
+          "english": "Three Point – Normal View",
+          "role": "item",
+          "id": "ai:menu/XThreePointX[3P-Normal View]",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 170.67, 23.33],
+          "visible": [
+            [38.0, 8.0, 84.0, 12.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-view-04-03"
+    },
+    "menu-view-05": {
+      "screenshot": "menu-view-05.png",
+      "label": "视图 ▸ 标尺",
+      "origin": [715.33, 791.33],
+      "size": [255.33, 81.33],
+      "rows": [
+        {
+          "label": "显示标尺",
+          "english": "Show Rulers",
+          "role": "item",
+          "id": "ai:menu/ruler",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "S",
+          "shortcut": "Ctrl+R",
+          "occupied": false,
+          "rect": [2.0, 2.0, 251.33, 23.33],
+          "visible": [
+            [37.33, 8.0, 62.0, 12.0],
+            [194.0, 8.67, 37.33, 9.33]
+          ]
+        },
+        {
+          "label": "更改为画板标尺",
+          "english": "Change to Artboard Rulers",
+          "role": "item",
+          "id": "ai:menu/rulerCoordinateSystem",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "C",
+          "shortcut": "Alt+Ctrl+R",
+          "occupied": false,
+          "rect": [2.0, 25.33, 251.33, 23.33],
+          "visible": [
+            [37.33, 31.33, 99.33, 12.0],
+            [168.67, 32.0, 62.67, 9.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 48.67, 251.33, 7.33],
+          "visible": [
+            [8.67, 52.0, 238.0, 0.67]
+          ]
+        },
+        {
+          "label": "显示视频标尺",
+          "english": "Show Video Rulers",
+          "role": "item",
+          "id": "ai:menu/videoruler",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "V",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 56.0, 251.33, 23.33],
+          "visible": [
+            [37.33, 62.0, 87.33, 12.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-view-05"
+    },
+    "menu-view-06": {
+      "screenshot": "menu-view-06.png",
+      "label": "视图 ▸ 参考线",
+      "origin": [715.33, 845.33],
+      "size": [234.67, 120.67],
+      "rows": [
+        {
+          "label": "隐藏参考线",
+          "english": "Hide Guides",
+          "role": "item",
+          "id": "ai:menu/showguide",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "U",
+          "shortcut": "Ctrl+;",
+          "occupied": false,
+          "rect": [2.0, 2.0, 230.67, 23.33],
+          "visible": [
+            [38.0, 8.0, 75.33, 12.0],
+            [178.67, 8.67, 32.0, 11.33]
+          ]
+        },
+        {
+          "label": "锁定参考线",
+          "english": "Lock Guides",
+          "role": "item",
+          "id": "ai:menu/lockguide",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "K",
+          "shortcut": "Alt+Ctrl+;",
+          "occupied": false,
+          "rect": [2.0, 25.33, 230.67, 23.33],
+          "visible": [
+            [37.33, 31.33, 74.67, 12.0],
+            [153.33, 32.0, 57.33, 11.33]
+          ]
+        },
+        {
+          "label": "建立参考线",
+          "english": "Make Guides",
+          "role": "item",
+          "id": "ai:menu/makeguide",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "M",
+          "shortcut": "Ctrl+5",
+          "occupied": false,
+          "rect": [2.0, 48.67, 230.67, 23.33],
+          "visible": [
+            [37.33, 54.0, 79.33, 12.67],
+            [174.67, 55.33, 35.33, 9.33]
+          ]
+        },
+        {
+          "label": "释放参考线",
+          "english": "Release Guides",
+          "role": "item",
+          "id": "ai:menu/releaseguide",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "L",
+          "shortcut": "Alt+Ctrl+5",
+          "occupied": false,
+          "rect": [2.0, 72.0, 230.67, 23.33],
+          "visible": [
+            [37.33, 78.0, 73.33, 12.0],
+            [148.67, 78.67, 61.33, 9.33]
+          ]
+        },
+        {
+          "label": "清除参考线",
+          "english": "Clear Guides",
+          "role": "item",
+          "id": "ai:menu/clearguide",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "C",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 95.33, 230.67, 23.33],
+          "visible": [
+            [38.0, 101.33, 74.67, 12.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-view-06"
+    },
+    "menu-view-ab": {
+      "screenshot": "menu-view-ab.png",
+      "label": "视图",
+      "origin": [413.33, 26.67],
+      "size": [306.0, 1062.0],
+      "rows": [
+        {
+          "label": "使用 CPU 查看",
+          "english": "Preview on CPU",
+          "role": "item",
+          "id": "ai:menu/OpenGLCompositorPreview",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "V",
+          "shortcut": "Ctrl+E",
+          "occupied": false,
+          "rect": [2.0, 2.0, 302.0, 23.33],
+          "visible": [
+            [37.33, 7.33, 94.0, 12.67],
+            [246.0, 8.67, 36.0, 9.33]
+          ]
+        },
+        {
+          "label": "轮廓",
+          "english": "Outline",
+          "role": "item",
+          "id": "ai:menu/preview",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "O",
+          "shortcut": "Ctrl+Y",
+          "occupied": false,
+          "rect": [2.0, 25.33, 302.0, 23.33],
+          "visible": [
+            [37.33, 31.33, 41.33, 12.0],
+            [245.33, 32.0, 36.67, 9.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 48.67, 302.0, 7.33],
+          "visible": [
+            [8.67, 52.0, 288.67, 0.67]
+          ]
+        },
+        {
+          "label": "叠印预览",
+          "english": "Overprint Preview",
+          "role": "item",
+          "id": "ai:menu/ink",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "V",
+          "shortcut": "Alt+Shift+Ctrl+Y",
+          "occupied": false,
+          "rect": [2.0, 56.0, 302.0, 23.33],
+          "visible": [
+            [37.33, 62.0, 63.33, 12.0],
+            [185.33, 62.67, 96.67, 9.33]
+          ]
+        },
+        {
+          "label": "像素预览",
+          "english": "Pixel Preview",
+          "role": "item",
+          "id": "ai:menu/raster",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "X",
+          "shortcut": "Alt+Ctrl+Y",
+          "occupied": false,
+          "rect": [2.0, 79.33, 302.0, 23.33],
+          "visible": [
+            [37.33, 84.67, 63.33, 12.67],
+            [220.0, 86.0, 62.0, 9.33]
+          ]
+        },
+        {
+          "label": "裁切视图",
+          "english": "Trim View",
+          "role": "item",
+          "id": "ai:menu/#396",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "M",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 102.67, 302.0, 23.33],
+          "visible": [
+            [37.33, 108.67, 67.33, 12.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 126.0, 302.0, 7.33],
+          "visible": [
+            [8.67, 129.33, 288.67, 0.67]
+          ]
+        },
+        {
+          "label": "显示文稿模式",
+          "english": "Presentation Mode",
+          "role": "item",
+          "id": "ai:menu/#397",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "S",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 133.33, 302.0, 23.33],
+          "visible": [
+            [37.33, 138.67, 86.0, 12.67]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 156.67, 302.0, 7.33],
+          "visible": [
+            [8.67, 160.0, 288.67, 0.67]
+          ]
+        },
+        {
+          "label": "屏幕模式",
+          "english": "Screen Mode",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 164.0, 302.0, 23.33],
+          "visible": [
+            [37.33, 170.0, 48.0, 11.33],
+            [286.67, 171.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 187.33, 302.0, 7.33],
+          "visible": [
+            [8.67, 190.67, 288.67, 0.67]
+          ]
+        },
+        {
+          "label": "校样设置",
+          "english": "Proof Setup",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "F",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 194.67, 302.0, 23.33],
+          "visible": [
+            [37.33, 200.67, 62.0, 12.0],
+            [286.67, 202.0, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "校样颜色",
+          "english": "Proof Colors",
+          "role": "item",
+          "id": "ai:menu/proofColors",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "C",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 218.0, 302.0, 23.33],
+          "visible": [
+            [37.33, 223.33, 63.33, 12.67]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 241.33, 302.0, 7.33],
+          "visible": [
+            [8.67, 244.67, 288.67, 0.67]
+          ]
+        },
+        {
+          "label": "放大",
+          "english": "Zoom In",
+          "role": "item",
+          "id": "ai:menu/zoomin",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "Z",
+          "shortcut": "Ctrl++",
+          "occupied": false,
+          "rect": [2.0, 248.67, 302.0, 23.33],
+          "visible": [
+            [37.33, 254.67, 38.67, 12.0],
+            [244.0, 255.33, 37.33, 9.33]
+          ]
+        },
+        {
+          "label": "缩小",
+          "english": "Zoom Out",
+          "role": "item",
+          "id": "ai:menu/zoomout",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "M",
+          "shortcut": "Ctrl+-",
+          "occupied": false,
+          "rect": [2.0, 272.0, 302.0, 23.33],
+          "visible": [
+            [37.33, 277.33, 43.33, 12.67],
+            [247.33, 278.67, 34.0, 9.33]
+          ]
+        },
+        {
+          "label": "画板适合窗口大小",
+          "english": "Fit Artboard in Window",
+          "role": "item",
+          "id": "ai:menu/fitin",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "W",
+          "shortcut": "Ctrl+0",
+          "occupied": false,
+          "rect": [2.0, 295.33, 302.0, 23.33],
+          "visible": [
+            [37.33, 301.33, 115.33, 12.0],
+            [245.33, 302.0, 36.67, 9.33]
+          ]
+        },
+        {
+          "label": "全部适合窗口大小",
+          "english": "Fit All in Window",
+          "role": "item",
+          "id": "ai:menu/fitall",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "L",
+          "shortcut": "Alt+Ctrl+0",
+          "occupied": false,
+          "rect": [2.0, 318.67, 302.0, 23.33],
+          "visible": [
+            [37.33, 324.67, 109.33, 12.0],
+            [220.0, 325.33, 62.0, 9.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 342.0, 302.0, 7.33],
+          "visible": [
+            [8.67, 345.33, 288.67, 0.67]
+          ]
+        },
+        {
+          "label": "旋转视图",
+          "english": "Rotate View",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 349.33, 302.0, 23.33],
+          "visible": [
+            [37.33, 355.33, 47.33, 12.0],
+            [286.67, 356.67, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "重置旋转视图",
+          "english": "Reset Rotate View",
+          "role": "item",
+          "id": "ai:menu/resetRotationView",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "Shift+Ctrl+1",
+          "occupied": false,
+          "rect": [2.0, 372.67, 302.0, 23.33],
+          "visible": [
+            [37.33, 378.67, 71.33, 12.0],
+            [211.33, 379.33, 68.0, 9.33]
+          ]
+        },
+        {
+          "label": "针对所选对象旋转视图",
+          "english": "Rotate View to Selection",
+          "role": "item",
+          "id": "ai:menu/#415",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 396.0, 302.0, 23.33],
+          "visible": [
+            [37.33, 402.0, 119.33, 12.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 419.33, 302.0, 7.33],
+          "visible": [
+            [8.67, 422.67, 288.67, 0.67]
+          ]
+        },
+        {
+          "label": "显示切片",
+          "english": "Show Slices",
+          "role": "item",
+          "id": "ai:menu/AISlice Feedback Menu",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "S",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 426.67, 302.0, 23.33],
+          "visible": [
+            [37.33, 432.67, 62.0, 12.0]
+          ]
+        },
+        {
+          "label": "锁定切片",
+          "english": "Lock Slices",
+          "role": "item",
+          "id": "ai:menu/AISlice Lock Menu",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "K",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 450.0, 302.0, 23.33],
+          "visible": [
+            [37.33, 456.0, 62.67, 12.0]
+          ]
+        },
+        {
+          "label": "隐藏定界框",
+          "english": "Hide Bounding Box",
+          "role": "item",
+          "id": "ai:menu/AI Bounding Box Toggle",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "J",
+          "shortcut": "Shift+Ctrl+B",
+          "occupied": true,
+          "rect": [2.0, 473.33, 302.0, 23.33],
+          "visible": [
+            [38.0, 479.33, 71.33, 12.0],
+            [210.67, 480.0, 71.33, 9.33]
+          ]
+        },
+        {
+          "label": "显示透明度网格",
+          "english": "Show Transparency Grid",
+          "role": "item",
+          "id": "ai:menu/TransparencyGrid Menu Item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "Y",
+          "shortcut": "Shift+Ctrl+D",
+          "occupied": false,
+          "rect": [2.0, 496.67, 302.0, 23.33],
+          "visible": [
+            [37.33, 502.67, 98.67, 12.0],
+            [208.67, 503.33, 73.33, 9.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 520.0, 302.0, 7.33],
+          "visible": [
+            [8.67, 523.33, 288.67, 0.67]
+          ]
+        },
+        {
+          "label": "实际大小",
+          "english": "Actual Size",
+          "role": "item",
+          "id": "ai:menu/actualsize",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "E",
+          "shortcut": "Ctrl+1",
+          "occupied": false,
+          "rect": [2.0, 527.33, 302.0, 23.33],
+          "visible": [
+            [37.33, 533.33, 62.0, 12.0],
+            [245.33, 534.0, 34.67, 9.33]
+          ]
+        },
+        {
+          "label": "显示实时上色间隙",
+          "english": "Show Live Paint Gaps",
+          "role": "item",
+          "id": "ai:menu/Show Gaps Planet X",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 550.67, 302.0, 23.33],
+          "visible": [
+            [37.33, 556.0, 96.0, 12.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 574.0, 302.0, 7.33],
+          "visible": [
+            [8.67, 577.33, 288.67, 0.67]
+          ]
+        },
+        {
+          "label": "隐藏渐变批注者",
+          "english": "Hide Gradient Annotator",
+          "role": "item",
+          "id": "ai:menu/Gradient Feedback",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "Alt+Ctrl+G",
+          "occupied": false,
+          "rect": [2.0, 581.33, 302.0, 23.33],
+          "visible": [
+            [38.0, 587.33, 83.33, 12.0],
+            [218.67, 588.0, 62.67, 9.33]
+          ]
+        },
+        {
+          "label": "隐藏边角构件",
+          "english": "Hide Corner Widget",
+          "role": "item",
+          "id": "ai:menu/Live Corner Annotator",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "W",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 604.67, 302.0, 23.33],
+          "visible": [
+            [38.0, 610.0, 90.67, 12.67]
+          ]
+        },
+        {
+          "label": "隐藏边缘",
+          "english": "Hide Edges",
+          "role": "item",
+          "id": "ai:menu/edge",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "D",
+          "shortcut": "Ctrl+H",
+          "occupied": false,
+          "rect": [2.0, 628.0, 302.0, 23.33],
+          "visible": [
+            [38.0, 634.0, 64.0, 12.0],
+            [243.33, 634.67, 38.0, 9.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 651.33, 302.0, 7.33],
+          "visible": [
+            [8.67, 654.67, 288.67, 0.67]
+          ]
+        },
+        {
+          "label": "透视网格",
+          "english": "Perspective Grid",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "P",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 658.67, 302.0, 23.33],
+          "visible": [
+            [37.33, 664.67, 62.67, 12.0],
+            [286.67, 666.0, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "隐藏画板",
+          "english": "Hide Artboards",
+          "role": "item",
+          "id": "ai:menu/artboard",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "B",
+          "shortcut": "Shift+Ctrl+H",
+          "occupied": false,
+          "rect": [2.0, 682.0, 302.0, 23.33],
+          "visible": [
+            [38.0, 688.0, 62.0, 12.0],
+            [208.67, 688.67, 72.67, 9.33]
+          ]
+        },
+        {
+          "label": "显示打印拼贴",
+          "english": "Show Print Tiling",
+          "role": "item",
+          "id": "ai:menu/pagetiling",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "T",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 705.33, 302.0, 23.33],
+          "visible": [
+            [37.33, 711.33, 86.0, 12.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 728.67, 302.0, 7.33],
+          "visible": [
+            [8.67, 732.0, 288.67, 0.67]
+          ]
+        },
+        {
+          "label": "隐藏模板",
+          "english": "Hide Template",
+          "role": "item",
+          "id": "ai:menu/showtemplate",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "L",
+          "shortcut": "Shift+Ctrl+W",
+          "occupied": true,
+          "rect": [2.0, 736.0, 302.0, 23.33],
+          "visible": [
+            [38.0, 742.0, 60.67, 12.0],
+            [206.67, 742.67, 75.33, 9.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 759.33, 302.0, 7.33],
+          "visible": [
+            [8.67, 762.67, 288.67, 0.67]
+          ]
+        },
+        {
+          "label": "标尺",
+          "english": "Rulers",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "R",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 766.67, 302.0, 23.33],
+          "visible": [
+            [37.33, 772.67, 39.33, 12.0],
+            [286.67, 774.0, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "隐藏文本串接",
+          "english": "Hide Text Threads",
+          "role": "item",
+          "id": "ai:menu/textthreads",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "H",
+          "shortcut": "Shift+Ctrl+Y",
+          "occupied": false,
+          "rect": [2.0, 790.0, 302.0, 23.33],
+          "visible": [
+            [38.0, 795.33, 88.0, 12.67],
+            [210.67, 796.67, 71.33, 9.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 813.33, 302.0, 7.33],
+          "visible": [
+            [8.67, 816.67, 288.67, 0.67]
+          ]
+        },
+        {
+          "label": "参考线",
+          "english": "Guides",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "U",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 820.67, 302.0, 23.33],
+          "visible": [
+            [37.33, 826.67, 52.0, 12.0],
+            [286.67, 828.0, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "显示网格",
+          "english": "Show Grid",
+          "role": "item",
+          "id": "ai:menu/showgrid",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "G",
+          "shortcut": "Ctrl+\"",
+          "occupied": false,
+          "rect": [2.0, 844.0, 302.0, 23.33],
+          "visible": [
+            [37.33, 850.0, 64.0, 12.0],
+            [247.33, 850.67, 34.0, 9.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 867.33, 302.0, 7.33],
+          "visible": [
+            [8.67, 870.67, 288.67, 0.67]
+          ]
+        },
+        {
+          "label": "对齐网格",
+          "english": "Snap to Grid",
+          "role": "item",
+          "id": "ai:menu/snapgrid",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "Shift+Ctrl+\"",
+          "occupied": false,
+          "rect": [2.0, 874.67, 302.0, 23.33],
+          "visible": [
+            [37.33, 880.67, 48.0, 11.33],
+            [212.67, 881.33, 68.67, 9.33]
+          ]
+        },
+        {
+          "label": "对齐像素",
+          "english": "Snap to Pixel",
+          "role": "item",
+          "id": "ai:menu/#353",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "S",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 898.0, 302.0, 23.33],
+          "visible": [
+            [37.33, 903.33, 62.0, 12.67]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 921.33, 302.0, 7.33],
+          "visible": [
+            [8.67, 924.67, 288.67, 0.67]
+          ]
+        },
+        {
+          "label": "对齐点",
+          "english": "Snap to Point",
+          "role": "item",
+          "id": "ai:menu/snappoint",
+          "disabled": false,
+          "checked": true,
+          "mnemonic": "N",
+          "shortcut": "Alt+Ctrl+\"",
+          "occupied": false,
+          "rect": [2.0, 928.67, 302.0, 23.33],
+          "visible": [
+            [12.67, 937.33, 9.33, 6.0],
+            [37.33, 934.67, 53.33, 12.0],
+            [222.0, 935.33, 59.33, 9.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 952.0, 302.0, 7.33],
+          "visible": [
+            [8.67, 955.33, 288.67, 0.67]
+          ]
+        },
+        {
+          "label": "智能参考线",
+          "english": "Smart Guides",
+          "role": "item",
+          "id": "ai:menu/Snapomatic on-off menu item",
+          "disabled": false,
+          "checked": true,
+          "mnemonic": "",
+          "shortcut": "Ctrl+U",
+          "occupied": false,
+          "rect": [2.0, 959.33, 302.0, 23.33],
+          "visible": [
+            [12.67, 968.0, 9.33, 6.0],
+            [37.33, 964.67, 60.0, 12.67],
+            [244.0, 966.0, 37.33, 9.33]
+          ]
+        },
+        {
+          "label": "对齐字形",
+          "english": "Snap to Glyph",
+          "role": "item",
+          "id": "ai:menu/#411",
+          "disabled": false,
+          "checked": true,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 982.67, 302.0, 23.33],
+          "visible": [
+            [12.67, 991.33, 9.33, 6.0],
+            [37.33, 988.0, 48.0, 12.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 1006.0, 302.0, 7.33],
+          "visible": [
+            [8.67, 1009.33, 288.67, 0.67]
+          ]
+        },
+        {
+          "label": "新建视图...",
+          "english": "New View...",
+          "role": "item",
+          "id": "ai:menu/newview",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "I",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 1013.33, 302.0, 23.33],
+          "visible": [
+            [37.33, 1019.33, 67.33, 12.0]
+          ]
+        },
+        {
+          "label": "编辑视图...",
+          "english": "Edit Views...",
+          "role": "item",
+          "id": "ai:menu/editview",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 1036.67, 302.0, 23.33],
+          "visible": [
+            [37.33, 1042.0, 56.0, 12.67]
+          ]
+        }
+      ],
+      "selection": "已选两个矩形",
+      "menu": "menu-view"
+    }
+  },
+  "cases": [
+    {
+      "id": "AI-MENUVIEW-001",
+      "covers": [
+        "ai:menu/OpenGLCompositorPreview",
+        "ai:menu/preview",
+        "ai:menu/ink",
+        "ai:menu/raster",
+        "ai:menu/#396",
+        "ai:menu/#397",
+        "ai:menu/proofColors",
+        "ai:menu/zoomin",
+        "ai:menu/zoomout",
+        "ai:menu/fitin",
+        "ai:menu/fitall",
+        "ai:menu/resetRotationView",
+        "ai:menu/#415",
+        "ai:menu/AISlice Feedback Menu",
+        "ai:menu/AISlice Lock Menu",
+        "ai:menu/AI Bounding Box Toggle",
+        "ai:menu/TransparencyGrid Menu Item",
+        "ai:menu/actualsize",
+        "ai:menu/Show Gaps Planet X",
+        "ai:menu/Gradient Feedback",
+        "ai:menu/Live Corner Annotator",
+        "ai:menu/edge",
+        "ai:menu/artboard",
+        "ai:menu/pagetiling",
+        "ai:menu/showtemplate",
+        "ai:menu/textthreads",
+        "ai:menu/showgrid",
+        "ai:menu/snapgrid",
+        "ai:menu/#353",
+        "ai:menu/snappoint",
+        "ai:menu/Snapomatic on-off menu item",
+        "ai:menu/#411",
+        "ai:menu/newview",
+        "ai:menu/editview"
+      ],
+      "before": "未选图稿",
+      "action": "单击菜单栏 视图 (438, 16.67)",
+      "result": "外框 306 × 1062。共 40 行，灰显 3 行。",
+      "state": "menu-view",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUVIEW-002",
+      "covers": [
+        "ai:menu/#404",
+        "ai:menu/#405",
+        "ai:menu/#406"
+      ],
+      "before": "未选图稿，视图 已打开",
+      "action": "在父菜单内移到 屏幕模式 (292, 175.33)，悬停约 0.56 秒后检查",
+      "result": "外框 209.33 × 74。共 3 行，灰显 0 行。",
+      "state": "menu-view-01",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUVIEW-003",
+      "covers": [
+        "ai:menu/proof-document",
+        "ai:menu/proof-mac-rgb",
+        "ai:menu/proof-win-rgb",
+        "ai:menu/proof-monitor-rgb",
+        "ai:menu/proof-colorblindp",
+        "ai:menu/proof-colorblindd",
+        "ai:menu/proof-custom"
+      ],
+      "before": "未选图稿，视图 已打开",
+      "action": "在父菜单内移到 校样设置 (292, 206)，悬停约 0.56 秒后检查",
+      "result": "外框 346 × 189.33。共 7 行，灰显 0 行。",
+      "state": "menu-view-02",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUVIEW-004",
+      "covers": [
+        "ai:menu/#417",
+        "ai:menu/#418",
+        "ai:menu/#419",
+        "ai:menu/#420",
+        "ai:menu/#421",
+        "ai:menu/#422",
+        "ai:menu/#423",
+        "ai:menu/#424",
+        "ai:menu/#425",
+        "ai:menu/#426",
+        "ai:menu/#427",
+        "ai:menu/#428",
+        "ai:menu/#429",
+        "ai:menu/#430",
+        "ai:menu/#431",
+        "ai:menu/#432",
+        "ai:menu/#433",
+        "ai:menu/#434",
+        "ai:menu/#435"
+      ],
+      "before": "未选图稿，视图 已打开",
+      "action": "在父菜单内移到 旋转视图 (292, 360.67)，悬停约 0.56 秒后检查",
+      "result": "外框 116.67 × 462。共 19 行，灰显 0 行。",
+      "state": "menu-view-03",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUVIEW-005",
+      "covers": [
+        "ai:menu/Show Perspective Grid",
+        "ai:menu/Show Ruler",
+        "ai:menu/Snap to Grid",
+        "ai:menu/Lock Perspective Grid",
+        "ai:menu/Lock Station Point",
+        "ai:menu/Define Perspective Grid",
+        "ai:menu/Save Perspective Grid as Preset"
+      ],
+      "before": "未选图稿，视图 已打开",
+      "action": "在父菜单内移到 透视网格 (292, 670)，悬停约 0.56 秒后检查",
+      "result": "外框 276 × 259.33。共 10 行，灰显 1 行。",
+      "state": "menu-view-04",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUVIEW-006",
+      "covers": [
+        "ai:menu/XOnePointX[1P-Normal View]"
+      ],
+      "before": "未选图稿，视图 ▸ 透视网格 已打开",
+      "action": "在父菜单内移到 一点透视 (262, 168)，悬停约 0.56 秒后检查",
+      "result": "外框 174.67 × 27.33。共 1 行，灰显 0 行。",
+      "state": "menu-view-04-01",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUVIEW-007",
+      "covers": [
+        "ai:menu/XTwoPointX[2P-Normal View]"
+      ],
+      "before": "未选图稿，视图 ▸ 透视网格 已打开",
+      "action": "在父菜单内移到 两点透视 (262, 191.33)，悬停约 0.56 秒后检查",
+      "result": "外框 174.67 × 27.33。共 1 行，灰显 0 行。",
+      "state": "menu-view-04-02",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUVIEW-008",
+      "covers": [
+        "ai:menu/XThreePointX[3P-Normal View]"
+      ],
+      "before": "未选图稿，视图 ▸ 透视网格 已打开",
+      "action": "在父菜单内移到 三点透视 (262, 214.67)，悬停约 0.56 秒后检查",
+      "result": "外框 174.67 × 27.33。共 1 行，灰显 0 行。",
+      "state": "menu-view-04-03",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUVIEW-009",
+      "covers": [
+        "ai:menu/ruler",
+        "ai:menu/rulerCoordinateSystem",
+        "ai:menu/videoruler"
+      ],
+      "before": "未选图稿，视图 已打开",
+      "action": "在父菜单内移到 标尺 (292, 778)，悬停约 0.56 秒后检查",
+      "result": "外框 255.33 × 81.33。共 3 行，灰显 0 行。",
+      "state": "menu-view-05",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUVIEW-010",
+      "covers": [
+        "ai:menu/showguide",
+        "ai:menu/lockguide",
+        "ai:menu/makeguide",
+        "ai:menu/releaseguide",
+        "ai:menu/clearguide"
+      ],
+      "before": "未选图稿，视图 已打开",
+      "action": "在父菜单内移到 参考线 (292, 832)，悬停约 0.56 秒后检查",
+      "result": "外框 234.67 × 120.67。共 5 行，灰显 3 行。",
+      "state": "menu-view-06",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUVIEW-011",
+      "covers": [
+        "ai:menu/OpenGLCompositorPreview",
+        "ai:menu/preview",
+        "ai:menu/ink",
+        "ai:menu/raster",
+        "ai:menu/#396",
+        "ai:menu/#397",
+        "ai:menu/proofColors",
+        "ai:menu/zoomin",
+        "ai:menu/zoomout",
+        "ai:menu/fitin",
+        "ai:menu/fitall",
+        "ai:menu/resetRotationView",
+        "ai:menu/#415",
+        "ai:menu/AISlice Feedback Menu",
+        "ai:menu/AISlice Lock Menu",
+        "ai:menu/AI Bounding Box Toggle",
+        "ai:menu/TransparencyGrid Menu Item",
+        "ai:menu/actualsize",
+        "ai:menu/Show Gaps Planet X",
+        "ai:menu/Gradient Feedback",
+        "ai:menu/Live Corner Annotator",
+        "ai:menu/edge",
+        "ai:menu/artboard",
+        "ai:menu/pagetiling",
+        "ai:menu/showtemplate",
+        "ai:menu/textthreads",
+        "ai:menu/showgrid",
+        "ai:menu/snapgrid",
+        "ai:menu/#353",
+        "ai:menu/snappoint",
+        "ai:menu/Snapomatic on-off menu item",
+        "ai:menu/#411",
+        "ai:menu/newview",
+        "ai:menu/editview"
+      ],
+      "before": "已选两个矩形",
+      "action": "单击菜单栏 视图 (438, 16.67)",
+      "result": "外框 306 × 1062。共 40 行，灰显 3 行。勾选、灰显和名称均未见变化。",
+      "state": "menu-view-ab",
+      "status": "实测"
+    }
+  ]
+}

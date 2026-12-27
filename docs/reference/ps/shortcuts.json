@@ -10415,6 +10415,9 @@
       "label": "减小画笔大小",
       "keys": [
         "["
+      ],
+      "observations": [
+        "brush-tool"
       ]
     },
     {
@@ -10423,6 +10426,9 @@
       "label": "增加画笔大小",
       "keys": [
         "]"
+      ],
+      "observations": [
+        "brush-tool"
       ]
     },
     {
@@ -10431,6 +10437,9 @@
       "label": "减小画笔硬度",
       "keys": [
         "{"
+      ],
+      "observations": [
+        "brush-tool"
       ]
     },
     {
@@ -10439,6 +10448,9 @@
       "label": "增加画笔硬度",
       "keys": [
         "}"
+      ],
+      "observations": [
+        "brush-tool"
       ]
     },
     {
@@ -11008,6 +11020,105 @@
         "E"
       ],
       "scope": "excluded"
+    }
+  ],
+  "contextual": [
+    {
+      "id": "brush-opacity",
+      "context": "paintbrushTool",
+      "label": "画笔不透明度",
+      "keys": [
+        "1",
+        "0",
+        "3",
+        "00",
+        "27"
+      ],
+      "cases": [
+        "PS-BRUSHTOOL-005",
+        "PS-BRUSHTOOL-006",
+        "PS-BRUSHTOOL-007",
+        "PS-BRUSHTOOL-008",
+        "PS-BRUSHTOOL-009"
+      ],
+      "observations": [
+        "brush-tool"
+      ]
+    },
+    {
+      "id": "brush-flow",
+      "context": "paintbrushTool",
+      "label": "画笔流量",
+      "keys": [
+        "Shift+4",
+        "Shift+0"
+      ],
+      "cases": [
+        "PS-BRUSHTOOL-010",
+        "PS-BRUSHTOOL-011"
+      ],
+      "observations": [
+        "brush-tool"
+      ]
+    },
+    {
+      "id": "brush-sample",
+      "context": "paintbrushTool",
+      "label": "临时取前景色",
+      "keys": [
+        "Alt+左键"
+      ],
+      "cases": [
+        "PS-BRUSHTOOL-012"
+      ],
+      "observations": [
+        "brush-tool"
+      ]
+    },
+    {
+      "id": "brush-line",
+      "context": "paintbrushTool",
+      "label": "连接上一点",
+      "keys": [
+        "Shift+左键"
+      ],
+      "cases": [
+        "PS-BRUSHTOOL-013",
+        "PS-BRUSHTOOL-014"
+      ],
+      "observations": [
+        "brush-tool"
+      ]
+    },
+    {
+      "id": "brush-diameter",
+      "context": "paintbrushTool",
+      "label": "拖动调整直径",
+      "keys": [
+        "Alt+右键横拖"
+      ],
+      "cases": [
+        "PS-BRUSHTOOL-017",
+        "PS-BRUSHTOOL-018"
+      ],
+      "observations": [
+        "brush-tool"
+      ]
+    },
+    {
+      "id": "brush-hardness",
+      "context": "paintbrushTool",
+      "label": "拖动调整硬度",
+      "keys": [
+        "Alt+右键纵拖"
+      ],
+      "cases": [
+        "PS-BRUSHTOOL-019",
+        "PS-BRUSHTOOL-020"
+      ],
+      "observations": [
+        "brush-tool"
+      ]
     }
   ]
 }

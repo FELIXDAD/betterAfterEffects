@@ -1,0 +1,171 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-DEFINESHAPE-001",
+      "covers": [
+        "ps:menu/edit-5624"
+      ],
+      "start": "RGB 8 位，脚本创建并选中一条命名三角形闭合路径",
+      "action": "编辑 → 定义自定形状",
+      "result": "窗口 773 × 185 物理像素，折算 515.33 × 123.33 px。窗口标题为形状名称，左边白形黑底预览。名称框预填形状和数字，文字全选。右侧确定在上、取消在下。未创建预设。",
+      "screenshot": "define-shape.png"
+    },
+    {
+      "id": "PS-DEFINESHAPE-002",
+      "covers": [
+        "ps:menu/edit-5624"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        773,
+        185
+      ],
+      "size": [
+        515.33,
+        123.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "名称",
+          "rect": [
+            91.33,
+            65.33,
+            62.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "名称",
+          "rect": [
+            160.67,
+            65.33,
+            274.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            445.33,
+            42.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            445.33,
+            76.67,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#000000",
+        "#FFFFFF",
+        "#3C3C3C",
+        "#0078D4"
+      ],
+      "ink": [
+        {
+          "label": "预览",
+          "rect": [
+            17.33,
+            40.0,
+            66.0,
+            66.0
+          ]
+        }
+      ],
+      "screenshot": "define-shape.png",
+      "fields": [
+        {
+          "label": "名称",
+          "display": null
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 66414
+        },
+        {
+          "color": "#292929",
+          "pixels": 11321
+        },
+        {
+          "color": "#000000",
+          "pixels": 5654
+        },
+        {
+          "color": "#FFFFFF",
+          "pixels": 3317
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 1071
+        },
+        {
+          "color": "#0F64D2",
+          "pixels": 903
+        },
+        {
+          "color": "#262626",
+          "pixels": 395
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 119
+        }
+      ]
+    }
+  ]
+}
