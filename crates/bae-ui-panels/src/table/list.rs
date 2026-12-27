@@ -261,7 +261,7 @@ impl Draw<'_, '_> {
         if did.is_some() || row.off {
             return did;
         }
-        if r.double_clicked() {
+        if bae_ui::clicks::double_clicked(&r) {
             return Some(Listed::Press(row.id.clone()));
         }
         r.clicked().then(|| self.selected(ui, part, i, row))
