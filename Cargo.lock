@@ -1465,6 +1465,7 @@ dependencies = [
  "bae-vector",
  "egui",
  "flate2",
+ "image",
  "parking_lot",
  "png",
  "serde",

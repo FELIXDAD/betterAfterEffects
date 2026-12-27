@@ -35,6 +35,7 @@ mod doc;
 #[cfg(feature = "render")]
 pub mod drawn;
 mod error;
+pub mod export;
 mod flat;
 pub mod follow;
 pub mod footage;
@@ -211,39 +212,9 @@ pub fn save_drawing_file(
     sources: &dyn bae_draw::scene::Sources,
     bytes: Option<&[u8]>,
 ) -> Result<SavedDrawing, Error> {
-    use bae_draw::query;
     let mut saved = save_drawing(stage, drawing, sources, bytes)?;
-    let painter = bae_draw::scene::Painter::new(stage, drawing, sources);
-    let layers = query::layers(stage, drawing);
-    let boards = query::artboards(stage, drawing);
-    let board = |path: &bae_model::PrimPath| {
-        let info = query::artboard_info(stage, path)?;
-        let [x, y] = info.origin;
-        let to = bae_vector::kurbo::Affine::translate((-x, -y));
-        let layer = |path: &bae_model::PrimPath| {
-            let view = stage.prim(path)?;
-            let is = |attr: &str, on: bool| match view.value(attr) {
-                Some(bae_model::Value::Bool(is)) => *is,
-                _ => on,
-            };
-            let name = view.value("name").and_then(bae_model::Value::as_str);
-            let mut layer = AiLayer::new(name.unwrap_or_default());
-            (layer.visible, layer.locked) = (is("visible", true), is("locked", false));
-            layer.items = flat::objects(&painter.art(path, to), Default::default());
-            Some(layer)
-        };
-        Some(Artboard {
-            name: info.name,
-            origin: info.origin,
-            size: info.size,
-            layers: layers.iter().filter_map(layer).collect(),
-        })
-    };
-    let doc = AiDocument {
-        name: query::drawing_info(stage, drawing).map_or(String::new(), |d| d.name),
-        artboards: boards.iter().filter_map(board).collect(),
-        ..AiDocument::default()
-    };
+    let boards = bae_draw::query::artboards(stage, drawing);
+    let doc = export::document(stage, drawing, sources, &export::Pages::Artboards(boards));
     saved.data = write_pdf_with(&doc, &saved.data);
     Ok(saved)
 }

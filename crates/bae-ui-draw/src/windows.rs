@@ -150,7 +150,7 @@ const TRANSFORMS: &[&str] = &[
 impl DialogSide for Dialogs {
     fn knows(&self, command: &str) -> bool {
         let known = TRANSFORMS.iter().chain(documents::COMMANDS);
-        let known = known.chain(swatches::COMMANDS);
+        let known = known.chain(swatches::COMMANDS).chain([&crate::export::RUN]);
         known.into_iter().any(|c| *c == command) || self.commands.contains(command)
     }
 
@@ -162,6 +162,7 @@ impl DialogSide for Dialogs {
     fn opens(&self, cx: &PanelContext<'_>, window: &Window, values: &mut Values) {
         documents::opens(cx, window, values);
         swatches::opens(cx, window, values);
+        crate::export::opens(cx, window, values);
     }
 
     fn own(
@@ -190,6 +191,9 @@ impl DialogSide for Dialogs {
         }
         if swatches::COMMANDS.contains(&command) {
             return swatches::runs(cx, window.id, &values);
+        }
+        if command == crate::export::RUN {
+            return crate::export::runs(window.id, &values);
         }
         if command == "art.create" {
             let shape = crate::canvas::shapes::asked(cx, window.id, &values)?;
@@ -336,6 +340,9 @@ pub fn register(app: &mut AppBuilder) {
             true => item.and_when(|cx| crate::edits::can_again(&state::of(cx.resources).lock())),
             false => item,
         };
+        if id == crate::export::EXPORT_SELECTION {
+            return item.and_when(|cx| crate::objects::has_selection(cx.stage, cx.resources));
+        }
         let needs = crate::objects::all_items().any(|i| i.id == id && i.needs);
         let copies = [crate::clip::CUT, crate::clip::COPY].contains(&item.action.as_str());
         let pastes = crate::clip::ACTIONS.contains(&item.action.as_str());

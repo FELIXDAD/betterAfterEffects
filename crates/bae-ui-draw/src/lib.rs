@@ -12,6 +12,7 @@ mod colors;
 mod craft;
 mod documents;
 mod edits;
+mod export;
 mod gradient;
 mod i18n;
 mod info;
@@ -78,6 +79,13 @@ impl AppModule for DrawUiModule {
         if let Err(error) = app.register_arc::<dyn bae_ui::dialog::DialogHost>("draw.save", saving)
         {
             debug_assert!(false, "save: {error}");
+        }
+        let exporting = export::Exporting::default();
+        app.insert_resource(exporting.clone());
+        let exporting = Arc::new(exporting);
+        let host = app.register_arc::<dyn bae_ui::dialog::DialogHost>("draw.export", exporting);
+        if let Err(error) = host {
+            debug_assert!(false, "export: {error}");
         }
         let part = Arc::new(shell_part::DrawPart);
         if let Err(error) = app.register_arc::<dyn bae_ui::shell_part::ShellPart>(WORKSPACE, part) {
@@ -184,6 +192,7 @@ fn handled(action: &str) -> bool {
     let files = [open::OPEN, save::SAVE];
     VIEWS.contains(&action)
         || files.contains(&action)
+        || export::ACTIONS.contains(&action)
         || objects::all_items().any(|i| i.id == action)
 }
 
@@ -198,6 +207,7 @@ impl ActionHandler for Views {
         let all = views
             .chain(objects)
             .chain(clip::ACTIONS.iter().copied())
+            .chain(export::ACTIONS.iter().copied())
             .chain([
                 canvas::REOPEN,
                 open::OPEN,
@@ -225,7 +235,7 @@ impl ActionHandler for Views {
             }
         } else if clip::act(&action.id, cx) {
             // (Done.)
-        } else if edits::act(&action.id, cx) {
+        } else if export::act(&action.id, &action.params, cx) || edits::act(&action.id, cx) {
             // (Done.)
         } else if action.id == paint::PAINT {
             let id = action.params.get("id").and_then(|id| id.as_str());
