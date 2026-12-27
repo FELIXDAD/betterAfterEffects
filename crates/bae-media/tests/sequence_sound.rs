@@ -2,8 +2,9 @@
 //! loud, muted and soloed tracks, fades, and one in another.
 
 use std::path::Path;
+use std::sync::Arc;
 
-use bae_media::mix::AudioMix;
+use bae_media::mix::{AudioMix, Held, Knob, Live};
 use bae_model::{
     AttrSpec, AuthorId, FrameRate, Keyframe, ModelError, Op, PrimPath, PrimType, Specifier, Stage,
     Time, Transaction, Value,
@@ -336,4 +337,59 @@ fn one_in_another() {
     });
     near(scene.left("/outer", [0.5, 1.5, 2.5]), [0.45, 0.55, 0.0]);
     near(scene.left("/comp", [1.5, 2.5, 4.5]), [0.0, 0.45, 0.0]);
+}
+
+/// What somebody holds in a mixer is heard at once, and nothing of it is left when it is let go;
+/// each track says how loud it is. The balance of a track is in the mix, too.
+#[test]
+fn what_is_held_is_heard() {
+    let scene = scene(|tx| {
+        clip(tx, "/cut/a1/a", "/tone", [0.0, 2.0, 4.0], &[]);
+        clip(tx, "/cut/a2/b", "/tone", [0.0, 2.0, 2.0], &[]);
+    });
+    let live = Arc::new(Live::default());
+    let mut mix = AudioMix::from_stage(&scene.stage, &p("/cut")).with_live(live.clone());
+    let mut now = |held: Option<(&str, Knob, f64)>| {
+        live.hold(held.map(|(of, knob, value)| Held {
+            of: p(of),
+            knob,
+            value,
+        }));
+        let mut out = [[0.0; 2]; 64];
+        mix.render(i64::from(RATE), RATE, &mut out).unwrap();
+        out[0]
+    };
+    let [usual] = scene.at("/cut", [1.0]);
+    near(now(None), usual);
+    near([usual[0]], [0.8]);
+    near(
+        [now(Some(("/cut/a2", Knob::Level, f64::NEG_INFINITY)))[0]],
+        [0.5],
+    );
+    near(
+        [now(Some(("/cut/a1/a", Knob::Level, -20.0)))[0]],
+        [0.05 + 0.3],
+    );
+    // To the right: the left side of that track is gone.
+    near([now(Some(("/cut/a1", Knob::Balance, 100.0)))[0]], [0.3]);
+    near([now(Some(("/cut/a2/b", Knob::Balance, 100.0)))[0]], [0.5]);
+    for _ in 0..4 {
+        near(now(None), usual);
+    }
+    let loud = |of: Option<&str>| live.peaks(of.map(p).as_ref())[0];
+    near(
+        [loud(Some("/cut/a1")), loud(Some("/cut/a2")), loud(None)],
+        [0.5, 0.3, 0.8],
+    );
+
+    let scene = self::scene(|tx| {
+        clip(tx, "/cut/a1/a", "/tone", [0.0, 2.0, 4.0], &[]);
+        let op = Op::SetValue {
+            path: p("/cut/a1"),
+            attr: "audio:pan".to_owned(),
+            value: Some(Value::Float(100.0)),
+        };
+        tx.apply(op).unwrap();
+    });
+    near(scene.left("/cut", [1.0]), [0.0]);
 }

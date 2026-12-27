@@ -224,6 +224,7 @@ pub(crate) fn register(
                 }
                 "pr.clip_mixer" => Box::new(TablePanel::new(window, mixer(mixer::Kind::Clips))),
                 _ => Box::new(TablePanel::new(window, NotYet(habits))),
+                _ => Box::new(TablePanel::new(window, NotYet)),
             }
         });
         // (The menu bar says where it is in the Window menu.)
