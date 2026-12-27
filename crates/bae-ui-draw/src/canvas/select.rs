@@ -464,7 +464,7 @@ impl Select {
         }
         let guide = match state.guide_lines.locked {
             true => None,
-            false => state.lines.hit(from, REACH / screen.zoom),
+            false => state.lines.hit(stage, from, REACH / screen.zoom),
         };
         Doing::Pressed {
             from,

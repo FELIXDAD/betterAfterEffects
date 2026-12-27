@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use bae_draw::{place, query, shape};
+use bae_draw::{pick, place, query, shape};
 use bae_model::{Change, PrimPath, PrimType, Stage, Value};
 use bae_ui::PanelContext;
 use bae_ui_panels::view::{Screen, rulers};
@@ -107,11 +107,12 @@ impl Lines {
         !holds
     }
 
-    /// The one at `at`.
-    pub fn hit(&self, at: Point, reach: f64) -> Option<PrimPath> {
+    /// The one at `at` that is not locked, nor on a layer that is.
+    pub fn hit(&self, stage: &Stage, at: Point, reach: f64) -> Option<PrimPath> {
         let near = |line: &&Line| {
             let mut all = line.outline.segments();
             all.any(|s| s.nearest(at, 0.01).distance_sq <= reach * reach)
+                && !pick::is_locked(stage, &line.path)
         };
         self.all.iter().find(near).map(|line| line.path.clone())
     }
@@ -244,9 +245,8 @@ pub fn act(cx: &mut PanelContext<'_>, state: &mut DrawState, action: &str) {
             cx.invoke_with("art.update", json!({"objects": guides, "guide": false}));
         }
         super::ids::GUIDES_CLEAR => {
-            let all: Vec<&PrimPath> = state.lines.all.iter().map(|l| &l.path).collect();
-            if !all.is_empty() {
-                cx.invoke_with("art.delete", json!({"objects": all}));
+            if let Some(drawing) = state.drawing(cx.stage) {
+                cx.invoke_with("art.clear_guides", json!({"drawing": drawing}));
             }
         }
         _ => {}
