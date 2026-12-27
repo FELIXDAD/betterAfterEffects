@@ -84,7 +84,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "ScrollBar",
@@ -95,7 +96,8 @@
             16.0,
             94.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Vertical Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -133,7 +135,8 @@
             135.33,
             12.67,
             12.0
-          ]
+          ],
+          "en": "Redefine"
         },
         {
           "label": "清除覆盖",
@@ -142,7 +145,8 @@
             136.0,
             12.0,
             10.67
-          ]
+          ],
+          "en": "Clear Overrides"
         },
         {
           "label": "新建",
@@ -151,7 +155,8 @@
             135.33,
             11.33,
             12.0
-          ]
+          ],
+          "en": "New"
         },
         {
           "label": "删除",
@@ -160,7 +165,96 @@
             135.33,
             10.67,
             12.0
+          ],
+          "en": "Delete"
+        }
+      ],
+      "ink": [
+        {
+          "label": "段落样式文字",
+          "en": "Paragraph Styles Tab",
+          "rect": [
+            10.0,
+            7.33,
+            44.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "字符样式文字",
+          "en": "Character Styles Tab",
+          "rect": [
+            72.0,
+            6.67,
+            44.67,
+            11.33
+          ],
+          "selected": true
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            165.33,
+            11.33,
+            9.33,
+            7.33
           ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            184.0,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            195.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "无",
+          "en": "None",
+          "rect": [
+            7.33,
+            38.67,
+            14.0,
+            10.67
+          ]
+        }
+      ],
+      "containers": [
+        {
+          "label": "选中行",
+          "en": "Selected Row",
+          "rect": [
+            0.67,
+            34.0,
+            194.0,
+            22.0
+          ],
+          "background": "#4A4A4A"
+        },
+        {
+          "label": "空白区",
+          "en": "Empty Area",
+          "rect": [
+            0.67,
+            57.33,
+            194.0,
+            71.33
+          ],
+          "background": "#2B2B2B"
         }
       ]
     },
@@ -183,7 +277,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "ScrollBar",
@@ -194,7 +289,8 @@
             16.0,
             94.67
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -232,7 +328,8 @@
             135.33,
             12.67,
             12.0
-          ]
+          ],
+          "en": "Redefine"
         },
         {
           "label": "清除覆盖",
@@ -241,7 +338,8 @@
             136.0,
             12.0,
             10.67
-          ]
+          ],
+          "en": "Clear Overrides"
         },
         {
           "label": "新建",
@@ -250,7 +348,8 @@
             135.33,
             11.33,
             12.0
-          ]
+          ],
+          "en": "New"
         },
         {
           "label": "删除",
@@ -259,7 +358,96 @@
             135.33,
             10.67,
             12.0
+          ],
+          "en": "Delete"
+        }
+      ],
+      "ink": [
+        {
+          "label": "段落样式文字",
+          "en": "Paragraph Styles Tab",
+          "rect": [
+            10.0,
+            7.33,
+            44.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "字符样式文字",
+          "en": "Character Styles Tab",
+          "rect": [
+            72.0,
+            6.67,
+            44.67,
+            11.33
+          ],
+          "selected": true
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            165.33,
+            11.33,
+            9.33,
+            7.33
           ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            184.0,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            195.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "无",
+          "en": "None",
+          "rect": [
+            7.33,
+            38.67,
+            14.0,
+            10.67
+          ]
+        }
+      ],
+      "containers": [
+        {
+          "label": "选中行",
+          "en": "Selected Row",
+          "rect": [
+            0.67,
+            34.0,
+            194.0,
+            22.0
+          ],
+          "background": "#4A4A4A"
+        },
+        {
+          "label": "空白区",
+          "en": "Empty Area",
+          "rect": [
+            0.67,
+            57.33,
+            194.0,
+            71.33
+          ],
+          "background": "#2B2B2B"
         }
       ]
     },
@@ -282,7 +470,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "ScrollBar",
@@ -293,7 +482,8 @@
             16.0,
             94.67
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -331,7 +521,8 @@
             135.33,
             12.67,
             12.0
-          ]
+          ],
+          "en": "Redefine"
         },
         {
           "label": "清除覆盖",
@@ -340,7 +531,8 @@
             136.0,
             12.0,
             10.67
-          ]
+          ],
+          "en": "Clear Overrides"
         },
         {
           "label": "新建",
@@ -349,7 +541,8 @@
             135.33,
             11.33,
             12.0
-          ]
+          ],
+          "en": "New"
         },
         {
           "label": "删除",
@@ -358,7 +551,96 @@
             135.33,
             10.67,
             12.0
+          ],
+          "en": "Delete"
+        }
+      ],
+      "ink": [
+        {
+          "label": "段落样式文字",
+          "en": "Paragraph Styles Tab",
+          "rect": [
+            10.0,
+            7.33,
+            44.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "字符样式文字",
+          "en": "Character Styles Tab",
+          "rect": [
+            72.0,
+            6.67,
+            44.67,
+            11.33
+          ],
+          "selected": true
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            476.0,
+            11.33,
+            9.33,
+            7.33
           ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            494.67,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            505.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "无",
+          "en": "None",
+          "rect": [
+            7.33,
+            38.67,
+            14.0,
+            10.67
+          ]
+        }
+      ],
+      "containers": [
+        {
+          "label": "选中行",
+          "en": "Selected Row",
+          "rect": [
+            0.67,
+            34.0,
+            504.0,
+            22.0
+          ],
+          "background": "#4A4A4A"
+        },
+        {
+          "label": "空白区",
+          "en": "Empty Area",
+          "rect": [
+            0.67,
+            57.33,
+            504.0,
+            71.33
+          ],
+          "background": "#2B2B2B"
         }
       ]
     },
