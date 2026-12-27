@@ -81,7 +81,7 @@ impl Panel for MonitorPanel {
             .with_max_y(below.top());
         // (Beside the picture too: PR-PROGRAM-MONITOR-502.)
         let back = ui.interact(picture, ui.id().with("menu"), Sense::click());
-        self.menu(ui, cx, &session, &back);
+        self.menu(cx, &session, &back);
         match &shown {
             Some(t) => self.picture(ui, cx, &session, t, picture),
             // (Its pictures and their memory go with what was shown last.)
@@ -143,7 +143,6 @@ impl MonitorPanel {
     /// The menu of a right click on the picture.
     fn menu(
         &mut self,
-        ui: &Ui,
         cx: &mut PanelContext<'_>,
         session: &EditSession,
         back: &egui::Response,
