@@ -36,6 +36,7 @@ mod mcp_cli;
 mod misplaced;
 mod model_cli;
 mod pack_cli;
+mod packs;
 mod plugin_failures;
 mod recent;
 #[cfg(test)]
@@ -63,6 +64,8 @@ use bae_app::AppBuilder;
 use bae_host::file_error;
 use bae_platform::Product;
 
+pub use packs::{Pack, Packs};
+
 /// One of the desktop programs.
 #[derive(Debug, Clone, Copy)]
 pub struct Program {
@@ -70,6 +73,8 @@ pub struct Program {
     /// Adds the modules only this program has: its panels, tools, menus,
     /// shortcuts and workspaces.
     pub modules: fn(&mut AppBuilder),
+    /// What comes along, for those who want it (Preferences ▸ Packs).
+    pub packs: &'static [Pack],
 }
 
 /// Runs `program` until its window closes or its command is done.
@@ -105,7 +110,8 @@ pub fn main(program: Program) -> ExitCode {
     bae_model::asset::keep_in(&dirs.common_state.join("footage-places"));
     let mut builder = AppBuilder::new();
     builder.insert_resource(dirs.clone());
-    startup::run(assemble(program, builder).build(), dirs)
+    let prefs = packs::preferences(program.packs, &dirs);
+    startup::run(assemble(program, &prefs, builder).build(), dirs)
 }
 
 /// Packaging runs the same shader generators and FXC path as the desktop app. One
@@ -131,7 +137,7 @@ fn bake_fxc(program: Program, directory: &std::path::Path) -> ExitCode {
         bae_vector::render::VelloRenderer::prepare_distribution(&gpu)?;
         let effects = bae_effects::prepare_distribution(&gpu);
         bae_aex::gpu_frame::FramePasses::get(&gpu);
-        let app = assemble(program, AppBuilder::new()).build();
+        let app = assemble(program, &packs::every(program.packs), AppBuilder::new()).build();
         if let Some(own) = app.get_registry::<dyn WarmUp>() {
             for entry in own.snapshot().iter() {
                 entry.item().for_distribution(&gpu);
@@ -205,6 +211,7 @@ const BAE: Program = Program {
     modules: |app| {
         app.add_module(bae_ui_motion::MotionUiModule);
     },
+    packs: &[],
 };
 
 #[cfg(test)]
@@ -214,11 +221,15 @@ fn app_builder() -> AppBuilder {
 
 #[cfg(test)]
 fn assemble_modules(builder: AppBuilder) -> AppBuilder {
-    assemble(BAE, builder)
+    assemble(BAE, &bae_prefs::Preferences::default(), builder)
 }
 
-/// Every module of `program`, in order.
-fn assemble(program: Program, mut builder: AppBuilder) -> AppBuilder {
+/// Every module of `program`, in order, and the packs `prefs` have on.
+fn assemble(
+    program: Program,
+    prefs: &bae_prefs::Preferences,
+    mut builder: AppBuilder,
+) -> AppBuilder {
     builder
         .add_module(bae_platform::PlatformModule)
         .add_module(bae_gpu::GpuModule)
@@ -236,6 +247,7 @@ fn assemble(program: Program, mut builder: AppBuilder) -> AppBuilder {
         .add_module(bae_plugin::PluginModule)
         .add_module(shell::ShellModule);
     (program.modules)(&mut builder);
+    packs::add(program.packs, prefs, &mut builder);
     builder
         .add_module(bae_script::ScriptModule)
         // Window ▸ Version History, File ▸ Save Version….
@@ -336,8 +348,9 @@ mod tests {
         let bare = Program {
             product: &bae_platform::BAI,
             modules: |_| {},
+            packs: &[],
         };
-        let mut app = assemble(bare, AppBuilder::new()).build();
+        let mut app = assemble(bare, &Default::default(), AppBuilder::new()).build();
         let workspaces = app.registry::<WorkspacePreset>();
         assert_eq!(workspaces.snapshot().iter().count(), 0);
         let panels = app.registry::<PanelKind>();

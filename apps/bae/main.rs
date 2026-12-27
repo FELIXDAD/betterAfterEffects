@@ -10,12 +10,29 @@ fn main() -> std::process::ExitCode {
         product: &bae_platform::BAE,
         modules: |app| {
             app.add_module(bae_ui_motion::MotionUiModule);
-            #[cfg(feature = "bai")]
-            app.add_module(bae_ui_draw::DrawUiModule);
-            #[cfg(feature = "bpr")]
-            app.add_module(bae_ui_edit::EditUiModule);
-            #[cfg(feature = "bps")]
-            app.add_module(bae_ui_photo::PhotoUiModule);
         },
+        packs: &[
+            #[cfg(feature = "bai")]
+            bae_shell::Pack {
+                product: &bae_platform::BAI,
+                module: |app| {
+                    app.add_module(bae_ui_draw::DrawUiModule);
+                },
+            },
+            #[cfg(feature = "bpr")]
+            bae_shell::Pack {
+                product: &bae_platform::BPR,
+                module: |app| {
+                    app.add_module(bae_ui_edit::EditUiModule);
+                },
+            },
+            #[cfg(feature = "bps")]
+            bae_shell::Pack {
+                product: &bae_platform::BPS,
+                module: |app| {
+                    app.add_module(bae_ui_photo::PhotoUiModule);
+                },
+            },
+        ],
     })
 }

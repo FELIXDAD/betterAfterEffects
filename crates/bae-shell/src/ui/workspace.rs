@@ -456,6 +456,18 @@ impl Workspace {
                 .with_row_buttons(crate::folders::ROW_BUTTONS),
         }
         .with_file_association_unknown()
+        .without_packs(app)
+    }
+
+    /// Without packs in the program there is no page for them.
+    fn without_packs(mut self, app: &bae_app::App) -> Self {
+        if app
+            .resource::<crate::Packs>()
+            .is_none_or(|p| p.0.is_empty())
+        {
+            self.settings = self.settings.without_page(crate::packs::PAGE);
+        }
+        self
     }
 
     /// File Association's buttons wait for the system's answer.
