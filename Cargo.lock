@@ -1105,6 +1105,7 @@ dependencies = [
  "bae-anim",
  "bae-app",
  "bae-color",
+ "bae-edit",
  "bae-interop-ae",
  "bae-interop-ai",
  "bae-interop-edit",
