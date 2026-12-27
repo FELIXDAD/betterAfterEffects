@@ -31,6 +31,8 @@ const WIDE: Vec2 = vec2(1180.0, 560.0);
 const GROUPS: [&str; 3] = ["panels", "dialogs", "preferences"];
 /// egui settles what depends on its own size after a frame or two.
 const FRAMES: usize = 4;
+/// Seconds from one to the next: what fades in is there at the second.
+const STEP: f64 = 0.5;
 
 /// Adds the subcommand.
 #[derive(Debug, Default)]
@@ -353,7 +355,7 @@ impl<'a> Tour<'a> {
 
     /// Draws one frame of `size` points.
     fn frame(&mut self, size: Vec2, events: Vec<egui::Event>, draw: impl FnMut(&mut egui::Ui)) {
-        self.time += 1.0 / 30.0;
+        self.time += STEP;
         let viewport = egui::ViewportInfo {
             native_pixels_per_point: Some(SCALE),
             ..Default::default()

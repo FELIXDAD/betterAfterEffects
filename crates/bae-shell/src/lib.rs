@@ -36,11 +36,11 @@ mod mcp_cli;
 mod misplaced;
 mod model_cli;
 mod pack_cli;
-mod screens;
 mod plugin_failures;
 mod recent;
 #[cfg(test)]
 mod save_roundtrip;
+mod screens;
 mod session;
 #[cfg(test)]
 mod sharing_followups;
