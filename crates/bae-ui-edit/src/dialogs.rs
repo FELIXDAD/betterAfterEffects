@@ -370,7 +370,9 @@ impl DialogSide for Dialogs {
                     )
                 };
                 let edits: Vec<_> = chosen.iter().filter_map(sound).filter_map(one).collect();
-                (!edits.is_empty()).then(|| ())?;
+                if edits.is_empty() {
+                    return None;
+                }
                 does(json!({ "edits": edits }))
             }
             "pr.add_tracks" => {
