@@ -209,3 +209,71 @@ Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。�
 | 滑轨 4 | [2340.67, 260.0, 190.0, 3.33] |
 
 常见颜色依像素数排序为 #191919、#323232、#FFFFFF、#262626、#292929、#0D66D0、#3669AD。
+
+## 画布控制点与模糊工具开关
+
+沿用同一张 1280 × 900 像素测试图和 100% 视图。矩形的左、上、宽、高从截图左上角量。按 B 大于 225、R 小于 158 且 B 比 R 大 80 级以上的像素量蓝边，手柄内部白色不单计。所列为可见边界，拖动命中范围尚未测。
+
+两条实线各有圆点，圆点的中心距为 180 物理像素。两条虚线的亮部在 y = 830 至 831、1370 至 1371 两对物理像素行。白底上横向每 40 个物理像素重复一段，其中 22 个连续像素为 #E4E4E4。实线中部在 y = 1010 至 1011、1190 至 1191，白底上读到 #D9D9D9。
+
+| 样本 | 标记 | 英文对照 | 折算到 100% | 物理像素 |
+| --- | --- | --- | --- | --- |
+| tilt-shift.png | 圆心蓝边 | Pin Outline | 1138.0, 727.33, 13.33, 13.33 | 1707, 1091, 20, 20 |
+| tilt-shift.png | 中心实点 | Center Dot | 1142.67, 732.0, 4.0, 4.0 | 1714, 1098, 6, 6 |
+| tilt-shift.png | 上实线手柄 | Upper Line Handle | 1139.33, 668.67, 10.67, 10.67 | 1709, 1003, 16, 16 |
+| tilt-shift.png | 下实线手柄 | Lower Line Handle | 1139.33, 788.67, 10.67, 10.67 | 1709, 1183, 16, 16 |
+| tilt-shift-wide.png | 圆心蓝边 | Pin Outline | 1001.33, 727.33, 13.33, 13.33 | 1502, 1091, 20, 20 |
+| tilt-shift-wide.png | 中心实点 | Center Dot | 1006.0, 732.0, 4.0, 4.0 | 1509, 1098, 6, 6 |
+| tilt-shift-wide.png | 上实线手柄 | Upper Line Handle | 1002.67, 668.67, 10.67, 10.67 | 1504, 1003, 16, 16 |
+| tilt-shift-wide.png | 下实线手柄 | Lower Line Handle | 1002.67, 788.67, 10.67, 10.67 | 1504, 1183, 16, 16 |
+| tilt-shift-min.png | 圆心蓝边 | Pin Outline | 1138.0, 727.33, 13.33, 12.67 | 1707, 1091, 20, 19 |
+| tilt-shift-min.png | 中心实点 | Center Dot | 1142.67, 732.0, 4.0, 4.0 | 1714, 1098, 6, 6 |
+| tilt-shift-min.png | 上实线手柄 | Upper Line Handle | 1139.33, 668.67, 10.67, 10.67 | 1709, 1003, 16, 16 |
+| tilt-shift-min.png | 下实线手柄 | Lower Line Handle | 1139.33, 788.67, 10.67, 10.67 | 1709, 1183, 16, 16 |
+
+### 模糊工具开关
+
+每档均量到五行右侧的方框。仅当前工具勾选且展开。效果页有散景时，其勾选单独列出。开关矩形为 100% px。
+
+| 样本 | 项目 | 方框 | 状态 |
+| --- | --- | --- | --- |
+| tilt-shift.png | 散景 | 2532.0, 484.67, 13.33, 13.33 | 勾选 |
+| tilt-shift.png | 旋转模糊 | 2532.0, 336.67, 13.33, 12.67 | 未勾选 |
+| tilt-shift.png | 路径模糊 | 2532.0, 309.33, 13.33, 12.67 | 未勾选 |
+| tilt-shift.png | 倾斜偏移 | 2532.0, 166.0, 13.33, 13.33 | 勾选 |
+| tilt-shift.png | 光圈模糊 | 2532.0, 139.33, 13.33, 12.67 | 未勾选 |
+| tilt-shift.png | 场景模糊 | 2532.0, 112.0, 13.33, 12.67 | 未勾选 |
+| tilt-shift-wide.png | 散景 | 2256.67, 484.67, 13.33, 13.33 | 勾选 |
+| tilt-shift-wide.png | 旋转模糊 | 2256.67, 336.67, 13.33, 12.67 | 未勾选 |
+| tilt-shift-wide.png | 路径模糊 | 2256.67, 309.33, 13.33, 12.67 | 未勾选 |
+| tilt-shift-wide.png | 倾斜偏移 | 2256.67, 166.0, 13.33, 13.33 | 勾选 |
+| tilt-shift-wide.png | 光圈模糊 | 2256.67, 139.33, 13.33, 12.67 | 未勾选 |
+| tilt-shift-wide.png | 场景模糊 | 2256.67, 112.0, 13.33, 12.67 | 未勾选 |
+| tilt-shift-min.png | 散景 | 2532.0, 484.67, 13.33, 13.33 | 勾选 |
+| tilt-shift-min.png | 旋转模糊 | 2532.0, 336.67, 13.33, 12.67 | 未勾选 |
+| tilt-shift-min.png | 路径模糊 | 2532.0, 309.33, 13.33, 12.67 | 未勾选 |
+| tilt-shift-min.png | 倾斜偏移 | 2532.0, 166.0, 13.33, 13.33 | 勾选 |
+| tilt-shift-min.png | 光圈模糊 | 2532.0, 139.33, 13.33, 12.67 | 未勾选 |
+| tilt-shift-min.png | 场景模糊 | 2532.0, 112.0, 13.33, 12.67 | 未勾选 |
+
+### 数值、下拉框和开关
+
+保留首次读到每种值和启用状态的截图名。英文为对照译名。范围用例只适用于对应的启用条件。
+
+| 控件 | 英文对照 | 读数 | 启用 | 范围用例 | 样本 |
+| --- | --- | --- | --- | --- | --- |
+| 范围上限 | Light Range Maximum | 255 | 是 | PS-BLURGALLERYRANGE-026 | tilt-shift.png |
+| 范围下限 | Light Range Minimum | 191 | 是 | PS-BLURGALLERYRANGE-025 | tilt-shift.png |
+| 散景颜色 | Bokeh Color | 0% | 是 | PS-BLURGALLERYRANGE-024 | tilt-shift.png |
+| 光源散景 | Light Bokeh | 0% | 是 | PS-BLURGALLERYRANGE-023 | tilt-shift.png |
+| 散景 | Bokeh | 勾选 | 是 | — | tilt-shift.png |
+| 旋转模糊 | Spin Blur | 未勾选 | 是 | — | tilt-shift.png |
+| 路径模糊 | Path Blur | 未勾选 | 是 | — | tilt-shift.png |
+| 扭曲度 | Distortion | 0% | 是 | PS-BLURGALLERYRANGE-022 | tilt-shift.png |
+| 模糊 | Blur | 15 像素 | 是 | PS-BLURGALLERYRANGE-021 | tilt-shift.png |
+| 倾斜偏移 | Tilt-Shift | 勾选 | 是 | — | tilt-shift.png |
+| 光圈模糊 | Iris Blur | 未勾选 | 是 | — | tilt-shift.png |
+| 场景模糊 | Field Blur | 未勾选 | 是 | — | tilt-shift.png |
+| 聚焦 | Focus | 100% | 是 | PS-BLURGALLERYRANGE-020 | tilt-shift.png |
+| 选区出血 | Selection Bleed | 0% | 是 | PS-BLURGALLERYRANGE-019 | tilt-shift.png |
+| 视图缩放 | View Zoom | 100% | 是 | — | tilt-shift.png |
