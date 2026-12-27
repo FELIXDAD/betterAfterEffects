@@ -130,11 +130,8 @@ impl Draw<'_, '_> {
             }
             p.hline(all.x_range(), top, Stroke::new(1.0, color::SEPARATOR));
         }
-        let rows = if works {
-            self.side.rows(self.cx, part)
-        } else {
-            0
-        };
+        // (What is always the same can be there before any of it works.)
+        let rows = self.side.rows(self.cx, part);
         let body = Rect::from_min_max(pos2(all.left(), top), all.max).shrink(1.0);
         let place = egui::UiBuilder::new().max_rect(body).id_salt(id);
         ui.scope_builder(place, |ui| {
@@ -142,7 +139,8 @@ impl Draw<'_, '_> {
             let area = egui::ScrollArea::vertical().auto_shrink(false);
             area.show_rows(ui, ROW, rows, |ui, seen| {
                 for i in seen {
-                    let row = self.side.row(self.cx, part, i);
+                    let mut row = self.side.row(self.cx, part, i);
+                    row.off |= !works;
                     let size = vec2(body.width(), ROW);
                     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
                     if let Some(new) = self.row(ui, (part, id), &columns, (i, &row), rect) {

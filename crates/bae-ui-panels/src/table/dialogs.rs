@@ -179,7 +179,11 @@ impl Side for Draft<'_> {
     }
 
     fn own(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, part: &Part) -> bool {
-        self.works && self.side.own(ui, cx, part, self.values)
+        // (Its picture can be there before any of it works.)
+        if !self.works {
+            ui.disable();
+        }
+        self.side.own(ui, cx, part, self.values)
     }
 
     fn rows(&self, cx: &PanelContext<'_>, part: &Part) -> usize {
