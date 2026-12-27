@@ -26,7 +26,8 @@ WORDS = {
               "File": "文件", "Edit": "编辑", "Type": "文字", "Effect": "效果", "Window": "窗口",
               "Save as Illustrator File...": "存储为 Illustrator 文件...", "Artboards": "画板",
               "Color": "颜色", "Gradient": "渐变", "Stroke": "描边", "Swatches": "色板", "Evening": "傍晚",
-              "Expand": "展开", "Select": "选择"},
+              "Expand": "展开", "Select": "选择", "Fill": "填色", "Export": "导出", "Export As...": "导出为...",
+              "Export Options": "导出选项", "Place...": "置入..."},
     "en": {},
 }
 
@@ -100,28 +101,32 @@ class Walk:
         self.hand.drag(self.canvas(*start), self.canvas(*end))
         self.settle()
 
-    def menu(self, name, line):
-        """Clicks a line of a menu; `False`: it is not there."""
+    def menu(self, name, *lines):
+        """Clicks a line of a menu, or of one in it; `False`: it is not there."""
         # (Some have a letter for Alt after the name.)
         word = self.word(name)
         bar = [n for n in self.seen() if re.fullmatch(re.escape(word) + r"(\(\w\))?", n[0]) and n[4] < 60]
         if not bar:
             print("menu bar:", [n[0] for n in self.seen() if n[4] < 60])
             return False
-        _, left, top, right, bottom = bar[0]
-        self.hand.click(((left + right) / 2, (top + bottom) / 2))
-        time.sleep(1.5)
-        # (With its key after the name.)
-        found = [n for n in self.lines() if n[0].split("\t")[0] == self.word(line)]
-        if found:
-            _, left, top, right, bottom = found[0]
-            self.hand.click(((left + right) / 2, (top + bottom) / 2))
-        else:
-            print("menu:", [n[0] for n in self.lines()][:70])
-            press("Esc")
-            press("Esc")
+        self.click_on(bar[0])
+        for line in lines:
+            time.sleep(1.5)
+            # (With its key after the name.)
+            found = [n for n in self.lines() if n[0].split("\t")[0] == self.word(line)]
+            if not found:
+                print("menu:", [n[0] for n in self.lines()][:70])
+                for _ in range(len(lines) + 1):
+                    press("Esc")
+                self.settle()
+                return False
+            self.click_on(found[-1])
         self.settle()
-        return bool(found)
+        return True
+
+    def click_on(self, seen):
+        _, left, top, right, bottom = seen
+        self.hand.click(((left + right) / 2, (top + bottom) / 2))
 
     def open_panel(self, name):
         return self.menu("Window", name) and bool(self.rect(name))
@@ -259,6 +264,49 @@ def tools(w):
     hand.drag(w.canvas(0.78, 0.72), w.canvas(0.88, 0.88))
     w.settle()
     w.step("shape_builder", paths() == first, f"Shift+M and a drag over two: {paths() - first + 1} is left")
+
+    # Moved, and the same again; letters that become paths; a picture out and in.
+    press("V")
+    w.settle(0.8)
+    hand.click(w.canvas(0.55, 0.40))
+    w.settle()
+    first = w.places()
+    hand.drag(w.canvas(0.55, 0.40), w.canvas(0.56, 0.42))
+    w.settle()
+    second = w.places()
+    press("Ctrl+D")
+    w.settle()
+    third = w.places()
+    w.step("again", len({str(p) for p in (first, second, third)}) == 3, "a drag, and Ctrl+D does it again")
+    groups = w.count("ArtGroup")
+    hand.click(w.middle("Fill") or w.canvas(0.95, 0.95))
+    w.settle()
+    w.step("fill_opens", w.rect("Swatches"), "the square of the fill opens the swatches")
+    press("Esc")
+    texts = w.count("ArtText")
+    press("Ctrl+A")
+    w.settle(0.8)
+    press("Ctrl+Shift+O")
+    w.settle()
+    left, new = w.count("ArtText"), w.count("ArtGroup") - groups
+    w.step("outlines", (left, new) == (0, texts), f"Ctrl+Shift+O: {left} texts, {new} groups more")
+    press("Ctrl+Z")
+    w.settle()
+    picture = os.path.join(w.out, "walk.png")
+    if w.menu("File", "Export", "Export As..."):
+        w.choose(picture)
+        w.step("export_asks", w.rect("Export Options"), "after the file it asks how")
+        press("Enter")
+        until(lambda: os.path.exists(picture), 40, None)
+    w.step("export", os.path.exists(picture), "File > Export > Export As writes a picture")
+    if w.menu("File", "Place..."):
+        w.choose(picture)
+        w.settle()
+        hand.click(w.canvas(0.05, 0.60))
+        w.settle(3)
+    w.step("placed", w.count("ArtImage") == 1, f"File > Place and a click: {w.count('ArtImage')} picture")
+    press("Ctrl+Z")
+    w.settle()
 
     # A guide out of the ruler above, and what is dragged is held by it.
     press("Ctrl+R")
