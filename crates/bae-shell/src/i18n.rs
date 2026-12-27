@@ -347,6 +347,7 @@ const ZH: &[(&str, &str)] = &[
     ),
     (crate::files::STOP_RENDERING, "停止渲染"),
     ("copy", "副本"),
+    ("{name} (converted)", "{name}（已转换）"),
     // Status bar: the kind of GPU
     ("Discrete GPU", "独立显卡"),
     ("Integrated GPU", "集成显卡"),

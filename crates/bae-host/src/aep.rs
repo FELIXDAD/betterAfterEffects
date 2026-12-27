@@ -15,6 +15,8 @@ pub struct AepSource {
     path: PathBuf,
     bytes: Vec<u8>,
     model: Interchange,
+    /// The After Effects before 26 the file is of ("18.4"), until it is saved.
+    older: Option<String>,
 }
 
 pub type AeRead = (AepSource, ImportReport);
@@ -23,6 +25,13 @@ impl AepSource {
     /// The project's file.
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// The older After Effects the file is of ("18.4"). The open project is then one
+    /// of After Effects 26 already and, as there, has no file of its own until it is
+    /// saved to one: the old one stays as it is.
+    pub fn converted(&self) -> Option<&str> {
+        self.older.as_deref()
     }
 }
 
@@ -72,6 +81,7 @@ pub fn load_ae(path: &Path, effects: EffectLookup<'_>) -> anyhow::Result<(Opened
     aep::place_luts(&mut model, path);
     let source = AepSource {
         path: path.to_owned(),
+        older: aep::older(&bytes),
         bytes,
         model,
     };
@@ -165,17 +175,19 @@ fn write_aep_with(
     let mut back = None;
     let mut bytes = match source {
         Some(prev)
-            if prev.model.prims == model.prims
+            if prev.older.is_none()
+                && prev.model.prims == model.prims
                 && prev.model.report.unsupported == model.report.unsupported =>
         {
             prev.bytes.clone()
         }
         _ => {
             ask_plug_ins(stage, &effects);
-            // The changes, put into the file as AE wrote it. Where that
-            // cannot be done, or something of the project is not there
-            // when it is read again, the whole project anew: without what
-            // BAE does not know of the file, but saved.
+            // The changes, put into the file as AE wrote it (one of an older
+            // AE: as AE 26 does). Where that cannot be done, or something of
+            // the project is not there when it is read again, the whole
+            // project anew: without what BAE does not know of the file, but
+            // saved.
             let edited = source.and_then(|prev| {
                 let edited = aep::encode_edits(&prev.bytes, &prev.model, &model, &effects);
                 let whole = edited.map_err(|e| e.to_string()).and_then(|bytes| {
@@ -289,6 +301,7 @@ fn write_aep_with(
         path: path.to_owned(),
         bytes,
         model,
+        older: None,
     };
     Ok((saved, notes))
 }
@@ -1045,6 +1058,7 @@ mod tests {
             bae_interop_ae::open_document_into(&input, &file, &mut project.stage, &|_| None)
                 .unwrap();
             let source = AepSource {
+                older: None,
                 path: file,
                 model: export::export(&project.stage, &Default::default()),
                 bytes,
@@ -1437,6 +1451,70 @@ mod tests {
         assert_eq!(value("wheels", 125), Some(kept(0.5)));
         assert_eq!(value("key", 125), Some(lut("mine 2.cube", 0.25)));
         assert_eq!(value("key", 5).and_then(|v| v.as_f64()), Some(2.));
+    }
+
+    /// A project of an older AE, saved as it is and with a comp more (#2499): a file
+    /// of AE 26 throughout, in another place or, when the user takes the old one's,
+    /// with a copy of that. One from before AE 15 is written anew, and that is said.
+    #[test]
+    fn a_project_of_an_older_ae_is_saved_as_one_of_26() {
+        let fixture = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../crates/bae-interop-ae/tests/aep/ae18.aep.gz"
+        );
+        let mut bytes = Vec::new();
+        let mut packed = flate2::read::GzDecoder::new(std::fs::File::open(fixture).unwrap());
+        std::io::Read::read_to_end(&mut packed, &mut bytes).unwrap();
+        let defs = |m: &str| bae_effects::get(m).map(|b| b.registered_def());
+        let user = bae_model::AuthorId::new("user:test").unwrap();
+        let mut commands = bae_model::CommandRegistry::with_builtins();
+        bae_motion::register_commands(&mut commands);
+        // Of AE 14.0.
+        let mut too_old = bytes.clone();
+        let head = too_old.windows(4).position(|w| w == b"head").unwrap() + 8;
+        too_old[head..head + 8].copy_from_slice(&[0, 0x58, 0, 1, 0x07, 0x30, 0x06, 0x01]);
+        for (file, anew) in [(&bytes, false), (&too_old, true)] {
+            let dir = tempfile::tempdir().unwrap();
+            let old = dir.path().join("Old.aep");
+            std::fs::write(&old, file).unwrap();
+            let (opened, (source, _)) = load_ae(&old, &defs).unwrap();
+            assert!(source.converted().is_some());
+            let (mut project, mut source) = (opened.project, Some(source));
+            let count = |path: &Path| {
+                let saved = std::fs::read(path).unwrap();
+                assert_eq!(aep::older(&saved), None);
+                let (opened, (source, _)) = load_ae(path, &defs).unwrap();
+                assert_eq!(source.converted(), None);
+                bae_motion::query::comps(&opened.project.stage).len()
+            };
+            let as_it_is = dir.path().join("As it is.aep");
+            let comps = bae_motion::query::comps(&project.stage).len();
+            let notes = save_ae(&project, &mut source, &as_it_is).unwrap();
+            assert_eq!(
+                notes.iter().any(|n| n.contains("Old.aep")),
+                anew,
+                "{notes:?}"
+            );
+            assert!(source.as_ref().unwrap().converted().is_none());
+            assert_eq!(count(&as_it_is), comps);
+            assert_eq!(&std::fs::read(&old).unwrap(), file);
+
+            let (_, (again, _)) = load_ae(&old, &defs).unwrap();
+            source = Some(again);
+            let comp =
+                serde_json::json!({"name": "BAE_Check", "width": 320, "height": 180, "fps": 25});
+            commands
+                .execute(&mut project.stage, &user, "comp.create", comp)
+                .unwrap();
+            save_ae(&project, &mut source, &old).unwrap();
+            assert_eq!(count(&old), comps + 1);
+            let copies = std::fs::read_dir(dir.path()).unwrap().flatten();
+            let copy = copies.map(|f| f.path()).find(|p| {
+                let name = p.file_name().unwrap().to_string_lossy();
+                name.starts_with("Old BAE")
+            });
+            assert_eq!(&std::fs::read(copy.expect("a copy")).unwrap(), file);
+        }
     }
 
     /// Changes that cannot be put into the AE file: the project is written

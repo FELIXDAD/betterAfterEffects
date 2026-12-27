@@ -4043,6 +4043,8 @@ impl Shell {
             #[cfg(not(target_os = "macos"))]
             let text_focus = view.egui_ctx.text_edit_focused() || float_typing;
             menu.sync(workspace.keymap(), &cx, text_focus);
+            #[cfg(windows)]
+            win_keys::follow(workspace.keymap());
             menu.sync_recent_presets(resources);
             menu.sync_workspace_titles(workspace);
             // File ▸ Branches ▸ Switch To, when the lines or the edited one changed.

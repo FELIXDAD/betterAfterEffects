@@ -5,15 +5,21 @@
 //! as shortcuts. AE treats F10 as an ordinary key. The event loop's message
 //! hook rewrites F10 pressed without Alt into a plain key message before winit
 //! sees it. Alt released after a wheel gesture must also reach the UI without
-//! entering the menu loop. A bare Alt and menu mnemonics keep their native behavior.
+//! entering the menu loop. A bare Alt and menu mnemonics keep their native behavior,
+//! but for a letter that is a shortcut with Alt ([`follow`]).
 
 #[cfg(windows)]
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use bae_ui::keymap::Keymap;
 
 const WM_KEYDOWN: u32 = 0x0100;
 const WM_KEYUP: u32 = 0x0101;
 const WM_SYSKEYDOWN: u32 = 0x0104;
 const WM_SYSKEYUP: u32 = 0x0105;
+const WM_CHAR: u32 = 0x0102;
+const WM_SYSCHAR: u32 = 0x0106;
 const WM_MOUSEWHEEL: u32 = 0x020A;
 const WM_MOUSEHWHEEL: u32 = 0x020E;
 const VK_MENU: usize = 0x12;
@@ -43,6 +49,45 @@ fn plain(message: u32, wparam: usize, lparam: isize) -> Option<u32> {
     }
 }
 
+/// The letters and digits that are shortcuts with Alt alone, a bit each.
+static WITH_ALT: AtomicU64 = AtomicU64::new(0);
+
+fn bit(c: char) -> u64 {
+    c.to_digit(36).map_or(0, |i| 1 << i)
+}
+
+fn with_alt(keymap: &Keymap) -> u64 {
+    let of = |chord: &bae_ui::keymap::Chord| {
+        let alone = chord.alt && !(chord.command || chord.mac_ctrl || chord.shift);
+        let mut name = chord.key.symbol_or_name().chars();
+        match (alone, name.next(), name.next()) {
+            (true, Some(c), None) => bit(c),
+            _ => 0,
+        }
+    };
+    keymap
+        .bindings
+        .iter()
+        .map(|b| of(&b.chord))
+        .fold(0, |a, b| a | b)
+}
+
+/// The shortcuts are those of `keymap` now. Alt+W is the Roto Brush (AE), and Windows opened the
+/// Window menu besides: where no menu has the letter underlined, the first letter of its name
+/// counts. The first stroke went into closing it.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn follow(keymap: &Keymap) {
+    WITH_ALT.store(with_alt(keymap), Ordering::Relaxed);
+}
+
+/// The plain message for the character of a shortcut with Alt: `DefWindowProc` looks for a menu
+/// with that letter only in a system one.
+fn shortcut(message: u32, wparam: usize, lparam: isize, with_alt: u64) -> Option<u32> {
+    let c = u8::try_from(wparam).ok().map(char::from)?;
+    let is = message == WM_SYSCHAR && lparam & ALT_HELD != 0 && with_alt & bit(c) != 0;
+    is.then_some(WM_CHAR)
+}
+
 /// Whether the current Alt press has been used for scrolling in this window.
 #[derive(Default)]
 struct AltWheel {
@@ -67,6 +112,7 @@ impl AltWheel {
             _ => {}
         }
         plain(message, key, lparam)
+            .or_else(|| shortcut(message, key, lparam, WITH_ALT.load(Ordering::Relaxed)))
     }
 }
 
@@ -202,6 +248,35 @@ mod tests {
         assert_eq!(alt.translate(1, WM_SYSKEYDOWN, VK_MENU, 0), None);
         assert_eq!(alt.translate(2, WM_MOUSEWHEEL, 0, 0), None);
         assert_eq!(alt.translate(1, WM_SYSKEYUP, VK_MENU, 0), None);
+    }
+
+    #[test]
+    fn a_shortcut_with_alt_opens_no_menu_and_the_other_letters_do() {
+        use bae_ui::keymap::Binding;
+        let bindings = [
+            ("Alt+W", "roto"),
+            ("Alt+4", "alpha"),
+            ("Ctrl+Alt+F", "fit"),
+            ("Alt+Shift+E", "other"),
+            ("E", "effects"),
+            ("Alt+F10", "view"),
+        ];
+        let keymap = Keymap::new(
+            "test",
+            bindings
+                .map(|(chord, action)| Binding::new(chord, action))
+                .to_vec(),
+        );
+        let keys = with_alt(&keymap);
+        let press = |c: char, lparam| shortcut(WM_SYSCHAR, c as usize, lparam, keys);
+        for c in ['w', 'W', '4'] {
+            assert_eq!(press(c, ALT_HELD), Some(WM_CHAR), "{c}");
+        }
+        for c in ['f', 'e', 'v', ' ', '-'] {
+            assert_eq!(press(c, ALT_HELD), None, "{c}");
+        }
+        assert_eq!(press('w', 0), None);
+        assert_eq!(shortcut(WM_CHAR, 'w' as usize, ALT_HELD, keys), None);
     }
 
     #[test]

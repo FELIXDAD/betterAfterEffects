@@ -799,9 +799,20 @@ impl Document {
         self.agent_touch.take()
     }
 
-    /// Active file or project folder. Untitled projects have no location.
+    /// Active file or project folder. Untitled projects have no location, nor
+    /// has one of an older After Effects until it is saved ([`Document::converted`]).
     pub fn location(&self) -> Option<&Path> {
-        self.origin().or_else(|| self.project.location())
+        match self.converted() {
+            Some(_) => None,
+            None => self.origin().or_else(|| self.project.location()),
+        }
+    }
+
+    /// The older After Effects the open project's file is of ("18.4"). As in
+    /// After Effects 26, the project is one of 26 from then on: it counts as
+    /// changed, and is saved to another file (Save asks for one).
+    pub fn converted(&self) -> Option<&str> {
+        self.aep.as_ref()?.converted()
     }
 
     /// A top-level field of `project.json` that is not project data (e.g. the
@@ -835,7 +846,12 @@ impl Document {
     /// Nobody else is there ([`Document::is_private`]): what is not in the
     /// project's file, as in any other program.
     pub fn is_dirty(&self) -> bool {
-        let unsaved = || self.lost_on_close || self.project_changed() || self.versions_changed();
+        let unsaved = || {
+            self.lost_on_close
+                || self.converted().is_some()
+                || self.project_changed()
+                || self.versions_changed()
+        };
         if self.is_private() {
             return unsaved();
         }
@@ -1024,12 +1040,30 @@ impl Document {
     }
 
     /// Project name: the file name (the `.aep` it was opened from until it is
-    /// saved), or "Untitled Project".
+    /// saved), or "Untitled Project". One of an older After Effects says that it
+    /// is converted, as there.
     pub fn display_name(&self) -> String {
+        if self.converted().is_some() {
+            let stem = self.origin().and_then(Path::file_stem).unwrap_or_default();
+            return tr("{name} (converted)").replace("{name}", &stem.to_string_lossy());
+        }
         self.location()
             .and_then(|p| p.file_name())
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| tr("Untitled Project").to_owned())
+    }
+
+    /// The name and the folder Save As starts with.
+    pub fn save_name(&self) -> (String, Option<&Path>) {
+        let mut name = self.display_name();
+        if self.location().is_none() {
+            let own = self.converted().map_or("bae", |_| "aep");
+            name = format!("{name}.{own}");
+        }
+        (
+            name,
+            self.origin().or(self.location()).and_then(Path::parent),
+        )
     }
 
     /// The active AE project, if any.
