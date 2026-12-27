@@ -1717,6 +1717,220 @@ fn a_path_is_split_and_cut() {
 }
 
 /// Two squares over each other: what they share is taken out, is one with the rest, goes away.
+/// How much of the drawing each of these covers, in whole points, the largest first.
+fn areas(me: &Person, paths: &Json) -> Vec<i64> {
+    use bae_vector::kurbo::Shape as _;
+    let of = |path: &Json| {
+        let view = me.stage.prim(&p(path)).unwrap();
+        let outline = place::bez_path(&shape::outline(&view).unwrap());
+        let to = place::in_drawing(&me.stage, &p(path));
+        (to * outline).area().abs().round() as i64
+    };
+    let mut all: Vec<i64> = paths.as_array().unwrap().iter().map(of).collect();
+    all.sort_unstable_by(|a, b| b.cmp(a));
+    all
+}
+
+#[test]
+fn an_eraser_takes_areas_away_and_cuts_lines() {
+    let mut me = Person::new("me");
+    let made = me.run("drawing.create", json!({}));
+    let objects = json!([
+        square("square", [0.0, 100.0], 100.0, 1.0),
+        open_path("line", &[&[200.0, 50.0], &[300.0, 50.0]]),
+        square("beside", [400.0, 100.0], 100.0, 1.0),
+    ]);
+    let layer = made["layer"].clone();
+    let new = me.run("art.create", json!({"within": layer, "objects": objects}));
+    let all = new["paths"].clone();
+    let before = me.text();
+    // Down through the square: two of it.
+    let down = json!([[50.0, -20.0], [50.0, 120.0]]);
+    let out = me.run(
+        "art.erase",
+        json!({"objects": all, "points": down, "size": 20.0}),
+    );
+    assert_eq!(areas(&me, &out["paths"]), [4000, 4000]);
+    assert!(out["paths"].as_array().unwrap().contains(&all[0]));
+    assert_eq!(query::artwork(&me.stage, &p(&layer)).len(), 4);
+    let wide = |path: &Json| me.value(path, "stroke:width");
+    assert!(
+        out["paths"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|path| wide(path) == wide(&all[0]))
+    );
+    me.undo();
+    assert_eq!(me.text(), before, "one step");
+    // A dot makes a hole; a flat one is not round.
+    let dot = json!({"objects": all, "points": [[50.0, 50.0]], "size": 20.0});
+    let out = me.run("art.erase", dot);
+    assert_eq!(out["paths"], json!([all[0]]));
+    assert_eq!(areas(&me, &out["paths"]), [10_000 - 314]);
+    me.undo();
+    let flat = json!({"objects": all, "points": [[50.0, 50.0]], "size": 20.0, "roundness": 50.0, "angle": 90.0});
+    let out = me.run("art.erase", flat);
+    assert_eq!(areas(&me, &out["paths"]), [10_000 - 157]);
+    let outline = shape::outline(&me.stage.prim(&p(&all[0])).unwrap()).unwrap();
+    let hole = Outline::new(vec![outline.contours[1].clone()]);
+    let hole = bae_vector::kurbo::Shape::bounding_box(&place::bez_path(&hole));
+    let near = |v: f64, to: f64| (v - to).abs() < 0.05;
+    assert!(
+        near(hole.width(), 10.0) && near(hole.height(), 20.0),
+        "{hole:?}"
+    );
+    me.undo();
+    // A line falls apart where it goes over it.
+    let across = json!([[250.0, 0.0], [250.0, 100.0]]);
+    let out = me.run(
+        "art.erase",
+        json!({"objects": all, "points": across, "size": 20.0}),
+    );
+    let ends: Vec<_> = out["paths"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|path| places(&me, &p(path)))
+        .collect();
+    let near = |v: f64, to: f64| (v - to).abs() < 0.01;
+    assert_eq!(ends.len(), 2);
+    assert!(
+        near(ends[0][0][0][0], 260.0) && near(ends[0][0][1][0], 300.0),
+        "{ends:?}"
+    );
+    assert!(
+        near(ends[1][0][0][0], 200.0) && near(ends[1][0][1][0], 240.0),
+        "{ends:?}"
+    );
+    me.undo();
+    // All of it, in a rectangle.
+    let whole = json!({"objects": all, "area": [-10.0, -10.0, 310.0, 110.0]});
+    assert_eq!(me.run("art.erase", whole)["paths"], json!([]));
+    assert_eq!(me.names(&p(&layer)), "beside");
+    assert!(me.tries("art.erase", json!({"objects": [all[2]]})).is_err());
+    assert_eq!(me.names(&p(&layer)), "beside");
+}
+
+#[test]
+fn a_knife_cuts_from_edge_to_edge() {
+    let mut me = Person::new("me");
+    let made = me.run("drawing.create", json!({}));
+    let objects = json!([
+        square("square", [0.0, 100.0], 100.0, 1.0),
+        open_path("line", &[&[-50.0, 50.0], &[150.0, 50.0]]),
+    ]);
+    let layer = made["layer"].clone();
+    let new = me.run("art.create", json!({"within": layer, "objects": objects}));
+    let all = new["paths"].clone();
+    let before = me.text();
+    let straight = json!([[30.0, -20.0], [30.0, 120.0]]);
+    let out = me.run("art.knife", json!({"objects": all, "points": straight}));
+    assert_eq!(areas(&me, &out["paths"]), [7000, 3000]);
+    let line = me.stage.prim(&p(&all[1])).unwrap();
+    assert_eq!(
+        shape::outline(&line).unwrap().contours.len(),
+        1,
+        "open ones stay"
+    );
+    let both = json!([p(&all[0])]);
+    assert!(
+        bae_draw::commands::knifed(
+            &me.stage,
+            &[p(&both[0])],
+            &[[90.0, -9.0], [90.0, 20.0]],
+            0.5
+        )
+        .is_empty()
+    );
+    me.undo();
+    assert_eq!(me.text(), before, "one step");
+    // By hand: in, out and in again, and no farther than the middle.
+    let wave: Vec<[f64; 2]> = (0..=150)
+        .map(f64::from)
+        .map(|x| {
+            [
+                x - 20.0,
+                50.0 + 60.0 * (x / 150.0 * std::f64::consts::TAU).sin(),
+            ]
+        })
+        .collect();
+    let out = me.run("art.knife", json!({"objects": all, "points": wave}));
+    let areas = areas(&me, &out["paths"]);
+    // (A corner, and two halves.)
+    let whole: i64 = areas.iter().sum();
+    assert!(
+        areas.len() == 3 && areas[2] == 9 && whole >= 9_998,
+        "{areas:?}"
+    );
+    me.undo();
+    let short = json!([[50.0, -20.0], [50.0, 70.0]]);
+    let out = me.run("art.knife", json!({"objects": all, "points": short}));
+    assert_eq!(out["paths"], json!([]));
+    assert_eq!(me.text(), before);
+}
+
+#[test]
+fn stretches_of_paths_go_or_get_smooth() {
+    let mut me = Person::new("me");
+    let made = me.run("drawing.create", json!({}));
+    // A line with a tooth every 10 points, straight at both ends.
+    let teeth: Vec<Vec<f64>> = (0..=40)
+        .map(|i| {
+            let up = (10..=30).contains(&i) && i % 2 == 0;
+            vec![f64::from(i) * 10.0, if up { 6.0 } else { 0.0 }]
+        })
+        .collect();
+    let teeth: Vec<&[f64]> = teeth.iter().map(Vec::as_slice).collect();
+    let objects = json!([
+        open_path("teeth", &teeth),
+        square("square", [0.0, 200.0], 100.0, 1.0)
+    ]);
+    let layer = made["layer"].clone();
+    let new = me.run("art.create", json!({"within": layer, "objects": objects}));
+    let all = new["paths"].clone();
+    let along = json!([[90.0, 3.0], [310.0, 3.0]]);
+    let smooth = json!({"objects": all, "points": along, "reach": 12.0, "error": 2.0});
+    let out = me.run("art.smooth_path", smooth);
+    assert_eq!(out["paths"], json!([all[0]]));
+    let is = &places(&me, &p(&all[0]))[0];
+    assert!(is.len() < 25, "{is:?}");
+    assert_eq!((is[0], is[is.len() - 1]), ([0.0, 0.0], [400.0, 0.0]));
+    let within = is.iter().filter(|at| (120.0..280.0).contains(&at[0]));
+    assert!(within.clone().count() > 0 || is.len() < 20);
+    assert!(
+        within.clone().all(|at| (1.0..5.0).contains(&at[1])),
+        "{is:?}"
+    );
+    // All around a square: a circle nearly.
+    let around = json!([
+        [0.0, 100.0],
+        [100.0, 100.0],
+        [100.0, 200.0],
+        [0.0, 200.0],
+        [0.0, 100.0]
+    ]);
+    let smooth = json!({"objects": [all[1]], "points": around, "reach": 12.0, "error": 1.0});
+    me.run("art.smooth_path", smooth);
+    let (closed, _) = said(&me, &p(&all[1]));
+    let area = areas(&me, &json!([all[1]]))[0];
+    assert!(closed && (9_000..10_000).contains(&area), "{area}");
+    me.undo();
+    // A corner of it is gone.
+    let corner = json!([[100.0, 180.0], [100.0, 200.0], [70.0, 200.0]]);
+    let gone = json!({"objects": [all[1]], "points": corner, "reach": 4.0});
+    let out = me.run("art.erase_path", gone);
+    assert_eq!(out["paths"], json!([all[1]]));
+    let is = &places(&me, &p(&all[1]))[0];
+    assert_eq!(is.len(), 5);
+    let near = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) < 0.01;
+    assert!(
+        near(is[0], [100.0, 176.0]) && near(is[4], [66.0, 200.0]),
+        "{is:?}"
+    );
+    assert!(!said(&me, &p(&all[1])).0);
+}
+
 #[test]
 fn shapes_are_built_of_pieces() {
     let mut me = Person::new("me");

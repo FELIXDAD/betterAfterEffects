@@ -23,26 +23,8 @@ pub struct DivideBelowParams {
 
 /// The paths of a drawing below `path` that are seen and not locked, topmost first.
 fn below(stage: &Stage, path: &PrimPath) -> Vec<PrimPath> {
-    fn go(stage: &Stage, art: &PrimPath, out: &mut Vec<PrimPath>) {
-        let Some(view) = stage.prim(art) else { return };
-        let is = |attr: &str, value: bool| view.value(attr) == Some(&Value::Bool(value));
-        if is("visible", false) || is("locked", true) || is("guide", true) || is("clips", true) {
-            return;
-        }
-        if view.is_a(&PrimType::ART_PATH) {
-            out.push(art.clone());
-        } else if view.value("live:kind").is_none() {
-            for inside in query::artwork(stage, art) {
-                go(stage, &inside, out);
-            }
-        }
-    }
-    let mut out = Vec::new();
-    if let Some(drawing) = query::drawing_of(stage, path) {
-        for layer in query::layers(stage, &drawing) {
-            go(stage, &layer, &mut out);
-        }
-    }
+    let drawing = query::drawing_of(stage, path);
+    let mut out = drawing.map_or(Vec::new(), |d| super::by_hand::loose(stage, &d));
     let at = out.iter().position(|p| p == path);
     at.map_or(Vec::new(), |at| out.split_off(at + 1))
 }

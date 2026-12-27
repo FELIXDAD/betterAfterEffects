@@ -12,6 +12,7 @@ mod hand;
 pub mod letters;
 mod pen;
 pub mod placing;
+mod rub;
 pub mod ruled;
 pub mod select;
 pub mod shapes;
@@ -21,6 +22,7 @@ mod tests;
 mod tiles;
 mod turn;
 pub mod wand;
+mod way;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -87,6 +89,7 @@ pub struct Canvas {
     boards: Boards,
     builder: builder::Builder,
     freehand: freehand::Freehand,
+    rub: rub::Rub,
     pulled: ruled::Pulled,
     gradients: gradients::Gradients,
     letters: Letters,
@@ -122,6 +125,7 @@ impl Canvas {
             boards: Boards::default(),
             builder: builder::Builder::default(),
             freehand: freehand::Freehand::default(),
+            rub: rub::Rub::default(),
             pulled: ruled::Pulled::default(),
             gradients: gradients::Gradients::default(),
             letters: Letters::default(),
@@ -307,6 +311,7 @@ impl Canvas {
             self.shapes.stop();
             self.builder.stop();
             self.freehand.stop();
+            self.rub.stop();
             self.gradients.stop(cx);
             self.pen.stop();
         }
@@ -400,6 +405,11 @@ impl Canvas {
             }
             Tool::Pencil | Tool::Paintbrush if free || self.freehand.is_busy() => {
                 (self.freehand).pointer(ui, cx, response, screen, tool, state);
+            }
+            Tool::Eraser | Tool::Knife | Tool::PathEraser | Tool::Smooth
+                if free || self.rub.is_busy() =>
+            {
+                (self.rub).pointer(ui, cx, response, screen, tool, state);
             }
             Tool::Gradient if free || self.gradients.is_busy() => {
                 (self.gradients).pointer(ui, cx, response, screen, units, state);

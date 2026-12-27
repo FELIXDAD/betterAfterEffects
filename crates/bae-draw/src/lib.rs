@@ -20,6 +20,7 @@ pub mod place;
 pub mod query;
 pub mod scene;
 pub mod shape;
+pub mod stretch;
 pub mod swatches;
 pub mod tones;
 pub mod units;

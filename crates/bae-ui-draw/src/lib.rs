@@ -36,6 +36,7 @@ mod swatches;
 #[cfg(test)]
 mod testing;
 mod tidy;
+mod tool_options;
 mod tools;
 mod type_panels;
 mod windows;
@@ -228,6 +229,7 @@ impl ActionHandler for Views {
                 open::PLACE,
                 save::SAVE,
                 tools::CHOOSE,
+                tool_options::RUN,
                 paint::PAINT,
             ]);
         all.map(str::to_owned).collect()
@@ -254,6 +256,7 @@ impl ActionHandler for Views {
             || export::act(&action.id, &action.params, cx)
             || edits::act(&action.id, cx)
             || effects::act(&action.id, cx)
+            || tool_options::act(&action.id, &action.params, cx)
         {
             // (Done.)
         } else if action.id == paint::PAINT {

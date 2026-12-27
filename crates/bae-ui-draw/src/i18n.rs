@@ -21,6 +21,7 @@ const ALL: &[Words] = &[
     crate::info::ZH,
     crate::layers::ZH,
     crate::links::ZH,
+    crate::tool_options::ZH,
     crate::live::ZH,
     crate::names::ZH,
     crate::open::ZH,

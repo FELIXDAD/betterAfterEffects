@@ -5,6 +5,7 @@ mod align;
 mod art;
 mod artboard;
 mod builder;
+mod by_hand;
 mod colors;
 mod cut;
 mod drawing;
@@ -40,6 +41,7 @@ pub use align::AlignHow;
 pub use art::{ArtChanges, NewArt, NewKind, NewMask, TransformArtParams};
 pub use artboard::{ArtboardLayout, NewArtboard};
 pub use builder::faces;
+pub use by_hand::{knifed, loose};
 pub use drawing::{ColorMode, DrawingOutput};
 pub use effect::NewEffect;
 pub use look::NewItem;
@@ -96,6 +98,10 @@ pub fn register_commands(to: &mut CommandRegistry) -> Result<(), CommandError> {
     to.register(paths::MakeCompound)?;
     to.register(paths::ReleaseCompound)?;
     to.register(cut::DivideBelow)?;
+    to.register(by_hand::EraseArt)?;
+    to.register(by_hand::KnifeArt)?;
+    to.register(by_hand::ErasePath)?;
+    to.register(by_hand::SmoothPath)?;
     to.register(cut::OutlineStroke)?;
     // Covers in part: `ai:menu/OffsetPath v23`: not of open paths as Illustrator, not compared with it yet
     to.register(pathfinder::OffsetPath)?;
