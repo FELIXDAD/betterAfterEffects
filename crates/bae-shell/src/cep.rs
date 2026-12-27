@@ -323,7 +323,7 @@ pub fn install(app: &mut AppBuilder) {
             )
             .params(open_params(&key, &extension))
             .order(order as i32)
-            .workspace(bae_ui_motion::menus::WORKSPACE);
+            .workspace(bae_ui::workspace::MOTION);
             menu.replace(owner.clone(), format!("menu.window.{key}"), Arc::new(item))
                 .expect("valid menu id");
         }

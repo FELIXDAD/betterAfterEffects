@@ -173,12 +173,14 @@ impl Workspace {
 
     /// `cargo build --release -p bae --locked [--target <triple>]`.
     pub fn build_release_app(&self, target: &Target) -> Result<()> {
-        self.build_release(target, APP_PACKAGE)
+        self.build_release(target, APP_PACKAGE, None)
     }
 
-    /// [`Self::build_release_app`] of the program `package`.
-    pub fn build_release(&self, target: &Target, package: &str) -> Result<()> {
+    /// [`Self::build_release_app`] of the program `package`; of the day `trial`, it is a package
+    /// to try and knows it (`bae_platform::trial`).
+    pub fn build_release(&self, target: &Target, package: &str, trial: Option<&str>) -> Result<()> {
         let mut cmd = self.cargo();
+        cmd.env("BAE_TRIAL", trial.unwrap_or_default());
         cmd.args([
             "build",
             "--release",

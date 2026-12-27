@@ -3,17 +3,31 @@
 use std::sync::Arc;
 
 pub use bae_effects::registries::{
-    EffectRegistries, ae_params, clip_only, definition, global, param_position, registries,
+    EffectRegistries, ae_params, chinese, clip_only, definition, global, param_label,
+    param_label_of, param_position, registries,
 };
 use bae_model::{PrimPath, Stage};
 use bae_motion::effect::{effects_of, layer_of_effect};
 
 use crate::presets::{Parts, PresetSource};
 
+pub mod manager;
 mod names;
 
 pub use bae_catalog::AeEffect;
 pub use names::*;
+
+/// Puts the effect `match_name` on what is selected.
+pub const APPLY: &str = "motion.effect.apply";
+
+/// The category an effect is listed under: a plug-in may name none.
+pub fn listed_category(category: &str) -> &str {
+    if category.trim().is_empty() {
+        "Uncategorized"
+    } else {
+        category
+    }
+}
 
 /// What an entry of the Effects panel is.
 #[derive(Clone, Debug, PartialEq, Eq)]

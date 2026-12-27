@@ -4,6 +4,7 @@
 //! applies them is the craft's.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -13,6 +14,10 @@ use bae_ui::tr;
 use serde::{Deserialize, Serialize};
 
 pub mod builtins;
+
+/// Action: Apply Recently Used Animation Preset (AE: Cmd+Opt+Shift+F, the
+/// newest of Animation ▸ Recent Animation Presets); `{"index": 1}`: an older one.
+pub const LAST: &str = "motion.anim.recent_animation_preset";
 
 /// Extension of BAE's preset files.
 pub const EXTENSION: &str = "baepreset";
@@ -237,25 +242,6 @@ impl PresetIndex {
     /// Lists both folders again (on the caller's thread).
     pub fn scan(&self) {
         loop {
-            // After Effects' folder is only listed, never written to, and
-            // once: it does not change while BAE runs.
-            let looked = std::mem::replace(&mut self.state.lock().unwrap().looked, true);
-            if !looked {
-                let found = (self.find_ae)().map(|(app, folder)| AePresets {
-                    app,
-                    entries: list(&folder)
-                        .into_iter()
-                        .map(|(folder, name, path)| IndexedPreset {
-                            folder,
-                            name,
-                            path,
-                            effect: None,
-                            stamp: None,
-                        })
-                        .collect(),
-                });
-                self.state.lock().unwrap().ae = found;
-            }
             let previous = self.entries();
             let entries = list(&self.folder)
                 .into_iter()
@@ -282,9 +268,33 @@ impl PresetIndex {
                     })
                 })
                 .collect();
+            {
+                let mut state = self.state.lock().unwrap();
+                state.entries = entries;
+                state.scanned = Some(Instant::now());
+            }
+            bae_gpu::warm_up::request_redraw();
+            // After Effects' folder is only listed, never written to, and
+            // once: it does not change while BAE runs. (After the user's own:
+            // one that was added may be on a server that is away.)
+            let looked = std::mem::replace(&mut self.state.lock().unwrap().looked, true);
+            if !looked {
+                let found = (self.find_ae)().map(|(app, folder)| AePresets {
+                    app,
+                    entries: list(&folder)
+                        .into_iter()
+                        .map(|(folder, name, path)| IndexedPreset {
+                            folder,
+                            name,
+                            path,
+                            effect: None,
+                            stamp: None,
+                        })
+                        .collect(),
+                });
+                self.state.lock().unwrap().ae = found;
+            }
             let mut state = self.state.lock().unwrap();
-            state.entries = entries;
-            state.scanned = Some(Instant::now());
             if !std::mem::take(&mut state.refresh_again) {
                 state.busy = false;
                 break;
@@ -392,6 +402,79 @@ impl PresetSource {
     }
 }
 
+/// How many presets Animation ▸ Recent Animation Presets lists (AE 26.2:
+/// "Number of Favorite Menu Entries" = 20).
+const RECENT_KEPT: usize = 20;
+
+/// The presets applied last, newest first, kept across sessions as AE keeps
+/// them in its preferences.
+pub struct RecentPresets {
+    file: PathBuf,
+    list: Mutex<Vec<PresetSource>>,
+    generation: AtomicU64,
+}
+
+impl RecentPresets {
+    pub fn note(&self, source: &PresetSource) {
+        let mut list = self.list.lock().unwrap();
+        list.retain(|s| s != source);
+        list.insert(0, source.clone());
+        list.truncate(RECENT_KEPT);
+        let written = self
+            .file
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::write(&self.file, serde_json::to_vec(&*list)?));
+        if let Err(error) = written {
+            tracing::debug!("recent presets: {error}");
+        }
+        self.generation.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn get(&self, index: usize) -> Option<PresetSource> {
+        self.list.lock().unwrap().get(index).cloned()
+    }
+
+    /// Bumped by every change (the menu bar refreshes the submenu then).
+    pub fn generation(&self) -> u64 {
+        self.generation.load(Ordering::Relaxed)
+    }
+
+    /// The submenu's items, newest first.
+    pub fn names(&self) -> Vec<String> {
+        self.list
+            .lock()
+            .unwrap()
+            .iter()
+            .map(PresetSource::name)
+            .collect()
+    }
+}
+
+impl RecentPresets {
+    /// The list saved in `file` (leaving out files that are gone).
+    pub fn load(file: PathBuf) -> Self {
+        let list: Vec<PresetSource> = std::fs::read(&file)
+            .ok()
+            .and_then(|data| bae_model::read_json(&data).ok())
+            .unwrap_or_default();
+        let list = list
+            .into_iter()
+            .filter(|s| !matches!(s, PresetSource::File(path) if !path.exists()))
+            .collect();
+        Self {
+            file,
+            list: Mutex::new(list),
+            generation: AtomicU64::new(0),
+        }
+    }
+}
+
+/// Loads the recent presets saved in `file` (shell start-up).
+pub fn register_recent_presets(app: &mut bae_app::App, file: PathBuf) {
+    app.insert_resource(Arc::new(RecentPresets::load(file)));
+}
+
 /// The alert listing what an AE preset brings that BAE cannot apply yet.
 const SKIPPED: &str = "BAE cannot apply these parts of the preset yet, so they were left out:";
 /// The alert listing what an AE preset sets that BAE keeps but does not use.
@@ -446,5 +529,26 @@ mod tests {
         let back = read(&path).unwrap();
         assert_eq!(back.effects[0].match_name, "ADBE Gaussian Blur 2");
         let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+#[cfg(test)]
+mod recent_tests {
+    use super::*;
+
+    /// AE 26.2: newest first, a preset applied again moves to the top, 20 kept.
+    #[test]
+    fn recent_presets_are_newest_first_once_each_twenty_at_most() {
+        let dir = tempfile::tempdir().unwrap();
+        let recent = RecentPresets::load(dir.path().join("recent.json"));
+        let builtin = |n: usize| PresetSource::Builtin(format!("Preset {n}"));
+        for n in 0..25 {
+            recent.note(&builtin(n));
+        }
+        recent.note(&builtin(10));
+        let names = recent.names();
+        assert_eq!(names.len(), RECENT_KEPT);
+        assert_eq!(names[..3], ["Preset 10", "Preset 24", "Preset 23"]);
+        assert_eq!(names.iter().filter(|n| *n == "Preset 10").count(), 1);
     }
 }

@@ -144,6 +144,7 @@ fn identity(stage: &Stage, item: &PrimPath) -> Option<String> {
         &[
             "alpha_mode",
             "premultiply_color",
+            "color_space",
             "frame_rate",
             "pixel_aspect",
             "loop",

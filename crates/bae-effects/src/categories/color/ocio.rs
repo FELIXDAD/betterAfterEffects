@@ -6,7 +6,16 @@ use bae_model::{EffectDef, ParamKind};
 use bae_render::{EffectParams, RenderError};
 use std::sync::OnceLock;
 
-static SPACES: [bae_color::ColorSpace; 26] = builtin::ALL;
+/// The menu's spaces. (HLG is light of the scene here, as it always was.)
+static SPACES: std::sync::LazyLock<[bae_color::ColorSpace; 26]> = std::sync::LazyLock::new(|| {
+    builtin::ALL.map(|s| match s == builtin::REC2100_HLG {
+        true => bae_color::ColorSpace {
+            name: s.name,
+            ..builtin::REC2100_HLG_SCENE
+        },
+        false => s,
+    })
+});
 fn config() -> Result<Option<&'static Config>, RenderError> {
     static CONFIG: OnceLock<Result<Option<Config>, String>> = OnceLock::new();
     CONFIG

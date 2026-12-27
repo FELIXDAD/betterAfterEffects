@@ -273,6 +273,84 @@ impl Drop for SaveOnExit {
     }
 }
 
+/// The effects registered: which file each is from, and the file as it was then.
+#[derive(Clone, Default)]
+pub struct Known(Arc<Mutex<BTreeMap<String, Source>>>);
+
+/// A file, which of its effects, and its size and time.
+type Source = (PathBuf, u32, (u64, u64));
+
+impl Known {
+    fn source(of: &Installed) -> Source {
+        (of.path.clone(), of.effect, stamp(&of.path))
+    }
+
+    /// Takes the effects that are not in `found` any more out of the registries; how many.
+    fn drop_missing(&self, registries: &AppEffectRegistries, found: &[Installed]) -> usize {
+        let names: std::collections::HashSet<&str> = (found.iter())
+            .map(|f| f.descriptor.match_name.as_str())
+            .collect();
+        let mut known = self.0.lock();
+        let before = known.len();
+        known.retain(|name, _| {
+            // (BAE's own effect is behind these.)
+            if names.contains(name.as_str()) || PLUGIN_FIRST.contains(&name.as_str()) {
+                return true;
+            }
+            let id = registry_id(name);
+            registries.definitions.unregister(&id);
+            registries.effects.unregister(&id);
+            false
+        });
+        before - known.len()
+    }
+
+    /// Whether that very effect is registered.
+    fn has(&self, found: &Installed) -> bool {
+        let known = self.0.lock();
+        known.get(found.descriptor.match_name.as_str()) == Some(&Self::source(found))
+    }
+}
+
+/// What [`search_again`] changed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Changes {
+    /// Effects that are new, or from another file or version now.
+    pub found: usize,
+    /// Effects whose plug-in is not there any more.
+    pub gone: usize,
+}
+
+/// [`register_installed`] once more: what is in `known` as it is now stays untouched, what is
+/// gone goes.
+pub(crate) fn search_again(
+    registries: &AppEffectRegistries,
+    notices: &Notices,
+    runner_exe: &Path,
+    cache_file: &CacheFile,
+    folders: &[PathBuf],
+    known: &Known,
+) -> Changes {
+    // (Whoever writes a project waits for what is being read now.)
+    let (pending, registering) = bae_app::PendingRegistrations::start();
+    pending.publish();
+    let describe = describer(runner_exe, false);
+    let (done, gone) = register_known(
+        registries,
+        notices,
+        runner_exe,
+        cache_file,
+        scan(folders),
+        registering,
+        describe,
+        known,
+    );
+    Changes {
+        found: done.effects,
+        gone,
+    }
+}
+
 /// Finds the effects in `folders`, describes those not in the cache at
 /// `cache_file` (or described by another build of `runner_exe`) with
 /// `runner_exe`, and registers them. Publish the PiPL index before starting
@@ -291,26 +369,60 @@ pub fn register_installed(
     registering: bae_app::Registering,
     background: bool,
 ) -> Registered {
-    let runner = runner_exe.to_owned();
-    register_with(
+    let known = Known::default();
+    register_first(
+        registries,
+        notices,
+        runner_exe,
+        cache_file,
+        folders,
+        registering,
+        background,
+        &known,
+    )
+}
+
+/// [`register_installed`], for a search that comes after it ([`search_again`]).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn register_first(
+    registries: &AppEffectRegistries,
+    notices: &Notices,
+    runner_exe: &Path,
+    cache_file: &CacheFile,
+    folders: &[PathBuf],
+    registering: bae_app::Registering,
+    background: bool,
+    known: &Known,
+) -> Registered {
+    let describe = describer(runner_exe, background);
+    register_known(
         registries,
         notices,
         runner_exe,
         cache_file,
         scan(folders),
         registering,
-        Box::new(move |path, wanted| {
-            let start = std::time::Instant::now();
-            let result = Runner::start_for(&runner, path).and_then(|mut r| {
-                if background && !wanted {
-                    r.stay_in_background(bae_platform::process::lower_priority);
-                }
-                r.describe(path)
-            });
-            tracing::debug!(file = ?path.file_name(), elapsed = ?start.elapsed(), "AE plug-in describe");
-            result
-        }),
+        describe,
+        known,
     )
+    .0
+}
+
+/// Reads files' effects with `runner_exe`; with little priority in the `background`, where
+/// nobody waits for them.
+fn describer(runner_exe: &Path, background: bool) -> Describe {
+    let runner = runner_exe.to_owned();
+    Box::new(move |path, wanted| {
+        let start = std::time::Instant::now();
+        let result = Runner::start_for(&runner, path).and_then(|mut r| {
+            if background && !wanted {
+                r.stay_in_background(bae_platform::process::lower_priority);
+            }
+            r.describe(path)
+        });
+        tracing::debug!(file = ?path.file_name(), elapsed = ?start.elapsed(), "AE plug-in describe");
+        result
+    })
 }
 
 /// What a runner says a plug-in file's effects set up.
@@ -323,8 +435,9 @@ type Describe = Box<dyn Fn(&Path, bool) -> Described + Send + Sync>;
 /// Plug-in files described at a time.
 const AT_ONCE: usize = 2;
 
-/// [`register_installed`], reading files with `describe`.
-fn register_with(
+/// [`register_installed`], reading files with `describe`; and how many effects are gone.
+#[allow(clippy::too_many_arguments)]
+fn register_known(
     registries: &AppEffectRegistries,
     notices: &Notices,
     runner_exe: &Path,
@@ -332,7 +445,8 @@ fn register_with(
     found: Found,
     registering: bae_app::Registering,
     describe: Describe,
-) -> Registered {
+    known: &Known,
+) -> (Registered, usize) {
     let Found {
         effects: mut found,
         skipped,
@@ -374,13 +488,13 @@ fn register_with(
         }
     };
     let others = general.len() != cache.general.len();
-    let known = |path: PathBuf| {
+    let as_known = |path: PathBuf| {
         let stamp = stamp(&path);
         let known = cache.general.get(&path).filter(|f| f.stamp == stamp);
         let names = known.and_then(|f| f.names.clone());
         (known.is_some(), path, GeneralFile { stamp, names })
     };
-    let general: Vec<_> = general.into_iter().map(known).collect();
+    let general: Vec<_> = general.into_iter().map(as_known).collect();
     if others || general.iter().any(|(same, ..)| !same) {
         let lacks =
             |e: &Result<EffectInfo, String>| e.as_ref().is_err_and(|e| e.contains(NOT_PROVIDED));
@@ -406,6 +520,8 @@ fn register_with(
             Err(e) => done.problems.push(e),
         }
     }
+    let gone = known.drop_missing(registries, &found);
+    found.retain(|f| !known.has(f));
     let mut files: BTreeMap<PathBuf, Vec<Installed>> = BTreeMap::new();
     for f in found {
         files.entry(f.path.clone()).or_default().push(f);
@@ -421,7 +537,7 @@ fn register_with(
             .is_none_or(|file| file.stamp != stamp(path))
     };
     files.sort_by_cached_key(|(path, _)| unread(path));
-    let known = files.partition_point(|(path, _)| !unread(path));
+    let read = files.partition_point(|(path, _)| !unread(path));
     let learned = Arc::new(crate::learned::Learned::load(
         cache_file.path.with_file_name("aex-learned.json"),
     ));
@@ -434,13 +550,14 @@ fn register_with(
         learned,
         general: plugins,
         done: Mutex::new(done),
+        known: known.clone(),
     });
     cache_file
         .active
         .set(Arc::downgrade(&scan))
         .expect("one scan per cache file");
     // Known ones that are not in the menus yet.
-    let left = Arc::new(AtomicUsize::new(known));
+    let left = Arc::new(AtomicUsize::new(read));
     let entries = files.into_iter().enumerate().map(|(at, (path, effects))| {
         let names = effects
             .iter()
@@ -449,16 +566,16 @@ fn register_with(
         let (scan, left) = (scan.clone(), left.clone());
         (names, move |wanted| {
             scan.register_file(path, effects, wanted);
-            if at < known {
+            if at < read {
                 left.fetch_sub(1, Ordering::Release);
             }
         })
     });
     registering.run_paced(entries, AT_ONCE, |at| {
-        at >= known && (left.load(Ordering::Acquire) > 0 || bae_gpu::warm_up::user_is_busy())
+        at >= read && (left.load(Ordering::Acquire) > 0 || bae_gpu::warm_up::user_is_busy())
     });
     cache_file.save();
-    std::mem::take(&mut *scan.done.lock())
+    (std::mem::take(&mut *scan.done.lock()), gone)
 }
 
 /// Lists the effects there are for a plug-in that asks for all: BAE's own and those of the
@@ -545,6 +662,7 @@ struct Scan {
     learned: Arc<crate::learned::Learned>,
     general: Arc<General>,
     done: Mutex<Registered>,
+    known: Known,
 }
 
 impl Scan {
@@ -680,6 +798,8 @@ impl Scan {
             ) {
                 Ok(true) => {
                     tracing::debug!("AE plug-in effect {name} registered");
+                    let source = Known::source(&installed);
+                    self.known.0.lock().insert(name.to_owned(), source);
                     let mut done = self.done.lock();
                     done.effects += 1;
                     if installed.in_ae {
@@ -870,6 +990,99 @@ mod dialog_test;
 mod tests {
     use super::*;
 
+    /// A first search, with `describe` instead of a runner.
+    fn first_with(
+        registries: &AppEffectRegistries,
+        notices: &Notices,
+        runner_exe: &Path,
+        cache_file: &CacheFile,
+        found: Found,
+        registering: bae_app::Registering,
+        describe: Describe,
+    ) -> Registered {
+        let known = Known::default();
+        register_known(
+            registries,
+            notices,
+            runner_exe,
+            cache_file,
+            found,
+            registering,
+            describe,
+            &known,
+        )
+        .0
+    }
+
+    /// Searching again registers what is new or changed, takes away what is gone, and leaves
+    /// the rest alone: the open project goes on with it.
+    #[test]
+    fn searching_again_touches_only_what_changed() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        let file = |name: &str, version: u32| {
+            let path = root.join(format!("{name}.plugin"));
+            let _ = std::fs::remove_dir_all(&path);
+            bae_aex_host::testing::effect_bundle(&path, name, name, version);
+            let file = bae_aex_host::binary::read_plugin(&path).unwrap();
+            Installed {
+                path,
+                effect: 0,
+                descriptor: file.effects[0].clone(),
+                in_ae: false,
+            }
+        };
+        let runner = root.join("runner");
+        std::fs::write(&runner, "1").unwrap();
+        let registries = AppEffectRegistries {
+            definitions: Arc::new(bae_app::Registry::default()),
+            effects: Arc::new(bae_app::Registry::default()),
+        };
+        let (known, asked) = (Known::default(), Arc::new(AtomicUsize::new(0)));
+        let search = |found: &[Installed]| {
+            let asked = asked.clone();
+            let describe = move |path: &Path, _: bool| {
+                asked.fetch_add(1, Ordering::Relaxed);
+                let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+                Ok(vec![Ok(EffectInfo {
+                    match_name: name.clone(),
+                    name,
+                    category: "Test".into(),
+                    caps: bae_aex_host::caps::EffectCaps::default(),
+                    params: Vec::new(),
+                    options_button: None,
+                    idle: false,
+                })])
+            };
+            let (done, gone) = register_known(
+                &registries,
+                &Notices::default(),
+                &runner,
+                &CacheFile::new(root.join("cache.json")),
+                found.to_vec().into(),
+                bae_app::PendingRegistrations::start().1,
+                Box::new(describe),
+                &known,
+            );
+            assert_eq!(done.problems, Vec::<String>::new());
+            (done.effects, gone)
+        };
+        let effect = |name: &str| registries.effects.get(&registry_id(name));
+        let (stays, goes) = (file("Stays", 1), file("Goes", 1));
+        assert_eq!(search(&[stays.clone(), goes.clone()]), (2, 0));
+        let before = effect("Stays").unwrap();
+        assert_eq!(search(&[stays.clone(), goes]), (0, 0));
+        assert_eq!(search(&[stays.clone(), file("New", 1)]), (1, 1));
+        assert!(effect("Goes").is_none() && effect("New").is_some());
+        assert!(Arc::ptr_eq(&before, &effect("Stays").unwrap()));
+        assert_eq!(asked.load(Ordering::Relaxed), 3);
+        // Another version in the same place.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let stays = file("Stays", 2);
+        assert_eq!(search(std::slice::from_ref(&stays)), (1, 1));
+        assert!(!Arc::ptr_eq(&before, &effect("Stays").unwrap()));
+    }
+
     /// An unrelated file is still loading when the user exits. The effect
     /// requested by the project should already be available next start,
     /// even if that earlier file blocks again.
@@ -911,7 +1124,7 @@ mod tests {
         std::thread::scope(|scope| {
             let files = found.clone();
             scope.spawn(|| {
-                register_with(
+                first_with(
                     &first,
                     &Notices::default(),
                     &runner,
@@ -941,7 +1154,7 @@ mod tests {
             drop(on_exit);
             let second = registries();
             let definitions = second.definitions.clone();
-            let done = register_with(
+            let done = first_with(
                 &second,
                 &Notices::default(),
                 &runner,
@@ -1003,7 +1216,7 @@ mod tests {
             definitions: Arc::new(bae_app::Registry::default()),
             effects: Arc::new(bae_app::Registry::default()),
         };
-        let done = register_with(
+        let done = first_with(
             &registries,
             &notices,
             &runner,
@@ -1058,7 +1271,7 @@ mod tests {
         };
         std::fs::write(&cache, serde_json::to_vec(&noted).unwrap()).unwrap();
         let notices = Notices::default();
-        let done = register_with(
+        let done = first_with(
             &AppEffectRegistries {
                 definitions: Arc::new(bae_app::Registry::default()),
                 effects: Arc::new(bae_app::Registry::default()),
@@ -1097,7 +1310,7 @@ mod tests {
         let start = || {
             let notices = Notices::default();
             let counted = reads.clone();
-            register_with(
+            first_with(
                 &AppEffectRegistries {
                     definitions: Arc::new(bae_app::Registry::default()),
                     effects: Arc::new(bae_app::Registry::default()),
@@ -1167,7 +1380,7 @@ mod tests {
                 effects: Arc::new(bae_app::Registry::default()),
             };
             let counted = reads.clone();
-            let done = register_with(
+            let done = first_with(
                 &registries,
                 &Notices::default(),
                 &runner,
@@ -1219,7 +1432,7 @@ mod tests {
                 definitions: Arc::new(bae_app::Registry::default()),
                 effects: Arc::new(bae_app::Registry::default()),
             };
-            let done = register_with(
+            let done = first_with(
                 &registries,
                 &notices,
                 &runner,

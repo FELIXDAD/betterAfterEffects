@@ -141,186 +141,223 @@
       "controls": [
         {
           "label": "打印预设",
+          "english": "Print Preset",
           "rect": [360.67, 52.0, 290.0, 21.33],
           "value": "默认 Web / 视频 / 移动设备"
         },
         {
           "label": "存储预设图案",
+          "english": "Save preset icon",
           "rect": [661.33, 58.0, 14.67, 12.67],
           "value": "亮"
         },
         {
           "label": "打印机",
+          "english": "Printer",
           "rect": [360.67, 83.33, 290.0, 20.67],
           "value": "本地 PDF 打印驱动"
         },
         {
           "label": "PPD",
+          "english": "PPD",
           "rect": [360.67, 114.0, 290.0, 20.67],
           "value": "空，灰"
         },
         {
           "label": "分类列表",
+          "english": "Category list",
           "rect": [24.67, 157.33, 200.0, 120.0],
           "value": "常规选中"
         },
         {
           "label": "介质预览",
+          "english": "Media preview",
           "rect": [40.67, 291.33, 167.33, 236.67],
           "value": "白纸，图稿部分裁切"
         },
         {
           "label": "翻页行",
+          "english": "Page navigation",
           "rect": [31.33, 540.0, 186.67, 21.33],
           "value": "1 / 1，灰"
         },
         {
           "label": "文档、介质尺寸",
+          "english": "Document and media size",
           "rect": [46.0, 566.67, 163.33, 26.67],
           "value": "两行"
         },
         {
           "label": "份数",
+          "english": "Copies",
           "rect": [360.67, 184.0, 52.0, 21.33],
           "value": "1，全选"
         },
         {
           "label": "拼版",
+          "english": "Collate",
           "rect": [423.33, 188.0, 12.0, 12.0],
           "value": "关，灰"
         },
         {
           "label": "逆页序打印",
+          "english": "Reverse Order",
           "rect": [500.67, 188.0, 12.0, 12.0],
           "value": "关"
         },
         {
           "label": "全部页面",
+          "english": "All Pages",
           "rect": [361.33, 219.33, 12.67, 12.67],
           "value": "选中，灰"
         },
         {
           "label": "范围",
+          "english": "Range",
           "rect": [474.0, 219.33, 13.33, 13.33],
           "value": "未选，灰"
         },
         {
           "label": "范围框",
+          "english": "Range field",
           "rect": [550.0, 215.33, 68.67, 20.67],
           "value": "空，灰"
         },
         {
           "label": "忽略画板",
+          "english": "Ignore Artboards",
           "rect": [361.33, 247.33, 12.0, 12.0],
           "value": "关"
         },
         {
           "label": "跳过空白画板",
+          "english": "Skip Blank Artboards",
           "rect": [500.67, 247.33, 12.0, 12.0],
           "value": "关，灰"
         },
         {
           "label": "介质大小",
+          "english": "Media Size",
           "rect": [360.67, 273.33, 180.67, 20.67],
           "value": "由驱动程序定义"
         },
         {
           "label": "宽度",
+          "english": "Width",
           "rect": [360.67, 304.0, 78.0, 21.33],
           "value": "595.32 pt，灰"
         },
         {
           "label": "高度",
+          "english": "Height",
           "rect": [507.33, 304.0, 78.0, 21.33],
           "value": "841.92 pt，灰"
         },
         {
           "label": "自动旋转",
+          "english": "Auto Rotate",
           "rect": [361.33, 339.33, 12.0, 12.0],
           "value": "开"
         },
         {
           "label": "四种取向",
+          "english": "Four orientations",
           "rect": [486.0, 334.67, 99.33, 24.67],
           "value": "灰"
         },
         {
           "label": "横向",
+          "english": "Landscape",
           "rect": [361.33, 370.0, 12.0, 12.0],
           "value": "关，灰"
         },
         {
           "label": "打印图层",
+          "english": "Print Layers",
           "rect": [331.33, 436.67, 240.67, 20.67],
           "value": "可见图层和可打印图层"
         },
         {
           "label": "位置",
+          "english": "Position",
           "rect": [331.33, 468.0, 19.33, 19.33],
           "value": "九点，中心高亮"
         },
         {
           "label": "X",
+          "english": "X",
           "rect": [396.67, 467.33, 64.67, 20.67],
           "value": "−62.34 pt"
         },
         {
           "label": "Y",
+          "english": "Y",
           "rect": [507.33, 467.33, 64.67, 20.67],
           "value": "−179.04，单位尾部被截"
         },
         {
           "label": "缩放",
+          "english": "Scale",
           "rect": [331.33, 498.67, 240.67, 20.67],
           "value": "不要缩放"
         },
         {
           "label": "重叠",
+          "english": "Overlap",
           "rect": [641.33, 498.67, 83.33, 20.67],
           "value": "0 pt，灰"
         },
         {
           "label": "宽度缩放",
+          "english": "Width scale",
           "rect": [458.67, 529.33, 78.0, 20.67],
           "value": "100，灰"
         },
         {
           "label": "联动",
+          "english": "Link values",
           "rect": [546.0, 529.33, 26.0, 26.0],
           "value": "灰"
         },
         {
           "label": "高度缩放",
+          "english": "Height scale",
           "rect": [641.33, 529.33, 78.0, 20.67],
           "value": "100，灰"
         },
         {
           "label": "平铺范围",
+          "english": "Tile range",
           "rect": [332.67, 563.33, 12.0, 12.0],
           "value": "关，灰"
         },
         {
           "label": "平铺范围框",
+          "english": "Tile range field",
           "rect": [434.0, 559.33, 78.67, 20.67],
           "value": "空，灰"
         },
         {
           "label": "设置",
+          "english": "Settings",
           "rect": [22.67, 620.0, 92.0, 26.0],
           "value": "描边"
         },
         {
           "label": "完成",
+          "english": "Done",
           "rect": [438.0, 620.0, 92.67, 26.0],
           "value": "描边"
         },
         {
           "label": "打印",
+          "english": "Print",
           "rect": [545.33, 620.0, 92.0, 26.0],
           "value": "粗描边"
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "rect": [642.0, 620.0, 92.67, 26.0],
           "value": "描边"
         }
@@ -423,71 +460,85 @@
       "controls": [
         {
           "label": "所有印刷标记",
+          "english": "All Printer’s Marks",
           "rect": [247.33, 210.0, 12.0, 12.0],
           "value": "关"
         },
         {
           "label": "裁切标记",
+          "english": "Trim Marks",
           "rect": [265.33, 235.33, 12.0, 12.0],
           "value": "关"
         },
         {
           "label": "套准标记",
+          "english": "Registration Marks",
           "rect": [265.33, 260.0, 12.0, 12.0],
           "value": "关"
         },
         {
           "label": "颜色条",
+          "english": "Color bar",
           "rect": [265.33, 285.33, 12.0, 12.0],
           "value": "关"
         },
         {
           "label": "页面信息",
+          "english": "Page Information",
           "rect": [265.33, 310.0, 12.0, 12.0],
           "value": "关"
         },
         {
           "label": "印刷标记类型",
+          "english": "Printer's mark type",
           "rect": [628.67, 234.67, 95.33, 20.67],
           "value": "西式"
         },
         {
           "label": "裁切标记粗细",
+          "english": "Trim Mark Weight",
           "rect": [628.67, 265.33, 95.33, 20.67],
           "value": "0.25 pt"
         },
         {
           "label": "位移",
+          "english": "Offset",
           "rect": [628.67, 296.0, 95.33, 20.67],
           "value": "6 pt"
         },
         {
           "label": "使用文档出血设置",
+          "english": "Use Document Bleed Settings",
           "rect": [247.33, 370.0, 12.0, 12.0],
           "value": "开"
         },
         {
           "label": "顶出血",
+          "english": "Top bleed",
           "rect": [292.0, 394.0, 115.33, 21.33],
           "value": "0 pt，灰"
         },
         {
           "label": "底出血",
+          "english": "Bottom bleed",
           "rect": [292.0, 425.33, 115.33, 21.33],
           "value": "0 pt，灰"
         },
         {
           "label": "左出血",
+          "english": "Left bleed",
           "rect": [499.33, 394.0, 115.33, 21.33],
           "value": "0 pt，灰"
         },
         {
           "label": "右出血",
+          "english": "Right bleed",
           "rect": [499.33, 425.33, 115.33, 21.33],
           "value": "0 pt，灰"
         },
         {
           "label": "联动",
+          "english": "Link values",
           "rect": [422.67, 412.0, 16.0, 16.67],
           "value": "灰，图案带斜线"
         }
@@ -593,46 +644,55 @@
       "controls": [
         {
           "label": "模式",
+          "english": "Mode",
           "rect": [347.33, 184.0, 138.67, 21.33],
           "value": "复合，灰"
         },
         {
           "label": "药膜",
+          "english": "Emulsion",
           "rect": [347.33, 215.33, 138.67, 20.67],
           "value": "向上（正读）"
         },
         {
           "label": "图像",
+          "english": "Images",
           "rect": [347.33, 246.0, 138.67, 21.33],
           "value": "正片，灰"
         },
         {
           "label": "打印机分辨率",
+          "english": "Printer Resolution",
           "rect": [347.33, 276.67, 138.67, 21.33],
           "value": "空，灰"
         },
         {
           "label": "转专色为印刷色",
+          "english": "Convert Spot Colors to Process",
           "rect": [237.33, 309.33, 12.0, 12.0],
           "value": "关，灰"
         },
         {
           "label": "叠印黑色",
+          "english": "Overprint Black",
           "rect": [237.33, 334.0, 12.0, 12.0],
           "value": "关，灰"
         },
         {
           "label": "重置为默认值",
+          "english": "Reset to Defaults",
           "rect": [607.33, 358.0, 127.33, 21.33],
           "value": "灰"
         },
         {
           "label": "文档油墨列表",
+          "english": "Document ink list",
           "rect": [236.67, 389.33, 497.33, 163.33],
           "value": "青、洋红、黄、黑四行均灰"
         },
         {
           "label": "油墨表头",
+          "english": "Ink table headings",
           "rect": [236.67, 389.33, 497.33, 19.33],
           "value": "图标、文档油墨、网频、网角、网点形状"
         }
@@ -731,41 +791,49 @@
       "controls": [
         {
           "label": "平滑度",
+          "english": "Smoothness",
           "rect": [299.33, 210.0, 352.67, 12.0],
           "value": "品质端，灰"
         },
         {
           "label": "自动",
+          "english": "Automatic",
           "rect": [657.33, 210.0, 12.0, 12.0],
           "value": "关，灰"
         },
         {
           "label": "字体下载",
+          "english": "Font Download",
           "rect": [360.67, 293.33, 94.0, 20.67],
           "value": "自定，灰"
         },
         {
           "label": "PostScript",
+          "english": "PostScript",
           "rect": [360.67, 369.33, 94.0, 20.67],
           "value": "自定，灰"
         },
         {
           "label": "数据格式",
+          "english": "Data Format",
           "rect": [360.67, 400.0, 94.0, 20.67],
           "value": "自定，灰"
         },
         {
           "label": "兼容渐变、渐变网格",
+          "english": "Gradient and Gradient Mesh Compatible Printing",
           "rect": [247.33, 432.0, 12.0, 12.0],
           "value": "关，灰"
         },
         {
           "label": "文档栅格效果分辨率",
+          "english": "Document Raster Effects Resolution",
           "rect": [246.67, 458.0, 175.33, 12.0],
           "value": "300 ppi，只读"
         },
         {
           "label": "信息提示",
+          "english": "Information",
           "rect": [247.33, 482.0, 283.33, 14.67],
           "value": "指向效果菜单中的文档设置入口"
         }
@@ -865,31 +933,37 @@
       "controls": [
         {
           "label": "文档配置文件",
+          "english": "Document Profile",
           "rect": [282.0, 210.0, 202.67, 13.33],
           "value": "sRGB IEC61966-2.1"
         },
         {
           "label": "颜色处理",
+          "english": "Color Handling",
           "rect": [370.67, 234.0, 305.33, 21.33],
           "value": "由 Illustrator 决定"
         },
         {
           "label": "打印机配置文件",
+          "english": "Printer Profile",
           "rect": [370.67, 265.33, 305.33, 21.33],
           "value": "sRGB IEC61966-2.1"
         },
         {
           "label": "渲染方法",
+          "english": "Rendering Intent",
           "rect": [370.67, 296.0, 305.33, 21.33],
           "value": "相对比色"
         },
         {
           "label": "保留 RGB 颜色值",
+          "english": "Preserve RGB Numbers",
           "rect": [371.33, 328.0, 12.0, 12.0],
           "value": "关，灰"
         },
         {
           "label": "说明",
+          "english": "Description",
           "rect": [236.67, 380.0, 497.33, 49.33],
           "value": "空"
         }
@@ -978,26 +1052,31 @@
       "controls": [
         {
           "label": "打印成位图",
+          "english": "Print as Bitmap",
           "rect": [237.33, 185.33, 12.0, 12.0],
           "value": "关"
         },
         {
           "label": "叠印",
+          "english": "Overprints",
           "rect": [360.67, 239.33, 194.0, 20.67],
           "value": "放弃"
         },
         {
           "label": "放弃白色叠印",
+          "english": "Discard White Overprint",
           "rect": [361.33, 271.33, 12.0, 12.0],
           "value": "开"
         },
         {
           "label": "预设",
+          "english": "Preset",
           "rect": [360.67, 295.33, 194.0, 20.67],
           "value": "中分辨率"
         },
         {
           "label": "自定",
+          "english": "Custom",
           "rect": [564.67, 295.33, 100.67, 20.67],
           "value": "按钮"
         }
@@ -1090,16 +1169,19 @@
       "controls": [
         {
           "label": "选项",
+          "english": "Options",
           "rect": [275.33, 184.67, 459.33, 260.0],
           "value": "树列表，常规展开，右侧有滚动条"
         },
         {
           "label": "警告",
+          "english": "Warning",
           "rect": [275.33, 459.33, 459.33, 80.0],
           "value": "空白"
         },
         {
           "label": "存储小结",
+          "english": "Save Summary",
           "rect": [275.33, 554.0, 121.33, 21.33],
           "value": "按钮，未点"
         }
@@ -1192,5 +1274,6 @@
       "result": "关闭窗口，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和控件读数来自简体中文版。"
 }

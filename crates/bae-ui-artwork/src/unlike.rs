@@ -12,7 +12,8 @@ use serde_json::{Value as Json, json};
 pub const SHOW: &str = "artwork.show_unlike_illustrator";
 
 pub const LINE: &str = "Not as in Illustrator: {objects}";
-pub const SHOW_ALL: &str = "Show All";
+// Not "Show All": that is the label of a menu and of dialogs, "全部显示".
+pub const SHOW_ALL: &str = "See All";
 pub const INTRO: &str = "Some of what came from Illustrator does not look as it does there.";
 pub const MORE: &str = "{objects} and {n} more";
 /// For what no object with a name has.

@@ -124,6 +124,128 @@
         [118.0, 232.0, 18.0, 12.67],
         [171.33, 230.0, 13.33, 16.67],
         [207.33, 231.33, 9.33, 12.0]
+      ],
+      "controls": [
+        {
+          "label": "字体系列",
+          "english": "Font Family",
+          "rect": [6.0, 47.33, 219.33, 20.67],
+          "value": "Adobe 宋体 Std",
+          "measurement": "外框"
+        },
+        {
+          "label": "字体样式",
+          "english": "Font Style",
+          "rect": [6.0, 73.33, 219.33, 20.67],
+          "value": "短横",
+          "measurement": "外框"
+        },
+        {
+          "label": "字号",
+          "english": "Font Size",
+          "rect": [26.67, 106.67, 80.67, 20.67],
+          "value": "12 pt",
+          "measurement": "外框",
+          "editorRect": [46.67, 109.33, 40.0, 14.67]
+        },
+        {
+          "label": "行距",
+          "english": "Leading",
+          "rect": [144.67, 106.67, 80.67, 20.67],
+          "value": "括号内 14.4，右端被截",
+          "measurement": "外框",
+          "editorRect": [164.67, 109.33, 40.0, 14.67]
+        },
+        {
+          "label": "垂直缩放",
+          "english": "Vertical Scale",
+          "rect": [26.67, 132.67, 80.67, 20.67],
+          "value": "100%",
+          "measurement": "外框",
+          "editorRect": [46.67, 135.33, 40.0, 14.67]
+        },
+        {
+          "label": "水平缩放",
+          "english": "Horizontal Scale",
+          "rect": [144.67, 132.67, 80.67, 20.67],
+          "value": "100%",
+          "measurement": "外框",
+          "editorRect": [164.67, 135.33, 40.0, 14.67]
+        },
+        {
+          "label": "字偶间距调整",
+          "english": "Kerning",
+          "rect": [26.67, 158.67, 80.67, 20.67],
+          "value": "自动",
+          "measurement": "外框",
+          "editorRect": [46.67, 161.33, 40.0, 14.67]
+        },
+        {
+          "label": "字符间距",
+          "english": "Character spacing",
+          "rect": [144.67, 158.67, 80.67, 20.67],
+          "value": "0",
+          "measurement": "外框",
+          "editorRect": [164.67, 161.33, 40.0, 14.67]
+        },
+        {
+          "label": "对齐字形右侧 Ag",
+          "english": "Ag icon",
+          "rect": [170.67, 194.0, 16.0, 14.67],
+          "value": "亮",
+          "measurement": "图案",
+          "highlight": 182
+        },
+        {
+          "label": "信息",
+          "english": "Info",
+          "rect": [206.67, 196.0, 14.67, 14.67],
+          "value": "亮",
+          "measurement": "图案",
+          "highlight": 182
+        },
+        {
+          "label": "对齐字形 1",
+          "english": "Snap to Glyph 1",
+          "rect": [6.0, 225.33, 25.33, 25.33],
+          "value": "深底，白图案",
+          "measurement": "外框"
+        },
+        {
+          "label": "对齐字形 2",
+          "english": "Snap to Glyph 2",
+          "rect": [40.0, 225.33, 25.33, 25.33],
+          "value": "深底，白图案",
+          "measurement": "外框"
+        },
+        {
+          "label": "对齐字形 3",
+          "english": "Snap to Glyph 3",
+          "rect": [77.33, 225.33, 25.33, 25.33],
+          "value": "深底，白图案",
+          "measurement": "外框"
+        },
+        {
+          "label": "对齐字形 4",
+          "english": "Snap to Glyph 4",
+          "rect": [114.0, 225.33, 25.33, 25.33],
+          "value": "深底，白图案",
+          "measurement": "外框"
+        },
+        {
+          "label": "对齐字形 5",
+          "english": "Snap to Glyph 5",
+          "rect": [165.33, 225.33, 25.33, 25.33],
+          "value": "深底，白图案",
+          "measurement": "外框"
+        },
+        {
+          "label": "对齐字形 6",
+          "english": "Snap to Glyph 6",
+          "rect": [200.0, 225.33, 25.33, 25.33],
+          "value": "深底，白图案",
+          "measurement": "外框"
+        }
       ]
     },
     "min": {
@@ -235,7 +357,8 @@
         [118.0, 232.0, 18.0, 12.67],
         [171.33, 230.0, 13.33, 16.67],
         [207.33, 231.33, 9.33, 12.0]
-      ]
+      ],
+      "sameControlsAs": "normal"
     },
     "wide": {
       "screenshot": "character-wide.png",
@@ -346,7 +469,8 @@
         [118.0, 232.0, 18.0, 12.67],
         [171.33, 230.0, 13.33, 16.67],
         [207.33, 231.33, 9.33, 12.0]
-      ]
+      ],
+      "sameControlsAs": "normal"
     },
     "fold": {
       "screenshot": "character-fold.png",
@@ -1045,5 +1169,11 @@
         "title": "标签右键菜单 / Tab Menu"
       }
     }
-  }
+  },
+  "controlNotes": [
+    "矩形从浮窗左上角起算，依次为左、上、宽、高。外框取边线，图案取可见内容。系统 150% 换算至 100%，单位 px。英文为对照译名。仅凭图形不能确定功能的控件，按外观和次序区分。",
+    "未选对象，向内和向外拖动右下角后，三张面板截图的尺寸、逐像素颜色和原生文本区位置都相同。下表同时适用于平常、向内拖后和向外拖后。",
+    "从[文字 ▸ 大小 ▸ 其它](type-other-size.md)进入时，六框显示相同。另一张截图的主体上移了 1 个物理 px，折合 0.67 px。未确定偏移来源。",
+    "字号等六个数值框依次为左侧上下箭头、中间文本区、右侧下拉。列间距约 37.33，行间距约 5.33。下方六个深色按钮从左到右记号，第 4 与第 5 项之间有竖线。具体功能尚未逐项核实。"
+  ]
 }

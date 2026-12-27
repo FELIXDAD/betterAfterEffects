@@ -132,6 +132,34 @@ fn register_update_and_unload() {
 }
 
 #[test]
+fn searching_again_loads_what_is_new_and_unloads_what_is_gone() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (at, dirs) = (
+        tmp.path().join("tint"),
+        [PluginDir::new(tmp.path(), Scope::User)],
+    );
+    let mut regs = EffectRegistries::default();
+    let mut host = PluginHost::new();
+    let search = |host: &mut PluginHost, regs: &mut EffectRegistries| {
+        let (found, gone, problems) = host.search_again(&dirs, regs);
+        assert!(problems.is_empty(), "{problems:?}");
+        (found, gone)
+    };
+    assert_eq!(search(&mut host, &mut regs), (0, 0));
+    write_package(&at, "1.0.0");
+    assert_eq!(search(&mut host, &mut regs), (1, 0));
+    let before = regs.library.get("com.example.tint/tint").unwrap().clone();
+    assert_eq!(search(&mut host, &mut regs), (0, 0));
+    let after = regs.library.get("com.example.tint/tint").unwrap().clone();
+    assert!(Arc::ptr_eq(&before, &after), "left as it is");
+    write_package(&at, "1.1.0");
+    assert_eq!(search(&mut host, &mut regs), (1, 1));
+    std::fs::remove_dir_all(&at).unwrap();
+    assert_eq!(search(&mut host, &mut regs), (0, 1));
+    assert!(regs.library.is_empty());
+}
+
+#[test]
 fn built_in_effects_win_conflicts() {
     let tmp = tempfile::tempdir().unwrap();
     let mut regs = EffectRegistries::default();

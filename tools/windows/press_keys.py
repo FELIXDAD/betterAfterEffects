@@ -21,7 +21,7 @@ import time
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from bae_window import Bae, Input, Key, Results, U, W, click, until, write  # noqa: E402
+from bae_window import HOME_OPEN_PROJECT, Bae, Input, Key, Results, U, W, click, until, write  # noqa: E402
 
 # A computer without a graphics card draws slowly, and answers as slowly.
 quick = urllib.request.urlopen
@@ -165,7 +165,7 @@ class Desk:
         print("RESULT", "ok " if dialog else "BAD", "Ctrl+O (opens a project) on the welcome page", flush=True)
         if not dialog:
             where = self.place("Open project")
-            click(*(where or self.bae.at((0.0455, 0.206))))
+            click(*(where or self.bae.at_points(HOME_OPEN_PROJECT)))
             dialog = until(self.bae.dialog, 20, "window to open a project")
         time.sleep(2)
         write(project)

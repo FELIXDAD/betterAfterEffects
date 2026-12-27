@@ -21,90 +21,105 @@
       "controls": [
         {
           "label": "地址栏",
+          "english": "Address bar",
           "value": "内容略",
           "rect": [145.33, 30.0, 829.33, 46.67],
           "enabled": true
         },
         {
           "label": "向上",
+          "english": "Up",
           "value": "导航区",
           "rect": [108.67, 34.67, 36.67, 36.67],
           "enabled": true
         },
         {
           "label": "前进、后退",
+          "english": "Forward and Back",
           "value": "导航区",
           "rect": [7.33, 36.0, 101.33, 34.0],
           "enabled": true
         },
         {
           "label": "搜索",
+          "english": "Search",
           "value": "内容略",
           "rect": [981.33, 36.0, 204.0, 36.0],
           "enabled": true
         },
         {
           "label": "目录树",
+          "english": "Folder tree",
           "value": "内容略",
           "rect": [9.33, 110.67, 154.0, 436.0],
           "enabled": true
         },
         {
           "label": "文件列表",
+          "english": "File list",
           "value": "内容略",
           "rect": [167.33, 110.67, 1025.33, 436.0],
           "enabled": true
         },
         {
           "label": "文件名",
+          "english": "File name",
           "value": "预填并全选",
           "rect": [132.67, 558.67, 1054.67, 21.33],
           "enabled": true
         },
         {
           "label": "文件类型",
+          "english": "File type",
           "value": "Illustrator Template (*.AIT)",
           "rect": [132.67, 582.0, 1054.67, 21.33],
           "enabled": true
         },
         {
           "label": "使用画板",
+          "english": "Use Artboards",
           "value": "未选，灰显",
           "rect": [158.0, 652.0, 135.33, 18.0],
           "enabled": false
         },
         {
           "label": "全部",
+          "english": "All",
           "value": "已选，灰显",
           "rect": [158.0, 674.0, 135.33, 18.0],
           "enabled": false
         },
         {
           "label": "范围",
+          "english": "Range",
           "value": "未选，灰显",
           "rect": [158.0, 695.33, 135.33, 18.0],
           "enabled": false
         },
         {
           "label": "画板范围",
+          "english": "Artboard range",
           "value": "1，灰显",
           "rect": [158.0, 717.33, 135.33, 24.0],
           "enabled": false
         },
         {
           "label": "保存",
+          "english": "Save",
           "value": "未点",
           "rect": [986.67, 766.67, 88.0, 26.0],
           "enabled": true
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "value": "用 Esc 退出",
           "rect": [1086.67, 766.67, 88.0, 26.0],
           "enabled": true
         },
         {
           "label": "文件夹区",
+          "english": "Folder area",
           "value": "隐藏文件夹",
           "rect": [14.0, 771.33, 86.67, 21.33],
           "enabled": true
@@ -150,78 +165,91 @@
       "controls": [
         {
           "label": "地址栏",
+          "english": "Address bar",
           "value": "内容略",
           "rect": [145.33, 30.0, 254.67, 46.67],
           "enabled": true
         },
         {
           "label": "向上",
+          "english": "Up",
           "value": "导航区",
           "rect": [108.67, 34.67, 36.67, 36.67],
           "enabled": true
         },
         {
           "label": "前进、后退",
+          "english": "Forward and Back",
           "value": "导航区",
           "rect": [7.33, 36.0, 101.33, 34.0],
           "enabled": true
         },
         {
           "label": "搜索",
+          "english": "Search",
           "value": "内容略",
           "rect": [406.67, 36.0, 204.0, 36.0],
           "enabled": true
         },
         {
           "label": "文件名",
+          "english": "File name",
           "value": "预填并全选",
           "rect": [132.67, 85.33, 480.0, 21.33],
           "enabled": true
         },
         {
           "label": "文件类型",
+          "english": "File type",
           "value": "Illustrator Template (*.AIT)",
           "rect": [132.67, 100.67, 480.0, 21.33],
           "enabled": true
         },
         {
           "label": "使用画板",
+          "english": "Use Artboards",
           "value": "未选，灰显",
           "rect": [158.0, 128.0, 135.33, 18.0],
           "enabled": false
         },
         {
           "label": "全部",
+          "english": "All",
           "value": "已选，灰显",
           "rect": [158.0, 150.0, 135.33, 18.0],
           "enabled": false
         },
         {
           "label": "范围",
+          "english": "Range",
           "value": "未选，灰显",
           "rect": [158.0, 171.33, 135.33, 18.0],
           "enabled": false
         },
         {
           "label": "画板范围",
+          "english": "Artboard range",
           "value": "1，灰显",
           "rect": [158.0, 193.33, 135.33, 24.0],
           "enabled": false
         },
         {
           "label": "保存",
+          "english": "Save",
           "value": "未点",
           "rect": [412.0, 242.67, 88.0, 26.0],
           "enabled": true
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "value": "用 Esc 退出",
           "rect": [512.0, 242.67, 88.0, 26.0],
           "enabled": true
         },
         {
           "label": "文件夹区",
+          "english": "Folder area",
           "value": "浏览文件夹",
           "rect": [14.0, 247.33, 102.0, 21.33],
           "enabled": true
@@ -265,90 +293,105 @@
       "controls": [
         {
           "label": "地址栏",
+          "english": "Address bar",
           "value": "内容略",
           "rect": [145.33, 30.0, 1109.33, 46.67],
           "enabled": true
         },
         {
           "label": "向上",
+          "english": "Up",
           "value": "导航区",
           "rect": [108.67, 34.67, 36.67, 36.67],
           "enabled": true
         },
         {
           "label": "前进、后退",
+          "english": "Forward and Back",
           "value": "导航区",
           "rect": [7.33, 36.0, 101.33, 34.0],
           "enabled": true
         },
         {
           "label": "搜索",
+          "english": "Search",
           "value": "内容略",
           "rect": [1261.33, 36.0, 204.0, 36.0],
           "enabled": true
         },
         {
           "label": "目录树",
+          "english": "Folder tree",
           "value": "内容略",
           "rect": [9.33, 110.67, 154.0, 592.0],
           "enabled": true
         },
         {
           "label": "文件列表",
+          "english": "File list",
           "value": "内容略",
           "rect": [167.33, 110.67, 1305.33, 592.0],
           "enabled": true
         },
         {
           "label": "文件名",
+          "english": "File name",
           "value": "预填并全选",
           "rect": [132.67, 714.67, 1334.67, 21.33],
           "enabled": true
         },
         {
           "label": "文件类型",
+          "english": "File type",
           "value": "Illustrator Template (*.AIT)",
           "rect": [132.67, 738.0, 1334.67, 21.33],
           "enabled": true
         },
         {
           "label": "使用画板",
+          "english": "Use Artboards",
           "value": "未选，灰显",
           "rect": [158.0, 808.0, 135.33, 18.0],
           "enabled": false
         },
         {
           "label": "全部",
+          "english": "All",
           "value": "已选，灰显",
           "rect": [158.0, 830.0, 135.33, 18.0],
           "enabled": false
         },
         {
           "label": "范围",
+          "english": "Range",
           "value": "未选，灰显",
           "rect": [158.0, 851.33, 135.33, 18.0],
           "enabled": false
         },
         {
           "label": "画板范围",
+          "english": "Artboard range",
           "value": "1，灰显",
           "rect": [158.0, 873.33, 135.33, 24.0],
           "enabled": false
         },
         {
           "label": "保存",
+          "english": "Save",
           "value": "未点",
           "rect": [1266.67, 922.67, 88.0, 26.0],
           "enabled": true
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "value": "用 Esc 退出",
           "rect": [1366.67, 922.67, 88.0, 26.0],
           "enabled": true
         },
         {
           "label": "文件夹区",
+          "english": "Folder area",
           "value": "隐藏文件夹",
           "rect": [14.0, 927.33, 86.67, 21.33],
           "enabled": true
@@ -457,5 +500,6 @@
       "result": "关闭窗口，返回文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和控件读数来自简体中文版。"
 }

@@ -98,77 +98,92 @@
     {
       "label": "避头尾集",
       "rect": [87.33, 52.0, 330.0, 21.33],
-      "value": "严格"
+      "value": "严格",
+      "english": "Kinsoku set"
     },
     {
       "label": "输入",
       "rect": [87.33, 82.67, 103.33, 21.33],
-      "value": "空，蓝框"
+      "value": "空，蓝框",
+      "english": "Input"
     },
     {
       "label": "输入方式",
       "rect": [200.0, 82.67, 135.33, 21.33],
-      "value": "直接输入"
+      "value": "直接输入",
+      "english": "Input method"
     },
     {
       "label": "添加",
       "rect": [345.33, 82.67, 72.0, 21.33],
-      "value": "可见"
+      "value": "可见",
+      "english": "Add"
     },
     {
       "label": "不能位于行首的字符",
       "rect": [22.0, 132.67, 393.33, 115.33],
-      "value": "4 行，末行 8 格"
+      "value": "4 行，末行 8 格",
+      "english": "Characters prohibited at line start"
     },
     {
       "label": "不能位于行尾的字符",
       "rect": [22.0, 276.67, 393.33, 58.67],
-      "value": "2 行，末行 2 格"
+      "value": "2 行，末行 2 格",
+      "english": "Characters prohibited at line end"
     },
     {
       "label": "中文悬挂标点",
       "rect": [22.0, 364.0, 393.33, 39.33],
-      "value": "4 格"
+      "value": "4 格",
+      "english": "Chinese hanging punctuation"
     },
     {
       "label": "不可分开的字符",
       "rect": [22.0, 432.0, 393.33, 39.33],
-      "value": "3 格"
+      "value": "3 格",
+      "english": "Inseparable characters"
     },
     {
       "label": "新建集…",
       "rect": [22.0, 480.67, 82.67, 21.33],
-      "value": "可用"
+      "value": "可用",
+      "english": "New Set..."
     },
     {
       "label": "存储",
       "rect": [109.33, 480.67, 72.0, 21.33],
-      "value": "灰显"
+      "value": "灰显",
+      "english": "Save"
     },
     {
       "label": "删除集",
       "rect": [186.0, 480.67, 72.67, 21.33],
-      "value": "灰显"
+      "value": "灰显",
+      "english": "Delete Set"
     },
     {
       "label": "导出…",
       "rect": [268.0, 480.67, 72.67, 21.33],
-      "value": "可用"
+      "value": "可用",
+      "english": "Export..."
     },
     {
       "label": "导入…",
       "rect": [345.33, 480.67, 72.0, 21.33],
-      "value": "可用"
+      "value": "可用",
+      "english": "Import..."
     },
     {
       "label": "确定",
       "rect": [229.33, 524.0, 92.0, 26.0],
-      "value": "细框"
+      "value": "细框",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [326.0, 524.0, 92.67, 26.0],
-      "value": "可用"
+      "value": "可用",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -196,5 +211,6 @@
       "result": "对话框关闭，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

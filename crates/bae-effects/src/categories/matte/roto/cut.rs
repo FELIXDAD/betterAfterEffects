@@ -28,25 +28,33 @@ const COARSEST: u32 = 70;
 const STEPS: [u32; 3] = [60, 40, 30];
 /// Times the colours are learnt anew from the matte, at half size.
 const ROUNDS: u32 = 4;
-/// Cells the way from the strokes is followed for the first guess, along the
-/// picture ([`Cutter::learn`]).
-const REACH: u32 = 256;
+/// Gaussians in the colours of a side (`cut.wgsl`), and the times each cell
+/// is given anew to the likeliest.
+const PARTS: u32 = 4;
+const SETTLE: u32 = 2;
+/// Bytes of both sides' Gaussians.
+const COLORS: u64 = 2 * PARTS as u64 * 96;
+
+/// Cells along a block whose colours are summed in one go (`cut.wgsl`).
+const BLOCK: u32 = 16;
 
 const TILE: [u32; 3] = [8, 8, 1];
 /// Every pass: entry point, slots besides the uniform (even: read, odd:
 /// written), workgroup.
-const PASSES: [(&str, &[u32], [u32; 3]); 36] = [
+const PASSES: [(&str, &[u32], [u32; 3]); 38] = [
     ("load", &[1, 3, 27], TILE),
     ("pair", &[20, 30, 32], TILE),
     ("halve_picture", &[2, 3], TILE),
     ("classify", &[4, 7], TILE),
-    ("depart", &[6, 15], TILE),
-    ("travel", &[2, 6, 8, 14, 15], TILE),
     ("begin", &[6, 15], TILE),
     ("measure", &[2, 9], TILE),
     ("vote", &[2, 5, 6, 14], TILE),
     ("smooth_votes", &[10, 11], [64, 1, 1]),
     ("weigh", &[2, 6, 8, 10, 13], TILE),
+    ("tally", &[2, 6, 14, 34, 35], TILE),
+    ("fit", &[33, 36], TILE),
+    ("divide", &[33], [2, 1, 1]),
+    ("favor", &[2, 6, 8, 13, 34], TILE),
     ("coarsen", &[12, 13, 14, 15], TILE),
     ("refine", &[14, 15], TILE),
     ("rouse", &[12, 14, 17, 24], TILE),
@@ -71,7 +79,7 @@ const PASSES: [(&str, &[u32], [u32; 3]); 36] = [
     ("spread", &[14, 15, 24, 29], TILE),
     ("predict", &[2, 14, 18, 23, 24, 26], TILE),
     ("soften", &[17, 22], TILE),
-    ("prefer", &[2, 6, 8, 10, 13, 15, 16, 22], TILE),
+    ("prefer", &[2, 6, 8, 10, 13, 15, 16, 22, 34], TILE),
 ];
 
 /// What a stroke says about the pixels under it (`cut.wgsl`).
@@ -175,6 +183,11 @@ impl Grid {
 
     /// Bytes of a frame's matte ([`Cutter::finish`]).
     pub fn kept(&self) -> u64 {
+        self.colors_at() + COLORS
+    }
+
+    /// Where in it the colours of both sides are ([`Cutter::mix`]).
+    fn colors_at(&self) -> u64 {
         4 * self.cells().div_ceil(2)
     }
 
@@ -207,6 +220,9 @@ pub(super) struct Space {
     levels: Vec<Level>,
     looks: Vec<Look>,
     votes: [wgpu::Buffer; 2],
+    /// The colours of both sides ([`Cutter::mix`]), and what they come from.
+    parts: wgpu::Buffer,
+    sums: wgpu::Buffer,
     spans: wgpu::Buffer,
     /// The picture of the frame before, and what its motion says about this.
     before: wgpu::Buffer,
@@ -281,6 +297,11 @@ impl Space {
             // [`Cutter::prune`] has a flag per cell in it.
             buffer(rt, "bae.vision.cut.votes", size.max(4 * n))
         });
+        let blocks = levels[rounds - 1]
+            .size
+            .map(|n| u64::from(n.div_ceil(BLOCK)));
+        let parts = buffer(rt, "bae.vision.cut.parts", COLORS);
+        let sums = buffer(rt, "bae.vision.cut.sums", blocks[0] * blocks[1] * 320);
         let spans = buffer(rt, "bae.vision.cut.spans", 4 * n);
         let before = buffer(rt, "bae.vision.cut.before", 4 * n);
         let forecast = buffer(rt, "bae.vision.cut.forecast", 8 * n);
@@ -291,6 +312,8 @@ impl Space {
             levels,
             looks,
             votes,
+            parts,
+            sums,
             spans,
             before,
             forecast,
@@ -366,9 +389,19 @@ pub(super) struct Cutter<'a> {
     pub space: Space,
     /// The matte held comes from [`Self::advance`].
     carried: bool,
-    /// How far around the strokes the subject may be, in 1/32 of the layer:
-    /// far around a dab, close to strokes all over it.
-    reach: f64,
+    around: Around,
+}
+
+/// What the strokes say about where the subject is, before its colours are
+/// known; render pixels.
+#[derive(Clone, Copy, Default)]
+struct Around {
+    /// How far from a stroke the first guess goes.
+    near: f64,
+    /// The box it is expected in.
+    bounds: [f64; 4],
+    /// How far outside it is less likely.
+    least: f64,
 }
 
 /// The weights of a cut: smoothness, contrast falloff, colour, its limit.
@@ -396,7 +429,7 @@ impl<'a> Cutter<'a> {
             follow,
             space,
             carried: false,
-            reach: 2.,
+            around: Around::default(),
         }
     }
 
@@ -461,7 +494,7 @@ impl<'a> Cutter<'a> {
                     // picture alone.
                     if level == 0 { 2. } else { 5. },
                     near as f32,
-                    (near * self.reach) as f32,
+                    0.,
                 ],
             )
             .u32(112, u32::from(self.linear));
@@ -590,6 +623,9 @@ impl<'a> Cutter<'a> {
         for level in 0..self.space.looks.len() {
             let mut u = self.uniform(level, level);
             u.u32(72, count);
+            if !self.carried {
+                u.f32(104, self.around.near as f32);
+            }
             let marks = self.space.looks[level].marks.clone();
             self.run(
                 "classify",
@@ -604,9 +640,9 @@ impl<'a> Cutter<'a> {
 
     /// The local colours of the matte in `level`'s state and of what is
     /// around it, then every cell's preference.
-    fn weigh(&mut self, level: usize, first: bool) -> Result<(), RenderError> {
+    fn weigh(&mut self, level: usize) -> Result<(), RenderError> {
         let picture = self.space.looks[level].picture.clone();
-        self.count(level, &picture, false, first)?;
+        self.count(level, &picture, false)?;
         let look = &self.space.looks[level];
         let (marks, contrast) = (look.marks.clone(), look.contrast.clone());
         let cells = self.space.levels[level].cells.clone();
@@ -621,17 +657,15 @@ impl<'a> Cutter<'a> {
     }
 
     /// The local colours of `picture` on both sides of `level`'s labels.
-    /// `bare`: without the strokes; `first`: what is around them is not
-    /// known to be background yet.
+    /// `bare`: without the strokes.
     fn count(
         &mut self,
         level: usize,
         picture: &wgpu::Buffer,
         bare: bool,
-        first: bool,
     ) -> Result<(), RenderError> {
         let mut u = self.uniform(level, level);
-        u.u32(116, u32::from(bare)).u32(120, u32::from(first));
+        u.u32(116, u32::from(bare));
         let size = self.space.levels[level].size;
         let [a, b] = self.space.votes.clone();
         let marks = self.space.looks[level].marks.clone();
@@ -734,13 +768,28 @@ impl<'a> Cutter<'a> {
                 high = [high[0].max(p[0]), high[1].max(p[1])];
             }
         }
-        let across = f64::from((high[0] - low[0]).hypot(high[1] - low[1]).max(0.));
+        let [low, high] = [low, high].map(|p| p.map(f64::from));
+        let extent = [0, 1].map(|i| (high[i] - low[i]).max(0.));
         let longer = self.grid.longer() * f64::from(self.grid.step);
-        let quick = strokes.iter().any(|s| s.quick);
-        self.reach = if quick {
-            4.
+        // Strokes all over the subject say where it ends; a dab does not.
+        let across = extent[0].hypot(extent[1]) / longer;
+        let near = (0.023 - 0.05 * across).max(0.0125) * longer;
+        let extent = extent[0].max(extent[1]);
+        // Quick Selection stays close to its stroke.
+        let (margin, least) = if strokes.iter().any(|s| s.quick) {
+            (0.125 * longer, 0.02 * longer)
         } else {
-            (8. - 14. * across / longer).max(2.)
+            ((0.3 * extent).max(0.1 * longer), extent.max(0.12 * longer))
+        };
+        self.around = Around {
+            near,
+            bounds: [
+                low[0] - margin,
+                low[1] - margin,
+                high[0] + margin,
+                high[1] + margin,
+            ],
+            least,
         };
         self.classify(seeds, count)?;
         self.learn(false)
@@ -755,28 +804,6 @@ impl<'a> Cutter<'a> {
         let marks = self.space.looks[top].marks.clone();
         let l = &self.space.levels[top];
         let (size, state) = (l.size, l.states[l.current].clone());
-        if !on_top {
-            let next = l.states[1 - l.current].clone();
-            let look = &self.space.looks[top];
-            let (picture, contrast) = (look.picture.clone(), look.contrast.clone());
-            self.run(
-                "depart",
-                &u,
-                [&[&marks, &state].map(Resource::Buffer)],
-                size,
-                1,
-            )?;
-            self.run(
-                "travel",
-                &u,
-                [
-                    &[&picture, &marks, &contrast, &state, &next].map(Resource::Buffer),
-                    &[&picture, &marks, &contrast, &next, &state].map(Resource::Buffer),
-                ],
-                size,
-                REACH,
-            )?;
-        }
         self.run(
             "begin",
             &u,
@@ -784,17 +811,83 @@ impl<'a> Cutter<'a> {
             size,
             1,
         )?;
-        let first = if self.reach > 5. { 2 } else { 1 };
-        for round in 0..ROUNDS {
-            self.weigh(top, !on_top && round < first)?;
+        for _ in 0..ROUNDS {
+            if on_top {
+                self.weigh(top)?;
+            } else {
+                self.mix(top)?;
+                self.favor(top)?;
+            }
             self.solve(top, STEPS[0])?;
         }
         if top > 0 {
             self.refine(0)?;
         }
-        self.weigh(0, false)?;
+        if on_top {
+            self.weigh(0)?;
+        } else {
+            self.favor(0)?;
+        }
         self.solve(0, STEPS[1])?;
         self.prune(on_top)
+    }
+
+    /// The colours of the subject and of all else by `level`'s labels: one
+    /// Gaussian a side, the widest cut in two until there are [`PARTS`], then
+    /// every cell to the likeliest.
+    fn mix(&mut self, level: usize) -> Result<(), RenderError> {
+        let size = self.space.levels[level].size;
+        let look = &self.space.looks[level];
+        let (picture, marks) = (look.picture.clone(), look.marks.clone());
+        let l = &self.space.levels[level];
+        let state = l.states[l.current].clone();
+        let (parts, sums) = (self.space.parts.clone(), self.space.sums.clone());
+        let mut u = self.uniform(level, level);
+        u.f32(100, 2.);
+        for known in 1..=PARTS + SETTLE {
+            u.u32(76, known);
+            self.run(
+                "tally",
+                &u,
+                [&[&picture, &marks, &state, &parts, &sums].map(Resource::Buffer)],
+                size.map(|n| n.div_ceil(BLOCK)),
+                1,
+            )?;
+            let fit = [&parts, &sums].map(Resource::Buffer);
+            self.run("fit", &u, [&fit], [2 * PARTS, 1], 1)?;
+            if known < PARTS {
+                self.run("divide", &u, [&[Resource::Buffer(&parts)]], [2, 1], 1)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Every cell's preference by those colours and by where the strokes are.
+    fn favor(&mut self, level: usize) -> Result<(), RenderError> {
+        let look = &self.space.looks[level];
+        let buffers = [
+            &look.picture,
+            &look.marks,
+            &look.contrast,
+            &self.space.levels[level].cells,
+            &self.space.parts,
+        ]
+        .map(Clone::clone);
+        let size = self.space.levels[level].size;
+        let share = f64::from(size[0].max(size[1])) / CELLS;
+        let mut u = self.uniform(level, level);
+        u.f32s(
+            80,
+            &[(200. * share) as f32, 1., 10., self.around.least as f32],
+        )
+        .f32s(96, &self.around.bounds.map(|v| v as f32));
+        self.run(
+            "favor",
+            &u,
+            [&buffers.each_ref().map(Resource::Buffer)],
+            size,
+            1,
+        )
     }
 
     /// Drops the parts of the matte that no foreground stroke reaches, nor
@@ -857,6 +950,10 @@ impl<'a> Cutter<'a> {
         count: u32,
     ) -> Result<(), RenderError> {
         self.carried = true;
+        let at = self.grid.colors_at();
+        let parts = self.space.parts.clone();
+        let encoder = self.target.encoder();
+        encoder.copy_buffer_to_buffer(before, at, &parts, 0, COLORS);
         self.classify(seeds, count)?;
         self.space.levels[0].current = 0;
         let u = self.uniform(0, 0);
@@ -870,7 +967,7 @@ impl<'a> Cutter<'a> {
             1,
         )?;
         let old = self.space.before.clone();
-        self.count(0, &old, true, false)?;
+        self.count(0, &old, true)?;
         // The motion of either side, everywhere.
         let mut u = self.uniform(0, 0);
         u.f32s(
@@ -942,7 +1039,7 @@ impl<'a> Cutter<'a> {
             "prefer",
             &u,
             [&[
-                &picture, &marks, &contrast, &votes, &cells, subject, &spans, &forecast,
+                &picture, &marks, &contrast, &votes, &cells, subject, &spans, &forecast, &parts,
             ]
             .map(Resource::Buffer)],
             size,
@@ -991,6 +1088,8 @@ impl<'a> Cutter<'a> {
         }
         self.carried = false;
         self.learn(true)?;
+        // What the strokes took away must not come back by its colour.
+        self.mix(self.space.looks.len() - 1)?;
         self.carried = true;
         let mut u = self.uniform(0, 0);
         u.u32(120, 1);
@@ -1055,6 +1154,9 @@ impl<'a> Cutter<'a> {
             [(self.grid.cells().div_ceil(2)) as u32, 1],
             1,
         )?;
+        let (colors, at) = (self.space.parts.clone(), self.grid.colors_at());
+        let encoder = self.target.encoder();
+        encoder.copy_buffer_to_buffer(&colors, 0, &matte, at, COLORS);
         Ok(matte)
     }
 

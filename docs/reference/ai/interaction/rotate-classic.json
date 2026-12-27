@@ -67,71 +67,85 @@
       "controls": [
         {
           "label": "位置",
+          "english": "Position",
           "rect": [86.0, 40.0, 110.67, 21.33],
           "value": "离轴－前方"
         },
         {
           "label": "方向预览",
+          "english": "Orientation preview",
           "rect": [30.0, 74.0, 170.0, 170.0],
           "value": "立方体与十字轴"
         },
         {
           "label": "第 1 轴角度盘",
+          "english": "First axis dial",
           "rect": [240.67, 71.33, 34.0, 34.0],
           "value": "有指示线"
         },
         {
           "label": "第 2 轴角度盘",
+          "english": "Second axis dial",
           "rect": [240.67, 117.33, 34.0, 34.0],
           "value": "有指示线"
         },
         {
           "label": "第 3 轴角度盘",
+          "english": "Third axis dial",
           "rect": [240.67, 163.33, 34.0, 34.0],
           "value": "有指示线"
         },
         {
           "label": "第 1 轴角度",
+          "english": "First axis angle",
           "rect": [281.33, 79.33, 58.0, 20.0],
           "value": "−18°"
         },
         {
           "label": "第 2 轴角度",
+          "english": "Second axis angle",
           "rect": [281.33, 125.33, 58.0, 20.0],
           "value": "−26°"
         },
         {
           "label": "第 3 轴角度",
+          "english": "Third axis angle",
           "rect": [281.33, 171.33, 58.0, 20.0],
           "value": "8°"
         },
         {
           "label": "透视",
+          "english": "Perspective",
           "rect": [282.67, 209.33, 56.67, 20.67],
           "value": "0°"
         },
         {
           "label": "表面",
+          "english": "Surface",
           "rect": [76.0, 276.67, 90.0, 20.67],
           "value": "无底纹"
         },
         {
           "label": "预览",
+          "english": "Preview",
           "rect": [18.0, 323.33, 12.67, 12.0],
           "value": "开"
         },
         {
           "label": "更多选项",
+          "english": "More Options",
           "rect": [209.33, 317.33, 101.33, 26.0],
           "value": "按钮"
         },
         {
           "label": "确定",
+          "english": "OK",
           "rect": [325.33, 317.33, 92.0, 26.0],
           "value": "粗描边"
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "rect": [422.0, 317.33, 92.67, 26.0],
           "value": "细描边"
         }
@@ -201,36 +215,43 @@
       "controls": [
         {
           "label": "表面",
+          "english": "Surface",
           "rect": [86.0, 276.67, 90.0, 20.67],
           "value": "无底纹"
         },
         {
           "label": "说明",
+          "english": "Description",
           "rect": [27.33, 308.67, 176.67, 12.0],
           "value": "当前表面不提供灯光调节"
         },
         {
           "label": "保留专色",
+          "english": "Preserve Spot Colors",
           "rect": [28.67, 333.33, 12.0, 12.0],
           "value": "关"
         },
         {
           "label": "预览",
+          "english": "Preview",
           "rect": [18.0, 383.33, 12.67, 12.0],
           "value": "开"
         },
         {
           "label": "较少选项",
+          "english": "Fewer Options",
           "rect": [209.33, 377.33, 101.33, 26.0],
           "value": "按钮"
         },
         {
           "label": "确定",
+          "english": "OK",
           "rect": [325.33, 377.33, 92.0, 26.0],
           "value": "粗描边"
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "rect": [422.0, 377.33, 92.67, 26.0],
           "value": "细描边"
         }
@@ -276,5 +297,6 @@
       "result": "关闭窗口，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和控件读数来自简体中文版。"
 }

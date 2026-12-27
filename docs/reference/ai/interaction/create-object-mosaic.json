@@ -123,87 +123,104 @@
     {
       "label": "当前宽度",
       "rect": [33.33, 80.0, 78.0, 16.0],
-      "value": "163 pt，只读"
+      "value": "163 pt，只读",
+      "english": "Current width"
     },
     {
       "label": "当前高度",
       "rect": [33.33, 111.33, 78.0, 16.0],
-      "value": "107 pt，只读"
+      "value": "107 pt，只读",
+      "english": "Current height"
     },
     {
       "label": "新建宽度",
       "rect": [263.33, 76.67, 78.0, 21.33],
-      "value": "163 pt"
+      "value": "163 pt",
+      "english": "New width"
     },
     {
       "label": "新建高度",
       "rect": [263.33, 108.0, 78.0, 21.33],
-      "value": "107 pt"
+      "value": "107 pt",
+      "english": "New height"
     },
     {
       "label": "拼贴间距宽度",
       "rect": [91.33, 184.0, 78.0, 21.33],
-      "value": "0 pt，全选"
+      "value": "0 pt，全选",
+      "english": "Tile spacing width"
     },
     {
       "label": "拼贴间距高度",
       "rect": [91.33, 214.67, 78.0, 21.33],
-      "value": "0 pt"
+      "value": "0 pt",
+      "english": "Tile spacing height"
     },
     {
       "label": "拼贴数量宽度",
       "rect": [263.33, 184.0, 78.0, 21.33],
-      "value": "10"
+      "value": "10",
+      "english": "Tiles across"
     },
     {
       "label": "拼贴数量高度",
       "rect": [263.33, 214.67, 78.0, 21.33],
-      "value": "10"
+      "value": "10",
+      "english": "Tiles down"
     },
     {
       "label": "约束比例 · 宽度",
       "rect": [98.67, 292.0, 12.67, 12.67],
-      "value": "已选"
+      "value": "已选",
+      "english": "Constrain ratio by width"
     },
     {
       "label": "约束比例 · 高度",
       "rect": [175.33, 292.0, 12.67, 12.67],
-      "value": "未选"
+      "value": "未选",
+      "english": "Constrain ratio by height"
     },
     {
       "label": "结果 · 颜色",
       "rect": [98.67, 318.0, 12.67, 12.67],
-      "value": "已选"
+      "value": "已选",
+      "english": "Color result"
     },
     {
       "label": "结果 · 灰度",
       "rect": [175.33, 318.0, 12.67, 12.67],
-      "value": "未选"
+      "value": "未选",
+      "english": "Gray result"
     },
     {
       "label": "使用百分比调整大小",
       "rect": [98.0, 344.0, 12.0, 12.0],
-      "value": "未选"
+      "value": "未选",
+      "english": "Resize Using Percentages"
     },
     {
       "label": "删除栅格",
       "rect": [98.0, 368.67, 12.0, 12.0],
-      "value": "未选"
+      "value": "未选",
+      "english": "Delete Raster"
     },
     {
       "label": "使用比率",
       "rect": [22.0, 420.0, 101.33, 26.0],
-      "value": "可用"
+      "value": "可用",
+      "english": "Use Ratio"
     },
     {
       "label": "确定",
       "rect": [163.33, 420.0, 92.67, 26.0],
-      "value": "粗框"
+      "value": "粗框",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [260.0, 420.0, 92.67, 26.0],
-      "value": "可用"
+      "value": "可用",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -241,5 +258,6 @@
       "result": "创建对象马赛克灰显。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

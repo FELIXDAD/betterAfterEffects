@@ -59,52 +59,62 @@
     {
       "label": "无",
       "rect": [33.33, 78.0, 12.67, 12.67],
-      "value": "未选"
+      "value": "未选",
+      "english": "None"
     },
     {
       "label": "小",
       "rect": [33.33, 101.33, 12.67, 12.67],
-      "value": "已选，蓝色"
+      "value": "已选，蓝色",
+      "english": "Small"
     },
     {
       "label": "小图示",
       "rect": [54.67, 101.33, 32.0, 32.0],
-      "value": "32 × 32"
+      "value": "32 × 32",
+      "english": "Small thumbnail"
     },
     {
       "label": "中",
       "rect": [33.33, 146.0, 12.67, 12.67],
-      "value": "未选"
+      "value": "未选",
+      "english": "Medium"
     },
     {
       "label": "中图示",
       "rect": [54.67, 146.0, 56.0, 56.0],
-      "value": "56 × 56"
+      "value": "56 × 56",
+      "english": "Medium thumbnail"
     },
     {
       "label": "大",
       "rect": [33.33, 215.33, 12.67, 12.67],
-      "value": "未选"
+      "value": "未选",
+      "english": "Large"
     },
     {
       "label": "大图示",
       "rect": [54.67, 215.33, 80.0, 80.0],
-      "value": "80 × 80"
+      "value": "80 × 80",
+      "english": "Large thumbnail"
     },
     {
       "label": "显示 DCS 的透明度效果",
       "rect": [23.33, 324.67, 12.0, 12.0],
-      "value": "未选"
+      "value": "未选",
+      "english": "Show DCS transparency effects"
     },
     {
       "label": "确定",
       "rect": [45.33, 360.67, 92.67, 26.0],
-      "value": "粗框"
+      "value": "粗框",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [142.0, 360.67, 92.67, 26.0],
-      "value": "可用"
+      "value": "可用",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -135,5 +145,6 @@
       "result": "对话框关闭，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

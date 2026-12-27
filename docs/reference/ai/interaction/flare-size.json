@@ -136,92 +136,290 @@
     {
       "label": "居中 · 直径",
       "rect": [117.33, 76.67, 83.33, 21.33],
-      "value": "100 pt，全选"
+      "value": "100 pt，全选",
+      "doubleClickTest": {
+        "record": "flare-tool-options.md",
+        "probes": [
+          {
+            "case": "AI-FLARE-001",
+            "input": "99999",
+            "readout": "1000 pt"
+          },
+          {
+            "case": "AI-FLARE-002",
+            "input": "-99999",
+            "readout": "1 pt"
+          }
+        ]
+      },
+      "english": "Center Diameter"
     },
     {
       "label": "居中 · 不透明度",
       "rect": [117.33, 108.0, 83.33, 21.33],
-      "value": "50%"
+      "value": "50%",
+      "doubleClickTest": {
+        "record": "flare-tool-options.md",
+        "probes": [
+          {
+            "case": "AI-FLARE-005",
+            "input": "99999",
+            "readout": "100%"
+          },
+          {
+            "case": "AI-FLARE-006",
+            "input": "-99999",
+            "readout": "0%"
+          }
+        ]
+      },
+      "english": "Center Opacity"
     },
     {
       "label": "居中 · 亮度",
       "rect": [117.33, 138.67, 83.33, 21.33],
-      "value": "30%"
+      "value": "30%",
+      "doubleClickTest": {
+        "record": "flare-tool-options.md",
+        "probes": [
+          {
+            "case": "AI-FLARE-009",
+            "input": "99999",
+            "readout": "100%"
+          },
+          {
+            "case": "AI-FLARE-010",
+            "input": "-99999",
+            "readout": "0%"
+          }
+        ]
+      },
+      "english": "Center Brightness"
     },
     {
       "label": "光晕 · 增大",
       "rect": [307.33, 76.67, 83.33, 21.33],
-      "value": "20%"
+      "value": "20%",
+      "doubleClickTest": {
+        "record": "flare-tool-options.md",
+        "probes": [
+          {
+            "case": "AI-FLARE-003",
+            "input": "99999",
+            "readout": "300%"
+          },
+          {
+            "case": "AI-FLARE-004",
+            "input": "-99999",
+            "readout": "0%"
+          }
+        ]
+      },
+      "english": "Halo Growth"
     },
     {
       "label": "光晕 · 模糊度",
       "rect": [307.33, 108.0, 83.33, 21.33],
-      "value": "50%"
+      "value": "50%",
+      "doubleClickTest": {
+        "record": "flare-tool-options.md",
+        "probes": [
+          {
+            "case": "AI-FLARE-007",
+            "input": "99999",
+            "readout": "100%"
+          },
+          {
+            "case": "AI-FLARE-008",
+            "input": "-99999",
+            "readout": "0%"
+          }
+        ]
+      },
+      "english": "Halo Fuzziness"
     },
     {
       "label": "射线",
       "rect": [33.33, 190.67, 12.0, 12.0],
-      "value": "已选"
+      "value": "已选",
+      "english": "Rays"
     },
     {
       "label": "射线 · 数量",
       "rect": [117.33, 214.67, 83.33, 21.33],
-      "value": "15"
+      "value": "15",
+      "doubleClickTest": {
+        "record": "flare-tool-options.md",
+        "probes": [
+          {
+            "case": "AI-FLARE-011",
+            "input": "99999",
+            "readout": "50"
+          },
+          {
+            "case": "AI-FLARE-012",
+            "input": "-99999",
+            "readout": "0"
+          }
+        ]
+      },
+      "english": "Rays Number"
     },
     {
       "label": "射线 · 最长",
       "rect": [117.33, 246.0, 83.33, 21.33],
-      "value": "300%"
+      "value": "300%",
+      "doubleClickTest": {
+        "record": "flare-tool-options.md",
+        "probes": [
+          {
+            "case": "AI-FLARE-015",
+            "input": "99999",
+            "readout": "1000%"
+          },
+          {
+            "case": "AI-FLARE-016",
+            "input": "-99999",
+            "readout": "0%"
+          }
+        ]
+      },
+      "english": "Rays Longest"
     },
     {
       "label": "射线 · 模糊度",
       "rect": [117.33, 276.67, 83.33, 21.33],
-      "value": "100%"
+      "value": "100%",
+      "doubleClickTest": {
+        "record": "flare-tool-options.md",
+        "probes": [
+          {
+            "case": "AI-FLARE-019",
+            "input": "99999",
+            "readout": "100%"
+          },
+          {
+            "case": "AI-FLARE-020",
+            "input": "-99999",
+            "readout": "0%"
+          }
+        ]
+      },
+      "english": "Rays Fuzziness"
     },
     {
       "label": "环形",
       "rect": [236.0, 190.67, 12.0, 12.0],
-      "value": "已选"
+      "value": "已选",
+      "english": "Rings"
     },
     {
       "label": "环形 · 路径",
       "rect": [307.33, 214.67, 83.33, 21.33],
-      "value": "300 pt"
+      "value": "300 pt",
+      "doubleClickTest": {
+        "record": "flare-tool-options.md",
+        "probes": [
+          {
+            "case": "AI-FLARE-013",
+            "input": "99999",
+            "readout": "1000 pt"
+          },
+          {
+            "case": "AI-FLARE-014",
+            "input": "-99999",
+            "readout": "0 pt"
+          }
+        ]
+      },
+      "english": "Rings Path"
     },
     {
       "label": "环形 · 数量",
       "rect": [307.33, 246.0, 83.33, 21.33],
-      "value": "10"
+      "value": "10",
+      "doubleClickTest": {
+        "record": "flare-tool-options.md",
+        "probes": [
+          {
+            "case": "AI-FLARE-017",
+            "input": "99999",
+            "readout": "50"
+          },
+          {
+            "case": "AI-FLARE-018",
+            "input": "-99999",
+            "readout": "0"
+          }
+        ]
+      },
+      "english": "Rings Number"
     },
     {
       "label": "环形 · 最大",
       "rect": [307.33, 276.67, 83.33, 21.33],
-      "value": "50%"
+      "value": "50%",
+      "doubleClickTest": {
+        "record": "flare-tool-options.md",
+        "probes": [
+          {
+            "case": "AI-FLARE-021",
+            "input": "99999",
+            "readout": "250%"
+          },
+          {
+            "case": "AI-FLARE-022",
+            "input": "-99999",
+            "readout": "0%"
+          }
+        ]
+      },
+      "english": "Rings Largest"
     },
     {
       "label": "方向盘",
       "rect": [307.33, 308.0, 34.67, 34.67],
-      "value": "指向右上"
+      "value": "指向右上",
+      "english": "Direction dial"
     },
     {
       "label": "方向",
       "rect": [348.0, 316.0, 58.67, 20.0],
-      "value": "45°"
+      "value": "45°",
+      "doubleClickTest": {
+        "record": "flare-tool-options.md",
+        "probes": [
+          {
+            "case": "AI-FLARE-023",
+            "input": "99999",
+            "readout": "359°"
+          },
+          {
+            "case": "AI-FLARE-024",
+            "input": "-99999",
+            "readout": "0°"
+          }
+        ]
+      },
+      "english": "Rings Direction"
     },
     {
       "label": "预览",
       "rect": [23.33, 386.67, 12.0, 12.0],
-      "value": "已选"
+      "value": "已选",
+      "english": "Preview"
     },
     {
       "label": "确定",
       "rect": [227.33, 380.67, 92.67, 26.0],
-      "value": "粗框"
+      "value": "粗框",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [324.0, 380.67, 92.67, 26.0],
-      "value": "可用"
+      "value": "可用",
+      "english": "Cancel"
     }
   ],
   "canvasClick": [1212.67, 686.0],
@@ -247,5 +445,31 @@
       "result": "窗口关闭，未选中对象，路径数仍为 9。",
       "status": "实测"
     }
-  ]
+  ],
+  "coordinates": {
+    "systemPercent": 150,
+    "canvasPercent": 47.06,
+    "physicalClickFromApp": [1819, 1029],
+    "physicalFromArtboard": [400, 330],
+    "ui100FromArtboard": [266.67, 220],
+    "canvas100AtSameDpi": [850, 701.25],
+    "conversionFactor": 2.125
+  },
+  "entryComparison": {
+    "records": [
+      {
+        "tool": "光晕",
+        "english": "Flare Tool",
+        "clickCase": "AI-FLAREDRAW-001",
+        "clickShot": "flare-size.png",
+        "doubleClickCase": "AI-DBL-029",
+        "doubleClickShot": "tool-flare.png",
+        "doubleClickResult": "光晕工具选项。",
+        "doubleClickRecord": "flare-tool-options.md",
+        "toolId": "ai:tool/Adobe Flare Tool"
+      }
+    ],
+    "finding": "单击画板打开时，左下角预览已选。双击工具打开时，预览灰显且未选。两张截图去掉标题和窗边后，差异集中在预览框及文字处。"
+  },
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

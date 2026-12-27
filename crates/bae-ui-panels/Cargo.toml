@@ -8,6 +8,10 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# What tests of other crates ask the disk cache.
+testing = []
+
 [dependencies]
 bae-aex.workspace = true
 bae-anim.workspace = true
@@ -23,6 +27,7 @@ bae-media.workspace = true
 bae-model.workspace = true
 bae-motion.workspace = true
 bae-platform.workspace = true
+bae-prefs.workspace = true
 bae-render = { workspace = true, features = ["media"] }
 # The text plug-ins draw in their controls.
 bae-text = { workspace = true, features = ["render"] }
@@ -34,17 +39,19 @@ bae-vision.workspace = true
 # Dates on this computer's clock.
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 egui.workspace = true
+# Preview frames on disk.
+flate2.workspace = true
 # What plug-ins draw in their controls.
 kurbo.workspace = true
 parking_lot.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tempfile.workspace = true
 tracing.workspace = true
 vello_cpu.workspace = true
 
 [dev-dependencies]
 png.workspace = true
-tempfile.workspace = true
 
 [lints]
 workspace = true

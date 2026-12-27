@@ -76,111 +76,133 @@
       "controls": [
         {
           "label": "向左 / 向右箭头",
+          "english": "Left and right arrows",
           "rect": [25.33, 22.0, 52.0, 13.33],
           "value": "灰色"
         },
         {
           "label": "顶端拖柄",
+          "english": "Top drag handle",
           "rect": [138.0, 7.33, 19.33, 4.67],
           "value": "短竖线"
         },
         {
           "label": "重置",
+          "english": "Reset",
           "rect": [204.0, 16.0, 72.0, 21.33],
           "value": "灰显"
         },
         {
           "label": "重新着色",
+          "english": "Recolor",
           "rect": [10.0, 52.67, 52.67, 16.0],
           "value": "白色下划线"
         },
         {
           "label": "生成式重新着色",
+          "english": "Generative Recolor",
           "rect": [84.67, 52.67, 92.0, 13.33],
           "value": "未点"
         },
         {
           "label": "颜色库",
+          "english": "Color Library",
           "rect": [153.33, 91.33, 132.0, 20.67],
           "value": "无"
         },
         {
           "label": "颜色",
+          "english": "Color",
           "rect": [153.33, 122.0, 132.0, 21.33],
           "value": "自动"
         },
         {
           "label": "颜色主题拾取器",
+          "english": "Color Theme Picker",
           "rect": [154.0, 152.67, 132.0, 26.67],
           "value": "图形和文字"
         },
         {
           "label": "所有颜色",
+          "english": "All Colors",
           "rect": [10.0, 199.33, 276.0, 371.33],
           "value": "颜色区"
         },
         {
           "label": "色块下方双向箭头",
+          "english": "Double arrow below swatch",
           "rect": [226.0, 214.67, 16.67, 16.0],
           "value": "三个小框"
         },
         {
           "label": "交错箭头",
+          "english": "Crossed arrows",
           "rect": [252.67, 214.67, 16.0, 16.0],
           "value": "三个相邻色块"
         },
         {
           "label": "色轮",
+          "english": "Color wheel",
           "rect": [36.0, 222.0, 224.67, 224.67],
           "value": "白边，中心两条连线"
         },
         {
           "label": "红色手柄",
+          "english": "Red handle",
           "rect": [225.33, 302.67, 28.0, 28.0],
           "value": "双圈"
         },
         {
           "label": "蓝色手柄",
+          "english": "Blue handle",
           "rect": [84.67, 406.0, 14.67, 14.67],
           "value": "单圈"
         },
         {
           "label": "链接",
+          "english": "Link",
           "rect": [247.33, 433.33, 25.33, 26.0],
           "value": "链条，深底"
         },
         {
           "label": "重要颜色",
+          "english": "Prominent Colors",
           "rect": [24.67, 490.67, 246.0, 41.33],
           "value": "蓝在左，红在右"
         },
         {
           "label": "分界柄",
+          "english": "Divider handle",
           "rect": [135.33, 532.0, 10.0, 8.67],
           "value": "浅色"
         },
         {
           "label": "下方模式",
+          "english": "Lower mode",
           "rect": [10.67, 586.67, 44.0, 21.33],
           "value": "左按钮深底"
         },
         {
           "label": "下方滑杆",
+          "english": "Lower slider",
           "rect": [66.0, 590.67, 219.33, 12.67],
           "value": "滑块中心 x 240，未见数值"
         },
         {
           "label": "信息",
+          "english": "Information",
           "rect": [14.67, 646.67, 14.67, 14.0],
           "value": "未点"
         },
         {
           "label": "文件夹图形",
+          "english": "Folder icon",
           "rect": [164.0, 646.0, 14.67, 12.0],
           "value": "未点"
         },
         {
           "label": "高级选项…",
+          "english": "Advanced Options...",
           "rect": [194.0, 641.33, 92.0, 20.67],
           "value": "可用"
         }
@@ -260,5 +282,6 @@
       "result": "高级窗口关闭，原两矩形仍选中。编辑菜单未出现重新着色的操作名。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和控件读数来自简体中文版。"
 }

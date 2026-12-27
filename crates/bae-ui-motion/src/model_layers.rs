@@ -16,17 +16,6 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Animation Options", "动画选项"),
     ("Animation Name", "名称"),
     ("At the End", "播完后"),
-    ("{n} camera(s)", "{n} 台摄像机"),
-    ("{n} light(s)", "{n} 盏灯"),
-    (
-        "{n} curve(s) or NURBS surface(s)",
-        "{n} 条曲线或 NURBS 曲面",
-    ),
-    ("Not imported: {parts}.", "没有导入：{parts}。"),
-    (
-        "Pictures not found: {names}.",
-        "找不到贴图：{names}（在项目面板右键这个素材，选“查找缺失的贴图”）。",
-    ),
 ];
 
 /// Whether `item` is a 3D model.

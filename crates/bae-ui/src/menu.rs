@@ -33,7 +33,7 @@
 
 use bae_model::ColdSort as _;
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use bae_app::{RegistrySnapshot, Resources};
 use bae_model::Stage;
@@ -662,6 +662,27 @@ pub fn build_menus_localized(
         .map(|(title, level)| (title, level.finish(localize)))
         .collect();
     tree
+}
+
+static MNEMONICS: RwLock<Vec<(&'static str, char)>> = RwLock::new(Vec::new());
+
+/// The letters that open menus and submenus with Alt on Windows, by their Chinese titles (which
+/// tell two English ones apart). A module registers its own; a letter that is there stays.
+pub fn register_mnemonics(table: &[(&'static str, char)]) {
+    let mut all = MNEMONICS.write().unwrap();
+    for (title, letter) in table {
+        if !all.iter().any(|(t, _)| t == title) {
+            all.push((title, *letter));
+        }
+    }
+}
+
+/// The letter of the menu or submenu titled `en`, whatever the language of the UI.
+pub fn mnemonic(en: &str) -> Option<char> {
+    let zh = crate::i18n::translation(en).unwrap_or(en);
+    let zh = zh.trim_end_matches("...").trim_end_matches('…');
+    let all = MNEMONICS.read().unwrap();
+    all.iter().find(|(t, _)| *t == zh).map(|(_, c)| *c)
 }
 
 #[cfg(test)]
