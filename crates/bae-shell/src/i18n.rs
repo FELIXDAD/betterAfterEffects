@@ -520,6 +520,18 @@ const ZH: &[(&str, &str)] = &[
         "GPU-first motion graphics and compositing.",
         "以 GPU 为基础的动态图形与合成应用。",
     ),
+    ("GPU-first vector drawing.", "以 GPU 为基础的矢量绘图应用。"),
+    ("GPU-first video editing.", "以 GPU 为基础的视频剪辑应用。"),
+    (
+        "GPU-first painting and photo editing.",
+        "以 GPU 为基础的绘画和修图应用。",
+    ),
+    // Packages to try.
+    ("{name} Trial {day}", "{name} 试用 {day}"),
+    (
+        "{name} is here to be tried and leaves BAE projects as they are. A copy of “{file}” is open; Save asks for a place of its own.",
+        "{name} 现在是试用包，不改 BAE 工程。打开的是“{file}”的副本，存储时会另外问你放在哪里。",
+    ),
     ("Save Anyway", "仍然保存"),
 ];
 

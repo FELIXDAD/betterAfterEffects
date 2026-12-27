@@ -59,6 +59,13 @@ pub static BPS: Product = Product {
 /// All of them.
 pub static PRODUCTS: &[&Product] = &[&BAE, &BAI, &BPR, &BPS];
 
+/// The day this program was packed for people to try, `2026-12-27`: a pack that is not released
+/// yet (`cargo xtask dist --trial`, docs/packs.md). It keeps to itself: its folders are its own,
+/// and projects of the other programs are opened as copies.
+pub fn trial() -> Option<&'static str> {
+    option_env!("BAE_TRIAL").filter(|day| !day.is_empty())
+}
+
 static CURRENT: OnceLock<&'static Product> = OnceLock::new();
 
 /// The program that runs; BAE when nothing said so (tests, helper programs).

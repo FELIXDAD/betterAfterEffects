@@ -575,11 +575,14 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         }
     });
     // `bae Film.aep` (and double-clicking one): read like File > Open
-    // Project, on a worker once the window is up.
+    // Project, on a worker once the window is up. (Another program's in a package to try, too:
+    // the user hears that it is a copy.)
     let startup_ae = global
         .open
         .first()
-        .filter(|p| files::opens_as_ae(p) || files::opens_as_premiere(p))
+        .filter(|p| {
+            files::opens_as_ae(p) || files::opens_as_premiere(p) || bae_host::files::leaves_alone(p)
+        })
         .map(|p| open_files_invocation(std::slice::from_ref(p)));
     if let Some(path) = startup.filter(|_| startup_ae.is_none()) {
         if global.open.len() > 1 {
