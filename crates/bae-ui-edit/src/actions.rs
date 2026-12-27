@@ -378,6 +378,10 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             };
             tracks(&mut session, &action.id, half, number("by"));
         }
+        CLEAR if let Some((clip, attr, at)) = session.key.take() => {
+            let key = json!({"path": clip, "attr": attr, "time": at});
+            cx.invoke_with("key.delete", json!({ "keys": [key] }));
+        }
         CLEAR | RIPPLE_DELETE if session.fade().is_some() => {
             let gone: Vec<_> = session.fade().into_iter().collect();
             cx.invoke_with("transition.remove", json!({ "transitions": gone }));

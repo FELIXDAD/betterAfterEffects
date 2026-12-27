@@ -316,29 +316,6 @@ impl Look<'_> {
         p.add(Shape::convex_polygon(head, colors::PLAYHEAD, Stroke::NONE));
     }
 
-    /// Beside the pointer how far something was dragged, and how long it is then. (What it says is
-    /// as in PR-TOOLS-148 to 156; how it looks was not measured.)
-    pub fn said(&self, p: &Painter, at: Pos2, rate: FrameRate, (by, long): (Time, Option<Time>)) {
-        let sign = if by < Time::ZERO { "-" } else { "+" };
-        let mut text = format!("{sign}{}", timecode(rate, Time(by.0.abs())));
-        if let Some(long) = long {
-            let name = bae_ui::tr("Duration");
-            text += &format!("  {name}: {}", timecode(rate, long));
-        }
-        let font = FontId::proportional(11.0);
-        let text = p.layout_no_wrap(text, font, colors::TEXT);
-        // (Never outside of the panel.)
-        let size = text.size() + vec2(10.0, 6.0);
-        let room = p.clip_rect().shrink(2.0);
-        let left = (at.x + 14.0).min(room.right() - size.x).max(room.left());
-        let top = (at.y + 18.0).min(room.bottom() - size.y).max(room.top());
-        let rect = Rect::from_min_size(pos2(left, top), size);
-        p.rect_filled(rect, 2.0, colors::PANEL);
-        let line = Stroke::new(1.0, colors::SEPARATOR);
-        p.rect_stroke(rect, 2.0, line, StrokeKind::Inside);
-        p.galley(rect.min + vec2(5.0, 3.0), text, colors::TEXT);
-    }
-
     /// Where something dragged sticks.
     pub fn edge(&self, p: &Painter, at: Time) {
         let line = Stroke::new(1.0, colors::TEXT_STRONG);
@@ -357,6 +334,33 @@ impl Look<'_> {
             StrokeKind::Inside,
         );
     }
+}
+
+/// How far something was dragged, and how long it is then (PR-TOOLS-148 to 156).
+pub(super) fn said(rate: FrameRate, (by, long): (Time, Option<Time>)) -> String {
+    let sign = if by < Time::ZERO { "-" } else { "+" };
+    let by = timecode(rate, Time(by.0.abs()));
+    match long {
+        Some(long) => {
+            let name = bae_ui::tr("Duration");
+            format!("{sign}{by}  {name}: {}", timecode(rate, long))
+        }
+        None => format!("{sign}{by}"),
+    }
+}
+
+/// Text beside the pointer, never outside of the panel. (How it looks was not measured.)
+pub(super) fn beside(p: &Painter, at: Pos2, text: String) {
+    let text = p.layout_no_wrap(text, FontId::proportional(11.0), colors::TEXT);
+    let size = text.size() + vec2(10.0, 6.0);
+    let room = p.clip_rect().shrink(2.0);
+    let left = (at.x + 14.0).min(room.right() - size.x).max(room.left());
+    let top = (at.y + 18.0).min(room.bottom() - size.y).max(room.top());
+    let rect = Rect::from_min_size(pos2(left, top), size);
+    p.rect_filled(rect, 2.0, colors::PANEL);
+    let line = Stroke::new(1.0, colors::SEPARATOR);
+    p.rect_stroke(rect, 2.0, line, StrokeKind::Inside);
+    p.galley(rect.min + vec2(5.0, 3.0), text, colors::TEXT);
 }
 
 fn round(v: f64) -> f64 {

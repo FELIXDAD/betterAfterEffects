@@ -493,6 +493,8 @@ fn shown<'a>(shows: &'a mut Shows, what: &str) -> Option<&'a mut bool> {
         "clip_markers" => &mut shows.clip_markers,
         "video_names" => &mut shows.video_names,
         "audio_names" => &mut shows.audio_names,
+        "video_keys" => &mut shows.video_keys,
+        "audio_keys" => &mut shows.audio_keys,
         "waves" => &mut shows.waves,
         "pictures" => &mut shows.pictures,
         _ => return None,

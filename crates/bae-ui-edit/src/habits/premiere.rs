@@ -57,6 +57,7 @@ pub static PREMIERE: Habits = Habits {
         (Tool::Razor, "Razor Tool"),
         (Tool::Slip, "Slip Tool"),
         (Tool::Slide, "Slide Tool"),
+        (Tool::Pen, "Pen Tool"),
         (Tool::Hand, "Hand Tool"),
         (Tool::Zoom, "Zoom Tool"),
     ],
@@ -323,6 +324,14 @@ pub static PREMIERE: Habits = Habits {
         ),
         ("show_waves", ("timeline.show", r#"{"what":"waves"}"#)),
         (
+            "show_video_keys",
+            ("timeline.show", r#"{"what":"video_keys"}"#),
+        ),
+        (
+            "show_audio_keys",
+            ("timeline.show", r#"{"what":"audio_keys"}"#),
+        ),
+        (
             "show_thumbnails",
             ("timeline.show", r#"{"what":"pictures"}"#),
         ),
@@ -488,6 +497,7 @@ pub static PREMIERE: Habits = Habits {
         ("C", ("edit.tool", r#"{"tool":"razor"}"#)),
         ("Y", ("edit.tool", r#"{"tool":"slip"}"#)),
         ("U", ("edit.tool", r#"{"tool":"slide"}"#)),
+        ("P", ("edit.tool", r#"{"tool":"pen"}"#)),
         ("H", ("edit.tool", r#"{"tool":"hand"}"#)),
         ("Z", ("edit.tool", r#"{"tool":"zoom"}"#)),
         ("Home", ("edit.go", r#"{"to":"start"}"#)),

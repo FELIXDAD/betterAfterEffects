@@ -67,6 +67,8 @@ pub enum Tool {
     Slip,
     // Covers in part: `pr:tool/slide`: not tried beside Premiere by hand yet
     Slide,
+    // Covers in part: `pr:tool/pen`: on the lines of the timeline only; no curves, no masks
+    Pen,
     // Covers in part: `pr:tool/hand`: not tried beside Premiere by hand yet
     Hand,
     // Covers in part: `pr:tool/zoom`: not tried beside Premiere by hand yet
@@ -74,7 +76,7 @@ pub enum Tool {
 }
 
 impl Tool {
-    pub const ALL: [Tool; 11] = [
+    pub const ALL: [Tool; 12] = [
         Tool::Selection,
         Tool::TrackForward,
         Tool::TrackBackward,
@@ -84,6 +86,7 @@ impl Tool {
         Tool::Razor,
         Tool::Slip,
         Tool::Slide,
+        Tool::Pen,
         Tool::Hand,
         Tool::Zoom,
     ];
@@ -100,6 +103,7 @@ impl Tool {
             Tool::Razor => "razor",
             Tool::Slip => "slip",
             Tool::Slide => "slide",
+            Tool::Pen => "pen",
             Tool::Hand => "hand",
             Tool::Zoom => "zoom",
         }
@@ -211,6 +215,9 @@ pub struct Shows {
     pub waves: bool,
     /// A picture at the beginning of a clip.
     pub pictures: bool,
+    /// The line of its opacity and of its level, with their keyframes.
+    pub video_keys: bool,
+    pub audio_keys: bool,
 }
 
 impl Default for Shows {
@@ -221,6 +228,8 @@ impl Default for Shows {
             audio_names: false,
             waves: true,
             pictures: true,
+            video_keys: true,
+            audio_keys: true,
         }
     }
 }
@@ -290,6 +299,11 @@ pub struct EditSession {
     pub(crate) effects: Vec<PrimPath>,
     /// A value that is dragged there, and is not in the project yet.
     pub(crate) scrub: Option<Scrub>,
+    /// A line on a clip that is bent in the timeline, as it is then; and since when it is written.
+    pub(crate) bent: Option<AttrOverride>,
+    pub(crate) bent_sent: Option<(u64, Instant)>,
+    /// The keyframe on such a line that is selected: its clip, attribute and time there.
+    pub(crate) key: Option<(PrimPath, &'static str, Time)>,
     /// Clips that were cut or copied.
     pub(crate) copied: Vec<bae_edit::Copied>,
     /// The clips there were before others were pasted, from when to when: those are selected.
@@ -339,6 +353,9 @@ impl Default for EditSession {
             fade: None,
             effects: Vec::new(),
             scrub: None,
+            bent: None,
+            bent_sent: None,
+            key: None,
             copied: Vec::new(),
             pasted: None,
             before: None,
@@ -422,6 +439,11 @@ impl EditSession {
                 let there = |p: &Points| p.ends.iter().all(|(c, _)| t.clip(c).is_some());
                 self.points = self.points.take().filter(there);
                 self.fade = self.fade.take().filter(|p| stage.prim(p).is_some());
+                self.key = self.key.take().filter(|(clip, attr, at)| {
+                    let view = stage.prim(clip);
+                    let spec = view.as_ref().and_then(|v| v.attr(attr));
+                    spec.is_some_and(|s| s.keyframes.contains_key(at))
+                });
             }
         }
     }
@@ -600,6 +622,12 @@ impl EditSession {
     pub(crate) fn tick(&mut self, stage: &Stage, resources: &Resources, ctx: &egui::Context) {
         let there = |s: &Scrub| crate::controls::arrived(s, stage.revision());
         self.scrub = self.scrub.take().filter(|s| !there(s));
+        let sent = |(at, when): (u64, Instant)| {
+            at != stage.revision() || when.elapsed() > Duration::from_secs(1)
+        };
+        if self.bent_sent.is_some_and(sent) {
+            (self.bent, self.bent_sent) = (None, None);
+        }
         self.sync(stage);
         self.held = ctx.input(|i| self.habits.shuttle_keys.map(|key| i.key_down(key)));
         if self
@@ -720,7 +748,9 @@ impl EditSession {
     /// What is dragged and not written yet, for the pictures.
     pub(crate) fn held_back(&self, stage: &Stage) -> Vec<bae_anim::AttrOverride> {
         let held = self.scrub.as_ref().map(|s| s.overrides(stage));
-        held.unwrap_or_default()
+        let mut held = held.unwrap_or_default();
+        held.extend(self.bent.clone());
+        held
     }
 
     /// The transition that is selected.
@@ -747,6 +777,7 @@ impl EditSession {
     /// Selects a transition, or none, and nothing else.
     pub(crate) fn pick_fade(&mut self, transition: Option<PrimPath>) {
         self.gap = None;
+        self.key = None;
         self.selected.clear();
         self.points = None;
         self.fade = transition;
@@ -783,6 +814,7 @@ impl EditSession {
     /// others stay). `alone`: only itself, whatever it is linked with.
     pub fn select(&mut self, clip: &PrimPath, more: bool, alone: bool) {
         let group = self.with_all(clip, alone);
+        self.key = None;
         self.points = None;
         let on = self.selected.contains(clip);
         match (more, on) {

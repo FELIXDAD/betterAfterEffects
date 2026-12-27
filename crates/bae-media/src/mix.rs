@@ -3,7 +3,7 @@
 //! Stretch change a layer's speed and pitch together, as in AE.
 mod aside;
 mod clips;
-pub use clips::level_at;
+pub use clips::{level_at, level_curve};
 mod live;
 pub use live::{Held, Knob, Live};
 mod loudness;

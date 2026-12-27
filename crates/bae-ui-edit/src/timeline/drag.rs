@@ -10,6 +10,8 @@ use bae_model::{PrimPath, Stage, Time};
 use egui::Pos2;
 use serde_json::{Value, json};
 
+use super::lines::Bending;
+
 /// Something held.
 #[derive(Clone, Debug)]
 pub(crate) enum Drag {
@@ -42,6 +44,8 @@ pub(crate) enum Drag {
         linked: bool,
         cuts: bool,
     },
+    /// The line of a clip, or a keyframe on it.
+    Line(Bending),
     /// A rectangle that is looked at closer, a click on it, or with `out` farther away.
     Zoom {
         out: bool,
@@ -340,6 +344,7 @@ impl Drag {
             Drag::Fade { .. }
             | Drag::Frame { .. }
             | Drag::Zoom { .. }
+            | Drag::Line(_)
             | Drag::Playhead
             | Drag::Pan { .. } => return None,
         };
@@ -406,9 +411,11 @@ impl Drag {
                 "transition.set",
                 json!({"transition": transition, "grow": outwards(*before, by)}),
             ),
-            Drag::Frame { .. } | Drag::Zoom { .. } | Drag::Playhead | Drag::Pan { .. } => {
-                return None;
-            }
+            Drag::Frame { .. }
+            | Drag::Zoom { .. }
+            | Drag::Line(_)
+            | Drag::Playhead
+            | Drag::Pan { .. } => return None,
         })
     }
 }
