@@ -31,8 +31,10 @@ mod precompose;
 pub(crate) mod project_fonts;
 mod project_settings;
 mod render_output;
+mod render_templates;
 pub(crate) mod replace_files;
 pub(crate) mod scene_edit;
+pub(crate) mod simulate_output;
 mod slider_value;
 mod solid_settings;
 pub(crate) mod timeline_export;
@@ -109,6 +111,8 @@ pub enum Dialog {
     RenderSettings(Box<render_output::RenderSettings>),
     /// A Render Queue item's Output Module Settings.
     OutputModule(Box<render_output::OutputModule>),
+    /// Edit ▸ Templates ▸ Render Settings… and Output Module….
+    RenderTemplates(Box<render_templates::RenderTemplates>),
     /// File ▸ New Comp from Selection….
     CompFromSelection(Box<comp_from_selection::CompFromSelection>),
     /// File ▸ Import ▸ AE Project: what came over and what did not.
@@ -133,6 +137,8 @@ pub enum Dialog {
         steps: [u32; 2],
         nested: bool,
     },
+    /// View ▸ Simulate Output ▸ Custom….
+    SimulateOutput(simulate_output::SimulateOutputDialog),
     /// Tools ▸ Puppet ▸ Record Options…
     PuppetRecordOptions(crate::tools::PuppetRecord),
     /// Layer ▸ Auto-trace… (its options, then its progress).
@@ -196,6 +202,8 @@ pub struct Dialogs {
     pub(crate) layer_panel_tools_warned: bool,
     /// Its Never Again (remembered across runs).
     pub(crate) layer_panel_tools_never: bool,
+    /// View ▸ Simulate Output ▸ Custom….
+    pub(crate) simulate_output: simulate_output::CustomMemory,
 }
 
 impl Dialogs {
@@ -578,6 +586,8 @@ pub(crate) fn go_to_time(cx: &PanelContext<'_>, session: &SharedSession) {
     }
 }
 
+pub(crate) use project_settings::display_menu as display_color_space;
+
 /// Open Project Settings.
 pub(crate) fn project_settings(cx: &PanelContext<'_>) {
     let dialogs = shared(cx.resources);
@@ -621,6 +631,21 @@ pub(crate) fn output_module(cx: &PanelContext<'_>, item: u64, module: usize) {
         && let Some(o) = render_output::OutputModule::new(&queue, item, module)
     {
         d.open = Some(Dialog::OutputModule(Box::new(o)));
+    }
+}
+
+/// Open Render Settings Templates, or (`output`) Output Module Templates.
+pub(crate) fn render_templates(cx: &PanelContext<'_>, output: bool) {
+    let dialogs = shared(cx.resources);
+    let mut d = dialogs.lock();
+    if d.open.is_none()
+        && let Some(store) = cx
+            .resources
+            .get::<std::sync::Arc<crate::render_queue::Store>>()
+    {
+        store.load();
+        let new = render_templates::RenderTemplates::new(store, output);
+        d.open = Some(Dialog::RenderTemplates(Box::new(new)));
     }
 }
 
@@ -872,6 +897,7 @@ impl bae_ui::DialogHost for MotionDialogs {
             Dialog::GradientEditor(d) => d.ui(ctx, cx),
             Dialog::RenderSettings(d) => d.ui(ctx, cx),
             Dialog::OutputModule(d) => d.ui(ctx, cx, &session),
+            Dialog::RenderTemplates(d) => d.ui(ctx, cx, &session),
             Dialog::CompFromSelection(d) => d.ui(ctx, cx, &session),
             Dialog::Alert { title, message } => alert_ui(ctx, title, message),
             Dialog::AeImportReport(r) => ae_import::ui(ctx, r),
@@ -885,6 +911,7 @@ impl bae_ui::DialogHost for MotionDialogs {
             Dialog::CustomResolution { steps, nested } => {
                 crate::viewer::view_options::custom_resolution_ui(ctx, cx, steps, *nested)
             }
+            Dialog::SimulateOutput(d) => d.ui(ctx, cx),
             Dialog::PuppetRecordOptions(r) => crate::viewer::puppet_record_options_ui(ctx, cx, r),
             Dialog::AutoTrace(d) => d.ui(ctx, cx),
             Dialog::SceneEdit(d) => d.ui(ctx, cx),

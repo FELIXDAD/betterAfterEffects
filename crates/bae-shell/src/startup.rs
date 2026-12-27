@@ -81,66 +81,36 @@ pub fn run(mut app: App, dirs: AppDirs) -> ExitCode {
         });
     }
     if !is_subcommand {
-        bae_ui_motion::register_preset_index(
+        bae_ui_panels::presets::register_preset_index(
             &mut app,
             dirs.data.join("Presets"),
             Box::new(bae_aex::ae_presets),
         );
-        bae_ui_motion::register_recent_presets(&mut app, dirs.state_file("recent-presets.json"));
+        bae_ui_panels::presets::register_recent_presets(
+            &mut app,
+            dirs.state_file("recent-presets.json"),
+        );
     }
     let prefs = std::sync::Arc::new(if global.smoke_test.is_some() {
         bae_prefs::PrefsStore::default()
     } else {
-        let (store, status) = bae_prefs::PrefsStore::open(dirs.config_file(bae_prefs::FILE_NAME));
-        // First launch: the scripting preferences come from After Effects.
-        if status == bae_platform::settings::LoadStatus::Missing {
-            crate::ae_prefs::import_scripting(&store);
-        }
-        // The name, the language, the fonts … are the same in all our programs.
-        store.with_common(&dirs.common_config)
+        bae_host::prefs::open(&dirs)
     });
     // Scripts run from the menus, `bae --headless` and MCP all write files
     // only with "Allow Scripts to Write Files and Access Network".
     if let Some(desktop) = app.resource::<bae_ui_motion::script_services::Desktop>() {
         desktop.use_preferences(&prefs);
     }
-    // Preferences ▸ Memory & CPU ▸ Maximum GPU Memory Usage, also when it
-    // changes.
-    let gpu_percent = |p: &bae_prefs::Preferences| {
-        p.int(bae_prefs::keys::MAX_GPU_MEMORY_PERCENT).clamp(0, 100) as u32
-    };
-    bae_media::memory::set_max_percent(gpu_percent(&prefs.current()));
-    prefs.subscribe(move |p| bae_media::memory::set_max_percent(gpu_percent(p)));
-    // RAM Reserved for Other Applications, likewise: a Mac's GPU takes its memory
-    // from the same.
-    if let Some(installed) = bae_platform::memory::total_bytes() {
-        prefs.update_capacity(Some(installed), None);
-        let ram = move |p: &bae_prefs::Preferences| {
-            let reserved = p.int(bae_prefs::keys::RAM_RESERVED_GB).max(0) as u64;
-            installed.saturating_sub(reserved << 30)
-        };
-        bae_media::memory::set_ram_for_bae(ram(&prefs.current()));
-        prefs.subscribe(move |p| bae_media::memory::set_ram_for_bae(ram(p)));
-    }
-    // Preferences ▸ Previews ▸ Plug-ins: whose effects BAE draws itself.
-    let draw = |p: &bae_prefs::Preferences| {
-        for replacement in bae_aex::catalog::REPLACEMENTS {
-            bae_aex::catalog::draw(replacement, p.bool(replacement.setting));
-        }
-    };
-    draw(&prefs.current());
-    prefs.subscribe(draw);
-    #[cfg(windows)]
-    bae_media::media_foundation::set_hardware_decoding(
-        prefs
-            .current()
-            .bool("import.enable_hardware_accelerated_decoding"),
-    );
+    bae_host::prefs::apply(&prefs);
 
     // Installed plugins (user, system, bundled, BAE_PLUGIN_PATH) and the AE
     // plug-ins installed for After Effects (in the background); problems are
     // logged. Not for subcommands that do not use them (`gpu-info`): a plugin
     // that hangs when read must not hold them up.
+    let added = crate::folders::added(&prefs.current());
+    let menus = app.resource::<bae_ui_motion::scripts::ScriptMenus>();
+    let menus = menus.filter(|_| !is_subcommand).cloned();
+    crate::folders::begin(menus, dirs.clone(), added);
     if !global.safe_mode && cli::loads_plugins(&invocation, &registry) {
         bae_plugin::load_installed(&app);
         bae_aex::load_installed(&mut app, is_subcommand);
@@ -157,7 +127,7 @@ pub fn run(mut app: App, dirs: AppDirs) -> ExitCode {
             })
         })
         .unwrap_or_default();
-    bae_ui_motion::effects::manager::configure(&mut app, packages);
+    bae_ui_panels::effects::manager::configure(&mut app, packages);
 
     // Messages of subcommands (e.g. why `bae export-json` cannot open a file)
     // follow the UI language too.
@@ -170,18 +140,5 @@ pub fn run(mut app: App, dirs: AppDirs) -> ExitCode {
         } => cli::dispatch(&mut app, &name, &matches, &global),
         Invocation::Headless(global) => crate::headless::run(&mut app, &global),
         Invocation::Gui(global) => crate::shell::run(app, &global, prefs),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    /// What BAE draws for plug-ins can be given back to them: each has its setting, which
-    /// is on.
-    #[test]
-    fn every_replacement_has_its_setting() {
-        let prefs = bae_prefs::Preferences::default();
-        for replacement in bae_aex::catalog::REPLACEMENTS {
-            assert!(prefs.bool(replacement.setting), "{}", replacement.name);
-        }
     }
 }

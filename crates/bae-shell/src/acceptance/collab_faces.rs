@@ -324,4 +324,17 @@ fn follow_keeps_the_view_on_them_until_the_user_moves() {
     settle(&mut h);
     assert_eq!(h.state().now(), sec(6));
     assert_eq!(following(&h), None);
+
+    // From one to another: the view goes on with the second.
+    let other = |s: i64| person("c-2", "阿丽", &comp, sec(s), &[]);
+    set_others(&mut h, vec![at(6), other(2)]);
+    for (name, id, time) in [("小林", "c-1", 6), ("阿丽", "c-2", 2)] {
+        let face = faces_named(&h, name);
+        click_at(&mut h, face[0].center());
+        settle(&mut h);
+        assert_eq!(following(&h).as_deref(), Some(id), "{name}");
+        assert_eq!(h.state().now(), sec(time), "{name}");
+    }
+    set_others(&mut h, vec![at(6), other(4)]);
+    assert_eq!(h.state().now(), sec(4));
 }

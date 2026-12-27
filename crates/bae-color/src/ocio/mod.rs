@@ -11,7 +11,13 @@
 //! ACES output transforms (they report [`ColorError::Unsupported`]).
 
 pub mod builtin;
+mod named;
+mod shipped;
+mod tables;
 pub mod yaml;
+
+pub use named::{base64, named_in};
+pub use shipped::{Management, config, forget, id_of_file, names, space, times_read};
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -109,6 +115,8 @@ pub struct FileRule {
 /// A parsed OCIO config.
 #[derive(Debug)]
 pub struct Config {
+    /// What a project calls it ([`config`]); empty for one read otherwise.
+    pub id: String,
     /// `name`.
     pub name: String,
     /// `ocio_profile_version`.
@@ -135,6 +143,8 @@ pub struct Config {
     dir: Option<PathBuf>,
     search_path: Vec<String>,
     lut_cache: Mutex<HashMap<(PathBuf, u8), ColorTransform>>,
+    /// [`Config::color_space`]'s answers: a project's working space is asked for with each frame.
+    space_cache: Mutex<HashMap<String, ColorSpace>>,
 }
 
 fn perr(what: impl Into<String>, message: impl Into<String>) -> ColorError {
@@ -292,6 +302,7 @@ impl Config {
             })
             .collect();
         Ok(Config {
+            id: String::new(),
             name: s(doc.get("name")).unwrap_or_default(),
             version,
             description: s(doc.get("description")).unwrap_or_default(),
@@ -320,6 +331,7 @@ impl Config {
             dir: None,
             search_path: str_list(doc.get("search_path")),
             lut_cache: Mutex::new(HashMap::new()),
+            space_cache: Mutex::new(HashMap::new()),
         })
     }
 
@@ -351,6 +363,115 @@ impl Config {
             .processor(src, space)?
             .then(&op)
             .then(&self.processor(space, dst)?))
+    }
+
+    fn role(&self, name: &str) -> Option<&str> {
+        let role = self.roles.iter().find(|(role, _)| role == name);
+        role.map(|(_, space)| space.as_str())
+    }
+
+    /// The working space After Effects gives a project it switches to this configuration.
+    pub fn start_working_space(&self) -> Option<&str> {
+        ["compositing_linear", "scene_linear", "default"]
+            .into_iter()
+            .find_map(|role| self.role(role))
+            .or_else(|| self.colorspaces.first().map(|c| c.name.as_str()))
+    }
+
+    /// The displays and views a user can choose, in the configuration's order.
+    pub fn views(&self) -> Vec<(&str, &str)> {
+        fn active<'a, T>(
+            all: &'a [T],
+            only: &[String],
+            name: impl Fn(&T) -> &str + Copy,
+        ) -> Vec<&'a T> {
+            if only.is_empty() {
+                return all.iter().collect();
+            }
+            let named = |n: &String| all.iter().find(|t| name(t) == n);
+            only.iter().filter_map(named).collect()
+        }
+        let displays = active(&self.displays, &self.active_displays, |d| &d.name);
+        let views = |d: &'_ Display| -> Vec<usize> {
+            let found = active(&d.views, &self.active_views, |v| &v.name);
+            let place = |v: &&View| d.views.iter().position(|w| std::ptr::eq(w, *v));
+            found.iter().filter_map(place).collect()
+        };
+        let mut out = Vec::new();
+        for d in displays {
+            for i in views(d) {
+                out.push((d.name.as_str(), d.views[i].name.as_str()));
+            }
+        }
+        out
+    }
+
+    /// The display and view a new project looks through.
+    pub fn start_view(&self) -> Option<(String, String)> {
+        let first = self.views().first().copied();
+        first.map(|(display, view)| (display.to_owned(), view.to_owned()))
+    }
+
+    /// `name` as After Effects writes a colour space down: after its family.
+    pub fn label(&self, name: &str) -> String {
+        match self.space(name) {
+            Ok(cs) if !cs.family.is_empty() => format!("{}/{name}", cs.family),
+            _ => name.to_owned(),
+        }
+    }
+
+    /// The colour space a project calls `label`: its [`Self::label`], its name, an alias or a
+    /// role.
+    pub fn labelled(&self, label: &str) -> Option<&OcioColorSpace> {
+        let own = |c: &OcioColorSpace, name: &str| {
+            // (A file's rule may name a role: `family of what it stands for/role`.)
+            c.name == name || self.space(name).is_ok_and(|of| std::ptr::eq(of, c))
+        };
+        let whole = |c: &&OcioColorSpace| {
+            let rest = label.strip_prefix(c.family.as_str());
+            let rest = rest.and_then(|r| r.strip_prefix('/'));
+            !c.family.is_empty() && rest.is_some_and(|name| own(c, name))
+        };
+        let of_family = self.colorspaces.iter().find(whole);
+        of_family.or_else(|| self.space(label).ok())
+    }
+
+    /// The colour space After Effects gives a file it imports: the first rule for it, or the
+    /// `default` role.
+    pub fn space_of_file(&self, path: &str) -> Option<&str> {
+        let ruled = self.colorspace_for_path(path);
+        ruled.or_else(|| self.role("default"))
+    }
+
+    /// What After Effects writes down for a file no space was chosen for: the first rule's space
+    /// after its family, or what the `default` role stands for.
+    pub fn label_of_file(&self, path: &str) -> Option<String> {
+        if let Some(ruled) = self.colorspace_for_path(path) {
+            let space = self.space(ruled).ok()?;
+            return Some(match space.family.as_str() {
+                "" => ruled.to_owned(),
+                family => format!("{family}/{ruled}"),
+            });
+        }
+        self.role("default").map(str::to_owned)
+    }
+
+    /// The id ([`space`]) of the colour space of the file `path` in a project: the one the
+    /// project calls `chosen`, or [`Self::space_of_file`]. Empty: it has none.
+    pub fn id_of_file(&self, chosen: &str, path: &str) -> String {
+        let chosen = Some(chosen).filter(|c| !c.is_empty());
+        let chosen = chosen.and_then(|c| self.labelled(c));
+        let space = chosen.map(|c| c.name.as_str());
+        let space = space.or_else(|| self.space_of_file(path));
+        let space = space.and_then(|name| self.space(name).ok());
+        space.map_or_else(String::new, |s| self.id_of(&s.name))
+    }
+
+    fn id_of(&self, space: &str) -> String {
+        match self.id.is_empty() {
+            true => format!("ocio:{space}"),
+            false => format!("ocio:{}|{space}", self.id),
+        }
     }
 
     /// Sets the directory LUT paths resolve against.
@@ -560,7 +681,19 @@ impl Config {
     /// `cie_xyz_d65_interchange` and a Bradford XYZ D65 → ACES matrix.
     pub fn color_space(&self, name: &str) -> Result<ColorSpace, ColorError> {
         let cs = self.space(name)?;
-        let id = Cow::Owned(format!("ocio:{}", cs.name));
+        let known = self.space_cache.lock().ok();
+        if let Some(space) = known.and_then(|all| all.get(&cs.name).cloned()) {
+            return Ok(space);
+        }
+        let space = self.made_space(cs)?;
+        if let Ok(mut all) = self.space_cache.lock() {
+            all.insert(cs.name.clone(), space.clone());
+        }
+        Ok(space)
+    }
+
+    fn made_space(&self, cs: &OcioColorSpace) -> Result<ColorSpace, ColorError> {
+        let id = Cow::Owned(self.id_of(&cs.name));
         let label = Cow::Owned(cs.name.clone());
         if cs.is_data {
             return Ok(ColorSpace {
@@ -581,6 +714,8 @@ impl Config {
             "log" => Encoding::Log,
             "hdr-video" | "edr-video" => Encoding::Hdr,
             "data" => Encoding::Data,
+            // (Configurations of version 1 say nothing: light is what a matrix takes to light.)
+            "" if to.is_linear() => Encoding::SceneLinear,
             _ => Encoding::Sdr,
         };
         Ok(ColorSpace {
@@ -588,10 +723,33 @@ impl Config {
             name: label,
             encoding,
             kind: ColorSpaceKind::Transform {
-                to_reference: to,
-                from_reference: from,
+                to_reference: hashed(to),
+                from_reference: from.map(hashed),
             },
         })
+    }
+
+    /// `src` seen through what a project calls `display/view`. `None`: there is no such view, or
+    /// `src` cannot be shown by it.
+    pub fn seen(&self, src: &str, view: &str) -> Option<ColorTransform> {
+        let (display, view) = self.view_called(view)?;
+        Some(hashed(self.display_view(src, display, view).ok()?))
+    }
+
+    /// Whether a project can have the colour space `name` as its own: whether BAE knows the way
+    /// there and back. (No table is made for the answer.)
+    pub fn can_work_in(&self, name: &str) -> bool {
+        let Ok(space) = self.space(name) else {
+            return false;
+        };
+        let both = || Ok((self.to_reference(space)?, self.from_reference(space)?));
+        space.is_data || trial(both)
+    }
+
+    /// Whether BAE can show `src` through `display/view`.
+    pub fn can_show(&self, src: &str, view: &str) -> bool {
+        let named = self.view_called(view);
+        named.is_some_and(|(display, view)| trial(|| self.display_view(src, display, view)))
     }
 
     fn reference_to_aces(&self, reference: Reference) -> Result<ColorTransform, ColorError> {
@@ -836,8 +994,19 @@ impl Config {
                     Some("tetrahedral") | Some("best") => Interpolation::Tetrahedral,
                     _ => Interpolation::Linear,
                 };
-                let path = self.find_file(&src)?;
-                let key = (path.clone(), interp as u8);
+                let path = self.find_file(&src);
+                if TRIAL.get() && !(inv && path.is_ok()) {
+                    let t = match path {
+                        Ok(_) => ColorTransform::identity(),
+                        Err(e) => tables::transform(&src).ok_or(e)?,
+                    };
+                    *out = out.then(&if inv { t.inverse()? } else { t });
+                    return Ok(());
+                }
+                let key = match &path {
+                    Ok(path) => (path.clone(), interp as u8),
+                    Err(_) => (PathBuf::from(&src), interp as u8),
+                };
                 let cached = self
                     .lut_cache
                     .lock()
@@ -846,7 +1015,11 @@ impl Config {
                 let t = match cached {
                     Some(t) => t,
                     None => {
-                        let t = crate::lutfile::load(&path, interp)?;
+                        let t = match path {
+                            Ok(path) => crate::lutfile::load(&path, interp)?,
+                            // (ACES 1.2's, computed.)
+                            Err(e) => tables::stand_in(&src, interp).ok_or(e)?,
+                        };
                         if let Ok(mut c) = self.lut_cache.lock() {
                             c.insert(key, t.clone());
                         }
@@ -901,6 +1074,24 @@ fn glob(pattern: &str, text: &str) -> bool {
         pi += 1;
     }
     pi == p.len()
+}
+
+thread_local! {
+    /// Only whether a transform can be built is asked: files of tables stay unread.
+    static TRIAL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn trial<T>(build: impl FnOnce() -> Result<T, ColorError>) -> bool {
+    TRIAL.set(true);
+    let built = build().is_ok();
+    TRIAL.set(false);
+    built
+}
+
+/// `t` with its hash made: every copy has it.
+fn hashed(t: ColorTransform) -> ColorTransform {
+    t.content_hash();
+    t
 }
 
 #[cfg(test)]

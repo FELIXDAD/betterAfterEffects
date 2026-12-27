@@ -173,131 +173,157 @@
       "controls": [
         {
           "label": "名称",
+          "english": "Name",
           "rect": [117.33, 52.0, 390.67, 21.33],
           "value": "自动编号，已全选"
         },
         {
           "label": "配置文件",
+          "english": "Profile",
           "rect": [117.33, 83.33, 390.67, 20.67],
           "value": "自定"
         },
         {
           "label": "画板数量",
+          "english": "Number of Artboards",
           "rect": [117.33, 114.67, 114.67, 21.33],
           "value": "1"
         },
         {
           "label": "排列",
+          "english": "Arrangement",
           "rect": [242.0, 114.0, 91.33, 24.0],
           "value": "四枚，灰显"
         },
         {
           "label": "排列方向",
+          "english": "Layout direction",
           "rect": [343.33, 114.0, 24.0, 24.0],
           "value": "灰显"
         },
         {
           "label": "间距",
+          "english": "Spacing",
           "rect": [117.33, 148.0, 114.67, 21.33],
           "value": "20 pt，灰显"
         },
         {
           "label": "列数",
+          "english": "Columns",
           "rect": [387.33, 148.0, 115.33, 21.33],
           "value": "1，灰显"
         },
         {
           "label": "大小",
+          "english": "Size",
           "rect": [117.33, 178.67, 390.67, 21.33],
           "value": "自定"
         },
         {
           "label": "宽度",
+          "english": "Width",
           "rect": [117.33, 210.0, 97.33, 21.33],
           "value": "1200 pt"
         },
         {
           "label": "高度",
+          "english": "Height",
           "rect": [117.33, 241.33, 97.33, 20.67],
           "value": "720 pt"
         },
         {
           "label": "单位",
+          "english": "Units",
           "rect": [387.33, 210.0, 120.67, 21.33],
           "value": "pt"
         },
         {
           "label": "取向",
+          "english": "Orientation",
           "rect": [387.33, 240.67, 48.67, 24.0],
           "value": "横向选中"
         },
         {
           "label": "上方",
+          "english": "Top",
           "rect": [117.33, 291.33, 82.67, 20.67],
           "value": "0 pt"
         },
         {
           "label": "下方",
+          "english": "Bottom",
           "rect": [205.33, 291.33, 82.67, 20.67],
           "value": "0 pt"
         },
         {
           "label": "左方",
+          "english": "Left",
           "rect": [293.33, 291.33, 82.67, 20.67],
           "value": "0 pt"
         },
         {
           "label": "右方",
+          "english": "Right",
           "rect": [381.33, 291.33, 82.67, 20.67],
           "value": "0 pt"
         },
         {
           "label": "出血链接",
+          "english": "Link bleed values",
           "rect": [469.33, 287.33, 26.0, 26.0],
           "value": "链条相连"
         },
         {
           "label": "背景内容",
+          "english": "Background Contents",
           "rect": [117.33, 323.33, 116.0, 20.67],
           "value": "透明（默认）"
         },
         {
           "label": "色块",
+          "english": "Color swatch",
           "rect": [238.0, 324.0, 18.67, 18.67],
           "value": "斜线"
         },
         {
           "label": "高级",
+          "english": "Advanced",
           "rect": [37.33, 358.67, 41.33, 14.0],
           "value": "展开"
         },
         {
           "label": "颜色模式",
+          "english": "Color Mode",
           "rect": [117.33, 385.33, 122.67, 20.67],
           "value": "RGB"
         },
         {
           "label": "栅格效果",
+          "english": "Raster Effects",
           "rect": [117.33, 416.0, 122.67, 21.33],
           "value": "高，300 ppi"
         },
         {
           "label": "预览模式",
+          "english": "Preview Mode",
           "rect": [117.33, 447.33, 122.67, 20.67],
           "value": "默认值"
         },
         {
           "label": "模板…",
+          "english": "Templates...",
           "rect": [22.67, 504.67, 94.67, 26.0],
           "value": "方角"
         },
         {
           "label": "创建文档",
+          "english": "Create Document",
           "rect": [329.33, 504.67, 92.0, 26.0],
           "value": "粗框"
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "rect": [426.0, 504.67, 92.67, 26.0],
           "value": "描边"
         }
@@ -460,26 +486,31 @@
       "controls": [
         {
           "label": "画板数量",
+          "english": "Number of Artboards",
           "rect": [117.33, 114.67, 114.67, 21.33],
           "value": "2，光标在数值前"
         },
         {
           "label": "排列",
+          "english": "Arrangement",
           "rect": [242.0, 114.0, 91.33, 24.0],
           "value": "四枚，第一枚深底"
         },
         {
           "label": "排列方向",
+          "english": "Layout direction",
           "rect": [343.33, 114.0, 24.0, 24.0],
           "value": "向右"
         },
         {
           "label": "间距",
+          "english": "Spacing",
           "rect": [117.33, 148.0, 114.67, 21.33],
           "value": "20 pt"
         },
         {
           "label": "列数",
+          "english": "Columns",
           "rect": [387.33, 148.0, 115.33, 21.33],
           "value": "2"
         }
@@ -629,26 +660,31 @@
       "controls": [
         {
           "label": "高级",
+          "english": "Advanced",
           "rect": [32.0, 354.0, 46.67, 21.33],
           "value": "收起"
         },
         {
           "label": "摘要",
+          "english": "Summary",
           "rect": [117.33, 388.0, 140.67, 13.33],
           "value": "RGB，300 ppi"
         },
         {
           "label": "模板…",
+          "english": "Templates...",
           "rect": [22.67, 438.0, 94.67, 26.0],
           "value": "方角"
         },
         {
           "label": "创建文档",
+          "english": "Create Document",
           "rect": [329.33, 438.0, 92.0, 26.0],
           "value": "粗框"
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "rect": [426.0, 438.0, 92.67, 26.0],
           "value": "描边"
         }
@@ -770,6 +806,7 @@
       "controls": [
         {
           "label": "外层画板数",
+          "english": "Parent artboard count",
           "rect": [968.0, 246.0, 100.0, 31.33],
           "value": "1"
         }
@@ -831,5 +868,6 @@
       "result": "返回原文档。没有创建画板或文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和控件读数来自简体中文版。"
 }

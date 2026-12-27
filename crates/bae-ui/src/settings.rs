@@ -329,6 +329,14 @@ pub enum Outcome {
 /// `choose:<key>` for Choose…).
 pub type Request = String;
 
+/// A row of a table the host fills ([`SettingsDialog::set_table`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TableRow {
+    pub cells: Vec<String>,
+    /// Which of [`SettingsDialog::with_row_buttons`] do something for this row.
+    pub buttons: &'static [&'static str],
+}
+
 /// The Preferences window.
 #[derive(Default)]
 pub struct SettingsDialog {
@@ -357,6 +365,12 @@ pub struct SettingsDialog {
     greyed_buttons: Vec<String>,
     /// Values the host fills in for `<…>` placeholders ([`Self::set_info`]).
     infos: Vec<(String, String)>,
+    /// The rows of the tables the host fills, by the table's label; and which row of which
+    /// is chosen.
+    tables: Vec<(&'static str, Vec<TableRow>)>,
+    chosen: Option<(&'static str, usize)>,
+    /// Host buttons for the row chosen.
+    row_buttons: &'static [&'static str],
     /// The UI language when the window opened and the Language value shown: a
     /// new choice switches the UI at once, Cancel switches it back.
     lang_at_open: Option<(crate::i18n::Lang, String)>,
@@ -419,6 +433,31 @@ impl SettingsDialog {
             Some((_, v)) => *v = value,
             None => self.infos.push((placeholder.to_owned(), value)),
         }
+    }
+
+    /// Fills the table called `label`; the row that was chosen stays so if it is still there.
+    pub fn set_table(&mut self, label: &'static str, rows: Vec<TableRow>) {
+        let chosen = self.chosen_row(label).cloned();
+        self.chosen = self.chosen.take().filter(|(of, _)| *of != label);
+        if let Some(at) = chosen.and_then(|c| rows.iter().position(|r| r.cells == c.cells)) {
+            self.chosen = Some((label, at));
+        }
+        self.tables.retain(|(of, _)| *of != label);
+        self.tables.push((label, rows));
+    }
+
+    /// The row chosen in the table called `label`.
+    pub fn chosen_row(&self, label: &str) -> Option<&TableRow> {
+        let (of, at) = self.chosen.filter(|(of, _)| *of == label)?;
+        let (_, rows) = self.tables.iter().find(|(l, _)| *l == of)?;
+        rows.get(at)
+    }
+
+    /// Host buttons that are for the row chosen in a table: greyed while it is none they do
+    /// something for ([`TableRow::buttons`]).
+    pub fn with_row_buttons(mut self, ids: &'static [&'static str]) -> Self {
+        self.row_buttons = ids;
+        self
     }
 
     pub fn with_cache_root(mut self, root: Option<std::path::PathBuf>) -> Self {
@@ -860,6 +899,10 @@ impl SettingsDialog {
                     }
                 });
             }
+            Item::Table(label, columns) if self.tables.iter().any(|(l, _)| l == label) => {
+                ui.label(tr(label));
+                self.table(ui, label, columns);
+            }
             Item::Table(label, columns) => {
                 ui.label(tr(label));
                 egui::Frame::new()
@@ -889,8 +932,94 @@ impl SettingsDialog {
         }
     }
 
+    /// A table with the host's rows; a click chooses one. The first column takes what the
+    /// others leave.
+    fn table(&mut self, ui: &mut Ui, label: &'static str, columns: &[&str]) {
+        const ROW: f32 = 20.0;
+        const LINES: f32 = 13.0;
+        let font = crate::theme::body();
+        let rows = self.tables.iter().find(|(l, _)| *l == label);
+        let rows = rows.map(|(_, rows)| rows.clone()).unwrap_or_default();
+        let wide = |ui: &Ui, text: &str| {
+            let galley = (ui.painter()).layout_no_wrap(text.to_owned(), font.clone(), color::TEXT);
+            galley.size().x.ceil()
+        };
+        let others: Vec<f32> = (1..columns.len())
+            .map(|c| {
+                let cells = rows.iter().filter_map(|r| r.cells.get(c));
+                let widest = cells.fold(0.0_f32, |w, cell| w.max(wide(ui, cell)));
+                widest.max(wide(ui, tr(columns[c]))) + 16.0
+            })
+            .collect();
+        egui::Frame::new()
+            .fill(color::FIELD)
+            .inner_margin(4)
+            .show(ui, |ui| {
+                let width = ui.available_width() - 4.0;
+                let first = (width - others.iter().sum::<f32>()).max(80.0);
+                // Each cell's text in its column, cut where that ends.
+                let line =
+                    |ui: &Ui, rect: egui::Rect, cells: &mut dyn Iterator<Item = &str>, color| {
+                        let mut x = rect.left() + 4.0;
+                        for (cell, width) in cells.zip(std::iter::once(&first).chain(&others)) {
+                            let mut job = egui::text::LayoutJob::simple_singleline(
+                                cell.to_owned(),
+                                font.clone(),
+                                color,
+                            );
+                            job.wrap = egui::text::TextWrapping::truncate_at_width(width - 12.0);
+                            let galley = ui.painter().layout_job(job);
+                            let y = rect.center().y - galley.size().y / 2.0;
+                            ui.painter().galley(egui::pos2(x, y), galley, color);
+                            x += width;
+                        }
+                    };
+                let (head, _) = ui.allocate_exact_size(vec2(width, ROW), egui::Sense::hover());
+                line(
+                    ui,
+                    head,
+                    &mut columns.iter().map(|c| tr(c)),
+                    color::TEXT_DIM,
+                );
+                let list = egui::ScrollArea::vertical().id_salt(label);
+                list.max_height(ROW * LINES)
+                    .min_scrolled_height(ROW * LINES)
+                    .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        for (i, row) in rows.iter().enumerate() {
+                            let size = vec2(width, ROW);
+                            let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+                            let on = self.chosen == Some((label, i));
+                            let name = row.cells.join(", ");
+                            let kind = egui::WidgetType::SelectableLabel;
+                            let resp = resp.labeled_toggle(kind, &name, on);
+                            if on || resp.hovered() {
+                                let fill = if on { color::HOVER } else { color::PANEL };
+                                ui.painter().rect_filled(rect, 0.0, fill);
+                            }
+                            line(
+                                ui,
+                                rect,
+                                &mut row.cells.iter().map(String::as_str),
+                                color::TEXT,
+                            );
+                            if resp.clicked() {
+                                self.chosen = Some((label, i));
+                            }
+                            if let Some(whole) = row.cells.first() {
+                                resp.on_hover_text(whole);
+                            }
+                        }
+                    });
+            });
+    }
+
     /// Whether the host runs a button (others are drawn disabled).
     fn handles(&self, id: &str) -> bool {
+        if self.row_buttons.contains(&id) {
+            let row = self.chosen.and_then(|(label, _)| self.chosen_row(label));
+            return row.is_some_and(|row| row.buttons.contains(&id));
+        }
         let id = if id.starts_with("choose:") {
             "choose"
         } else {

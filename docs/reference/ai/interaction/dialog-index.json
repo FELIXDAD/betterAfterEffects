@@ -49,7 +49,21 @@
             "AI-NEWMORE-005"
           ]
         }
-      ]
+      ],
+      "englishCommand": "New...",
+      "menuView": {
+        "record": "menu-file.md",
+        "state": "menu-file",
+        "screenshot": "menu-file.png",
+        "row": 1,
+        "rect": [
+          2.0,
+          2.0,
+          290.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 2,
@@ -69,7 +83,21 @@
             "AI-TEMPLATE-006"
           ]
         }
-      ]
+      ],
+      "englishCommand": "New from Template...",
+      "menuView": {
+        "record": "menu-file.md",
+        "state": "menu-file",
+        "screenshot": "menu-file.png",
+        "row": 2,
+        "rect": [
+          2.0,
+          25.33,
+          290.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 3,
@@ -88,7 +116,21 @@
             "AI-OPENFILE-005"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Open...",
+      "menuView": {
+        "record": "menu-file.md",
+        "state": "menu-file",
+        "screenshot": "menu-file.png",
+        "row": 3,
+        "rect": [
+          2.0,
+          48.67,
+          290.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 4,
@@ -96,7 +138,21 @@
       "path": "文件 ▸ 在 Bridge 中浏览...",
       "observed": false,
       "result": "未执行。外部应用入口",
-      "records": []
+      "records": [],
+      "englishCommand": "Browse in Bridge...",
+      "menuView": {
+        "record": "menu-file.md",
+        "state": "menu-file",
+        "screenshot": "menu-file.png",
+        "row": 5,
+        "rect": [
+          2.0,
+          95.33,
+          290.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 5,
@@ -115,7 +171,21 @@
             "AI-SAVEAS-005"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Save As...",
+      "menuView": {
+        "record": "menu-file.md",
+        "state": "menu-file",
+        "screenshot": "menu-file.png",
+        "row": 10,
+        "rect": [
+          2.0,
+          196.0,
+          290.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 6,
@@ -134,7 +204,21 @@
             "AI-SAVECOPY-005"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Save a Copy...",
+      "menuView": {
+        "record": "menu-file.md",
+        "state": "menu-file",
+        "screenshot": "menu-file.png",
+        "row": 11,
+        "rect": [
+          2.0,
+          219.33,
+          290.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 7,
@@ -153,7 +237,21 @@
             "AI-SAVESLICES-005"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Save Selected Slices...",
+      "menuView": {
+        "record": "menu-file.md",
+        "state": "menu-file",
+        "screenshot": "menu-file.png",
+        "row": 12,
+        "rect": [
+          2.0,
+          242.67,
+          290.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 8,
@@ -172,7 +270,21 @@
             "AI-SAVETEMPLATE-005"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Save as Template...",
+      "menuView": {
+        "record": "menu-file.md",
+        "state": "menu-file",
+        "screenshot": "menu-file.png",
+        "row": 14,
+        "rect": [
+          2.0,
+          289.33,
+          290.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 9,
@@ -180,7 +292,21 @@
       "path": "文件 ▸ 搜索 Adobe Stock...",
       "observed": false,
       "result": "未执行。Adobe Stock",
-      "records": []
+      "records": [],
+      "englishCommand": "Search Adobe Stock...",
+      "menuView": {
+        "record": "menu-file.md",
+        "state": "menu-file",
+        "screenshot": "menu-file.png",
+        "row": 16,
+        "rect": [
+          2.0,
+          336.0,
+          290.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 10,
@@ -200,7 +326,21 @@
             "AI-PLACE-006"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Place...",
+      "menuView": {
+        "record": "menu-file.md",
+        "state": "menu-file",
+        "screenshot": "menu-file.png",
+        "row": 17,
+        "rect": [
+          2.0,
+          359.33,
+          290.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 11,
@@ -208,7 +348,21 @@
       "path": "文件 ▸ 邀请编辑...",
       "observed": false,
       "result": "未执行。协同编辑",
-      "records": []
+      "records": [],
+      "englishCommand": "Invite to Edit...",
+      "menuView": {
+        "record": "menu-file.md",
+        "state": "menu-file",
+        "screenshot": "menu-file.png",
+        "row": 19,
+        "rect": [
+          2.0,
+          390.0,
+          290.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 12,
@@ -216,7 +370,21 @@
       "path": "文件 ▸ 共享以供审阅...",
       "observed": false,
       "result": "未执行。云端审阅",
-      "records": []
+      "records": [],
+      "englishCommand": "Share for Review...",
+      "menuView": {
+        "record": "menu-file.md",
+        "state": "menu-file",
+        "screenshot": "menu-file.png",
+        "row": 20,
+        "rect": [
+          2.0,
+          413.33,
+          290.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 13,
@@ -239,7 +407,21 @@
             "AI-SCREENS-009"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Export for Screens...",
+      "menuView": {
+        "record": "menu-file.md",
+        "state": "menu-file-export",
+        "screenshot": "menu-file-export.png",
+        "row": 1,
+        "rect": [
+          2.0,
+          2.0,
+          358.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 14,
@@ -258,7 +440,21 @@
             "AI-EXPORTAS-005"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Export As...",
+      "menuView": {
+        "record": "menu-file.md",
+        "state": "menu-file-export",
+        "screenshot": "menu-file-export.png",
+        "row": 2,
+        "rect": [
+          2.0,
+          25.33,
+          358.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 15,
@@ -278,7 +474,21 @@
             "AI-SAVEWEB-006"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Save for Web (Legacy)...",
+      "menuView": {
+        "record": "menu-file.md",
+        "state": "menu-file-export",
+        "screenshot": "menu-file-export.png",
+        "row": 3,
+        "rect": [
+          2.0,
+          48.67,
+          358.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 16,
@@ -295,7 +505,21 @@
             "AI-EXPORTSEL-003"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Export Selection...",
+      "menuView": {
+        "record": "menu-file.md",
+        "state": "menu-file",
+        "screenshot": "menu-file.png",
+        "row": 22,
+        "rect": [
+          2.0,
+          460.0,
+          290.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 17,
@@ -312,7 +536,21 @@
             "AI-PACKAGE-003"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Package...",
+      "menuView": {
+        "record": "menu-file.md",
+        "state": "menu-file",
+        "screenshot": "menu-file.png",
+        "row": 24,
+        "rect": [
+          2.0,
+          490.67,
+          290.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 18,
@@ -332,7 +570,21 @@
             "AI-OTHERSCRIPT-006"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Other Script...",
+      "menuView": {
+        "record": "menu-file.md",
+        "state": "menu-file-03",
+        "screenshot": "menu-file-03.png",
+        "row": 5,
+        "rect": [
+          2.0,
+          79.33,
+          234.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 19,
@@ -346,10 +598,42 @@
           "cases": [
             "AI-DOCSET-001",
             "AI-DOCSET-002",
-            "AI-DOCSET-003"
+            "AI-DOCSET-003",
+            "AI-DOCSET-004",
+            "AI-DOCSET-005",
+            "AI-DOCSET-006",
+            "AI-DOCSET-007",
+            "AI-DOCSET-008",
+            "AI-DOCSET-009",
+            "AI-DOCSET-010",
+            "AI-DOCSET-011",
+            "AI-DOCSET-012",
+            "AI-DOCSET-013",
+            "AI-DOCSET-014",
+            "AI-DOCSET-015",
+            "AI-DOCSET-016",
+            "AI-DOCSET-017",
+            "AI-DOCSET-018",
+            "AI-DOCSET-019",
+            "AI-DOCSET-020",
+            "AI-DOCSET-021"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Document Setup...",
+      "menuView": {
+        "record": "menu-file.md",
+        "state": "menu-file",
+        "screenshot": "menu-file.png",
+        "row": 27,
+        "rect": [
+          2.0,
+          544.67,
+          290.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 20,
@@ -377,7 +661,21 @@
             "AI-FILEINFO-014"
           ]
         }
-      ]
+      ],
+      "englishCommand": "File Info...",
+      "menuView": {
+        "record": "menu-file.md",
+        "state": "menu-file",
+        "screenshot": "menu-file.png",
+        "row": 29,
+        "rect": [
+          2.0,
+          591.33,
+          290.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 21,
@@ -399,7 +697,21 @@
             "AI-PRINT-008"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Print...",
+      "menuView": {
+        "record": "menu-file.md",
+        "state": "menu-file",
+        "screenshot": "menu-file.png",
+        "row": 31,
+        "rect": [
+          2.0,
+          622.0,
+          290.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 22,
@@ -415,7 +727,21 @@
             "AI-FINDTEXT-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Find and Replace...",
+      "menuView": {
+        "record": "menu-edit.md",
+        "state": "menu-edit",
+        "screenshot": "menu-edit.png",
+        "row": 14,
+        "rect": [
+          2.0,
+          273.33,
+          303.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 23,
@@ -432,7 +758,21 @@
             "AI-SPELL-003"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Check Spelling...",
+      "menuView": {
+        "record": "menu-edit.md",
+        "state": "menu-edit-01",
+        "screenshot": "menu-edit-01.png",
+        "row": 2,
+        "rect": [
+          2.0,
+          25.33,
+          206.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 24,
@@ -448,7 +788,21 @@
             "AI-DICT-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Edit Custom Dictionary...",
+      "menuView": {
+        "record": "menu-edit.md",
+        "state": "menu-edit",
+        "screenshot": "menu-edit.png",
+        "row": 17,
+        "rect": [
+          2.0,
+          343.33,
+          303.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 25,
@@ -475,7 +829,21 @@
             "AI-RECOLORADV-005"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Recolor Artwork...",
+      "menuView": {
+        "record": "menu-edit.md",
+        "state": "menu-edit-02",
+        "screenshot": "menu-edit-02.png",
+        "row": 1,
+        "rect": [
+          2.0,
+          2.0,
+          193.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 26,
@@ -492,7 +860,21 @@
             "AI-COLORLIB-003"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Color Library...",
+      "menuView": {
+        "record": "menu-edit.md",
+        "state": "menu-edit-02-01",
+        "screenshot": "menu-edit-02-01.png",
+        "row": 1,
+        "rect": [
+          2.0,
+          2.0,
+          133.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 27,
@@ -505,10 +887,26 @@
           "record": "overprint-black.md",
           "cases": [
             "AI-OVERBLACK-001",
-            "AI-OVERBLACK-002"
+            "AI-OVERBLACK-002",
+            "AI-OVERBLACK-003",
+            "AI-OVERBLACK-004"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Overprint Black...",
+      "menuView": {
+        "record": "menu-edit.md",
+        "state": "menu-edit-02",
+        "screenshot": "menu-edit-02.png",
+        "row": 8,
+        "rect": [
+          2.0,
+          133.33,
+          193.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 28,
@@ -521,10 +919,30 @@
           "record": "adjust-color-balance.md",
           "cases": [
             "AI-ADJUSTCOLOR-001",
-            "AI-ADJUSTCOLOR-002"
+            "AI-ADJUSTCOLOR-002",
+            "AI-ADJUSTCOLOR-003",
+            "AI-ADJUSTCOLOR-004",
+            "AI-ADJUSTCOLOR-005",
+            "AI-ADJUSTCOLOR-006",
+            "AI-ADJUSTCOLOR-007",
+            "AI-ADJUSTCOLOR-008"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Adjust Color Balance...",
+      "menuView": {
+        "record": "menu-edit.md",
+        "state": "menu-edit-02",
+        "screenshot": "menu-edit-02.png",
+        "row": 11,
+        "rect": [
+          2.0,
+          203.33,
+          193.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 29,
@@ -537,10 +955,26 @@
           "record": "saturate.md",
           "cases": [
             "AI-SATURATE-001",
-            "AI-SATURATE-002"
+            "AI-SATURATE-002",
+            "AI-SATURATE-003",
+            "AI-SATURATE-004"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Saturate...",
+      "menuView": {
+        "record": "menu-edit.md",
+        "state": "menu-edit-02",
+        "screenshot": "menu-edit-02.png",
+        "row": 12,
+        "rect": [
+          2.0,
+          226.67,
+          193.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 30,
@@ -556,7 +990,21 @@
             "AI-FLATPRESETS-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Transparency Flattener Presets...",
+      "menuView": {
+        "record": "menu-edit.md",
+        "state": "menu-edit",
+        "screenshot": "menu-edit.png",
+        "row": 23,
+        "rect": [
+          2.0,
+          435.33,
+          303.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 31,
@@ -572,7 +1020,21 @@
             "AI-PRINTPRESETS-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Print Presets...",
+      "menuView": {
+        "record": "menu-edit.md",
+        "state": "menu-edit",
+        "screenshot": "menu-edit.png",
+        "row": 24,
+        "rect": [
+          2.0,
+          458.67,
+          303.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 32,
@@ -588,7 +1050,21 @@
             "AI-PDFPRESETS-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Adobe PDF Presets...",
+      "menuView": {
+        "record": "menu-edit.md",
+        "state": "menu-edit",
+        "screenshot": "menu-edit.png",
+        "row": 25,
+        "rect": [
+          2.0,
+          482.0,
+          303.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 33,
@@ -604,7 +1080,21 @@
             "AI-GRIDPRESETS-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Perspective Grid Presets...",
+      "menuView": {
+        "record": "menu-edit.md",
+        "state": "menu-edit",
+        "screenshot": "menu-edit.png",
+        "row": 26,
+        "rect": [
+          2.0,
+          505.33,
+          303.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 34,
@@ -621,7 +1111,21 @@
             "AI-COLORSET-003"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Color Settings...",
+      "menuView": {
+        "record": "menu-edit.md",
+        "state": "menu-edit",
+        "screenshot": "menu-edit.png",
+        "row": 28,
+        "rect": [
+          2.0,
+          536.0,
+          303.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 35,
@@ -637,7 +1141,21 @@
             "AI-PROFILE-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Assign Profile...",
+      "menuView": {
+        "record": "menu-edit.md",
+        "state": "menu-edit",
+        "screenshot": "menu-edit.png",
+        "row": 29,
+        "rect": [
+          2.0,
+          559.33,
+          303.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 36,
@@ -653,7 +1171,21 @@
             "AI-KEYS-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Keyboard Shortcuts...",
+      "menuView": {
+        "record": "menu-edit.md",
+        "state": "menu-edit",
+        "screenshot": "menu-edit.png",
+        "row": 31,
+        "rect": [
+          2.0,
+          590.0,
+          303.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 37,
@@ -672,7 +1204,21 @@
             "AI-EXPORTPREFS-005"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Export Settings...",
+      "menuView": {
+        "record": "menu-edit.md",
+        "state": "menu-edit-03",
+        "screenshot": "menu-edit-03.png",
+        "row": 1,
+        "rect": [
+          2.0,
+          2.0,
+          141.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 38,
@@ -688,7 +1234,21 @@
             "AI-IMPORTPREFS-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Import Settings...",
+      "menuView": {
+        "record": "menu-edit.md",
+        "state": "menu-edit-03",
+        "screenshot": "menu-edit-03.png",
+        "row": 2,
+        "rect": [
+          2.0,
+          25.33,
+          141.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 39,
@@ -703,7 +1263,21 @@
             "AI-PREFS-001"
           ]
         }
-      ]
+      ],
+      "englishCommand": "General...",
+      "menuView": {
+        "record": "menu-edit.md",
+        "state": "menu-edit-04",
+        "screenshot": "menu-edit-04.png",
+        "row": 1,
+        "rect": [
+          2.0,
+          2.0,
+          241.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 40,
@@ -718,7 +1292,21 @@
             "AI-PREFS-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Selection & Anchor Display...",
+      "menuView": {
+        "record": "menu-edit.md",
+        "state": "menu-edit-04",
+        "screenshot": "menu-edit-04.png",
+        "row": 2,
+        "rect": [
+          2.0,
+          25.33,
+          241.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 41,
@@ -733,7 +1321,21 @@
             "AI-PREFS-003"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Type...",
+      "menuView": {
+        "record": "menu-edit.md",
+        "state": "menu-edit-04",
+        "screenshot": "menu-edit-04.png",
+        "row": 3,
+        "rect": [
+          2.0,
+          48.67,
+          241.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 42,
@@ -748,7 +1350,21 @@
             "AI-PREFS-004"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Units...",
+      "menuView": {
+        "record": "menu-edit.md",
+        "state": "menu-edit-04",
+        "screenshot": "menu-edit-04.png",
+        "row": 4,
+        "rect": [
+          2.0,
+          72.0,
+          241.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 43,
@@ -775,7 +1391,21 @@
             "AI-GRIDPAGE-003"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Guides & Grid...",
+      "menuView": {
+        "record": "menu-edit.md",
+        "state": "menu-edit-04",
+        "screenshot": "menu-edit-04.png",
+        "row": 5,
+        "rect": [
+          2.0,
+          95.33,
+          241.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 44,
@@ -790,7 +1420,21 @@
             "AI-PREFS-006"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Smart Guides...",
+      "menuView": {
+        "record": "menu-edit.md",
+        "state": "menu-edit-04",
+        "screenshot": "menu-edit-04.png",
+        "row": 6,
+        "rect": [
+          2.0,
+          118.67,
+          241.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 45,
@@ -805,7 +1449,21 @@
             "AI-PREFS-007"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Slices...",
+      "menuView": {
+        "record": "menu-edit.md",
+        "state": "menu-edit-04",
+        "screenshot": "menu-edit-04.png",
+        "row": 7,
+        "rect": [
+          2.0,
+          142.0,
+          241.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 46,
@@ -820,7 +1478,21 @@
             "AI-PREFS-008"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Hyphenation...",
+      "menuView": {
+        "record": "menu-edit.md",
+        "state": "menu-edit-04",
+        "screenshot": "menu-edit-04.png",
+        "row": 8,
+        "rect": [
+          2.0,
+          165.33,
+          241.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 47,
@@ -835,7 +1507,21 @@
             "AI-PREFS-009"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Plug-ins & Scratch Disks...",
+      "menuView": {
+        "record": "menu-edit.md",
+        "state": "menu-edit-04",
+        "screenshot": "menu-edit-04.png",
+        "row": 9,
+        "rect": [
+          2.0,
+          188.67,
+          241.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 48,
@@ -850,7 +1536,21 @@
             "AI-PREFS-010"
           ]
         }
-      ]
+      ],
+      "englishCommand": "User Interface...",
+      "menuView": {
+        "record": "menu-edit.md",
+        "state": "menu-edit-04",
+        "screenshot": "menu-edit-04.png",
+        "row": 10,
+        "rect": [
+          2.0,
+          212.0,
+          241.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 49,
@@ -865,7 +1565,21 @@
             "AI-PREFS-011"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Performance...",
+      "menuView": {
+        "record": "menu-edit.md",
+        "state": "menu-edit-04",
+        "screenshot": "menu-edit-04.png",
+        "row": 11,
+        "rect": [
+          2.0,
+          235.33,
+          241.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 50,
@@ -880,7 +1594,21 @@
             "AI-PREFS-012"
           ]
         }
-      ]
+      ],
+      "englishCommand": "File Handling...",
+      "menuView": {
+        "record": "menu-edit.md",
+        "state": "menu-edit-04",
+        "screenshot": "menu-edit-04.png",
+        "row": 12,
+        "rect": [
+          2.0,
+          258.67,
+          241.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 51,
@@ -895,7 +1623,21 @@
             "AI-PREFS-013"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Clipboard Handling...",
+      "menuView": {
+        "record": "menu-edit.md",
+        "state": "menu-edit-04",
+        "screenshot": "menu-edit-04.png",
+        "row": 13,
+        "rect": [
+          2.0,
+          282.0,
+          241.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 52,
@@ -910,7 +1652,21 @@
             "AI-PREFS-014"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Appearance of Black...",
+      "menuView": {
+        "record": "menu-edit.md",
+        "state": "menu-edit-04",
+        "screenshot": "menu-edit-04.png",
+        "row": 14,
+        "rect": [
+          2.0,
+          305.33,
+          241.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 53,
@@ -925,7 +1681,21 @@
             "AI-PREFS-016"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Devices...",
+      "menuView": {
+        "record": "menu-edit.md",
+        "state": "menu-edit-04",
+        "screenshot": "menu-edit-04.png",
+        "row": 15,
+        "rect": [
+          2.0,
+          328.67,
+          241.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 54,
@@ -940,7 +1710,21 @@
             "AI-PREFS-015"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Touch Workspace...",
+      "menuView": {
+        "record": "menu-edit.md",
+        "state": "menu-edit-04",
+        "screenshot": "menu-edit-04.png",
+        "row": 16,
+        "rect": [
+          2.0,
+          352.0,
+          241.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 55,
@@ -956,7 +1740,21 @@
             "AI-MOVE-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Move...",
+      "menuView": {
+        "record": "menu-object.md",
+        "state": "menu-object-01-ab",
+        "screenshot": "menu-object-01-ab.png",
+        "row": 3,
+        "rect": [
+          2.0,
+          32.67,
+          261.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 56,
@@ -972,7 +1770,21 @@
             "AI-ROTATE-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Rotate...",
+      "menuView": {
+        "record": "menu-object.md",
+        "state": "menu-object-01-ab",
+        "screenshot": "menu-object-01-ab.png",
+        "row": 4,
+        "rect": [
+          2.0,
+          56.0,
+          261.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 57,
@@ -988,7 +1800,21 @@
             "AI-REFLECT-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Reflect...",
+      "menuView": {
+        "record": "menu-object.md",
+        "state": "menu-object-01-ab",
+        "screenshot": "menu-object-01-ab.png",
+        "row": 5,
+        "rect": [
+          2.0,
+          79.33,
+          261.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 58,
@@ -1004,7 +1830,21 @@
             "AI-SCALE-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Scale...",
+      "menuView": {
+        "record": "menu-object.md",
+        "state": "menu-object-01-ab",
+        "screenshot": "menu-object-01-ab.png",
+        "row": 6,
+        "rect": [
+          2.0,
+          102.67,
+          261.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 59,
@@ -1020,7 +1860,21 @@
             "AI-SHEAR-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Shear...",
+      "menuView": {
+        "record": "menu-object.md",
+        "state": "menu-object-01-ab",
+        "screenshot": "menu-object-01-ab.png",
+        "row": 7,
+        "rect": [
+          2.0,
+          126.0,
+          261.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 60,
@@ -1033,10 +1887,35 @@
           "record": "transform-each.md",
           "cases": [
             "AI-EACH-001",
-            "AI-EACH-002"
+            "AI-EACH-002",
+            "AI-EACH-003",
+            "AI-EACH-004",
+            "AI-EACH-005",
+            "AI-EACH-006",
+            "AI-EACH-007",
+            "AI-EACH-008",
+            "AI-EACH-009",
+            "AI-EACH-010",
+            "AI-EACH-011",
+            "AI-EACH-012",
+            "AI-EACH-013"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Transform Each...",
+      "menuView": {
+        "record": "menu-object.md",
+        "state": "menu-object-01-ab",
+        "screenshot": "menu-object-01-ab.png",
+        "row": 9,
+        "rect": [
+          2.0,
+          156.67,
+          261.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 61,
@@ -1053,7 +1932,21 @@
             "AI-EXPAND-003"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Expand...",
+      "menuView": {
+        "record": "menu-object.md",
+        "state": "menu-object",
+        "screenshot": "menu-object.png",
+        "row": 14,
+        "rect": [
+          2.0,
+          273.33,
+          262.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 62,
@@ -1066,10 +1959,26 @@
           "record": "rasterize-object.md",
           "cases": [
             "AI-OBJRASTER-001",
-            "AI-OBJRASTER-002"
+            "AI-OBJRASTER-002",
+            "AI-OBJRASTER-003",
+            "AI-OBJRASTER-004"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Rasterize...",
+      "menuView": {
+        "record": "menu-object.md",
+        "state": "menu-object",
+        "screenshot": "menu-object.png",
+        "row": 17,
+        "rect": [
+          2.0,
+          343.33,
+          262.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 63,
@@ -1082,10 +1991,31 @@
           "record": "create-gradient-mesh.md",
           "cases": [
             "AI-CREATEMESH-001",
-            "AI-CREATEMESH-002"
+            "AI-CREATEMESH-002",
+            "AI-CREATEMESH-003",
+            "AI-CREATEMESH-004",
+            "AI-CREATEMESH-005",
+            "AI-CREATEMESH-006",
+            "AI-CREATEMESH-007",
+            "AI-CREATEMESH-008",
+            "AI-CREATEMESH-009"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Create Gradient Mesh...",
+      "menuView": {
+        "record": "menu-object.md",
+        "state": "menu-object",
+        "screenshot": "menu-object.png",
+        "row": 18,
+        "rect": [
+          2.0,
+          366.67,
+          262.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 64,
@@ -1102,7 +2032,21 @@
             "AI-MOSAIC-003"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Create Object Mosaic...",
+      "menuView": {
+        "record": "menu-object.md",
+        "state": "menu-object",
+        "screenshot": "menu-object.png",
+        "row": 19,
+        "rect": [
+          2.0,
+          390.0,
+          262.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 65,
@@ -1115,10 +2059,30 @@
           "record": "flatten-transparency.md",
           "cases": [
             "AI-OBJFLAT-001",
-            "AI-OBJFLAT-002"
+            "AI-OBJFLAT-002",
+            "AI-OBJFLAT-003",
+            "AI-OBJFLAT-004",
+            "AI-OBJFLAT-005",
+            "AI-OBJFLAT-006",
+            "AI-OBJFLAT-007",
+            "AI-OBJFLAT-008"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Flatten Transparency...",
+      "menuView": {
+        "record": "menu-object.md",
+        "state": "menu-object",
+        "screenshot": "menu-object.png",
+        "row": 21,
+        "rect": [
+          2.0,
+          436.67,
+          262.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 66,
@@ -1126,7 +2090,8 @@
       "path": "对象 ▸ 生成式 ▸ 生成矢量...",
       "observed": false,
       "result": "未执行。生成式功能",
-      "records": []
+      "records": [],
+      "englishCommand": "Generate Vectors..."
     },
     {
       "ordinal": 67,
@@ -1144,7 +2109,21 @@
             "AI-DIVIDESLICE-005"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Divide Slices...",
+      "menuView": {
+        "record": "menu-object.md",
+        "state": "menu-object-08",
+        "screenshot": "menu-object-08.png",
+        "row": 9,
+        "rect": [
+          2.0,
+          156.67,
+          184.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 68,
@@ -1161,7 +2140,21 @@
             "AI-SLICEOPTS-005"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Slice Options...",
+      "menuView": {
+        "record": "menu-object.md",
+        "state": "menu-object-08",
+        "screenshot": "menu-object-08.png",
+        "row": 12,
+        "rect": [
+          2.0,
+          210.67,
+          184.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 69,
@@ -1177,7 +2170,21 @@
             "AI-AVERAGE-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Average...",
+      "menuView": {
+        "record": "menu-object.md",
+        "state": "menu-object-09",
+        "screenshot": "menu-object-09.png",
+        "row": 2,
+        "rect": [
+          2.0,
+          25.33,
+          234.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 70,
@@ -1190,10 +2197,29 @@
           "record": "offset-path.md",
           "cases": [
             "AI-OBJOFFSET-001",
-            "AI-OBJOFFSET-002"
+            "AI-OBJOFFSET-002",
+            "AI-OBJOFFSET-003",
+            "AI-OBJOFFSET-004",
+            "AI-OBJOFFSET-005",
+            "AI-OBJOFFSET-006",
+            "AI-OBJOFFSET-007"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Offset Path...",
+      "menuView": {
+        "record": "menu-object.md",
+        "state": "menu-object-09",
+        "screenshot": "menu-object-09.png",
+        "row": 5,
+        "rect": [
+          2.0,
+          79.33,
+          234.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 71,
@@ -1220,7 +2246,21 @@
             "AI-SIMPLIFYOPT-004"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Simplify...",
+      "menuView": {
+        "record": "menu-object.md",
+        "state": "menu-object-09",
+        "screenshot": "menu-object-09.png",
+        "row": 8,
+        "rect": [
+          2.0,
+          133.33,
+          234.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 72,
@@ -1238,7 +2278,21 @@
             "AI-SMOOTHBAR-004"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Smooth...",
+      "menuView": {
+        "record": "menu-object.md",
+        "state": "menu-object-09",
+        "screenshot": "menu-object-09.png",
+        "row": 9,
+        "rect": [
+          2.0,
+          156.67,
+          234.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 73,
@@ -1251,10 +2305,36 @@
           "record": "split-into-grid.md",
           "cases": [
             "AI-SPLITGRID-001",
-            "AI-SPLITGRID-002"
+            "AI-SPLITGRID-002",
+            "AI-SPLITGRID-003",
+            "AI-SPLITGRID-004",
+            "AI-SPLITGRID-005",
+            "AI-SPLITGRID-006",
+            "AI-SPLITGRID-007",
+            "AI-SPLITGRID-008",
+            "AI-SPLITGRID-009",
+            "AI-SPLITGRID-010",
+            "AI-SPLITGRID-011",
+            "AI-SPLITGRID-012",
+            "AI-SPLITGRID-013",
+            "AI-SPLITGRID-014"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Split Into Grid...",
+      "menuView": {
+        "record": "menu-object.md",
+        "state": "menu-object-09",
+        "screenshot": "menu-object-09.png",
+        "row": 14,
+        "rect": [
+          2.0,
+          257.33,
+          234.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 74,
@@ -1270,7 +2350,21 @@
             "AI-CLEANUP-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Clean Up...",
+      "menuView": {
+        "record": "menu-object.md",
+        "state": "menu-object-09",
+        "screenshot": "menu-object-09.png",
+        "row": 16,
+        "rect": [
+          2.0,
+          288.0,
+          234.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 75,
@@ -1286,7 +2380,21 @@
             "AI-TILEEDGE-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Tile Edge Color...",
+      "menuView": {
+        "record": "menu-object.md",
+        "state": "menu-object-11",
+        "screenshot": "menu-object-11.png",
+        "row": 4,
+        "rect": [
+          2.0,
+          56.0,
+          258.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 76,
@@ -1301,10 +2409,32 @@
             "AI-REPEAT-001",
             "AI-REPEAT-002",
             "AI-REPEAT-003",
-            "AI-REPEAT-004"
+            "AI-REPEAT-004",
+            "AI-REPEAT-005",
+            "AI-REPEAT-006",
+            "AI-REPEAT-007",
+            "AI-REPEAT-008",
+            "AI-REPEAT-009",
+            "AI-REPEAT-010",
+            "AI-REPEAT-011",
+            "AI-REPEAT-012"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Options...",
+      "menuView": {
+        "record": "menu-object.md",
+        "state": "menu-object-13",
+        "screenshot": "menu-object-13.png",
+        "row": 6,
+        "rect": [
+          2.0,
+          102.67,
+          117.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 77,
@@ -1322,7 +2452,21 @@
             "AI-ATTACHPATH-004"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Attach...",
+      "menuView": {
+        "record": "menu-object.md",
+        "state": "menu-object-14",
+        "screenshot": "menu-object-14.png",
+        "row": 1,
+        "rect": [
+          2.0,
+          2.0,
+          117.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 78,
@@ -1335,10 +2479,26 @@
           "record": "objects-on-path.md",
           "cases": [
             "AI-OBJPATH-001",
-            "AI-OBJPATH-002"
+            "AI-OBJPATH-002",
+            "AI-OBJPATH-003",
+            "AI-OBJPATH-004"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Options...",
+      "menuView": {
+        "record": "menu-object.md",
+        "state": "menu-object-14",
+        "screenshot": "menu-object-14.png",
+        "row": 2,
+        "rect": [
+          2.0,
+          25.33,
+          117.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 79,
@@ -1354,7 +2514,21 @@
             "AI-MENUBLEND-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Blend Options...",
+      "menuView": {
+        "record": "menu-object.md",
+        "state": "menu-object-15",
+        "screenshot": "menu-object-15.png",
+        "row": 4,
+        "rect": [
+          2.0,
+          56.0,
+          258.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 80,
@@ -1367,10 +2541,31 @@
           "record": "make-with-warp.md",
           "cases": [
             "AI-ENVWARP-001",
-            "AI-ENVWARP-002"
+            "AI-ENVWARP-002",
+            "AI-ENVWARP-003",
+            "AI-ENVWARP-004",
+            "AI-ENVWARP-005",
+            "AI-ENVWARP-006",
+            "AI-ENVWARP-007",
+            "AI-ENVWARP-008",
+            "AI-ENVWARP-009"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Make with Warp...",
+      "menuView": {
+        "record": "menu-object.md",
+        "state": "menu-object-16",
+        "screenshot": "menu-object-16.png",
+        "row": 1,
+        "rect": [
+          2.0,
+          2.0,
+          288.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 81,
@@ -1383,10 +2578,29 @@
           "record": "make-with-mesh.md",
           "cases": [
             "AI-ENVMESH-001",
-            "AI-ENVMESH-002"
+            "AI-ENVMESH-002",
+            "AI-ENVMESH-003",
+            "AI-ENVMESH-004",
+            "AI-ENVMESH-005",
+            "AI-ENVMESH-006",
+            "AI-ENVMESH-007"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Make with Mesh...",
+      "menuView": {
+        "record": "menu-object.md",
+        "state": "menu-object-16",
+        "screenshot": "menu-object-16.png",
+        "row": 2,
+        "rect": [
+          2.0,
+          25.33,
+          288.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 82,
@@ -1399,10 +2613,26 @@
           "record": "envelope-options.md",
           "cases": [
             "AI-ENVOPT-001",
-            "AI-ENVOPT-002"
+            "AI-ENVOPT-002",
+            "AI-ENVOPT-003",
+            "AI-ENVOPT-004"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Envelope Options...",
+      "menuView": {
+        "record": "menu-object.md",
+        "state": "menu-object-16",
+        "screenshot": "menu-object-16.png",
+        "row": 6,
+        "rect": [
+          2.0,
+          102.67,
+          288.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 83,
@@ -1418,7 +2648,21 @@
             "AI-PAINTGAP-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Gap Options...",
+      "menuView": {
+        "record": "menu-object.md",
+        "state": "menu-object-18",
+        "screenshot": "menu-object-18.png",
+        "row": 5,
+        "rect": [
+          2.0,
+          79.33,
+          220.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 84,
@@ -1431,10 +2675,26 @@
           "record": "text-wrap-options.md",
           "cases": [
             "AI-WRAPTEXT-001",
-            "AI-WRAPTEXT-002"
+            "AI-WRAPTEXT-002",
+            "AI-WRAPTEXT-003",
+            "AI-WRAPTEXT-004"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Text Wrap Options...",
+      "menuView": {
+        "record": "menu-object.md",
+        "state": "menu-object-21",
+        "screenshot": "menu-object-21.png",
+        "row": 4,
+        "rect": [
+          2.0,
+          56.0,
+          165.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 85,
@@ -1450,7 +2710,21 @@
             "AI-MENUGRAPH-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Type...",
+      "menuView": {
+        "record": "menu-object.md",
+        "state": "menu-object-25",
+        "screenshot": "menu-object-25.png",
+        "row": 1,
+        "rect": [
+          2.0,
+          2.0,
+          145.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 86,
@@ -1471,7 +2745,21 @@
             "AI-GRAPHDATA-008"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Data...",
+      "menuView": {
+        "record": "menu-object.md",
+        "state": "menu-object-25",
+        "screenshot": "menu-object-25.png",
+        "row": 2,
+        "rect": [
+          2.0,
+          25.33,
+          145.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 87,
@@ -1499,7 +2787,21 @@
             "AI-GRAPHRENAME-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Design...",
+      "menuView": {
+        "record": "menu-object.md",
+        "state": "menu-object-25",
+        "screenshot": "menu-object-25.png",
+        "row": 3,
+        "rect": [
+          2.0,
+          48.67,
+          145.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 88,
@@ -1516,7 +2818,21 @@
             "AI-GRAPHCOLUMN-003"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Column...",
+      "menuView": {
+        "record": "menu-object.md",
+        "state": "menu-object-25",
+        "screenshot": "menu-object-25.png",
+        "row": 4,
+        "rect": [
+          2.0,
+          72.0,
+          145.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 89,
@@ -1533,7 +2849,21 @@
             "AI-GRAPHMARKER-003"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Marker...",
+      "menuView": {
+        "record": "menu-object.md",
+        "state": "menu-object-25",
+        "screenshot": "menu-object-25.png",
+        "row": 5,
+        "rect": [
+          2.0,
+          95.33,
+          145.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 90,
@@ -1541,7 +2871,21 @@
       "path": "文字 ▸ Adobe Fonts 提供更多字体与功能...",
       "observed": false,
       "result": "未执行。在线字体服务",
-      "records": []
+      "records": [],
+      "englishCommand": "More Fonts and Features from Adobe Fonts...",
+      "menuView": {
+        "record": "menu-type.md",
+        "state": "menu-type",
+        "screenshot": "menu-type.png",
+        "row": 1,
+        "rect": [
+          2.0,
+          2.0,
+          369.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 91,
@@ -1557,7 +2901,21 @@
             "AI-OTHERSIZE-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Other...",
+      "menuView": {
+        "record": "menu-type.md",
+        "state": "menu-type-03",
+        "screenshot": "menu-type-03.png",
+        "row": 1,
+        "rect": [
+          2.0,
+          2.0,
+          135.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 92,
@@ -1574,7 +2932,21 @@
             "AI-AREATYPE-003"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Area Type Options...",
+      "menuView": {
+        "record": "menu-type.md",
+        "state": "menu-type",
+        "screenshot": "menu-type.png",
+        "row": 9,
+        "rect": [
+          2.0,
+          156.67,
+          369.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 93,
@@ -1591,7 +2963,21 @@
             "AI-PATHTYPE-003"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Type on a Path Options...",
+      "menuView": {
+        "record": "menu-type.md",
+        "state": "menu-type-04-pathsel",
+        "screenshot": "menu-type-04-pathsel.png",
+        "row": 7,
+        "rect": [
+          2.0,
+          126.0,
+          181.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 94,
@@ -1611,7 +2997,21 @@
             "AI-COMPFONT-006"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Composite Fonts...",
+      "menuView": {
+        "record": "menu-type.md",
+        "state": "menu-type",
+        "screenshot": "menu-type.png",
+        "row": 12,
+        "rect": [
+          2.0,
+          210.67,
+          369.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 95,
@@ -1627,7 +3027,21 @@
             "AI-KINSOKU-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Kinsoku Shori Settings...",
+      "menuView": {
+        "record": "menu-type.md",
+        "state": "menu-type",
+        "screenshot": "menu-type.png",
+        "row": 13,
+        "rect": [
+          2.0,
+          234.0,
+          369.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 96,
@@ -1646,7 +3060,21 @@
             "AI-MOJIKUMI-005"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Mojikumi Settings...",
+      "menuView": {
+        "record": "menu-type.md",
+        "state": "menu-type",
+        "screenshot": "menu-type.png",
+        "row": 14,
+        "rect": [
+          2.0,
+          257.33,
+          369.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 97,
@@ -1654,7 +3082,21 @@
       "path": "文字 ▸ 解决缺失字体...",
       "observed": false,
       "result": "未执行。缺失字体场景和在线字体流程未验证",
-      "records": []
+      "records": [],
+      "englishCommand": "Resolve Missing Fonts...",
+      "menuView": {
+        "record": "menu-type.md",
+        "state": "menu-type",
+        "screenshot": "menu-type.png",
+        "row": 18,
+        "rect": [
+          2.0,
+          334.67,
+          369.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 98,
@@ -1673,7 +3115,21 @@
             "AI-FINDFONT-005"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Find/Replace Font...",
+      "menuView": {
+        "record": "menu-type.md",
+        "state": "menu-type",
+        "screenshot": "menu-type.png",
+        "row": 19,
+        "rect": [
+          2.0,
+          358.0,
+          369.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 99,
@@ -1689,7 +3145,21 @@
             "AI-SMARTPUNCT-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Smart Punctuation...",
+      "menuView": {
+        "record": "menu-type.md",
+        "state": "menu-type",
+        "screenshot": "menu-type.png",
+        "row": 21,
+        "rect": [
+          2.0,
+          404.67,
+          369.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 100,
@@ -1705,7 +3175,21 @@
             "AI-SAVESELECT-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Save Selection...",
+      "menuView": {
+        "record": "menu-select.md",
+        "state": "menu-select",
+        "screenshot": "menu-select.png",
+        "row": 14,
+        "rect": [
+          2.0,
+          257.33,
+          295.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 101,
@@ -1722,7 +3206,21 @@
             "AI-EDITSELECT-003"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Edit Selection...",
+      "menuView": {
+        "record": "menu-select.md",
+        "state": "menu-select",
+        "screenshot": "menu-select.png",
+        "row": 15,
+        "rect": [
+          2.0,
+          280.67,
+          295.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 102,
@@ -1738,7 +3236,21 @@
             "AI-PROOF-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Customize...",
+      "menuView": {
+        "record": "menu-view.md",
+        "state": "menu-view-02",
+        "screenshot": "menu-view-02.png",
+        "row": 10,
+        "rect": [
+          2.0,
+          164.0,
+          342.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 103,
@@ -1751,10 +3263,34 @@
           "record": "define-grid.md",
           "cases": [
             "AI-DEFINEGRID-001",
-            "AI-DEFINEGRID-002"
+            "AI-DEFINEGRID-002",
+            "AI-DEFINEGRID-004",
+            "AI-DEFINEGRID-005",
+            "AI-DEFINEGRID-006",
+            "AI-DEFINEGRID-007",
+            "AI-DEFINEGRID-008",
+            "AI-DEFINEGRID-009",
+            "AI-DEFINEGRID-010",
+            "AI-DEFINEGRID-011",
+            "AI-DEFINEGRID-012",
+            "AI-DEFINEGRID-013"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Define Grid...",
+      "menuView": {
+        "record": "menu-view.md",
+        "state": "menu-view-04",
+        "screenshot": "menu-view-04.png",
+        "row": 7,
+        "rect": [
+          2.0,
+          126.0,
+          272.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 104,
@@ -1769,8 +3305,28 @@
             "AI-SAVEGRID-001",
             "AI-SAVEGRID-002"
           ]
+        },
+        {
+          "record": "define-grid.md",
+          "cases": [
+            "AI-DEFINEGRID-003"
+          ]
         }
-      ]
+      ],
+      "englishCommand": "Save Grid as Preset...",
+      "menuView": {
+        "record": "menu-view.md",
+        "state": "menu-view-04",
+        "screenshot": "menu-view-04.png",
+        "row": 13,
+        "rect": [
+          2.0,
+          234.0,
+          272.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 105,
@@ -1786,7 +3342,21 @@
             "AI-NEWVIEW-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "New View...",
+      "menuView": {
+        "record": "menu-view.md",
+        "state": "menu-view",
+        "screenshot": "menu-view.png",
+        "row": 56,
+        "rect": [
+          2.0,
+          1013.33,
+          302.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 106,
@@ -1802,7 +3372,21 @@
             "AI-EDITVIEWS-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Edit Views...",
+      "menuView": {
+        "record": "menu-view.md",
+        "state": "menu-view",
+        "screenshot": "menu-view.png",
+        "row": 57,
+        "rect": [
+          2.0,
+          1036.67,
+          302.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 107,
@@ -1810,7 +3394,21 @@
       "path": "窗口 ▸ 查找有关 Exchange 的扩展功能...",
       "observed": false,
       "result": "未执行。在线扩展服务",
-      "records": []
+      "records": [],
+      "englishCommand": "Find Extensions on Exchange...",
+      "menuView": {
+        "record": "menu-window.md",
+        "state": "menu-window",
+        "screenshot": "menu-window.png",
+        "row": 4,
+        "rect": [
+          2.0,
+          56.0,
+          358.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 108,
@@ -1826,7 +3424,21 @@
             "AI-NEWWORK-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "New Workspace...",
+      "menuView": {
+        "record": "menu-window.md",
+        "state": "menu-window-02",
+        "screenshot": "menu-window-02.png",
+        "row": 17,
+        "rect": [
+          2.0,
+          327.33,
+          170.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 109,
@@ -1842,7 +3454,21 @@
             "AI-MANAGEWORK-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Manage Workspaces...",
+      "menuView": {
+        "record": "menu-window.md",
+        "state": "menu-window-02",
+        "screenshot": "menu-window-02.png",
+        "row": 18,
+        "rect": [
+          2.0,
+          350.67,
+          170.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 110,
@@ -1858,7 +3484,21 @@
             "AI-NEWTOOLBAR-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "New Toolbar...",
+      "menuView": {
+        "record": "menu-window.md",
+        "state": "menu-window-04",
+        "screenshot": "menu-window-04.png",
+        "row": 5,
+        "rect": [
+          2.0,
+          79.33,
+          171.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 111,
@@ -1874,7 +3514,21 @@
             "AI-MANAGETOOLBAR-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Manage Toolbars...",
+      "menuView": {
+        "record": "menu-window.md",
+        "state": "menu-window-04",
+        "screenshot": "menu-window-04.png",
+        "row": 6,
+        "rect": [
+          2.0,
+          102.67,
+          171.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 112,
@@ -1894,7 +3548,21 @@
             "AI-STYLELIB-006"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Other Library...",
+      "menuView": {
+        "record": "menu-window.md",
+        "state": "menu-window-06",
+        "screenshot": "menu-window-06.png",
+        "row": 15,
+        "rect": [
+          2.0,
+          312.67,
+          181.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 113,
@@ -1914,7 +3582,21 @@
             "AI-BRUSHLIB-006"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Other Library...",
+      "menuView": {
+        "record": "menu-window.md",
+        "state": "menu-window-07",
+        "screenshot": "menu-window-07.png",
+        "row": 11,
+        "rect": [
+          2.0,
+          219.33,
+          176.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 114,
@@ -1934,7 +3616,21 @@
             "AI-SYMBOLLIB-006"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Other Library...",
+      "menuView": {
+        "record": "menu-window.md",
+        "state": "menu-window-08",
+        "screenshot": "menu-window-08.png",
+        "row": 31,
+        "rect": [
+          2.0,
+          686.0,
+          175.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 115,
@@ -1954,7 +3650,21 @@
             "AI-SWATCHLIB-006"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Other Library...",
+      "menuView": {
+        "record": "menu-window.md",
+        "state": "menu-window-09",
+        "screenshot": "menu-window-09.png",
+        "row": 24,
+        "rect": [
+          2.0,
+          522.67,
+          180.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 116,
@@ -1962,7 +3672,21 @@
       "path": "帮助 ▸ Illustrator 帮助...",
       "observed": false,
       "result": "未执行。帮助服务",
-      "records": []
+      "records": [],
+      "englishCommand": "Illustrator Help...",
+      "menuView": {
+        "record": "menu-help.md",
+        "state": "menu-help",
+        "screenshot": "menu-help.png",
+        "row": 1,
+        "rect": [
+          2.0,
+          2.0,
+          210.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 117,
@@ -1970,7 +3694,21 @@
       "path": "帮助 ▸ 教程...",
       "observed": false,
       "result": "未执行。教程",
-      "records": []
+      "records": [],
+      "englishCommand": "Tutorials...",
+      "menuView": {
+        "record": "menu-help.md",
+        "state": "menu-help",
+        "screenshot": "menu-help.png",
+        "row": 2,
+        "rect": [
+          2.0,
+          25.33,
+          210.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 118,
@@ -1978,7 +3716,21 @@
       "path": "帮助 ▸ 新增功能...",
       "observed": false,
       "result": "未执行。新增功能",
-      "records": []
+      "records": [],
+      "englishCommand": "What's New...",
+      "menuView": {
+        "record": "menu-help.md",
+        "state": "menu-help",
+        "screenshot": "menu-help.png",
+        "row": 3,
+        "rect": [
+          2.0,
+          48.67,
+          210.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 119,
@@ -1986,7 +3738,21 @@
       "path": "帮助 ▸ 提交错误/功能请求...",
       "observed": false,
       "result": "未执行。反馈服务",
-      "records": []
+      "records": [],
+      "englishCommand": "Submit Bug/Feature Request...",
+      "menuView": {
+        "record": "menu-help.md",
+        "state": "menu-help",
+        "screenshot": "menu-help.png",
+        "row": 6,
+        "rect": [
+          2.0,
+          102.67,
+          210.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 120,
@@ -1994,7 +3760,21 @@
       "path": "帮助 ▸ 系统信息...",
       "observed": false,
       "result": "未执行。系统信息含本机数据",
-      "records": []
+      "records": [],
+      "englishCommand": "System Info...",
+      "menuView": {
+        "record": "menu-help.md",
+        "state": "menu-help",
+        "screenshot": "menu-help.png",
+        "row": 7,
+        "rect": [
+          2.0,
+          126.0,
+          210.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 121,
@@ -2002,7 +3782,21 @@
       "path": "帮助 ▸ 关于 Illustrator...",
       "observed": false,
       "result": "未执行。未采集关于和授权信息",
-      "records": []
+      "records": [],
+      "englishCommand": "About Illustrator...",
+      "menuView": {
+        "record": "menu-help.md",
+        "state": "menu-help",
+        "screenshot": "menu-help.png",
+        "row": 8,
+        "rect": [
+          2.0,
+          149.33,
+          210.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 122,
@@ -2010,7 +3804,21 @@
       "path": "帮助 ▸ 系统兼容性报告...",
       "observed": false,
       "result": "未执行。未采集本机兼容性报告",
-      "records": []
+      "records": [],
+      "englishCommand": "System Compatibility Report...",
+      "menuView": {
+        "record": "menu-help.md",
+        "state": "menu-help",
+        "screenshot": "menu-help.png",
+        "row": 12,
+        "rect": [
+          2.0,
+          226.67,
+          210.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 123,
@@ -2018,7 +3826,21 @@
       "path": "帮助 ▸ 管理我的帐户...",
       "observed": false,
       "result": "未执行。账户管理",
-      "records": []
+      "records": [],
+      "englishCommand": "Manage My Account...",
+      "menuView": {
+        "record": "menu-help.md",
+        "state": "menu-help",
+        "screenshot": "menu-help.png",
+        "row": 14,
+        "rect": [
+          2.0,
+          257.33,
+          210.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 124,
@@ -2026,7 +3848,21 @@
       "path": "帮助 ▸ 登录...",
       "observed": false,
       "result": "未执行。登录",
-      "records": []
+      "records": [],
+      "englishCommand": "Sign In...",
+      "menuView": {
+        "record": "menu-help.md",
+        "state": "menu-help",
+        "screenshot": "menu-help.png",
+        "row": 15,
+        "rect": [
+          2.0,
+          280.67,
+          210.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     },
     {
       "ordinal": 125,
@@ -2034,7 +3870,21 @@
       "path": "帮助 ▸ 更新...",
       "observed": false,
       "result": "未执行。更新",
-      "records": []
+      "records": [],
+      "englishCommand": "Updates...",
+      "menuView": {
+        "record": "menu-help.md",
+        "state": "menu-help",
+        "screenshot": "menu-help.png",
+        "row": 16,
+        "rect": [
+          2.0,
+          304.0,
+          210.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true
+      }
     }
   ],
   "panelCommands": [
@@ -2053,7 +3903,22 @@
             "AI-NEWACTION-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "New Action...",
+      "menuView": {
+        "record": "actions.md",
+        "state": "actions-panel-menu",
+        "screenshot": "actions-panel-menu.png",
+        "row": 1,
+        "rect": [
+          2.0,
+          2.0,
+          174.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "actions.md",
@@ -2070,7 +3935,22 @@
             "AI-NEWACTIONSET-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "New Set...",
+      "menuView": {
+        "record": "actions.md",
+        "state": "actions-panel-menu",
+        "screenshot": "actions-panel-menu.png",
+        "row": 2,
+        "rect": [
+          2.0,
+          25.33,
+          174.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "actions.md",
@@ -2079,7 +3959,22 @@
       "disabledInBaseline": true,
       "observed": false,
       "result": "未执行。未改动作集或启动录制",
-      "records": []
+      "records": [],
+      "englishCommand": "Record Again...",
+      "menuView": {
+        "record": "actions.md",
+        "state": "actions-panel-menu",
+        "screenshot": "actions-panel-menu.png",
+        "row": 8,
+        "rect": [
+          2.0,
+          149.33,
+          174.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": true
+      }
     },
     {
       "parent": "actions.md",
@@ -2096,7 +3991,22 @@
             "AI-INSERTMENUITEM-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Insert Menu Item...",
+      "menuView": {
+        "record": "actions.md",
+        "state": "actions-panel-menu",
+        "screenshot": "actions-panel-menu.png",
+        "row": 9,
+        "rect": [
+          2.0,
+          172.67,
+          174.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": true
+      }
     },
     {
       "parent": "actions.md",
@@ -2113,7 +4023,22 @@
             "AI-INSERTSTOP-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Insert Stop...",
+      "menuView": {
+        "record": "actions.md",
+        "state": "actions-panel-menu",
+        "screenshot": "actions-panel-menu.png",
+        "row": 10,
+        "rect": [
+          2.0,
+          196.0,
+          174.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": true
+      }
     },
     {
       "parent": "actions.md",
@@ -2130,7 +4055,22 @@
             "AI-ACTIONSELECT-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Select Object...",
+      "menuView": {
+        "record": "actions.md",
+        "state": "actions-panel-menu",
+        "screenshot": "actions-panel-menu.png",
+        "row": 12,
+        "rect": [
+          2.0,
+          242.67,
+          174.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": true
+      }
     },
     {
       "parent": "actions.md",
@@ -2147,7 +4087,22 @@
             "AI-ACTIONOPTIONS-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Action Options...",
+      "menuView": {
+        "record": "actions.md",
+        "state": "actions-panel-menu",
+        "screenshot": "actions-panel-menu.png",
+        "row": 14,
+        "rect": [
+          2.0,
+          273.33,
+          174.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": true
+      }
     },
     {
       "parent": "actions.md",
@@ -2164,7 +4119,22 @@
             "AI-PLAYBACKOPT-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Playback Options...",
+      "menuView": {
+        "record": "actions.md",
+        "state": "actions-panel-menu",
+        "screenshot": "actions-panel-menu.png",
+        "row": 15,
+        "rect": [
+          2.0,
+          296.67,
+          174.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "actions.md",
@@ -2184,7 +4154,22 @@
             "AI-LOADACTIONS-005"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Load Actions...",
+      "menuView": {
+        "record": "actions.md",
+        "state": "actions-panel-menu",
+        "screenshot": "actions-panel-menu.png",
+        "row": 19,
+        "rect": [
+          2.0,
+          374.0,
+          174.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "actions.md",
@@ -2193,7 +4178,22 @@
       "disabledInBaseline": false,
       "observed": false,
       "result": "未执行。未改动作集或启动录制",
-      "records": []
+      "records": [],
+      "englishCommand": "Replace Actions...",
+      "menuView": {
+        "record": "actions.md",
+        "state": "actions-panel-menu",
+        "screenshot": "actions-panel-menu.png",
+        "row": 20,
+        "rect": [
+          2.0,
+          397.33,
+          174.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "actions.md",
@@ -2213,7 +4213,22 @@
             "AI-SAVEACTIONS-005"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Save Actions...",
+      "menuView": {
+        "record": "actions.md",
+        "state": "actions-panel-menu",
+        "screenshot": "actions-panel-menu.png",
+        "row": 21,
+        "rect": [
+          2.0,
+          420.67,
+          174.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": true
+      }
     },
     {
       "parent": "actions.md",
@@ -2230,7 +4245,22 @@
             "AI-BATCH-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Batch...",
+      "menuView": {
+        "record": "actions.md",
+        "state": "actions-panel-menu",
+        "screenshot": "actions-panel-menu.png",
+        "row": 25,
+        "rect": [
+          2.0,
+          482.0,
+          174.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "artboards.md",
@@ -2247,7 +4277,22 @@
             "AI-ABPANELOPT-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Artboard Options...",
+      "menuView": {
+        "record": "artboards.md",
+        "state": "artboards-panel-menu",
+        "screenshot": "artboards-panel-menu.png",
+        "row": 9,
+        "rect": [
+          2.0,
+          156.67,
+          151.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "artboards.md",
@@ -2264,7 +4309,22 @@
             "AI-ABREARRANGE-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Rearrange...",
+      "menuView": {
+        "record": "artboards.md",
+        "state": "artboards-panel-menu",
+        "screenshot": "artboards-panel-menu.png",
+        "row": 11,
+        "rect": [
+          2.0,
+          187.33,
+          151.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": true
+      }
     },
     {
       "parent": "asset-export.md",
@@ -2286,7 +4346,22 @@
             "AI-ASSETFMT-007"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Format Settings...",
+      "menuView": {
+        "record": "asset-export.md",
+        "state": "asset-export-panel-menu",
+        "screenshot": "asset-export-panel-menu.png",
+        "row": 4,
+        "rect": [
+          2.0,
+          56.0,
+          169.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "brushes.md",
@@ -2343,7 +4418,22 @@
             "AI-SCATTER-003"
           ]
         }
-      ]
+      ],
+      "englishCommand": "New Brush...",
+      "menuView": {
+        "record": "brushes.md",
+        "state": "brushes-panel-menu",
+        "screenshot": "brushes-panel-menu.png",
+        "row": 1,
+        "rect": [
+          2.0,
+          2.0,
+          222.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "brushes.md",
@@ -2362,7 +4452,22 @@
             "AI-BRUSHSTROKE-004"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Options of Selected Object...",
+      "menuView": {
+        "record": "brushes.md",
+        "state": "brushes-panel-menu",
+        "screenshot": "brushes-panel-menu.png",
+        "row": 18,
+        "rect": [
+          2.0,
+          318.67,
+          222.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": true
+      }
     },
     {
       "parent": "brushes.md",
@@ -2379,7 +4484,22 @@
             "AI-BRUSHOPTIONS-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Brush Options...",
+      "menuView": {
+        "record": "brushes.md",
+        "state": "brushes-panel-menu",
+        "screenshot": "brushes-panel-menu.png",
+        "row": 19,
+        "rect": [
+          2.0,
+          342.0,
+          222.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": true
+      }
     },
     {
       "parent": "brushes.md",
@@ -2399,7 +4519,22 @@
             "AI-BRUSHSAVE-005"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Save Brush Library...",
+      "menuView": {
+        "record": "brushes.md",
+        "state": "brushes-panel-menu",
+        "screenshot": "brushes-panel-menu.png",
+        "row": 22,
+        "rect": [
+          2.0,
+          396.0,
+          222.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "character-styles.md",
@@ -2422,7 +4557,22 @@
             "AI-NEWCHARSTYLE-008"
           ]
         }
-      ]
+      ],
+      "englishCommand": "New Character Style...",
+      "menuView": {
+        "record": "character-styles.md",
+        "state": "character-styles-panel-menu",
+        "screenshot": "character-styles-panel-menu.png",
+        "row": 1,
+        "rect": [
+          2.0,
+          2.0,
+          205.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "character-styles.md",
@@ -2445,7 +4595,22 @@
             "AI-CHAROPTIONS-008"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Character Style Options...",
+      "menuView": {
+        "record": "character-styles.md",
+        "state": "character-styles-panel-menu",
+        "screenshot": "character-styles-panel-menu.png",
+        "row": 8,
+        "rect": [
+          2.0,
+          133.33,
+          205.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "character-styles.md",
@@ -2465,7 +4630,22 @@
             "AI-LOADCHAR-005"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Load Character Styles...",
+      "menuView": {
+        "record": "character-styles.md",
+        "state": "character-styles-panel-menu",
+        "screenshot": "character-styles-panel-menu.png",
+        "row": 12,
+        "rect": [
+          2.0,
+          194.67,
+          205.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "character-styles.md",
@@ -2485,7 +4665,22 @@
             "AI-CHARLOADALL-005"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Load All Styles...",
+      "menuView": {
+        "record": "character-styles.md",
+        "state": "character-styles-panel-menu",
+        "screenshot": "character-styles-panel-menu.png",
+        "row": 13,
+        "rect": [
+          2.0,
+          218.0,
+          205.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "character.md",
@@ -2502,7 +4697,22 @@
             "AI-TATECHU-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Tate-chu-yoko Settings...",
+      "menuView": {
+        "record": "character.md",
+        "state": "character-panel-menu",
+        "screenshot": "character-panel-menu.png",
+        "row": 12,
+        "rect": [
+          2.0,
+          194.67,
+          208.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "character.md",
@@ -2519,7 +4729,22 @@
             "AI-WARICHU-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Warichu Settings...",
+      "menuView": {
+        "record": "character.md",
+        "state": "character-panel-menu",
+        "screenshot": "character-panel-menu.png",
+        "row": 14,
+        "rect": [
+          2.0,
+          241.33,
+          208.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "color-guide.md",
@@ -2536,7 +4761,22 @@
             "AI-GUIDEEDIT-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Edit Colors...",
+      "menuView": {
+        "record": "color-guide.md",
+        "state": "color-guide-panel-menu",
+        "screenshot": "color-guide-panel-menu.png",
+        "row": 3,
+        "rect": [
+          2.0,
+          32.67,
+          181.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "color-guide.md",
@@ -2553,7 +4793,22 @@
             "AI-GUIDEOPT-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Color Guide Options...",
+      "menuView": {
+        "record": "color-guide.md",
+        "state": "color-guide-panel-menu",
+        "screenshot": "color-guide-panel-menu.png",
+        "row": 5,
+        "rect": [
+          2.0,
+          79.33,
+          181.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "color.md",
@@ -2570,7 +4825,22 @@
             "AI-COLORNEWSWATCH-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Create New Swatch...",
+      "menuView": {
+        "record": "color.md",
+        "state": "color-panel-menu",
+        "screenshot": "color-panel-menu.png",
+        "row": 14,
+        "rect": [
+          2.0,
+          241.33,
+          208.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "css-properties.md",
@@ -2590,7 +4860,22 @@
             "AI-EXPORTCSSSEL-005"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Export Selected CSS...",
+      "menuView": {
+        "record": "css-properties.md",
+        "state": "css-properties-panel-menu",
+        "screenshot": "css-properties-panel-menu.png",
+        "row": 4,
+        "rect": [
+          2.0,
+          56.0,
+          181.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": true
+      }
     },
     {
       "parent": "css-properties.md",
@@ -2610,7 +4895,22 @@
             "AI-ALLCSS-005"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Export All...",
+      "menuView": {
+        "record": "css-properties.md",
+        "state": "css-properties-panel-menu",
+        "screenshot": "css-properties-panel-menu.png",
+        "row": 5,
+        "rect": [
+          2.0,
+          79.33,
+          181.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "css-properties.md",
@@ -2627,7 +4927,22 @@
             "AI-CSSOPT-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Export Options...",
+      "menuView": {
+        "record": "css-properties.md",
+        "state": "css-properties-panel-menu",
+        "screenshot": "css-properties-panel-menu.png",
+        "row": 7,
+        "rect": [
+          2.0,
+          110.0,
+          181.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "document-info.md",
@@ -2647,7 +4962,22 @@
             "AI-SAVEDOCINFO-005"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Save...",
+      "menuView": {
+        "record": "document-info.md",
+        "state": "document-info-panel-menu",
+        "screenshot": "document-info-panel-menu.png",
+        "row": 16,
+        "rect": [
+          2.0,
+          320.0,
+          172.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "flattener-preview.md",
@@ -2664,7 +4994,22 @@
             "AI-FLATTENSAVE-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Save Transparency Flattener Preset...",
+      "menuView": {
+        "record": "flattener-preview.md",
+        "state": "flattener-preview-panel-menu",
+        "screenshot": "flattener-preview-panel-menu.png",
+        "row": 6,
+        "rect": [
+          2.0,
+          86.67,
+          213.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "graphic-styles.md",
@@ -2681,7 +5026,22 @@
             "AI-NEWGRAPHIC-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "New Graphic Style...",
+      "menuView": {
+        "record": "graphic-styles.md",
+        "state": "graphic-styles-panel-menu",
+        "screenshot": "graphic-styles-panel-menu.png",
+        "row": 1,
+        "rect": [
+          2.0,
+          2.0,
+          205.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "graphic-styles.md",
@@ -2698,7 +5058,22 @@
             "AI-GSOPTIONS-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Graphic Style Options...",
+      "menuView": {
+        "record": "graphic-styles.md",
+        "state": "graphic-styles-panel-menu",
+        "screenshot": "graphic-styles-panel-menu.png",
+        "row": 20,
+        "rect": [
+          2.0,
+          349.33,
+          205.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": true
+      }
     },
     {
       "parent": "graphic-styles.md",
@@ -2718,7 +5093,22 @@
             "AI-STYLESAVE-005"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Save Graphic Style Library...",
+      "menuView": {
+        "record": "graphic-styles.md",
+        "state": "graphic-styles-panel-menu",
+        "screenshot": "graphic-styles-panel-menu.png",
+        "row": 23,
+        "rect": [
+          2.0,
+          403.33,
+          205.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "layers.md",
@@ -2735,7 +5125,22 @@
             "AI-NEWLAYER-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "New Layer...",
+      "menuView": {
+        "record": "layers.md",
+        "state": "layers-panel-menu",
+        "screenshot": "layers-panel-menu.png",
+        "row": 1,
+        "rect": [
+          2.0,
+          2.0,
+          195.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "layers.md",
@@ -2752,7 +5157,22 @@
             "AI-NEWSUBLAYER-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "New Sublayer...",
+      "menuView": {
+        "record": "layers.md",
+        "state": "layers-panel-menu",
+        "screenshot": "layers-panel-menu.png",
+        "row": 2,
+        "rect": [
+          2.0,
+          25.33,
+          195.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "layers.md",
@@ -2769,7 +5189,22 @@
             "AI-LAYEROPT-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Options for Current Layer...",
+      "menuView": {
+        "record": "layers.md",
+        "state": "layers-panel-menu",
+        "screenshot": "layers-panel-menu.png",
+        "row": 7,
+        "rect": [
+          2.0,
+          126.0,
+          195.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "layers.md",
@@ -2786,7 +5221,22 @@
             "AI-LAYERSPANEL-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Panel Options...",
+      "menuView": {
+        "record": "layers.md",
+        "state": "layers-panel-menu",
+        "screenshot": "layers-panel-menu.png",
+        "row": 30,
+        "rect": [
+          2.0,
+          550.67,
+          195.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "links.md",
@@ -2795,7 +5245,22 @@
       "disabledInBaseline": true,
       "observed": false,
       "result": "未执行。在线服务或外部应用",
-      "records": []
+      "records": [],
+      "englishCommand": "Relink from CC Libraries...",
+      "menuView": {
+        "record": "links.md",
+        "state": "links-panel-menu",
+        "screenshot": "links-panel-menu.png",
+        "row": 1,
+        "rect": [
+          2.0,
+          2.0,
+          204.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": true
+      }
     },
     {
       "parent": "links.md",
@@ -2815,7 +5280,22 @@
             "AI-RELINK-005"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Relink...",
+      "menuView": {
+        "record": "links.md",
+        "state": "links-panel-menu",
+        "screenshot": "links-panel-menu.png",
+        "row": 2,
+        "rect": [
+          2.0,
+          25.33,
+          204.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": true
+      }
     },
     {
       "parent": "links.md",
@@ -2824,7 +5304,22 @@
       "disabledInBaseline": true,
       "observed": false,
       "result": "未执行。在线服务或外部应用",
-      "records": []
+      "records": [],
+      "englishCommand": "License Image...",
+      "menuView": {
+        "record": "links.md",
+        "state": "links-panel-menu",
+        "screenshot": "links-panel-menu.png",
+        "row": 6,
+        "rect": [
+          2.0,
+          118.67,
+          204.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": true
+      }
     },
     {
       "parent": "links.md",
@@ -2841,7 +5336,22 @@
             "AI-PLACEMENT-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Placement Options...",
+      "menuView": {
+        "record": "links.md",
+        "state": "links-panel-menu",
+        "screenshot": "links-panel-menu.png",
+        "row": 7,
+        "rect": [
+          2.0,
+          142.0,
+          204.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": true
+      }
     },
     {
       "parent": "links.md",
@@ -2850,7 +5360,22 @@
       "disabledInBaseline": true,
       "observed": false,
       "result": "未执行。在线服务或外部应用",
-      "records": []
+      "records": [],
+      "englishCommand": "Reveal in Bridge...",
+      "menuView": {
+        "record": "links.md",
+        "state": "links-panel-menu",
+        "screenshot": "links-panel-menu.png",
+        "row": 11,
+        "rect": [
+          2.0,
+          203.33,
+          204.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": true
+      }
     },
     {
       "parent": "links.md",
@@ -2859,7 +5384,22 @@
       "disabledInBaseline": true,
       "observed": false,
       "result": "未执行。在线服务或外部应用",
-      "records": []
+      "records": [],
+      "englishCommand": "Show in Explorer...",
+      "menuView": {
+        "record": "links.md",
+        "state": "links-panel-menu",
+        "screenshot": "links-panel-menu.png",
+        "row": 12,
+        "rect": [
+          2.0,
+          226.67,
+          204.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": true
+      }
     },
     {
       "parent": "links.md",
@@ -2881,7 +5421,22 @@
             "AI-LINKFILEINFO-007"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Link File Info...",
+      "menuView": {
+        "record": "links.md",
+        "state": "links-panel-menu",
+        "screenshot": "links-panel-menu.png",
+        "row": 13,
+        "rect": [
+          2.0,
+          250.0,
+          204.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": true
+      }
     },
     {
       "parent": "links.md",
@@ -2898,7 +5453,22 @@
             "AI-LINKSOPT-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Panel Options...",
+      "menuView": {
+        "record": "links.md",
+        "state": "links-panel-menu",
+        "screenshot": "links-panel-menu.png",
+        "row": 27,
+        "rect": [
+          2.0,
+          528.67,
+          204.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "navigator.md",
@@ -2915,7 +5485,22 @@
             "AI-NAVOPT-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Panel Options...",
+      "menuView": {
+        "record": "navigator.md",
+        "state": "navigator-panel-menu",
+        "screenshot": "navigator-panel-menu.png",
+        "row": 3,
+        "rect": [
+          2.0,
+          32.67,
+          185.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "paragraph-styles.md",
@@ -2945,7 +5530,22 @@
             "AI-NEWPARASTYLE-015"
           ]
         }
-      ]
+      ],
+      "englishCommand": "New Paragraph Style...",
+      "menuView": {
+        "record": "paragraph-styles.md",
+        "state": "paragraph-styles-panel-menu",
+        "screenshot": "paragraph-styles-panel-menu.png",
+        "row": 1,
+        "rect": [
+          2.0,
+          2.0,
+          205.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "paragraph-styles.md",
@@ -2975,7 +5575,22 @@
             "AI-PARAOPTIONS-015"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Paragraph Style Options...",
+      "menuView": {
+        "record": "paragraph-styles.md",
+        "state": "paragraph-styles-panel-menu",
+        "screenshot": "paragraph-styles-panel-menu.png",
+        "row": 8,
+        "rect": [
+          2.0,
+          133.33,
+          205.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "paragraph-styles.md",
@@ -2995,7 +5610,22 @@
             "AI-LOADPARA-005"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Load Paragraph Styles...",
+      "menuView": {
+        "record": "paragraph-styles.md",
+        "state": "paragraph-styles-panel-menu",
+        "screenshot": "paragraph-styles-panel-menu.png",
+        "row": 12,
+        "rect": [
+          2.0,
+          194.67,
+          205.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "paragraph-styles.md",
@@ -3015,7 +5645,22 @@
             "AI-PARALOADALL-005"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Load All Styles...",
+      "menuView": {
+        "record": "paragraph-styles.md",
+        "state": "paragraph-styles-panel-menu",
+        "screenshot": "paragraph-styles-panel-menu.png",
+        "row": 13,
+        "rect": [
+          2.0,
+          218.0,
+          205.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "paragraph.md",
@@ -3032,7 +5677,22 @@
             "AI-JUSTIFY-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Justification...",
+      "menuView": {
+        "record": "paragraph.md",
+        "state": "paragraph-panel-menu",
+        "screenshot": "paragraph-panel-menu.png",
+        "row": 13,
+        "rect": [
+          2.0,
+          218.0,
+          211.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "paragraph.md",
@@ -3049,7 +5709,22 @@
             "AI-HYPHEN-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Hyphenation...",
+      "menuView": {
+        "record": "paragraph.md",
+        "state": "paragraph-panel-menu",
+        "screenshot": "paragraph-panel-menu.png",
+        "row": 14,
+        "rect": [
+          2.0,
+          241.33,
+          211.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "pathfinder.md",
@@ -3063,10 +5738,31 @@
           "record": "trap.md",
           "cases": [
             "AI-PATHTRAP-001",
-            "AI-PATHTRAP-002"
+            "AI-PATHTRAP-002",
+            "AI-PATHTRAP-003",
+            "AI-PATHTRAP-004",
+            "AI-PATHTRAP-005",
+            "AI-PATHTRAP-006",
+            "AI-PATHTRAP-007",
+            "AI-PATHTRAP-008"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Trap...",
+      "menuView": {
+        "record": "pathfinder.md",
+        "state": "pathfinder-panel-menu",
+        "screenshot": "pathfinder-panel-menu.png",
+        "row": 1,
+        "rect": [
+          2.0,
+          2.0,
+          192.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "pathfinder.md",
@@ -3080,10 +5776,27 @@
           "record": "pathfinder-options.md",
           "cases": [
             "AI-PATHFINDEROPT-001",
-            "AI-PATHFINDEROPT-002"
+            "AI-PATHFINDEROPT-002",
+            "AI-PATHFINDEROPT-003",
+            "AI-PATHFINDEROPT-004"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Pathfinder Options...",
+      "menuView": {
+        "record": "pathfinder.md",
+        "state": "pathfinder-panel-menu",
+        "screenshot": "pathfinder-panel-menu.png",
+        "row": 4,
+        "rect": [
+          2.0,
+          56.0,
+          192.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "pattern-options.md",
@@ -3100,7 +5813,22 @@
             "AI-PATTERNEDGE-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Tile Edge Color...",
+      "menuView": {
+        "record": "pattern-options.md",
+        "state": "pattern-options-panel-menu",
+        "screenshot": "pattern-options-panel-menu.png",
+        "row": 5,
+        "rect": [
+          2.0,
+          79.33,
+          234.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "svg-interactivity.md",
@@ -3117,7 +5845,22 @@
             "AI-SVGJS-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "JavaScript Files...",
+      "menuView": {
+        "record": "svg-interactivity.md",
+        "state": "svg-interactivity-panel-menu",
+        "screenshot": "svg-interactivity-panel-menu.png",
+        "row": 4,
+        "rect": [
+          2.0,
+          56.0,
+          190.67,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "swatches.md",
@@ -3134,7 +5877,22 @@
             "AI-NEWSWATCH-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "New Swatch...",
+      "menuView": {
+        "record": "swatches.md",
+        "state": "swatches-panel-menu",
+        "screenshot": "swatches-panel-menu.png",
+        "row": 1,
+        "rect": [
+          2.0,
+          2.0,
+          222.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "swatches.md",
@@ -3151,7 +5909,22 @@
             "AI-NEWSWATCHGROUP-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "New Swatch Group...",
+      "menuView": {
+        "record": "swatches.md",
+        "state": "swatches-panel-menu",
+        "screenshot": "swatches-panel-menu.png",
+        "row": 2,
+        "rect": [
+          2.0,
+          25.33,
+          222.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "swatches.md",
@@ -3168,7 +5941,22 @@
             "AI-SWATCHINFO-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Create Swatch Info",
+      "menuView": {
+        "record": "swatches.md",
+        "state": "swatches-panel-menu",
+        "screenshot": "swatches-panel-menu.png",
+        "row": 10,
+        "rect": [
+          2.0,
+          196.0,
+          222.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "swatches.md",
@@ -3185,7 +5973,22 @@
             "AI-SWATCHOPTIONS-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Swatch Options...",
+      "menuView": {
+        "record": "swatches.md",
+        "state": "swatches-panel-menu",
+        "screenshot": "swatches-panel-menu.png",
+        "row": 27,
+        "rect": [
+          2.0,
+          512.67,
+          222.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "swatches.md",
@@ -3202,7 +6005,22 @@
             "AI-SPOTOPT-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Spot Colors...",
+      "menuView": {
+        "record": "swatches.md",
+        "state": "swatches-panel-menu",
+        "screenshot": "swatches-panel-menu.png",
+        "row": 28,
+        "rect": [
+          2.0,
+          536.0,
+          222.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "swatches.md",
@@ -3222,7 +6040,22 @@
             "AI-SWATCHASE-005"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Save Swatch Library as ASE...",
+      "menuView": {
+        "record": "swatches.md",
+        "state": "swatches-panel-menu",
+        "screenshot": "swatches-panel-menu.png",
+        "row": 31,
+        "rect": [
+          2.0,
+          590.0,
+          222.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "swatches.md",
@@ -3242,7 +6075,22 @@
             "AI-SWATCHAI-005"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Save Swatch Library as AI...",
+      "menuView": {
+        "record": "swatches.md",
+        "state": "swatches-panel-menu",
+        "screenshot": "swatches-panel-menu.png",
+        "row": 32,
+        "rect": [
+          2.0,
+          613.33,
+          222.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "symbols.md",
@@ -3259,7 +6107,22 @@
             "AI-NEWSYMBOL-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "New Symbol...",
+      "menuView": {
+        "record": "symbols.md",
+        "state": "symbols-panel-menu",
+        "screenshot": "symbols-panel-menu.png",
+        "row": 1,
+        "rect": [
+          2.0,
+          2.0,
+          222.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": true
+      }
     },
     {
       "parent": "symbols.md",
@@ -3276,7 +6139,22 @@
             "AI-SYMBOLOPTIONS-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Symbol Options...",
+      "menuView": {
+        "record": "symbols.md",
+        "state": "symbols-panel-menu",
+        "screenshot": "symbols-panel-menu.png",
+        "row": 21,
+        "rect": [
+          2.0,
+          388.67,
+          222.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": true
+      }
     },
     {
       "parent": "symbols.md",
@@ -3296,7 +6174,22 @@
             "AI-SYMBOLSAVE-005"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Save Symbol Library...",
+      "menuView": {
+        "record": "symbols.md",
+        "state": "symbols-panel-menu",
+        "screenshot": "symbols-panel-menu.png",
+        "row": 24,
+        "rect": [
+          2.0,
+          442.67,
+          222.0,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "variables.md",
@@ -3313,7 +6206,22 @@
             "AI-NEWVARIABLE-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "New Variable...",
+      "menuView": {
+        "record": "variables.md",
+        "state": "variables-panel-menu",
+        "screenshot": "variables-panel-menu.png",
+        "row": 4,
+        "rect": [
+          2.0,
+          56.0,
+          181.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "variables.md",
@@ -3330,7 +6238,22 @@
             "AI-VARIABLEOPTIONS-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Variable Options...",
+      "menuView": {
+        "record": "variables.md",
+        "state": "variables-panel-menu",
+        "screenshot": "variables-panel-menu.png",
+        "row": 6,
+        "rect": [
+          2.0,
+          102.67,
+          181.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": true
+      }
     },
     {
       "parent": "variables.md",
@@ -3350,7 +6273,22 @@
             "AI-LOADVARS-005"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Load Variable Library...",
+      "menuView": {
+        "record": "variables.md",
+        "state": "variables-panel-menu",
+        "screenshot": "variables-panel-menu.png",
+        "row": 8,
+        "rect": [
+          2.0,
+          133.33,
+          181.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": false
+      }
     },
     {
       "parent": "variables.md",
@@ -3370,7 +6308,22 @@
             "AI-SAVEVARIABLES-005"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Save Variable Library...",
+      "menuView": {
+        "record": "variables.md",
+        "state": "variables-panel-menu",
+        "screenshot": "variables-panel-menu.png",
+        "row": 9,
+        "rect": [
+          2.0,
+          156.67,
+          181.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": true
+      }
     },
     {
       "parent": "variables.md",
@@ -3387,7 +6340,22 @@
             "AI-RENAMESET-002"
           ]
         }
-      ]
+      ],
+      "englishCommand": "Rename Data Set...",
+      "menuView": {
+        "record": "variables.md",
+        "state": "variables-panel-menu",
+        "screenshot": "variables-panel-menu.png",
+        "row": 16,
+        "rect": [
+          2.0,
+          288.0,
+          181.33,
+          23.33
+        ],
+        "menuIncludesSeparators": true,
+        "disabled": true
+      }
     }
   ],
   "otherRecords": [
@@ -3411,7 +6379,29 @@
         "AI-ARTBOARDFIELDS-007",
         "AI-ARTBOARDFIELDS-008",
         "AI-ARTBOARDFIELDS-009",
-        "AI-ARTBOARDFIELDS-010"
+        "AI-ARTBOARDFIELDS-010",
+        "AI-BOARDMENU-001",
+        "AI-BOARDMENU-002",
+        "AI-BOARDPRESET-001",
+        "AI-BOARDPRESET-002",
+        "AI-BOARDPRESET-003",
+        "AI-BOARDPRESET-004",
+        "AI-BOARDPRESET-005",
+        "AI-BOARDPRESET-006",
+        "AI-BOARDREF-001",
+        "AI-BOARDREF-002",
+        "AI-BOARDREF-003",
+        "AI-BOARDREF-004",
+        "AI-BOARDREF-005",
+        "AI-BOARDREF-006",
+        "AI-BOARDREF-007",
+        "AI-BOARDREF-008",
+        "AI-BOARDREF-009",
+        "AI-BOARDREF-010",
+        "AI-BOARDREF-011",
+        "AI-BOARDREF-012",
+        "AI-BOARDREF-013",
+        "AI-BOARDREF-014"
       ]
     },
     {
@@ -3571,5 +6561,834 @@
     "panel-index.md",
     "effects-index.md",
     "tool-double-click.md"
-  ]
+  ],
+  "locatorNote": "英文列为命令对照译名。JSON 中 menuView 给出菜单记录、状态、截图名、含分隔线的行号和行矩形。左、上、宽、高以菜单左上角为原点。124 条主菜单和 74 条面板菜单有逐行定位。第 66 项生成矢量只按清单列名，未展开该子菜单。",
+  "panelStateNote": "灰显列与之后逐行定位时的菜单截图有三处不同。画板选项、创建色板信息、色板选项初见灰显，在 artboards-panel-menu.png 和 swatches-panel-menu.png 中均可用。两次测量未单独控制面板内的选中项，具体触发条件没看清。JSON 用 disabledInBaseline 和 menuView.disabled 分别保留两次结果。",
+  "numericComparison": {
+    "method": "以下 19 个窗口、51 个字段共用同一对输入。单击编辑区后按 Ctrl+A，键入 99999，按 Tab。再点回同一框，按 Ctrl+A，键入 -99999，按 Tab。初值按该行第一次输入前的文本记录。单位印在框外时，表内只列数字。",
+    "scope": "下表是失焦后的实机读数。各窗口都以 Esc 取消。输入时是否关闭预览、哪些字段会连动，以及每步截图见分表。范围只对应当时的选区和选项。点击确定后的结果尚未验证。",
+    "dialogs": 19,
+    "fields": [
+      {
+        "record": "document-setup.md",
+        "panel": "文档设置",
+        "field": "上出血",
+        "english": "Top bleed",
+        "initial": "0 pt",
+        "positive": "1728 pt",
+        "negative": "0 pt",
+        "cases": [
+          "AI-DOCSET-004",
+          "AI-DOCSET-005"
+        ],
+        "covers": [
+          "ai:menu/document"
+        ]
+      },
+      {
+        "record": "document-setup.md",
+        "panel": "文档设置",
+        "field": "下出血",
+        "english": "Bottom bleed",
+        "initial": "0 pt",
+        "positive": "1728 pt",
+        "negative": "0 pt",
+        "cases": [
+          "AI-DOCSET-006",
+          "AI-DOCSET-007"
+        ],
+        "covers": [
+          "ai:menu/document"
+        ]
+      },
+      {
+        "record": "document-setup.md",
+        "panel": "文档设置",
+        "field": "左出血",
+        "english": "Left bleed",
+        "initial": "0 pt",
+        "positive": "1728 pt",
+        "negative": "0 pt",
+        "cases": [
+          "AI-DOCSET-008",
+          "AI-DOCSET-009"
+        ],
+        "covers": [
+          "ai:menu/document"
+        ]
+      },
+      {
+        "record": "document-setup.md",
+        "panel": "文档设置",
+        "field": "右出血",
+        "english": "Right bleed",
+        "initial": "0 pt",
+        "positive": "1728 pt",
+        "negative": "0 pt",
+        "cases": [
+          "AI-DOCSET-010",
+          "AI-DOCSET-011"
+        ],
+        "covers": [
+          "ai:menu/document"
+        ]
+      },
+      {
+        "record": "document-setup.md",
+        "panel": "文档设置",
+        "field": "上标大小",
+        "english": "Superscript size",
+        "initial": "58.3",
+        "positive": "100",
+        "negative": "0",
+        "cases": [
+          "AI-DOCSET-012",
+          "AI-DOCSET-013"
+        ],
+        "covers": [
+          "ai:menu/document"
+        ]
+      },
+      {
+        "record": "document-setup.md",
+        "panel": "文档设置",
+        "field": "上标位置",
+        "english": "Superscript position",
+        "initial": "33.3",
+        "positive": "100",
+        "negative": "0",
+        "cases": [
+          "AI-DOCSET-014",
+          "AI-DOCSET-015"
+        ],
+        "covers": [
+          "ai:menu/document"
+        ]
+      },
+      {
+        "record": "document-setup.md",
+        "panel": "文档设置",
+        "field": "下标大小",
+        "english": "Subscript size",
+        "initial": "58.3",
+        "positive": "100",
+        "negative": "0",
+        "cases": [
+          "AI-DOCSET-016",
+          "AI-DOCSET-017"
+        ],
+        "covers": [
+          "ai:menu/document"
+        ]
+      },
+      {
+        "record": "document-setup.md",
+        "panel": "文档设置",
+        "field": "下标位置",
+        "english": "Subscript position",
+        "initial": "33.3",
+        "positive": "100",
+        "negative": "0",
+        "cases": [
+          "AI-DOCSET-018",
+          "AI-DOCSET-019"
+        ],
+        "covers": [
+          "ai:menu/document"
+        ]
+      },
+      {
+        "record": "document-setup.md",
+        "panel": "文档设置",
+        "field": "小型大写字母",
+        "english": "Small Caps",
+        "initial": "70",
+        "positive": "100",
+        "negative": "0",
+        "cases": [
+          "AI-DOCSET-020",
+          "AI-DOCSET-021"
+        ],
+        "covers": [
+          "ai:menu/document"
+        ]
+      },
+      {
+        "record": "overprint-black.md",
+        "panel": "叠印黑色",
+        "field": "百分比",
+        "english": "Percentage",
+        "initial": "100%",
+        "positive": "100%",
+        "negative": "0%",
+        "cases": [
+          "AI-OVERBLACK-003",
+          "AI-OVERBLACK-004"
+        ],
+        "covers": [
+          "ai:menu/Overprint2"
+        ]
+      },
+      {
+        "record": "adjust-color-balance.md",
+        "panel": "调整颜色",
+        "field": "红色",
+        "english": "Red",
+        "initial": "0",
+        "positive": "100",
+        "negative": "-100",
+        "cases": [
+          "AI-ADJUSTCOLOR-003",
+          "AI-ADJUSTCOLOR-004"
+        ],
+        "covers": [
+          "ai:menu/Adjust3"
+        ]
+      },
+      {
+        "record": "adjust-color-balance.md",
+        "panel": "调整颜色",
+        "field": "绿色",
+        "english": "Green",
+        "initial": "0",
+        "positive": "100",
+        "negative": "-100",
+        "cases": [
+          "AI-ADJUSTCOLOR-005",
+          "AI-ADJUSTCOLOR-006"
+        ],
+        "covers": [
+          "ai:menu/Adjust3"
+        ]
+      },
+      {
+        "record": "adjust-color-balance.md",
+        "panel": "调整颜色",
+        "field": "蓝色",
+        "english": "Blue",
+        "initial": "0",
+        "positive": "100",
+        "negative": "-100",
+        "cases": [
+          "AI-ADJUSTCOLOR-007",
+          "AI-ADJUSTCOLOR-008"
+        ],
+        "covers": [
+          "ai:menu/Adjust3"
+        ]
+      },
+      {
+        "record": "saturate.md",
+        "panel": "饱和度",
+        "field": "强度",
+        "english": "Intensity",
+        "initial": "10",
+        "positive": "100",
+        "negative": "-100",
+        "cases": [
+          "AI-SATURATE-003",
+          "AI-SATURATE-004"
+        ],
+        "covers": [
+          "ai:menu/Saturate3"
+        ]
+      },
+      {
+        "record": "transform-each.md",
+        "panel": "分别变换",
+        "field": "水平缩放",
+        "english": "Horizontal scale",
+        "initial": "100%",
+        "positive": "4000%",
+        "negative": "-4000%",
+        "cases": [
+          "AI-EACH-004",
+          "AI-EACH-005"
+        ],
+        "covers": [
+          "ai:menu/Transform3"
+        ]
+      },
+      {
+        "record": "transform-each.md",
+        "panel": "分别变换",
+        "field": "垂直缩放",
+        "english": "Vertical scale",
+        "initial": "100%",
+        "positive": "4000%",
+        "negative": "-4000%",
+        "cases": [
+          "AI-EACH-006",
+          "AI-EACH-007"
+        ],
+        "covers": [
+          "ai:menu/Transform3"
+        ]
+      },
+      {
+        "record": "transform-each.md",
+        "panel": "分别变换",
+        "field": "水平移动",
+        "english": "Horizontal move",
+        "initial": "0 pt",
+        "positive": "4000 pt",
+        "negative": "-4000 pt",
+        "cases": [
+          "AI-EACH-008",
+          "AI-EACH-009"
+        ],
+        "covers": [
+          "ai:menu/Transform3"
+        ]
+      },
+      {
+        "record": "transform-each.md",
+        "panel": "分别变换",
+        "field": "垂直移动",
+        "english": "Vertical move",
+        "initial": "0 pt",
+        "positive": "4000 pt",
+        "negative": "-4000 pt",
+        "cases": [
+          "AI-EACH-010",
+          "AI-EACH-011"
+        ],
+        "covers": [
+          "ai:menu/Transform3"
+        ]
+      },
+      {
+        "record": "transform-each.md",
+        "panel": "分别变换",
+        "field": "角度",
+        "english": "Angle",
+        "initial": "0°",
+        "positive": "360°",
+        "negative": "-360°",
+        "cases": [
+          "AI-EACH-012",
+          "AI-EACH-013"
+        ],
+        "covers": [
+          "ai:menu/Transform3"
+        ]
+      },
+      {
+        "record": "rasterize-object.md",
+        "panel": "栅格化",
+        "field": "添加",
+        "english": "Add",
+        "initial": "0 pt",
+        "positive": "720 pt",
+        "negative": "0 pt",
+        "cases": [
+          "AI-OBJRASTER-003",
+          "AI-OBJRASTER-004"
+        ],
+        "covers": [
+          "ai:menu/Rasterize 8 menu item"
+        ]
+      },
+      {
+        "record": "create-gradient-mesh.md",
+        "panel": "创建渐变网格",
+        "field": "行数",
+        "english": "Rows",
+        "initial": "4",
+        "positive": "50",
+        "negative": "1",
+        "cases": [
+          "AI-CREATEMESH-004",
+          "AI-CREATEMESH-005"
+        ],
+        "covers": [
+          "ai:menu/make mesh"
+        ]
+      },
+      {
+        "record": "create-gradient-mesh.md",
+        "panel": "创建渐变网格",
+        "field": "列数",
+        "english": "Columns",
+        "initial": "4",
+        "positive": "50",
+        "negative": "1",
+        "cases": [
+          "AI-CREATEMESH-006",
+          "AI-CREATEMESH-007"
+        ],
+        "covers": [
+          "ai:menu/make mesh"
+        ]
+      },
+      {
+        "record": "create-gradient-mesh.md",
+        "panel": "创建渐变网格",
+        "field": "高光",
+        "english": "Highlight",
+        "initial": "100%",
+        "positive": "100%",
+        "negative": "0%",
+        "cases": [
+          "AI-CREATEMESH-008",
+          "AI-CREATEMESH-009"
+        ],
+        "covers": [
+          "ai:menu/make mesh"
+        ]
+      },
+      {
+        "record": "flatten-transparency.md",
+        "panel": "拼合透明度",
+        "field": "平衡值",
+        "english": "Balance value",
+        "initial": "75",
+        "positive": "100",
+        "negative": "0",
+        "cases": [
+          "AI-OBJFLAT-003",
+          "AI-OBJFLAT-004"
+        ],
+        "covers": [
+          "ai:menu/Flatten Transparency"
+        ]
+      },
+      {
+        "record": "flatten-transparency.md",
+        "panel": "拼合透明度",
+        "field": "线稿图和文本分辨率",
+        "english": "Line Art and Text Resolution",
+        "initial": "300",
+        "positive": "9600",
+        "negative": "1",
+        "cases": [
+          "AI-OBJFLAT-005",
+          "AI-OBJFLAT-006"
+        ],
+        "covers": [
+          "ai:menu/Flatten Transparency"
+        ]
+      },
+      {
+        "record": "flatten-transparency.md",
+        "panel": "拼合透明度",
+        "field": "渐变和网格分辨率",
+        "english": "Gradient and Mesh Resolution",
+        "initial": "150",
+        "positive": "9600",
+        "negative": "1",
+        "cases": [
+          "AI-OBJFLAT-007",
+          "AI-OBJFLAT-008"
+        ],
+        "covers": [
+          "ai:menu/Flatten Transparency"
+        ]
+      },
+      {
+        "record": "offset-path.md",
+        "panel": "偏移路径",
+        "field": "位移",
+        "english": "Offset",
+        "initial": "10 pt",
+        "positive": "16000 pt",
+        "negative": "-16000 pt",
+        "cases": [
+          "AI-OBJOFFSET-004",
+          "AI-OBJOFFSET-005"
+        ],
+        "covers": [
+          "ai:menu/OffsetPath v23"
+        ]
+      },
+      {
+        "record": "offset-path.md",
+        "panel": "偏移路径",
+        "field": "斜接限制",
+        "english": "Miter Limit",
+        "initial": "4",
+        "positive": "16000",
+        "negative": "-16000",
+        "cases": [
+          "AI-OBJOFFSET-006",
+          "AI-OBJOFFSET-007"
+        ],
+        "covers": [
+          "ai:menu/OffsetPath v23"
+        ]
+      },
+      {
+        "record": "split-into-grid.md",
+        "panel": "分割为网格",
+        "field": "行数量",
+        "english": "Number of rows",
+        "initial": "1",
+        "positive": "1000",
+        "negative": "1",
+        "cases": [
+          "AI-SPLITGRID-003",
+          "AI-SPLITGRID-004"
+        ],
+        "covers": [
+          "ai:menu/Rows and Columns...."
+        ]
+      },
+      {
+        "record": "split-into-grid.md",
+        "panel": "分割为网格",
+        "field": "列数量",
+        "english": "Number of columns",
+        "initial": "1",
+        "positive": "1000",
+        "negative": "1",
+        "cases": [
+          "AI-SPLITGRID-005",
+          "AI-SPLITGRID-006"
+        ],
+        "covers": [
+          "ai:menu/Rows and Columns...."
+        ]
+      },
+      {
+        "record": "repeat-options.md",
+        "panel": "重复图选项",
+        "field": "数量",
+        "english": "Amount",
+        "initial": "8",
+        "positive": "100",
+        "negative": "1",
+        "cases": [
+          "AI-REPEAT-005",
+          "AI-REPEAT-006"
+        ],
+        "covers": [
+          "ai:menu/Repeat Art Options"
+        ]
+      },
+      {
+        "record": "repeat-options.md",
+        "panel": "重复图选项",
+        "field": "横向间距",
+        "english": "Horizontal spacing",
+        "initial": "10 pt",
+        "positive": "16383 pt",
+        "negative": "-16383 pt",
+        "cases": [
+          "AI-REPEAT-007",
+          "AI-REPEAT-008"
+        ],
+        "covers": [
+          "ai:menu/Repeat Art Options"
+        ]
+      },
+      {
+        "record": "repeat-options.md",
+        "panel": "重复图选项",
+        "field": "纵向间距",
+        "english": "Vertical spacing",
+        "initial": "10 pt",
+        "positive": "16383 pt",
+        "negative": "-16383 pt",
+        "cases": [
+          "AI-REPEAT-009",
+          "AI-REPEAT-010"
+        ],
+        "covers": [
+          "ai:menu/Repeat Art Options"
+        ]
+      },
+      {
+        "record": "repeat-options.md",
+        "panel": "重复图选项",
+        "field": "镜像角度",
+        "english": "Mirror Angle",
+        "initial": "90°",
+        "positive": "360°",
+        "negative": "0°",
+        "cases": [
+          "AI-REPEAT-011",
+          "AI-REPEAT-012"
+        ],
+        "covers": [
+          "ai:menu/Repeat Art Options"
+        ]
+      },
+      {
+        "record": "objects-on-path.md",
+        "panel": "路径上的对象工具选项",
+        "field": "角度",
+        "english": "Angle",
+        "initial": "0°",
+        "positive": "360°",
+        "negative": "-360°",
+        "cases": [
+          "AI-OBJPATH-003",
+          "AI-OBJPATH-004"
+        ],
+        "covers": [
+          "ai:menu/Options Objects on Path"
+        ]
+      },
+      {
+        "record": "make-with-warp.md",
+        "panel": "变形选项",
+        "field": "弯曲",
+        "english": "Bend",
+        "initial": "50%",
+        "positive": "100%",
+        "negative": "-100%",
+        "cases": [
+          "AI-ENVWARP-004",
+          "AI-ENVWARP-005"
+        ],
+        "covers": [
+          "ai:menu/Make Warp"
+        ]
+      },
+      {
+        "record": "make-with-warp.md",
+        "panel": "变形选项",
+        "field": "水平扭曲",
+        "english": "Horizontal distortion",
+        "initial": "0%",
+        "positive": "100%",
+        "negative": "-100%",
+        "cases": [
+          "AI-ENVWARP-006",
+          "AI-ENVWARP-007"
+        ],
+        "covers": [
+          "ai:menu/Make Warp"
+        ]
+      },
+      {
+        "record": "make-with-warp.md",
+        "panel": "变形选项",
+        "field": "垂直扭曲",
+        "english": "Vertical distortion",
+        "initial": "0%",
+        "positive": "100%",
+        "negative": "-100%",
+        "cases": [
+          "AI-ENVWARP-008",
+          "AI-ENVWARP-009"
+        ],
+        "covers": [
+          "ai:menu/Make Warp"
+        ]
+      },
+      {
+        "record": "make-with-mesh.md",
+        "panel": "封套网格",
+        "field": "行数",
+        "english": "Rows",
+        "initial": "4",
+        "positive": "50",
+        "negative": "1",
+        "cases": [
+          "AI-ENVMESH-004",
+          "AI-ENVMESH-005"
+        ],
+        "covers": [
+          "ai:menu/Create Envelope Grid"
+        ]
+      },
+      {
+        "record": "make-with-mesh.md",
+        "panel": "封套网格",
+        "field": "列数",
+        "english": "Columns",
+        "initial": "4",
+        "positive": "50",
+        "negative": "1",
+        "cases": [
+          "AI-ENVMESH-006",
+          "AI-ENVMESH-007"
+        ],
+        "covers": [
+          "ai:menu/Create Envelope Grid"
+        ]
+      },
+      {
+        "record": "envelope-options.md",
+        "panel": "封套选项",
+        "field": "保真度",
+        "english": "Fidelity",
+        "initial": "50",
+        "positive": "100",
+        "negative": "0",
+        "cases": [
+          "AI-ENVOPT-003",
+          "AI-ENVOPT-004"
+        ],
+        "covers": [
+          "ai:menu/Envelope Options"
+        ]
+      },
+      {
+        "record": "text-wrap-options.md",
+        "panel": "文本绕排选项",
+        "field": "位移",
+        "english": "Offset",
+        "initial": "6 pt",
+        "positive": "100 pt",
+        "negative": "-100 pt",
+        "cases": [
+          "AI-WRAPTEXT-003",
+          "AI-WRAPTEXT-004"
+        ],
+        "covers": [
+          "ai:menu/Text Wrap Options..."
+        ]
+      },
+      {
+        "record": "define-grid.md",
+        "panel": "定义透视网格",
+        "field": "网格线间隔",
+        "english": "Gridline Every",
+        "initial": "30 pt",
+        "positive": "16383 pt",
+        "negative": "5 pt",
+        "cases": [
+          "AI-DEFINEGRID-004",
+          "AI-DEFINEGRID-005"
+        ],
+        "covers": [
+          "ai:menu/Define Perspective Grid"
+        ]
+      },
+      {
+        "record": "define-grid.md",
+        "panel": "定义透视网格",
+        "field": "视角",
+        "english": "Viewing Angle",
+        "initial": "45°",
+        "positive": "89°",
+        "negative": "1°",
+        "cases": [
+          "AI-DEFINEGRID-006",
+          "AI-DEFINEGRID-007"
+        ],
+        "covers": [
+          "ai:menu/Define Perspective Grid"
+        ]
+      },
+      {
+        "record": "define-grid.md",
+        "panel": "定义透视网格",
+        "field": "视距",
+        "english": "Viewing Distance",
+        "initial": "480 pt",
+        "positive": "16383 pt",
+        "negative": "1 pt",
+        "cases": [
+          "AI-DEFINEGRID-008",
+          "AI-DEFINEGRID-009"
+        ],
+        "covers": [
+          "ai:menu/Define Perspective Grid"
+        ]
+      },
+      {
+        "record": "define-grid.md",
+        "panel": "定义透视网格",
+        "field": "水平高度",
+        "english": "Horizon Height",
+        "initial": "250 pt",
+        "positive": "16383 pt",
+        "negative": "-16383 pt",
+        "cases": [
+          "AI-DEFINEGRID-010",
+          "AI-DEFINEGRID-011"
+        ],
+        "covers": [
+          "ai:menu/Define Perspective Grid"
+        ]
+      },
+      {
+        "record": "define-grid.md",
+        "panel": "定义透视网格",
+        "field": "不透明度",
+        "english": "Opacity",
+        "initial": "50%",
+        "positive": "100%",
+        "negative": "0%",
+        "cases": [
+          "AI-DEFINEGRID-012",
+          "AI-DEFINEGRID-013"
+        ],
+        "covers": [
+          "ai:menu/Define Perspective Grid"
+        ]
+      },
+      {
+        "record": "trap.md",
+        "panel": "路径查找器陷印",
+        "field": "粗细",
+        "english": "Thickness",
+        "initial": "0.25",
+        "positive": "5000",
+        "negative": "0.01",
+        "cases": [
+          "AI-PATHTRAP-003",
+          "AI-PATHTRAP-004"
+        ],
+        "covers": [
+          "ai:panel/AdobePathfinderPalette1",
+          "ai:menu/AdobePathfinderPalette1"
+        ]
+      },
+      {
+        "record": "trap.md",
+        "panel": "路径查找器陷印",
+        "field": "高度 / 宽度",
+        "english": "Height / Width",
+        "initial": "100%",
+        "positive": "400%",
+        "negative": "25%",
+        "cases": [
+          "AI-PATHTRAP-005",
+          "AI-PATHTRAP-006"
+        ],
+        "covers": [
+          "ai:panel/AdobePathfinderPalette1",
+          "ai:menu/AdobePathfinderPalette1"
+        ]
+      },
+      {
+        "record": "trap.md",
+        "panel": "路径查找器陷印",
+        "field": "色调减淡",
+        "english": "Tint Reduction",
+        "initial": "40%",
+        "positive": "100%",
+        "negative": "0%",
+        "cases": [
+          "AI-PATHTRAP-007",
+          "AI-PATHTRAP-008"
+        ],
+        "covers": [
+          "ai:panel/AdobePathfinderPalette1",
+          "ai:menu/AdobePathfinderPalette1"
+        ]
+      },
+      {
+        "record": "pathfinder-options.md",
+        "panel": "路径查找器选项",
+        "field": "精度",
+        "english": "Precision",
+        "initial": "0.0283 pt",
+        "positive": "100 pt",
+        "negative": "0.001 pt",
+        "cases": [
+          "AI-PATHFINDEROPT-003",
+          "AI-PATHFINDEROPT-004"
+        ],
+        "covers": [
+          "ai:panel/AdobePathfinderPalette1",
+          "ai:menu/AdobePathfinderPalette1"
+        ]
+      }
+    ]
+  }
 }

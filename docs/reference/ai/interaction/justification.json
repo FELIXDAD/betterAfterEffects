@@ -93,72 +93,86 @@
     {
       "label": "单词间距 · 最小值",
       "rect": [107.33, 78.0, 65.33, 21.33],
-      "value": "80%，全选"
+      "value": "80%，全选",
+      "english": "Minimum word spacing"
     },
     {
       "label": "单词间距 · 所需值",
       "rect": [182.0, 78.0, 65.33, 21.33],
-      "value": "100%"
+      "value": "100%",
+      "english": "Desired word spacing"
     },
     {
       "label": "单词间距 · 最大值",
       "rect": [257.33, 78.0, 65.33, 21.33],
-      "value": "133%"
+      "value": "133%",
+      "english": "Maximum word spacing"
     },
     {
       "label": "字母间距 · 最小值",
       "rect": [107.33, 108.67, 65.33, 21.33],
-      "value": "0%"
+      "value": "0%",
+      "english": "Minimum letter spacing"
     },
     {
       "label": "字母间距 · 所需值",
       "rect": [182.0, 108.67, 65.33, 21.33],
-      "value": "0%"
+      "value": "0%",
+      "english": "Desired letter spacing"
     },
     {
       "label": "字母间距 · 最大值",
       "rect": [257.33, 108.67, 65.33, 21.33],
-      "value": "0%"
+      "value": "0%",
+      "english": "Maximum letter spacing"
     },
     {
       "label": "字形缩放 · 最小值",
       "rect": [107.33, 140.0, 65.33, 21.33],
-      "value": "100%"
+      "value": "100%",
+      "english": "Minimum glyph scaling"
     },
     {
       "label": "字形缩放 · 所需值",
       "rect": [182.0, 140.0, 65.33, 21.33],
-      "value": "100%"
+      "value": "100%",
+      "english": "Desired glyph scaling"
     },
     {
       "label": "字形缩放 · 最大值",
       "rect": [257.33, 140.0, 65.33, 21.33],
-      "value": "100%"
+      "value": "100%",
+      "english": "Maximum glyph scaling"
     },
     {
       "label": "自动行距",
       "rect": [169.33, 182.67, 58.0, 21.33],
-      "value": "120%"
+      "value": "120%",
+      "english": "Auto Leading"
     },
     {
       "label": "单字对齐",
       "rect": [169.33, 214.0, 90.0, 21.33],
-      "value": "两端对齐"
+      "value": "两端对齐",
+      "english": "Single Word Justification"
     },
     {
       "label": "预览",
       "rect": [23.33, 264.0, 12.0, 12.0],
-      "value": "未选"
+      "value": "未选",
+      "english": "Preview"
     },
     {
       "label": "确定",
       "rect": [133.33, 256.67, 92.67, 26.0],
-      "value": "粗框"
+      "value": "粗框",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [230.0, 256.67, 92.67, 26.0],
-      "value": "可用"
+      "value": "可用",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -189,5 +203,6 @@
       "result": "对话框关闭，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

@@ -138,86 +138,103 @@
       "controls": [
         {
           "label": "名称",
+          "english": "Name",
           "rect": [81.33, 52.0, 414.0, 21.33],
           "value": "书法画笔 1"
         },
         {
           "label": "笔尖方向与圆度",
+          "english": "Nib angle and roundness",
           "rect": [117.33, 120.0, 72.0, 72.0],
           "value": "白底，圆形，有横向箭头和上下两点"
         },
         {
           "label": "笔尖预览",
+          "english": "Tip preview",
           "rect": [199.33, 120.67, 200.0, 72.67],
           "value": "中间黑点，两旁灰点"
         },
         {
           "label": "角度滑杆",
+          "english": "Angle slider",
           "rect": [82.0, 219.33, 123.33, 12.0],
           "value": "单滑块"
         },
         {
           "label": "角度",
+          "english": "Angle",
           "rect": [211.33, 214.67, 52.0, 21.33],
           "value": "0°"
         },
         {
           "label": "角度控制",
+          "english": "Angle control",
           "rect": [273.33, 214.67, 77.33, 21.33],
           "value": "固定"
         },
         {
           "label": "角度变量",
+          "english": "Angle variation",
           "rect": [418.67, 214.67, 76.67, 21.33],
           "value": "0°，灰显"
         },
         {
           "label": "圆度滑杆",
+          "english": "Roundness slider",
           "rect": [82.0, 262.67, 123.33, 12.0],
           "value": "单滑块"
         },
         {
           "label": "圆度",
+          "english": "Roundness",
           "rect": [211.33, 258.0, 52.0, 21.33],
           "value": "100%"
         },
         {
           "label": "圆度控制",
+          "english": "Roundness control",
           "rect": [273.33, 258.0, 77.33, 21.33],
           "value": "固定"
         },
         {
           "label": "圆度变量",
+          "english": "Roundness variation",
           "rect": [418.67, 258.0, 76.67, 21.33],
           "value": "0%，灰显"
         },
         {
           "label": "大小滑杆",
+          "english": "Size slider",
           "rect": [82.0, 306.0, 123.33, 12.0],
           "value": "单滑块"
         },
         {
           "label": "大小",
+          "english": "Size",
           "rect": [211.33, 301.33, 52.0, 21.33],
           "value": "9 pt"
         },
         {
           "label": "大小控制",
+          "english": "Size control",
           "rect": [273.33, 301.33, 77.33, 21.33],
           "value": "固定"
         },
         {
           "label": "大小变量",
+          "english": "Size variation",
           "rect": [418.67, 301.33, 76.67, 21.33],
           "value": "0 pt，灰显"
         },
         {
           "label": "确定",
+          "english": "OK",
           "rect": [306.0, 344.0, 92.67, 26.0],
           "value": "粗框"
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "rect": [403.33, 344.0, 92.67, 26.0],
           "value": "可用"
         }
@@ -263,5 +280,6 @@
       "result": "退回文档，画笔面板仍在，未创建画笔。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和控件读数来自简体中文版。"
 }

@@ -2,7 +2,7 @@
 //! (feature `render`).
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::SystemTime;
 
 use bae_draw::scene::Sources;
@@ -14,15 +14,129 @@ use bae_vector::{Brush, FillRule, Picture, StrokeStyle};
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
 
-/// A picture as it was when its file was read, and when that was last written.
-type Read = (Option<SystemTime>, Option<Arc<Picture>>);
+/// Pictures that nobody shows stay up to this many bytes.
+const MOST: usize = 512 << 20;
+
+/// What a file had when it was read.
+enum Held {
+    Here(Arc<Picture>),
+    /// It was let go of, for others: whoever draws it may still have it.
+    Gone(Weak<Picture>),
+    /// It is no picture, or cannot be read.
+    None,
+}
+
+struct Entry {
+    /// When the file was last written.
+    written: Option<SystemTime>,
+    held: Held,
+    /// The time it was last asked for, as [`Pictures::time`] counts.
+    used: u64,
+}
+
+/// The pictures of files, those that were asked for last.
+struct Pictures {
+    all: FxHashMap<PathBuf, Entry>,
+    /// Of those that are here.
+    bytes: usize,
+    most: usize,
+    time: u64,
+}
+
+fn bytes(picture: &Picture) -> usize {
+    let [w, h] = picture.size().map(|v| v as usize);
+    // (With its smaller sizes.)
+    w * h * 4 / 3 * 4
+}
+
+impl Pictures {
+    fn new(most: usize) -> Self {
+        Pictures {
+            all: FxHashMap::default(),
+            bytes: 0,
+            most,
+            time: 0,
+        }
+    }
+
+    /// The picture in `file`, which `read` reads if it is not known, or was written since.
+    fn get(
+        &mut self,
+        file: &Path,
+        written: Option<SystemTime>,
+        read: impl FnOnce(&Path) -> Option<Arc<Picture>>,
+    ) -> Option<Arc<Picture>> {
+        self.time += 1;
+        let known = self.all.get_mut(file).filter(|e| e.written == written);
+        if let Some(entry) = known {
+            entry.used = self.time;
+            let again = match &entry.held {
+                Held::Here(picture) => return Some(picture.clone()),
+                Held::None => return None,
+                Held::Gone(picture) => picture.upgrade(),
+            };
+            if let Some(picture) = again {
+                entry.held = Held::Here(picture.clone());
+                self.bytes += bytes(&picture);
+                self.fit();
+                return Some(picture);
+            }
+        }
+        let picture = read(file);
+        let held = match &picture {
+            Some(picture) => Held::Here(picture.clone()),
+            None => Held::None,
+        };
+        self.bytes += picture.as_deref().map_or(0, bytes);
+        let entry = Entry {
+            written,
+            held,
+            used: self.time,
+        };
+        if let Some(Entry {
+            held: Held::Here(old),
+            ..
+        }) = self.all.insert(file.to_owned(), entry)
+        {
+            self.bytes -= bytes(&old);
+        }
+        self.fit();
+        picture
+    }
+
+    /// Lets those go that were not asked for the longest, but never the last one.
+    fn fit(&mut self) {
+        while self.bytes > self.most {
+            let here = self.all.values_mut();
+            let here = here.filter(|e| matches!(e.held, Held::Here(_)) && e.used != self.time);
+            let Some(entry) = here.min_by_key(|e| e.used) else {
+                break;
+            };
+            if let Held::Here(picture) = &entry.held {
+                self.bytes -= bytes(picture);
+                entry.held = Held::Gone(Arc::downgrade(picture));
+            }
+        }
+        // (Of what nobody has any more nothing is to be remembered.)
+        self.all
+            .retain(|_, e| !matches!(&e.held, Held::Gone(p) if p.strong_count() == 0));
+    }
+}
 
 /// Fonts and pictures, each read once.
-#[derive(Default)]
 pub struct Drawn {
-    pictures: Mutex<FxHashMap<PathBuf, Read>>,
+    pictures: Mutex<Pictures>,
     /// (Looking for the fonts of the computer takes a while: only where there is a text.)
     fonts: Mutex<Option<FontSystem>>,
+}
+
+impl Default for Drawn {
+    fn default() -> Self {
+        Drawn {
+            pictures: Mutex::new(Pictures::new(MOST)),
+            fonts: Mutex::default(),
+        }
+    }
 }
 
 impl std::fmt::Debug for Drawn {
@@ -41,15 +155,7 @@ impl Drawn {
     /// The picture in `file`, read again when that was written.
     pub fn picture(&self, file: &Path) -> Option<Arc<Picture>> {
         let written = std::fs::metadata(file).and_then(|m| m.modified()).ok();
-        let mut all = self.pictures.lock();
-        if let Some((at, picture)) = all.get(file)
-            && *at == written
-        {
-            return picture.clone();
-        }
-        let picture = read(file);
-        all.insert(file.to_owned(), (written, picture.clone()));
-        picture
+        self.pictures.lock().get(file, written, read)
     }
 }
 
@@ -143,5 +249,59 @@ impl Sources for OfLayer<'_> {
 
     fn ink(&self, _: &PrimPath, _: [f64; 4]) -> Option<[f64; 3]> {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Those that nobody shows go when there is no room; what somebody still has is not read again.
+    #[test]
+    fn pictures_go_when_there_are_too_many() {
+        // (4 × 4 pixels, and a little more: room for two.)
+        let one = bytes(&picture());
+        let mut all = Pictures::new(one * 2);
+        let mut count = 0;
+        let mut get = |all: &mut Pictures, name: &str| {
+            let read = |_: &Path| {
+                count += 1;
+                Some(picture())
+            };
+            let picture = all.get(Path::new(name), None, read).unwrap();
+            (picture, count)
+        };
+        let (a, _) = get(&mut all, "a");
+        get(&mut all, "b");
+        assert_eq!(get(&mut all, "a").1, 2);
+        // The one that was not asked for the longest goes: nobody has it.
+        assert_eq!(get(&mut all, "c").1, 3);
+        assert_eq!((all.bytes, all.all.len()), (one * 2, 2));
+        assert_eq!(get(&mut all, "b").1, 4);
+        // Now `a` went, which is still shown.
+        assert!(matches!(all.all[Path::new("a")].held, Held::Gone(_)));
+        let (again, read) = get(&mut all, "a");
+        assert!(Arc::ptr_eq(&a, &again) && read == 4);
+        assert_eq!(all.bytes, one * 2);
+        // One that is larger than all the room stays as long as it is the last.
+        all.most = 1;
+        get(&mut all, "d");
+        assert_eq!(all.bytes, one);
+        assert_eq!(get(&mut all, "d").1, 5);
+        // Written since: read again. What is no picture is not asked for again and again.
+        let later = Some(SystemTime::UNIX_EPOCH);
+        let mut asked = 0;
+        for _ in 0..2 {
+            let none = all.get(Path::new("d"), later, |_| {
+                asked += 1;
+                None
+            });
+            assert!(none.is_none());
+        }
+        assert_eq!((asked, all.bytes), (1, 0));
+    }
+
+    fn picture() -> Arc<Picture> {
+        Arc::new(Picture::new([4, 4], vec![255; 64], true).unwrap())
     }
 }

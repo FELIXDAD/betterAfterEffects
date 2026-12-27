@@ -22,6 +22,7 @@ mod footage_loops;
 mod frame_rates;
 mod layer_cache;
 mod layer_panel;
+mod menu_dialogs;
 mod model_layers;
 mod model_placement;
 mod playback_4k;
@@ -1920,6 +1921,16 @@ fn create_proxy_queues_a_draft_png_and_sets_it_when_rendered() {
         );
         assert_eq!((item.start, item.end), (0, info.frame_count() - 1));
     }
+    // A still is at Best Settings.
+    {
+        let mut q = queue.lock();
+        let id = q.add_proxy(&info, &dir.path().join("still.png"), Some(4));
+        let item = q.item_mut(id).unwrap();
+        assert_eq!(item.resolution, crate::render_queue::QueueResolution::Full);
+        assert_eq!(item.proxy_use, bae_render::ProxyUse::None);
+        assert_eq!((item.start, item.end), (4, 4));
+        item.render = false;
+    }
     let file = dir.path().join("p_0000.png");
     // A 1×1 PNG.
     const PNG: &[u8] = &[
@@ -3655,7 +3666,7 @@ fn dropped_aep_imports_into_the_project_panel_and_opens_elsewhere() {
             &mut requests,
         );
         project.ui(ui, &mut cx);
-        untaken = crate::import::untaken_project_drop(ui.ctx());
+        untaken = bae_ui::drag::untaken_file(ui.ctx(), crate::import::opens_on_drop);
     });
     out.textures_delta.clear();
     assert_eq!(untaken, None);
@@ -3673,7 +3684,7 @@ fn dropped_aep_imports_into_the_project_panel_and_opens_elsewhere() {
             &mut requests,
         );
         crate::import::drop_on_panel(ui, &mut cx);
-        untaken = crate::import::untaken_project_drop(ui.ctx());
+        untaken = bae_ui::drag::untaken_file(ui.ctx(), crate::import::opens_on_drop);
     });
     out.textures_delta.clear();
     assert_eq!(untaken, None);
@@ -3688,7 +3699,7 @@ fn dropped_aep_imports_into_the_project_panel_and_opens_elsewhere() {
     );
     // Elsewhere: no panel takes it, so the window opens it.
     let mut out = h.ctx.run_ui(raw(None), |ui| {
-        untaken = crate::import::untaken_project_drop(ui.ctx());
+        untaken = bae_ui::drag::untaken_file(ui.ctx(), crate::import::opens_on_drop);
     });
     out.textures_delta.clear();
     assert_eq!(untaken, Some(aep));
@@ -3737,7 +3748,7 @@ fn dropped_bae_project_opens_wherever_it_lands() {
             &mut requests,
         );
         project.ui(ui, &mut cx);
-        untaken = crate::import::untaken_project_drop(ui.ctx());
+        untaken = bae_ui::drag::untaken_file(ui.ctx(), crate::import::opens_on_drop);
     });
     out.textures_delta.clear();
     assert_eq!(untaken, None);
@@ -3753,13 +3764,13 @@ fn dropped_bae_project_opens_wherever_it_lands() {
             &mut requests,
         );
         crate::import::drop_on_panel(ui, &mut cx);
-        untaken = crate::import::untaken_project_drop(ui.ctx());
+        untaken = bae_ui::drag::untaken_file(ui.ctx(), crate::import::opens_on_drop);
     });
     out.textures_delta.clear();
     assert_eq!(untaken, None);
     opens(&requests);
     let mut out = h.ctx.run_ui(raw(None), |ui| {
-        untaken = crate::import::untaken_project_drop(ui.ctx());
+        untaken = bae_ui::drag::untaken_file(ui.ctx(), crate::import::opens_on_drop);
     });
     out.textures_delta.clear();
     assert_eq!(untaken, Some(baez));
@@ -5106,7 +5117,7 @@ fn transform_value_dialogs_set_every_selected_layer() {
 }
 
 /// Layer ▸ Mask: New Mask fills the layer, Mask Feather… and Inverted change
-/// the masks of the selected layer, Remove All Masks deletes them.
+/// that mask, which is selected then, Remove All Masks deletes the layer's.
 #[test]
 fn layer_mask_menu() {
     use crate::masks::ids;
@@ -5120,6 +5131,8 @@ fn layer_mask_menu() {
     h.apply(r);
     let masks = crate::masks::masks_of(&h.stage, &solid);
     assert_eq!(masks.len(), 1);
+    // (The new mask is selected once it is drawn.)
+    h.frame("composition", &mut viewer, Vec::new());
     h.action(&mut viewer, Invocation::new(ids::MASK_FEATHER));
     assert!(h.dialogs().is_open(), "Mask Feather… opened no dialog");
     let r = h.answer_dialog(egui::Key::Enter);
