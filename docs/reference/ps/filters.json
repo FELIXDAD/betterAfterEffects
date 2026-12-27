@@ -1093,6 +1093,22 @@
           "when": "勾选显示网格及显示背景"
         },
         {
+          "label": "网格大小",
+          "initialText": "中",
+          "unit": null,
+          "minimum": null,
+          "maximum": null,
+          "en": "Mesh Size"
+        },
+        {
+          "label": "网格颜色",
+          "initialText": "灰色",
+          "unit": null,
+          "minimum": null,
+          "maximum": null,
+          "en": "Mesh Color"
+        },
+        {
           "label": "蒙版颜色",
           "initialText": "红色",
           "unit": null,
@@ -1100,6 +1116,22 @@
           "maximum": null,
           "en": "Mask Color",
           "listCase": "PS-LENSFILTERLIST-005"
+        },
+        {
+          "label": "使用",
+          "initialText": "所有图层",
+          "unit": null,
+          "minimum": null,
+          "maximum": null,
+          "en": "Use"
+        },
+        {
+          "label": "模式",
+          "initialText": "前面",
+          "unit": null,
+          "minimum": null,
+          "maximum": null,
+          "en": "Mode"
         }
       ],
       "observations": [

@@ -65,36 +65,39 @@
       "controls": [
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "水平滚动条",
           "rect": [
             283.33,
             1356.0,
             1835.33,
             16.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Horizontal Scroll Bar"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "垂直滚动条",
           "rect": [
             2118.67,
             39.33,
             16.0,
             1316.67
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Liquify_D3D12Window",
-          "label": null,
+          "label": "预览画布",
           "rect": [
             51.33,
             39.33,
             2067.33,
             1316.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Preview Canvas"
         },
         {
           "kind": "Edit",
@@ -110,7 +113,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-022",
+          "en": "Size",
+          "display": "100"
         },
         {
           "kind": "Edit",
@@ -126,7 +132,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-024",
+          "en": "Pressure",
+          "display": "100"
         },
         {
           "kind": "Edit",
@@ -142,7 +151,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-023",
+          "en": "Density",
+          "display": "50"
         },
         {
           "kind": "Edit",
@@ -158,7 +170,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-025",
+          "en": "Rate",
+          "display": "0"
         },
         {
           "kind": "Button",
@@ -174,7 +189,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Stylus Pressure"
         },
         {
           "kind": "Button",
@@ -190,7 +207,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Pin Edges"
         },
         {
           "kind": "Button",
@@ -206,7 +225,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Show Guides"
         },
         {
           "kind": "Button",
@@ -222,7 +243,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Show Face Overlay"
         },
         {
           "kind": "Button",
@@ -238,7 +261,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": true,
+          "en": "Show Image"
         },
         {
           "kind": "Button",
@@ -254,7 +279,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Show Grid"
         },
         {
           "kind": "ComboBox",
@@ -265,7 +292,10 @@
             244.0,
             20.0
           ],
-          "enabled": false
+          "enabled": false,
+          "field": "网格大小",
+          "en": "Mesh Size",
+          "display": "中"
         },
         {
           "kind": "ComboBox",
@@ -276,7 +306,10 @@
             244.0,
             20.0
           ],
-          "enabled": false
+          "enabled": false,
+          "field": "网格颜色",
+          "en": "Mesh Color",
+          "display": "灰色"
         },
         {
           "kind": "Button",
@@ -292,7 +325,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": true,
+          "en": "Show Mask"
         },
         {
           "kind": "ComboBox",
@@ -303,7 +338,10 @@
             244.0,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "field": "蒙版颜色",
+          "en": "Mask Color",
+          "display": "红色"
         },
         {
           "kind": "Button",
@@ -319,7 +357,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Show Backdrop"
         },
         {
           "kind": "ComboBox",
@@ -330,7 +370,10 @@
             244.0,
             20.0
           ],
-          "enabled": false
+          "enabled": false,
+          "field": "使用",
+          "en": "Use",
+          "display": "所有图层"
         },
         {
           "kind": "ComboBox",
@@ -341,7 +384,10 @@
             244.0,
             20.0
           ],
-          "enabled": false
+          "enabled": false,
+          "field": "模式",
+          "en": "Mode",
+          "display": "前面"
         },
         {
           "kind": "Edit",
@@ -357,7 +403,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-026",
+          "en": "Backdrop Opacity",
+          "display": "50"
         },
         {
           "kind": "Button",
@@ -373,7 +422,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Reconstruct…"
         },
         {
           "kind": "Button",
@@ -389,7 +439,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Restore All"
         },
         {
           "kind": "Button",
@@ -405,7 +456,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": true,
+          "en": "Preview"
         },
         {
           "kind": "Button",
@@ -421,7 +474,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -437,7 +491,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         }
       ],
       "frequentColors": [
@@ -457,7 +512,8 @@
             65.33,
             190.67,
             28.67
-          ]
+          ],
+          "en": "Brush Tool Options"
         },
         {
           "label": "属性标题",
@@ -466,35 +522,276 @@
             38.67,
             32.0,
             26.67
-          ]
+          ],
+          "en": "Properties"
+        },
+        {
+          "label": "向前变形",
+          "en": "Forward Warp",
+          "rect": [
+            14.67,
+            38.0,
+            28.67,
+            24.67
+          ],
+          "selected": true,
+          "lightestGray": "#D2D2D2"
+        },
+        {
+          "label": "重建",
+          "en": "Reconstruct",
+          "rect": [
+            18.0,
+            68.0,
+            22.0,
+            16.0
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "平滑",
+          "en": "Smooth",
+          "rect": [
+            17.33,
+            93.33,
+            20.67,
+            16.0
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "顺时针旋转",
+          "en": "Twirl Clockwise",
+          "rect": [
+            20.0,
+            124.67,
+            17.33,
+            16.67
+          ],
+          "selected": false,
+          "lightestGray": "#C7C7C7"
+        },
+        {
+          "label": "褶皱",
+          "en": "Pucker",
+          "rect": [
+            19.33,
+            150.67,
+            18.67,
+            14.0
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "膨胀",
+          "en": "Bloat",
+          "rect": [
+            18.0,
+            174.67,
+            21.33,
+            17.33
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "左推",
+          "en": "Push Left",
+          "rect": [
+            19.33,
+            202.0,
+            18.67,
+            14.0
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "冻结蒙版",
+          "en": "Freeze Mask",
+          "rect": [
+            21.33,
+            232.67,
+            16.67,
+            14.67
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "解冻蒙版",
+          "en": "Thaw Mask",
+          "rect": [
+            17.33,
+            260.0,
+            22.0,
+            14.0
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "脸部",
+          "en": "Face",
+          "rect": [
+            19.33,
+            288.0,
+            18.67,
+            18.67
+          ],
+          "selected": false,
+          "lightestGray": "#D2D2D2"
+        },
+        {
+          "label": "抓手",
+          "en": "Hand",
+          "rect": [
+            21.33,
+            318.67,
+            14.67,
+            16.0
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "缩放工具",
+          "en": "Zoom",
+          "rect": [
+            20.0,
+            343.33,
+            17.33,
+            16.67
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "画笔工具选项",
+          "en": "Brush Tool Options",
+          "rect": [
+            2154.0,
+            74.67,
+            86.67,
+            11.33
+          ],
+          "expanded": true
+        },
+        {
+          "label": "人脸识别液化",
+          "en": "Face-Aware Liquify",
+          "rect": [
+            2154.67,
+            199.33,
+            86.67,
+            11.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "载入网格选项",
+          "en": "Load Mesh Options",
+          "rect": [
+            2154.67,
+            224.67,
+            86.0,
+            11.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "蒙版选项",
+          "en": "Mask Options",
+          "rect": [
+            2154.67,
+            249.33,
+            62.0,
+            11.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "视图选项",
+          "en": "View Options",
+          "rect": [
+            2154.0,
+            274.67,
+            62.67,
+            11.33
+          ],
+          "expanded": true
+        },
+        {
+          "label": "画笔重建选项",
+          "en": "Brush Reconstruct Options",
+          "rect": [
+            2154.0,
+            563.33,
+            86.67,
+            11.33
+          ],
+          "expanded": true
         }
       ],
       "screenshot": "liquify.png",
       "fields": [
         {
           "label": "大小",
-          "display": "100"
+          "display": "100",
+          "en": "Size"
         },
         {
           "label": "密度",
-          "display": "50"
+          "display": "50",
+          "en": "Density"
         },
         {
           "label": "压力",
-          "display": "100"
+          "display": "100",
+          "en": "Pressure"
         },
         {
           "label": "速率",
-          "display": "0"
+          "display": "0",
+          "en": "Rate"
         },
         {
           "label": "背景不透明度",
-          "display": "50"
+          "display": "50",
+          "en": "Backdrop Opacity"
+        },
+        {
+          "label": "网格大小",
+          "en": "Mesh Size",
+          "display": "中",
+          "kind": "dropdown"
+        },
+        {
+          "label": "网格颜色",
+          "en": "Mesh Color",
+          "display": "灰色",
+          "kind": "dropdown"
         },
         {
           "label": "蒙版颜色",
-          "kind": "dropdown",
-          "display": "红色"
+          "en": "Mask Color",
+          "display": "红色",
+          "kind": "dropdown"
+        },
+        {
+          "label": "使用",
+          "en": "Use",
+          "display": "所有图层",
+          "kind": "dropdown"
+        },
+        {
+          "label": "模式",
+          "en": "Mode",
+          "display": "前面",
+          "kind": "dropdown"
         }
       ],
       "styleResizable": true,
@@ -537,6 +834,88 @@
         39.33,
         2067.33,
         1316.67
+      ],
+      "tracks": [
+        {
+          "label": "大小",
+          "en": "Size",
+          "rect": [
+            2216.67,
+            120.67,
+            108.0,
+            8.0
+          ],
+          "thumb": [
+            2234.0,
+            121.33,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "密度",
+          "en": "Density",
+          "rect": [
+            2402.67,
+            120.67,
+            104.0,
+            8.0
+          ],
+          "thumb": [
+            2450.0,
+            121.33,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "压力",
+          "en": "Pressure",
+          "rect": [
+            2216.67,
+            156.67,
+            110.0,
+            8.0
+          ],
+          "thumb": [
+            2318.0,
+            157.33,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "速率",
+          "en": "Rate",
+          "rect": [
+            2400.0,
+            156.67,
+            106.67,
+            8.0
+          ],
+          "thumb": [
+            2400.0,
+            157.33,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "背景不透明度",
+          "en": "Backdrop Opacity",
+          "rect": [
+            2281.33,
+            544.67,
+            104.0,
+            8.0
+          ],
+          "thumb": [
+            2328.67,
+            545.33,
+            8.67,
+            7.33
+          ]
+        }
       ]
     },
     {
@@ -551,36 +930,39 @@
       "controls": [
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "水平滚动条",
           "rect": [
             283.33,
             628.67,
             274.67,
             16.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Horizontal Scroll Bar"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "垂直滚动条",
           "rect": [
             558.0,
             39.33,
             16.0,
             589.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Liquify_D3D12Window",
-          "label": null,
+          "label": "预览画布",
           "rect": [
             51.33,
             39.33,
             506.67,
             589.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Preview Canvas"
         },
         {
           "kind": "Edit",
@@ -596,7 +978,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-022",
+          "en": "Size",
+          "display": "100"
         },
         {
           "kind": "Edit",
@@ -612,7 +997,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-024",
+          "en": "Pressure",
+          "display": "100"
         },
         {
           "kind": "Edit",
@@ -628,7 +1016,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-023",
+          "en": "Density",
+          "display": "50"
         },
         {
           "kind": "Edit",
@@ -644,7 +1035,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-025",
+          "en": "Rate",
+          "display": "0"
         },
         {
           "kind": "Button",
@@ -660,7 +1054,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Stylus Pressure"
         },
         {
           "kind": "Button",
@@ -676,7 +1072,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Pin Edges"
         },
         {
           "kind": "Button",
@@ -692,7 +1090,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Show Guides"
         },
         {
           "kind": "Button",
@@ -708,7 +1108,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Show Face Overlay"
         },
         {
           "kind": "Button",
@@ -724,7 +1126,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": true,
+          "en": "Show Image"
         },
         {
           "kind": "Button",
@@ -740,7 +1144,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Show Grid"
         },
         {
           "kind": "ComboBox",
@@ -751,7 +1157,10 @@
             244.0,
             20.0
           ],
-          "enabled": false
+          "enabled": false,
+          "field": "网格大小",
+          "en": "Mesh Size",
+          "display": "中"
         },
         {
           "kind": "ComboBox",
@@ -762,7 +1171,10 @@
             244.0,
             20.0
           ],
-          "enabled": false
+          "enabled": false,
+          "field": "网格颜色",
+          "en": "Mesh Color",
+          "display": "灰色"
         },
         {
           "kind": "Button",
@@ -778,7 +1190,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": true,
+          "en": "Show Mask"
         },
         {
           "kind": "ComboBox",
@@ -789,7 +1203,10 @@
             244.0,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "field": "蒙版颜色",
+          "en": "Mask Color",
+          "display": "红色"
         },
         {
           "kind": "Button",
@@ -805,7 +1222,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Show Backdrop"
         },
         {
           "kind": "ComboBox",
@@ -816,7 +1235,10 @@
             244.0,
             20.0
           ],
-          "enabled": false
+          "enabled": false,
+          "field": "使用",
+          "en": "Use",
+          "display": "所有图层"
         },
         {
           "kind": "ComboBox",
@@ -827,7 +1249,10 @@
             244.0,
             20.0
           ],
-          "enabled": false
+          "enabled": false,
+          "field": "模式",
+          "en": "Mode",
+          "display": "前面"
         },
         {
           "kind": "Edit",
@@ -843,7 +1268,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-026",
+          "en": "Backdrop Opacity",
+          "display": "50"
         },
         {
           "kind": "Button",
@@ -859,7 +1287,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": true,
+          "en": "Preview"
         },
         {
           "kind": "Button",
@@ -875,7 +1305,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -891,7 +1322,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         }
       ],
       "frequentColors": [
@@ -911,7 +1343,8 @@
             65.33,
             190.67,
             28.67
-          ]
+          ],
+          "en": "Brush Tool Options"
         },
         {
           "label": "属性标题",
@@ -920,30 +1353,287 @@
             38.67,
             32.0,
             26.67
-          ]
+          ],
+          "en": "Properties"
+        },
+        {
+          "label": "水平滚动条滑块",
+          "en": "Horizontal Scroll Bar Thumb",
+          "rect": [
+            300.0,
+            629.33,
+            144.0,
+            15.33
+          ],
+          "color": "#3E3E3E"
+        },
+        {
+          "label": "垂直滚动条滑块",
+          "en": "Vertical Scroll Bar Thumb",
+          "rect": [
+            558.67,
+            56.0,
+            15.33,
+            547.33
+          ],
+          "color": "#3E3E3E"
+        },
+        {
+          "label": "向前变形",
+          "en": "Forward Warp",
+          "rect": [
+            14.67,
+            38.0,
+            28.67,
+            24.67
+          ],
+          "selected": true,
+          "lightestGray": "#D2D2D2"
+        },
+        {
+          "label": "重建",
+          "en": "Reconstruct",
+          "rect": [
+            18.0,
+            68.0,
+            22.0,
+            16.0
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "平滑",
+          "en": "Smooth",
+          "rect": [
+            17.33,
+            93.33,
+            20.67,
+            16.0
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "顺时针旋转",
+          "en": "Twirl Clockwise",
+          "rect": [
+            20.0,
+            124.67,
+            17.33,
+            16.67
+          ],
+          "selected": false,
+          "lightestGray": "#C7C7C7"
+        },
+        {
+          "label": "褶皱",
+          "en": "Pucker",
+          "rect": [
+            19.33,
+            150.67,
+            18.67,
+            14.0
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "膨胀",
+          "en": "Bloat",
+          "rect": [
+            18.0,
+            174.67,
+            21.33,
+            17.33
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "左推",
+          "en": "Push Left",
+          "rect": [
+            19.33,
+            202.0,
+            18.67,
+            14.0
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "冻结蒙版",
+          "en": "Freeze Mask",
+          "rect": [
+            21.33,
+            232.67,
+            16.67,
+            14.67
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "解冻蒙版",
+          "en": "Thaw Mask",
+          "rect": [
+            17.33,
+            260.0,
+            22.0,
+            14.0
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "脸部",
+          "en": "Face",
+          "rect": [
+            19.33,
+            288.0,
+            18.67,
+            18.67
+          ],
+          "selected": false,
+          "lightestGray": "#D2D2D2"
+        },
+        {
+          "label": "抓手",
+          "en": "Hand",
+          "rect": [
+            21.33,
+            318.67,
+            14.67,
+            16.0
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "缩放工具",
+          "en": "Zoom",
+          "rect": [
+            20.0,
+            343.33,
+            17.33,
+            16.67
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "画笔工具选项",
+          "en": "Brush Tool Options",
+          "rect": [
+            592.67,
+            74.67,
+            86.67,
+            11.33
+          ],
+          "expanded": true
+        },
+        {
+          "label": "人脸识别液化",
+          "en": "Face-Aware Liquify",
+          "rect": [
+            593.33,
+            199.33,
+            86.67,
+            11.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "载入网格选项",
+          "en": "Load Mesh Options",
+          "rect": [
+            593.33,
+            224.67,
+            86.0,
+            11.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "蒙版选项",
+          "en": "Mask Options",
+          "rect": [
+            593.33,
+            249.33,
+            62.0,
+            11.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "视图选项",
+          "en": "View Options",
+          "rect": [
+            592.67,
+            274.67,
+            62.67,
+            11.33
+          ],
+          "expanded": true
         }
       ],
       "screenshot": "liquify-min.png",
       "fields": [
         {
           "label": "大小",
-          "display": "100"
+          "display": "100",
+          "en": "Size"
         },
         {
           "label": "密度",
-          "display": "50"
+          "display": "50",
+          "en": "Density"
         },
         {
           "label": "压力",
-          "display": "100"
+          "display": "100",
+          "en": "Pressure"
         },
         {
           "label": "速率",
-          "display": "0"
+          "display": "0",
+          "en": "Rate"
         },
         {
           "label": "背景不透明度",
-          "display": "50"
+          "display": "50",
+          "en": "Backdrop Opacity"
+        },
+        {
+          "label": "网格大小",
+          "en": "Mesh Size",
+          "display": "中",
+          "kind": "dropdown"
+        },
+        {
+          "label": "网格颜色",
+          "en": "Mesh Color",
+          "display": "灰色",
+          "kind": "dropdown"
+        },
+        {
+          "label": "蒙版颜色",
+          "en": "Mask Color",
+          "display": "红色",
+          "kind": "dropdown"
+        },
+        {
+          "label": "使用",
+          "en": "Use",
+          "display": "所有图层",
+          "kind": "dropdown"
+        },
+        {
+          "label": "模式",
+          "en": "Mode",
+          "display": "前面",
+          "kind": "dropdown"
         }
       ],
       "styleResizable": true,
@@ -986,6 +1676,88 @@
         39.33,
         506.67,
         589.33
+      ],
+      "tracks": [
+        {
+          "label": "大小",
+          "en": "Size",
+          "rect": [
+            656.0,
+            120.67,
+            108.0,
+            8.0
+          ],
+          "thumb": [
+            673.33,
+            121.33,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "密度",
+          "en": "Density",
+          "rect": [
+            842.0,
+            120.67,
+            104.0,
+            8.0
+          ],
+          "thumb": [
+            889.33,
+            121.33,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "压力",
+          "en": "Pressure",
+          "rect": [
+            656.0,
+            156.67,
+            110.0,
+            8.0
+          ],
+          "thumb": [
+            757.33,
+            157.33,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "速率",
+          "en": "Rate",
+          "rect": [
+            839.33,
+            156.67,
+            106.67,
+            8.0
+          ],
+          "thumb": [
+            839.33,
+            157.33,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "背景不透明度",
+          "en": "Backdrop Opacity",
+          "rect": [
+            720.67,
+            544.67,
+            104.0,
+            8.0
+          ],
+          "thumb": [
+            768.0,
+            545.33,
+            8.67,
+            7.33
+          ]
+        }
       ]
     },
     {
@@ -1000,36 +1772,39 @@
       "controls": [
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "水平滚动条",
           "rect": [
             283.33,
             1012.0,
             903.33,
             16.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Horizontal Scroll Bar"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "垂直滚动条",
           "rect": [
             1186.67,
             39.33,
             16.0,
             972.67
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Liquify_D3D12Window",
-          "label": null,
+          "label": "预览画布",
           "rect": [
             51.33,
             39.33,
             1135.33,
             972.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Preview Canvas"
         },
         {
           "kind": "Edit",
@@ -1045,7 +1820,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-022",
+          "en": "Size",
+          "display": "100"
         },
         {
           "kind": "Edit",
@@ -1061,7 +1839,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-024",
+          "en": "Pressure",
+          "display": "100"
         },
         {
           "kind": "Edit",
@@ -1077,7 +1858,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-023",
+          "en": "Density",
+          "display": "50"
         },
         {
           "kind": "Edit",
@@ -1093,7 +1877,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-025",
+          "en": "Rate",
+          "display": "0"
         },
         {
           "kind": "Button",
@@ -1109,7 +1896,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Stylus Pressure"
         },
         {
           "kind": "Button",
@@ -1125,7 +1914,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Pin Edges"
         },
         {
           "kind": "Button",
@@ -1141,7 +1932,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Show Guides"
         },
         {
           "kind": "Button",
@@ -1157,7 +1950,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Show Face Overlay"
         },
         {
           "kind": "Button",
@@ -1173,7 +1968,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": true,
+          "en": "Show Image"
         },
         {
           "kind": "Button",
@@ -1189,7 +1986,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Show Grid"
         },
         {
           "kind": "ComboBox",
@@ -1200,7 +1999,10 @@
             244.0,
             20.0
           ],
-          "enabled": false
+          "enabled": false,
+          "field": "网格大小",
+          "en": "Mesh Size",
+          "display": "中"
         },
         {
           "kind": "ComboBox",
@@ -1211,7 +2013,10 @@
             244.0,
             20.0
           ],
-          "enabled": false
+          "enabled": false,
+          "field": "网格颜色",
+          "en": "Mesh Color",
+          "display": "灰色"
         },
         {
           "kind": "Button",
@@ -1227,7 +2032,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": true,
+          "en": "Show Mask"
         },
         {
           "kind": "ComboBox",
@@ -1238,7 +2045,10 @@
             244.0,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "field": "蒙版颜色",
+          "en": "Mask Color",
+          "display": "红色"
         },
         {
           "kind": "Button",
@@ -1254,7 +2064,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Show Backdrop"
         },
         {
           "kind": "ComboBox",
@@ -1265,7 +2077,10 @@
             244.0,
             20.0
           ],
-          "enabled": false
+          "enabled": false,
+          "field": "使用",
+          "en": "Use",
+          "display": "所有图层"
         },
         {
           "kind": "ComboBox",
@@ -1276,7 +2091,10 @@
             244.0,
             20.0
           ],
-          "enabled": false
+          "enabled": false,
+          "field": "模式",
+          "en": "Mode",
+          "display": "前面"
         },
         {
           "kind": "Edit",
@@ -1292,7 +2110,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-026",
+          "en": "Backdrop Opacity",
+          "display": "50"
         },
         {
           "kind": "Button",
@@ -1308,7 +2129,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Reconstruct…"
         },
         {
           "kind": "Button",
@@ -1324,7 +2146,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Restore All"
         },
         {
           "kind": "Button",
@@ -1340,7 +2163,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": true,
+          "en": "Preview"
         },
         {
           "kind": "Button",
@@ -1356,7 +2181,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -1372,7 +2198,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         }
       ],
       "frequentColors": [
@@ -1392,7 +2219,8 @@
             65.33,
             190.67,
             28.67
-          ]
+          ],
+          "en": "Brush Tool Options"
         },
         {
           "label": "属性标题",
@@ -1401,30 +2229,276 @@
             38.67,
             32.0,
             26.67
-          ]
+          ],
+          "en": "Properties"
+        },
+        {
+          "label": "向前变形",
+          "en": "Forward Warp",
+          "rect": [
+            14.67,
+            38.0,
+            28.67,
+            24.67
+          ],
+          "selected": true,
+          "lightestGray": "#D2D2D2"
+        },
+        {
+          "label": "重建",
+          "en": "Reconstruct",
+          "rect": [
+            18.0,
+            68.0,
+            22.0,
+            16.0
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "平滑",
+          "en": "Smooth",
+          "rect": [
+            17.33,
+            93.33,
+            20.67,
+            16.0
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "顺时针旋转",
+          "en": "Twirl Clockwise",
+          "rect": [
+            20.0,
+            124.67,
+            17.33,
+            16.67
+          ],
+          "selected": false,
+          "lightestGray": "#C7C7C7"
+        },
+        {
+          "label": "褶皱",
+          "en": "Pucker",
+          "rect": [
+            19.33,
+            150.67,
+            18.67,
+            14.0
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "膨胀",
+          "en": "Bloat",
+          "rect": [
+            18.0,
+            174.67,
+            21.33,
+            17.33
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "左推",
+          "en": "Push Left",
+          "rect": [
+            19.33,
+            202.0,
+            18.67,
+            14.0
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "冻结蒙版",
+          "en": "Freeze Mask",
+          "rect": [
+            21.33,
+            232.67,
+            16.67,
+            14.67
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "解冻蒙版",
+          "en": "Thaw Mask",
+          "rect": [
+            17.33,
+            260.0,
+            22.0,
+            14.0
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "脸部",
+          "en": "Face",
+          "rect": [
+            19.33,
+            288.0,
+            18.67,
+            18.67
+          ],
+          "selected": false,
+          "lightestGray": "#D2D2D2"
+        },
+        {
+          "label": "抓手",
+          "en": "Hand",
+          "rect": [
+            21.33,
+            318.67,
+            14.67,
+            16.0
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "缩放工具",
+          "en": "Zoom",
+          "rect": [
+            20.0,
+            343.33,
+            17.33,
+            16.67
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "画笔工具选项",
+          "en": "Brush Tool Options",
+          "rect": [
+            1222.0,
+            74.67,
+            86.67,
+            11.33
+          ],
+          "expanded": true
+        },
+        {
+          "label": "人脸识别液化",
+          "en": "Face-Aware Liquify",
+          "rect": [
+            1222.67,
+            199.33,
+            86.67,
+            11.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "载入网格选项",
+          "en": "Load Mesh Options",
+          "rect": [
+            1222.67,
+            224.67,
+            86.0,
+            11.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "蒙版选项",
+          "en": "Mask Options",
+          "rect": [
+            1222.67,
+            249.33,
+            62.0,
+            11.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "视图选项",
+          "en": "View Options",
+          "rect": [
+            1222.0,
+            274.67,
+            62.67,
+            11.33
+          ],
+          "expanded": true
+        },
+        {
+          "label": "画笔重建选项",
+          "en": "Brush Reconstruct Options",
+          "rect": [
+            1222.0,
+            563.33,
+            86.67,
+            11.33
+          ],
+          "expanded": true
         }
       ],
       "screenshot": "liquify-mid.png",
       "fields": [
         {
           "label": "大小",
-          "display": "100"
+          "display": "100",
+          "en": "Size"
         },
         {
           "label": "密度",
-          "display": "50"
+          "display": "50",
+          "en": "Density"
         },
         {
           "label": "压力",
-          "display": "100"
+          "display": "100",
+          "en": "Pressure"
         },
         {
           "label": "速率",
-          "display": "0"
+          "display": "0",
+          "en": "Rate"
         },
         {
           "label": "背景不透明度",
-          "display": "50"
+          "display": "50",
+          "en": "Backdrop Opacity"
+        },
+        {
+          "label": "网格大小",
+          "en": "Mesh Size",
+          "display": "中",
+          "kind": "dropdown"
+        },
+        {
+          "label": "网格颜色",
+          "en": "Mesh Color",
+          "display": "灰色",
+          "kind": "dropdown"
+        },
+        {
+          "label": "蒙版颜色",
+          "en": "Mask Color",
+          "display": "红色",
+          "kind": "dropdown"
+        },
+        {
+          "label": "使用",
+          "en": "Use",
+          "display": "所有图层",
+          "kind": "dropdown"
+        },
+        {
+          "label": "模式",
+          "en": "Mode",
+          "display": "前面",
+          "kind": "dropdown"
         }
       ],
       "styleResizable": true,
@@ -1467,6 +2541,88 @@
         39.33,
         1135.33,
         972.67
+      ],
+      "tracks": [
+        {
+          "label": "大小",
+          "en": "Size",
+          "rect": [
+            1284.67,
+            120.67,
+            108.0,
+            8.0
+          ],
+          "thumb": [
+            1302.0,
+            121.33,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "密度",
+          "en": "Density",
+          "rect": [
+            1470.67,
+            120.67,
+            104.0,
+            8.0
+          ],
+          "thumb": [
+            1518.0,
+            121.33,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "压力",
+          "en": "Pressure",
+          "rect": [
+            1284.67,
+            156.67,
+            110.0,
+            8.0
+          ],
+          "thumb": [
+            1386.0,
+            157.33,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "速率",
+          "en": "Rate",
+          "rect": [
+            1468.0,
+            156.67,
+            106.67,
+            8.0
+          ],
+          "thumb": [
+            1468.0,
+            157.33,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "背景不透明度",
+          "en": "Backdrop Opacity",
+          "rect": [
+            1349.33,
+            544.67,
+            104.0,
+            8.0
+          ],
+          "thumb": [
+            1396.67,
+            545.33,
+            8.67,
+            7.33
+          ]
+        }
       ]
     }
   ]
