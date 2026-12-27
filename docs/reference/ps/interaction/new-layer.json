@@ -6,7 +6,7 @@
     "locale": "zh_CN",
     "date": "2026-12-27"
   },
-  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。英文为对照译名。初始读数对应本次截图。横线表示无独立读数或没看清。",
   "cases": [
     {
       "id": "PS-NEWLAYER-001",
@@ -53,7 +53,10 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Opacity",
+          "display": "100%",
+          "unit": "%"
         },
         {
           "kind": "Edit",
@@ -69,7 +72,10 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Name",
+          "display": "图层 1",
+          "selectedAll": true
         }
       ],
       "frequentColors": [
@@ -89,7 +95,8 @@
             56.67,
             43.33,
             12.67
-          ]
+          ],
+          "en": "Name Label"
         },
         {
           "label": "名称框",
@@ -98,7 +105,8 @@
             48.67,
             184.67,
             26.67
-          ]
+          ],
+          "en": "Name Field"
         },
         {
           "label": "颜色标签",
@@ -107,7 +115,8 @@
             56.0,
             42.0,
             13.33
-          ]
+          ],
+          "en": "Color Label"
         },
         {
           "label": "颜色下拉",
@@ -116,7 +125,9 @@
             50.0,
             160.67,
             24.0
-          ]
+          ],
+          "en": "Color Menu",
+          "display": "无 / None"
         },
         {
           "label": "确定",
@@ -125,7 +136,8 @@
             50.0,
             93.33,
             24.0
-          ]
+          ],
+          "en": "OK"
         },
         {
           "label": "取消",
@@ -134,7 +146,8 @@
             86.0,
             92.67,
             24.0
-          ]
+          ],
+          "en": "Cancel"
         },
         {
           "label": "模式标签",
@@ -143,7 +156,8 @@
             122.0,
             45.33,
             12.67
-          ]
+          ],
+          "en": "Mode Label"
         },
         {
           "label": "模式下拉",
@@ -152,7 +166,9 @@
             114.67,
             160.0,
             24.67
-          ]
+          ],
+          "en": "Mode Menu",
+          "display": "正常 / Normal"
         },
         {
           "label": "不透明度标签",
@@ -161,7 +177,8 @@
             122.0,
             70.67,
             12.67
-          ]
+          ],
+          "en": "Opacity Label"
         },
         {
           "label": "不透明度输入和下拉",
@@ -170,7 +187,9 @@
             114.67,
             69.33,
             24.67
-          ]
+          ],
+          "en": "Opacity Field and Menu",
+          "display": "100%"
         },
         {
           "label": "剪贴蒙版",
@@ -179,7 +198,9 @@
             84.67,
             199.33,
             14.0
-          ]
+          ],
+          "en": "Create Clipping Mask",
+          "checked": false
         },
         {
           "label": "填充中性色",
@@ -188,7 +209,10 @@
             150.0,
             106.0,
             13.33
-          ]
+          ],
+          "en": "Fill with Neutral Color",
+          "checked": false,
+          "visuallyDimmed": true
         },
         {
           "label": "中性色预览",
@@ -197,18 +221,23 @@
             144.0,
             24.67,
             24.0
-          ]
+          ],
+          "en": "Neutral Color Preview",
+          "visuallyDimmed": true
         }
       ],
       "screenshot": "new-layer.png",
       "fields": [
         {
           "label": "名称",
-          "display": null
+          "display": null,
+          "en": "Name"
         },
         {
           "label": "不透明度",
-          "display": "100%"
+          "display": "100%",
+          "en": "Opacity",
+          "unit": "%"
         }
       ],
       "styleResizable": false,
