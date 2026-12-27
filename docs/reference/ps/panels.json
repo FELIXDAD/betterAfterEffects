@@ -985,6 +985,7 @@
       ],
       "visible": false,
       "observations": [
+        "brush-group-new",
         "brushes"
       ],
       "en": "Brushes",

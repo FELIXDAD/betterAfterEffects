@@ -2,7 +2,7 @@
 
 Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图像素除以 1.5 换算到 100%。
 
-共 350 对记录、2235 条用例。341 对包含 layout 数组，共 1470 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
+共 351 对记录、2237 条用例。342 对包含 layout 数组，共 1471 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
 
 顶层位置和取色见 [工作区](interaction/workspace.md)，此记录用 areas 存放矩形。
 
@@ -54,7 +54,7 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 | 调整 | `static.create` | 可用 | [adjustments](interaction/adjustments.md) |
 | 插件 | `dynamic.uxp/com.adobe.pluginspanel/pluginsPanel` | 未对应 | 仅记入口 |
 | 画笔设置 | `static.brushstyler` | 可用 | [brush-profile](interaction/brush-profile.md)、[brush-settings](interaction/brush-settings.md) |
-| 画笔 | `static.brushpresets` | 可用 | [brushes](interaction/brushes.md) |
+| 画笔 | `static.brushpresets` | 可用 | [brush-group-new](interaction/brush-group-new.md)、[brushes](interaction/brushes.md) |
 | OpenColorIO | `static.ocio` | 隐藏 | 未测 |
 | 属性 | `static.smartbrush` | 未对应 | [select-and-mask](interaction/select-and-mask.md)、[select-and-mask-limits](interaction/select-and-mask-limits.md) |
 | 内容识别填充 | `static.patchmatch` | 未对应 | [content-aware-fill](interaction/content-aware-fill.md)、[content-aware-fill-limits](interaction/content-aware-fill-limits.md) |
@@ -95,6 +95,7 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 | [方框模糊](interaction/box-blur.md) | 2 | 1 | 0 | 0 | — |
 | [亮度/对比度](interaction/brightness-contrast.md) | 2 | 1 | 0 | 0 | — |
 | [浏览](interaction/browse-scripts.md) | 4 | 3 | 1 | 1 | — |
+| [新建画笔组（组名称）](interaction/brush-group-new.md) | 2 | 1 | 0 | 0 | — |
 | [画笔设置](interaction/brush-settings.md) | 78 | 4 | 1 | 1 | 6 |
 | [画笔](interaction/brushes.md) | 5 | 4 | 1 | 1 | 18 |
 | [计算](interaction/calculations.md) | 2 | 1 | 0 | 0 | — |
