@@ -167,8 +167,12 @@ panel pr.export "Export" "导出"
           - fill "Scale to Fill" "缩放以填充"
           - stretch "Stretch to Fill" "拉伸以填充"
       row
-        own source_summary "Source" "源" high=110 wide=300
-        own output_summary "Output" "输出" high=110 wide=300
+        column wide=300
+          note source_name "Source" "源"
+          note source_picture "No sequence" "没有序列"
+        column wide=300
+          note output_name "Output" "输出"
+          note output_picture "1920 x 1080 (1.0), 25 fps, 00:00:00:00" "1920 x 1080 (1.0)，25 fps，00:00:00:00"
       row
         button queue "Add to Queue" "添加到队列" wide=100
         button export "Export" "导出" wide=72

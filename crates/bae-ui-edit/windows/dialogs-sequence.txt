@@ -4,7 +4,8 @@
 dialog pr.new_sequence "New Sequence" "新建序列" runs=sequence.create wide=560
   tabs page
     tab "Sequence Presets" "序列预设"
-      own presets "Available Presets" "可用预设" high=300
+      list presets "Available Presets" "可用预设" high=300
+        - name "Available Presets" "可用预设"
     tab "Settings" "设置"
       choice mode "Editing Mode:" "编辑模式：" is=custom wide=260
         - custom "Custom" "自定义"

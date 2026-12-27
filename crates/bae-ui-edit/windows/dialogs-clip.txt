@@ -232,7 +232,10 @@ dialog pr.modify "Modify Clip" "修改剪辑" wide=594
         - 51 "5.1"
         - adaptive "Adaptive" "自适应"
       number clips "Number of Audio Clips:" "音频剪辑数:" 1..32 is=1 wide=88
-      own matrix "Media Source Channel" "媒体源声道" high=380
+      list matrix "Media Source Channel" "媒体源声道" high=380
+        - clip "Clip" "剪辑"
+        - l "L" wide=60
+        - r "R" wide=60
       row "Preview Media Source Channel:" "预览媒体源声道:"
         choice listen "Channel" "声道" bare wide=90
           - left "Left" "左侧"
@@ -301,13 +304,17 @@ dialog pr.paste_attributes "Paste Attributes" "粘贴属性" wide=346
     check time "Time Remapping" "时间重映射" is=on
     check masks "Unassigned Masks" "未分配的蒙版"
     check video_effects "Effects" "效果"
-    own video_list "Video Effects" "视频效果" high=100
+    list video_list "Video Effects" "视频效果" high=100
+      - on "Paste" "粘贴" wide=28 bare
+      - name "Name" "名称" bare
   group "Audio Attributes" "音频属性"
     check volume "Volume" "音量" is=on
     check channel_volume "Channel Volume" "声道音量" is=on
     check panner "Panner" "声像器" is=on
     check audio_effects "Effects" "效果"
-    own audio_list "Audio Effects" "音频效果" high=100
+    list audio_list "Audio Effects" "音频效果" high=100
+      - on "Paste" "粘贴" wide=28 bare
+      - name "Name" "名称" bare
   check scale_times "Scale Attribute Times" "缩放属性时间" is=on
 
 dialog pr.remove_attributes "Remove Attributes" "删除属性" wide=346
@@ -318,13 +325,17 @@ dialog pr.remove_attributes "Remove Attributes" "删除属性" wide=346
     check time "Time Remapping" "时间重映射" is=on
     check masks "Unassigned Masks" "未分配的蒙版"
     check video_effects "Effects" "效果"
-    own video_list "Video Effects" "视频效果" high=100
+    list video_list "Video Effects" "视频效果" high=100
+      - on "Paste" "粘贴" wide=28 bare
+      - name "Name" "名称" bare
   group "Audio Attributes" "音频属性"
     check volume "Volume" "音量" is=on
     check channel_volume "Channel Volume" "声道音量" is=on
     check panner "Panner" "声像器" is=on
     check audio_effects "Effects" "效果"
-    own audio_list "Audio Effects" "音频效果" high=100
+    list audio_list "Audio Effects" "音频效果" high=100
+      - on "Paste" "粘贴" wide=28 bare
+      - name "Name" "名称" bare
 
 dialog pr.find "Find" "查找" wide=690
   row
@@ -359,7 +370,8 @@ dialog pr.find "Find" "查找" wide=690
 dialog pr.spelling "Check Spelling" "检查拼写" wide=400
   text word "Not in Dictionary:" "不在词典中:" wide=250
   text change_to "Change To:" "更改为:" wide=250
-  own suggestions "Suggestions:" "建议:" high=120
+  list suggestions "Suggestions:" "建议:" high=120
+    - word "Word" "字词" bare
   row
     button ignore "Ignore" "忽略"
     button ignore_all "Ignore All" "全部忽略"
@@ -367,7 +379,10 @@ dialog pr.spelling "Check Spelling" "检查拼写" wide=400
     button change_all "Change All" "全部更改"
 
 dialog pr.audio_channels_assign "Track Output Channel Assignments" "轨道输出通道分配" wide=400
-  own matrix "Output Channels" "输出通道" high=200
+  list matrix "Output Channels" "输出通道" high=200
+    - channel "Channel" "声道"
+    - l "L" wide=60
+    - r "R" wide=60
 
 dialog pr.transition_duration "Set Transition Duration" "设置过渡持续时间" wide=220
   text duration "Duration:" "持续时间:" is=00:00:01:00 wide=96

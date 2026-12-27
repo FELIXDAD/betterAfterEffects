@@ -27,7 +27,9 @@ dialog pr.marker "Marker" "标记" runs=marker.edit wide=533
     radio flash_kind "Type:" "类型:" when=kind:flash
       - event "Event" "事件"
       - navigation "Navigation" "导航"
-    own parameters "Name and Value" "名称和值" high=84
+    list parameters "Name and Value" "名称和值" high=84
+      - name "Name" "名称" wide=160
+      - value "Value" "值"
     row
       button add_parameter "Add" "添加" icon=Add when=kind:flash
       button remove_parameter "Remove" "移除" icon=Trash when=kind:flash
