@@ -39,6 +39,7 @@ pub use command::{
     register_commands,
 };
 pub use from_comp::{Abilities, Exported, Render, from_comp};
+pub use items::AS_PREMIERE;
 pub use timeline::Timeline;
 pub use to_comp::{Choice, Make, to_comps};
 pub use to_sequence::to_sequences;

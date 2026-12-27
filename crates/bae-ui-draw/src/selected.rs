@@ -12,6 +12,7 @@
 // Covers in part: `ai:panel/Adobe Property Palette`: place, color, weight, opacity and aligning of the selection, units and rulers of the document
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use bae_draw::{look, query};
 use bae_model::{PREVIEW, PrimPath, PrimType, Stage, Value};
@@ -86,8 +87,8 @@ fn dash_of(id: &str) -> Option<usize> {
 }
 
 /// What the panels show of the selection: read again when the project or the selection is another.
-#[derive(Default)]
-struct Seen {
+#[derive(Debug, Default)]
+pub struct Seen {
     at: Option<u64>,
     selection: Vec<PrimPath>,
     /// The paths and texts in it.
@@ -105,12 +106,13 @@ struct Seen {
 const MOST: usize = 5000;
 
 impl Seen {
-    fn follow(&mut self, stage: &Stage, board: Option<PrimPath>, selection: Vec<PrimPath>) {
-        let known = self.at == Some(stage.revision()) && self.board == board;
-        if known && self.selection == selection {
-            return;
-        }
-        *self = Seen {
+    pub fn is_of(&self, stage: &Stage, board: Option<&PrimPath>, selection: &[PrimPath]) -> bool {
+        let known = self.at == Some(stage.revision()) && self.board.as_ref() == board;
+        known && self.selection == selection
+    }
+
+    pub fn of(stage: &Stage, board: Option<PrimPath>, selection: Vec<PrimPath>) -> Self {
+        let mut out = Seen {
             at: Some(stage.revision()),
             frame: Frame::of(stage, &selection),
             name: match selection.as_slice() {
@@ -121,22 +123,23 @@ impl Seen {
             ..Seen::default()
         };
         let info = board.as_ref().and_then(|b| query::artboard_info(stage, b));
-        self.zero = info.map_or([0.0; 2], |b| b.origin);
-        self.board = board;
+        out.zero = info.map_or([0.0; 2], |b| b.origin);
+        out.board = board;
         for object in &selection {
-            painted(stage, object, &mut self.painted);
+            painted(stage, object, &mut out.painted);
         }
         let paint = ["fill:kind", "fill:color", "stroke:kind", "stroke:color"];
         let of_paint = PAINT.iter().map(|(_, a)| *a).chain([DASHES]).chain(paint);
         for attr in of_paint {
-            let value = same(stage, &self.painted, attr);
-            self.values.insert(attr.to_owned(), value);
+            let value = same(stage, &out.painted, attr);
+            out.values.insert(attr.to_owned(), value);
         }
         for (_, attr) in OBJECT {
             let value = same(stage, &selection, attr);
-            self.values.insert((*attr).to_owned(), value);
+            out.values.insert((*attr).to_owned(), value);
         }
-        self.selection = selection;
+        out.selection = selection;
+        out
     }
 
     fn token(&self, attr: &str) -> Option<&str> {
@@ -169,7 +172,7 @@ fn same(stage: &Stage, objects: &[PrimPath], attr: &str) -> Option<Value> {
 
 pub struct Selected {
     state: SharedDraw,
-    seen: Seen,
+    seen: Arc<Seen>,
     /// The command that is being shown.
     shown: Option<Json>,
     /// Where all was before a number began to be dragged.
@@ -182,9 +185,13 @@ pub struct Selected {
 
 impl Selected {
     pub fn new(spawn: &PanelSpawn<'_>) -> Self {
+        Self::of(state::of(spawn.resources))
+    }
+
+    pub fn of(state: SharedDraw) -> Self {
         Selected {
-            state: state::of(spawn.resources),
-            seen: Seen::default(),
+            state,
+            seen: Arc::default(),
             shown: None,
             before: None,
             linked: false,
@@ -194,11 +201,7 @@ impl Selected {
 
     /// Reads what is selected, before anything asks for it.
     pub fn look(&mut self, cx: &PanelContext<'_>) {
-        let mut state = self.state.lock();
-        let selection = state.selection(cx.stage);
-        let board = state.board(cx.stage);
-        drop(state);
-        self.seen.follow(cx.stage, board, selection);
+        self.seen = self.state.lock().seen(cx.stage);
     }
 
     /// Runs `command`, or shows what it would do.
@@ -715,14 +718,7 @@ mod tests {
         let one = |x: f64| rectangle([x, 15.0, 10.0, 10.0], &stroke);
         let desk = testing::Desk::new(vec![one(0.0), one(40.0)]);
         desk.state.lock().select(desk.objects.clone());
-        let side = Selected {
-            state: desk.state.clone(),
-            seen: Seen::default(),
-            shown: None,
-            before: None,
-            linked: false,
-            to_artboard: false,
-        };
+        let side = Selected::of(desk.state.clone());
         Desk { desk, side }
     }
 

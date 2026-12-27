@@ -52,9 +52,22 @@ pub(super) struct Said {
     large: Option<u32>,
     bleed: [Option<f64>; 4],
     resolution: Option<f64>,
+    /// Where files of old versions, which have no artboards, have their page: left, bottom, right,
+    /// top, y up.
+    page: Option<[f64; 4]>,
 }
 
 impl Said {
+    fn of(head: &[u8]) -> Self {
+        let mut said = Said::default();
+        let head = String::from_utf8_lossy(head);
+        let lines = head.split(['\r', '\n']);
+        lines
+            .filter_map(|l| l.strip_prefix('%'))
+            .for_each(|l| said.line(l));
+        said
+    }
+
     /// Follows a line of the head, without the `%` before it.
     pub fn line(&mut self, line: &str) {
         self.boards.line(line, &mut self.all);
@@ -62,6 +75,8 @@ impl Said {
             self.units = units.trim().parse().ok();
         } else if let Some(units) = line.strip_prefix("AI24_RulerUnitsLarge: ") {
             self.large = units.trim().parse().ok();
+        } else if let Some(page) = line.strip_prefix("AI3_Cropmarks: ") {
+            self.page = super::look::list(page);
         } else if line.ends_with(" ,") {
             let value = || line.trim_start_matches('_').split(' ').next()?.parse().ok();
             if line.ends_with(RESOLUTION) {
@@ -73,6 +88,16 @@ impl Said {
     }
 
     pub fn artboards(&mut self) -> Vec<NewArtboard> {
+        if let (true, Some([x0, y0, x1, y1])) = (self.all.is_empty(), self.page) {
+            let size = [x1 - x0, y1 - y0];
+            let is_one = size.iter().all(|v| *v >= 1.0);
+            let page = is_one.then(|| NewArtboard {
+                name: None,
+                size: Some(size),
+                origin: Some([x0, -y1]),
+            });
+            return page.into_iter().collect();
+        }
         let all = std::mem::take(&mut self.all).into_iter();
         let one = |board: super::Board| NewArtboard {
             name: Some(board.name),
@@ -125,6 +150,26 @@ impl Setup {
         })
     }
 
+    /// Whether `head` says all of it.
+    pub fn is_said_in(&self, head: &[u8]) -> bool {
+        let mut said = Said::of(head);
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-3;
+        let both = |a: [f64; 2], b: Option<[f64; 2]>| {
+            b.is_some_and(|b| near(a[0], b[0]) && near(a[1], b[1]))
+        };
+        let boards = said.artboards();
+        let is = |(own, there): (&Board, &NewArtboard)| {
+            let named = there.name.as_ref().is_none_or(|n| *n == own.name);
+            named && both(own.at, there.origin) && both(own.size, there.size)
+        };
+        let bleed = said.bleed().unwrap_or_default();
+        boards.len() == self.boards.len()
+            && self.boards.iter().zip(&boards).all(is)
+            && said.units().as_deref().unwrap_or("pt") == self.units
+            && self.bleed.iter().zip(bleed).all(|(a, b)| near(*a, b))
+            && near(self.resolution, said.resolution().unwrap_or(300.0))
+    }
+
     /// `head`, which says `was`, with `self`. All else of it stays.
     pub fn write(&self, was: &Setup, head: &[u8]) -> Vec<u8> {
         if self == was {
@@ -135,9 +180,26 @@ impl Setup {
             .collect();
         let mut out = Vec::with_capacity(head.len() + 1024);
         let boards = (self.boards != was.boards).then(|| array(&lines)).flatten();
+        // What old versions did not write goes where newer ones have it.
+        let missing = self.missing(was, head, boards.is_none());
+        let list = lines
+            .iter()
+            .position(|l| bare(l) == b"/Document :")
+            .filter(|at| {
+                lines
+                    .get(at + 1)
+                    .is_some_and(|l| bare(l) == b"/Dictionary :")
+            })
+            .map(|at| at + 2);
         let mut at = 0;
         while let Some(line) = lines.get(at) {
             let said = bare(line);
+            if said == b"%%EndComments" {
+                out.extend_from_slice(missing[0].as_bytes());
+            }
+            if Some(at) == list {
+                out.extend_from_slice(missing[1].as_bytes());
+            }
             if let Some((from, to)) = boards
                 && at == from
             {
@@ -161,6 +223,32 @@ impl Setup {
             at += 1;
         }
         out
+    }
+
+    /// The lines that are to be there and are not, though it is another now: before the end of the
+    /// comments, and in the list of the document.
+    fn missing(&self, was: &Setup, head: &[u8], boards: bool) -> [String; 2] {
+        let said = Said::of(head);
+        let mut comments = String::new();
+        if self.units != was.units && said.units.is_none() {
+            let lines = self.instead(was, b"%AI5_RulerUnits:").unwrap_or_default();
+            lines.iter().for_each(|l| comments += &format!("{l}\r"));
+        }
+        let mut list = String::new();
+        for (side, (_, name)) in BLEED.iter().enumerate() {
+            if self.bleed[side] != was.bleed[side] && said.bleed[side].is_none() {
+                list += &format!("%_{} /Real {name}\r", number(self.bleed[side]));
+            }
+        }
+        let ruler = super::look::ruler(&String::from_utf8_lossy(head));
+        if let Some(ruler) = ruler.filter(|_| boards && self.boards != was.boards) {
+            list += "%_/Array :\r";
+            for board in &self.boards {
+                super::write::artboard(&mut list, &board.name, board.at, board.size, ruler);
+            }
+            list += "%_; (ArtboardArray) ,\r%_0 /Int (CropAreaActive) ,\r";
+        }
+        [comments, list]
     }
 
     /// What is written for a line that says something else now.
@@ -432,21 +520,17 @@ mod tests {
 ";
 
     fn said(head: &str) -> Setup {
-        let mut said = Said::default();
-        let lines = head.split(['\r', '\n']);
-        lines
-            .filter_map(|l| l.strip_prefix('%'))
-            .for_each(|l| said.line(l));
+        let mut said = Said::of(head.as_bytes());
         let boards = said.artboards().into_iter().map(|b| Board {
-            name: b.name.unwrap(),
+            name: b.name.unwrap_or("Artboard 1".into()),
             at: b.origin.unwrap(),
             size: b.size.unwrap(),
         });
         Setup {
             boards: boards.collect(),
-            units: said.units().unwrap(),
-            bleed: said.bleed().unwrap(),
-            resolution: said.resolution().unwrap(),
+            units: said.units().unwrap_or("pt".into()),
+            bleed: said.bleed().unwrap_or_default(),
+            resolution: said.resolution().unwrap_or(300.0),
         }
     }
 
@@ -502,5 +586,43 @@ mod tests {
         let mut now = said(HEAD);
         (now.bleed, now.resolution) = ([3.5, 0.0, 0.0, 0.0], 72.0);
         assert_eq!(said(&written(&now)), now);
+    }
+
+    /// A file of an old version: with its page, and nothing of artboards, units and bleed.
+    #[test]
+    fn what_an_old_file_does_not_have_is_written_too() {
+        let old = "\
+%%BoundingBox: 0 -200 300 0
+%AI3_Cropmarks: 0 -200 300 0
+%%EndComments
+%AI9_BeginDocumentData
+%_/Document :
+%_/Dictionary :
+%_4 /Int (AI9 Flattening Quality Level) ,
+%_; /Recorded ,
+%_;
+%AI9_EndDocumentData
+%_1000 2000 /RulerOrigin ,
+"
+        .replace('\n', "\r");
+        let was = said(&old);
+        let page = Board {
+            name: "Artboard 1".into(),
+            at: [0.0, 0.0],
+            size: [300.0, 200.0],
+        };
+        assert_eq!(was.boards, [page]);
+        assert!(was.is_said_in(old.as_bytes()));
+        let mut now = was.clone();
+        (now.units, now.bleed) = ("mm".into(), [1.0, 2.0, 3.0, 4.0]);
+        now.boards[0].size = [400.0, 200.0];
+        assert!(!now.is_said_in(old.as_bytes()));
+        let out = now.write(&was, old.as_bytes());
+        assert_eq!(said(&String::from_utf8_lossy(&out)), now);
+        assert!(now.is_said_in(&out));
+        // The resolution has no place there: that is told.
+        now.resolution = 72.0;
+        let out = now.write(&was, old.as_bytes());
+        assert!(!now.is_said_in(&out));
     }
 }

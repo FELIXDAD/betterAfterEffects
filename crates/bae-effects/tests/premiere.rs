@@ -8,6 +8,7 @@ use bae_render::{EffectParams, IRect};
 use common::*;
 
 const FRAMES: &str = include_str!("premiere/clip.txt");
+const MORE: &str = include_str!("premiere/more.txt");
 const PLACES: [(i32, i32); 8] = [
     (5, 90),
     (50, 20),
@@ -29,6 +30,54 @@ const SMALLER: [(i32, i32); 8] = [
     (250, 30),
 ];
 
+/// Where the frames of `more.txt` are looked at: along a row or two, and a column.
+const ALONG: [(i32, i32); 8] = [
+    (4, 64),
+    (60, 64),
+    (100, 32),
+    (118, 64),
+    (124, 64),
+    (129, 64),
+    (134, 32),
+    (150, 64),
+];
+const ACROSS: [(i32, i32); 8] = [
+    (3, 90),
+    (30, 90),
+    (160, 4),
+    (90, 90),
+    (160, 60),
+    (250, 90),
+    (314, 90),
+    (160, 170),
+];
+
+/// The colours of `chart`: hues that get paler above, a ramp with white squares and six
+/// patches below.
+fn chart(x: i32, y: i32) -> [f32; 3] {
+    let (fx, fy) = (x as f32 / 255.0, y as f32 / 127.0);
+    if y < 64 {
+        let s = 1.0 - 0.5 * fy;
+        return [5.0, 3.0, 1.0].map(|n| {
+            let k = (n + fx * 6.0) % 6.0;
+            1.0 - s * k.min(4.0 - k).clamp(0.0, 1.0)
+        });
+    }
+    if x < 128 {
+        let square = (x / 16 + y / 16) % 5 == 0;
+        return [if square { 1.0 } else { fx * 2.0 }; 3];
+    }
+    const PATCHES: [[f32; 3]; 6] = [
+        [0.85, 0.62, 0.50],
+        [0.35, 0.55, 0.85],
+        [0.10, 0.65, 0.20],
+        [0.95, 0.85, 0.10],
+        [0.60, 0.10, 0.45],
+        [0.05, 0.05, 0.05],
+    ];
+    PATCHES[((x - 128) / 22 + y / 22) as usize % 6]
+}
+
 /// The pictures Premiere was given (`bridges/pr/effects/footage.sh`), and where to look.
 fn picture(name: &str) -> (Pixels, [(i32, i32); 8]) {
     let level = |v: f32| (v * 255.0 + 0.5).floor() / 255.0;
@@ -46,6 +95,17 @@ fn picture(name: &str) -> (Pixels, [(i32, i32); 8]) {
             };
             (Pixels::new(small, f), SMALLER)
         }
+        "step" | "line" | "chart" => {
+            let f = |x: i32, y: i32| {
+                let [r, g, b] = match name {
+                    "step" => [f32::from(u8::from(x >= 128)); 3],
+                    "line" => [f32::from(u8::from(x == 128)); 3],
+                    _ => chart(x, y).map(level),
+                };
+                [r, g, b, 1.0]
+            };
+            (Pixels::new(small, f), ALONG)
+        }
         _ => {
             let f = |x, y| {
                 let n = y * 256 + x;
@@ -59,16 +119,31 @@ fn picture(name: &str) -> (Pixels, [(i32, i32); 8]) {
 
 #[test]
 fn they_are_what_premiere_draws() {
+    compared(FRAMES, None, 2.6);
+}
+
+#[test]
+fn the_blurs_and_the_older_ones_are_too() {
+    compared(MORE, Some([ALONG, ACROSS]), 4.0);
+}
+
+/// `places`: of the small pictures and of the larger one, where they are not each picture's own.
+fn compared(frames: &str, places: Option<[[(i32, i32); 8]; 2]>, off_by: f32) {
     let Some(gpu) = context() else { return };
     let mut wrong = Vec::new();
-    for line in FRAMES.lines().filter(|l| !l.starts_with('#')) {
+    for line in frames.lines().filter(|l| !l.starts_with('#')) {
         let of: Vec<_> = line.split('|').collect();
-        let (input, places) = picture(of[1]);
+        let (input, own) = picture(of[1]);
+        let places = places.map_or(own, |[small, large]| match input.rect.width() {
+            256 => small,
+            _ => large,
+        });
         let params = (of[2].split(',').filter(|s| !s.is_empty()))
             .map(|s| {
                 let (id, value) = s.split_once('=').unwrap();
                 let value = match value {
                     "b1" => Value::Bool(true),
+                    "b0" => Value::Bool(false),
                     number => Value::Float(number.parse().unwrap()),
                 };
                 (id.parse().unwrap(), value)
@@ -94,7 +169,9 @@ fn they_are_what_premiere_draws() {
             });
             let (got, want) = (out.get(x, y), premultiply(want));
             let off = (0..4).map(|c| (got[c] - want[c]).abs() * 255.0);
-            if off.fold(0.0, f32::max) > 2.6 {
+            // (Premiere turns the picture to blur it at an angle, and it comes back a pixel aside.)
+            let turned = of[0] == "AE.ADBE Motion Blur" && of[2].starts_with("1=45");
+            if off.fold(0.0, f32::max) > if turned { 14.0 } else { off_by } {
                 let [got, want] = [got, want].map(|c| c.map(|v| (v * 255.0).round()));
                 wrong.push(format!(
                     "{} {}, {x} {y}: {got:?}, not {want:?}",
@@ -133,7 +210,9 @@ fn alpha_is_adjusted() {
 #[test]
 fn the_panel_lists_them_with_premieres_names() {
     let list = premiere::list();
-    assert_eq!(list.len(), 57 + premiere::own().len());
+    // (What Premiere draws in its own way is there once.)
+    let shared = 57 - bae_interop_edit::AS_PREMIERE.len();
+    assert_eq!(list.len(), shared + premiere::own().len());
     for e in &list {
         let name = e.info.match_name.as_str();
         assert_eq!(e.def.match_name, name);
@@ -164,4 +243,9 @@ fn the_panel_lists_them_with_premieres_names() {
             own.info.match_name
         );
     }
+    // A sequence of a project has these with `AE.`, and only these.
+    let names = premiere::own().iter().map(|e| e.info.match_name.as_str());
+    let mut names: Vec<_> = names.filter(|n| n.starts_with("AE.")).collect();
+    names.sort_unstable();
+    assert_eq!(names, bae_interop_edit::AS_PREMIERE);
 }

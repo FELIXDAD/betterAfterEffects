@@ -299,41 +299,10 @@ mod tests {
         }
     }
 
-    /// In both languages, in a wide and in a narrow panel: nothing goes wrong, and nothing is
-    /// empty.
     #[test]
     fn every_window_can_be_drawn() {
-        use bae_ui::i18n::{Lang, set_lang};
-        let ctx = bae_ui::testing::ctx_with_fonts();
-        let stage = bae_model::Stage::new();
-        let author = bae_model::AuthorId::new("user:test").unwrap();
-        let resources = bae_app::Resources::new();
-        let id = bae_ui::PanelId::new("test");
-        for lang in [Lang::En, Lang::Zh] {
-            set_lang(lang);
-            for window in tables().all().iter().filter(|w| w.place != Place::Menus) {
-                for wide in [320.0, 160.0] {
-                    let screen =
-                        egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(wide, 900.0));
-                    let raw = egui::RawInput {
-                        screen_rect: Some(screen),
-                        ..Default::default()
-                    };
-                    let mut requests = bae_ui::PanelRequests::default();
-                    let mut size = egui::Vec2::ZERO;
-                    let mut out = ctx.run_ui(raw, |ui| {
-                        let requests = &mut requests;
-                        let mut cx =
-                            PanelContext::new(&id, "Test", &stage, &author, &resources, requests);
-                        bae_ui_panels::table::show(ui, &mut cx, window, &mut NotYet);
-                        size = ui.min_size();
-                    });
-                    out.textures_delta.clear();
-                    assert!(size.y > 15.0, "{lang:?} {}: {size:?}", window.id);
-                }
-            }
-        }
-        set_lang(Lang::En);
+        let wrong = bae_ui_panels::table::once::wrong(tables(), &mut NotYet);
+        assert_eq!(wrong, Vec::<String>::new());
     }
 
     #[test]
