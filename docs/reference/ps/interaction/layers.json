@@ -106,7 +106,8 @@
             16.0,
             635.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Scroll Bar"
         },
         {
           "kind": "Edit",
@@ -122,7 +123,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Fill",
+          "display": "100%"
         },
         {
           "kind": "Static",
@@ -138,7 +141,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Fill"
         },
         {
           "kind": "Static",
@@ -154,7 +158,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Lock"
         },
         {
           "kind": "Edit",
@@ -170,7 +175,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Opacity",
+          "display": "100%"
         },
         {
           "kind": "Static",
@@ -186,7 +193,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Opacity"
         },
         {
           "kind": "ComboBox",
@@ -197,7 +205,10 @@
             118.67,
             21.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Blend Mode",
+          "display": "正常",
+          "displayEn": "Normal"
         },
         {
           "kind": "ComboBox",
@@ -208,7 +219,10 @@
             86.67,
             21.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Filter By",
+          "display": "类型",
+          "displayEn": "Kind"
         }
       ],
       "frequentColors": [
@@ -256,7 +270,8 @@
             766.67,
             14.0,
             7.33
-          ]
+          ],
+          "en": "Link"
         },
         {
           "label": "样式",
@@ -265,7 +280,8 @@
             764.0,
             14.67,
             14.0
-          ]
+          ],
+          "en": "Layer Style"
         },
         {
           "label": "蒙版",
@@ -274,7 +290,8 @@
             764.67,
             12.67,
             10.0
-          ]
+          ],
+          "en": "Mask"
         },
         {
           "label": "填充或调整",
@@ -283,7 +300,8 @@
             764.0,
             14.67,
             14.0
-          ]
+          ],
+          "en": "Fill or Adjustment"
         },
         {
           "label": "组",
@@ -292,7 +310,8 @@
             764.67,
             12.0,
             10.67
-          ]
+          ],
+          "en": "Group"
         },
         {
           "label": "新建",
@@ -301,13 +320,323 @@
             764.0,
             11.33,
             12.0
-          ]
+          ],
+          "en": "New"
         },
         {
           "label": "删除",
           "rect": [
             282.67,
             764.0,
+            10.67,
+            12.0
+          ],
+          "en": "Delete"
+        }
+      ],
+      "containers": [
+        {
+          "label": "图层标签底色",
+          "en": "Layers Tab Background",
+          "rect": [
+            1.33,
+            1.33,
+            38.67,
+            26.67
+          ],
+          "background": "#323232",
+          "selected": true
+        },
+        {
+          "label": "通道标签底色",
+          "en": "Channels Tab Background",
+          "rect": [
+            41.33,
+            1.33,
+            37.33,
+            26.67
+          ],
+          "background": "#262626",
+          "selected": false
+        },
+        {
+          "label": "路径标签底色",
+          "en": "Paths Tab Background",
+          "rect": [
+            80.0,
+            1.33,
+            38.67,
+            26.67
+          ],
+          "background": "#262626",
+          "selected": false
+        },
+        {
+          "label": "背景层高亮",
+          "en": "Background Layer Highlight",
+          "rect": [
+            30.67,
+            122.0,
+            275.33,
+            32.67
+          ],
+          "background": "#4A4A4A"
+        },
+        {
+          "label": "可见性列",
+          "en": "Visibility Column",
+          "rect": [
+            0.67,
+            122.0,
+            29.33,
+            32.67
+          ],
+          "background": "#323232"
+        },
+        {
+          "label": "背景缩略图内部",
+          "en": "Background Thumbnail Interior",
+          "rect": [
+            36.0,
+            127.33,
+            30.0,
+            22.0
+          ],
+          "background": "#FFFFFF"
+        },
+        {
+          "label": "列表空白部分",
+          "en": "Empty List Area",
+          "rect": [
+            0.67,
+            154.67,
+            305.33,
+            602.67
+          ],
+          "background": "#2B2B2B"
+        },
+        {
+          "label": "底栏",
+          "en": "Footer",
+          "rect": [
+            0.67,
+            758.67,
+            321.33,
+            24.0
+          ],
+          "background": "#323232"
+        }
+      ],
+      "ink": [
+        {
+          "label": "图层文字",
+          "en": "Layers Label",
+          "rect": [
+            10.67,
+            8.0,
+            22.0,
+            10.0
+          ],
+          "selected": true
+        },
+        {
+          "label": "通道文字",
+          "en": "Channels Label",
+          "rect": [
+            48.67,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "路径文字",
+          "en": "Paths Label",
+          "rect": [
+            88.67,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            306.67,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "像素图层筛选",
+          "en": "Pixel Layers",
+          "rect": [
+            106.0,
+            42.0,
+            13.33,
+            10.67
+          ]
+        },
+        {
+          "label": "调整图层筛选",
+          "en": "Adjustment Layers",
+          "rect": [
+            130.67,
+            41.33,
+            11.33,
+            11.33
+          ]
+        },
+        {
+          "label": "文字图层筛选",
+          "en": "Type Layers",
+          "rect": [
+            155.33,
+            42.0,
+            10.0,
+            10.67
+          ]
+        },
+        {
+          "label": "形状图层筛选",
+          "en": "Shape Layers",
+          "rect": [
+            178.67,
+            41.33,
+            12.0,
+            12.0
+          ]
+        },
+        {
+          "label": "智能对象筛选",
+          "en": "Smart Objects",
+          "rect": [
+            204.0,
+            41.33,
+            10.67,
+            12.67
+          ]
+        },
+        {
+          "label": "筛选开关",
+          "en": "Layer Filter Switch",
+          "rect": [
+            231.33,
+            38.67,
+            8.67,
+            18.0
+          ]
+        },
+        {
+          "label": "锁定透明像素",
+          "en": "Lock Transparent Pixels",
+          "rect": [
+            44.67,
+            99.33,
+            12.0,
+            12.0
+          ]
+        },
+        {
+          "label": "锁定图像像素",
+          "en": "Lock Image Pixels",
+          "rect": [
+            66.67,
+            98.67,
+            13.33,
+            14.0
+          ]
+        },
+        {
+          "label": "锁定位置",
+          "en": "Lock Position",
+          "rect": [
+            87.33,
+            98.67,
+            13.33,
+            13.33
+          ]
+        },
+        {
+          "label": "防止画板自动嵌套",
+          "en": "Prevent Auto-Nesting into Artboards",
+          "rect": [
+            109.33,
+            98.67,
+            14.67,
+            12.67
+          ]
+        },
+        {
+          "label": "全部锁定",
+          "en": "Lock All",
+          "rect": [
+            133.33,
+            99.33,
+            10.67,
+            12.0
+          ]
+        },
+        {
+          "label": "不透明度输入和下拉",
+          "en": "Opacity Field and Arrow",
+          "rect": [
+            185.33,
+            67.33,
+            54.0,
+            18.67
+          ]
+        },
+        {
+          "label": "填充输入和下拉",
+          "en": "Fill Field and Arrow",
+          "rect": [
+            185.33,
+            96.0,
+            54.0,
+            18.67
+          ]
+        },
+        {
+          "label": "眼睛",
+          "en": "Visibility",
+          "rect": [
+            10.0,
+            135.33,
+            13.33,
+            8.0
+          ]
+        },
+        {
+          "label": "背景缩略图含框",
+          "en": "Background Thumbnail",
+          "rect": [
+            34.67,
+            126.67,
+            32.0,
+            24.0
+          ]
+        },
+        {
+          "label": "背景名称",
+          "en": "Background Name",
+          "rect": [
+            76.67,
+            132.67,
+            23.33,
+            11.33
+          ]
+        },
+        {
+          "label": "背景锁",
+          "en": "Background Lock",
+          "rect": [
+            280.0,
+            132.67,
             10.67,
             12.0
           ]
@@ -333,7 +662,8 @@
             16.0,
             635.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Scroll Bar"
         },
         {
           "kind": "Edit",
@@ -349,7 +679,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Fill",
+          "display": "100%"
         },
         {
           "kind": "Static",
@@ -365,7 +697,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Fill"
         },
         {
           "kind": "Static",
@@ -381,7 +714,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Lock"
         },
         {
           "kind": "Edit",
@@ -397,7 +731,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Opacity",
+          "display": "100%"
         },
         {
           "kind": "Static",
@@ -413,7 +749,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Opacity"
         },
         {
           "kind": "ComboBox",
@@ -424,7 +761,10 @@
             118.67,
             21.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Blend Mode",
+          "display": "正常",
+          "displayEn": "Normal"
         },
         {
           "kind": "ComboBox",
@@ -435,7 +775,10 @@
             86.67,
             21.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Filter By",
+          "display": "类型",
+          "displayEn": "Kind"
         }
       ],
       "frequentColors": [
@@ -483,7 +826,8 @@
             766.67,
             14.0,
             7.33
-          ]
+          ],
+          "en": "Link"
         },
         {
           "label": "样式",
@@ -492,7 +836,8 @@
             764.0,
             14.67,
             14.0
-          ]
+          ],
+          "en": "Layer Style"
         },
         {
           "label": "蒙版",
@@ -501,7 +846,8 @@
             764.67,
             12.67,
             10.0
-          ]
+          ],
+          "en": "Mask"
         },
         {
           "label": "填充或调整",
@@ -510,7 +856,8 @@
             764.0,
             14.67,
             14.0
-          ]
+          ],
+          "en": "Fill or Adjustment"
         },
         {
           "label": "组",
@@ -519,7 +866,8 @@
             764.67,
             12.0,
             10.67
-          ]
+          ],
+          "en": "Group"
         },
         {
           "label": "新建",
@@ -528,13 +876,323 @@
             764.0,
             11.33,
             12.0
-          ]
+          ],
+          "en": "New"
         },
         {
           "label": "删除",
           "rect": [
             222.67,
             764.0,
+            10.67,
+            12.0
+          ],
+          "en": "Delete"
+        }
+      ],
+      "containers": [
+        {
+          "label": "图层标签底色",
+          "en": "Layers Tab Background",
+          "rect": [
+            1.33,
+            1.33,
+            38.67,
+            26.67
+          ],
+          "background": "#323232",
+          "selected": true
+        },
+        {
+          "label": "通道标签底色",
+          "en": "Channels Tab Background",
+          "rect": [
+            41.33,
+            1.33,
+            37.33,
+            26.67
+          ],
+          "background": "#262626",
+          "selected": false
+        },
+        {
+          "label": "路径标签底色",
+          "en": "Paths Tab Background",
+          "rect": [
+            80.0,
+            1.33,
+            38.67,
+            26.67
+          ],
+          "background": "#262626",
+          "selected": false
+        },
+        {
+          "label": "背景层高亮",
+          "en": "Background Layer Highlight",
+          "rect": [
+            30.67,
+            122.0,
+            215.33,
+            32.67
+          ],
+          "background": "#4A4A4A"
+        },
+        {
+          "label": "可见性列",
+          "en": "Visibility Column",
+          "rect": [
+            0.67,
+            122.0,
+            29.33,
+            32.67
+          ],
+          "background": "#323232"
+        },
+        {
+          "label": "背景缩略图内部",
+          "en": "Background Thumbnail Interior",
+          "rect": [
+            36.0,
+            127.33,
+            30.0,
+            22.0
+          ],
+          "background": "#FFFFFF"
+        },
+        {
+          "label": "列表空白部分",
+          "en": "Empty List Area",
+          "rect": [
+            0.67,
+            154.67,
+            245.33,
+            602.67
+          ],
+          "background": "#2B2B2B"
+        },
+        {
+          "label": "底栏",
+          "en": "Footer",
+          "rect": [
+            0.67,
+            758.67,
+            261.33,
+            24.0
+          ],
+          "background": "#323232"
+        }
+      ],
+      "ink": [
+        {
+          "label": "图层文字",
+          "en": "Layers Label",
+          "rect": [
+            10.67,
+            8.0,
+            22.0,
+            10.0
+          ],
+          "selected": true
+        },
+        {
+          "label": "通道文字",
+          "en": "Channels Label",
+          "rect": [
+            48.67,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "路径文字",
+          "en": "Paths Label",
+          "rect": [
+            88.67,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            246.67,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "像素图层筛选",
+          "en": "Pixel Layers",
+          "rect": [
+            106.0,
+            42.0,
+            13.33,
+            10.67
+          ]
+        },
+        {
+          "label": "调整图层筛选",
+          "en": "Adjustment Layers",
+          "rect": [
+            130.67,
+            41.33,
+            11.33,
+            11.33
+          ]
+        },
+        {
+          "label": "文字图层筛选",
+          "en": "Type Layers",
+          "rect": [
+            155.33,
+            42.0,
+            10.0,
+            10.67
+          ]
+        },
+        {
+          "label": "形状图层筛选",
+          "en": "Shape Layers",
+          "rect": [
+            178.67,
+            41.33,
+            12.0,
+            12.0
+          ]
+        },
+        {
+          "label": "智能对象筛选",
+          "en": "Smart Objects",
+          "rect": [
+            204.0,
+            41.33,
+            10.67,
+            12.67
+          ]
+        },
+        {
+          "label": "筛选开关",
+          "en": "Layer Filter Switch",
+          "rect": [
+            231.33,
+            38.67,
+            8.67,
+            18.0
+          ]
+        },
+        {
+          "label": "锁定透明像素",
+          "en": "Lock Transparent Pixels",
+          "rect": [
+            44.67,
+            99.33,
+            12.0,
+            12.0
+          ]
+        },
+        {
+          "label": "锁定图像像素",
+          "en": "Lock Image Pixels",
+          "rect": [
+            66.67,
+            98.67,
+            13.33,
+            14.0
+          ]
+        },
+        {
+          "label": "锁定位置",
+          "en": "Lock Position",
+          "rect": [
+            87.33,
+            98.67,
+            13.33,
+            13.33
+          ]
+        },
+        {
+          "label": "防止画板自动嵌套",
+          "en": "Prevent Auto-Nesting into Artboards",
+          "rect": [
+            109.33,
+            98.67,
+            14.67,
+            12.67
+          ]
+        },
+        {
+          "label": "全部锁定",
+          "en": "Lock All",
+          "rect": [
+            133.33,
+            99.33,
+            10.67,
+            12.0
+          ]
+        },
+        {
+          "label": "不透明度输入和下拉",
+          "en": "Opacity Field and Arrow",
+          "rect": [
+            185.33,
+            67.33,
+            54.0,
+            18.67
+          ]
+        },
+        {
+          "label": "填充输入和下拉",
+          "en": "Fill Field and Arrow",
+          "rect": [
+            185.33,
+            96.0,
+            54.0,
+            18.67
+          ]
+        },
+        {
+          "label": "眼睛",
+          "en": "Visibility",
+          "rect": [
+            10.0,
+            135.33,
+            13.33,
+            8.0
+          ]
+        },
+        {
+          "label": "背景缩略图含框",
+          "en": "Background Thumbnail",
+          "rect": [
+            34.67,
+            126.67,
+            32.0,
+            24.0
+          ]
+        },
+        {
+          "label": "背景名称",
+          "en": "Background Name",
+          "rect": [
+            76.67,
+            132.67,
+            23.33,
+            11.33
+          ]
+        },
+        {
+          "label": "背景锁",
+          "en": "Background Lock",
+          "rect": [
+            220.0,
+            132.67,
             10.67,
             12.0
           ]
@@ -560,7 +1218,8 @@
             16.0,
             635.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Scroll Bar"
         },
         {
           "kind": "Edit",
@@ -576,7 +1235,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Fill",
+          "display": "100%"
         },
         {
           "kind": "Static",
@@ -592,7 +1253,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Fill"
         },
         {
           "kind": "Static",
@@ -608,7 +1270,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Lock"
         },
         {
           "kind": "Edit",
@@ -624,7 +1287,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Opacity",
+          "display": "100%"
         },
         {
           "kind": "Static",
@@ -640,7 +1305,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Opacity"
         },
         {
           "kind": "ComboBox",
@@ -651,7 +1317,10 @@
             118.67,
             21.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Blend Mode",
+          "display": "正常",
+          "displayEn": "Normal"
         },
         {
           "kind": "ComboBox",
@@ -662,7 +1331,10 @@
             86.67,
             21.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Filter By",
+          "display": "类型",
+          "displayEn": "Kind"
         }
       ],
       "frequentColors": [
@@ -710,7 +1382,8 @@
             766.67,
             14.0,
             7.33
-          ]
+          ],
+          "en": "Link"
         },
         {
           "label": "样式",
@@ -719,7 +1392,8 @@
             764.0,
             14.67,
             14.0
-          ]
+          ],
+          "en": "Layer Style"
         },
         {
           "label": "蒙版",
@@ -728,7 +1402,8 @@
             764.67,
             12.67,
             10.0
-          ]
+          ],
+          "en": "Mask"
         },
         {
           "label": "填充或调整",
@@ -737,7 +1412,8 @@
             764.0,
             14.67,
             14.0
-          ]
+          ],
+          "en": "Fill or Adjustment"
         },
         {
           "label": "组",
@@ -746,7 +1422,8 @@
             764.67,
             12.0,
             10.67
-          ]
+          ],
+          "en": "Group"
         },
         {
           "label": "新建",
@@ -755,13 +1432,323 @@
             764.0,
             11.33,
             12.0
-          ]
+          ],
+          "en": "New"
         },
         {
           "label": "删除",
           "rect": [
             524.67,
             764.0,
+            10.67,
+            12.0
+          ],
+          "en": "Delete"
+        }
+      ],
+      "containers": [
+        {
+          "label": "图层标签底色",
+          "en": "Layers Tab Background",
+          "rect": [
+            1.33,
+            1.33,
+            38.67,
+            26.67
+          ],
+          "background": "#323232",
+          "selected": true
+        },
+        {
+          "label": "通道标签底色",
+          "en": "Channels Tab Background",
+          "rect": [
+            41.33,
+            1.33,
+            37.33,
+            26.67
+          ],
+          "background": "#262626",
+          "selected": false
+        },
+        {
+          "label": "路径标签底色",
+          "en": "Paths Tab Background",
+          "rect": [
+            80.0,
+            1.33,
+            38.67,
+            26.67
+          ],
+          "background": "#262626",
+          "selected": false
+        },
+        {
+          "label": "背景层高亮",
+          "en": "Background Layer Highlight",
+          "rect": [
+            30.67,
+            122.0,
+            517.33,
+            32.67
+          ],
+          "background": "#4A4A4A"
+        },
+        {
+          "label": "可见性列",
+          "en": "Visibility Column",
+          "rect": [
+            0.67,
+            122.0,
+            29.33,
+            32.67
+          ],
+          "background": "#323232"
+        },
+        {
+          "label": "背景缩略图内部",
+          "en": "Background Thumbnail Interior",
+          "rect": [
+            36.0,
+            127.33,
+            30.0,
+            22.0
+          ],
+          "background": "#FFFFFF"
+        },
+        {
+          "label": "列表空白部分",
+          "en": "Empty List Area",
+          "rect": [
+            0.67,
+            154.67,
+            547.33,
+            602.67
+          ],
+          "background": "#2B2B2B"
+        },
+        {
+          "label": "底栏",
+          "en": "Footer",
+          "rect": [
+            0.67,
+            758.67,
+            563.33,
+            24.0
+          ],
+          "background": "#323232"
+        }
+      ],
+      "ink": [
+        {
+          "label": "图层文字",
+          "en": "Layers Label",
+          "rect": [
+            10.67,
+            8.0,
+            22.0,
+            10.0
+          ],
+          "selected": true
+        },
+        {
+          "label": "通道文字",
+          "en": "Channels Label",
+          "rect": [
+            48.67,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "路径文字",
+          "en": "Paths Label",
+          "rect": [
+            88.67,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            548.67,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "像素图层筛选",
+          "en": "Pixel Layers",
+          "rect": [
+            106.0,
+            42.0,
+            13.33,
+            10.67
+          ]
+        },
+        {
+          "label": "调整图层筛选",
+          "en": "Adjustment Layers",
+          "rect": [
+            130.67,
+            41.33,
+            11.33,
+            11.33
+          ]
+        },
+        {
+          "label": "文字图层筛选",
+          "en": "Type Layers",
+          "rect": [
+            155.33,
+            42.0,
+            10.0,
+            10.67
+          ]
+        },
+        {
+          "label": "形状图层筛选",
+          "en": "Shape Layers",
+          "rect": [
+            178.67,
+            41.33,
+            12.0,
+            12.0
+          ]
+        },
+        {
+          "label": "智能对象筛选",
+          "en": "Smart Objects",
+          "rect": [
+            204.0,
+            41.33,
+            10.67,
+            12.67
+          ]
+        },
+        {
+          "label": "筛选开关",
+          "en": "Layer Filter Switch",
+          "rect": [
+            231.33,
+            38.67,
+            8.67,
+            18.0
+          ]
+        },
+        {
+          "label": "锁定透明像素",
+          "en": "Lock Transparent Pixels",
+          "rect": [
+            44.67,
+            99.33,
+            12.0,
+            12.0
+          ]
+        },
+        {
+          "label": "锁定图像像素",
+          "en": "Lock Image Pixels",
+          "rect": [
+            66.67,
+            98.67,
+            13.33,
+            14.0
+          ]
+        },
+        {
+          "label": "锁定位置",
+          "en": "Lock Position",
+          "rect": [
+            87.33,
+            98.67,
+            13.33,
+            13.33
+          ]
+        },
+        {
+          "label": "防止画板自动嵌套",
+          "en": "Prevent Auto-Nesting into Artboards",
+          "rect": [
+            109.33,
+            98.67,
+            14.67,
+            12.67
+          ]
+        },
+        {
+          "label": "全部锁定",
+          "en": "Lock All",
+          "rect": [
+            133.33,
+            99.33,
+            10.67,
+            12.0
+          ]
+        },
+        {
+          "label": "不透明度输入和下拉",
+          "en": "Opacity Field and Arrow",
+          "rect": [
+            185.33,
+            67.33,
+            54.0,
+            18.67
+          ]
+        },
+        {
+          "label": "填充输入和下拉",
+          "en": "Fill Field and Arrow",
+          "rect": [
+            185.33,
+            96.0,
+            54.0,
+            18.67
+          ]
+        },
+        {
+          "label": "眼睛",
+          "en": "Visibility",
+          "rect": [
+            10.0,
+            135.33,
+            13.33,
+            8.0
+          ]
+        },
+        {
+          "label": "背景缩略图含框",
+          "en": "Background Thumbnail",
+          "rect": [
+            34.67,
+            126.67,
+            32.0,
+            24.0
+          ]
+        },
+        {
+          "label": "背景名称",
+          "en": "Background Name",
+          "rect": [
+            76.67,
+            132.67,
+            23.33,
+            11.33
+          ]
+        },
+        {
+          "label": "背景锁",
+          "en": "Background Lock",
+          "rect": [
+            521.33,
+            132.67,
             10.67,
             12.0
           ]
