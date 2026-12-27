@@ -51,6 +51,17 @@
       "action": "单击组右边缘向左 12 px、顶边向下 14.67 px 处",
       "result": "显示 17 项。弹层折算 143.33 × 399.33 px。按 Esc 收起。",
       "screenshot": "patterns-menu.png"
+    },
+    {
+      "id": "PS-PATTERNS-005",
+      "covers": [
+        "ps:panel/static.patterns",
+        "ps:menu/window-7767"
+      ],
+      "start": "普通像素层 A，无选区，图案在前",
+      "action": "单击面板菜单按钮 (3822, 134)",
+      "result": "共 17 项，灰显 3 项，另有 6 条分隔线。",
+      "screenshot": "popup-patterns.png"
     }
   ],
   "layout": [
@@ -385,6 +396,578 @@
             12.0
           ]
         }
+      ]
+    },
+    {
+      "sizePx": [
+        215,
+        599
+      ],
+      "size": [
+        143.33,
+        399.33
+      ],
+      "origin": [
+        2416.67,
+        90.0
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 3200,
+          "label": "新建图案预设",
+          "en": "New Pattern Preset",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-270"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1543,
+          "label": "新建图案组",
+          "en": "New Pattern Group",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-271"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            43.33,
+            139.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            50.67,
+            139.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 3296,
+          "label": "重命名图案",
+          "en": "Rename Pattern",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-272"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            71.33,
+            139.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 3297,
+          "label": "删除图案",
+          "en": "Delete Pattern",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-273"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            92.0,
+            139.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            99.33,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 2484,
+          "label": "仅文本",
+          "en": "Text Only",
+          "submenu": false,
+          "shortcutRef": "panels-274"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            120.0,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 2487,
+          "label": "小缩览图",
+          "en": "Small Thumbnail",
+          "submenu": false,
+          "shortcutRef": "panels-275"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            140.67,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "nativeCommand": 2485,
+          "label": "大缩览图",
+          "en": "Large Thumbnail",
+          "submenu": false,
+          "shortcutRef": "panels-276"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            161.33,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 2488,
+          "label": "小列表",
+          "en": "Small List",
+          "submenu": false,
+          "shortcutRef": "panels-277"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            182.0,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 2486,
+          "label": "大列表",
+          "en": "Large List",
+          "submenu": false,
+          "shortcutRef": "panels-278"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            202.67,
+            139.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            210.0,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "nativeCommand": 7779,
+          "label": "显示搜索栏",
+          "en": "Show Search Bar",
+          "submenu": false,
+          "shortcutRef": "panels-279"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            230.67,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "nativeCommand": 7768,
+          "label": "显示最近使用的项目",
+          "en": "Show Recent Items",
+          "submenu": false,
+          "shortcutRef": "panels-280"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            251.33,
+            139.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            258.67,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 3226,
+          "label": "追加默认图案",
+          "en": "Append Default Patterns",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-281"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            279.33,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 3228,
+          "label": "导入图案",
+          "en": "Import Patterns",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-282"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            300.0,
+            139.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 3229,
+          "label": "导出所选图案",
+          "en": "Export Selected Patterns",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-283"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            320.67,
+            139.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            328.0,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 3199,
+          "label": "旧版图案及其他",
+          "en": "Legacy Patterns and More",
+          "submenu": false,
+          "shortcutRef": "panels-284"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            348.67,
+            139.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            356.0,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 7769,
+          "label": "关闭",
+          "en": "Close",
+          "submenu": false,
+          "shortcutRef": "panels-285"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            376.67,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 7770,
+          "label": "关闭选项卡组",
+          "en": "Close Tab Group",
+          "submenu": false,
+          "shortcutRef": "panels-286"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            18.67,
+            6.0,
+            79.33,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            18.67,
+            27.33,
+            67.33,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            2.0,
+            46.0,
+            139.33,
+            1.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            19.33,
+            55.33,
+            66.67,
+            11.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            18.67,
+            76.0,
+            55.33,
+            11.33
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            2.0,
+            95.33,
+            139.33,
+            0.67
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            19.33,
+            103.33,
+            36.0,
+            12.67
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            19.33,
+            123.33,
+            48.0,
+            12.0
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            7.33,
+            144.67,
+            60.0,
+            12.0
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            19.33,
+            166.0,
+            36.0,
+            11.33
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            19.33,
+            186.0,
+            36.0,
+            11.33
+          ]
+        },
+        {
+          "index": 11,
+          "rect": [
+            2.0,
+            206.0,
+            139.33,
+            1.33
+          ]
+        },
+        {
+          "index": 12,
+          "rect": [
+            7.33,
+            213.33,
+            72.67,
+            12.0
+          ]
+        },
+        {
+          "index": 13,
+          "rect": [
+            7.33,
+            235.33,
+            118.67,
+            11.33
+          ]
+        },
+        {
+          "index": 14,
+          "rect": [
+            2.0,
+            254.0,
+            139.33,
+            1.33
+          ]
+        },
+        {
+          "index": 15,
+          "rect": [
+            19.33,
+            263.33,
+            78.67,
+            11.33
+          ]
+        },
+        {
+          "index": 16,
+          "rect": [
+            19.33,
+            284.0,
+            54.67,
+            11.33
+          ]
+        },
+        {
+          "index": 17,
+          "rect": [
+            19.33,
+            304.0,
+            78.67,
+            11.33
+          ]
+        },
+        {
+          "index": 18,
+          "rect": [
+            2.0,
+            324.0,
+            139.33,
+            1.33
+          ]
+        },
+        {
+          "index": 19,
+          "rect": [
+            20.0,
+            332.0,
+            83.33,
+            11.33
+          ]
+        },
+        {
+          "index": 20,
+          "rect": [
+            2.0,
+            352.0,
+            139.33,
+            1.33
+          ]
+        },
+        {
+          "index": 21,
+          "rect": [
+            19.33,
+            360.0,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 22,
+          "rect": [
+            19.33,
+            381.33,
+            72.67,
+            11.33
+          ]
+        }
+      ],
+      "case": "PS-PATTERNS-005",
+      "screenshot": "popup-patterns.png",
+      "originPx": [
+        3625,
+        135
+      ],
+      "frequentColors": [
+        "#F0F0F0",
+        "#000000",
+        "#C0C0C0",
+        "#A0A0A0",
+        "#6D6D6D",
+        "#CE8736"
       ]
     }
   ],
