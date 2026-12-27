@@ -1,6 +1,7 @@
 # The export page (docs/reference/pr/interaction/export-media.md, 2026-12-27): destinations,
 # settings, preview. The queue behind it is the one all programs share. Only what a format is called
-# was read, but for H.264 and Waveform Audio. English names of controls were not measured.
+# was read, but for H.264 and Waveform Audio. English names of controls were not measured. Of the
+# formats, presets and rates only those are offered that are made (`export.rs`).
 
 panel pr.export "Export" "导出" wide=1500
   row
@@ -13,6 +14,7 @@ panel pr.export "Export" "导出" wide=1500
       text file_name "File Name" "文件名" wide=295
       row "Location" "位置"
         button location "Choose Location..." "选择位置..."
+      note place "Location" "位置"
       row "Preset" "预设"
         choice preset "Preset" "预设" bare wide=295
           - match_high "Match Source - Adaptive High Bitrate" "匹配源 - 自适应高比特率"

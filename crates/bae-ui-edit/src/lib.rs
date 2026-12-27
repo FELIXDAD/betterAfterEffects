@@ -10,6 +10,7 @@ mod controls;
 mod craft;
 mod dialogs;
 mod effects;
+mod export;
 mod face;
 pub mod habits;
 mod markers;
@@ -86,8 +87,18 @@ impl AppModule for EditUiModule {
                 }
             }
         });
+        let kit = monitor::Kit {
+            sources: app.registry::<dyn bae_render::SourceProvider>(),
+            effects: app.registry::<dyn bae_render::Effect>(),
+        };
+        let exports = export::Exports::new(session.clone(), kit.clone());
+        bae_ui::i18n::register(export::ZH);
         let own = habits.panels.iter().map(|(id, _)| *id).collect();
-        windows::register(app, habits, &own, &session);
+        windows::register(app, habits, &own, &session, &exports);
+        let shown: Arc<dyn bae_ui::DialogHost> = Arc::new(exports);
+        if let Err(error) = app.register_arc::<dyn bae_ui::DialogHost>("edit.export", shown) {
+            debug_assert!(false, "the exporter: {error}");
+        }
         bae_ui::i18n::register(bae_ui_panels::project::ZH);
         bae_ui::i18n::register(bae_ui_panels::values::ZH);
         let sequences = std::sync::Arc::new(project::Sequences);
@@ -95,10 +106,6 @@ impl AppModule for EditUiModule {
             debug_assert!(false, "sequences as items: {error}");
         }
         let kinds = app.registry::<dyn ItemKind>();
-        let kit = monitor::Kit {
-            sources: app.registry::<dyn bae_render::SourceProvider>(),
-            effects: app.registry::<dyn bae_render::Effect>(),
-        };
         let lists = effects::Lists {
             effects: app.registry(),
             transitions: app.registry(),

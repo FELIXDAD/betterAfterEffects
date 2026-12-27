@@ -1,0 +1,967 @@
+//! The export page (`windows/panels-export.txt`): what is in front in the timeline becomes one file,
+//! made on a thread of its own while a window says how far it is. One at a time; the queue that all
+//! programs share comes in its place once there is one.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use bae_app::Resources;
+use bae_gpu::GpuContext;
+use bae_model::{AssetFile, FrameRate, PrimPath, PrimType, Stage, Time, TimeRange};
+use bae_render::export::{
+    AudioOutput, ExportFormat, ExportJob, ExportReport, ExportResize, ExportSettings,
+    ExportedFrame, export_frames,
+};
+use bae_render::{
+    AnimEvaluator, AssetFiles, RenderError, RenderPurpose, RenderRequest, Renderer, RendererConfig,
+};
+use bae_ui::files::{ProjectFile, SaveRequest, SharedFilePicker};
+use bae_ui::{PanelContext, tr};
+use bae_ui_panels::table::{Is, Part, Side, Step, Value, Values, Window};
+use egui::Ui;
+
+use crate::monitor::Kit;
+use crate::session::{EditSession, SharedEdit};
+use crate::timecode::timecode;
+
+/// The panel of the table.
+pub(crate) const PAGE: &str = "pr.export";
+
+/// The formats there are: what the table calls them, and what is written.
+const FORMATS: [(&str, &str, ExportFormat); 4] = [
+    ("h264", "H.264", ExportFormat::H264),
+    ("hevc", "HEVC (H.265)", ExportFormat::Hevc),
+    (
+        "quicktime",
+        "QuickTime (ProRes 422)",
+        ExportFormat::ProRes422,
+    ),
+    ("wave", "Waveform Audio", ExportFormat::Wav),
+];
+
+/// Whether this computer can write it.
+fn is_there(format: ExportFormat) -> bool {
+    #[cfg(windows)]
+    {
+        use bae_media::VideoCodec;
+        use bae_media::media_foundation::encoder_available;
+        match format {
+            ExportFormat::H264 => encoder_available(VideoCodec::H264),
+            ExportFormat::Hevc => encoder_available(VideoCodec::Hevc),
+            _ => format == ExportFormat::Wav,
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        format == ExportFormat::Wav || cfg!(target_os = "macos")
+    }
+}
+
+/// The sequence in front, and what of it is exported.
+struct Of {
+    path: PrimPath,
+    name: String,
+    size: [u32; 2],
+    rate: FrameRate,
+    range: TimeRange,
+}
+
+impl Of {
+    fn new(session: &EditSession, values: &Values) -> Option<Self> {
+        let t = session.timeline()?;
+        let s = &t.sequence;
+        let whole = TimeRange::new(Time::ZERO, t.duration());
+        let some = |from: Option<Time>, to: Option<Time>| {
+            let to = to.unwrap_or(whole.end).min(whole.end);
+            TimeRange::new(from.unwrap_or(Time::ZERO), to)
+        };
+        let range = match text(values, "range") {
+            "marks" => some(s.mark_in, s.mark_out),
+            "work_area" => some(s.work_in, s.work_out),
+            _ => whole,
+        };
+        Some(Of {
+            path: s.path.clone(),
+            name: s.name.clone(),
+            size: s.size,
+            rate: s.frame_rate,
+            range,
+        })
+    }
+}
+
+fn text<'v>(values: &'v Values, id: &str) -> &'v str {
+    values.get(id).and_then(Value::text).unwrap_or_default()
+}
+
+fn number(values: &Values, id: &str) -> f64 {
+    values.get(id).and_then(Value::number).unwrap_or(0.0)
+}
+
+fn on(values: &Values, id: &str) -> bool {
+    values.get(id) == Some(&Value::On(true))
+}
+
+/// What the page says to write.
+#[derive(Clone, Debug, PartialEq)]
+struct Wish {
+    format: ExportFormat,
+    size: [u32; 2],
+    rate: FrameRate,
+    bit_rate: Option<u64>,
+    /// How often a second, how many bits and how many channels; `None`: no sound.
+    sound: Option<(u32, u16, u16)>,
+}
+
+impl Wish {
+    fn of(values: &Values, of: &Of) -> Self {
+        let format = FORMATS.iter().find(|f| f.0 == text(values, "format"));
+        let format = format.map_or(ExportFormat::H264, |f| f.2);
+        let size = match on(values, "match_size") {
+            true => of.size,
+            false => ["width", "height"].map(|side| number(values, side).max(2.0) as u32),
+        };
+        let rate = match on(values, "match_rate") {
+            true => of.rate,
+            false => rate_of(number(values, "rate")),
+        };
+        let bits = match text(values, "sample_size") {
+            "24" => 24,
+            "32" | "float" => 32,
+            _ => 16,
+        };
+        let hertz = text(values, "sample_rate").parse().unwrap_or(48_000);
+        let channels = if text(values, "channels") == "mono" {
+            1
+        } else {
+            2
+        };
+        let is_sound = format == ExportFormat::Wav;
+        let bit_rate = match text(values, "preset") {
+            "" | "custom" => number(values, "bitrate").max(0.19),
+            preset => usual_rate(preset, size, rate),
+        };
+        Wish {
+            format,
+            size,
+            rate,
+            bit_rate: matches!(format, ExportFormat::H264 | ExportFormat::Hevc)
+                .then_some((bit_rate * 1e6) as u64),
+            sound: (is_sound || on(values, "audio_on")).then_some((hertz, bits, channels)),
+        }
+    }
+
+    fn settings(&self, of: &Of, file: &Path) -> ExportSettings {
+        let mut settings = ExportSettings::new(self.format, file);
+        settings.bit_rate = self.bit_rate;
+        settings.resize = (self.size != of.size).then_some(ExportResize {
+            size: self.size,
+            high_quality: true,
+        });
+        match self.sound {
+            Some((rate, bits, channels)) => {
+                settings.audio.output = AudioOutput::On;
+                (settings.audio.rate, settings.audio.bits) = (rate, bits);
+                settings.audio.channels = channels;
+            }
+            None => settings.audio.output = AudioOutput::Off,
+        }
+        settings
+    }
+
+    /// When each picture is: from the beginning of what is exported on.
+    fn times(&self, of: &Of) -> Vec<(Option<i64>, Time)> {
+        let long = (of.range.end - of.range.start).max(Time::ZERO);
+        let frames = self
+            .rate
+            .time_to_frame(long + self.rate.frame_duration() - Time(1));
+        let at = |n| of.range.start + self.rate.frame_to_time(n);
+        let same = self.rate == of.rate;
+        let named = |n| (same.then(|| of.rate.time_to_frame(at(n))), at(n));
+        (0..frames).map(named).collect()
+    }
+}
+
+/// 23.976 and its like are what they mean.
+fn rate_of(fps: f64) -> FrameRate {
+    let near = (fps * 1.001).round();
+    let whole = fps.round();
+    if (fps - whole).abs() > 1e-6 && (fps * 1.001 - near).abs() < 0.01 {
+        return FrameRate {
+            num: near as u32 * 1000,
+            den: 1001,
+        };
+    }
+    FrameRate {
+        num: (fps.clamp(1.0, 240.0) * 1000.0).round() as u32,
+        den: 1000,
+    }
+}
+
+/// How many millions of bits a second a picture so large gets.
+fn usual_rate(preset: &str, size: [u32; 2], rate: FrameRate) -> f64 {
+    let pixels = f64::from(size[0]) * f64::from(size[1]) * rate.as_f64();
+    let each = match preset {
+        "match_medium" => 0.1,
+        "match_low" => 0.05,
+        _ => 0.2,
+    };
+    ((pixels * each / 1e6) * 100.0)
+        .round()
+        .clamp(50.0, 30_000.0)
+        / 100.0
+}
+
+/// As a file can be called on every computer.
+fn file_name(name: &str) -> String {
+    let good = |c: char| !(c.is_control() || r#"<>:"/\|?*"#.contains(c));
+    let name: String = name.chars().filter(|c| good(*c)).collect();
+    let name = name.trim().trim_end_matches('.');
+    match name.is_empty() {
+        true => "Untitled".to_owned(),
+        false => name.to_owned(),
+    }
+}
+
+/// `folder/name.ext`, with a number behind it where there is one already.
+fn free(folder: &Path, name: &str, ext: &str) -> PathBuf {
+    let more = (2..).map(|n| folder.join(format!("{name}_{n}.{ext}")));
+    let mut all = std::iter::once(folder.join(format!("{name}.{ext}"))).chain(more);
+    all.find(|p| !p.exists()).expect("there is no end of them")
+}
+
+/// Where films go while nobody says: beside the project, else where the computer keeps them.
+fn usual_folder(resources: &Resources) -> PathBuf {
+    let project = resources.get::<ProjectFile>().and_then(|p| p.get());
+    let beside = project.and_then(|p| Some(p.parent()?.to_owned()));
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"));
+    let home = home.map(PathBuf::from);
+    let films = ["Videos", "Movies"].into_iter();
+    let films = films.filter_map(|f| Some(home.as_ref()?.join(f)));
+    let mut all = beside.into_iter().chain(films).chain(home.clone());
+    all.find(|p| p.is_dir()).unwrap_or_else(std::env::temp_dir)
+}
+
+/// A file of the project that would be written over.
+fn is_used(stage: &Stage, file: &Path) -> bool {
+    let real = |p: &Path| std::fs::canonicalize(p).ok();
+    let Some(file) = real(file) else {
+        return false;
+    };
+    let all = stage.prims_of(&PrimType::ASSET);
+    all.iter().any(|item| {
+        let own = stage.prim(item).and_then(|v| AssetFile::from_prim(&v));
+        own.is_some_and(|own| {
+            let own = bae_model::asset::known(&own.original);
+            real(Path::new(&*own)).as_ref() == Some(&file)
+        })
+    })
+}
+
+/// How a file came out.
+#[derive(Clone, Debug, PartialEq)]
+enum End {
+    /// It is there; what is not in it as it should be.
+    Made(Vec<String>),
+    Stopped,
+    Failed(String),
+}
+
+/// A file that is made now, or was.
+struct Running {
+    file: PathBuf,
+    frames: usize,
+    done: Arc<AtomicUsize>,
+    stop: Arc<AtomicBool>,
+    began: Instant,
+    end: Arc<Mutex<Option<End>>>,
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+    }
+}
+
+/// The exporter: of the page, and of the window that says how far it is.
+#[derive(Clone)]
+pub(crate) struct Exports {
+    session: SharedEdit,
+    kit: Kit,
+    running: Arc<Mutex<Option<Running>>>,
+}
+
+/// All a thread needs.
+struct Order {
+    read: Box<dyn FnOnce() -> bae_model::Result<Stage> + Send>,
+    gpu: Arc<GpuContext>,
+    kit: Kit,
+    project: Option<PathBuf>,
+    of: Of,
+    wish: Wish,
+    file: PathBuf,
+}
+
+impl Order {
+    /// Under another name first: what has the file's name is whole.
+    fn run(self, stop: &Arc<AtomicBool>, done: &AtomicUsize) -> End {
+        let ext = self.wish.format.extension();
+        let name = self.file.file_stem().unwrap_or_default().to_string_lossy();
+        let part = self.file.with_file_name(format!(".{name}.part.{ext}"));
+        let file = self.file.clone();
+        let written = self.write(&part, stop, done);
+        let whole = matches!(&written, Ok(report) if !report.stopped);
+        if !whole || stop.load(Ordering::Acquire) {
+            _ = std::fs::remove_file(&part);
+            return match written {
+                Err(why) if !stop.load(Ordering::Acquire) => End::Failed(why),
+                _ => End::Stopped,
+            };
+        }
+        if let Err(why) = std::fs::rename(&part, &file) {
+            return End::Failed(format!("{}: {why}", part.display()));
+        }
+        End::Made(written.map(|report| left_out(&report)).unwrap_or_default())
+    }
+
+    fn write(
+        self,
+        part: &Path,
+        stop: &Arc<AtomicBool>,
+        done: &AtomicUsize,
+    ) -> Result<ExportReport, String> {
+        let stage = (self.read)().map_err(|e| e.to_string())?;
+        let config = RendererConfig {
+            batch: true,
+            ..RendererConfig::default()
+        };
+        let mut renderer = Renderer::with_config(self.gpu, config);
+        // (The window gets its share of the graphics card.)
+        renderer.yield_to_ui(true);
+        for entry in self.kit.sources.snapshot().iter() {
+            renderer.providers_mut().register(entry.item().clone());
+        }
+        renderer.sync_effects(&self.kit.effects);
+        let assets = AssetFiles::open(self.project.as_deref());
+        let mut evaluator = AnimEvaluator::new(None).with_assets(assets);
+        let request = RenderRequest {
+            purpose: RenderPurpose::Final,
+            ..RenderRequest::full()
+        };
+        let times = self.wish.times(&self.of);
+        let settings = self.wish.settings(&self.of, part);
+        let job = ExportJob {
+            stage: &stage,
+            comp: &self.of.path,
+            times: &times,
+            rate: self.wish.rate,
+            request: &request,
+            settings: &settings,
+            encoders: None,
+            preview: None,
+        };
+        let mut one = |_: &ExportedFrame| {
+            done.fetch_add(1, Ordering::Relaxed);
+        };
+        export_frames(&mut renderer, &mut evaluator, &job, Some(stop), &mut one)
+            .map_err(|why| said(&why))
+    }
+}
+
+/// What of an export is not as the timeline shows it.
+fn left_out(report: &ExportReport) -> Vec<String> {
+    let films = report.failed_footage.iter();
+    let films = films.map(|f| {
+        tr("“{file}” could not be read: there are color bars in its place.")
+            .replace("{file}", &f.file)
+    });
+    let effects = report.failed_effects.iter();
+    let effects = effects.map(|e| {
+        tr("The effect “{effect}” is missing in some pictures.").replace("{effect}", &e.effect)
+    });
+    films.chain(effects).collect()
+}
+
+fn said(why: &RenderError) -> String {
+    match why {
+        RenderError::Write { path, source } => {
+            let file = path.display().to_string();
+            match source.kind() {
+                std::io::ErrorKind::StorageFull => tr("There is no room on the disk for “{file}”."),
+                std::io::ErrorKind::PermissionDenied => tr("“{file}” may not be written there."),
+                _ => return format!("{file}: {source}"),
+            }
+            .replace("{file}", &file)
+        }
+        RenderError::EncodeSize { codec, size } => {
+            tr("{codec} cannot be made as large as {size} on this computer.")
+                .replace("{codec}", codec)
+                .replace("{size}", &format!("{} × {}", size[0], size[1]))
+        }
+        why => why.to_string(),
+    }
+}
+
+impl Exports {
+    pub fn new(session: SharedEdit, kit: Kit) -> Self {
+        Exports {
+            session,
+            kit,
+            running: Arc::default(),
+        }
+    }
+
+    fn running(&self) -> MutexGuard<'_, Option<Running>> {
+        self.running.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn start(&self, cx: &mut PanelContext<'_>, of: Of, wish: Wish, file: PathBuf) {
+        let Some(gpu) = cx.resources.get::<Arc<GpuContext>>().cloned() else {
+            return cx.notice("There is no graphics card to export with.");
+        };
+        let frames = wish.times(&of).len();
+        let order = Order {
+            read: cx.stage.snapshot_reader(),
+            gpu,
+            kit: self.kit.clone(),
+            project: cx.resources.get::<ProjectFile>().and_then(|p| p.get()),
+            of,
+            wish,
+            file: file.clone(),
+        };
+        let running = Running {
+            file,
+            frames,
+            done: Arc::default(),
+            stop: Arc::default(),
+            began: Instant::now(),
+            end: Arc::default(),
+        };
+        let (done, stop, end) = (
+            running.done.clone(),
+            running.stop.clone(),
+            running.end.clone(),
+        );
+        let work = move || {
+            let how = order.run(&stop, &done);
+            *end.lock().unwrap_or_else(PoisonError::into_inner) = Some(how);
+        };
+        let thread = std::thread::Builder::new().name("export".into());
+        match thread.spawn(work) {
+            Ok(_) => *self.running() = Some(running),
+            Err(why) => cx.notice(&why.to_string()),
+        }
+    }
+}
+
+impl bae_ui::DialogHost for Exports {
+    fn is_open(&self, _: &Resources) -> bool {
+        self.running().is_some()
+    }
+
+    /// How far it is, with a button that stops it; then where the file is, or why there is none.
+    fn ui(&self, ctx: &egui::Context, _: &mut PanelContext<'_>) {
+        let mut running = self.running();
+        let Some(job) = running.as_ref() else {
+            return;
+        };
+        let ended = || {
+            let end = job.end.lock().unwrap_or_else(PoisonError::into_inner);
+            end.clone()
+        };
+        let end = ended();
+        if end == Some(End::Stopped) {
+            *running = None;
+            return;
+        }
+        let shown = egui::Modal::new(egui::Id::new("bpr.export")).show(ctx, |ui| {
+            ui.set_width(420.0);
+            match &end {
+                None => going(ui, job),
+                Some(end) => over(ui, job, end),
+            }
+        });
+        let away = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        if shown.inner || away {
+            match end {
+                None => job.stop.store(true, Ordering::Release),
+                Some(_) => *running = None,
+            }
+        }
+        ctx.request_repaint_after(Duration::from_millis(100));
+    }
+}
+
+/// `true`: it is to stop.
+fn going(ui: &mut Ui, job: &Running) -> bool {
+    let done = job.done.load(Ordering::Relaxed);
+    ui.heading(tr("Exporting"));
+    ui.label(job.file.display().to_string());
+    let part = done as f32 / job.frames.max(1) as f32;
+    ui.add(egui::ProgressBar::new(part).show_percentage());
+    let said = tr("Picture {done} of {all}")
+        .replace("{done}", &done.to_string())
+        .replace("{all}", &job.frames.to_string());
+    let gone = job.began.elapsed();
+    let left = match done >= 25 && gone > Duration::from_secs(3) {
+        true => {
+            let left =
+                gone.as_secs_f64() / done as f64 * (job.frames - done.min(job.frames)) as f64;
+            let left = left.ceil() as u64;
+            tr("about {left} left").replace("{left}", &format!("{}:{:02}", left / 60, left % 60))
+        }
+        false => String::new(),
+    };
+    ui.horizontal(|ui| {
+        ui.label(said);
+        ui.weak(left);
+    });
+    let stops = job.stop.load(Ordering::Acquire);
+    let word = if stops { "Stopping..." } else { "Cancel" };
+    ui.add_enabled(!stops, egui::Button::new(tr(word)))
+        .clicked()
+}
+
+/// `true`: it has been read.
+fn over(ui: &mut Ui, job: &Running, end: &End) -> bool {
+    match end {
+        End::Made(missing) => {
+            ui.heading(tr("Exported"));
+            ui.label(job.file.display().to_string());
+            for line in missing {
+                ui.label(line);
+            }
+        }
+        End::Failed(why) => {
+            ui.heading(tr("Not exported"));
+            ui.label(why);
+        }
+        End::Stopped => {}
+    }
+    ui.button(tr("OK")).clicked()
+}
+
+/// The page itself: what its controls say.
+pub(crate) struct Page {
+    exports: Exports,
+    values: Values,
+    /// The user's own name and place for the file; `sure`: also over one that is there.
+    name: Option<String>,
+    folder: Option<PathBuf>,
+    sure: Option<PathBuf>,
+}
+
+impl Page {
+    pub fn new(exports: Exports, window: &'static Window) -> Self {
+        let mut values = Values::new();
+        window.each(&mut |part| {
+            values.extend(part.is.clone().map(|v| (part.id, v)));
+        });
+        // (What a table does not say is its first choice.)
+        for (id, first) in [
+            ("preset", "match_high"),
+            ("range", "source"),
+            ("channels", "stereo"),
+        ] {
+            values
+                .entry(id)
+                .or_insert_with(|| Value::Text(first.into()));
+        }
+        Page {
+            exports,
+            values,
+            name: None,
+            folder: None,
+            sure: None,
+        }
+    }
+
+    fn of(&self) -> Option<Of> {
+        Of::new(&self.exports.session.lock(), &self.values)
+    }
+
+    fn format(&self) -> ExportFormat {
+        let own = FORMATS.iter().find(|f| f.0 == text(&self.values, "format"));
+        own.map_or(ExportFormat::H264, |f| f.2)
+    }
+
+    fn name(&self, of: Option<&Of>) -> String {
+        let own = self.name.clone().filter(|n| !n.trim().is_empty());
+        let usual = || of.map_or_else(String::new, |of| of.name.clone());
+        file_name(&own.unwrap_or_else(usual))
+    }
+
+    fn folder(&self, resources: &Resources) -> PathBuf {
+        let own = self.folder.clone();
+        own.unwrap_or_else(|| usual_folder(resources))
+    }
+
+    fn choose_place(&mut self, cx: &PanelContext<'_>) {
+        let of = self.of();
+        let ext = self.format().extension();
+        let request = SaveRequest {
+            title: tr("Export").to_owned(),
+            filters: vec![(ext.to_uppercase(), vec![ext.to_owned()])],
+            directory: Some(self.folder(cx.resources)),
+            file_name: format!("{}.{ext}", self.name(of.as_ref())),
+        };
+        let Some(mut file) = SharedFilePicker::save(cx.resources, &request) else {
+            return;
+        };
+        if file
+            .extension()
+            .is_none_or(|e| !e.eq_ignore_ascii_case(ext))
+        {
+            file = file.with_file_name(format!(
+                "{}.{ext}",
+                file.file_name().unwrap_or_default().to_string_lossy()
+            ));
+        }
+        self.name = file
+            .file_stem()
+            .map(|name| name.to_string_lossy().into_owned());
+        self.folder = file.parent().map(Path::to_owned);
+        // (The system's window has asked, if there is such a file.)
+        self.sure = Some(file);
+    }
+
+    fn export(&mut self, cx: &mut PanelContext<'_>) {
+        let Some(of) = self.of() else {
+            return cx.notice("No sequence is open.");
+        };
+        let wish = Wish::of(&self.values, &of);
+        if wish.times(&of).is_empty() {
+            return cx.notice("There is nothing in the sequence to export.");
+        }
+        let (folder, name) = (self.folder(cx.resources), self.name(Some(&of)));
+        let ext = wish.format.extension();
+        let wanted = folder.join(format!("{name}.{ext}"));
+        let file = match self.sure.take() == Some(wanted.clone()) {
+            true => wanted,
+            false => free(&folder, &name, ext),
+        };
+        if is_used(cx.stage, &file) {
+            return cx.notice("This file is used in the project. Choose another name.");
+        }
+        self.exports.start(cx, of, wish, file);
+    }
+
+    /// Of a control that is made: what it says. `None`: it is not.
+    fn now(&self, cx: &PanelContext<'_>, id: &str) -> Option<Is> {
+        let of = self.of();
+        let own = || self.values.get(id).cloned().map(Is::Now);
+        let of_picture = self.format() != ExportFormat::Wav;
+        let coded = matches!(self.format(), ExportFormat::H264 | ExportFormat::Hevc);
+        let when = |is: bool| match is {
+            true => own(),
+            false => Some(Is::Idle(self.values.get(id).cloned())),
+        };
+        let says = |text: String| Some(Is::Now(Value::Text(text)));
+        let about = |of: &Of, wish: &Wish| {
+            let long = timecode(of.rate, of.range.end - of.range.start);
+            let sound = wish
+                .sound
+                .map_or(String::new(), |(rate, ..)| format!(", {} Hz", rate));
+            let picture = match of_picture {
+                true => format!(
+                    "{} × {}, {} fps, ",
+                    wish.size[0],
+                    wish.size[1],
+                    (wish.rate.as_f64() * 1000.0).round() / 1000.0
+                ),
+                false => String::new(),
+            };
+            format!("{picture}{long}{sound}")
+        };
+        match id {
+            "media_file" => Some(Is::Idle(Some(Value::On(true)))),
+            "file_name" => says(self.name(of.as_ref())),
+            "place" => says(self.folder(cx.resources).display().to_string()),
+            "location" => Some(Is::Now(Value::On(false))),
+            "preset" => when(coded),
+            "format" | "range" => own(),
+            "match_size" | "match_rate" | "width" | "height" | "rate" => when(of_picture),
+            "bitrate" => {
+                let wish = of.as_ref().map(|of| Wish::of(&self.values, of));
+                match wish.and_then(|w| w.bit_rate).filter(|_| coded) {
+                    Some(rate) => Some(Is::Now(Value::Number(rate as f64 / 1e6))),
+                    None => when(coded),
+                }
+            }
+            "audio_on" => when(of_picture),
+            "sample_rate" | "channels" => own(),
+            "sample_size" => when(!coded),
+            "source_name" => says(of.map_or_else(String::new, |of| of.name)),
+            "source_picture" => says(of.map_or_else(
+                || tr("No sequence").to_owned(),
+                |of| {
+                    let long = timecode(of.rate, of.range.end - of.range.start);
+                    format!(
+                        "{} × {}, {} fps, {long}",
+                        of.size[0],
+                        of.size[1],
+                        of.rate.as_f64()
+                    )
+                },
+            )),
+            "output_picture" => {
+                says(of.map_or_else(String::new, |of| about(&of, &Wish::of(&self.values, &of))))
+            }
+            "export" => {
+                let long = of.is_some_and(|of| of.range.end > of.range.start);
+                Some(match long && self.exports.running().is_none() {
+                    true => Is::Now(Value::On(false)),
+                    false => Is::Idle(None),
+                })
+            }
+            _ => None,
+        }
+    }
+}
+
+impl Side for Page {
+    fn is(&self, cx: &PanelContext<'_>, control: &Part) -> Is {
+        self.now(cx, control.id).unwrap_or(Is::NotDone)
+    }
+
+    fn set(&mut self, _: &mut PanelContext<'_>, control: &Part, value: Value, _: Step) {
+        if control.id == "file_name" {
+            self.name = value.text().map(str::to_owned);
+            return;
+        }
+        // (Numbers of one's own begin with what they were.)
+        if let Some(of) = self.of() {
+            let wish = Wish::of(&self.values, &of);
+            let mut own = |id, n| _ = self.values.insert(id, Value::Number(n));
+            match (control.id, &value) {
+                ("match_size", Value::On(false)) => {
+                    own("width", wish.size[0].into());
+                    own("height", wish.size[1].into());
+                }
+                ("match_rate", Value::On(false)) => {
+                    own("rate", (wish.rate.as_f64() * 1000.0).round() / 1000.0);
+                }
+                ("preset", Value::Text(to)) if to == "custom" => {
+                    own("bitrate", wish.bit_rate.unwrap_or(10_000_000) as f64 / 1e6);
+                }
+                _ => {}
+            }
+        }
+        self.values.insert(control.id, value);
+        // (Who gives it a number has no preset any more.)
+        if control.id == "bitrate" {
+            self.values.insert("preset", Value::Text("custom".into()));
+        }
+    }
+
+    fn press(&mut self, cx: &mut PanelContext<'_>, control: &Part) {
+        match control.id {
+            "location" => self.choose_place(cx),
+            "export" => self.export(cx),
+            _ => {}
+        }
+    }
+
+    /// What this computer can write, and what the pages of settings have besides.
+    fn choices(&self, _: &PanelContext<'_>, control: &Part) -> Option<Vec<(String, String)>> {
+        let pair = |(id, name): (&str, &str)| (id.to_owned(), tr_or(name));
+        let some = |all: &[(&str, &str)]| Some(all.iter().copied().map(pair).collect());
+        match control.id {
+            "format" => {
+                let there = FORMATS.iter().filter(|f| is_there(f.2));
+                Some(there.map(|f| pair((f.0, f.1))).collect())
+            }
+            "preset" => some(&[
+                ("match_high", "Match Source - Adaptive High Bitrate"),
+                ("match_medium", "Match Source - Adaptive Medium Bitrate"),
+                ("match_low", "Match Source - Adaptive Low Bitrate"),
+                ("custom", "Custom"),
+            ]),
+            "sample_rate" => some(&[("44100", "44100 Hz"), ("48000", "48000 Hz")]),
+            "channels" => some(&[("stereo", "Stereo"), ("mono", "Mono")]),
+            "range" => some(&[
+                ("source", "Entire Source"),
+                ("marks", "Source In/Out"),
+                ("work_area", "Work Area"),
+            ]),
+            _ => None,
+        }
+    }
+}
+
+/// A name of the table in the user's language, where it has another.
+fn tr_or(name: &str) -> String {
+    let Some(known) = NAMES.iter().find(|(en, _)| *en == name) else {
+        return name.to_owned();
+    };
+    match bae_ui::i18n::lang() {
+        bae_ui::i18n::Lang::Zh => known.1.to_owned(),
+        bae_ui::i18n::Lang::En => known.0.to_owned(),
+    }
+}
+
+/// As the table has them.
+const NAMES: &[(&str, &str)] = &[
+    (
+        "Match Source - Adaptive High Bitrate",
+        "匹配源 - 自适应高比特率",
+    ),
+    (
+        "Match Source - Adaptive Medium Bitrate",
+        "匹配源 - 自适应中比特率",
+    ),
+    (
+        "Match Source - Adaptive Low Bitrate",
+        "匹配源 - 自适应低比特率",
+    ),
+    ("Custom", "自定义"),
+    ("Waveform Audio", "波形音频"),
+    ("Stereo", "立体声"),
+    ("Mono", "单声道"),
+    ("Entire Source", "整个源"),
+    ("Source In/Out", "源入点/出点"),
+    ("Work Area", "工作区域"),
+];
+
+pub(crate) const ZH: &[(&str, &str)] = &[
+    ("Exporting", "正在导出"),
+    ("Picture {done} of {all}", "第 {done} 帧，共 {all} 帧"),
+    ("about {left} left", "大约还要 {left}"),
+    ("Stopping...", "正在停止……"),
+    ("Exported", "导出好了"),
+    ("Not exported", "没有导出"),
+    ("No sequence is open.", "没有打开的序列。"),
+    (
+        "There is nothing in the sequence to export.",
+        "序列里没有可以导出的内容。",
+    ),
+    (
+        "This file is used in the project. Choose another name.",
+        "工程正在用这个文件，请换个名字。",
+    ),
+    (
+        "There is no graphics card to export with.",
+        "没有可以用来导出的显卡。",
+    ),
+    (
+        "“{file}” could not be read: there are color bars in its place.",
+        "“{file}” 读不出来，成片里那一段是彩条。",
+    ),
+    (
+        "The effect “{effect}” is missing in some pictures.",
+        "有些画面里没有“{effect}”这个效果。",
+    ),
+    (
+        "There is no room on the disk for “{file}”.",
+        "磁盘空间不够，写不下“{file}”。",
+    ),
+    (
+        "“{file}” may not be written there.",
+        "没有权限把“{file}”写到那里。",
+    ),
+    (
+        "{codec} cannot be made as large as {size} on this computer.",
+        "这台电脑做不了 {size} 这么大的 {codec}。",
+    ),
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn of(seconds: f64) -> Of {
+        Of {
+            path: PrimPath::new("/cut").unwrap(),
+            name: "cut".into(),
+            size: [1920, 1080],
+            rate: FrameRate::FPS_25,
+            range: TimeRange::new(Time::ONE_SECOND, Time::from_seconds(1.0 + seconds)),
+        }
+    }
+
+    fn page() -> Values {
+        let window = crate::windows::table(PAGE);
+        let mut values = Values::new();
+        window.each(&mut |part| {
+            values.extend(part.is.clone().map(|v| (part.id, v)));
+        });
+        values
+    }
+
+    /// The pictures are those of the timeline, or as many as another rate has in the same time.
+    #[test]
+    fn as_many_pictures_as_there_is_time() {
+        let mut values = page();
+        let of = of(2.0);
+        let wish = Wish::of(&values, &of);
+        assert_eq!((wish.format, wish.size), (ExportFormat::H264, [1920, 1080]));
+        let times = wish.times(&of);
+        assert_eq!(times.len(), 50);
+        assert_eq!(times[0], (Some(25), Time::ONE_SECOND));
+        assert_eq!(times[49].0, Some(74));
+        values.insert("match_rate", Value::On(false));
+        values.insert("rate", Value::Number(29.97));
+        let wish = Wish::of(&values, &of);
+        assert_eq!((wish.rate.num, wish.rate.den), (30_000, 1001));
+        let times = wish.times(&of);
+        assert_eq!((times.len(), times[0]), (60, (None, Time::ONE_SECOND)));
+        assert!(times[59].1 < of.range.end);
+        assert_eq!(rate_of(25.0).as_f64(), 25.0);
+        assert_eq!(rate_of(12.5).as_f64(), 12.5);
+    }
+
+    /// What the page says is what is written.
+    #[test]
+    fn the_settings_are_the_page() {
+        let mut values = page();
+        let of = of(2.0);
+        let file = Path::new("/films/cut.mp4");
+        let settings = |values: &Values| Wish::of(values, &of).settings(&of, file);
+        let usual = settings(&values);
+        assert_eq!((usual.resize, usual.bit_rate), (None, Some(10_000_000)));
+        assert_eq!(usual.audio.output, AudioOutput::On);
+        for (id, value) in [
+            ("match_size", Value::On(false)),
+            ("width", Value::Number(1280.0)),
+            ("height", Value::Number(720.0)),
+            ("bitrate", Value::Number(4.5)),
+            ("audio_on", Value::On(false)),
+        ] {
+            values.insert(id, value);
+        }
+        let other = settings(&values);
+        assert_eq!(other.resize.map(|r| r.size), Some([1280, 720]));
+        assert_eq!(other.bit_rate, Some(4_500_000));
+        assert_eq!(other.audio.output, AudioOutput::Off);
+        // (A sound file always has sound.)
+        values.insert("format", Value::Text("wave".into()));
+        values.insert("channels", Value::Text("mono".into()));
+        let sound = settings(&values);
+        assert_eq!(
+            (sound.audio.output, sound.audio.channels),
+            (AudioOutput::On, 1)
+        );
+        assert_eq!(sound.bit_rate, None);
+        assert_eq!(
+            usual_rate("match_high", [1920, 1080], FrameRate::FPS_25),
+            10.37
+        );
+    }
+
+    /// Nothing that is there is written over unasked, and no name a computer cannot have.
+    #[test]
+    fn what_is_there_stays() {
+        assert_eq!(file_name(" a/b: “c”?. "), "ab “c”");
+        assert_eq!(file_name("..."), "Untitled");
+        let folder = std::env::temp_dir().join(format!("bae-export-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        assert_eq!(free(&folder, "cut", "mp4"), folder.join("cut.mp4"));
+        for name in ["cut.mp4", "cut_2.mp4"] {
+            std::fs::write(folder.join(name), "film").unwrap();
+        }
+        assert_eq!(free(&folder, "cut", "mp4"), folder.join("cut_3.mp4"));
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+}
