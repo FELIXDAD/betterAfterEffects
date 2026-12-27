@@ -200,47 +200,6 @@ pub(crate) fn open_controls(cx: &mut PanelContext<'_>, layer: &PrimPath) {
     cx.invoke_with(bae_ui::action::ids::OPEN_PANEL, json!({ "id": id }));
 }
 
-/// The edits (`attr.set_many`) that follow the user's since revision `before`
-/// ([`bae_aex::effect::dialog::before`]), as in AE: a color picked for an effect
-/// BAE draws sets the sliders it stands for ([`bae_effects::picked_sliders`]).
-/// `now`: the time of an effect's composition.
-pub fn picked_colors(
-    stage: &bae_model::Stage,
-    before: u64,
-    now: &dyn Fn(&bae_model::PrimPath) -> bae_model::Time,
-) -> Vec<serde_json::Value> {
-    let events = stage.changes_since(before).into_iter().flatten();
-    let mut edits = Vec::new();
-    for change in events.flat_map(|event| &event.changes) {
-        let bae_model::Change::AttrChanged { path, attr, .. } = change else {
-            continue;
-        };
-        let sliders = || {
-            let id = bae_model::effect::param_id(attr)?;
-            let name = stage.prim(path)?.value("match_name")?.as_str()?.to_owned();
-            bae_effects::picked_sliders(&name, id, [0.0; 4])?;
-            if bae_aex::effect::dialog::renders(&name) {
-                return None;
-            }
-            let eval = &mut bae_anim::Evaluator::new();
-            let picked = crate::common::current_value(eval, stage, path, attr, now(path))?;
-            let bae_model::Value::Color(picked) = picked else {
-                return None;
-            };
-            bae_effects::picked_sliders(&name, id, picked)
-        };
-        let Some(sliders) = sliders() else {
-            continue;
-        };
-        let time = bae_motion::query::to_key_time(stage, path, now(path));
-        edits.extend(sliders.map(|(id, v)| {
-            let attr = bae_model::effect::param_attr(id);
-            serde_json::json!({"path": path, "attr": attr, "time": time, "value": bae_model::Value::Float(v)})
-        }));
-    }
-    edits
-}
-
 /// Drops `drag` on `layers` (one undo step); effects dragged off a layer are copied onto the
 /// others, selected there.
 pub(crate) fn drop_on(cx: &mut PanelContext<'_>, layers: &[PrimPath], drag: &EffectDrag) {
