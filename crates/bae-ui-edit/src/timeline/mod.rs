@@ -929,10 +929,7 @@ impl TimelinePanel {
                 })
             }
         };
-        self.grip = drag.map(|d| Grip {
-            linked,
-            ..Grip::new(d, at, t)
-        });
+        self.grip = drag.map(|d| Grip::new(d, at, t).linked(linked));
     }
 
     /// The menus of the ruler and of what is on the tracks.

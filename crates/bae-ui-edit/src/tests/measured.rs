@@ -38,7 +38,7 @@ impl Bench {
         (self.session.lock().playhead().as_seconds() * 100.0).round() / 100.0
     }
 
-    fn look_at(&mut self, seconds: f64) {
+    fn look_at(&self, seconds: f64) {
         self.session.lock().go_to(s(seconds));
     }
 

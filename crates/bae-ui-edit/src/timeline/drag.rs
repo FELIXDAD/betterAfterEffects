@@ -156,6 +156,11 @@ impl Grip {
         }
     }
 
+    /// What it is linked with goes along, or does not.
+    pub fn linked(self, linked: bool) -> Self {
+        Grip { linked, ..self }
+    }
+
     /// `by` so that something of it lies on an edge of another clip, on the playhead or at
     /// the beginning, if one comes within `near`: and where that is.
     pub fn snapped(&self, playhead: Time, by: Time, near: Time) -> (Time, Option<Time>) {
