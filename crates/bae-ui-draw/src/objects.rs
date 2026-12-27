@@ -104,6 +104,17 @@ pub const ITEMS: &[Item] = &[
     item("draw.same_blend", true),
     // Covers in part: `ai:menu/Find Appearance menu item`: not compared in a window yet
     item("draw.same_look", true),
+    // Covers in part: `ai:menu/Find Text Font Family menu item`, `ai:menu/Find Text Font Family Style menu item`, `ai:menu/Find Text Font Family Style Size menu item`: not compared in a window yet
+    item("draw.same_font", true),
+    item("draw.same_font_style", true),
+    item("draw.same_font_all", true),
+    // Covers in part: `ai:menu/Find Text Font Size menu item`, `ai:menu/Find Text Fill Color menu item`, `ai:menu/Find Text Stroke Color menu item`, `ai:menu/Find Text Fill Stroke Color menu item`: a path that is selected does not count for the colors, not compared in a window yet
+    item("draw.same_font_size", true),
+    item("draw.same_text_fill", true),
+    item("draw.same_text_stroke", true),
+    item("draw.same_text_paint", true),
+    // Covers in part: `ai:menu/Find Symbol Instance menu item`: not compared in a window yet
+    item("draw.same_symbol", true),
     // Covers in part: `ai:menu/Selection Hat 8`: not compared in a window yet
     item("draw.next_above", true),
     // Covers in part: `ai:menu/Selection Hat 9`: not compared in a window yet
@@ -125,6 +136,15 @@ pub const ITEMS: &[Item] = &[
     // Covers in part: `ai:menu/Find Reselect menu item`: not compared in a window yet
     item("draw.reselect", false),
 ];
+
+/// The family of the font with this name; the name where that is not known.
+fn family(font: &str) -> String {
+    let known = bae_ui_panels::fonts::catalog().and_then(|catalog| {
+        let (at, _) = catalog.lookup(font)?;
+        Some(catalog.families[at].name.clone())
+    });
+    known.unwrap_or_else(|| font.to_owned())
+}
 
 /// All that this module and [`edits`](crate::edits) do.
 pub fn all_items() -> impl Iterator<Item = &'static Item> {
@@ -265,8 +285,12 @@ pub fn act(id: &str, cx: &mut PanelContext<'_>) -> bool {
             state.select_new_after(stage);
             run("art.release_compound", json!({"objects": selection}));
         }
+        "draw.same_symbol" => state.select(same::like_symbol(stage, &drawing, &selection)),
         id if id.starts_with("draw.same_") => {
-            state.select(same::like(stage, &drawing, &selection, id));
+            let size = state.text_style.style.font_size;
+            let texts = same::like_text(stage, &drawing, &selection, id, &family, size);
+            let found = texts.unwrap_or_else(|| same::like(stage, &drawing, &selection, id));
+            state.select(found);
         }
         _ if let Some(how) = aligns(id) => {
             let mut params = json!({"objects": selection, "how": how});

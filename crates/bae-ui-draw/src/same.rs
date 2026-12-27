@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 
 use bae_draw::{look, place, query};
-use bae_model::{PrimPath, PrimType, PrimView, Stage, Value};
+use bae_model::{PrimPath, PrimType, PrimView, Stage, TextDocument, TextStyle, Value};
 use bae_vector::kurbo::Rect;
 
 /// What of an object is looked at.
@@ -191,6 +191,122 @@ pub fn like(
         chosen(stage, layer, &found, &mut out);
     }
     out
+}
+
+/// What of a text's letters is looked at.
+#[derive(Clone, Copy, PartialEq)]
+enum Letters {
+    Family,
+    Font,
+    FontAndSize,
+    Size,
+    Fill,
+    Stroke,
+    Paint,
+}
+
+/// What every letter of a text has. `None`: they have several.
+fn of_letters(text: &TextDocument, of: Letters, family: &dyn Fn(&str) -> String) -> Option<String> {
+    let says = |style: &TextStyle| {
+        let stroke = || format!("{:?}", style.stroke_color);
+        match of {
+            Letters::Family => family(&style.font),
+            Letters::Font => style.font.clone(),
+            Letters::FontAndSize => format!("{} {}", style.font, style.font_size),
+            Letters::Size => style.font_size.to_string(),
+            Letters::Fill => format!("{:?}", style.fill_color),
+            Letters::Stroke => stroke(),
+            Letters::Paint => format!("{:?} {}", style.fill_color, stroke()),
+        }
+    };
+    let count = text.text.chars().count();
+    let runs = text.runs.iter().filter(|r| r.start < count);
+    let first = says(text.style_at(0));
+    runs.map(|r| says(&r.style))
+        .all(|s| s == first)
+        .then_some(first)
+}
+
+/// Texts whose letters are like those of the texts in `selection`; `action`: `draw.same_font` and
+/// the others. As measured in Illustrator 30.4: only where all that are selected have one; a text
+/// with several is not like any, and nothing is selected then. `None`: `action` is another.
+/// `family`: of a font's name. `size`: that of new text, for a selection without texts.
+pub fn like_text(
+    stage: &Stage,
+    drawing: &PrimPath,
+    selection: &[PrimPath],
+    action: &str,
+    family: &dyn Fn(&str) -> String,
+    size: f64,
+) -> Option<Vec<PrimPath>> {
+    let of = match action {
+        "draw.same_font" => Letters::Family,
+        "draw.same_font_style" => Letters::Font,
+        "draw.same_font_all" => Letters::FontAndSize,
+        "draw.same_font_size" => Letters::Size,
+        "draw.same_text_fill" => Letters::Fill,
+        "draw.same_text_stroke" => Letters::Stroke,
+        "draw.same_text_paint" => Letters::Paint,
+        _ => return None,
+    };
+    let text = |art: &PrimPath| match stage.prim(art)?.value("text:source") {
+        Some(Value::TextDocument(text)) => Some((**text).clone()),
+        _ => None,
+    };
+    let mut own = Vec::new();
+    selection.iter().for_each(|o| leaves(stage, o, &mut own));
+    let mut wanted: HashSet<Option<String>> = own
+        .iter()
+        .filter_map(text)
+        .map(|text| of_letters(&text, of, family))
+        .collect();
+    if wanted.is_empty() && of == Letters::Size {
+        wanted.insert(Some(size.to_string()));
+    }
+    let mut all = Vec::new();
+    let layers = query::layers(stage, drawing);
+    layers.iter().for_each(|l| leaves(stage, l, &mut all));
+    let one = wanted.len() == 1 && !wanted.contains(&None);
+    all.retain(|art| {
+        let is = text(art).and_then(|text| of_letters(&text, of, family));
+        one && is.is_some() && wanted.contains(&is)
+    });
+    let found: HashSet<PrimPath> = all.into_iter().collect();
+    let mut out = Vec::new();
+    for layer in &layers {
+        chosen(stage, layer, &found, &mut out);
+    }
+    Some(out)
+}
+
+/// All instances of the symbol that is selected. As measured: of two symbols, or of something
+/// else, what is selected stays.
+pub fn like_symbol(stage: &Stage, drawing: &PrimPath, selection: &[PrimPath]) -> Vec<PrimPath> {
+    fn instances(stage: &Stage, art: &PrimPath, out: &mut Vec<(PrimPath, PrimPath)>) {
+        let Some(view) = stage.prim(art).filter(is_there) else {
+            return;
+        };
+        if view.is_a(&PrimType::ART_INSTANCE)
+            && let Some(symbol) = view.value("source").and_then(Value::as_prim_ref)
+        {
+            out.push((art.clone(), symbol.clone()));
+        } else {
+            for inside in query::artwork(stage, art) {
+                instances(stage, &inside, out);
+            }
+        }
+    }
+    let mut own = Vec::new();
+    selection.iter().for_each(|o| instances(stage, o, &mut own));
+    let symbols: HashSet<PrimPath> = own.into_iter().map(|(_, symbol)| symbol).collect();
+    if symbols.len() != 1 {
+        return selection.to_vec();
+    }
+    let mut all = Vec::new();
+    let layers = query::layers(stage, drawing);
+    layers.iter().for_each(|l| instances(stage, l, &mut all));
+    let all = all.into_iter().filter(|(_, s)| symbols.contains(s));
+    all.map(|(art, _)| art).collect()
 }
 
 /// The object above or below in `all`, topmost first; at the end the same again.
@@ -402,5 +518,71 @@ mod tests {
         assert_eq!(found("draw.select_stray"), [] as [usize; 0]);
         assert_eq!(found("draw.select_layer"), [0, 1, 2, 3]);
         assert!(!found("draw.select_artboard").contains(&3));
+    }
+    /// As measured in Illustrator 30.4: which texts are like which.
+    #[test]
+    fn texts_with_letters_alike_are_found() {
+        let red = [1.0, 0.0, 0.0, 1.0];
+        let blue = [0.0, 0.0, 1.0, 1.0];
+        let text = |name: &str, font: &str, size: f64, fill, stroke: Option<[f64; 4]>| {
+            let mut source = TextDocument::new("Hello world", font, size);
+            (source.style.fill_color, source.style.stroke_color) = (fill, stroke);
+            (name.to_owned(), source)
+        };
+        let mut mixed = text("mixed", "Arial", 12.0, red, None);
+        (mixed.1).edit_styles(6..11, |s| s.font = "Times".into());
+        let all = [
+            text("a", "Arial", 12.0, red, None),
+            text("bold", "Arial-Bold", 12.0, red, None),
+            text("large", "Arial", 24.0, red, None),
+            text("times", "Times", 12.0, red, None),
+            text("blue", "Arial", 12.0, blue, None),
+            text("lined", "Arial", 12.0, red, Some(blue)),
+            mixed,
+        ];
+        let names: Vec<String> = all.iter().map(|(name, _)| name.clone()).collect();
+        let art = all.into_iter().map(|(name, source)| NewArt {
+            kind: NewKind::Text {
+                at: [0.0; 2],
+                source: Box::new(source),
+                along: None,
+            },
+            name: Some(name),
+            ..rectangle([0.0; 4], &[])
+        });
+        let art = art.chain([rectangle([0.0, 0.0, 9.0, 9.0], &[])]);
+        let desk = Desk::new(art.collect());
+        let family = |font: &str| font.trim_end_matches("-Bold").to_owned();
+        let found = |from: &[usize], action: &str| {
+            let own: Vec<PrimPath> = from.iter().map(|i| desk.objects[*i].clone()).collect();
+            let (stage, drawing) = (&desk.stage, &desk.drawing);
+            let all = like_text(stage, drawing, &own, action, &family, 12.0).unwrap();
+            let at = |p: &PrimPath| desk.objects.iter().position(|o| o == p).unwrap();
+            let all = all.iter().map(|p| names[at(p)].as_str());
+            all.collect::<Vec<_>>().join(" ")
+        };
+        let (a, times, mixed, path) = (0, 3, 6, 7);
+        assert_eq!(found(&[a], "draw.same_font"), "a bold large blue lined");
+        assert_eq!(found(&[a], "draw.same_font_style"), "a large blue lined");
+        assert_eq!(found(&[a], "draw.same_font_all"), "a blue lined");
+        let twelve = "a bold times blue lined mixed";
+        assert_eq!(found(&[a], "draw.same_font_size"), twelve);
+        assert_eq!(found(&[path], "draw.same_font_size"), twelve);
+        assert_eq!(found(&[a, times], "draw.same_font_size"), twelve);
+        for from in [&[mixed][..], &[a, times], &[path]] {
+            assert_eq!(found(from, "draw.same_font"), "");
+        }
+        let fill = "a bold large times lined mixed";
+        assert_eq!(found(&[mixed], "draw.same_text_fill"), fill);
+        assert_eq!(found(&[5], "draw.same_text_stroke"), "lined");
+        assert_eq!(
+            found(&[a], "draw.same_text_paint"),
+            "a bold large times mixed"
+        );
+        let (stage, drawing) = (&desk.stage, &desk.drawing);
+        assert!(like_text(stage, drawing, &[], "draw.same_fill", &family, 12.0).is_none());
+        // Nothing is an instance: it stays.
+        let own = [desk.objects[a].clone()];
+        assert_eq!(like_symbol(stage, drawing, &own), own);
     }
 }

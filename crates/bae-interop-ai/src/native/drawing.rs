@@ -774,7 +774,8 @@ impl<'d> Reader<'d> {
             self.note(KeptKind::Text, name.as_ref());
             return Some(self.nothing(name, set));
         };
-        if !unlike.is_empty() {
+        // (In a shape it runs as in Illustrator.)
+        if unlike.iter().any(|u| *u != crate::Difference::TextShape) {
             self.note(KeptKind::Text, name.as_ref());
         }
         let turn = |v: f64| Affine::rotate(v.to_radians());
