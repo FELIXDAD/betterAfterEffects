@@ -51,6 +51,17 @@
       "action": "单击组右边缘向左 12 px、顶边向下 14.67 px 处",
       "result": "显示 2 项。弹层折算 107.33 × 45.33 px。按 Esc 收起。",
       "screenshot": "notes-menu.png"
+    },
+    {
+      "id": "PS-NOTES-005",
+      "covers": [
+        "ps:panel/static.annotation",
+        "ps:menu/window-1355"
+      ],
+      "start": "普通像素层 A，无选区，注释在前",
+      "action": "单击面板菜单按钮 (3277, 447)",
+      "result": "共 2 项，灰显 0 项，另有 0 条分隔线。",
+      "screenshot": "popup-notes.png"
     }
   ],
   "layout": [
@@ -595,6 +606,86 @@
             12.0
           ]
         }
+      ]
+    },
+    {
+      "sizePx": [
+        161,
+        68
+      ],
+      "size": [
+        107.33,
+        45.33
+      ],
+      "origin": [
+        2194.67,
+        291.33
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            103.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1356,
+          "label": "关闭",
+          "en": "Close",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            103.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1357,
+          "label": "关闭选项卡组",
+          "en": "Close Tab Group",
+          "submenu": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            6.0,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            27.33,
+            72.67,
+            11.33
+          ]
+        }
+      ],
+      "case": "PS-NOTES-005",
+      "screenshot": "popup-notes.png",
+      "originPx": [
+        3292,
+        437
+      ],
+      "frequentColors": [
+        "#F0F0F0",
+        "#A0A0A0",
+        "#000000",
+        "#CE8736",
+        "#3687CE",
+        "#003687"
       ]
     }
   ],
