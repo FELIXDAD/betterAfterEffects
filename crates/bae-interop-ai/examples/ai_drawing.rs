@@ -5,14 +5,21 @@
 //! `[["art.transform", {"objects": ["@plain"], "move": [10, 0]}]]`; `@plain` is the object with
 //! that name. `--each=move`: before that every object is moved, by too little to be seen,
 //! `--each=name`: gets another name. `--anew`: written without the file it was opened from.
+//! `--shown=<folder>`: a picture of all artwork of each, 1200 pixels its longer side.
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 use std::time::Instant;
 
-use bae_draw::scene::NoSources;
+use bae_draw::scene::{NoSources, Sources};
+use bae_interop_ai::drawn::Drawn;
+use bae_interop_ai::export::{Pages, drawn};
 use bae_interop_ai::{open_drawing, save_drawing_file};
 use bae_model::project::Project;
-use bae_model::{AuthorId, CommandRegistry, PrimPath, Stage};
+use bae_model::{AuthorId, CommandRegistry, PrimPath, Stage, TextDocument};
+use bae_vector::Picture;
+use bae_vector::kurbo::BezPath;
+use bae_vector::scene::DrawItem;
 use serde_json::Value as Json;
 
 fn main() {
@@ -23,6 +30,7 @@ fn main() {
     let option = |name: &str| options.iter().find_map(|o| o.strip_prefix(name));
     let (save, again, does) = (option("--save="), option("--again="), option("--do="));
     let each = option("--each=");
+    let shown = option("--shown=");
     let does: Vec<(String, Json)> = does.map_or(Vec::new(), |file| {
         let text = std::fs::read_to_string(file).unwrap_or_else(|e| panic!("{file}: {e}"));
         serde_json::from_str(&text).unwrap_or_else(|e| panic!("{file}: {e}"))
@@ -43,6 +51,7 @@ fn main() {
         let (boards, layers) = (opened.artboards.len(), opened.layers.len());
         let (pictures, symbols) = (opened.pictures.len(), opened.symbols.len());
         let (cmyk, data) = (opened.cmyk, opened.data.len());
+        let own = opened.pictures.clone();
         let mut notes: BTreeMap<String, usize> = BTreeMap::new();
         for note in &opened.notes {
             *notes.entry(format!("{:?}", note.what)).or_default() += 1;
@@ -109,6 +118,32 @@ fn main() {
             let run = commands.execute(&mut stage, &me, id, params);
             run.unwrap_or_else(|e| panic!("{id}: {e}"));
         }
+        if let Some(folder) = shown {
+            let pictures = own.iter().map(|p| {
+                let pixels = p.pixels.as_ref()?.to_vec();
+                Picture::new(p.size, pixels, true).map(Arc::new)
+            });
+            let sources = Shown {
+                drawn: Drawn::default(),
+                pictures: pictures.collect(),
+            };
+            let all = Pages::Objects(Vec::new());
+            for page in drawn(&stage, &made.path, &sources, &all) {
+                let side = page.size[0].max(page.size[1]).max(1.0);
+                let scale = (1200.0 / side).min(7.76);
+                let size = page.size.map(|v| (v * scale - 1e-6).ceil().max(1.0) as u32);
+                let started = Instant::now();
+                let pixels = page.pixels(scale, size, Some([255; 3]));
+                println!("  shown: {size:?} in {:.0?}", started.elapsed());
+                let file = std::path::Path::new(folder).join(format!("{n}.png"));
+                let file = std::fs::File::create(file).unwrap();
+                let mut encoder = png::Encoder::new(file, size[0], size[1]);
+                encoder.set_color(png::ColorType::Rgba);
+                let mut writer = encoder.write_header().unwrap();
+                writer.write_image_data(&pixels).unwrap();
+                writer.finish().unwrap();
+            }
+        }
         if let Some(each) = each {
             let mut refused = 0;
             for (i, (path, on_layer)) in objects.iter().enumerate() {
@@ -147,6 +182,32 @@ fn main() {
             let file = std::path::Path::new(folder).join(format!("{n}.bae"));
             Project::from_stage(stage).save_as(&file).unwrap();
         }
+    }
+}
+
+/// Letters by the fonts of this computer, pictures as they are in the file.
+struct Shown {
+    drawn: Drawn,
+    pictures: Vec<Option<Arc<Picture>>>,
+}
+
+impl Sources for Shown {
+    fn text(
+        &self,
+        _: &PrimPath,
+        text: &TextDocument,
+        _: Option<&BezPath>,
+    ) -> Option<Vec<DrawItem>> {
+        Some(self.drawn.text(text))
+    }
+
+    fn picture(&self, _: &Stage, asset: &PrimPath) -> Option<Arc<Picture>> {
+        let number = asset.name().strip_prefix('p')?.parse::<usize>().ok()?;
+        self.pictures.get(number)?.clone()
+    }
+
+    fn ink(&self, _: &PrimPath, _: [f64; 4]) -> Option<[f64; 3]> {
+        None
     }
 }
 

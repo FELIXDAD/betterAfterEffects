@@ -140,3 +140,76 @@ pub fn drawn(
     let all = pages(&painter, stage, drawing, what).into_iter();
     all.map(page).collect()
 }
+
+#[cfg(feature = "render")]
+impl DrawnPage {
+    /// It on `size` pixels, `scale` for a point, made without a graphics card: rows of red, green,
+    /// blue and opacity. `ground`: what is under it; `None`: nothing.
+    pub fn pixels(&self, scale: f64, size: [u32; 2], ground: Option<[u8; 3]>) -> Vec<u8> {
+        raster(&self.scene, Affine::scale(scale), size, ground)
+    }
+}
+
+/// `scene` drawn on `size` pixels by `to`, without a graphics card: straight alpha, or over
+/// `ground`.
+#[cfg(feature = "render")]
+fn raster(scene: &VectorScene, to: Affine, size: [u32; 2], ground: Option<[u8; 3]>) -> Vec<u8> {
+    let [wide, high] = size;
+    let row = wide as usize * 4;
+    let mut out = vec![0; row * high as usize];
+    let threads = std::thread::available_parallelism().map_or(4, usize::from);
+    // (Each part goes through all of the scene.)
+    let rows = (high as usize).div_ceil(threads.min(8)).max(64);
+    std::thread::scope(|all| {
+        for (i, part) in out.chunks_mut(rows * row).enumerate() {
+            all.spawn(move || {
+                let tall = part.len() / row;
+                let to = Affine::translate((0.0, -((i * rows) as f64))) * to;
+                let (w, h) = (wide as u16, tall as u16);
+                let mut ctx = vello_cpu::RenderContext::new(w, h);
+                bae_vector::render::draw_cpu(&mut ctx, scene, to);
+                ctx.flush();
+                let mut pixels = vello_cpu::Pixmap::new(w, h);
+                ctx.render(&mut pixels, &mut vello_cpu::Resources::new());
+                part.copy_from_slice(pixels.data_as_u8_slice());
+                for pixel in part.as_chunks_mut::<4>().0 {
+                    *pixel = settled(*pixel, ground);
+                }
+            });
+        }
+    });
+    out
+}
+
+/// A premultiplied pixel as files have them.
+#[cfg(feature = "render")]
+fn settled([r, g, b, a]: [u8; 4], ground: Option<[u8; 3]>) -> [u8; 4] {
+    let color = [r, g, b].map(u32::from);
+    let part = u32::from(a);
+    match ground {
+        Some(ground) => {
+            let under = |i: usize| color[i] + (u32::from(ground[i]) * (255 - part) + 127) / 255;
+            let [r, g, b] = [0, 1, 2].map(|i| under(i).min(255) as u8);
+            [r, g, b, 255]
+        }
+        None if part == 0 => [0; 4],
+        None => {
+            let [r, g, b] = color.map(|c| ((c * 255 + part / 2) / part).min(255) as u8);
+            [r, g, b, a]
+        }
+    }
+}
+
+#[cfg(all(test, feature = "render"))]
+mod tests {
+    use super::*;
+
+    /// Half of a color over nothing, and over white.
+    #[test]
+    fn pixels_are_as_files_have_them() {
+        assert_eq!(settled([64, 0, 128, 128], None), [128, 0, 255, 128]);
+        let white = settled([64, 0, 128, 128], Some([255; 3]));
+        assert_eq!(white, [191, 127, 255, 255]);
+        assert_eq!(settled([0; 4], None), [0; 4]);
+    }
+}

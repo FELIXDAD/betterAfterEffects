@@ -13,9 +13,6 @@ use bae_ui::dialog::{Alert, AlertButton, AlertKind, DialogHost, alert};
 use bae_ui::files::{ProjectFile, SaveRequest, SharedFilePicker};
 use bae_ui::{Actions, Invocation, PanelContext};
 use bae_ui_panels::table::{Value as Shown, Values, Window};
-use bae_vector::VectorScene;
-use bae_vector::kurbo::Affine;
-use bae_vector::render::draw_cpu;
 use egui::Id;
 use parking_lot::Mutex;
 use serde_json::{Map, Value as Json, json};
@@ -354,54 +351,6 @@ impl Job {
     }
 }
 
-/// `scene` drawn on `size` pixels by `to`, without a graphics card: straight alpha, or over
-/// `ground`.
-fn raster(scene: &VectorScene, to: Affine, size: [u32; 2], ground: Option<[u8; 3]>) -> Vec<u8> {
-    let [wide, high] = size;
-    let row = wide as usize * 4;
-    let mut out = vec![0; row * high as usize];
-    let threads = std::thread::available_parallelism().map_or(4, usize::from);
-    // (Each part goes through all of the scene.)
-    let rows = (high as usize).div_ceil(threads.min(8)).max(64);
-    std::thread::scope(|all| {
-        for (i, part) in out.chunks_mut(rows * row).enumerate() {
-            all.spawn(move || {
-                let tall = part.len() / row;
-                let to = Affine::translate((0.0, -((i * rows) as f64))) * to;
-                let (w, h) = (wide as u16, tall as u16);
-                let mut ctx = vello_cpu::RenderContext::new(w, h);
-                draw_cpu(&mut ctx, scene, to);
-                ctx.flush();
-                let mut pixels = vello_cpu::Pixmap::new(w, h);
-                ctx.render(&mut pixels, &mut vello_cpu::Resources::new());
-                part.copy_from_slice(pixels.data_as_u8_slice());
-                for pixel in part.as_chunks_mut::<4>().0 {
-                    *pixel = settled(*pixel, ground);
-                }
-            });
-        }
-    });
-    out
-}
-
-/// A premultiplied pixel as files have them.
-fn settled([r, g, b, a]: [u8; 4], ground: Option<[u8; 3]>) -> [u8; 4] {
-    let color = [r, g, b].map(u32::from);
-    let part = u32::from(a);
-    match ground {
-        Some(ground) => {
-            let under = |i: usize| color[i] + (u32::from(ground[i]) * (255 - part) + 127) / 255;
-            let [r, g, b] = [0, 1, 2].map(|i| under(i).min(255) as u8);
-            [r, g, b, 255]
-        }
-        None if part == 0 => [0; 4],
-        None => {
-            let [r, g, b] = color.map(|c| ((c * 255 + part / 2) / part).min(255) as u8);
-            [r, g, b, a]
-        }
-    }
-}
-
 fn picture(page: &DrawnPage, how: How) -> Result<Vec<u8>, String> {
     let scale = how.ppi / 72.0;
     // (A pixel that is begun is there; a rounding does not begin one.)
@@ -411,7 +360,7 @@ fn picture(page: &DrawnPage, how: How) -> Result<Vec<u8>, String> {
         return Err(tr("it would be too large; choose a lower resolution").to_owned());
     }
     let size = size.map(|v| v as u32);
-    let pixels = raster(&page.scene, Affine::scale(scale), size, how.ground);
+    let pixels = page.pixels(scale, size, how.ground);
     match how.format {
         Format::Jpeg => jpeg(&pixels, size, how),
         _ => png(&pixels, size, how.ppi).map_err(|e| e.to_string()),
@@ -644,14 +593,5 @@ mod tests {
         assert_eq!(all(Format::Pdf, 3, true), ["A b.png"]);
         assert_eq!(Format::of(Path::new("x.JPG")), Some(Format::Jpeg));
         assert_eq!(Format::of(Path::new("x.gif")), None);
-    }
-
-    /// Three quarters of a color over nothing, and over white.
-    #[test]
-    fn pixels_are_as_files_have_them() {
-        assert_eq!(settled([64, 0, 128, 128], None), [128, 0, 255, 128]);
-        let white = settled([64, 0, 128, 128], Some([255; 3]));
-        assert_eq!(white, [191, 127, 255, 255]);
-        assert_eq!(settled([0; 4], None), [0; 4]);
     }
 }

@@ -974,6 +974,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tracing",
+ "vello_cpu",
  "zune-jpeg",
 ]
 
