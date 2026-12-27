@@ -84,7 +84,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "ScrollBar",
@@ -95,7 +96,8 @@
             16.0,
             148.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Edit",
@@ -111,7 +113,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Search Patterns"
         }
       ],
       "frequentColors": [
@@ -154,7 +157,8 @@
             252.0,
             12.0,
             10.67
-          ]
+          ],
+          "en": "New Group"
         },
         {
           "label": "新建",
@@ -163,7 +167,8 @@
             251.33,
             11.33,
             12.0
-          ]
+          ],
+          "en": "New Preset"
         },
         {
           "label": "删除",
@@ -172,6 +177,233 @@
             251.33,
             10.67,
             12.0
+          ],
+          "en": "Delete"
+        }
+      ],
+      "ink": [
+        {
+          "label": "颜色文字",
+          "en": "Color Tab",
+          "rect": [
+            10.0,
+            6.67,
+            22.0,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "色板文字",
+          "en": "Swatches Tab",
+          "rect": [
+            50.0,
+            6.67,
+            22.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "渐变文字",
+          "en": "Gradients Tab",
+          "rect": [
+            90.0,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "图案文字",
+          "en": "Patterns Tab",
+          "rect": [
+            130.67,
+            6.67,
+            22.0,
+            11.33
+          ],
+          "selected": true
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            306.67,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "搜索图标",
+          "en": "Search Icon",
+          "rect": [
+            8.67,
+            44.0,
+            10.67,
+            10.67
+          ]
+        },
+        {
+          "label": "搜索提示",
+          "en": "Search Hint",
+          "rect": [
+            29.33,
+            44.0,
+            49.33,
+            11.33
+          ]
+        },
+        {
+          "label": "树箭头",
+          "en": "Trees Disclosure",
+          "rect": [
+            10.0,
+            106.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "树文件夹",
+          "en": "Trees Folder",
+          "rect": [
+            21.33,
+            104.67,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "树文字",
+          "en": "Trees Label",
+          "rect": [
+            45.33,
+            104.0,
+            12.67,
+            12.0
+          ]
+        },
+        {
+          "label": "草箭头",
+          "en": "Grass Disclosure",
+          "rect": [
+            10.0,
+            135.33,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "草文件夹",
+          "en": "Grass Folder",
+          "rect": [
+            21.33,
+            133.33,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "草文字",
+          "en": "Grass Label",
+          "rect": [
+            45.33,
+            133.33,
+            12.67,
+            12.0
+          ]
+        },
+        {
+          "label": "水滴箭头",
+          "en": "Water Drops Disclosure",
+          "rect": [
+            10.0,
+            164.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "水滴文件夹",
+          "en": "Water Drops Folder",
+          "rect": [
+            21.33,
+            162.67,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "水滴文字",
+          "en": "Water Drops Label",
+          "rect": [
+            45.33,
+            162.0,
+            26.0,
+            12.0
+          ]
+        }
+      ],
+      "containers": [
+        {
+          "label": "搜索框",
+          "en": "Search Field",
+          "background": "#292929",
+          "rect": [
+            22.67,
+            38.0,
+            292.0,
+            22.67
+          ]
+        },
+        {
+          "label": "最近使用区",
+          "en": "Recently Used",
+          "background": "#2B2B2B",
+          "rect": [
+            7.33,
+            68.67,
+            307.33,
+            18.0
+          ]
+        },
+        {
+          "label": "树行",
+          "en": "Trees Row",
+          "background": "#262626",
+          "rect": [
+            2.0,
+            96.67,
+            302.67,
+            27.33
+          ]
+        },
+        {
+          "label": "草行",
+          "en": "Grass Row",
+          "background": "#262626",
+          "rect": [
+            2.0,
+            125.33,
+            302.67,
+            27.33
+          ]
+        },
+        {
+          "label": "水滴行",
+          "en": "Water Drops Row",
+          "background": "#262626",
+          "rect": [
+            2.0,
+            154.67,
+            302.67,
+            27.33
           ]
         }
       ]
@@ -195,7 +427,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "ScrollBar",
@@ -206,7 +439,8 @@
             16.0,
             148.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Edit",
@@ -222,7 +456,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Search Patterns"
         }
       ],
       "frequentColors": [
@@ -265,7 +500,8 @@
             252.0,
             12.0,
             10.67
-          ]
+          ],
+          "en": "New Group"
         },
         {
           "label": "新建",
@@ -274,7 +510,8 @@
             251.33,
             11.33,
             12.0
-          ]
+          ],
+          "en": "New Preset"
         },
         {
           "label": "删除",
@@ -283,6 +520,233 @@
             251.33,
             10.67,
             12.0
+          ],
+          "en": "Delete"
+        }
+      ],
+      "ink": [
+        {
+          "label": "颜色文字",
+          "en": "Color Tab",
+          "rect": [
+            10.0,
+            6.67,
+            22.0,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "色板文字",
+          "en": "Swatches Tab",
+          "rect": [
+            50.0,
+            6.67,
+            22.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "渐变文字",
+          "en": "Gradients Tab",
+          "rect": [
+            90.0,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "图案文字",
+          "en": "Patterns Tab",
+          "rect": [
+            130.67,
+            6.67,
+            22.0,
+            11.33
+          ],
+          "selected": true
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            246.67,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "搜索图标",
+          "en": "Search Icon",
+          "rect": [
+            8.67,
+            44.0,
+            10.67,
+            10.67
+          ]
+        },
+        {
+          "label": "搜索提示",
+          "en": "Search Hint",
+          "rect": [
+            29.33,
+            44.0,
+            49.33,
+            11.33
+          ]
+        },
+        {
+          "label": "树箭头",
+          "en": "Trees Disclosure",
+          "rect": [
+            10.0,
+            106.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "树文件夹",
+          "en": "Trees Folder",
+          "rect": [
+            21.33,
+            104.67,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "树文字",
+          "en": "Trees Label",
+          "rect": [
+            45.33,
+            104.0,
+            12.67,
+            12.0
+          ]
+        },
+        {
+          "label": "草箭头",
+          "en": "Grass Disclosure",
+          "rect": [
+            10.0,
+            135.33,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "草文件夹",
+          "en": "Grass Folder",
+          "rect": [
+            21.33,
+            133.33,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "草文字",
+          "en": "Grass Label",
+          "rect": [
+            45.33,
+            133.33,
+            12.67,
+            12.0
+          ]
+        },
+        {
+          "label": "水滴箭头",
+          "en": "Water Drops Disclosure",
+          "rect": [
+            10.0,
+            164.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "水滴文件夹",
+          "en": "Water Drops Folder",
+          "rect": [
+            21.33,
+            162.67,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "水滴文字",
+          "en": "Water Drops Label",
+          "rect": [
+            45.33,
+            162.0,
+            26.0,
+            12.0
+          ]
+        }
+      ],
+      "containers": [
+        {
+          "label": "搜索框",
+          "en": "Search Field",
+          "background": "#292929",
+          "rect": [
+            22.67,
+            38.0,
+            232.0,
+            22.67
+          ]
+        },
+        {
+          "label": "最近使用区",
+          "en": "Recently Used",
+          "background": "#2B2B2B",
+          "rect": [
+            7.33,
+            68.67,
+            247.33,
+            18.0
+          ]
+        },
+        {
+          "label": "树行",
+          "en": "Trees Row",
+          "background": "#262626",
+          "rect": [
+            2.0,
+            96.67,
+            242.67,
+            27.33
+          ]
+        },
+        {
+          "label": "草行",
+          "en": "Grass Row",
+          "background": "#262626",
+          "rect": [
+            2.0,
+            125.33,
+            242.67,
+            27.33
+          ]
+        },
+        {
+          "label": "水滴行",
+          "en": "Water Drops Row",
+          "background": "#262626",
+          "rect": [
+            2.0,
+            154.67,
+            242.67,
+            27.33
           ]
         }
       ]
@@ -306,7 +770,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "ScrollBar",
@@ -317,7 +782,8 @@
             16.0,
             148.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Edit",
@@ -333,7 +799,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Search Patterns"
         }
       ],
       "frequentColors": [
@@ -376,7 +843,8 @@
             252.0,
             12.0,
             10.67
-          ]
+          ],
+          "en": "New Group"
         },
         {
           "label": "新建",
@@ -385,7 +853,8 @@
             251.33,
             11.33,
             12.0
-          ]
+          ],
+          "en": "New Preset"
         },
         {
           "label": "删除",
@@ -394,6 +863,233 @@
             251.33,
             10.67,
             12.0
+          ],
+          "en": "Delete"
+        }
+      ],
+      "ink": [
+        {
+          "label": "颜色文字",
+          "en": "Color Tab",
+          "rect": [
+            10.0,
+            6.67,
+            22.0,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "色板文字",
+          "en": "Swatches Tab",
+          "rect": [
+            50.0,
+            6.67,
+            22.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "渐变文字",
+          "en": "Gradients Tab",
+          "rect": [
+            90.0,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "图案文字",
+          "en": "Patterns Tab",
+          "rect": [
+            130.67,
+            6.67,
+            22.0,
+            11.33
+          ],
+          "selected": true
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            548.67,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "搜索图标",
+          "en": "Search Icon",
+          "rect": [
+            8.67,
+            44.0,
+            10.67,
+            10.67
+          ]
+        },
+        {
+          "label": "搜索提示",
+          "en": "Search Hint",
+          "rect": [
+            29.33,
+            44.0,
+            49.33,
+            11.33
+          ]
+        },
+        {
+          "label": "树箭头",
+          "en": "Trees Disclosure",
+          "rect": [
+            10.0,
+            106.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "树文件夹",
+          "en": "Trees Folder",
+          "rect": [
+            21.33,
+            104.67,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "树文字",
+          "en": "Trees Label",
+          "rect": [
+            45.33,
+            104.0,
+            12.67,
+            12.0
+          ]
+        },
+        {
+          "label": "草箭头",
+          "en": "Grass Disclosure",
+          "rect": [
+            10.0,
+            135.33,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "草文件夹",
+          "en": "Grass Folder",
+          "rect": [
+            21.33,
+            133.33,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "草文字",
+          "en": "Grass Label",
+          "rect": [
+            45.33,
+            133.33,
+            12.67,
+            12.0
+          ]
+        },
+        {
+          "label": "水滴箭头",
+          "en": "Water Drops Disclosure",
+          "rect": [
+            10.0,
+            164.0,
+            4.0,
+            9.33
+          ],
+          "expanded": false
+        },
+        {
+          "label": "水滴文件夹",
+          "en": "Water Drops Folder",
+          "rect": [
+            21.33,
+            162.67,
+            14.67,
+            11.33
+          ]
+        },
+        {
+          "label": "水滴文字",
+          "en": "Water Drops Label",
+          "rect": [
+            45.33,
+            162.0,
+            26.0,
+            12.0
+          ]
+        }
+      ],
+      "containers": [
+        {
+          "label": "搜索框",
+          "en": "Search Field",
+          "background": "#292929",
+          "rect": [
+            22.67,
+            38.0,
+            534.0,
+            22.67
+          ]
+        },
+        {
+          "label": "最近使用区",
+          "en": "Recently Used",
+          "background": "#2B2B2B",
+          "rect": [
+            7.33,
+            68.67,
+            549.33,
+            18.0
+          ]
+        },
+        {
+          "label": "树行",
+          "en": "Trees Row",
+          "background": "#262626",
+          "rect": [
+            2.0,
+            96.67,
+            544.67,
+            27.33
+          ]
+        },
+        {
+          "label": "草行",
+          "en": "Grass Row",
+          "background": "#262626",
+          "rect": [
+            2.0,
+            125.33,
+            544.67,
+            27.33
+          ]
+        },
+        {
+          "label": "水滴行",
+          "en": "Water Drops Row",
+          "background": "#262626",
+          "rect": [
+            2.0,
+            154.67,
+            544.67,
+            27.33
           ]
         }
       ]
