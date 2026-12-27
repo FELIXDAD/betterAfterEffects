@@ -190,7 +190,7 @@ impl Lumetri {
             (self.group, self.asked) = (None, None);
             return;
         }
-        let group = self.group.get_or_insert_with(UndoGroup::new).to_owned();
+        let group = *self.group.get_or_insert_default();
         let bare = all.iter().filter(|g| g.effect.is_none());
         let bare: Vec<&PrimPath> = bare.map(|g| &g.clip).collect();
         let asked = self.asked.replace(cx.stage.revision());
