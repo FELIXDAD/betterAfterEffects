@@ -1,4 +1,4 @@
-use super::{Desktop, Result};
+use super::{Desktop, ScriptSave};
 use bae_app::Registry;
 use bae_script::{ScriptWindow, ScriptWindows};
 use bae_ui::files::{OpenRequest, SharedFilePicker};
@@ -9,6 +9,8 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+
+type Result<T> = std::result::Result<T, String>;
 
 const APPLY: &str = "motion.file.jsx_application";
 
@@ -30,13 +32,15 @@ pub struct Requests(Arc<Mutex<BTreeMap<u64, Phase>>>);
 
 impl Requests {
     /// The save the script of window `id` waits for.
-    pub fn take_save(&self, id: u64) -> Option<super::ScriptSave> {
+    pub fn take_save(&self, id: u64) -> Option<ScriptSave> {
         let mut map = self.0.lock().unwrap();
         if matches!(map.get(&id), Some(Phase::Save(_)))
             && let Some(Phase::Save(path)) = map.insert(id, Phase::Issued)
         {
-            let to = super::SaveFor::Window(id, self.clone());
-            return Some(super::ScriptSave { path, to });
+            let requests = self.clone();
+            return Some(ScriptSave::for_window(path, move |result| {
+                requests.finish(id, result.map(|text| json!(text)));
+            }));
         }
         None
     }
@@ -185,7 +189,7 @@ impl Actions {
         match w.tree["op"].as_str() {
             // What it could not do at once (`sockets::Clients::call`).
             Some(op @ ("socketOpen" | "socketRead" | "socketWrite")) => {
-                let (sockets, op) = (self.desktop.0.sockets.clone(), op.to_owned());
+                let (sockets, op) = (self.desktop.sockets().clone(), op.to_owned());
                 let args = args.clone();
                 self.reqs
                     .finish_later(w.id, move || sockets.call(None, &op, &args))?;
@@ -212,7 +216,7 @@ impl Actions {
             }
             Some("menu") => {
                 let id = args["id"].as_u64().ok_or("expected menu command id")?;
-                let item = super::menu_command(id).ok_or("unknown menu command")?;
+                let item = bae_catalog::script::menu_command(id).ok_or("unknown menu command")?;
                 let params = if item.params.is_empty() {
                     Value::Null
                 } else {
@@ -253,7 +257,7 @@ impl Actions {
                 Ok(None)
             }
             Some("render") => {
-                let queue = &self.desktop.0.queue;
+                let queue = self.desktop.queue();
                 let mut batch = Vec::new();
                 {
                     let queue = queue.lock();

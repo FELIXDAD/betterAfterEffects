@@ -73,7 +73,7 @@ mod vision_bake;
 pub use presets::{RecentPresets, register_preset_index, register_recent_presets};
 pub use vision_bake::last_failure as generation_failure;
 pub mod presence;
-mod preview_snapshot;
+use bae_host::snapshot as preview_snapshot;
 pub mod progress_metadata;
 mod project;
 mod props;

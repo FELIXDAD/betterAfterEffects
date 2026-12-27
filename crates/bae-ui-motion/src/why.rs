@@ -84,7 +84,6 @@ pub(crate) const NOT_WRITTEN: &str = "The file could not be written: {error}";
 pub(crate) const NO_GUIDES: &str = "This is not a guide file.";
 pub(crate) const STROKE_LOST: &str = "The stroke was not saved: {error}";
 pub(crate) const NO_SOUND_DEVICE: &str = "There is no sound output device: {error}";
-pub(crate) const NO_LOG: &str = "The render log could not be written: {error}";
 pub(crate) const NO_ITEM_FILE: &str = "The selected item has no file.";
 
 /// What a command cannot do without.
@@ -451,6 +450,5 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     (NO_GUIDES, "这不是参考线文件。"),
     (STROKE_LOST, "这一笔没有保存：{error}"),
     (NO_SOUND_DEVICE, "没有可用的声音输出设备：{error}"),
-    (NO_LOG, "渲染日志没能写入：{error}"),
     (NO_ITEM_FILE, "选中的项目没有对应的文件。"),
 ];

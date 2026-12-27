@@ -20,7 +20,7 @@ const CONNECT_NOW: Duration = Duration::from_millis(20);
 const LOOK: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Default)]
-pub(super) struct Clients(Arc<Mutex<Table>>);
+pub struct Clients(Arc<Mutex<Table>>);
 
 #[derive(Default)]
 struct Table {

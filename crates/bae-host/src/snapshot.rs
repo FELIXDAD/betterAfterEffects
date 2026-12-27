@@ -1,13 +1,13 @@
 //! Project versions for background rendering ([`bae_model::StageSnapshot`]).
 
-pub(crate) use bae_model::StageSnapshot as PreviewSnapshot;
+pub use bae_model::StageSnapshot as PreviewSnapshot;
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use bae_model::{PrimPath, Stage};
 
-    fn stage_with_comp() -> (Stage, bae_model::CommandRegistry, PrimPath) {
+    pub fn stage_with_comp() -> (Stage, bae_model::CommandRegistry, PrimPath) {
         let mut stage = Stage::new();
         let mut reg = bae_model::CommandRegistry::with_builtins();
         bae_motion::register_commands(&mut reg);
@@ -25,7 +25,12 @@ mod tests {
         (stage, reg, comp)
     }
 
-    fn rename(reg: &bae_model::CommandRegistry, stage: &mut Stage, comp: &PrimPath, name: &str) {
+    pub fn rename(
+        reg: &bae_model::CommandRegistry,
+        stage: &mut Stage,
+        comp: &PrimPath,
+        name: &str,
+    ) {
         let author = bae_model::AuthorId::new("user:test").unwrap();
         reg.execute(
             stage,
@@ -41,7 +46,7 @@ mod tests {
     /// restored stage moves to another snapshot's version by taking its
     /// mirrors, publishing what changed.
     #[test]
-    fn snapshots_restore_and_update_their_own_versions() {
+    pub fn snapshots_restore_and_update_their_own_versions() {
         let (mut stage, reg, comp) = stage_with_comp();
         let name = |stage: &Stage| bae_motion::query::display_name_of(stage, &comp);
         let first = PreviewSnapshot::take(&stage);
@@ -67,7 +72,7 @@ mod tests {
     /// A dialog's preview is a version of its own, for the renderer and for
     /// the frames kept on disk; afterwards the project's own is back.
     #[test]
-    fn a_preview_is_its_own_version() {
+    pub fn a_preview_is_its_own_version() {
         let (mut stage, reg, comp) = stage_with_comp();
         let name = |stage: &Stage| bae_motion::query::display_name_of(stage, &comp);
         let author = bae_model::AuthorId::new("user:test").unwrap();
@@ -100,7 +105,7 @@ mod tests {
     /// A restored stage reads the snapshot's specs without a copy of the
     /// document, and edits made to the live stage afterwards do not reach it.
     #[test]
-    fn restored_stages_share_specs_but_not_edits() {
+    pub fn restored_stages_share_specs_but_not_edits() {
         let (mut stage, reg, comp) = stage_with_comp();
         let snapshot = PreviewSnapshot::take(&stage);
         let restored = snapshot.restore().unwrap();

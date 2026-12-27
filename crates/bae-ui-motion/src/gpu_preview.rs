@@ -233,26 +233,15 @@ impl RenderEngine {
         }))
     }
 
-    /// Draws the layers `samples` asks for (`sampleImage`) and starts reading
-    /// them back without waiting ([`Renderer::poll_samples`] stores them).
-    /// Samples are read at full resolution, whatever the preview's.
+    /// See [`bae_host::script_services::read_samples`].
     pub(super) fn read_samples(
         &mut self,
         stage: &Stage,
         rc: &bae_render::RenderComp,
         samples: &bae_anim::ImageSamples,
     ) -> Result<(), bae_render::RenderError> {
-        let request = RenderRequest {
-            purpose: RenderPurpose::Preview,
-            depth: crate::project::render_depth(stage),
-            ..RenderRequest::full()
-        };
-        let mut frames = bae_render::eval::EvaluatorFrames {
-            stage,
-            evaluator: &mut self.anim,
-        };
-        self.renderer
-            .read_samples(samples, rc, &request, Some(&mut frames))
+        let (renderer, anim) = (&mut self.renderer, &mut self.anim);
+        bae_host::script_services::read_samples(renderer, anim, stage, rc, samples)
     }
 
     /// The frame converted to an 8-bit target (`reuse` when it has the

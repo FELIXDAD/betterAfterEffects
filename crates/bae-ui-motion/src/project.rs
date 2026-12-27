@@ -23,6 +23,8 @@ use bae_ui_panels::project::{
 use egui::{Align2, Rect, Sense, Ui, pos2, vec2};
 use serde_json::{Map, Value as Json, json};
 
+pub(crate) use bae_host::render_queue::render_depth;
+
 use crate::common;
 use crate::panel_columns::Column;
 use crate::session::SharedSession;
@@ -737,11 +739,6 @@ pub(crate) const COLUMNS: &[Column] = &[
 /// The project's color depth in bits per channel (Project Settings).
 pub(crate) fn project_depth(stage: &bae_model::Stage) -> String {
     bae_motion::project_settings::bit_depth(stage).to_string()
-}
-
-/// What the project's frames render at (its color depth).
-pub(crate) fn render_depth(stage: &bae_model::Stage) -> bae_render::BitDepth {
-    bae_render::BitDepth::of_bits(bae_motion::project_settings::bit_depth(stage))
 }
 
 /// The Type column's text for an item (English, for `tr`).

@@ -25,7 +25,7 @@ pub use bae_import::{ImportDefaults, Probed, UnlabeledAlpha, probe, sequence_nam
 use bae_import::{
     file_name, is_photoshop, is_vector, probe_file, probe_selected, settle_unlabeled,
 };
-pub(crate) use bae_import::{footage as script_footage, formats, guess_alpha};
+pub(crate) use bae_import::{formats, guess_alpha};
 use bae_media::SequenceMode;
 use bae_model::PrimPath;
 use bae_motion::query;
@@ -817,7 +817,7 @@ mod tests {
             result.failed,
             [format!("h264-422-10.mp4 — {}", tr(&message))]
         );
-        assert!(crate::render_queue::ZH.iter().any(|(en, zh)| *en == message
+        assert!(bae_import::ZH.iter().any(|(en, zh)| *en == message
             && zh.contains("H.264 4:2:2 10 位")
             && zh.contains("ProRes")));
     }

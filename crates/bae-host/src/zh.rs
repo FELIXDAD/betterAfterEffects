@@ -241,4 +241,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("{n} more places", "还有 {n} 处"),
     // (The panel's name in AE.)
     ("Essential Graphics", "基本图形"),
+    // $$$/AE/BEE/LStr/0740: writing a file without the preference.
+    (
+        crate::script_services::PERMISSION_DENIED,
+        "权限被拒绝（是否启用了“首选项”>“脚本和表达式”>“允许脚本写入文件和访问网络”？）",
+    ),
+    ("Select a folder", "选择文件夹"),
 ];

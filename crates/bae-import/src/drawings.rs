@@ -45,7 +45,11 @@ pub const ZH: &[(&str, &str)] = &[
         CONTENT,
         "这个文件存的时候没有带 PDF 内容，所以只能看到 Illustrator 的提示文字。请在 Illustrator 里勾上“创建 PDF 兼容文件”，再存一次。",
     ),
-    // Of sequences and 3D models.
+    // Of movies, sequences and 3D models.
+    (
+        "BAE cannot yet decode H.264 4:2:2 10-bit on Windows. Convert the footage to ProRes or H.264 4:2:0 first.",
+        "Windows 版 BAE 暂时无法解码 H.264 4:2:2 10 位素材。可以先转成 ProRes 或 H.264 4:2:0。",
+    ),
     ("Unsupported camera codec", "暂不支持这种相机编码"),
     ("Missing frames", "缺少帧"),
     ("{n} camera(s)", "{n} 台摄像机"),

@@ -39,6 +39,7 @@ bae-ui-artwork.workspace = true
 bae-ui-panels.workspace = true
 flate2.workspace = true
 bae-gpu.workspace = true
+bae-host.workspace = true
 bae-color.workspace = true
 bae-platform.workspace = true
 # The viewer shares its GPU and system RAM budgets with the media renderer.

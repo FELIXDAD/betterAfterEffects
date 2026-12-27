@@ -164,17 +164,11 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "Unable to execute script at line %1. %2",
         "在行 %1 无法执行脚本。%2",
     ),
-    // $$$/AE/BEE/LStr/0740: writing a file without the preference.
-    (
-        crate::script_services::PERMISSION_DENIED,
-        "权限被拒绝（是否启用了“首选项”>“脚本和表达式”>“允许脚本写入文件和访问网络”？）",
-    ),
     (
         bae_script::TOO_MANY_TASKS,
         "这个脚本用 app.scheduleTask 安排的任务不会运行：已经有 32 个脚本在等各自的任务。",
     ),
     (OUT_OF_MEMORY, "脚本用的内存超过了一个脚本的上限（2 GB）。"),
-    ("Select a folder", "选择文件夹"),
     ("The script could not be read:", "无法读取脚本："),
     ("The script could not be installed:", "无法安装脚本："),
 ];

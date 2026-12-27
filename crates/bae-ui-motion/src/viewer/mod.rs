@@ -21,6 +21,7 @@ use crate::session::SharedSession;
 use crate::tools::cursor::{self, Hover};
 use crate::tools::{Tool, ViewRequest};
 use crate::why;
+pub(crate) use bae_host::render_queue::{comp_resolution, comp_steps};
 
 mod adaptive;
 pub(crate) mod bar;
@@ -3282,27 +3283,10 @@ fn paint_image(
     );
 }
 
-/// The comp's resolution as a pixel step (Composition Settings > Resolution:
-/// 1 Full, 2 Half, 3 Third, 4 Quarter, more Custom).
-pub(crate) fn comp_resolution(stage: &bae_model::Stage, comp: &PrimPath) -> u32 {
-    comp_steps(stage, comp)[0]
-}
-
 /// The pixel step the viewer renders at: the comp's resolution, or on Auto the
 /// coarsest step the magnification hides (50 % → Half, 25 % → Quarter).
 pub(crate) fn render_factor_auto(mag: f32) -> u32 {
     (1.0 / mag.max(0.01) + 0.01).floor().max(1.0) as u32
-}
-
-/// The comp's resolution as pixel steps (horizontal, vertical).
-pub(crate) fn comp_steps(stage: &bae_model::Stage, comp: &PrimPath) -> [u32; 2] {
-    match stage
-        .prim(comp)
-        .and_then(|v| query::static_value(&v, "resolution"))
-    {
-        Some(Value::Vec2([h, v])) => [(h as u32).max(1), (v as u32).max(1)],
-        _ => [1, 1],
-    }
 }
 
 /// Set the active comp's resolution as pixel steps (View > Resolution, the

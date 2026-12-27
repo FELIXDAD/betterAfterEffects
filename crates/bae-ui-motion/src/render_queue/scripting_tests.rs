@@ -1,7 +1,7 @@
 //! `RenderQueueItem` and `OutputModule` in scripts, against what AE 26.2.1
 //! says to the same scripts.
 
-use super::super::*;
+use super::*;
 use crate::script_services::test_app::{App, check};
 use serde_json::json;
 

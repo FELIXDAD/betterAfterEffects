@@ -3,6 +3,7 @@ use crate::common::EvalCache;
 use crate::gpu_preview::GpuPreview;
 use bae_gpu::viewport::ViewportTextureRegistry;
 use bae_model::{AuthorId, CommandRegistry, Keyframe, Value};
+use bae_model::{PrimPath, Time};
 use bae_render::fixture::SceneBuilder;
 use serde_json::json;
 

@@ -263,7 +263,6 @@ const ZH: &[(&str, &str)] = &[
     ("Merge Sublayer", "合并工程层"),
     ("Relink Asset", "重新链接素材"),
     ("This panel is not available.", "此面板不可用。"),
-    ("Untitled Project", "未命名项目"),
     ("Agent Activity", "Agent 活动"),
     ("Proposals", "提案"),
     // Panels (docs/glossary.md §2)

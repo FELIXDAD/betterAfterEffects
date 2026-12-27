@@ -6,10 +6,10 @@
 use super::*;
 use serde_json::{Map, Value, json};
 
-type Result<T> = std::result::Result<T, String>;
+pub type Result<T> = std::result::Result<T, String>;
 
 /// The queue's items in order.
-pub(crate) fn items(queue: &mut RenderQueue, stage: &Stage, library: Option<&Library>) -> Value {
+pub fn items(queue: &mut RenderQueue, stage: &Stage, library: Option<&Library>) -> Value {
     queue.follow(stage);
     queue
         .items
@@ -41,12 +41,12 @@ pub(crate) fn items(queue: &mut RenderQueue, stage: &Stage, library: Option<&Lib
         .collect()
 }
 
-fn needs_output(item: &QueueItem) -> bool {
+pub fn needs_output(item: &QueueItem) -> bool {
     item.outputs.iter().any(|o| o.output.trim().is_empty())
 }
 
 /// AE's `RQItemStatus`.
-fn status(item: &QueueItem) -> u32 {
+pub fn status(item: &QueueItem) -> u32 {
     match &item.status {
         ItemStatus::Queued if needs_output(item) => 3013,
         ItemStatus::Queued if !item.render => 3014,
@@ -58,7 +58,7 @@ fn status(item: &QueueItem) -> u32 {
     }
 }
 
-fn elapsed(item: &QueueItem) -> f64 {
+pub fn elapsed(item: &QueueItem) -> f64 {
     match item.status {
         ItemStatus::Done { seconds, .. } => seconds,
         ItemStatus::Rendering { .. } => item
@@ -70,7 +70,7 @@ fn elapsed(item: &QueueItem) -> f64 {
 }
 
 /// The time span's start and end.
-fn span_times(item: &QueueItem) -> (Time, Time) {
+pub fn span_times(item: &QueueItem) -> (Time, Time) {
     match item.time_span() {
         Span::Custom(start, end) => (start, end),
         _ => (
@@ -80,40 +80,40 @@ fn span_times(item: &QueueItem) -> (Time, Time) {
     }
 }
 
-const RESOLUTIONS: [(QueueResolution, i64); 5] = [
+pub const RESOLUTIONS: [(QueueResolution, i64); 5] = [
     (QueueResolution::Current, 0),
     (QueueResolution::Full, 1),
     (QueueResolution::Half, 2),
     (QueueResolution::Third, 3),
     (QueueResolution::Quarter, 4),
 ];
-const PROXIES: [(ProxyUse, i64); 4] = [
+pub const PROXIES: [(ProxyUse, i64); 4] = [
     (ProxyUse::None, 0),
     (ProxyUse::All, 1),
     (ProxyUse::Current, 2),
     (ProxyUse::CompsOnly, 3),
 ];
-const SWITCHES: [(SwitchUse, i64); 3] = [
+pub const SWITCHES: [(SwitchUse, i64); 3] = [
     (SwitchUse::Off, 0),
     (SwitchUse::Checked, 1),
     (SwitchUse::Current, 2),
 ];
 
-const QUALITY_NUMBERS: [(Option<LayerQuality>, i64); 4] = [
+pub const QUALITY_NUMBERS: [(Option<LayerQuality>, i64); 4] = [
     (None, -1),
     (Some(LayerQuality::Wireframe), 0),
     (Some(LayerQuality::Draft), 1),
     (Some(LayerQuality::Best), 2),
 ];
 /// Solo Switches and Guide Layers.
-const LAYERS: [(bool, i64); 2] = [(false, 0), (true, 2)];
+pub const LAYERS: [(bool, i64); 2] = [(false, 0), (true, 2)];
 
-fn number_of<T: PartialEq>(table: &[(T, i64)], v: &T) -> i64 {
+pub fn number_of<T: PartialEq>(table: &[(T, i64)], v: &T) -> i64 {
     table.iter().find(|(x, _)| x == v).map_or(0, |(_, n)| *n)
 }
 
 /// `RenderQueueItem.getSettings(GetSettingsFormat.NUMBER)`: Render Settings.
-fn render_settings(item: &QueueItem, comp: Option<&CompInfo>) -> Value {
+pub fn render_settings(item: &QueueItem, comp: Option<&CompInfo>) -> Value {
     let (start, end) = span_times(item);
     let step = number_of(&RESOLUTIONS, &item.resolution);
     json!({
@@ -145,7 +145,7 @@ fn render_settings(item: &QueueItem, comp: Option<&CompInfo>) -> Value {
 }
 
 /// AE's numbers of the formats BAE writes.
-fn format_number(format: ExportFormat) -> i64 {
+pub fn format_number(format: ExportFormat) -> i64 {
     match format {
         ExportFormat::H264 | ExportFormat::Hevc => 2,
         ExportFormat::Jpeg => 4,
@@ -158,7 +158,7 @@ fn format_number(format: ExportFormat) -> i64 {
 }
 
 /// `OutputModule.getSettings(GetSettingsFormat.NUMBER)`.
-fn output_settings(item: &QueueItem, o: &QueueOutput, comp: Option<&CompInfo>) -> Value {
+pub fn output_settings(item: &QueueItem, o: &QueueOutput, comp: Option<&CompInfo>) -> Value {
     let sound = o.format == ExportFormat::Wav;
     let depth = i64::from(o.bits)
         * match o.channels {
@@ -221,7 +221,7 @@ fn output_settings(item: &QueueItem, o: &QueueOutput, comp: Option<&CompInfo>) -
     })
 }
 
-fn post_number(action: &PostRender) -> i64 {
+pub fn post_number(action: &PostRender) -> i64 {
     match action {
         PostRender::None => 0,
         PostRender::Import => 1,
@@ -230,7 +230,7 @@ fn post_number(action: &PostRender) -> i64 {
     }
 }
 
-fn post_action(number: i64, comp: &PrimPath) -> PostRender {
+pub fn post_action(number: i64, comp: &PrimPath) -> PostRender {
     match number {
         1 => PostRender::Import,
         2 => PostRender::ImportReplace(comp.clone()),
@@ -239,12 +239,12 @@ fn post_action(number: i64, comp: &PrimPath) -> PostRender {
     }
 }
 
-fn not_yet(what: &str, value: &Value) -> String {
+pub fn not_yet(what: &str, value: &Value) -> String {
     format!("Setting “{what}” to {value} is not supported by BAE scripting yet")
 }
 
 /// The templates `applyTemplate` takes, as the panel's menus have them.
-pub(crate) fn template_names(library: Option<&Library>) -> Value {
+pub fn template_names(library: Option<&Library>) -> Value {
     json!({
         "render": templates::render_names(library),
         "output": templates::output_names(library),
@@ -253,7 +253,7 @@ pub(crate) fn template_names(library: Option<&Library>) -> Value {
 
 /// What a script sets of item `id` (`module` `None`) or one of its output
 /// modules.
-pub(crate) fn set(
+pub fn set(
     queue: &mut RenderQueue,
     stage: &Stage,
     library: Option<&Library>,
@@ -282,7 +282,7 @@ pub(crate) fn set(
     Ok(())
 }
 
-fn set_item(
+pub fn set_item(
     item: &mut QueueItem,
     comp: &CompInfo,
     library: Option<&Library>,
@@ -398,11 +398,11 @@ fn set_item(
     Ok(())
 }
 
-fn no_template(name: &str) -> String {
+pub fn no_template(name: &str) -> String {
     format!("After Effects error: {name} is not a valid template name.")
 }
 
-fn set_output(
+pub fn set_output(
     item: &mut QueueItem,
     index: usize,
     comp: &CompInfo,
@@ -526,7 +526,7 @@ fn set_output(
 
 /// `OutputModule.file`: the file written, with the format's extension, and
 /// without frame numbers for a movie (AE).
-fn write_to(output: &mut QueueOutput, path: &str) {
+pub fn write_to(output: &mut QueueOutput, path: &str) {
     let path = Path::new(path);
     let known = path
         .extension()
@@ -549,7 +549,7 @@ fn write_to(output: &mut QueueOutput, path: &str) {
 /// but its other settings.
 /// The item's render settings, or the settings of output module `module`, as
 /// the template `name`.
-pub(crate) fn save_template(
+pub fn save_template(
     queue: &RenderQueue,
     store: &templates::Store,
     id: u64,
@@ -569,7 +569,7 @@ pub(crate) fn save_template(
     Ok(Value::Null)
 }
 
-pub(crate) fn duplicate(queue: &mut RenderQueue, id: u64) -> Result<u64> {
+pub fn duplicate(queue: &mut RenderQueue, id: u64) -> Result<u64> {
     let copy = queue.next_id;
     queue.duplicate(id, true);
     let item = queue.item_mut(copy).ok_or("invalid queue item")?;
@@ -583,13 +583,10 @@ pub(crate) fn duplicate(queue: &mut RenderQueue, id: u64) -> Result<u64> {
 
 /// `RenderQueueItem.outputModules.add()`: one of the default output module,
 /// without a file; how many there are then.
-pub(crate) fn add_output(queue: &mut RenderQueue, id: u64) -> Result<usize> {
+pub fn add_output(queue: &mut RenderQueue, id: u64) -> Result<usize> {
     let item = queue.item_mut(id).ok_or("invalid queue item")?;
     let naming = filenames::Naming::default();
     item.outputs
         .push(QueueOutput::new(DEFAULT_FORMAT, String::new(), naming));
     Ok(item.outputs.len())
 }
-
-#[cfg(test)]
-mod tests;

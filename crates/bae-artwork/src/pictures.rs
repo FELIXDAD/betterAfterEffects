@@ -190,6 +190,21 @@ pub struct Drawn {
     pub pixels: Vec<u8>,
 }
 
+impl Drawn {
+    /// The first frame of a comp of `stage`, any stage; on any thread.
+    pub fn first_frame(
+        desktop: &crate::script_services::Desktop,
+        stage: &Stage,
+        comp: &PrimPath,
+    ) -> Result<Self, String> {
+        let image = desktop.frame(stage, comp, bae_model::Time::ZERO)?;
+        Ok(Drawn {
+            size: [image.width, image.height],
+            pixels: image.data,
+        })
+    }
+}
+
 /// Draws the first frame of a comp.
 pub type Draw<'d> = &'d dyn Fn(&Stage, &PrimPath) -> Result<Drawn, String>;
 

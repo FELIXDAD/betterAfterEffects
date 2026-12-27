@@ -1,7 +1,6 @@
 //! User render and output templates, shared by every Render Queue panel.
 use super::*;
 use bae_platform::{SettingsFile, VersionedSettings};
-use bae_ui::dialog::{self, Outcome};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::RwLock;
@@ -9,7 +8,7 @@ use std::sync::RwLock;
 /// AE's Time Span: the work area, the whole comp, or from one time to
 /// another.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) enum Span {
+pub enum Span {
     WorkArea,
     Composition,
     Custom(Time, Time),
@@ -47,7 +46,7 @@ impl Span {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct Render {
+pub struct Render {
     pub span: Span,
     pub resolution: QueueResolution,
     /// Proxy Use; templates saved before it was stored use none.
@@ -71,11 +70,11 @@ pub(crate) struct Render {
     pub skip_existing: bool,
 }
 
-fn checked() -> SwitchUse {
+pub fn checked() -> SwitchUse {
     SwitchUse::Checked
 }
 
-fn best() -> LayerSwitchUse {
+pub fn best() -> LayerSwitchUse {
     LayerSwitchUse::BEST
 }
 
@@ -119,7 +118,7 @@ mod layer_uses {
 
 /// What a built-in template has where its motion blur and frame blending are
 /// `switches` (AE 26.2.1).
-fn layers_of(switches: SwitchUse) -> LayerSwitchUse {
+pub fn layers_of(switches: SwitchUse) -> LayerSwitchUse {
     match switches {
         SwitchUse::Current => LayerSwitchUse::CURRENT,
         SwitchUse::Checked => LayerSwitchUse::BEST,
@@ -205,33 +204,33 @@ impl Render {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub(crate) struct Output {
-    format: String,
-    alpha: bool,
-    mbps: f64,
+pub struct Output {
+    pub format: String,
+    pub alpha: bool,
+    pub mbps: f64,
     /// Templates saved before it was stored wrote PCM, like new modules.
     #[serde(default = "pcm_by_default")]
     pub pcm_audio: bool,
     /// Channels: Alpha (with `alpha`).
     #[serde(default)]
-    alpha_only: bool,
+    pub alpha_only: bool,
     /// Bits per channel; older templates: the format's default.
     #[serde(default)]
-    bits: Option<u8>,
+    pub bits: Option<u8>,
     /// Color: Straight (Unmatted).
     #[serde(default)]
-    straight: bool,
+    pub straight: bool,
     #[serde(default)]
-    compression: Option<String>,
+    pub compression: Option<String>,
     /// Resize and Crop.
     #[serde(default)]
-    geometry: OutputGeometry,
+    pub geometry: OutputGeometry,
     /// Sound; older templates: the format's default.
     #[serde(default)]
-    audio: Option<QueueAudio>,
+    pub audio: Option<QueueAudio>,
 }
 
-fn pcm_by_default() -> bool {
+pub fn pcm_by_default() -> bool {
     true
 }
 
@@ -301,7 +300,7 @@ impl Output {
 }
 
 #[derive(Debug)]
-pub(crate) enum Template {
+pub enum Template {
     Render(Render),
     Output(Output),
     Filename(String),
@@ -310,7 +309,7 @@ pub(crate) enum Template {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
-pub(crate) struct Library {
+pub struct Library {
     pub render: BTreeMap<String, Render>,
     pub outputs: BTreeMap<String, Output>,
     pub names: BTreeMap<String, String>,
@@ -339,13 +338,13 @@ impl VersionedSettings for Library {
 }
 
 #[derive(Debug)]
-pub(crate) struct Store {
-    file: Option<PathBuf>,
-    library: RwLock<Option<Arc<Library>>>,
+pub struct Store {
+    pub file: Option<PathBuf>,
+    pub library: RwLock<Option<Arc<Library>>>,
 }
 
 impl Store {
-    fn new(file: Option<PathBuf>) -> Self {
+    pub fn new(file: Option<PathBuf>) -> Self {
         let library = RwLock::new(file.is_none().then(Arc::default));
         Self { file, library }
     }
@@ -354,7 +353,7 @@ impl Store {
         self.library.read().unwrap().clone()
     }
 
-    pub(super) fn save(&self, name: &str, value: &Template) -> Result<(), String> {
+    pub fn save(&self, name: &str, value: &Template) -> Result<(), String> {
         let mut current = self.library.write().unwrap();
         let mut library = current
             .as_deref()
@@ -409,7 +408,7 @@ impl bae_gpu::WarmUp for Store {
 
 /// AE's output module templates that only scripts see: a PNG sequence with
 /// alpha, by its bits and whether it is straight.
-const HIDDEN: [(&str, u8, bool); 4] = [
+pub const HIDDEN: [(&str, u8, bool); 4] = [
     ("_HIDDEN X-Factor 16", 16, true),
     ("_HIDDEN X-Factor 16 Premul", 16, false),
     ("_HIDDEN X-Factor 8", 8, true),
@@ -418,12 +417,12 @@ const HIDDEN: [(&str, u8, bool); 4] = [
 
 /// Whether `name` is the built-in template `built_in`, as the UI's language
 /// or English has it.
-fn is(name: &str, built_in: &'static str) -> bool {
+pub fn is(name: &str, built_in: &'static str) -> bool {
     name == tr(built_in) || name == built_in
 }
 
 /// The Render Settings templates [`apply_render`] takes.
-pub(super) fn render_names(library: Option<&Library>) -> Vec<&str> {
+pub fn render_names(library: Option<&Library>) -> Vec<&str> {
     let built_in = RS_TEMPLATES.iter().filter(|(_, r, ..)| r.is_some());
     let saved = library.iter().flat_map(|l| l.render.keys());
     built_in
@@ -433,7 +432,7 @@ pub(super) fn render_names(library: Option<&Library>) -> Vec<&str> {
 }
 
 /// The Output Module templates [`apply_output`] takes.
-pub(super) fn output_names(library: Option<&Library>) -> Vec<&str> {
+pub fn output_names(library: Option<&Library>) -> Vec<&str> {
     let built_in = OM_TEMPLATES
         .iter()
         .filter(|(_, s)| s.is_some_and(|(f, ..)| ui_format_available(f)));
@@ -446,7 +445,7 @@ pub(super) fn output_names(library: Option<&Library>) -> Vec<&str> {
 }
 
 /// The template `item`'s Render Settings are now.
-pub(super) fn render_name<'a>(
+pub fn render_name<'a>(
     item: &'a QueueItem,
     settings: &Render,
     library: Option<&Library>,
@@ -473,10 +472,7 @@ pub(super) fn render_name<'a>(
 }
 
 /// The template the settings of `module` are now.
-pub(super) fn output_name<'a>(
-    module: &'a QueueOutput,
-    library: Option<&Library>,
-) -> Option<&'a str> {
+pub fn output_name<'a>(module: &'a QueueOutput, library: Option<&Library>) -> Option<&'a str> {
     let saved = module.template.as_deref().filter(|n| {
         library
             .and_then(|l| l.outputs.get(*n))
@@ -487,7 +483,7 @@ pub(super) fn output_name<'a>(
 
 /// Gives `item` the Render Settings of the template `name`; whether there is
 /// one.
-pub(super) fn apply_render(
+pub fn apply_render(
     item: &mut QueueItem,
     comp: &CompInfo,
     library: Option<&Library>,
@@ -520,11 +516,7 @@ pub(super) fn apply_render(
 }
 
 /// Gives `module` the settings of the template `name`; whether there is one.
-pub(super) fn apply_output(
-    module: &mut QueueOutput,
-    library: Option<&Library>,
-    name: &str,
-) -> bool {
+pub fn apply_output(module: &mut QueueOutput, library: Option<&Library>, name: &str) -> bool {
     let user = library.and_then(|l| l.outputs.get(name));
     if let Some(user) = user.filter(|p| p.settings().is_some()) {
         user.apply(module);
@@ -556,69 +548,11 @@ pub(super) fn apply_output(
     true
 }
 
-pub(super) fn register(app: &mut bae_app::AppBuilder) {
+pub fn register(app: &mut bae_app::AppBuilder) {
     let store = Arc::new(Store::new(
         app.resource::<bae_platform::AppDirs>()
             .map(|d| d.config_file("render-queue-templates.json")),
     ));
     let _ = app.register_arc::<dyn bae_gpu::WarmUp>("bae.render/queue-templates", store.clone());
     app.insert_resource(store);
-}
-
-#[derive(Debug)]
-pub(super) struct NameDialog {
-    pub value: Template,
-    pub name: String,
-    pub saved: bool,
-    error: Option<String>,
-}
-
-impl NameDialog {
-    pub fn new(value: Template) -> Self {
-        Self {
-            value,
-            name: String::new(),
-            saved: false,
-            error: None,
-        }
-    }
-
-    /// Draws the dialog; whether it is done.
-    pub fn show(&mut self, ui: &egui::Ui, store: &Store) -> bool {
-        let id = ui.id().with("make_template");
-        let title = tr("Make Template...").trim_end_matches("...");
-        let value = &self.value;
-        let available = |name: &str| {
-            !name.is_empty()
-                && store.snapshot().is_some_and(|library| {
-                    let taken = |s: &str| name.eq_ignore_ascii_case(s);
-                    let reserved = |s: &str| taken(s) || taken(tr(s));
-                    match value {
-                        Template::Filename(_) | Template::DefaultFilename(_) => false,
-                        Template::Render(_) => {
-                            !RS_TEMPLATES.iter().any(|(s, ..)| reserved(s))
-                                && !library.render.keys().any(|s| taken(s))
-                        }
-                        Template::Output(_) => {
-                            !OM_TEMPLATES.iter().any(|(s, _)| reserved(s))
-                                && !library.outputs.keys().any(|s| taken(s))
-                        }
-                    }
-                })
-        };
-        let (name, error) = (&mut self.name, self.error.as_deref());
-        match dialog::ask_name(ui.ctx(), id, title, tr("Name:"), name, available, error) {
-            Outcome::Ok => match store.save(self.name.trim(), &self.value) {
-                Ok(()) => {
-                    self.saved = true;
-                    true
-                }
-                Err(e) => {
-                    self.error = Some(e);
-                    false
-                }
-            },
-            outcome => outcome == Outcome::Cancel,
-        }
-    }
 }

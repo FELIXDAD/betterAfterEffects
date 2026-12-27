@@ -2392,7 +2392,7 @@ impl Shell {
             .cloned();
         let draw: crate::illustrator_link::Draw = Box::new(move |stage, comp| {
             let desktop = desktop.as_ref().ok_or("nothing to draw with")?;
-            desktop.draw(stage, comp)
+            bae_ui_motion::artwork::Drawn::first_frame(desktop, stage, comp)
         });
         let link = crate::illustrator_link::Link::start(&dirs.state, draw, move |ask| {
             let _ = proxy

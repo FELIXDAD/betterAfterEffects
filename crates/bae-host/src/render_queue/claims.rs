@@ -10,11 +10,11 @@ use bae_model::Time;
 use bae_render::RenderError;
 
 /// A numbered frame and its comp time.
-pub(super) type Frame = (Option<i64>, Time);
+pub type Frame = (Option<i64>, Time);
 
 /// The files of a few frames, empty until they are written.
 #[derive(Debug, Default)]
-pub(super) struct Claims(Vec<PathBuf>);
+pub struct Claims(Vec<PathBuf>);
 
 impl Claims {
     /// Creates the files, named after `pattern`, of the first `frames` nobody
@@ -70,7 +70,7 @@ impl Drop for Claims {
 /// How many frames to take next. Few enough that others find work too while
 /// they render, enough that the renderer's stages overlap.
 #[derive(Debug)]
-pub(super) struct Share(usize);
+pub struct Share(usize);
 
 impl Share {
     const MOST: usize = 64;
@@ -98,7 +98,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_frame_belongs_to_who_creates_its_file() {
+    pub fn a_frame_belongs_to_who_creates_its_file() {
         let dir = tempfile::tempdir().unwrap();
         let pattern = dir.path().join("new/f_[####].png");
         let frames: Vec<Frame> = (3..7).map(|n| (Some(n), Time(n))).collect();
@@ -122,7 +122,7 @@ mod tests {
     }
 
     #[test]
-    fn the_share_follows_how_long_frames_take() {
+    pub fn the_share_follows_how_long_frames_take() {
         let mut share = Share::new();
         assert_eq!(share.frames(), 1);
         for _ in 0..9 {

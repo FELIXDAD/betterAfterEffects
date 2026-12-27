@@ -340,11 +340,7 @@ pub mod ids {
     pub const FREEZE_LAST: &str = "motion.layer.freeze_on_last_frame";
     /// File ▸ New ▸ New Folder (Cmd/Ctrl+Alt+Shift+N).
     pub const NEW_FOLDER: &str = "motion.file.new_folder";
-    /// Layer ▸ Open Layer: the selected layer in the Layer panel.
-    pub const OPEN_LAYER: &str = "motion.layer.open_layer";
-    /// Layer ▸ Open Layer Source (Alt+Enter): a pre-comp's composition, footage
-    /// in the Footage panel.
-    pub const OPEN_LAYER_SOURCE: &str = "motion.layer.open_layer_source";
+    pub use bae_host::script_services::{OPEN_LAYER, OPEN_LAYER_SOURCE};
     /// File ▸ Add Footage to Comp (Cmd/Ctrl+/): the selected Project items as
     /// layers of the active comp.
     pub const ADD_FOOTAGE_TO_COMP: &str = "motion.file.add_footage_to_comp";
