@@ -24,13 +24,81 @@ const STOPS: [(f32, Color32); 4] = [
 ];
 const PEAK: Color32 = Color32::from_rgb(0xff, 0xff, 0x00);
 
-pub(crate) struct MetersPanel {
-    session: SharedEdit,
+/// How loud left and right are, as bars show it: up at once, down slowly.
+pub(crate) struct Levels {
     level: [f32; 2],
     /// The highest lately, and when that was.
     peak: [(f32, f64); 2],
     /// It was more than there is room for.
     over: [bool; 2],
+}
+
+impl Default for Levels {
+    fn default() -> Self {
+        Levels {
+            level: [LOW; 2],
+            peak: [(LOW, 0.0); 2],
+            over: [false; 2],
+        }
+    }
+}
+
+impl Levels {
+    /// `still`: the peaks stay until they are reset.
+    pub fn follow(&mut self, peaks: [f32; 2], now: f64, gone: f32, still: bool) {
+        for (i, peak) in peaks.into_iter().enumerate() {
+            let db = (20.0 * peak.max(1e-6).log10()).max(LOW);
+            self.level[i] = db.max(self.level[i] - FALLS * gone).max(LOW);
+            self.over[i] |= db > 0.0;
+            let (top, since) = self.peak[i];
+            if db >= top || (!still && now - since > STAYS) {
+                self.peak[i] = (db, now);
+            }
+        }
+    }
+
+    /// Some of it is still coming down.
+    pub fn moves(&self) -> bool {
+        self.level.iter().any(|l| *l > LOW)
+    }
+
+    /// One bar, `range` dB long, and its peak.
+    fn bar(&self, p: &Painter, i: usize, along: &Along, range: f32, gradient: bool) {
+        p.rect_filled(along.rect(0.0, 1.0), 0.0, Color32::BLACK);
+        let part = |db: f32| (1.0 + db / range).clamp(0.0, 1.0);
+        let level = part(self.level[i]);
+        for pair in STOPS.windows(2) {
+            let [(from, a), (to, b)] = pair else { continue };
+            let (from, to) = (part(*from), part(*to));
+            let top = to.min(level);
+            if top <= from {
+                continue;
+            }
+            let end = match gradient {
+                true => theme::lerp(*a, *b, (top - from) / (to - from)),
+                false => *a,
+            };
+            along.fill(p, (from, *a), (top, end));
+        }
+        let peak = part(self.peak[i].0.min(0.0));
+        let thin = 1.33 / along.long();
+        let from = peak.min(1.0 - thin);
+        p.rect_filled(along.rect(from, from + thin), 0.0, PEAK);
+    }
+
+    /// Both of them side by side, as a mixer has them beside a fader.
+    pub fn beside(&self, p: &Painter, area: Rect, range: f32) {
+        let middle = area.center().x;
+        let sides = [area.with_max_x(middle - 0.5), area.with_min_x(middle + 0.5)];
+        for (i, area) in sides.into_iter().enumerate() {
+            self.bar(p, i, &Along { area, up: true }, range, true);
+        }
+    }
+}
+
+pub(crate) struct MetersPanel {
+    session: SharedEdit,
+    levels: Levels,
     range: f32,
     gradient: bool,
     /// The peaks stay until they are reset.
@@ -41,9 +109,7 @@ impl MetersPanel {
     pub fn new(session: SharedEdit) -> Self {
         MetersPanel {
             session,
-            level: [LOW; 2],
-            peak: [(LOW, 0.0); 2],
-            over: [false; 2],
+            levels: Levels::default(),
             range: 60.0,
             gradient: true,
             still: false,
@@ -51,20 +117,12 @@ impl MetersPanel {
     }
 
     fn follow(&mut self, peaks: [f32; 2], now: f64, gone: f32) {
-        for (i, peak) in peaks.into_iter().enumerate() {
-            let db = (20.0 * peak.max(1e-6).log10()).max(LOW);
-            self.level[i] = db.max(self.level[i] - FALLS * gone).max(LOW);
-            self.over[i] |= db > 0.0;
-            let (top, since) = self.peak[i];
-            if db >= top || (!self.still && now - since > STAYS) {
-                self.peak[i] = (db, now);
-            }
-        }
+        self.levels.follow(peaks, now, gone, self.still);
     }
 
     fn reset(&mut self) {
-        self.peak = [(LOW, 0.0); 2];
-        self.over = [false; 2];
+        self.levels.peak = [(LOW, 0.0); 2];
+        self.levels.over = [false; 2];
     }
 
     fn menu(&mut self, ui: &mut Ui) {
@@ -99,9 +157,9 @@ impl MetersPanel {
     /// One bar, and above it the light for too much; pressed that goes out.
     fn channel(&mut self, ui: &Ui, i: usize, along: &Along) {
         let p = ui.painter();
-        p.rect_filled(along.rect(0.0, 1.0), 0.0, Color32::BLACK);
+        self.levels.bar(p, i, along, self.range, self.gradient);
         let light = along.light();
-        let color = match self.over[i] {
+        let color = match self.levels.over[i] {
             true => STOPS[3].1,
             false => Color32::BLACK,
         };
@@ -112,28 +170,6 @@ impl MetersPanel {
         {
             self.reset();
         }
-        let part = |db: f32| (1.0 + db / self.range).clamp(0.0, 1.0);
-        let level = part(self.level[i]);
-        for pair in STOPS.windows(2) {
-            let [(from, a), (to, b)] = pair else { continue };
-            let (from, to) = (part(*from), part(*to));
-            let top = to.min(level);
-            if top <= from {
-                continue;
-            }
-            let end = match self.gradient {
-                true => theme::lerp(*a, *b, (top - from) / (to - from)),
-                false => *a,
-            };
-            along.fill(p, (from, *a), (top, end));
-        }
-        let peak = part(self.peak[i].0.min(0.0));
-        let thin = 1.33 / along.long();
-        p.rect_filled(
-            along.rect(peak.min(1.0 - thin), peak.min(1.0 - thin) + thin),
-            0.0,
-            PEAK,
-        );
     }
 }
 
@@ -217,7 +253,7 @@ impl Panel for MetersPanel {
         drop(session);
         let (now, gone) = ui.input(|i| (i.time, i.stable_dt.min(0.1)));
         self.follow(peaks, now, gone);
-        if plays || self.level.iter().any(|l| *l > LOW) {
+        if plays || self.levels.moves() {
             ui.ctx().request_repaint();
         }
         let back = ui.interact(whole, ui.id().with("meters"), Sense::click());
@@ -320,20 +356,20 @@ mod tests {
     fn bars_rise_at_once_and_fall_slowly() {
         let mut m = MetersPanel::new(SharedEdit::default());
         m.follow([1.1, 0.5], 0.0, 0.016);
-        assert!((m.level[0] - 0.83).abs() < 0.01 && (m.level[1] + 6.02).abs() < 0.01);
-        assert_eq!(m.over, [true, false]);
-        let top = m.level[0];
+        assert!((m.levels.level[0] - 0.83).abs() < 0.01 && (m.levels.level[1] + 6.02).abs() < 0.01);
+        assert_eq!(m.levels.over, [true, false]);
+        let top = m.levels.level[0];
         m.follow([0.0, 0.0], 0.5, 0.5);
-        assert!((m.level[0] - top + FALLS / 2.0).abs() < 1e-3);
-        assert!(m.peak[0].0 == top, "the peak stays");
+        assert!((m.levels.level[0] - top + FALLS / 2.0).abs() < 1e-3);
+        assert!(m.levels.peak[0].0 == top, "the peak stays");
         m.follow([0.0, 0.0], 2.0, 9.0);
-        assert_eq!((m.level[0], m.peak[0].0), (LOW, LOW));
+        assert_eq!((m.levels.level[0], m.levels.peak[0].0), (LOW, LOW));
         // Until it is reset, where that is asked for.
         m.still = true;
         m.follow([0.5, 0.5], 3.0, 0.016);
         m.follow([0.0, 0.0], 9.0, 9.0);
-        assert!((m.peak[1].0 + 6.02).abs() < 0.01 && m.over[0]);
+        assert!((m.levels.peak[1].0 + 6.02).abs() < 0.01 && m.levels.over[0]);
         m.reset();
-        assert_eq!((m.peak[1].0, m.over), (LOW, [false; 2]));
+        assert_eq!((m.levels.peak[1].0, m.levels.over), (LOW, [false; 2]));
     }
 }

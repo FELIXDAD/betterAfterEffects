@@ -1,6 +1,6 @@
 //! Effects as panels know them: their definitions, and what is dragged onto a layer or a clip.
 
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 
 use bae_app::{Registry, Resources};
 use bae_effects::EffectInfo;
@@ -35,13 +35,31 @@ impl std::fmt::Debug for EffectRegistries {
 impl EffectRegistries {
     /// The definition of `match_name`.
     pub fn def(&self, match_name: &str) -> Option<Arc<EffectDef>> {
-        self.defs.get(&registry_id(match_name))
+        let known = self.defs.get(&registry_id(match_name));
+        known.or_else(|| clip_only(match_name))
     }
 
     /// The catalog entry of `match_name` (built-in effects).
     pub fn info(&self, match_name: &str) -> Option<Arc<EffectInfo>> {
-        self.infos.get(&registry_id(match_name))
+        let known = self.infos.get(&registry_id(match_name));
+        known.or_else(|| Some(own(match_name)?.1.clone()))
     }
+}
+
+/// The definition of an effect only clips have. One of them is known wherever its project is
+/// opened, but no list of effects for layers has it, so it is not in the registries.
+pub(crate) fn clip_only(match_name: &str) -> Option<Arc<EffectDef>> {
+    Some(own(match_name)?.0.clone())
+}
+
+fn own(match_name: &str) -> Option<&'static (Arc<EffectDef>, Arc<EffectInfo>)> {
+    static OWN: OnceLock<Vec<(Arc<EffectDef>, Arc<EffectInfo>)>> = OnceLock::new();
+    let own = OWN.get_or_init(|| {
+        let own = bae_effects::premiere::own().iter();
+        own.map(|e| (Arc::new(e.def().clone()), Arc::new(e.info.clone())))
+            .collect()
+    });
+    own.iter().find(|(_, info)| info.match_name == match_name)
 }
 
 /// The registries every panel sees; also kept process-wide for code without
