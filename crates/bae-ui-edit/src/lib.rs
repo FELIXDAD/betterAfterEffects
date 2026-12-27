@@ -18,6 +18,7 @@ mod session;
 mod tests;
 mod timecode;
 mod timeline;
+mod times;
 mod tools;
 mod zh;
 
@@ -80,6 +81,7 @@ impl AppModule for EditUiModule {
                     Box::new(tools::ToolsPanel::new(session.clone()))
                 }),
                 // Covers in part: `pr:PR-MON-002`: clips are not dragged in the picture
+                // Covers in part: `pr:PR-MON-003`: timecode only, no typing without a click first
                 // Covers in part: `pr:PR-MON-004`: to the end, in to out and in a loop only
                 // Covers in part: `pr:PR-MON-005`: no sound but at once
                 // Covers in part: `pr:PR-MON-006`: no ends of clips
@@ -121,6 +123,10 @@ impl AppModule for EditUiModule {
                 // Covers in part: `pr:panel/markers`: no pictures, its rows were not measured
                 "edit_markers" => PanelKind::new(*title, move |_| {
                     Box::new(markers::MarkersPanel::new(session.clone()))
+                }),
+                // Covers in part: `pr:panel/timecode`: only this size, no presets
+                "edit_timecode" => PanelKind::new(*title, move |_| {
+                    Box::new(times::TimesPanel::new(session.clone()))
                 }),
                 // Covers in part: `pr:PR-AUD-010`: only stereo, no solo, no choices
                 // Covers in part: `pr:panel/audio-meters`: not laid out as measured, no menu

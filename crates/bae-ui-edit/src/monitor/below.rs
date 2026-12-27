@@ -8,14 +8,14 @@ use bae_ui::icons::{self, Icon};
 use bae_ui::theme::color as colors;
 use bae_ui::widgets::list_dropdown;
 use bae_ui::{Invocation, PanelContext, tr};
-use egui::{Align2, Color32, Rect, Sense, Stroke, Ui, pos2, vec2};
+use egui::{Align, Align2, Color32, Rect, Sense, Stroke, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 use super::buttons::Buttons;
 use crate::markers;
 use crate::rail::{Seen, rail};
 use crate::session::{Deck, EditSession};
-use crate::timecode::timecode;
+use crate::timecode::{field, timecode};
 
 pub(super) const HEIGHT: f32 = 134.0;
 /// The middle of each row, up from the lower edge.
@@ -105,24 +105,27 @@ impl Below {
     fn info(
         &mut self,
         ui: &mut Ui,
-        session: &EditSession,
+        session: &mut EditSession,
         t: Option<&Timeline>,
         row: Rect,
         late: u32,
     ) {
         let y = row.center().y;
         let font = egui::FontId::proportional(13.0);
-        let (mut now, mut long) = (String::new(), String::new());
+        let mut long = String::new();
         if let Some(t) = t {
             let rate = t.sequence.frame_rate;
-            now = timecode(rate, session.playhead() + t.sequence.start_timecode);
+            let place =
+                Rect::from_x_y_ranges(row.left() + 30.0..=row.left() + 125.0, y - 10.0..=y + 10.0);
+            let look = (font.clone(), colors::ACCENT);
+            let now = (session.playhead(), t.sequence.start_timecode);
+            let id = ui.id().with("now");
+            if let Some(to) = field(ui, id, (place, Align::Min), look, rate, now) {
+                session.go_to(to);
+            }
             let marked = session.marked().map(|m| m.end - m.start);
             long = timecode(rate, marked.unwrap_or_default());
         }
-        let p = ui.painter().with_clip_rect(row);
-        let left = pos2(row.left() + 30.0, y);
-        p.text(left, Align2::LEFT_CENTER, now, font.clone(), colors::ACCENT);
-
         let zoom =
             Rect::from_x_y_ranges(row.left() + 129.0..=row.left() + 224.0, y - 12.0..=y + 12.0);
         let from = (row.right() - 239.0).max(zoom.right() + 10.0);

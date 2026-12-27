@@ -22,6 +22,7 @@ pub static PREMIERE: Habits = Habits {
         ("edit_timeline", "Timeline"),
         ("edit_meters", "Audio Meters"),
         ("edit_markers", "Markers"),
+        ("edit_timecode", "Timecode"),
     ],
     layout: Layout::Column(&[
         (
@@ -648,6 +649,10 @@ const ZH: &[(&str, &str)] = &[
     ("Play Video In to Out", "从入点到出点播放视频"),
     ("Go to Next Marker", "转到下一标记"),
     ("Marker", "标记"),
+    ("Timecode", "时间码"),
+    ("Current Time", "当前时间"),
+    ("Duration", "持续时间"),
+    ("In to Out", "入点到出点"),
     ("Markers", "标记"),
     ("Clear Selected Markers", "清除所选标记"),
     ("Clear All Markers", "清除标记"),
