@@ -1,6 +1,6 @@
 //! What the graphics card shows against what the processor stores.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use bae_blocks::{Blocks, OpenBlocks, Record};
@@ -15,7 +15,7 @@ use bae_photo::query::ColorMode;
 use bae_photo::tiles::{self, SIDE};
 use serde_json::{Value as Json, json};
 
-use crate::screen::{Card, Drew, Seen};
+use crate::screen::{Card, Drew, Seen, Shaders};
 
 struct Desk {
     stage: Stage,
@@ -173,7 +173,8 @@ const ALL: [[i32; 2]; 4] = [[0, 0], [1, 0], [0, 1], [1, 1]];
 fn screen() -> Option<Card> {
     let gpu = bae_gpu::testing::shared_context()?;
     let registry = Arc::new(ViewportTextureRegistry::new());
-    Some(Card::new(gpu, registry))
+    static SHADERS: LazyLock<Shaders> = LazyLock::new(Shaders::default);
+    Some(Card::new(gpu, registry, &SHADERS))
 }
 
 /// Draws until all is there.
@@ -423,6 +424,7 @@ fn groups_masks_and_what_is_clipped_are_the_same() {
         let pixels = desk.pixels(1);
         desk.set(&mask, "pixels", pixels);
         desk.set(&mask, "density", Value::Float(0.6));
+        desk.set(&mask, "feather", Value::Float(7.0));
     }
     desk.set(&inner, "position", Value::Vec2([37.0, -90.0]));
     let plan = desk.plan();

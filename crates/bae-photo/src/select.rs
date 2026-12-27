@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use crate::brush::Area;
+use crate::soft::{Edge, Piece, laid};
 use crate::tiles::SIDE;
 
 const SIDE_: usize = SIDE as usize;
@@ -417,25 +418,13 @@ impl Selection {
 
     /// With an edge that is `by` pixels soft; it does not leave the canvas.
     pub fn softer(&self, by: f64, canvas: Area) -> Selection {
-        // A wide bell is made of the means of squares, and between their middles it is even: that
-        // is less than a level of 255 off.
-        let every = [128usize, 64, 32, 16, 8, 4, 2].into_iter();
-        let every = every.clone().find(|n| by >= 6.0 * *n as f64).unwrap_or(1);
-        let small = SIDE_ / every;
-        // (The squares and what is between them are as soft as this by themselves.)
-        let own = if every > 1 {
-            (every * every) as f64 / 4.0
-        } else {
-            0.0
-        };
-        let kernel = bell((by * by - own).sqrt() / every as f64);
-        let reach = kernel.len();
+        let edge = Edge::new(by);
         let of = |(at, many): (&[i32; 2], &Many)| match many {
             Many::All => None,
-            Many::Some(pixels) => Some((*at, means(pixels, every))),
+            Many::Some(pixels) => Some((*at, edge.means(pixels))),
         };
         let means: FxHashMap<[i32; 2], Vec<f32>> = self.tiles.par_iter().filter_map(of).collect();
-        let ring = (reach * every).div_ceil(SIDE_) as i32;
+        let ring = edge.ring();
         let around = move |v: i32| v - ring..=v + ring;
         let rows: FxHashSet<[i32; 2]> = self.tiles.keys().copied().collect();
         let rows: FxHashSet<[i32; 2]> = rows
@@ -446,64 +435,24 @@ impl Selection {
             .into_iter()
             .flat_map(|[x, y]| around(y).map(move |y| [x, y]))
             .collect();
-        // Of a pixel the two squares it is between, and how far it is to the second.
-        let between: Vec<(usize, f32)> = (0..SIDE_)
-            .map(|v| {
-                let at = (v as f64 + 0.5) / every as f64 + 0.5;
-                (at as usize, at.fract() as f32)
-            })
-            .collect();
         let one = |[x, y]: [i32; 2]| {
             let is_all = |at: [i32; 2]| self.tiles.get(&at) == Some(&Many::All);
             if around(y).all(|y| around(x).all(|x| is_all([x, y]))) {
                 return Some(Many::All);
             }
-            let wide = small + 2 * reach;
-            let mut from = vec![0.0f32; wide * wide];
-            let corner = [x, y].map(|v| v * small as i32 - reach as i32);
-            laid(corner, wide, small, &mut from, |at| {
+            let grid = edge.grid([x, y], 0.0, |at| {
                 Some(match self.tiles.get(&at)? {
                     Many::All => Piece::All(255.0),
                     Many::Some(_) => Piece::Some(means.get(&at)?),
                 })
             });
-            // One more on each side than there are squares in the tile.
-            let some = small + 2;
-            let mut across = vec![0.0f32; some * wide];
-            for (from, to) in from.chunks_exact(wide).zip(across.chunks_exact_mut(some)) {
-                for (n, k) in kernel.iter().enumerate() {
-                    let sides = [reach - 1 - n, reach - 1 + n].map(|at| &from[at..at + some]);
-                    add(to, sides, if n == 0 { k / 2.0 } else { *k });
-                }
-            }
-            let mut soft = vec![0.0f32; some * some];
-            for (y, to) in soft.chunks_exact_mut(some).enumerate() {
-                for (n, k) in kernel.iter().enumerate() {
-                    let sides = [reach - 1 + y - n, reach - 1 + y + n];
-                    let sides = sides.map(|row| &across[row * some..(row + 1) * some]);
-                    add(to, sides, if n == 0 { k / 2.0 } else { *k });
-                }
-            }
-            if soft.iter().all(|v| *v >= 254.5) {
+            if grid.iter().all(|v| *v >= 254.5) {
                 return Some(Many::All);
             }
-            if soft.iter().all(|v| *v < 0.5) {
+            if grid.iter().all(|v| *v < 0.5) {
                 return None;
             }
-            let mut pixels = vec![0u8; PIXELS];
-            let mut line = vec![0.0f32; some];
-            for (y, to) in pixels.as_chunks_mut::<SIDE_>().0.iter_mut().enumerate() {
-                let (row, part) = between[y];
-                let rows = [row, row + 1].map(|row| &soft[row * some..(row + 1) * some]);
-                for (v, (a, b)) in line.iter_mut().zip(rows[0].iter().zip(rows[1])) {
-                    *v = a + (b - a) * part;
-                }
-                for (to, (at, part)) in to.iter_mut().zip(&between) {
-                    let [a, b] = [line[*at], line[at + 1]];
-                    *to = (a + (b - a) * part + 0.5) as u8;
-                }
-            }
-            Many::of(pixels)
+            Many::of(edge.pixels(&grid, |v| (v + 0.5) as u8))
         };
         made(all.into_iter().collect(), canvas, &one)
     }
@@ -549,77 +498,6 @@ fn chained(pieces: Vec<Side>) -> Vec<Vec<[i32; 2]>> {
         }
     }
     out
-}
-
-/// Of a tile: all of it the same, or its pixels.
-enum Piece<'p, T> {
-    All(T),
-    Some(&'p [T]),
-}
-
-/// What is in the tiles, of `side` pixels, from the pixel `corner` on: `to` in rows of `wide`.
-/// Where there is no tile it stays as it is.
-fn laid<'p, T: Copy + 'p>(
-    corner: [i32; 2],
-    wide: usize,
-    side: usize,
-    to: &mut [T],
-    of: impl Fn([i32; 2]) -> Option<Piece<'p, T>>,
-) {
-    let size = [wide, to.len() / wide].map(|v| v as i32);
-    let side = side as i32;
-    let ends = |i: usize| {
-        let last = corner[i] + size[i] - 1;
-        corner[i].div_euclid(side)..=last.div_euclid(side)
-    };
-    for (x, y) in ends(1).flat_map(|y| ends(0).map(move |x| (x, y))) {
-        let Some(piece) = of([x, y]) else {
-            continue;
-        };
-        let at = [x * side - corner[0], y * side - corner[1]];
-        let [left, top] = at.map(|v| v.max(0));
-        let [right, bottom] = [0, 1].map(|i| (at[i] + side).min(size[i]));
-        for row in top..bottom {
-            let to = &mut to[(row * size[0] + left) as usize..(row * size[0] + right) as usize];
-            match piece {
-                Piece::All(v) => to.fill(v),
-                Piece::Some(all) => {
-                    let from = ((row - at[1]) * side + left - at[0]) as usize;
-                    to.copy_from_slice(&all[from..from + to.len()]);
-                }
-            }
-        }
-    }
-}
-
-/// The means of squares of so many pixels each way.
-fn means(pixels: &[u8], every: usize) -> Vec<f32> {
-    let small = SIDE_ / every;
-    let mut sums = vec![0u32; small * small];
-    for (y, line) in pixels.as_chunks::<SIDE_>().0.iter().enumerate() {
-        let sums = &mut sums[y / every * small..][..small];
-        for (sum, part) in sums.iter_mut().zip(line.chunks_exact(every)) {
-            *sum += part.iter().map(|v| u32::from(*v)).sum::<u32>();
-        }
-    }
-    let count = (every * every) as f32;
-    sums.into_iter().map(|v| v as f32 / count).collect()
-}
-
-/// So much of both more.
-fn add(to: &mut [f32], [a, b]: [&[f32]; 2], much: f32) {
-    for (to, (a, b)) in to.iter_mut().zip(a.iter().zip(b)) {
-        *to += (a + b) * much;
-    }
-}
-
-/// A bell curve whose standard deviation is `by`, from its middle to one side, all of it one. (Less
-/// than an eighth of a level of 255 is farther out.)
-fn bell(by: f64) -> Vec<f32> {
-    let count = (by * 3.5).ceil() as usize + 1;
-    let one = |i: usize| (-(i as f64 / by).powi(2) / 2.0).exp();
-    let all = one(0) + 2.0 * (1..count).map(one).sum::<f64>();
-    (0..count).map(|i| (one(i) / all) as f32).collect()
 }
 
 fn whole(canvas: Area) -> Selection {
@@ -1083,40 +961,16 @@ mod tests {
         assert_eq!(more.at([300, 300]), first.at([300, 300]));
     }
 
-    /// Every pixel by itself, as the bell curve says.
-    fn soft(from: &Selection, by: f64) -> impl Fn([i32; 2]) -> f64 {
-        let kernel = bell(by);
-        let [wide, high] = CANVAS.to.map(|v| v as usize);
-        let side = move |n: usize, at: &dyn Fn(i32) -> f64| -> f64 {
-            let both = |(i, k): (usize, &f32)| match i as i32 {
-                0 => f64::from(*k) * at(n as i32),
-                i => f64::from(*k) * (at(n as i32 - i) + at(n as i32 + i)),
-            };
-            kernel.iter().enumerate().map(both).sum()
-        };
-        let mut across = vec![0.0; wide * high];
-        for (i, v) in across.iter_mut().enumerate() {
-            let row = (i / wide) as i32;
-            *v = side(i % wide, &|x| f64::from(from.at([x, row])));
-        }
-        move |[x, y]| {
-            let there = |y: i32| (0..high as i32).contains(&y);
-            side(y as usize, &|y| match there(y) {
-                true => across[y as usize * wide + x as usize],
-                false => 0.0,
-            })
-        }
-    }
-
     #[test]
-    fn a_soft_edge_is_that_of_the_bell_curve() {
+    fn a_soft_edge_is_the_same_by_tiles_and_by_the_pixel() {
         let shape = serde_json::json!({"ellipse": [120, 90, 480, 410]});
         let hard = of(serde_json::json!([shape]));
         for by in [0.4, 5.0, 12.0, 37.0, 100.0] {
             let mut own = shape.clone();
             own["feather"] = by.into();
             let some = of(serde_json::json!([own]));
-            let right = soft(&hard, by);
+            let is = |at| f64::from(hard.at(at));
+            let right = crate::soft::tests::by_the_pixel([600, 500], by, is);
             let mut most = 0.0f64;
             for y in (0..500).step_by(7) {
                 for x in (0..600).step_by(3) {

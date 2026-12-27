@@ -16,6 +16,7 @@ use bae_model::{BlockName, PrimPath, Stage, TileFormat, Tiles, Value};
 use crate::STYLES;
 use crate::blend::{self, Mode};
 use crate::query::{self, ColorMode, Layer, LayerKind, PhotoInfo};
+use crate::soft::{Edge, Piece};
 use crate::stack::{self, Stroke};
 use crate::tiles::{self, SIDE};
 
@@ -42,7 +43,6 @@ pub enum Missing {
     /// Drop Shadow, Stroke and so on, and what goes with them (Blend Interior Effects as Group).
     Styles,
     SmartFilters,
-    MaskFeather,
     VectorMask,
     Knockout,
     BlendIf,
@@ -96,6 +96,46 @@ struct Placed {
     of: PrimPath,
     tiles: Arc<Tiles>,
     at: [i32; 2],
+    soft: Option<Soft>,
+}
+
+/// How soft the edges of a mask are, and what it is where it has no pixels: there is some of that
+/// in its edges, and in tiles beside its own.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Soft {
+    /// Pixels.
+    pub by: f32,
+    /// 0–1.
+    pub ground: f32,
+}
+
+impl Soft {
+    /// Of pixels that stand for `2^level` each way.
+    fn seen(self, level: u32) -> Edge {
+        Edge::new(f64::from(self.by) / f64::from(1u32 << level))
+    }
+
+    fn hash(self, to: &mut rustc_hash::FxHasher) {
+        (self.by.to_bits(), self.ground.to_bits()).hash(to);
+    }
+
+    /// The tile at `at` by `edge`, 0–1. `of`: a tile as it is stored; none: nothing is there.
+    fn tile(
+        self,
+        edge: &Edge,
+        at: [i32; 2],
+        mut of: impl FnMut([i32; 2]) -> Option<Vec<f32>>,
+    ) -> Vec<f32> {
+        let near = around(at, edge.ring()).filter_map(|at| Some((at, edge.means(&of(at)?))));
+        let near: rustc_hash::FxHashMap<[i32; 2], Vec<f32>> = near.collect();
+        let grid = edge.grid(at, self.ground, |at| Some(Piece::Some(near.get(&at)?)));
+        edge.pixels(&grid, |v| v)
+    }
+}
+
+/// A tile and those around it.
+fn around([x, y]: [i32; 2], ring: i32) -> impl Iterator<Item = [i32; 2]> {
+    (y - ring..=y + ring).flat_map(move |y| (x - ring..=x + ring).map(move |x| [x, y]))
 }
 
 #[derive(Clone, Debug)]
@@ -310,7 +350,12 @@ fn placed(stage: &Stage, path: &PrimPath, format: TileFormat) -> Option<Placed> 
         _ => [0; 2],
     };
     let of = path.clone();
-    Some(Placed { of, tiles, at })
+    Some(Placed {
+        of,
+        tiles,
+        at,
+        soft: None,
+    })
 }
 
 fn mask(stage: &Stage, path: &PrimPath, depth: u8) -> Option<Mask> {
@@ -326,9 +371,20 @@ fn pixels_of_mask(stage: &Stage, path: &PrimPath, depth: u8) -> Option<Mask> {
         Some(Value::Float(v)) => (*v as f32 / 100.0).clamp(0.0, 1.0),
         _ => 1.0,
     };
+    let by = match view.value("feather") {
+        Some(Value::Float(v)) if v.is_finite() => (*v as f32).min(1000.0),
+        _ => 0.0,
+    };
+    let outside = if is("outside") { 1.0 } else { 0.0 };
     Some(Mask {
-        pixels: placed(stage, path, tiles::mask_format(depth)),
-        outside: if is("outside") { 1.0 } else { 0.0 },
+        pixels: placed(stage, path, tiles::mask_format(depth)).map(|pixels| Placed {
+            soft: (by > 0.0).then_some(Soft {
+                by,
+                ground: outside,
+            }),
+            ..pixels
+        }),
+        outside,
         density,
         inverted: false,
     })
@@ -384,15 +440,9 @@ fn lacking(stage: &Stage, layer: &Layer, lacks: &mut Vec<Lack>) {
         let view = part.as_ref().and_then(|p| stage.prim(p));
         view.filter(|v| v.value("enabled") != Some(&Value::Bool(false)))
     };
-    let feather = |v: Option<&Value>| matches!(v, Some(Value::Float(v)) if *v > 0.0);
-    let mask = on(&layer.mask);
     for (what, there) in [
         (Missing::Styles, has_styles(stage, &layer.path)),
         (Missing::SmartFilters, !layer.filters.is_empty()),
-        (
-            Missing::MaskFeather,
-            mask.is_some_and(|m| feather(m.value("feather"))),
-        ),
         (Missing::VectorMask, on(&layer.vector_mask).is_some()),
         (Missing::Knockout, says("knockout")),
         (Missing::BlendIf, says("blend:if")),
@@ -482,7 +532,16 @@ impl Placed {
     /// Whether anything is there.
     fn stamp(&self, from: [i32; 2], to: &mut rustc_hash::FxHasher) -> bool {
         let mut some = false;
-        for (tile, corner) in parts(self.at, from) {
+        let ring = self.soft.map_or(0, |soft| {
+            soft.hash(to);
+            soft.seen(0).ring()
+        });
+        let all = parts(self.at, from).flat_map(|(tile, corner)| {
+            let side = i32::from(SIDE);
+            let away = move |at: [i32; 2]| [0, 1].map(|i| corner[i] + (at[i] - tile[i]) * side);
+            around(tile, ring).map(move |at| (at, away(at)))
+        });
+        for (tile, corner) in all {
             for part in self.tiles.stack(tile) {
                 (tile, corner).hash(to);
                 match part.content {
@@ -779,12 +838,29 @@ impl Draw<'_> {
     fn mask(&mut self, mask: &Mask) -> Vec<f32> {
         let mut out = vec![mask.outside; PIXELS];
         if let Some(placed) = &mask.pixels {
+            let size = usize::from(placed.tiles.format().bytes);
+            let edge = placed.soft.map(|soft| (soft, soft.seen(0)));
             for (tile, corner) in parts(placed.at, self.at) {
+                if let Some((soft, edge)) = &edge {
+                    let mut soft = soft.tile(edge, tile, |at| {
+                        let laid = laid(&placed.tiles, at, false, self.blocks, &mut self.lacks)?;
+                        Some(laid.chunks_exact(size).map(level).collect())
+                    });
+                    // (As a mask of so many bits has it.)
+                    if size < 4 {
+                        let most = if size == 1 { 255.0 } else { 65535.0 };
+                        let near = |v: &mut f32| *v = (*v * most + 0.5).floor() / most;
+                        soft.iter_mut().for_each(near);
+                    }
+                    each_line(corner, |from, to| {
+                        out[to..to + from.len()].copy_from_slice(&soft[from]);
+                    });
+                    continue;
+                }
                 let Some(bytes) = laid(&placed.tiles, tile, false, self.blocks, &mut self.lacks)
                 else {
                     continue;
                 };
-                let size = usize::from(placed.tiles.format().bytes);
                 each_line(corner, |from, to| {
                     let line = &bytes[from.start * size..from.end * size];
                     for (v, out) in line.chunks_exact(size).zip(&mut out[to..]) {

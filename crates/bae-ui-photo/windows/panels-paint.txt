@@ -22,8 +22,10 @@ panel ps.color "Color" "颜色"
     line
     item web_safe "Make Ramp Web Safe" "建立 Web 安全曲线"
   row
-    own paint "Foreground and Background" "前景色和背景色" high=44 wide=48
-    own picker "Color" "颜色" high=150
+    column wide=48
+      own paint "Foreground and Background" "前景色和背景色" high=44
+    column
+      own picker "Color" "颜色" high=150
 
 panel ps.swatches "Swatches" "色板"
   menu

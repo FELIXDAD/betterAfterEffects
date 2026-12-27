@@ -160,13 +160,14 @@ menubar ps.menus "Menu Bar" "菜单栏"
     item assign_profile "Assign Profile..." "指定配置文件..." opens=ps.assign_profile
     item convert_to_profile "Convert to Profile..." "转换为配置文件..." opens=ps.convert_profile
     line
-    item keyboard_shortcuts "Keyboard Shortcuts..." "键盘快捷键..." key=Cmd+Alt+Shift+K opens=ps.keyboard_shortcuts
+    item keyboard_shortcuts "Keyboard Shortcuts..." "键盘快捷键..." key=Cmd+Alt+Shift+K runs=app.keyboard_shortcuts
     item menus "Menus..." "菜单..." key=Cmd+Alt+Shift+M opens=ps.keyboard_shortcuts
     item toolbar "Toolbar..." "工具栏..." opens=ps.customize_toolbar
+    # (General and Interface open the program's own settings; Photoshop's pages are not made.)
     menu preferences_menu "Preferences" "首选项"
-      item general "General..." "常规..." key=Cmd+K opens=ps.preferences
+      item general "General..." "常规..." key=Cmd+K runs=app.settings
       line
-      item interface "Interface..." "界面..." opens=ps.preferences
+      item interface "Interface..." "界面..." runs=app.settings
       item workspace "Workspace..." "工作区..." opens=ps.preferences
       item notifications "Notifications..." "通知..." opens=ps.preferences
       item tools "Tools..." "工具..." opens=ps.preferences
@@ -888,6 +889,9 @@ menubar ps.menus "Menu Bar" "菜单栏"
     item options "Options" "选项"
     item window_tools "Tools" "工具" opens=ps.tools
     item contextual_task_bar "Contextual Task Bar" "上下文任务栏"
+    line
+    # (Not Photoshop's: a document is in the project, also without a tab.)
+    item reopen "Reopen Closed Document" "重新打开关掉的文档" runs=photo.reopen
   menu help "Help" "帮助"
     item help_2 "BPS Help..." "BPS 帮助..." runs=help.docs
     item what_s_new "What's New..." "新增功能..."

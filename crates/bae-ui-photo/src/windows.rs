@@ -1,5 +1,5 @@
 //! All panels, dialogs and menus of Photoshop, as `windows/*.txt` has them: each is there and can
-//! be looked at, and what nobody has made yet is grey. (What only Adobe's servers can is left out:
+//! be looked at in the pictures, and what nobody has made yet is grey. (What only Adobe's servers can is left out:
 //! tools/packs/left_out.txt.)
 
 use std::collections::HashSet;
@@ -11,13 +11,14 @@ use bae_ui::dialog::DialogHost;
 use bae_ui::i18n;
 use bae_ui::{Invocation, Panel, PanelContext, PanelKind};
 use bae_ui_panels::table::{
-    DialogSide, Is, Menus, Part, Place, Side, Step, TableDialogs, TablePanel, Unit, Value, Values,
-    Window,
+    DialogSide, Is, Menus, Part, Place, Side, Step, TableDialogs, TablePanel, Unit, Unmade, Value,
+    Values, Window,
 };
 use egui::Ui;
 use serde_json::{Map, Value as Json};
 
-use crate::{WORKSPACE, brushes, dialogs, history, layers, properties, tools};
+use crate::state::SharedPhoto;
+use crate::{WORKSPACE, brushes, colors, dialogs, history, layers, properties, tools};
 
 bae_ui_panels::tables!(tables);
 
@@ -106,8 +107,38 @@ impl DialogSide for Dialogs {
         }
     }
 
+    fn ran(&self, cx: &mut PanelContext<'_>, does: &Invocation) {
+        if does.id == "photo.create_layer" {
+            let state = crate::state::of(cx.resources);
+            state.lock().select_new_after(cx.stage);
+        }
+    }
+
     fn unit(&self, _: &PanelContext<'_>, name: &str) -> Unit {
         unit(name)
+    }
+}
+
+/// The panels that do something. The others are grey in the menus, and so is what opens them.
+const PANELS: [&str; 7] = [
+    tools::TOOLS,
+    layers::LAYERS,
+    properties::PROPERTIES,
+    history::HISTORY,
+    colors::COLOR,
+    brushes::SETTINGS,
+    brushes::PICKER,
+];
+
+/// Whether `window` does anything; `knows`: the commands of dialogs.
+fn is_made(window: &Window, knows: &dyn Fn(&str) -> bool) -> bool {
+    match window.place {
+        Place::Panel => PANELS.contains(&window.id) || is_part_of_another(window),
+        Place::Dialog => {
+            let picker = [colors::FOREGROUND, colors::BACKGROUND].contains(&window.id);
+            picker || window.runs.is_some_and(knows)
+        }
+        _ => true,
     }
 }
 
@@ -117,15 +148,16 @@ fn is_part_of_another(window: &Window) -> bool {
     window.id.starts_with("ps.properties_") || window.id == brushes::PICKER
 }
 
-/// The dialogs, which open with an action of their own name.
-struct Opens(Arc<TableDialogs>);
+/// The dialogs that are made, which open with an action of their own name.
+struct Opens {
+    dialogs: Arc<TableDialogs>,
+    state: SharedPhoto,
+    made: Vec<&'static str>,
+}
 
 impl bae_ui::ActionHandler for Opens {
     fn actions(&self) -> Vec<String> {
-        let all = tables().all().iter();
-        all.filter(|w| w.place == Place::Dialog)
-            .map(|w| w.id.to_owned())
-            .collect()
+        self.made.iter().map(|id| (*id).to_owned()).collect()
     }
 
     fn workspace(&self) -> Option<&str> {
@@ -133,7 +165,7 @@ impl bae_ui::ActionHandler for Opens {
     }
 
     fn handle(&self, action: &Invocation, _: &mut PanelContext<'_>) -> bool {
-        self.0.open(&action.id)
+        colors::open(&self.state, &action.id) || self.dialogs.open(&action.id)
     }
 }
 
@@ -141,13 +173,25 @@ pub fn register(app: &mut AppBuilder) {
     let mut commands = CommandRegistry::new();
     let known = bae_photo::register_commands(&mut commands, &bae_blocks::OpenBlocks::default());
     debug_assert!(known.is_ok(), "their names are different");
-    let commands = commands.infos().map(|i| i.id.clone()).collect();
+    let commands: HashSet<String> = commands.infos().map(|i| i.id.clone()).collect();
+    let knows = |command: &str| dialogs::COMMANDS.contains(&command) || commands.contains(command);
+    let all = tables().all().iter();
+    let (made, unmade): (Vec<&Window>, Vec<&Window>) = all.partition(|w| is_made(w, &knows));
+    Unmade::add(app, unmade.iter().map(|w| w.id));
+    let state = app.resource::<SharedPhoto>().cloned().unwrap_or_default();
+    let made = made.iter().filter(|w| w.place == Place::Dialog);
+    let made = made.map(|w| w.id).collect();
     let dialogs = Arc::new(TableDialogs::new(tables(), Dialogs { commands }));
+    let picker = Arc::new(colors::Picker(state.clone()));
+    let opens = Arc::new(Opens {
+        dialogs: dialogs.clone(),
+        state,
+        made,
+    });
     let registered = app
-        .register_arc::<dyn DialogHost>(WORKSPACE, dialogs.clone())
-        .and_then(|()| {
-            app.register_arc::<dyn bae_ui::ActionHandler>("photo.windows", Arc::new(Opens(dialogs)))
-        });
+        .register_arc::<dyn DialogHost>(WORKSPACE, dialogs)
+        .and_then(|()| app.register_arc::<dyn DialogHost>("photo.picker", picker))
+        .and_then(|()| app.register_arc::<dyn bae_ui::ActionHandler>("photo.windows", opens));
     debug_assert!(registered.is_ok(), "{registered:?}");
     for window in tables().all() {
         if window.place != Place::Panel || is_part_of_another(window) {
@@ -163,14 +207,16 @@ pub fn register(app: &mut AppBuilder) {
             layers::LAYERS => Box::new(TablePanel::new(window, layers::Layers::new(spawn))),
             properties::PROPERTIES => Box::new(properties::Properties::new(spawn)),
             history::HISTORY => Box::new(TablePanel::new(window, history::History::new(spawn))),
-            "ps.brush_settings" => {
+            colors::COLOR => Box::new(TablePanel::new(window, colors::ColorPanel::new(spawn))),
+            brushes::SETTINGS => {
                 let state = crate::state::of(spawn.resources);
                 Box::new(TablePanel::new(window, brushes::Settings(state)))
             }
             _ => Box::new(TablePanel::new(window, NotYet)),
         });
         // (The menus say where it is in the Window menu.)
-        let kind = kind.edits_project().hidden_from_window_menu();
+        let mut kind = kind.edits_project().hidden_from_window_menu();
+        kind.is_placeholder = !PANELS.contains(&window.id);
         if let Err(error) = app.register(window.id, kind) {
             debug_assert!(false, "{}: {error}", window.id);
         }
