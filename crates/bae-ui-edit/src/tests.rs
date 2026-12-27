@@ -1209,11 +1209,18 @@ fn labels_of_clips() {
     let teal = bae_model::Value::Int(11);
     let teal = json!({"path": "/film", "attr": "label", "time": Time::ZERO, "value": teal});
     b.run("attr.set", teal);
-    assert_eq!(labels(&b), [1, 11, 1, 11]);
+    // (PR-PROJECT-124: those that are there keep theirs, a new one has the new.)
+    assert_eq!(labels(&b), [1, of_source, 1, of_source]);
     b.film(6.0, 9.0);
-    b.click(at("V1", 4.0));
+    assert_eq!(labels(&b), [1, of_source, 11, 1, of_source, 11]);
+    b.film(9.0, 12.0);
+    b.click(at("V1", 7.0));
     b.action("edit.select_label_group", Value::Null);
     assert_eq!(b.selected(), 4);
+    // (PR-PROJECT-174 and 176: whatever its label and part of the source.)
+    b.click(at("V1", 1.0));
+    b.action("edit.select_matching", Value::Null);
+    assert_eq!(b.selected(), 8);
 }
 
 impl Bench {

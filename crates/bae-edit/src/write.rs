@@ -7,6 +7,7 @@ use bae_model::{
 
 use crate::draft::{Plan, Refused, Step};
 use crate::place::Place;
+use crate::query;
 
 impl From<Refused> for CommandError {
     fn from(e: Refused) -> Self {
@@ -235,6 +236,10 @@ impl Plan {
                 } => {
                     create(tx, clip, PrimType::CLIP, None)?;
                     set(tx, clip, "source", Value::PrimRef(source.clone()))?;
+                    let label = query::label_of(tx.stage(), source);
+                    if label > 0 {
+                        set(tx, clip, "label", Value::Int(label as i64))?;
+                    }
                     place(tx, clip, new, &usual())?;
                     if other.is_some() {
                         link(tx, clip, other.as_deref())?;

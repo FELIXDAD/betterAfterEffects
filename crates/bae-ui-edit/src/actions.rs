@@ -68,6 +68,7 @@ const MATCH_FRAME: &str = "edit.match_frame";
 const LINKED: &str = "edit.linked";
 const MARKERS_ALONG: &str = "edit.markers_along";
 const SELECT_LABEL: &str = "edit.select_label_group";
+const SELECT_MATCHING: &str = "edit.select_matching";
 pub(crate) const CLIP_SET: &str = "edit.clip_set";
 const REVEAL: &str = "edit.reveal";
 const NUDGE: &str = "edit.nudge";
@@ -373,6 +374,16 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 session.selected = same.map(|c| c.path.clone()).collect();
             }
         }
+        SELECT_MATCHING => {
+            // (All that show the same source, whatever part of it: PR-PROJECT-171, 174 and 176.)
+            if let Some(t) = session.timeline() {
+                let of = |c: &PrimPath| t.clip(c)?.1.source.as_ref();
+                let own: std::collections::HashSet<_> = chosen.iter().filter_map(of).collect();
+                let is = |c: &&Clip| c.source.as_ref().is_some_and(|s| own.contains(s));
+                let all = t.tracks.iter().flat_map(|t| t.clips()).filter(is);
+                session.selected = all.map(|c| c.path.clone()).collect();
+            }
+        }
         INSERT | OVERWRITE => {
             let mode = match action.id == INSERT {
                 true => "insert",
@@ -635,7 +646,8 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             }
         }
         MATCH_FRAME if word("to") == Some("sequence") => {
-            // The first place where the picture of the source monitor is in the sequence.
+            // The next place after the playhead where the picture of the source monitor is in the
+            // sequence, else the first (PR-SOURCE-MONITOR-328 and 329).
             let source = session.source.clone();
             let looked = source.map(|s| {
                 let source = s.lock();
@@ -653,8 +665,11 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 let (from, to) = p.source_range(frame);
                 from <= at && at < to
             });
-            match there.map(|p| p.time_of(at)).min() {
-                Some(to) => session.go_to(to),
+            let there: Vec<_> = there.map(|p| p.time_of(at)).collect();
+            let now = session.playhead();
+            let next = there.iter().filter(|t| **t > now).min();
+            match next.or(there.iter().min()) {
+                Some(to) => session.go_to(*to),
                 None => cx.notice("What is in the source monitor is not in the sequence."),
             }
         }

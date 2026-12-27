@@ -176,16 +176,20 @@ pub struct Source {
     pub sound: bool,
 }
 
-/// The label of a clip: its own, else its source's. 0: none.
+/// The label of a clip. A new one takes its source's along and keeps it (PR-PROJECT-124); one
+/// that says nothing has what its source has now. 0: none.
 pub fn label(stage: &Stage, clip: &Clip) -> usize {
-    let of_source = || {
-        let view = stage.prim(clip.source.as_ref()?)?;
-        view.static_value("label")?.as_f64()
-    };
-    match clip.label {
-        0 => of_source().unwrap_or(0.0).max(0.0) as usize,
-        own => own,
+    match (clip.label, &clip.source) {
+        (0, Some(source)) => label_of(stage, source),
+        (own, _) => own,
     }
+}
+
+/// The label of an item of the project. 0: none.
+pub fn label_of(stage: &Stage, item: &PrimPath) -> usize {
+    let view = stage.prim(item);
+    let label = view.and_then(|v| v.static_value("label")?.as_f64());
+    label.unwrap_or(0.0).max(0.0) as usize
 }
 
 /// `attr` of a prim, or what the schema says it is without a value.

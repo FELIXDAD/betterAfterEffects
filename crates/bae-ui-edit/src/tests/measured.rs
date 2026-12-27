@@ -1470,3 +1470,22 @@ fn the_keys_zoom_by_two() {
     b.action("edit.zoom_fit", Value::Null);
     assert_eq!(seen(&b).0, fits);
 }
+
+/// PR-SOURCE-MONITOR-328 and 329: from the picture in the source monitor to where it is next in
+/// the sequence; after the last such place to the first.
+#[test]
+fn reverse_match_goes_to_the_next_use() {
+    let mut b = four();
+    let source = SharedEdit::both().1;
+    source.lock().show(&"/film".parse().unwrap());
+    source.lock().sync(&b.stage);
+    // (All four begin with the fourth second of the source.)
+    source.lock().go_to(s(4.6));
+    b.session.lock().source = Some(source);
+    let back = json!({"to": "sequence"});
+    b.look_at(3.0);
+    for now in [4.6, 6.6, 0.6, 2.6] {
+        b.action("edit.match_frame", back.clone());
+        assert_eq!(b.now(), now);
+    }
+}
