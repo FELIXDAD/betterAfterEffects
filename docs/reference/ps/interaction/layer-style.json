@@ -6,7 +6,7 @@
     "locale": "zh_CN",
     "date": "2026-12-27"
   },
-  "summary": "图层样式 / Layer Style。逐项测量 14 个页面和退出。初始为背景的普通像素副本，没有效果。保持已启用效果，按表中次序打开各页。全程窗口为 1203 × 856 物理像素，折合 802 × 570.67 px。系统没有调宽手柄，未见折叠入口。初值取自本次会话。样式预设切换、参数极值、加号和重排未测。",
+  "summary": "图层样式 / Layer Style。逐项测量 14 个页面和退出。初始为背景的普通像素副本，没有效果。保持已启用效果，按表中次序打开各页。全程窗口为 1203 × 856 物理像素，折合 802 × 570.67 px。系统没有调宽手柄，未见折叠入口。初值取自本次会话。样式预设切换、参数极值、加号和重排未测。 英文为对照译名。控件状态取自该页第一次打开时的截图。名称来自测试图层，省略内容。未用确定提交样式。数值上下限另测。",
   "cases": [
     {
       "id": "PS-LAYERSTYLE-001",
@@ -197,7 +197,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Name"
         },
         {
           "kind": "Edit",
@@ -213,7 +214,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Name"
         },
         {
           "kind": "Static",
@@ -229,7 +231,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Styles"
         },
         {
           "kind": "Static",
@@ -245,18 +248,20 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Blending Options"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "效果滚动条",
           "rect": [
             229.33,
             74.0,
             16.0,
             451.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Effects Scroll Bar"
         },
         {
           "kind": "Static",
@@ -272,7 +277,8 @@
             "face": "Tahoma",
             "lfHeight": -11,
             "px": 7.33
-          }
+          },
+          "en": "Blend Mode"
         },
         {
           "kind": "ComboBox",
@@ -283,7 +289,10 @@
             128.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Blend Mode",
+          "display": "正常",
+          "displayEn": "Normal"
         },
         {
           "kind": "Static",
@@ -299,7 +308,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Opacity"
         },
         {
           "kind": "Edit",
@@ -315,7 +325,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "100",
+          "unit": "%",
+          "en": "Opacity"
         },
         {
           "kind": "Static",
@@ -331,7 +344,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Static",
@@ -347,7 +361,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Fill Opacity"
         },
         {
           "kind": "Edit",
@@ -363,7 +378,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "100",
+          "unit": "%",
+          "en": "Fill Opacity"
         },
         {
           "kind": "Static",
@@ -379,7 +397,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Static",
@@ -395,7 +414,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Channels"
         },
         {
           "kind": "Button",
@@ -411,7 +431,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "R",
+          "checked": true
         },
         {
           "kind": "Button",
@@ -427,7 +449,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "G",
+          "checked": true
         },
         {
           "kind": "Button",
@@ -443,7 +467,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "B",
+          "checked": true
         },
         {
           "kind": "Static",
@@ -459,7 +485,8 @@
             "face": "Tahoma",
             "lfHeight": -11,
             "px": 7.33
-          }
+          },
+          "en": "Knockout"
         },
         {
           "kind": "ComboBox",
@@ -470,7 +497,10 @@
             41.33,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Knockout",
+          "display": "无",
+          "displayEn": "None"
         },
         {
           "kind": "Button",
@@ -486,7 +516,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Blend Interior Effects as Group",
+          "checked": false
         },
         {
           "kind": "Button",
@@ -502,7 +534,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Blend Clipped Layers as Group",
+          "checked": true
         },
         {
           "kind": "Button",
@@ -518,7 +552,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Transparency Shapes Layer",
+          "checked": true
         },
         {
           "kind": "Button",
@@ -534,7 +570,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Layer Mask Hides Effects",
+          "checked": false
         },
         {
           "kind": "Button",
@@ -550,7 +588,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Vector Mask Hides Effects",
+          "checked": false
         },
         {
           "kind": "Static",
@@ -566,7 +606,8 @@
             "face": "Tahoma",
             "lfHeight": -11,
             "px": 7.33
-          }
+          },
+          "en": "Blend If"
         },
         {
           "kind": "ComboBox",
@@ -577,7 +618,10 @@
             53.33,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Blend If",
+          "display": "灰色",
+          "displayEn": "Gray"
         },
         {
           "kind": "Static",
@@ -593,7 +637,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Current Layer"
         },
         {
           "kind": "Static",
@@ -609,7 +654,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "0"
         },
         {
           "kind": "Static",
@@ -625,7 +671,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "255"
         },
         {
           "kind": "Static",
@@ -641,7 +688,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Underlying Layer"
         },
         {
           "kind": "Static",
@@ -657,7 +705,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "0"
         },
         {
           "kind": "Static",
@@ -673,7 +722,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "255"
         },
         {
           "kind": "Button",
@@ -689,7 +739,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -705,7 +756,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -721,7 +773,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "New Style…"
         },
         {
           "kind": "Button",
@@ -737,7 +790,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preview",
+          "checked": true
         }
       ],
       "frequentColors": [
@@ -818,15 +873,20 @@
       "fields": [
         {
           "label": "名称",
-          "display": null
+          "display": null,
+          "en": "Name"
         },
         {
           "label": "不透明度",
-          "display": "100"
+          "display": "100",
+          "en": "Opacity",
+          "unit": "%"
         },
         {
           "label": "填充不透明度",
-          "display": "100"
+          "display": "100",
+          "en": "Fill Opacity",
+          "unit": "%"
         }
       ],
       "styleResizable": false,
@@ -889,7 +949,8 @@
             "#575757"
           ]
         }
-      ]
+      ],
+      "activeEn": "Blending Options"
     },
     {
       "sizePx": [
@@ -915,7 +976,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Name"
         },
         {
           "kind": "Edit",
@@ -931,7 +993,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Name"
         },
         {
           "kind": "Static",
@@ -947,7 +1010,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Styles"
         },
         {
           "kind": "Static",
@@ -963,18 +1027,20 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Blending Options"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "效果滚动条",
           "rect": [
             229.33,
             74.0,
             16.0,
             451.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Effects Scroll Bar"
         },
         {
           "kind": "Static",
@@ -990,7 +1056,8 @@
             "face": "Tahoma",
             "lfHeight": -11,
             "px": 7.33
-          }
+          },
+          "en": "Style"
         },
         {
           "kind": "ComboBox",
@@ -1001,7 +1068,10 @@
             78.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Style",
+          "display": "内斜面",
+          "displayEn": "Inner Bevel"
         },
         {
           "kind": "Static",
@@ -1017,7 +1087,8 @@
             "face": "Tahoma",
             "lfHeight": -11,
             "px": 7.33
-          }
+          },
+          "en": "Technique"
         },
         {
           "kind": "ComboBox",
@@ -1028,7 +1099,10 @@
             78.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Technique",
+          "display": "平滑",
+          "displayEn": "Smooth"
         },
         {
           "kind": "Static",
@@ -1044,7 +1118,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Depth"
         },
         {
           "kind": "Edit",
@@ -1060,7 +1135,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "100",
+          "unit": "%",
+          "en": "Depth"
         },
         {
           "kind": "Static",
@@ -1076,7 +1154,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Static",
@@ -1092,7 +1171,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Direction"
         },
         {
           "kind": "Button",
@@ -1108,7 +1188,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Up",
+          "checked": true
         },
         {
           "kind": "Button",
@@ -1124,7 +1206,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Down",
+          "checked": false
         },
         {
           "kind": "Static",
@@ -1140,7 +1224,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Size"
         },
         {
           "kind": "Edit",
@@ -1156,7 +1241,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "7",
+          "unit": "px",
+          "en": "Size"
         },
         {
           "kind": "Static",
@@ -1172,7 +1260,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Pixels"
         },
         {
           "kind": "Static",
@@ -1188,7 +1277,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Soften"
         },
         {
           "kind": "Edit",
@@ -1204,7 +1294,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "0",
+          "unit": "px",
+          "en": "Soften"
         },
         {
           "kind": "Static",
@@ -1220,7 +1313,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Pixels"
         },
         {
           "kind": "Static",
@@ -1236,7 +1330,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Angle"
         },
         {
           "kind": "Static",
@@ -1252,7 +1347,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Altitude"
         },
         {
           "kind": "Edit",
@@ -1268,7 +1364,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "90",
+          "unit": "°",
+          "en": "Angle"
         },
         {
           "kind": "Static",
@@ -1284,7 +1383,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Degrees"
         },
         {
           "kind": "Button",
@@ -1300,7 +1400,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Use Global Light",
+          "checked": true
         },
         {
           "kind": "Edit",
@@ -1316,7 +1418,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "30",
+          "unit": "°",
+          "en": "Altitude"
         },
         {
           "kind": "Static",
@@ -1332,7 +1437,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Degrees"
         },
         {
           "kind": "Static",
@@ -1348,7 +1454,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Gloss Contour"
         },
         {
           "kind": "Button",
@@ -1364,7 +1471,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Anti-aliased",
+          "checked": false
         },
         {
           "kind": "Static",
@@ -1380,7 +1489,8 @@
             "face": "Tahoma",
             "lfHeight": -11,
             "px": 7.33
-          }
+          },
+          "en": "Highlight Mode"
         },
         {
           "kind": "ComboBox",
@@ -1391,7 +1501,10 @@
             128.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Highlight Mode",
+          "display": "滤色",
+          "displayEn": "Screen"
         },
         {
           "kind": "Static",
@@ -1407,7 +1520,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Opacity"
         },
         {
           "kind": "Edit",
@@ -1423,7 +1537,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "50",
+          "unit": "%",
+          "en": "Highlight Opacity"
         },
         {
           "kind": "Static",
@@ -1439,7 +1556,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Static",
@@ -1455,7 +1573,8 @@
             "face": "Tahoma",
             "lfHeight": -11,
             "px": 7.33
-          }
+          },
+          "en": "Shadow Mode"
         },
         {
           "kind": "ComboBox",
@@ -1466,7 +1585,10 @@
             128.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Shadow Mode",
+          "display": "正片叠底",
+          "displayEn": "Multiply"
         },
         {
           "kind": "Static",
@@ -1482,7 +1604,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Opacity"
         },
         {
           "kind": "Edit",
@@ -1498,7 +1621,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "50",
+          "unit": "%",
+          "en": "Shadow Opacity"
         },
         {
           "kind": "Static",
@@ -1514,7 +1640,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Button",
@@ -1530,7 +1657,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Make Default"
         },
         {
           "kind": "Button",
@@ -1546,7 +1674,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Reset to Default"
         },
         {
           "kind": "Button",
@@ -1562,7 +1691,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -1578,7 +1708,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -1594,7 +1725,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "New Style…"
         },
         {
           "kind": "Button",
@@ -1610,7 +1742,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preview",
+          "checked": true
         }
       ],
       "frequentColors": [
@@ -1664,35 +1798,50 @@
       "fields": [
         {
           "label": "名称",
-          "display": null
+          "display": null,
+          "en": "Name"
         },
         {
           "label": "深度",
-          "display": "100"
+          "display": "100",
+          "en": "Depth",
+          "unit": "%"
         },
         {
           "label": "大小",
-          "display": "7"
+          "display": "7",
+          "en": "Size",
+          "unit": "px"
         },
         {
           "label": "软化",
-          "display": "0"
+          "display": "0",
+          "en": "Soften",
+          "unit": "px"
         },
         {
           "label": "角度",
-          "display": "90"
+          "display": "90",
+          "en": "Angle",
+          "unit": "°"
         },
         {
           "label": "高度",
-          "display": "30"
+          "display": "30",
+          "en": "Altitude",
+          "unit": "°"
         },
         {
           "label": "高光不透明度",
-          "display": "50"
+          "display": "50",
+          "en": "Highlight Opacity",
+          "unit": "%"
         },
         {
           "label": "阴影不透明度",
-          "display": "50"
+          "display": "50",
+          "en": "Shadow Opacity",
+          "unit": "%"
         }
       ],
       "styleResizable": false,
@@ -1790,7 +1939,8 @@
             "#575757"
           ]
         }
-      ]
+      ],
+      "activeEn": "Bevel & Emboss"
     },
     {
       "sizePx": [
@@ -1816,7 +1966,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Name"
         },
         {
           "kind": "Edit",
@@ -1832,7 +1983,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Name"
         },
         {
           "kind": "Static",
@@ -1848,7 +2000,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Styles"
         },
         {
           "kind": "Static",
@@ -1864,18 +2017,20 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Blending Options"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "效果滚动条",
           "rect": [
             229.33,
             74.0,
             16.0,
             451.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Effects Scroll Bar"
         },
         {
           "kind": "Static",
@@ -1891,7 +2046,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Contour"
         },
         {
           "kind": "Button",
@@ -1907,7 +2063,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Anti-aliased",
+          "checked": false
         },
         {
           "kind": "Static",
@@ -1923,7 +2081,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Range"
         },
         {
           "kind": "Edit",
@@ -1939,7 +2098,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "50",
+          "unit": "%",
+          "en": "Range"
         },
         {
           "kind": "Static",
@@ -1955,7 +2117,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Button",
@@ -1971,7 +2134,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -1987,7 +2151,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -2003,7 +2168,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "New Style…"
         },
         {
           "kind": "Button",
@@ -2019,7 +2185,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preview",
+          "checked": true
         }
       ],
       "frequentColors": [
@@ -2046,11 +2214,14 @@
       "fields": [
         {
           "label": "名称",
-          "display": null
+          "display": null,
+          "en": "Name"
         },
         {
           "label": "范围",
-          "display": "50"
+          "display": "50",
+          "en": "Range",
+          "unit": "%"
         }
       ],
       "styleResizable": false,
@@ -2105,7 +2276,8 @@
             "#575757"
           ]
         }
-      ]
+      ],
+      "activeEn": "Contour"
     },
     {
       "sizePx": [
@@ -2131,7 +2303,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Name"
         },
         {
           "kind": "Edit",
@@ -2147,7 +2320,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Name"
         },
         {
           "kind": "Static",
@@ -2163,7 +2337,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Styles"
         },
         {
           "kind": "Static",
@@ -2179,18 +2354,20 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Blending Options"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "效果滚动条",
           "rect": [
             229.33,
             74.0,
             16.0,
             451.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Effects Scroll Bar"
         },
         {
           "kind": "Static",
@@ -2206,7 +2383,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Pattern"
         },
         {
           "kind": "Button",
@@ -2222,7 +2400,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Snap to Origin"
         },
         {
           "kind": "Static",
@@ -2238,7 +2417,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Scale"
         },
         {
           "kind": "Edit",
@@ -2254,7 +2434,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "100",
+          "unit": "%",
+          "en": "Scale"
         },
         {
           "kind": "Static",
@@ -2270,7 +2453,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Static",
@@ -2286,7 +2470,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Depth"
         },
         {
           "kind": "Edit",
@@ -2302,7 +2487,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "+100",
+          "unit": "%",
+          "en": "Depth"
         },
         {
           "kind": "Static",
@@ -2318,7 +2506,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Button",
@@ -2334,7 +2523,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Invert",
+          "checked": false
         },
         {
           "kind": "Button",
@@ -2350,7 +2541,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Link with Layer",
+          "checked": true
         },
         {
           "kind": "Button",
@@ -2366,7 +2559,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -2382,7 +2576,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -2398,7 +2593,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "New Style…"
         },
         {
           "kind": "Button",
@@ -2414,7 +2610,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preview",
+          "checked": true
         }
       ],
       "frequentColors": [
@@ -2450,15 +2648,20 @@
       "fields": [
         {
           "label": "名称",
-          "display": null
+          "display": null,
+          "en": "Name"
         },
         {
           "label": "缩放",
-          "display": "100"
+          "display": "100",
+          "en": "Scale",
+          "unit": "%"
         },
         {
           "label": "深度",
-          "display": "+100"
+          "display": "+100",
+          "en": "Depth",
+          "unit": "%"
         }
       ],
       "styleResizable": false,
@@ -2525,7 +2728,8 @@
             "#575757"
           ]
         }
-      ]
+      ],
+      "activeEn": "Texture"
     },
     {
       "sizePx": [
@@ -2551,7 +2755,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Name"
         },
         {
           "kind": "Edit",
@@ -2567,7 +2772,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Name"
         },
         {
           "kind": "Static",
@@ -2583,7 +2789,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Styles"
         },
         {
           "kind": "Static",
@@ -2599,18 +2806,20 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Blending Options"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "效果滚动条",
           "rect": [
             229.33,
             74.0,
             16.0,
             451.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Effects Scroll Bar"
         },
         {
           "kind": "Static",
@@ -2626,7 +2835,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Size"
         },
         {
           "kind": "Edit",
@@ -2642,7 +2852,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "1",
+          "unit": "px",
+          "en": "Size"
         },
         {
           "kind": "Static",
@@ -2658,7 +2871,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Pixels"
         },
         {
           "kind": "Static",
@@ -2674,7 +2888,8 @@
             "face": "Tahoma",
             "lfHeight": -11,
             "px": 7.33
-          }
+          },
+          "en": "Position"
         },
         {
           "kind": "ComboBox",
@@ -2685,7 +2900,10 @@
             53.33,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Position",
+          "display": "内部",
+          "displayEn": "Inside"
         },
         {
           "kind": "Static",
@@ -2701,7 +2919,8 @@
             "face": "Tahoma",
             "lfHeight": -11,
             "px": 7.33
-          }
+          },
+          "en": "Blend Mode"
         },
         {
           "kind": "ComboBox",
@@ -2712,7 +2931,10 @@
             128.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Blend Mode",
+          "display": "正常",
+          "displayEn": "Normal"
         },
         {
           "kind": "Static",
@@ -2728,7 +2950,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Opacity"
         },
         {
           "kind": "Edit",
@@ -2744,7 +2967,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "100",
+          "unit": "%",
+          "en": "Opacity"
         },
         {
           "kind": "Static",
@@ -2760,7 +2986,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Button",
@@ -2776,7 +3003,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Overprint",
+          "checked": false
         },
         {
           "kind": "Static",
@@ -2792,7 +3021,8 @@
             "face": "Tahoma",
             "lfHeight": -11,
             "px": 7.33
-          }
+          },
+          "en": "Fill Type"
         },
         {
           "kind": "ComboBox",
@@ -2803,7 +3033,10 @@
             52.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Fill Type",
+          "display": "颜色",
+          "displayEn": "Color"
         },
         {
           "kind": "Static",
@@ -2819,7 +3052,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Color"
         },
         {
           "kind": "Button",
@@ -2835,7 +3069,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Make Default"
         },
         {
           "kind": "Button",
@@ -2851,7 +3086,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Reset to Default"
         },
         {
           "kind": "Button",
@@ -2867,7 +3103,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -2883,7 +3120,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -2899,7 +3137,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "New Style…"
         },
         {
           "kind": "Button",
@@ -2915,7 +3154,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preview",
+          "checked": true
         }
       ],
       "frequentColors": [
@@ -2942,15 +3183,20 @@
       "fields": [
         {
           "label": "名称",
-          "display": null
+          "display": null,
+          "en": "Name"
         },
         {
           "label": "大小",
-          "display": "1"
+          "display": "1",
+          "en": "Size",
+          "unit": "px"
         },
         {
           "label": "不透明度",
-          "display": "100"
+          "display": "100",
+          "en": "Opacity",
+          "unit": "%"
         }
       ],
       "styleResizable": false,
@@ -3018,7 +3264,8 @@
             "#575757"
           ]
         }
-      ]
+      ],
+      "activeEn": "Stroke"
     },
     {
       "sizePx": [
@@ -3044,7 +3291,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Name"
         },
         {
           "kind": "Edit",
@@ -3060,7 +3308,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Name"
         },
         {
           "kind": "Static",
@@ -3076,7 +3325,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Styles"
         },
         {
           "kind": "Static",
@@ -3092,18 +3342,20 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Blending Options"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "效果滚动条",
           "rect": [
             229.33,
             74.0,
             16.0,
             451.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Effects Scroll Bar"
         },
         {
           "kind": "Static",
@@ -3119,7 +3371,8 @@
             "face": "Tahoma",
             "lfHeight": -11,
             "px": 7.33
-          }
+          },
+          "en": "Blend Mode"
         },
         {
           "kind": "ComboBox",
@@ -3130,7 +3383,10 @@
             128.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Blend Mode",
+          "display": "正片叠底",
+          "displayEn": "Multiply"
         },
         {
           "kind": "Static",
@@ -3146,7 +3402,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Opacity"
         },
         {
           "kind": "Edit",
@@ -3162,7 +3419,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "35",
+          "unit": "%",
+          "en": "Opacity"
         },
         {
           "kind": "Static",
@@ -3178,7 +3438,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Static",
@@ -3194,7 +3455,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Angle"
         },
         {
           "kind": "Edit",
@@ -3210,7 +3472,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "90",
+          "unit": "°",
+          "en": "Angle"
         },
         {
           "kind": "Static",
@@ -3226,7 +3491,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Degrees"
         },
         {
           "kind": "Button",
@@ -3242,7 +3508,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Use Global Light",
+          "checked": true
         },
         {
           "kind": "Static",
@@ -3258,7 +3526,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Distance"
         },
         {
           "kind": "Edit",
@@ -3274,7 +3543,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "3",
+          "unit": "px",
+          "en": "Distance"
         },
         {
           "kind": "Static",
@@ -3290,7 +3562,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Pixels"
         },
         {
           "kind": "Static",
@@ -3306,7 +3579,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Choke"
         },
         {
           "kind": "Edit",
@@ -3322,7 +3596,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "0",
+          "unit": "%",
+          "en": "Choke"
         },
         {
           "kind": "Static",
@@ -3338,7 +3615,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Static",
@@ -3354,7 +3632,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Size"
         },
         {
           "kind": "Edit",
@@ -3370,7 +3649,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "7",
+          "unit": "px",
+          "en": "Size"
         },
         {
           "kind": "Static",
@@ -3386,7 +3668,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Pixels"
         },
         {
           "kind": "Static",
@@ -3402,7 +3685,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Contour"
         },
         {
           "kind": "Button",
@@ -3418,7 +3702,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Anti-aliased",
+          "checked": false
         },
         {
           "kind": "Static",
@@ -3434,7 +3720,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Noise"
         },
         {
           "kind": "Edit",
@@ -3450,7 +3737,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "0",
+          "unit": "%",
+          "en": "Noise"
         },
         {
           "kind": "Static",
@@ -3466,7 +3756,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Button",
@@ -3482,7 +3773,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Make Default"
         },
         {
           "kind": "Button",
@@ -3498,7 +3790,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Reset to Default"
         },
         {
           "kind": "Button",
@@ -3514,7 +3807,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -3530,7 +3824,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -3546,7 +3841,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "New Style…"
         },
         {
           "kind": "Button",
@@ -3562,7 +3858,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preview",
+          "checked": true
         }
       ],
       "frequentColors": [
@@ -3607,31 +3905,44 @@
       "fields": [
         {
           "label": "名称",
-          "display": null
+          "display": null,
+          "en": "Name"
         },
         {
           "label": "不透明度",
-          "display": "35"
+          "display": "35",
+          "en": "Opacity",
+          "unit": "%"
         },
         {
           "label": "角度",
-          "display": "90"
+          "display": "90",
+          "en": "Angle",
+          "unit": "°"
         },
         {
           "label": "距离",
-          "display": "3"
+          "display": "3",
+          "en": "Distance",
+          "unit": "px"
         },
         {
           "label": "阻塞",
-          "display": "0"
+          "display": "0",
+          "en": "Choke",
+          "unit": "%"
         },
         {
           "label": "大小",
-          "display": "7"
+          "display": "7",
+          "en": "Size",
+          "unit": "px"
         },
         {
           "label": "杂色",
-          "display": "0"
+          "display": "0",
+          "en": "Noise",
+          "unit": "%"
         }
       ],
       "styleResizable": false,
@@ -3733,7 +4044,8 @@
             "#575757"
           ]
         }
-      ]
+      ],
+      "activeEn": "Inner Shadow"
     },
     {
       "sizePx": [
@@ -3759,7 +4071,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Name"
         },
         {
           "kind": "Edit",
@@ -3775,7 +4088,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Name"
         },
         {
           "kind": "Static",
@@ -3791,7 +4105,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Styles"
         },
         {
           "kind": "Static",
@@ -3807,18 +4122,20 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Blending Options"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "效果滚动条",
           "rect": [
             229.33,
             74.0,
             16.0,
             451.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Effects Scroll Bar"
         },
         {
           "kind": "Static",
@@ -3834,7 +4151,8 @@
             "face": "Tahoma",
             "lfHeight": -11,
             "px": 7.33
-          }
+          },
+          "en": "Blend Mode"
         },
         {
           "kind": "ComboBox",
@@ -3845,7 +4163,10 @@
             128.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Blend Mode",
+          "display": "滤色",
+          "displayEn": "Screen"
         },
         {
           "kind": "Static",
@@ -3861,7 +4182,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Opacity"
         },
         {
           "kind": "Edit",
@@ -3877,7 +4199,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "35",
+          "unit": "%",
+          "en": "Opacity"
         },
         {
           "kind": "Static",
@@ -3893,7 +4218,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Static",
@@ -3909,7 +4235,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Noise"
         },
         {
           "kind": "Edit",
@@ -3925,7 +4252,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "0",
+          "unit": "%",
+          "en": "Noise"
         },
         {
           "kind": "Static",
@@ -3941,11 +4271,12 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Button",
-          "label": null,
+          "label": "单色",
           "rect": [
             297.33,
             194.67,
@@ -3957,11 +4288,13 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Solid Color",
+          "checked": true
         },
         {
           "kind": "Button",
-          "label": null,
+          "label": "渐变",
           "rect": [
             359.33,
             194.67,
@@ -3973,7 +4306,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Gradient",
+          "checked": false
         },
         {
           "kind": "Static",
@@ -3989,7 +4324,8 @@
             "face": "Tahoma",
             "lfHeight": -11,
             "px": 7.33
-          }
+          },
+          "en": "Technique"
         },
         {
           "kind": "ComboBox",
@@ -4000,7 +4336,10 @@
             66.0,
             21.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Gradient Method",
+          "display": "平滑",
+          "displayEn": "Smooth"
         },
         {
           "kind": "Static",
@@ -4016,7 +4355,8 @@
             "face": "Tahoma",
             "lfHeight": -11,
             "px": 7.33
-          }
+          },
+          "en": "Technique"
         },
         {
           "kind": "ComboBox",
@@ -4027,7 +4367,10 @@
             52.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Technique",
+          "display": "柔和",
+          "displayEn": "Softer"
         },
         {
           "kind": "Static",
@@ -4043,7 +4386,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Source"
         },
         {
           "kind": "Button",
@@ -4059,7 +4403,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Center",
+          "checked": false
         },
         {
           "kind": "Button",
@@ -4075,7 +4421,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Edge",
+          "checked": true
         },
         {
           "kind": "Static",
@@ -4091,7 +4439,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Choke"
         },
         {
           "kind": "Edit",
@@ -4107,7 +4456,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "0",
+          "unit": "%",
+          "en": "Choke"
         },
         {
           "kind": "Static",
@@ -4123,7 +4475,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Static",
@@ -4139,7 +4492,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Size"
         },
         {
           "kind": "Edit",
@@ -4155,7 +4509,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "7",
+          "unit": "px",
+          "en": "Size"
         },
         {
           "kind": "Static",
@@ -4171,7 +4528,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Pixels"
         },
         {
           "kind": "Static",
@@ -4187,7 +4545,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Contour"
         },
         {
           "kind": "Button",
@@ -4203,7 +4562,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Anti-aliased",
+          "checked": false
         },
         {
           "kind": "Static",
@@ -4219,7 +4580,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Range"
         },
         {
           "kind": "Edit",
@@ -4235,7 +4597,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "50",
+          "unit": "%",
+          "en": "Range"
         },
         {
           "kind": "Static",
@@ -4251,7 +4616,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Static",
@@ -4267,7 +4633,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Jitter"
         },
         {
           "kind": "Edit",
@@ -4283,7 +4650,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "0",
+          "unit": "%",
+          "en": "Jitter"
         },
         {
           "kind": "Static",
@@ -4299,7 +4669,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Button",
@@ -4315,7 +4686,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Make Default"
         },
         {
           "kind": "Button",
@@ -4331,7 +4703,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Reset to Default"
         },
         {
           "kind": "Button",
@@ -4347,7 +4720,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -4363,7 +4737,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -4379,7 +4754,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "New Style…"
         },
         {
           "kind": "Button",
@@ -4395,7 +4771,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preview",
+          "checked": true
         }
       ],
       "frequentColors": [
@@ -4440,31 +4818,44 @@
       "fields": [
         {
           "label": "名称",
-          "display": null
+          "display": null,
+          "en": "Name"
         },
         {
           "label": "不透明度",
-          "display": "35"
+          "display": "35",
+          "en": "Opacity",
+          "unit": "%"
         },
         {
           "label": "杂色",
-          "display": "0"
+          "display": "0",
+          "en": "Noise",
+          "unit": "%"
         },
         {
           "label": "阻塞",
-          "display": "0"
+          "display": "0",
+          "en": "Choke",
+          "unit": "%"
         },
         {
           "label": "大小",
-          "display": "7"
+          "display": "7",
+          "en": "Size",
+          "unit": "px"
         },
         {
           "label": "范围",
-          "display": "50"
+          "display": "50",
+          "en": "Range",
+          "unit": "%"
         },
         {
           "label": "抖动",
-          "display": "0"
+          "display": "0",
+          "en": "Jitter",
+          "unit": "%"
         }
       ],
       "styleResizable": false,
@@ -4578,7 +4969,8 @@
             "#575757"
           ]
         }
-      ]
+      ],
+      "activeEn": "Inner Glow"
     },
     {
       "sizePx": [
@@ -4604,7 +4996,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Name"
         },
         {
           "kind": "Edit",
@@ -4620,7 +5013,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Name"
         },
         {
           "kind": "Static",
@@ -4636,7 +5030,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Styles"
         },
         {
           "kind": "Static",
@@ -4652,18 +5047,20 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Blending Options"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "效果滚动条",
           "rect": [
             229.33,
             74.0,
             16.0,
             451.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Effects Scroll Bar"
         },
         {
           "kind": "Static",
@@ -4679,7 +5076,8 @@
             "face": "Tahoma",
             "lfHeight": -11,
             "px": 7.33
-          }
+          },
+          "en": "Blend Mode"
         },
         {
           "kind": "ComboBox",
@@ -4690,7 +5088,10 @@
             128.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Blend Mode",
+          "display": "正片叠底",
+          "displayEn": "Multiply"
         },
         {
           "kind": "Static",
@@ -4706,7 +5107,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Opacity"
         },
         {
           "kind": "Edit",
@@ -4722,7 +5124,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "50",
+          "unit": "%",
+          "en": "Opacity"
         },
         {
           "kind": "Static",
@@ -4738,7 +5143,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Static",
@@ -4754,7 +5160,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Angle"
         },
         {
           "kind": "Edit",
@@ -4770,7 +5177,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "90",
+          "unit": "°",
+          "en": "Angle"
         },
         {
           "kind": "Static",
@@ -4786,7 +5196,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Degrees"
         },
         {
           "kind": "Static",
@@ -4802,7 +5213,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Distance"
         },
         {
           "kind": "Edit",
@@ -4818,7 +5230,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "50",
+          "unit": "px",
+          "en": "Distance"
         },
         {
           "kind": "Static",
@@ -4834,7 +5249,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Pixels"
         },
         {
           "kind": "Static",
@@ -4850,7 +5266,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Size"
         },
         {
           "kind": "Edit",
@@ -4866,7 +5283,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "80",
+          "unit": "px",
+          "en": "Size"
         },
         {
           "kind": "Static",
@@ -4882,7 +5302,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Pixels"
         },
         {
           "kind": "Static",
@@ -4898,7 +5319,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Contour"
         },
         {
           "kind": "Button",
@@ -4914,7 +5336,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Anti-aliased",
+          "checked": true
         },
         {
           "kind": "Button",
@@ -4930,7 +5354,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Invert",
+          "checked": true
         },
         {
           "kind": "Button",
@@ -4946,7 +5372,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Make Default"
         },
         {
           "kind": "Button",
@@ -4962,7 +5389,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Reset to Default"
         },
         {
           "kind": "Button",
@@ -4978,7 +5406,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -4994,7 +5423,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -5010,7 +5440,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "New Style…"
         },
         {
           "kind": "Button",
@@ -5026,7 +5457,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preview",
+          "checked": true
         }
       ],
       "frequentColors": [
@@ -5071,23 +5504,32 @@
       "fields": [
         {
           "label": "名称",
-          "display": null
+          "display": null,
+          "en": "Name"
         },
         {
           "label": "不透明度",
-          "display": "50"
+          "display": "50",
+          "en": "Opacity",
+          "unit": "%"
         },
         {
           "label": "角度",
-          "display": "90"
+          "display": "90",
+          "en": "Angle",
+          "unit": "°"
         },
         {
           "label": "距离",
-          "display": "50"
+          "display": "50",
+          "en": "Distance",
+          "unit": "px"
         },
         {
           "label": "大小",
-          "display": "80"
+          "display": "80",
+          "en": "Size",
+          "unit": "px"
         }
       ],
       "styleResizable": false,
@@ -5169,7 +5611,8 @@
             "#575757"
           ]
         }
-      ]
+      ],
+      "activeEn": "Satin"
     },
     {
       "sizePx": [
@@ -5195,7 +5638,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Name"
         },
         {
           "kind": "Edit",
@@ -5211,7 +5655,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Name"
         },
         {
           "kind": "Static",
@@ -5227,7 +5672,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Styles"
         },
         {
           "kind": "Static",
@@ -5243,18 +5689,20 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Blending Options"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "效果滚动条",
           "rect": [
             229.33,
             74.0,
             16.0,
             451.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Effects Scroll Bar"
         },
         {
           "kind": "Static",
@@ -5270,7 +5718,8 @@
             "face": "Tahoma",
             "lfHeight": -11,
             "px": 7.33
-          }
+          },
+          "en": "Blend Mode"
         },
         {
           "kind": "ComboBox",
@@ -5281,7 +5730,10 @@
             128.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Blend Mode",
+          "display": "正常",
+          "displayEn": "Normal"
         },
         {
           "kind": "Static",
@@ -5297,7 +5749,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Opacity"
         },
         {
           "kind": "Edit",
@@ -5313,7 +5766,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "100",
+          "unit": "%",
+          "en": "Opacity"
         },
         {
           "kind": "Static",
@@ -5329,7 +5785,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Button",
@@ -5345,7 +5802,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Make Default"
         },
         {
           "kind": "Button",
@@ -5361,7 +5819,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Reset to Default"
         },
         {
           "kind": "Button",
@@ -5377,7 +5836,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -5393,7 +5853,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -5409,7 +5870,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "New Style…"
         },
         {
           "kind": "Button",
@@ -5425,7 +5887,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preview",
+          "checked": true
         }
       ],
       "frequentColors": [
@@ -5452,11 +5916,14 @@
       "fields": [
         {
           "label": "名称",
-          "display": null
+          "display": null,
+          "en": "Name"
         },
         {
           "label": "不透明度",
-          "display": "100"
+          "display": "100",
+          "en": "Opacity",
+          "unit": "%"
         }
       ],
       "styleResizable": false,
@@ -5517,7 +5984,8 @@
             "#575757"
           ]
         }
-      ]
+      ],
+      "activeEn": "Color Overlay"
     },
     {
       "sizePx": [
@@ -5543,7 +6011,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Name"
         },
         {
           "kind": "Edit",
@@ -5559,7 +6028,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Name"
         },
         {
           "kind": "Static",
@@ -5575,7 +6045,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Styles"
         },
         {
           "kind": "Static",
@@ -5591,18 +6062,20 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Blending Options"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "效果滚动条",
           "rect": [
             229.33,
             74.0,
             16.0,
             451.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Effects Scroll Bar"
         },
         {
           "kind": "Static",
@@ -5618,7 +6091,8 @@
             "face": "Tahoma",
             "lfHeight": -11,
             "px": 7.33
-          }
+          },
+          "en": "Blend Mode"
         },
         {
           "kind": "ComboBox",
@@ -5629,7 +6103,10 @@
             124.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Blend Mode",
+          "display": "正常",
+          "displayEn": "Normal"
         },
         {
           "kind": "Button",
@@ -5645,7 +6122,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Dither",
+          "checked": false
         },
         {
           "kind": "Static",
@@ -5661,7 +6140,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Opacity"
         },
         {
           "kind": "Edit",
@@ -5677,7 +6157,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "100",
+          "unit": "%",
+          "en": "Opacity"
         },
         {
           "kind": "Static",
@@ -5693,7 +6176,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Static",
@@ -5709,7 +6193,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Gradient"
         },
         {
           "kind": "Button",
@@ -5725,7 +6210,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Reverse",
+          "checked": false
         },
         {
           "kind": "Static",
@@ -5741,7 +6228,8 @@
             "face": "Tahoma",
             "lfHeight": -11,
             "px": 7.33
-          }
+          },
+          "en": "Style"
         },
         {
           "kind": "ComboBox",
@@ -5752,7 +6240,10 @@
             124.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Style",
+          "display": "线性",
+          "displayEn": "Linear"
         },
         {
           "kind": "Button",
@@ -5768,7 +6259,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Align with Layer",
+          "checked": true
         },
         {
           "kind": "Static",
@@ -5784,7 +6277,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Angle"
         },
         {
           "kind": "Edit",
@@ -5800,7 +6294,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "90",
+          "unit": "°",
+          "en": "Angle"
         },
         {
           "kind": "Static",
@@ -5816,7 +6313,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Degrees"
         },
         {
           "kind": "Button",
@@ -5832,7 +6330,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Reset Alignment"
         },
         {
           "kind": "Static",
@@ -5848,7 +6347,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Scale"
         },
         {
           "kind": "Edit",
@@ -5864,7 +6364,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "100",
+          "unit": "%",
+          "en": "Scale"
         },
         {
           "kind": "Static",
@@ -5880,7 +6383,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Static",
@@ -5896,7 +6400,8 @@
             "face": "Tahoma",
             "lfHeight": -11,
             "px": 7.33
-          }
+          },
+          "en": "Method"
         },
         {
           "kind": "ComboBox",
@@ -5907,7 +6412,10 @@
             66.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Method",
+          "display": "平滑",
+          "displayEn": "Smooth"
         },
         {
           "kind": "Button",
@@ -5923,7 +6431,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Make Default"
         },
         {
           "kind": "Button",
@@ -5939,7 +6448,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Reset to Default"
         },
         {
           "kind": "Button",
@@ -5955,7 +6465,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -5971,7 +6482,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -5987,7 +6499,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "New Style…"
         },
         {
           "kind": "Button",
@@ -6003,7 +6516,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preview",
+          "checked": true
         }
       ],
       "frequentColors": [
@@ -6039,19 +6554,26 @@
       "fields": [
         {
           "label": "名称",
-          "display": null
+          "display": null,
+          "en": "Name"
         },
         {
           "label": "不透明度",
-          "display": "100"
+          "display": "100",
+          "en": "Opacity",
+          "unit": "%"
         },
         {
           "label": "角度",
-          "display": "90"
+          "display": "90",
+          "en": "Angle",
+          "unit": "°"
         },
         {
           "label": "缩放",
-          "display": "100"
+          "display": "100",
+          "en": "Scale",
+          "unit": "%"
         }
       ],
       "styleResizable": false,
@@ -6124,7 +6646,8 @@
             "#575757"
           ]
         }
-      ]
+      ],
+      "activeEn": "Gradient Overlay"
     },
     {
       "sizePx": [
@@ -6150,7 +6673,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Name"
         },
         {
           "kind": "Edit",
@@ -6166,7 +6690,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Name"
         },
         {
           "kind": "Static",
@@ -6182,7 +6707,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Styles"
         },
         {
           "kind": "Static",
@@ -6198,18 +6724,20 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Blending Options"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "效果滚动条",
           "rect": [
             229.33,
             74.0,
             16.0,
             451.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Effects Scroll Bar"
         },
         {
           "kind": "Static",
@@ -6225,7 +6753,8 @@
             "face": "Tahoma",
             "lfHeight": -11,
             "px": 7.33
-          }
+          },
+          "en": "Blend Mode"
         },
         {
           "kind": "ComboBox",
@@ -6236,7 +6765,10 @@
             128.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Blend Mode",
+          "display": "正常",
+          "displayEn": "Normal"
         },
         {
           "kind": "Static",
@@ -6252,7 +6784,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Opacity"
         },
         {
           "kind": "Edit",
@@ -6268,7 +6801,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "100",
+          "unit": "%",
+          "en": "Opacity"
         },
         {
           "kind": "Static",
@@ -6284,7 +6820,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Static",
@@ -6300,7 +6837,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Pattern"
         },
         {
           "kind": "Button",
@@ -6316,7 +6854,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Snap to Origin"
         },
         {
           "kind": "Static",
@@ -6332,7 +6871,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Angle"
         },
         {
           "kind": "Edit",
@@ -6348,7 +6888,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "0",
+          "unit": "°",
+          "en": "Angle"
         },
         {
           "kind": "Static",
@@ -6364,7 +6907,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Degrees"
         },
         {
           "kind": "Static",
@@ -6380,7 +6924,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Scale"
         },
         {
           "kind": "Edit",
@@ -6396,7 +6941,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "100",
+          "unit": "%",
+          "en": "Scale"
         },
         {
           "kind": "Static",
@@ -6412,7 +6960,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Button",
@@ -6428,7 +6977,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Link with Layer",
+          "checked": true
         },
         {
           "kind": "Button",
@@ -6444,7 +6995,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Make Default"
         },
         {
           "kind": "Button",
@@ -6460,7 +7012,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Reset to Default"
         },
         {
           "kind": "Button",
@@ -6476,7 +7029,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -6492,7 +7046,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -6508,7 +7063,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "New Style…"
         },
         {
           "kind": "Button",
@@ -6524,7 +7080,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preview",
+          "checked": true
         }
       ],
       "frequentColors": [
@@ -6569,19 +7127,26 @@
       "fields": [
         {
           "label": "名称",
-          "display": null
+          "display": null,
+          "en": "Name"
         },
         {
           "label": "不透明度",
-          "display": "100"
+          "display": "100",
+          "en": "Opacity",
+          "unit": "%"
         },
         {
           "label": "角度",
-          "display": "0"
+          "display": "0",
+          "en": "Angle",
+          "unit": "°"
         },
         {
           "label": "缩放",
-          "display": "100"
+          "display": "100",
+          "en": "Scale",
+          "unit": "%"
         }
       ],
       "styleResizable": false,
@@ -6655,7 +7220,8 @@
             "#575757"
           ]
         }
-      ]
+      ],
+      "activeEn": "Pattern Overlay"
     },
     {
       "sizePx": [
@@ -6681,7 +7247,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Name"
         },
         {
           "kind": "Edit",
@@ -6697,7 +7264,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Name"
         },
         {
           "kind": "Static",
@@ -6713,7 +7281,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Styles"
         },
         {
           "kind": "Static",
@@ -6729,18 +7298,20 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Blending Options"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "效果滚动条",
           "rect": [
             229.33,
             74.0,
             16.0,
             451.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Effects Scroll Bar"
         },
         {
           "kind": "Static",
@@ -6756,7 +7327,8 @@
             "face": "Tahoma",
             "lfHeight": -11,
             "px": 7.33
-          }
+          },
+          "en": "Blend Mode"
         },
         {
           "kind": "ComboBox",
@@ -6767,7 +7339,10 @@
             128.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Blend Mode",
+          "display": "滤色",
+          "displayEn": "Screen"
         },
         {
           "kind": "Static",
@@ -6783,7 +7358,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Opacity"
         },
         {
           "kind": "Edit",
@@ -6799,7 +7375,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "35",
+          "unit": "%",
+          "en": "Opacity"
         },
         {
           "kind": "Static",
@@ -6815,7 +7394,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Static",
@@ -6831,7 +7411,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Noise"
         },
         {
           "kind": "Edit",
@@ -6847,7 +7428,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "0",
+          "unit": "%",
+          "en": "Noise"
         },
         {
           "kind": "Static",
@@ -6863,11 +7447,12 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Button",
-          "label": null,
+          "label": "单色",
           "rect": [
             297.33,
             194.67,
@@ -6879,11 +7464,13 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Solid Color",
+          "checked": true
         },
         {
           "kind": "Button",
-          "label": null,
+          "label": "渐变",
           "rect": [
             359.33,
             194.67,
@@ -6895,7 +7482,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Gradient",
+          "checked": false
         },
         {
           "kind": "Static",
@@ -6911,7 +7500,8 @@
             "face": "Tahoma",
             "lfHeight": -11,
             "px": 7.33
-          }
+          },
+          "en": "Technique"
         },
         {
           "kind": "ComboBox",
@@ -6922,7 +7512,10 @@
             66.0,
             21.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Gradient Method",
+          "display": "平滑",
+          "displayEn": "Smooth"
         },
         {
           "kind": "Static",
@@ -6938,7 +7531,8 @@
             "face": "Tahoma",
             "lfHeight": -11,
             "px": 7.33
-          }
+          },
+          "en": "Technique"
         },
         {
           "kind": "ComboBox",
@@ -6949,7 +7543,10 @@
             52.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Technique",
+          "display": "柔和",
+          "displayEn": "Softer"
         },
         {
           "kind": "Static",
@@ -6965,7 +7562,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Spread"
         },
         {
           "kind": "Edit",
@@ -6981,7 +7579,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "0",
+          "unit": "%",
+          "en": "Spread"
         },
         {
           "kind": "Static",
@@ -6997,7 +7598,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Static",
@@ -7013,7 +7615,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Size"
         },
         {
           "kind": "Edit",
@@ -7029,7 +7632,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "7",
+          "unit": "px",
+          "en": "Size"
         },
         {
           "kind": "Static",
@@ -7045,7 +7651,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Pixels"
         },
         {
           "kind": "Static",
@@ -7061,7 +7668,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Contour"
         },
         {
           "kind": "Button",
@@ -7077,7 +7685,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Anti-aliased",
+          "checked": false
         },
         {
           "kind": "Static",
@@ -7093,7 +7703,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Range"
         },
         {
           "kind": "Edit",
@@ -7109,7 +7720,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "50",
+          "unit": "%",
+          "en": "Range"
         },
         {
           "kind": "Static",
@@ -7125,7 +7739,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Static",
@@ -7141,7 +7756,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Jitter"
         },
         {
           "kind": "Edit",
@@ -7157,7 +7773,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "0",
+          "unit": "%",
+          "en": "Jitter"
         },
         {
           "kind": "Static",
@@ -7173,7 +7792,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Button",
@@ -7189,7 +7809,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Make Default"
         },
         {
           "kind": "Button",
@@ -7205,7 +7826,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Reset to Default"
         },
         {
           "kind": "Button",
@@ -7221,7 +7843,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -7237,7 +7860,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -7253,7 +7877,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "New Style…"
         },
         {
           "kind": "Button",
@@ -7269,7 +7894,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preview",
+          "checked": true
         }
       ],
       "frequentColors": [
@@ -7314,31 +7941,44 @@
       "fields": [
         {
           "label": "名称",
-          "display": null
+          "display": null,
+          "en": "Name"
         },
         {
           "label": "不透明度",
-          "display": "35"
+          "display": "35",
+          "en": "Opacity",
+          "unit": "%"
         },
         {
           "label": "杂色",
-          "display": "0"
+          "display": "0",
+          "en": "Noise",
+          "unit": "%"
         },
         {
           "label": "扩展",
-          "display": "0"
+          "display": "0",
+          "en": "Spread",
+          "unit": "%"
         },
         {
           "label": "大小",
-          "display": "7"
+          "display": "7",
+          "en": "Size",
+          "unit": "px"
         },
         {
           "label": "范围",
-          "display": "50"
+          "display": "50",
+          "en": "Range",
+          "unit": "%"
         },
         {
           "label": "抖动",
-          "display": "0"
+          "display": "0",
+          "en": "Jitter",
+          "unit": "%"
         }
       ],
       "styleResizable": false,
@@ -7457,7 +8097,8 @@
             "#575757"
           ]
         }
-      ]
+      ],
+      "activeEn": "Outer Glow"
     },
     {
       "sizePx": [
@@ -7483,7 +8124,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Name"
         },
         {
           "kind": "Edit",
@@ -7499,7 +8141,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Name"
         },
         {
           "kind": "Static",
@@ -7515,7 +8158,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Styles"
         },
         {
           "kind": "Static",
@@ -7531,18 +8175,20 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Blending Options"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "效果滚动条",
           "rect": [
             229.33,
             74.0,
             16.0,
             451.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Effects Scroll Bar"
         },
         {
           "kind": "Static",
@@ -7558,7 +8204,8 @@
             "face": "Tahoma",
             "lfHeight": -11,
             "px": 7.33
-          }
+          },
+          "en": "Blend Mode"
         },
         {
           "kind": "ComboBox",
@@ -7569,7 +8216,10 @@
             128.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Blend Mode",
+          "display": "正片叠底",
+          "displayEn": "Multiply"
         },
         {
           "kind": "Static",
@@ -7585,7 +8235,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Opacity"
         },
         {
           "kind": "Edit",
@@ -7601,7 +8252,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "35",
+          "unit": "%",
+          "en": "Opacity"
         },
         {
           "kind": "Static",
@@ -7617,7 +8271,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Static",
@@ -7633,7 +8288,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Angle"
         },
         {
           "kind": "Edit",
@@ -7649,7 +8305,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "90",
+          "unit": "°",
+          "en": "Angle"
         },
         {
           "kind": "Static",
@@ -7665,7 +8324,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Degrees"
         },
         {
           "kind": "Button",
@@ -7681,7 +8341,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Use Global Light",
+          "checked": true
         },
         {
           "kind": "Static",
@@ -7697,7 +8359,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Distance"
         },
         {
           "kind": "Edit",
@@ -7713,7 +8376,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "3",
+          "unit": "px",
+          "en": "Distance"
         },
         {
           "kind": "Static",
@@ -7729,7 +8395,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Pixels"
         },
         {
           "kind": "Static",
@@ -7745,7 +8412,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Spread"
         },
         {
           "kind": "Edit",
@@ -7761,7 +8429,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "0",
+          "unit": "%",
+          "en": "Spread"
         },
         {
           "kind": "Static",
@@ -7777,7 +8448,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Static",
@@ -7793,7 +8465,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Size"
         },
         {
           "kind": "Edit",
@@ -7809,7 +8482,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "7",
+          "unit": "px",
+          "en": "Size"
         },
         {
           "kind": "Static",
@@ -7825,7 +8501,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Pixels"
         },
         {
           "kind": "Static",
@@ -7841,7 +8518,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Contour"
         },
         {
           "kind": "Button",
@@ -7857,7 +8535,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Anti-aliased",
+          "checked": false
         },
         {
           "kind": "Static",
@@ -7873,7 +8553,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Noise"
         },
         {
           "kind": "Edit",
@@ -7889,7 +8570,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "0",
+          "unit": "%",
+          "en": "Noise"
         },
         {
           "kind": "Static",
@@ -7905,7 +8589,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Button",
@@ -7921,7 +8606,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Layer Knocks Out Drop Shadow",
+          "checked": true
         },
         {
           "kind": "Button",
@@ -7937,7 +8624,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Make Default"
         },
         {
           "kind": "Button",
@@ -7953,7 +8641,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Reset to Default"
         },
         {
           "kind": "Button",
@@ -7969,7 +8658,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -7985,7 +8675,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -8001,7 +8692,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "New Style…"
         },
         {
           "kind": "Button",
@@ -8017,7 +8709,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preview",
+          "checked": true
         }
       ],
       "frequentColors": [
@@ -8062,31 +8756,44 @@
       "fields": [
         {
           "label": "名称",
-          "display": null
+          "display": null,
+          "en": "Name"
         },
         {
           "label": "不透明度",
-          "display": "35"
+          "display": "35",
+          "en": "Opacity",
+          "unit": "%"
         },
         {
           "label": "角度",
-          "display": "90"
+          "display": "90",
+          "en": "Angle",
+          "unit": "°"
         },
         {
           "label": "距离",
-          "display": "3"
+          "display": "3",
+          "en": "Distance",
+          "unit": "px"
         },
         {
           "label": "扩展",
-          "display": "0"
+          "display": "0",
+          "en": "Spread",
+          "unit": "%"
         },
         {
           "label": "大小",
-          "display": "7"
+          "display": "7",
+          "en": "Size",
+          "unit": "px"
         },
         {
           "label": "杂色",
-          "display": "0"
+          "display": "0",
+          "en": "Noise",
+          "unit": "%"
         }
       ],
       "styleResizable": false,
@@ -8195,7 +8902,8 @@
             "#575757"
           ]
         }
-      ]
+      ],
+      "activeEn": "Drop Shadow"
     },
     {
       "sizePx": [
@@ -8221,7 +8929,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Name"
         },
         {
           "kind": "Edit",
@@ -8237,7 +8946,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Name"
         },
         {
           "kind": "Static",
@@ -8253,7 +8963,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Styles"
         },
         {
           "kind": "Static",
@@ -8269,29 +8980,32 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Blending Options"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "效果滚动条",
           "rect": [
             229.33,
             74.0,
             16.0,
             451.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Effects Scroll Bar"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "样式滚动条",
           "rect": [
             523.33,
             112.67,
             16.0,
             362.67
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Styles Scroll Bar"
         },
         {
           "kind": "Button",
@@ -8307,7 +9021,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -8323,7 +9038,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -8339,7 +9055,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "New Style…"
         },
         {
           "kind": "Button",
@@ -8355,7 +9072,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preview",
+          "checked": true
         }
       ],
       "frequentColors": [
@@ -8391,7 +9110,8 @@
       "fields": [
         {
           "label": "名称",
-          "display": null
+          "display": null,
+          "en": "Name"
         }
       ],
       "styleResizable": false,
@@ -8444,7 +9164,8 @@
         "外发光",
         "投影"
       ],
-      "tracks": []
+      "tracks": [],
+      "activeEn": "Styles"
     }
   ],
   "dpi": 144
