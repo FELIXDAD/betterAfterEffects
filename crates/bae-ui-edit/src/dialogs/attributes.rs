@@ -25,7 +25,7 @@ struct Half {
     groups: &'static [&'static str],
 }
 
-const HALVES: [Half; 2] = [
+static HALVES: [Half; 2] = [
     Half {
         kind: TrackKind::Video,
         all: "video_effects",
@@ -172,7 +172,7 @@ impl About {
         for (i, half) in HALVES.iter().enumerate() {
             let there = self.is_there(window, i);
             for group in half.groups {
-                values.insert(group, Value::On(there));
+                values.insert(*group, Value::On(there));
             }
             let one = |l: &Listing| if l.some { Tick::Partly } else { Tick::On };
             let all: Vec<Tick> = self.lists[i].iter().map(one).collect();
