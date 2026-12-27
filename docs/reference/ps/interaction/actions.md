@@ -1,6 +1,6 @@
 # 动作 · Actions
 
-Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。实测 4 条。
+Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。实测 5 条。
 
 基本功能副本，右侧图标栏弹出面板。从窗口菜单调出后向左展开。顶部是标签、收回箭头、分隔线和菜单。自绘控件的精确字高、独立浮窗尺寸和焦点操作尚未测。
 
@@ -12,6 +12,7 @@ Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。�
 | PS-ACTIONS-002 | 白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板 | 向右拖左边缘到最窄，使面板组宽度达到 378 物理像素 | 378 × 217 物理像素。折算 252.0 × 144.67 px。 |
 | PS-ACTIONS-003 | 白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板 | 向左拖左边缘拉宽，使面板组宽度达到 783 物理像素 | 783 × 217 物理像素。折算 522.0 × 144.67 px。 |
 | PS-ACTIONS-004 | 前述文档，动作在前 | 单击组右边缘向左 12 px、顶边向下 14.67 px 处 | 显示 31 项。弹层折算 118.67 × 688.67 px。按 Esc 收起。 |
+| PS-ACTIONS-005 | 普通像素层 A，无选区，动作在前 | 单击面板菜单按钮 (3277, 137) | 共 31 项，灰显 11 项，另有 6 条分隔线。 |
 
 覆盖 `ps:panel/static.actions`、`ps:menu/window-1170`。
 
@@ -69,3 +70,45 @@ Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。�
 | --- | --- | --- | --- | --- |
 | OWL.ResizeGripper | — | 506.0, 128.67, 15.33, 15.33 | 是 | 没看清 |
 | ScrollBar | — | 504.67, 32.0, 16.0, 88.0 | 是 | 没看清 |
+
+## 普通像素层选中时的面板菜单
+
+1280 × 900 px，RGB 8 位，白底上另有一个像素层。点击坐标是屏幕物理像素，尺寸折算到 100%。菜单的行、分隔线和可见文字边界见 JSON。下表按行序列出，灰表示禁用，✓ 表示勾选，› 表示右箭头。英文为对照译名。数字为本次系统菜单返回的命令号，快捷键表引用对应 shortcuts.json 的 panels 项。未给出引用的项目未建立一对一匹配。
+
+| 弹层 | 本机截图 | 宽 × 高（px） | 主要底色 |
+| --- | --- | --- | --- |
+| 面板菜单 | popup-actions.png | 118.67 × 688.67 | #F0F0F0 |
+
+| 所在层级 | 中文与状态 | 英文对照 | 命令号 | 快捷键表引用 |
+| --- | --- | --- | --- | --- |
+| 面板菜单 | 按钮模式 | Button Mode | 1184 | panels-044 |
+| 面板菜单 | 新建动作... | New Action | 1171 | panels-045 |
+| 面板菜单 | 新建组... | New Set | 1185 | panels-046 |
+| 面板菜单 | 灰 复制 | Duplicate | 1172 | panels-047 |
+| 面板菜单 | 灰 删除 | Delete | 1173 | panels-048 |
+| 面板菜单 | 灰 播放 | Play | 1181 | panels-049 |
+| 面板菜单 | 灰 开始记录 | Start Recording | 1174 | — |
+| 面板菜单 | 灰 再次记录... | Record Again | 1182 | panels-051 |
+| 面板菜单 | 灰 插入菜单项目... | Insert Menu Item | 1123 | panels-052 |
+| 面板菜单 | 灰 插入停止... | Insert Stop | 1186 | panels-053 |
+| 面板菜单 | 灰 插入条件... | Insert Conditional | 1193 | panels-054 |
+| 面板菜单 | 灰 插入路径 | Insert Path | 1078 | panels-055 |
+| 面板菜单 | 灰 动作选项... | Action Options | 1175 | panels-056 |
+| 面板菜单 | 回放选项... | Playback Options | 1189 | panels-057 |
+| 面板菜单 | 允许工具记录 | Allow Tool Recording | 15002 | panels-058 |
+| 面板菜单 | 清除全部动作 | Clear All Actions | 1198 | panels-059 |
+| 面板菜单 | 复位动作 | Reset Actions | 1176 | panels-060 |
+| 面板菜单 | 载入动作... | Load Actions | 1177 | panels-061 |
+| 面板菜单 | 替换动作... | Replace Actions | 1178 | panels-062 |
+| 面板菜单 | 灰 存储动作... | Save Actions | 1179 | panels-063 |
+| 面板菜单 | 命令 | Commands | -864 | panels-064 |
+| 面板菜单 | 画框 | Frames | -865 | panels-065 |
+| 面板菜单 | 图像效果 | Image Effects | -866 | panels-066 |
+| 面板菜单 | LAB-黑白技术 | LAB Black and White Techniques | -867 | panels-067 |
+| 面板菜单 | 制作 | Production | -868 | panels-068 |
+| 面板菜单 | 流星 | Shooting Stars | -869 | panels-069 |
+| 面板菜单 | 文字效果 | Text Effects | -870 | panels-070 |
+| 面板菜单 | 纹理 | Textures | -871 | panels-071 |
+| 面板菜单 | 视频动作 | Video Actions | -872 | panels-072 |
+| 面板菜单 | 关闭 | Close | 7940 | panels-073 |
+| 面板菜单 | 关闭选项卡组 | Close Tab Group | 7941 | panels-074 |

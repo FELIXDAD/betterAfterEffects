@@ -51,6 +51,17 @@
       "action": "单击组右边缘向左 12 px、顶边向下 14.67 px 处",
       "result": "显示 31 项。弹层折算 118.67 × 688.67 px。按 Esc 收起。",
       "screenshot": "actions-menu.png"
+    },
+    {
+      "id": "PS-ACTIONS-005",
+      "covers": [
+        "ps:panel/static.actions",
+        "ps:menu/window-1170"
+      ],
+      "start": "普通像素层 A，无选区，动作在前",
+      "action": "单击面板菜单按钮 (3277, 137)",
+      "result": "共 31 项，灰显 11 项，另有 6 条分隔线。",
+      "screenshot": "popup-actions.png"
     }
   ],
   "layout": [
@@ -403,6 +414,931 @@
             12.0
           ]
         }
+      ]
+    },
+    {
+      "sizePx": [
+        178,
+        1033
+      ],
+      "size": [
+        118.67,
+        688.67
+      ],
+      "origin": [
+        2194.67,
+        84.67
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            114.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1184,
+          "label": "按钮模式",
+          "en": "Button Mode",
+          "submenu": false,
+          "shortcutRef": "panels-044"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            22.67,
+            114.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            30.0,
+            114.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1171,
+          "label": "新建动作",
+          "en": "New Action",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-045"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            50.67,
+            114.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1185,
+          "label": "新建组",
+          "en": "New Set",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-046"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            71.33,
+            114.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 1172,
+          "label": "复制",
+          "en": "Duplicate",
+          "submenu": false,
+          "shortcutRef": "panels-047"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            92.0,
+            114.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 1173,
+          "label": "删除",
+          "en": "Delete",
+          "submenu": false,
+          "shortcutRef": "panels-048"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            112.67,
+            114.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 1181,
+          "label": "播放",
+          "en": "Play",
+          "submenu": false,
+          "shortcutRef": "panels-049"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            133.33,
+            114.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            140.67,
+            114.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 1174,
+          "label": "开始记录",
+          "en": "Start Recording",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            161.33,
+            114.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 1182,
+          "label": "再次记录",
+          "en": "Record Again",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-051"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            182.0,
+            114.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 1123,
+          "label": "插入菜单项目",
+          "en": "Insert Menu Item",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-052"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            202.67,
+            114.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 1186,
+          "label": "插入停止",
+          "en": "Insert Stop",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-053"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            223.33,
+            114.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 1193,
+          "label": "插入条件",
+          "en": "Insert Conditional",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-054"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            244.0,
+            114.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 1078,
+          "label": "插入路径",
+          "en": "Insert Path",
+          "submenu": false,
+          "shortcutRef": "panels-055"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            264.67,
+            114.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            272.0,
+            114.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 1175,
+          "label": "动作选项",
+          "en": "Action Options",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-056"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            292.67,
+            114.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1189,
+          "label": "回放选项",
+          "en": "Playback Options",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-057"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            313.33,
+            114.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 15002,
+          "label": "允许工具记录",
+          "en": "Allow Tool Recording",
+          "submenu": false,
+          "shortcutRef": "panels-058"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            334.0,
+            114.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            341.33,
+            114.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1198,
+          "label": "清除全部动作",
+          "en": "Clear All Actions",
+          "submenu": false,
+          "shortcutRef": "panels-059"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            362.0,
+            114.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1176,
+          "label": "复位动作",
+          "en": "Reset Actions",
+          "submenu": false,
+          "shortcutRef": "panels-060"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            382.67,
+            114.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1177,
+          "label": "载入动作",
+          "en": "Load Actions",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-061"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            403.33,
+            114.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1178,
+          "label": "替换动作",
+          "en": "Replace Actions",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-062"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            424.0,
+            114.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 1179,
+          "label": "存储动作",
+          "en": "Save Actions",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-063"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            444.67,
+            114.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            452.0,
+            114.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": -864,
+          "label": "命令",
+          "en": "Commands",
+          "submenu": false,
+          "shortcutRef": "panels-064"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            472.67,
+            114.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": -865,
+          "label": "画框",
+          "en": "Frames",
+          "submenu": false,
+          "shortcutRef": "panels-065"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            493.33,
+            114.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": -866,
+          "label": "图像效果",
+          "en": "Image Effects",
+          "submenu": false,
+          "shortcutRef": "panels-066"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            514.0,
+            114.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": -867,
+          "label": "LAB-黑白技术",
+          "en": "LAB Black and White Techniques",
+          "submenu": false,
+          "shortcutRef": "panels-067"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            534.67,
+            114.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": -868,
+          "label": "制作",
+          "en": "Production",
+          "submenu": false,
+          "shortcutRef": "panels-068"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            555.33,
+            114.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": -869,
+          "label": "流星",
+          "en": "Shooting Stars",
+          "submenu": false,
+          "shortcutRef": "panels-069"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            576.0,
+            114.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": -870,
+          "label": "文字效果",
+          "en": "Text Effects",
+          "submenu": false,
+          "shortcutRef": "panels-070"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            596.67,
+            114.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": -871,
+          "label": "纹理",
+          "en": "Textures",
+          "submenu": false,
+          "shortcutRef": "panels-071"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            617.33,
+            114.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": -872,
+          "label": "视频动作",
+          "en": "Video Actions",
+          "submenu": false,
+          "shortcutRef": "panels-072"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            638.0,
+            114.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            645.33,
+            114.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 7940,
+          "label": "关闭",
+          "en": "Close",
+          "submenu": false,
+          "shortcutRef": "panels-073"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            666.0,
+            114.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 7941,
+          "label": "关闭选项卡组",
+          "en": "Close Tab Group",
+          "submenu": false,
+          "shortcutRef": "panels-074"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            6.0,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            2.0,
+            26.0,
+            114.0,
+            1.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            18.67,
+            34.0,
+            55.33,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            18.67,
+            55.33,
+            43.33,
+            11.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            19.33,
+            76.0,
+            23.33,
+            10.67
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            18.67,
+            96.0,
+            25.33,
+            11.33
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            19.33,
+            117.33,
+            24.0,
+            12.0
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            2.0,
+            136.0,
+            114.0,
+            1.33
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            18.67,
+            145.33,
+            48.67,
+            11.33
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            19.33,
+            166.0,
+            54.67,
+            11.33
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            19.33,
+            186.0,
+            78.67,
+            12.0
+          ]
+        },
+        {
+          "index": 11,
+          "rect": [
+            19.33,
+            207.33,
+            54.67,
+            11.33
+          ]
+        },
+        {
+          "index": 12,
+          "rect": [
+            19.33,
+            227.33,
+            54.67,
+            12.0
+          ]
+        },
+        {
+          "index": 13,
+          "rect": [
+            19.33,
+            248.0,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "index": 14,
+          "rect": [
+            2.0,
+            268.0,
+            114.0,
+            1.33
+          ]
+        },
+        {
+          "index": 15,
+          "rect": [
+            19.33,
+            276.0,
+            54.67,
+            11.33
+          ]
+        },
+        {
+          "index": 16,
+          "rect": [
+            20.0,
+            297.33,
+            54.0,
+            12.0
+          ]
+        },
+        {
+          "index": 17,
+          "rect": [
+            19.33,
+            317.33,
+            72.0,
+            12.0
+          ]
+        },
+        {
+          "index": 18,
+          "rect": [
+            2.0,
+            337.33,
+            114.0,
+            0.67
+          ]
+        },
+        {
+          "index": 19,
+          "rect": [
+            19.33,
+            346.0,
+            72.0,
+            11.33
+          ]
+        },
+        {
+          "index": 20,
+          "rect": [
+            19.33,
+            366.0,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "index": 21,
+          "rect": [
+            19.33,
+            387.33,
+            54.67,
+            11.33
+          ]
+        },
+        {
+          "index": 22,
+          "rect": [
+            19.33,
+            408.0,
+            54.67,
+            11.33
+          ]
+        },
+        {
+          "index": 23,
+          "rect": [
+            19.33,
+            428.0,
+            54.67,
+            11.33
+          ]
+        },
+        {
+          "index": 24,
+          "rect": [
+            2.0,
+            448.0,
+            114.0,
+            1.33
+          ]
+        },
+        {
+          "index": 25,
+          "rect": [
+            19.33,
+            456.0,
+            24.0,
+            12.0
+          ]
+        },
+        {
+          "index": 26,
+          "rect": [
+            19.33,
+            477.33,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 27,
+          "rect": [
+            19.33,
+            497.33,
+            48.0,
+            12.0
+          ]
+        },
+        {
+          "index": 28,
+          "rect": [
+            20.0,
+            518.0,
+            79.33,
+            11.33
+          ]
+        },
+        {
+          "index": 29,
+          "rect": [
+            19.33,
+            539.33,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 30,
+          "rect": [
+            19.33,
+            560.0,
+            24.0,
+            10.67
+          ]
+        },
+        {
+          "index": 31,
+          "rect": [
+            19.33,
+            579.33,
+            48.0,
+            12.0
+          ]
+        },
+        {
+          "index": 32,
+          "rect": [
+            19.33,
+            600.67,
+            24.67,
+            11.33
+          ]
+        },
+        {
+          "index": 33,
+          "rect": [
+            19.33,
+            622.0,
+            48.0,
+            12.0
+          ]
+        },
+        {
+          "index": 34,
+          "rect": [
+            2.0,
+            641.33,
+            114.0,
+            0.67
+          ]
+        },
+        {
+          "index": 35,
+          "rect": [
+            19.33,
+            650.0,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 36,
+          "rect": [
+            19.33,
+            670.0,
+            72.67,
+            11.33
+          ]
+        }
+      ],
+      "case": "PS-ACTIONS-005",
+      "screenshot": "popup-actions.png",
+      "originPx": [
+        3292,
+        127
+      ],
+      "frequentColors": [
+        "#F0F0F0",
+        "#000000",
+        "#A0A0A0",
+        "#C0C0C0",
+        "#6D6D6D",
+        "#F0AB60"
       ]
     }
   ],
