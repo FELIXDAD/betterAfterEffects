@@ -979,3 +979,68 @@ fn what_is_shown_is_what_is_written() {
     }
     assert!(done > 450, "{done}");
 }
+
+/// Copied clips come back with all they have: at another place, on higher tracks that are made for
+/// them, and after what was copied is gone.
+#[test]
+fn copied_clips_are_pasted() {
+    let mut stage = project();
+    for at in [0.0, 4.0] {
+        let how = json!({
+            "source": "/film", "source_in": s(1.0), "source_out": s(5.0), "at": s(at),
+            "video": clip("v1"), "audio": clip("a1"),
+        });
+        run(&mut stage, "clip.place", how);
+    }
+    let t = read(&stage);
+    let second = |track: usize| t.tracks[track].clips()[1].path.clone();
+    let all = [second(0), second(2)];
+    let name = format!("v1/{}", all[0].name());
+    edit(&mut stage, |tx| {
+        set(tx, &clip(&name), "transform:opacity", Value::Float(40.0));
+        common::transition(tx, &format!("{name}/transition_in"), 0.5, 0.5, false);
+    });
+    let t = read(&stage);
+    let kept = bae_edit::copied(&stage, &t, &all);
+    let kinds: Vec<_> = kept.iter().map(|c| (c.kind.as_str(), c.up)).collect();
+    assert_eq!(kinds, [("video", 0), ("audio", 0)]);
+    let was = t.clip(&all[0]).unwrap().1.clone();
+    run(&mut stage, "clip.delete", json!({"clips": all}));
+
+    let how = json!({
+        "sequence": SEQUENCE, "at": s(20.0), "clips": kept, "video": clip("v2"),
+    });
+    let done = run(&mut stage, "clip.paste", how);
+    let t = read(&stage);
+    let new = p(done["clips"][0].as_str().unwrap());
+    let (track, new) = t.clip(&new).unwrap();
+    assert_eq!(t.tracks[track].info.path, p(&clip("v2")));
+    assert_eq!(new.place.start(), s(20.0));
+    assert_eq!(new.place.duration(), was.place.duration());
+    assert_eq!(
+        new.place.source_range(s(0.04)),
+        was.place.source_range(s(0.04))
+    );
+    assert_eq!(new.source, was.source);
+    let long = |c: &bae_edit::query::Clip| c.transition_in.as_ref().map(|t| (t.before, t.after));
+    assert_eq!(long(new), Some((s(0.5), s(0.5))));
+    let view = stage.prim(&new.path).unwrap();
+    let opacity = view.value("transform:opacity").and_then(Value::as_f64);
+    assert_eq!(opacity, Some(40.0));
+    // Its sound is linked with it again, and with nothing else.
+    assert_eq!(t.linked(&new.path).len(), 2);
+
+    // Above the highest track one is made; what is there goes later.
+    let higher = json!({"kind": "video", "up": 1, "after": s(0.0), "clip": kept[0].clip});
+    let how = json!({
+        "sequence": SEQUENCE, "at": s(0.0), "clips": [higher], "video": clip("v2"),
+        "mode": "insert",
+    });
+    run(&mut stage, "clip.paste", how);
+    let t = read(&stage);
+    let is = |t: &&bae_edit::Track| t.info.kind == bae_edit::query::TrackKind::Video;
+    let videos: Vec<_> = t.tracks.iter().filter(is).collect();
+    assert_eq!(videos.len(), 3);
+    assert_eq!(videos[2].clips()[0].place.start(), s(0.0));
+    assert_eq!(videos[0].clips()[0].place.start(), s(4.0));
+}

@@ -14,6 +14,7 @@
 pub mod commands;
 mod draft;
 mod edits;
+mod paste;
 pub mod place;
 pub mod query;
 mod timeline;
@@ -23,6 +24,7 @@ mod write;
 pub use commands::{EditModule, register_commands};
 pub use draft::{Draft, Edge, Plan, Refused, Step};
 pub use edits::{Fit, Guest, Move, Points, Put, Trim, Way, part_of, three_points, wants_fit};
+pub use paste::{Copied, copied};
 pub use place::{Place, nearest_frame, source_frame};
 pub use timeline::{Between, Frame, Item, Mix, Stretch, Timeline, Track};
 pub use transitions::{Align, Laid, WhenShort, Wish, lay};

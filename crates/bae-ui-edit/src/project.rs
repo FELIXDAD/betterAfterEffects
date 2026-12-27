@@ -271,6 +271,10 @@ impl ProjectSide for EditSide {
                 self.select(cx, all);
             }
             actions::DESELECT => self.select(cx, Vec::new()),
+            // (Clips are not what is copied here.)
+            actions::CUT | actions::COPY | actions::PASTE => {
+                cx.notice(tr("Not made yet"));
+            }
             // Up and down: to the item above and below, not to another cut.
             actions::GO if matches!(word(action, "to"), Some("next" | "previous")) => {
                 panel.step(cx, word(action, "to") == Some("next"), false);

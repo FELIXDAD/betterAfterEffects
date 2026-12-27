@@ -44,6 +44,10 @@ pub(crate) const DESELECT: &str = "edit.deselect_all";
 const SELECT_HERE: &str = "edit.select_at_playhead";
 pub(crate) const CLEAR: &str = "edit.clear";
 const RIPPLE_DELETE: &str = "edit.ripple_delete";
+pub(crate) const CUT: &str = "edit.cut";
+pub(crate) const COPY: &str = "edit.copy";
+pub(crate) const PASTE: &str = "edit.paste";
+const ENABLE: &str = "edit.enable";
 const ADD_EDIT: &str = "edit.add_edit";
 const LINK: &str = "edit.link";
 const NUDGE: &str = "edit.nudge";
@@ -282,6 +286,51 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             let ripple = action.id == RIPPLE_DELETE;
             let params = json!({"clips": chosen, "ripple": ripple, "linked": linked});
             cx.invoke_with("clip.delete", params);
+        }
+        CUT | COPY | ENABLE if chosen.is_empty() => cx.notice("No clip is selected."),
+        CUT | COPY => {
+            let t = session.timeline();
+            let kept = t.map(|t| bae_edit::copied(cx.stage, t, &chosen));
+            session.copied = kept.unwrap_or_default();
+            if action.id == CUT {
+                let params = json!({"clips": chosen, "linked": false});
+                cx.invoke_with("clip.delete", params);
+            }
+        }
+        PASTE if session.copied.is_empty() => cx.notice("Nothing was copied."),
+        PASTE => {
+            // From the lowest track that is targeted on, else from the first.
+            let targets = session.targets();
+            let t = session.timeline();
+            let lowest = |kind: TrackKind| {
+                let mut own = t?.tracks.iter().map(|t| &t.info).filter(|i| i.kind == kind);
+                let on = own.clone().find(|i| targets.contains(&i.path));
+                on.or_else(|| own.next()).map(|i| i.path.clone())
+            };
+            let [video, audio] = [TrackKind::Video, TrackKind::Audio].map(lowest);
+            let at = session.playhead();
+            let insert = params.get("insert").and_then(Value::as_bool) == Some(true);
+            let ends = session.copied.iter().map(|c| c.after + c.duration());
+            let long = ends.max().unwrap_or_default();
+            let params = json!({
+                "sequence": sequence, "at": at, "clips": session.copied,
+                "video": video, "audio": audio,
+                "mode": if insert { "insert" } else { "overwrite" },
+            });
+            cx.invoke_with("clip.paste", params);
+            session.go_to(at + long);
+        }
+        ENABLE => {
+            // All of them, unless all are.
+            let t = session.timeline();
+            let on = t.is_some_and(|t| {
+                let mut all = chosen.iter().filter_map(|c| t.clip(c));
+                all.any(|(_, c)| !c.enabled)
+            });
+            let value = json!(bae_model::Value::Bool(on));
+            let one = |c| json!({"path": c, "attr": "enabled", "time": Time::ZERO, "value": value});
+            let edits: Vec<_> = chosen.iter().map(one).collect();
+            cx.invoke_with("attr.set_many", json!({ "edits": edits }));
         }
         ADD_EDIT => {
             // Of what is selected, else on the tracks that are targeted.

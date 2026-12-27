@@ -108,7 +108,7 @@ pub(crate) fn move_to(tx: &mut Transaction<'_>, from: &PrimPath, to: &PrimPath) 
 }
 
 /// A prim and all below it as they are composed.
-fn tree(stage: &Stage, path: &PrimPath) -> PrimTree {
+pub(crate) fn tree(stage: &Stage, path: &PrimPath) -> PrimTree {
     let view = stage.prim(path);
     let mut spec = PrimSpec {
         specifier: Specifier::Def,
@@ -174,7 +174,7 @@ fn place_of(stage: &Stage, clip: &PrimPath) -> Result<Place, CommandError> {
 }
 
 /// Of a clip without any attribute.
-fn usual() -> Place {
+pub(crate) fn usual() -> Place {
     Place::new(
         bae_model::Time::ZERO,
         bae_model::Time::ZERO,

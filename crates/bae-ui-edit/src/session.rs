@@ -275,6 +275,8 @@ pub struct EditSession {
     pub(crate) effects: Vec<PrimPath>,
     /// A value that is dragged there, and is not in the project yet.
     pub(crate) scrub: Option<Scrub>,
+    /// Clips that were cut or copied.
+    pub(crate) copied: Vec<bae_edit::Copied>,
     pub tool: Tool,
     /// Dragged things stick to edges (Snap in Timeline).
     pub snap: bool,
@@ -314,6 +316,7 @@ impl Default for EditSession {
             fade: None,
             effects: Vec::new(),
             scrub: None,
+            copied: Vec::new(),
             tool: Tool::default(),
             snap: true,
             linked: true,

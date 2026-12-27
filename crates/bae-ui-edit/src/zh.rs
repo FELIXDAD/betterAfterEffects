@@ -14,6 +14,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Create ellipse mask", "创建椭圆形蒙版"),
     ("Create 4-point polygon mask", "创建 4 点多边形蒙版"),
     ("Free draw bezier", "自由绘制贝塞尔曲线"),
+    ("Nothing was copied.", "还没有复制东西。"),
     ("Linked Selection", "链接选择项"),
     ("Toggle Track Lock", "切换轨道锁定"),
     ("Toggle Track Output", "切换轨道输出"),
