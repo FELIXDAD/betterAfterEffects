@@ -1,6 +1,6 @@
 # 调整 · Adjustments
 
-Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。实测 4 条。
+Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。实测 5 条。
 
 基本功能副本右侧停靠栏。标签到内容区高 30 px。记录了同一停靠列的三种宽度，最窄受同列其他面板约束。自绘控件的精确字高、独立浮窗尺寸和焦点操作尚未测。
 
@@ -12,6 +12,7 @@ Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。�
 | PS-ADJUSTMENTS-002 | 白色背景层，移动工具。基本功能副本右侧停靠栏 | 向右拖左边缘到最窄，使面板组宽度达到 395 物理像素 | 395 × 392 物理像素。折算 263.33 × 261.33 px。 |
 | PS-ADJUSTMENTS-003 | 白色背景层，移动工具。基本功能副本右侧停靠栏 | 向左拖左边缘拉宽，使面板组宽度达到 848 物理像素 | 848 × 392 物理像素。折算 565.33 × 261.33 px。 |
 | PS-ADJUSTMENTS-004 | 前述文档，调整在前 | 单击组右边缘向左 12 px、顶边向下 14.67 px 处 | 显示 34 项。弹层折算 143.33 × 780.0 px。按 Esc 收起。 |
+| PS-ADJUSTMENTS-005 | 普通像素层 A，无选区，调整在前 | 单击面板菜单按钮 (3822, 542) | 共 34 项，灰显 0 项，另有 10 条分隔线。 |
 
 覆盖 `ps:panel/static.create`、`ps:menu/window-6479`。
 
@@ -61,3 +62,48 @@ Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。�
 | --- | --- | --- | --- | --- |
 | OWL.ResizeGripper | — | 549.33, 245.33, 15.33, 15.33 | 是 | 没看清 |
 | ScrollBar | — | 548.0, 98.0, 16.0, 164.67 | 是 | 没看清 |
+
+## 普通像素层选中时的面板菜单
+
+1280 × 900 px，RGB 8 位，白底上另有一个像素层。点击坐标是屏幕物理像素，尺寸折算到 100%。菜单的行、分隔线和可见文字边界见 JSON。下表按行序列出，灰表示禁用，✓ 表示勾选，› 表示右箭头。英文为对照译名。数字为本次系统菜单返回的命令号，快捷键表引用对应 shortcuts.json 的 panels 项。未给出引用的项目未建立一对一匹配。
+
+| 弹层 | 本机截图 | 宽 × 高（px） | 主要底色 |
+| --- | --- | --- | --- |
+| 面板菜单 | popup-adjustments.png | 143.33 × 780.0 | #F0F0F0 |
+
+| 所在层级 | 中文与状态 | 英文对照 | 命令号 | 快捷键表引用 |
+| --- | --- | --- | --- | --- |
+| 面板菜单 | 自动选择参数 | Auto-select Parameter | -878 | panels-015 |
+| 面板菜单 | 颜色和自然饱和度 | Color and Vibrance | -879 | — |
+| 面板菜单 | 清晰度和去除薄雾 | Clarity and Dehaze | -880 | — |
+| 面板菜单 | 颗粒 | Grain | -881 | — |
+| 面板菜单 | 亮度/对比度 | Brightness/Contrast | -882 | panels-023 |
+| 面板菜单 | 色阶 | Levels | -883 | panels-024 |
+| 面板菜单 | 曲线 | Curves | -884 | panels-025 |
+| 面板菜单 | 曝光度 | Exposure | -885 | panels-026 |
+| 面板菜单 | 色相/饱和度 | Hue/Saturation | -886 | panels-028 |
+| 面板菜单 | 色彩平衡 | Color Balance | -887 | panels-029 |
+| 面板菜单 | 黑白 | Black and White | -888 | panels-030 |
+| 面板菜单 | 照片滤镜 | Photo Filter | -889 | panels-031 |
+| 面板菜单 | 通道混和器 | Channel Mixer | -890 | panels-032 |
+| 面板菜单 | 颜色查找 | Color Lookup | -891 | panels-038 |
+| 面板菜单 | 可选颜色 | Selective Color | -892 | panels-037 |
+| 面板菜单 | 反相 | Invert | -893 | panels-033 |
+| 面板菜单 | 色调分离 | Posterize | -894 | panels-034 |
+| 面板菜单 | 阈值 | Threshold | -895 | panels-035 |
+| 面板菜单 | 渐变映射 | Gradient Map | -896 | panels-036 |
+| 面板菜单 | 小缩览图 | Small Thumbnail | -897 | — |
+| 面板菜单 | ✓ 中缩览图 | Medium Thumbnail | -898 | — |
+| 面板菜单 | 大缩览图 | Large Thumbnail | -899 | — |
+| 面板菜单 | 小列表 | Small List | -900 | — |
+| 面板菜单 | 大列表 | Large List | -901 | — |
+| 面板菜单 | ✓ 默认情况下添加蒙版 | Add Mask by Default | -902 | panels-040 |
+| 面板菜单 | 剪切到图层 | Clip to Layer | -903 | panels-041 |
+| 面板菜单 | 附加默认预设 | Append Default Presets | -904 | — |
+| 面板菜单 | 导入预设... | Import Presets | -905 | — |
+| 面板菜单 | 导出所有自定义预设... | Export All Custom Presets | -906 | — |
+| 面板菜单 | 始终显示名称 | Always Show Names | -907 | — |
+| 面板菜单 | ✓ 现代视图 | Modern View | -908 | — |
+| 面板菜单 | 经典视图 | Classic View | -909 | — |
+| 面板菜单 | 关闭 | Close | -667 | panels-042 |
+| 面板菜单 | 关闭选项卡组 | Close Tab Group | -668 | panels-043 |
