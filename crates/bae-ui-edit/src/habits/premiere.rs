@@ -84,6 +84,7 @@ pub static PREMIERE: Habits = Habits {
         ("edit.select_all", "Select All"),
         ("edit.deselect_all", "Deselect All"),
         ("edit.select_at_playhead", "Select Clip at Playhead"),
+        ("edit.select_label_group", "Select Label Group"),
         ("edit.cut", "Cut"),
         ("edit.copy", "Copy"),
         ("edit.paste", "Paste"),
@@ -105,6 +106,9 @@ pub static PREMIERE: Habits = Habits {
     // Covers in part: `pr:menu/edit.cut`, `pr:menu/edit.copy`, `pr:menu/edit.paste`: not tried beside Premiere yet
     // Covers in part: `pr:menu/edit.paste-insert`, `pr:menu/edit.clear`, `pr:menu/edit.ripple-delete`: not tried beside Premiere yet
     // Covers in part: `pr:menu/edit.select-all`, `pr:menu/edit.deselect-all`, `pr:menu/edit.keyboard-shortcuts`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/edit.label.select-label-group`, `pr:menu/edit.label.violet`, `pr:menu/edit.label.iris`, `pr:menu/edit.label.caribbean`, `pr:menu/edit.label.lavender`, `pr:menu/edit.label.cerulean`: the colors are not measured
+    // Covers in part: `pr:menu/edit.label.forest`, `pr:menu/edit.label.rose`, `pr:menu/edit.label.mango`, `pr:menu/edit.label.purple`, `pr:menu/edit.label.blue`, `pr:menu/edit.label.teal`: the colors are not measured
+    // Covers in part: `pr:menu/edit.label.magenta`, `pr:menu/edit.label.tan`, `pr:menu/edit.label.green`, `pr:menu/edit.label.brown`, `pr:menu/edit.label.yellow`: the colors are not measured
     // Covers in part: `pr:menu/clip.video-options.time-interpolation.frame-sampling`, `pr:menu/clip.video-options.time-interpolation.frame-blending`, `pr:menu/clip.video-options.time-interpolation.optical-flow`: not tried beside Premiere yet
     // Covers in part: `pr:menu/clip.insert`, `pr:menu/clip.overwrite`, `pr:menu/clip.enable`: not tried beside Premiere yet
     // Covers in part: `pr:menu/clip.link`, `pr:menu/clip.nest`, `pr:menu/sequence.add-edit`: not tried beside Premiere yet
@@ -139,6 +143,74 @@ pub static PREMIERE: Habits = Habits {
         ("clip_link_or_not", ("edit.link", "")),
         ("clip_unlink", ("edit.link", r#"{"on":false}"#)),
         ("clip_nest", ("edit.nest", "")),
+        (
+            "edit_label_select_label_group",
+            ("edit.select_label_group", ""),
+        ),
+        (
+            "edit_label_violet",
+            ("edit.clip_set", r#"{"attr":"label","to":1}"#),
+        ),
+        (
+            "edit_label_iris",
+            ("edit.clip_set", r#"{"attr":"label","to":2}"#),
+        ),
+        (
+            "edit_label_caribbean",
+            ("edit.clip_set", r#"{"attr":"label","to":3}"#),
+        ),
+        (
+            "edit_label_lavender",
+            ("edit.clip_set", r#"{"attr":"label","to":4}"#),
+        ),
+        (
+            "edit_label_cerulean",
+            ("edit.clip_set", r#"{"attr":"label","to":5}"#),
+        ),
+        (
+            "edit_label_forest",
+            ("edit.clip_set", r#"{"attr":"label","to":6}"#),
+        ),
+        (
+            "edit_label_rose",
+            ("edit.clip_set", r#"{"attr":"label","to":7}"#),
+        ),
+        (
+            "edit_label_mango",
+            ("edit.clip_set", r#"{"attr":"label","to":8}"#),
+        ),
+        (
+            "edit_label_purple",
+            ("edit.clip_set", r#"{"attr":"label","to":9}"#),
+        ),
+        (
+            "edit_label_blue",
+            ("edit.clip_set", r#"{"attr":"label","to":10}"#),
+        ),
+        (
+            "edit_label_teal",
+            ("edit.clip_set", r#"{"attr":"label","to":11}"#),
+        ),
+        (
+            "edit_label_magenta",
+            ("edit.clip_set", r#"{"attr":"label","to":12}"#),
+        ),
+        (
+            "edit_label_tan",
+            ("edit.clip_set", r#"{"attr":"label","to":13}"#),
+        ),
+        (
+            "edit_label_green",
+            ("edit.clip_set", r#"{"attr":"label","to":14}"#),
+        ),
+        (
+            "edit_label_brown",
+            ("edit.clip_set", r#"{"attr":"label","to":15}"#),
+        ),
+        (
+            "edit_label_yellow",
+            ("edit.clip_set", r#"{"attr":"label","to":16}"#),
+        ),
         (
             "clip_video_options_time_interpolation_frame_sampling",
             (
@@ -758,8 +830,29 @@ pub static PREMIERE: Habits = Habits {
         beside: 130.0,
     },
     colors: Colors {
-        picture: 8,
-        sound: 14,
+        // (As they come with it. What was measured there had been changed: not compared yet.)
+        labels: [
+            Color32::from_rgb(0xa6, 0x90, 0xe0), // Violet
+            Color32::from_rgb(0x72, 0x9a, 0xcc), // Iris
+            Color32::from_rgb(0x29, 0xd6, 0x98), // Caribbean
+            Color32::from_rgb(0xe3, 0x84, 0xe3), // Lavender
+            Color32::from_rgb(0x2f, 0xbf, 0xde), // Cerulean
+            Color32::from_rgb(0x51, 0xb8, 0x58), // Forest
+            Color32::from_rgb(0xf7, 0x6f, 0xa4), // Rose
+            Color32::from_rgb(0xed, 0xa6, 0x3b), // Mango
+            Color32::from_rgb(0x97, 0x00, 0x97), // Purple
+            Color32::from_rgb(0x3c, 0x3c, 0xff), // Blue
+            Color32::from_rgb(0x00, 0x80, 0x80), // Teal
+            Color32::from_rgb(0xe7, 0x32, 0xe7), // Magenta
+            Color32::from_rgb(0xce, 0xc1, 0x95), // Tan
+            Color32::from_rgb(0x1d, 0x70, 0x21), // Green
+            Color32::from_rgb(0x8b, 0x45, 0x13), // Brown
+            Color32::from_rgb(0xe2, 0xe2, 0x64), // Yellow
+        ],
+        picture: 1,
+        sound: 3,
+        imported: [4, 2, 3, 2],
+        folder: 8,
         transition: Color32::from_rgb(0xc6, 0xae, 0x8a),
         on: Color32::from_rgb(0x00, 0x5c, 0xc8),
         mute: Color32::from_rgb(0x4c, 0xb0, 0x5a),
@@ -1009,6 +1102,7 @@ const ZH: &[(&str, &str)] = &[
     ("File Path", "文件路径"),
     ("Comment", "注释"),
     ("New Bin", "新建素材箱"),
+    ("Bin", "素材箱"),
     ("New Sequence", "新建序列"),
     ("New Sequence From Clip", "从剪辑新建序列"),
     ("Open in Timeline", "在时间轴内打开"),

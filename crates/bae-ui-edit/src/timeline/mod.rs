@@ -677,6 +677,11 @@ impl TimelinePanel {
                         _ => !linked,
                     }
                 }
+                "edit.clip_set" if what["to"].is_number() => {
+                    let to = what["to"].as_u64();
+                    let is = |c: &&Clip| Some(bae_edit::query::label(stage, c) as u64) == to;
+                    state.on = own.iter().all(is);
+                }
                 "edit.clip_set" => {
                     let is = |c: &&Clip| {
                         let view = stage.prim(&c.path);

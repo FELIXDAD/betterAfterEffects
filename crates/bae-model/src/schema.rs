@@ -1422,6 +1422,7 @@ pub static SCHEMAS: &[PrimSchema] = &[
         doc: "An edit. Its tracks are its children, from the bottom up: V1, V2 …, then A1, A2 …; sequence markers live under `markers`.",
         attrs: &[
             string("name"),
+            int("label", 6),
             rate("frame_rate", 24, 1),
             int("width", 1920),
             int("height", 1080),

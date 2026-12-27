@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use bae_edit::query;
 use bae_import::ImportDefaults;
-use bae_model::{PrimPath, PrimType, Stage};
+use bae_model::{PrimPath, PrimType, Stage, Time};
 use bae_prefs::PrefsStore;
 use bae_ui::files::{OpenRequest, SharedFilePicker};
 use bae_ui::icons::{self, Icon};
@@ -16,10 +16,11 @@ use bae_ui_panels::project::{
     Asked, Chosen, Facts, Footer, Item, ItemKind, Kind, Look, On, OpenFolder, ProjectPanel,
     ProjectSide, View,
 };
-use egui::{Rect, Ui, pos2, vec2};
+use egui::{Color32, Rect, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 use crate::actions;
+use crate::habits::Habits;
 use crate::session::SharedEdit;
 
 /// A sequence, for the Project panel of any workspace.
@@ -66,7 +67,7 @@ fn is_project(file: &Path) -> bool {
 
 /// Files into the project, into the folder `into`: another program's timeline as sequences,
 /// everything else as footage.
-fn import(cx: &mut PanelContext<'_>, files: Vec<PathBuf>, into: Option<PrimPath>) {
+fn import(cx: &mut PanelContext<'_>, habits: &Habits, files: Vec<PathBuf>, into: Option<PrimPath>) {
     let is = |f: &PathBuf| f.is_file() && bae_interop_edit::is_timeline_file(f);
     let (timelines, files): (Vec<_>, Vec<_>) = files.into_iter().partition(is);
     let project = cx.resources.get::<bae_ui::files::ProjectFile>();
@@ -77,7 +78,9 @@ fn import(cx: &mut PanelContext<'_>, files: Vec<PathBuf>, into: Option<PrimPath>
     }
     let prefs = cx.resources.get::<Arc<PrefsStore>>();
     let prefs = prefs.map(|p| p.current()).unwrap_or_default();
-    bae_ui_panels::import::start(cx, files, into, ImportDefaults::of(&prefs));
+    let mut defaults = ImportDefaults::of(&prefs);
+    defaults.labels = Some(habits.colors.imported);
+    bae_ui_panels::import::start(cx, files, into, defaults);
 }
 
 /// File > Import: which files, the user says. (Not while a frame is drawn.)
@@ -90,7 +93,8 @@ pub(crate) fn ask(program: &SharedEdit, cx: &mut PanelContext<'_>) {
         ..OpenRequest::default()
     };
     let files = SharedFilePicker::open(cx.resources, &request);
-    import(cx, files, into);
+    let habits = program.lock().habits;
+    import(cx, habits, files, into);
 }
 
 /// The folder that is selected, or that of what is.
@@ -175,6 +179,19 @@ impl ProjectSide for EditSide {
         };
         let text = egui::RichText::new(text).color(bae_ui::theme::color::TEXT_DIM);
         ui.add(egui::Label::new(text).truncate());
+    }
+
+    fn label_color(&self, label: usize) -> Color32 {
+        self.program.lock().habits.colors.label(label)
+    }
+
+    fn new_folder(&self, cx: &mut PanelContext<'_>, into: Option<&PrimPath>) {
+        let label = self.program.lock().habits.colors.folder;
+        let mut params = json!({ "name": tr("Bin"), "label": label });
+        if let Some(folder) = into {
+            params["parent"] = json!(folder);
+        }
+        cx.invoke_with("folder.create", params);
     }
 
     fn footer(&self, ui: &mut Ui, cx: &mut PanelContext<'_>, at: Rect) -> Footer {
@@ -331,7 +348,10 @@ impl ProjectSide for EditSide {
                 let params = json!({ "path": project });
                 cx.invoke_with(bae_ui::action::ids::OPEN_PROJECT, params);
             }
-            None => import(cx, files, into),
+            None => {
+                let habits = self.program.lock().habits;
+                import(cx, habits, files, into);
+            }
         }
     }
 
@@ -348,6 +368,16 @@ impl ProjectSide for EditSide {
                 self.select(cx, all);
             }
             actions::DESELECT => self.select(cx, Vec::new()),
+            // (A label is the item's here.)
+            actions::CLIP_SET if word(action, "attr") == Some("label") => {
+                let value = json!(actions::set_to(&action.params));
+                let one =
+                    |i| json!({"path": i, "attr": "label", "time": Time::ZERO, "value": value});
+                let edits: Vec<_> = self.selected(cx).iter().map(one).collect();
+                if !edits.is_empty() {
+                    cx.invoke_with("attr.set_many", json!({ "edits": edits }));
+                }
+            }
             // (Clips are not what is copied here.)
             actions::CUT | actions::COPY | actions::PASTE => {
                 cx.notice(tr("Not made yet"));
@@ -392,7 +422,8 @@ mod tests {
         let id = PanelId::from("edit_project");
         let mut cx = PanelContext::new(&id, "Project", &stage, &author, &resources, &mut requests);
         let picture = PathBuf::from("/films/beach.png");
-        import(&mut cx, vec![file.clone(), picture], None);
+        let habits = &crate::habits::PREMIERE;
+        import(&mut cx, habits, vec![file.clone(), picture], None);
         let [one] = &requests.invocations[..] else {
             panic!("{:?}", requests.invocations);
         };

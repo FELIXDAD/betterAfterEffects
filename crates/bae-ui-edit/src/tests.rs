@@ -2,7 +2,7 @@
 
 use bae_app::Resources;
 use bae_edit::Timeline;
-use bae_edit::query::TrackKind;
+use bae_edit::query::{self, TrackKind};
 use bae_model::{AuthorId, CommandRegistry, PrimPath, Stage, Time};
 use bae_ui::panel::PanelRequests;
 use bae_ui::{Invocation, Panel, PanelContext, PanelId};
@@ -173,6 +173,7 @@ impl Bench {
         for Invocation { id, params } in requests.invocations {
             self.said.push(id.clone());
             let own = [
+                "attr.",
                 "clip.",
                 "track.",
                 "sequence.",
@@ -1065,6 +1066,34 @@ fn a_right_click_selects_what_it_is_on() {
     right(&mut b, at("V1", 3.03));
     assert!(b.session.lock().points.is_some());
     assert_eq!(b.selected(), 0);
+}
+
+/// A clip has its source's label until it gets one of its own; those of one label are found.
+#[test]
+fn labels_of_clips() {
+    let mut b = Bench::new();
+    bae_motion::register_commands(&mut b.commands);
+    b.film(0.0, 3.0);
+    b.film(3.0, 6.0);
+    let labels = |b: &Bench| -> Vec<usize> {
+        let t = b.timeline();
+        let clips = t.tracks.iter().flat_map(|t| t.clips());
+        clips.map(|c| query::label(&b.stage, c)).collect()
+    };
+    let of_source = labels(&b)[0];
+    assert_eq!(labels(&b), [of_source; 4]);
+    b.click(at("V1", 1.0));
+    let violet = json!({"attr": "label", "to": 1});
+    b.action("edit.clip_set", violet);
+    assert_eq!(labels(&b), [1, of_source, 1, of_source]);
+    let teal = bae_model::Value::Int(11);
+    let teal = json!({"path": "/film", "attr": "label", "time": Time::ZERO, "value": teal});
+    b.run("attr.set", teal);
+    assert_eq!(labels(&b), [1, 11, 1, 11]);
+    b.click(at("V1", 4.0));
+    b.film(6.0, 9.0);
+    b.action("edit.select_label_group", Value::Null);
+    assert_eq!(b.selected(), 4);
 }
 
 /// Where no sequence is open yet, what is dragged onto the timeline makes one and is in it.

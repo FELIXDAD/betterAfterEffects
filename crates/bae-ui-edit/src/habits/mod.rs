@@ -135,11 +135,17 @@ pub enum Layout {
     Column(&'static [(f32, Layout)]),
 }
 
-/// Of the timeline. Clips have the numbers of labels.
+/// Of the timeline.
 #[derive(Debug)]
 pub struct Colors {
+    /// The colours of the labels, from 1.
+    pub labels: [Color32; 16],
+    /// The labels of pictures and of sounds whose source has none.
     pub picture: usize,
     pub sound: usize,
+    /// Of what is imported: stills, films, sounds and 3D models; and of a new folder.
+    pub imported: [i64; 4],
+    pub folder: usize,
     pub transition: Color32,
     /// Tracks that are a target or that a source goes to; one that is muted, and one alone.
     pub on: Color32,
@@ -148,6 +154,15 @@ pub struct Colors {
     /// Ends that are selected; where the rest moves along.
     pub end: Color32,
     pub ripple: Color32,
+}
+
+impl Colors {
+    /// `label`, and the usual grey for none.
+    pub fn label(&self, label: usize) -> Color32 {
+        let own = label.checked_sub(1).and_then(|n| self.labels.get(n));
+        own.copied()
+            .unwrap_or_else(|| bae_ui::theme::label_color(0))
+    }
 }
 
 /// Where the ends of clips are taken hold of, in points from a cut.

@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 
 use bae_app::AppBuilder;
-use bae_edit::query::TrackKind;
+use bae_edit::query::{Clip, TrackKind};
 use bae_edit::{three_points, wants_fit};
 use bae_model::Time;
 use bae_ui::{ActionHandler, ActionInfo, CommandVariant, Invocation, PanelContext};
@@ -51,10 +51,19 @@ const ENABLE: &str = "edit.enable";
 const ADD_EDIT: &str = "edit.add_edit";
 const LINK: &str = "edit.link";
 const LINKED: &str = "edit.linked";
-const CLIP_SET: &str = "edit.clip_set";
+const SELECT_LABEL: &str = "edit.select_label_group";
+pub(crate) const CLIP_SET: &str = "edit.clip_set";
 const REVEAL: &str = "edit.reveal";
 const NUDGE: &str = "edit.nudge";
 const NEST: &str = "edit.nest";
+
+/// What [`CLIP_SET`] gives an attribute: one of its words, or a number.
+pub(crate) fn set_to(params: &Value) -> bae_model::Value {
+    match &params["to"] {
+        Value::Number(n) => bae_model::Value::Int(n.as_i64().unwrap_or(0)),
+        to => bae_model::Value::Enum(to.as_str().unwrap_or_default().to_owned()),
+    }
+}
 
 pub(crate) fn register(app: &mut AppBuilder, habits: &Habits) {
     let owner = app.current_owner();
@@ -249,6 +258,16 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             let here = all.filter(|(_, c)| c.place.contains(now));
             session.selected = here.map(|(_, c)| c.path.clone()).collect();
         }
+        SELECT_LABEL => {
+            if let Some(t) = session.timeline() {
+                let label = |c: &Clip| bae_edit::query::label(cx.stage, c);
+                let own = chosen.iter().filter_map(|c| Some(label(t.clip(c)?.1)));
+                let own: std::collections::HashSet<_> = own.collect();
+                let all = t.tracks.iter().flat_map(|t| t.clips());
+                let same = all.filter(|c| own.contains(&label(c)));
+                session.selected = same.map(|c| c.path.clone()).collect();
+            }
+        }
         INSERT | OVERWRITE => {
             let mode = match action.id == INSERT {
                 true => "insert",
@@ -362,9 +381,7 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
         LINKED => session.linked = !session.linked,
         CLIP_SET | REVEAL if chosen.is_empty() => cx.notice("No clip is selected."),
         CLIP_SET => {
-            let value = json!(bae_model::Value::Enum(
-                word("to").unwrap_or_default().to_owned()
-            ));
+            let value = json!(set_to(&params));
             let attr = &params["attr"];
             let one = |c| json!({"path": c, "attr": attr, "time": Time::ZERO, "value": value});
             let edits: Vec<_> = chosen.iter().map(one).collect();
