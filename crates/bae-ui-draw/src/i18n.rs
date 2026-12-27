@@ -28,6 +28,7 @@ const ALL: &[Words] = &[
     crate::swatches::ZH,
     bae_ui_panels::colors::ZH,
     crate::save::ZH,
+    crate::screens::ZH,
     crate::selected::ZH,
 ];
 

@@ -149,7 +149,7 @@ dialog ai.export_for_screens "Export for Screens" "导出为多种屏幕所用�
         button ios "iOS"
         button android "Android"
         button settings "Advanced Settings" "高级设置"
-      own scales "Scale, Suffix and Format" "缩放、后缀和格式" high=90
+      own scales "Scale, Suffix and Format" "缩放、后缀和格式" high=140
       button add_scale "+ Add Scale" "+ 添加缩放"
       text prefix "Prefix:" "前缀："
 
