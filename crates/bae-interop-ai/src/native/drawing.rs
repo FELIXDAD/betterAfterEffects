@@ -18,7 +18,7 @@ use bae_vector::{BlendMode, Gradient, GradientKind, LineCap, LineJoin};
 use super::look::{self, Ink, Look, Ramp, Setup};
 use super::parts::{self, MaskPart, Part, PartKind, Parts};
 use super::text::Texts;
-use super::{Boards, bare, image, mesh, plain_name, quoted};
+use super::{bare, image, mesh, plain_name, quoted};
 use crate::doc::AiImage;
 use crate::import::blend_token;
 
@@ -27,6 +27,12 @@ use crate::import::blend_token;
 pub struct OpenedDrawing {
     pub cmyk: bool,
     pub artboards: Vec<NewArtboard>,
+    /// Of its rulers. `None`, as the two below: it is not said.
+    pub units: Option<String>,
+    /// Left, top, right, bottom.
+    pub bleed: Option<[f64; 4]>,
+    /// Of its effects, pixels per inch.
+    pub resolution: Option<f64>,
     /// The topmost first. Their pictures and symbols are at `picture_path` and `symbol_path`
     /// until they are in the project.
     pub layers: Vec<NewArt>,
@@ -109,20 +115,14 @@ pub(super) type Ranges = HashMap<usize, Range<usize>>;
 pub(super) fn read(data: &[u8], cut: &Parts) -> (OpenedDrawing, Ranges) {
     let mut reader = Reader::new(data, cut);
     let mut out = OpenedDrawing::default();
-    let mut boards = Vec::new();
-    let mut found = Boards::default();
+    let mut said = super::setup::Said::default();
     for line in reader.head.split(['\r', '\n']) {
         if let Some(comment) = line.strip_prefix('%') {
-            found.line(comment, &mut boards);
+            said.line(comment);
         }
     }
-    for board in boards {
-        out.artboards.push(NewArtboard {
-            name: Some(board.name),
-            size: Some([board.rect.width(), board.rect.height()]),
-            origin: Some([board.rect.x0, board.rect.y0]),
-        });
-    }
+    out.artboards = said.artboards();
+    (out.units, out.bleed, out.resolution) = (said.units(), said.bleed(), said.resolution());
     let mut state = State::default();
     let layers = cut
         .layers
@@ -163,6 +163,9 @@ impl OpenedDrawing {
                 true => ColorMode::Cmyk,
                 false => ColorMode::Rgb,
             },
+            units: self.units.take(),
+            bleed: self.bleed,
+            resolution: self.resolution,
             without_layer: true,
             ..Default::default()
         };

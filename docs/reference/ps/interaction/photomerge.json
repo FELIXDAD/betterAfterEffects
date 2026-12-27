@@ -1,0 +1,338 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-PHOTOMERGE-001",
+      "covers": [
+        "ps:menu/file-d730"
+      ],
+      "start": "两层测试文档，RGB 8 位，1280 × 900 px，选中背景的像素副本，无选区",
+      "action": "文件 → 自动 → Photomerge",
+      "result": "窗口 1095 × 961 物理像素，折算 730.0 × 640.67 px。左侧六个版面自上而下为自动、透视、圆柱、球面、拼贴、调整位置。自动选中。源为文件，清单为空，确定与移去变灰。混合图像已勾，晕影去除、几何扭曲校正、内容识别填充透明区域未勾。未加载源文件。",
+      "screenshot": "photomerge.png"
+    },
+    {
+      "id": "PS-PHOTOMERGE-002",
+      "covers": [
+        "ps:menu/file-d730"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        1095,
+        961
+      ],
+      "size": [
+        730.0,
+        640.67
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "自动",
+          "rect": [
+            39.33,
+            63.33,
+            51.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "透视",
+          "rect": [
+            39.33,
+            138.67,
+            51.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "圆柱",
+          "rect": [
+            39.33,
+            213.33,
+            51.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "球面",
+          "rect": [
+            39.33,
+            288.67,
+            51.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "拼贴",
+          "rect": [
+            39.33,
+            363.33,
+            51.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "调整位置",
+          "rect": [
+            39.33,
+            438.67,
+            75.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            223.33,
+            482.67,
+            196.0,
+            16.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            419.33,
+            100.67,
+            16.0,
+            382.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Button",
+          "label": "混合图像",
+          "rect": [
+            176.67,
+            509.33,
+            74.67,
+            17.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "晕影去除",
+          "rect": [
+            176.67,
+            536.67,
+            74.67,
+            16.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "几何扭曲校正",
+          "rect": [
+            176.67,
+            563.33,
+            98.67,
+            17.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "内容识别填充透明区域",
+          "rect": [
+            176.67,
+            590.67,
+            146.67,
+            16.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#2B2B2B",
+        "#F3F3F3",
+        "#292929",
+        "#2C2C2C",
+        "#DDDDDD",
+        "#262626"
+      ],
+      "ink": [
+        {
+          "label": "源类型",
+          "rect": [
+            223.33,
+            68.0,
+            213.33,
+            21.33
+          ]
+        },
+        {
+          "label": "空列表",
+          "rect": [
+            222.67,
+            99.33,
+            224.67,
+            400.0
+          ]
+        },
+        {
+          "label": "浏览",
+          "rect": [
+            450.67,
+            99.33,
+            136.0,
+            24.67
+          ]
+        },
+        {
+          "label": "移去",
+          "rect": [
+            450.67,
+            134.67,
+            136.0,
+            24.67
+          ]
+        },
+        {
+          "label": "添加打开文件",
+          "rect": [
+            450.67,
+            169.33,
+            136.0,
+            24.67
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            633.33,
+            50.67,
+            70.67,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            633.33,
+            86.0,
+            71.33,
+            24.0
+          ]
+        }
+      ],
+      "screenshot": "photomerge.png",
+      "fields": [],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 694364
+        },
+        {
+          "color": "#2B2B2B",
+          "pixels": 168467
+        },
+        {
+          "color": "#292929",
+          "pixels": 23415
+        },
+        {
+          "color": "#2C2C2C",
+          "pixels": 20810
+        },
+        {
+          "color": "#DDDDDD",
+          "pixels": 9973
+        },
+        {
+          "color": "#262626",
+          "pixels": 6781
+        },
+        {
+          "color": "#282828",
+          "pixels": 4756
+        },
+        {
+          "color": "#3A3A3A",
+          "pixels": 3032
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,217 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "panel": "圆角矩形",
+  "english": "Rounded Rectangle",
+  "method": "坐标和尺寸均为系统缩放 100% 的 px，由实测物理像素除以 1.5，保留至多两位小数。矩形为左、上、宽、高。以各截图左上角为原点。画布缩放不影响界面读数。",
+  "status": "实测画板单击、初始控件和 Esc 退出。另测数值超限。未测确定后的构造结果和撤销。",
+  "states": {
+    "normal": {
+      "label": "画板单击",
+      "screenshot": "rounded-rectangle-size.png",
+      "contentAreas": [],
+      "editorFaces": [
+        "宋体"
+      ],
+      "size": [262.67, 220.67],
+      "colors": [
+        "#323232",
+        "#F3F3F3",
+        "#262626",
+        "#FCFCFC",
+        "#CDCDCD",
+        "#0078D4"
+      ],
+      "edges": [],
+      "textHeights": [
+        13.33
+      ],
+      "editBoxes": [
+        [110.67, 54.0, 90.67, 16.0],
+        [110.67, 85.33, 90.67, 15.33],
+        [110.67, 116.0, 90.67, 16.0]
+      ],
+      "visibleGroups": [
+        [49.33, 57.33, 26.0, 42.67],
+        [80.67, 57.33, 15.33, 42.67],
+        [100.0, 61.33, 2.0, 37.33],
+        [107.33, 52.0, 97.33, 46.67],
+        [220.0, 70.0, 15.33, 16.67],
+        [24.0, 119.33, 51.33, 12.0],
+        [80.67, 119.33, 15.33, 12.0],
+        [100.0, 123.33, 2.0, 6.67],
+        [112.67, 118.0, 12.0, 9.33],
+        [132.0, 119.33, 12.67, 10.0],
+        [51.33, 156.67, 92.0, 26.67],
+        [148.0, 156.67, 92.67, 26.67]
+      ]
+    }
+  },
+  "controls": [
+    {
+      "label": "宽度",
+      "rect": [107.33, 52.0, 97.33, 21.33],
+      "value": "100 pt，全选"
+    },
+    {
+      "label": "高度",
+      "rect": [107.33, 82.67, 97.33, 21.33],
+      "value": "100 pt"
+    },
+    {
+      "label": "约束比例",
+      "rect": [220.0, 70.0, 15.33, 16.67],
+      "value": "断链"
+    },
+    {
+      "label": "圆角半径",
+      "rect": [107.33, 114.0, 97.33, 21.33],
+      "value": "12 pt"
+    },
+    {
+      "label": "确定",
+      "rect": [51.33, 156.67, 92.67, 26.0],
+      "value": "粗框"
+    },
+    {
+      "label": "取消",
+      "rect": [148.0, 156.67, 92.67, 26.0],
+      "value": "可用"
+    }
+  ],
+  "canvasClick": [1212.67, 686.0],
+  "values": [
+    {
+      "field": "宽度",
+      "before": "100 pt",
+      "input": "99999",
+      "after": "16383 pt",
+      "warning": false
+    },
+    {
+      "field": "宽度",
+      "before": "16383 pt",
+      "input": "-1",
+      "after": "0.0001 pt",
+      "warning": false
+    },
+    {
+      "field": "高度",
+      "before": "100 pt",
+      "input": "99999",
+      "after": "16383 pt",
+      "warning": false
+    },
+    {
+      "field": "高度",
+      "before": "16383 pt",
+      "input": "-1",
+      "after": "0.0001 pt",
+      "warning": false
+    },
+    {
+      "field": "圆角半径",
+      "before": "12 pt",
+      "input": "99999",
+      "after": "8191.5 pt",
+      "warning": false
+    },
+    {
+      "field": "圆角半径",
+      "before": "8191.5 pt",
+      "input": "-1",
+      "after": "0 pt",
+      "warning": false
+    }
+  ],
+  "cases": [
+    {
+      "id": "AI-ROUNDDRAW-001",
+      "covers": [
+        "ai:tool/Adobe Rounded Rectangle Tool"
+      ],
+      "before": "单画板 RGB，1200 × 720 pt，画布 47.06%，没有选择。用圆角矩形工具",
+      "action": "在画板空白处单击。相对应用左上 (1212.67,686)",
+      "result": "打开「圆角矩形」。100 × 100 pt，圆角半径 12 pt。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-ROUNDDRAW-002",
+      "covers": [
+        "ai:tool/Adobe Rounded Rectangle Tool"
+      ],
+      "before": "初次打开，未改值",
+      "action": "按 Esc",
+      "result": "窗口关闭，未选中对象，路径数仍为 9。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-ROUNDDRAW-003",
+      "covers": [
+        "ai:tool/Adobe Rounded Rectangle Tool"
+      ],
+      "before": "在原点位再单击打开，「宽度」显示 100 pt",
+      "action": "点该框，Ctrl+A，输入 99999，按 Tab",
+      "result": "框中显示 16383 pt。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-ROUNDDRAW-004",
+      "covers": [
+        "ai:tool/Adobe Rounded Rectangle Tool"
+      ],
+      "before": "「宽度」显示 16383 pt",
+      "action": "点该框，Ctrl+A，输入 -1，按 Tab",
+      "result": "框中显示 0.0001 pt。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-ROUNDDRAW-005",
+      "covers": [
+        "ai:tool/Adobe Rounded Rectangle Tool"
+      ],
+      "before": "「高度」显示 100 pt",
+      "action": "点该框，Ctrl+A，输入 99999，按 Tab",
+      "result": "框中显示 16383 pt。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-ROUNDDRAW-006",
+      "covers": [
+        "ai:tool/Adobe Rounded Rectangle Tool"
+      ],
+      "before": "「高度」显示 16383 pt",
+      "action": "点该框，Ctrl+A，输入 -1，按 Tab",
+      "result": "框中显示 0.0001 pt。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-ROUNDDRAW-007",
+      "covers": [
+        "ai:tool/Adobe Rounded Rectangle Tool"
+      ],
+      "before": "「圆角半径」显示 12 pt",
+      "action": "点该框，Ctrl+A，输入 99999，按 Tab",
+      "result": "框中显示 8191.5 pt。",
+      "status": "实测"
+    },
+    {
+      "id": "AI-ROUNDDRAW-008",
+      "covers": [
+        "ai:tool/Adobe Rounded Rectangle Tool"
+      ],
+      "before": "「圆角半径」显示 8191.5 pt",
+      "action": "点该框，Ctrl+A，输入 -1，按 Tab",
+      "result": "框中显示 0 pt。",
+      "status": "实测"
+    }
+  ]
+}

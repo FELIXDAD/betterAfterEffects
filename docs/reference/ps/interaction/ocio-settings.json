@@ -1,0 +1,411 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-OCIOSETTINGS-001",
+      "covers": [
+        "ps:menu/edit-2345"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "编辑 → OpenColorIO 设置",
+      "result": "窗口 1046 × 953 物理像素，折算 697.33 × 635.33 px。顶部功能开关未勾。下方配置、来源、说明以及默认工作空间区域整体变暗，右下从左到右是取消、确定。没有切换配置。",
+      "screenshot": "ocio-settings.png"
+    },
+    {
+      "id": "PS-OCIOSETTINGS-002",
+      "covers": [
+        "ps:menu/edit-2345"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        1046,
+        953
+      ],
+      "size": [
+        697.33,
+        635.33
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "启用 OpenColorIO 功能",
+          "rect": [
+            22.0,
+            44.67,
+            162.0,
+            18.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "根文件夹...",
+          "rect": [
+            32.0,
+            118.0,
+            92.0,
+            26.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": null,
+          "rect": [
+            132.0,
+            124.0,
+            400.0,
+            14.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "清除",
+          "rect": [
+            540.0,
+            118.0,
+            84.0,
+            26.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "允许覆盖环境配置",
+          "rect": [
+            32.0,
+            200.0,
+            138.0,
+            18.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "配置",
+          "rect": [
+            32.0,
+            226.67,
+            224.67,
+            20.67
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Static",
+          "label": "内置",
+          "rect": [
+            265.33,
+            230.0,
+            400.0,
+            14.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "路径",
+          "rect": [
+            32.0,
+            260.0,
+            36.67,
+            14.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "来源",
+          "rect": [
+            79.33,
+            260.0,
+            546.0,
+            14.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "PSScrollableEdit",
+          "label": null,
+          "rect": [
+            34.0,
+            290.67,
+            596.0,
+            72.67
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            614.0,
+            290.67,
+            16.0,
+            72.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "配置摘要",
+          "rect": [
+            34.0,
+            290.67,
+            580.0,
+            72.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "工作空间：",
+          "rect": [
+            32.0,
+            424.67,
+            72.67,
+            14.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "编码：log",
+          "rect": [
+            271.33,
+            424.67,
+            200.0,
+            14.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "PSScrollableEdit",
+          "label": null,
+          "rect": [
+            34.0,
+            454.67,
+            596.0,
+            72.67
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            614.0,
+            454.67,
+            16.0,
+            72.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "工作空间说明",
+          "rect": [
+            34.0,
+            454.67,
+            580.0,
+            72.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "文档深度：",
+          "rect": [
+            32.0,
+            542.67,
+            72.67,
+            14.67
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "工作空间",
+          "rect": [
+            113.33,
+            540.0,
+            150.0,
+            20.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            499.33,
+            586.0,
+            84.0,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            591.33,
+            586.0,
+            84.0,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#F3F3F3",
+        "#E1E1E1",
+        "#313131",
+        "#3E3E3E",
+        "#161616"
+      ],
+      "ink": [],
+      "screenshot": "ocio-settings.png",
+      "fields": [
+        {
+          "label": "来源",
+          "display": null
+        },
+        {
+          "label": "配置摘要",
+          "display": null
+        },
+        {
+          "label": "工作空间说明",
+          "display": null
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 616948
+        },
+        {
+          "color": "#292929",
+          "pixels": 225345
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 6857
+        },
+        {
+          "color": "#313131",
+          "pixels": 6820
+        },
+        {
+          "color": "#3E3E3E",
+          "pixels": 6619
+        },
+        {
+          "color": "#737373",
+          "pixels": 2600
+        },
+        {
+          "color": "#262626",
+          "pixels": 1960
+        },
+        {
+          "color": "#4C2828",
+          "pixels": 1854
+        }
+      ]
+    }
+  ]
+}

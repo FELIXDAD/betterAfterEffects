@@ -1,0 +1,1439 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "panel": "选择菜单",
+  "english": "Select Menu",
+  "englishSource": "英文对照译名，未切换语言实测",
+  "status": "5 条实测，涉及 3 / 3 个菜单节点。已展开清单内本分支的全部菜单层级。本页记录展开和各行状态，未逐项执行菜单命令。",
+  "unopened": [],
+  "setup": "本地未保存的 1200 × 720 pt RGB 文档，画布 47.06%。测试层上有矩形、嵌套组和锁定或隐藏的路径。两矩形分别为红色 160 × 100 pt 和蓝色 100 × 140 pt，均无描边。",
+  "method": "坐标和尺寸均为系统缩放 100% 的 px，由实测物理像素除以 1.5，保留至多两位小数。矩形为左、上、宽、高。以各截图左上角为原点。画布缩放不影响界面读数。菜单起点为相对主窗口的坐标。",
+  "style": "系统菜单字体 Microsoft YaHei UI，Windows 在 144 dpi 下返回高度 18 物理 px，折合 12 px，字重 400。底色 #F9F9F9，主字 #000000，灰字 #9F9F9F，分隔线 #D7D7D7，外边 #E5E5E5。",
+  "shortcuts": "表中的快捷键只读自实机菜单，未在本轮按键。† 表示这台电脑上被别的程序占用，没有真按过。",
+  "states": {
+    "menu-select": {
+      "screenshot": "menu-select.png",
+      "label": "选择",
+      "origin": [304.0, 26.67],
+      "size": [299.33, 329.33],
+      "rows": [
+        {
+          "label": "全部",
+          "english": "All",
+          "role": "item",
+          "id": "ai:menu/selectall",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "A",
+          "shortcut": "Ctrl+A",
+          "occupied": false,
+          "rect": [2.0, 2.0, 295.33, 23.33],
+          "visible": [
+            [37.33, 8.0, 40.0, 12.0],
+            [237.33, 8.67, 38.0, 9.33]
+          ]
+        },
+        {
+          "label": "现用画板上的全部对象",
+          "english": "All on Active Artboard",
+          "role": "item",
+          "id": "ai:menu/selectallinartboard",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "L",
+          "shortcut": "Alt+Ctrl+A",
+          "occupied": false,
+          "rect": [2.0, 25.33, 295.33, 23.33],
+          "visible": [
+            [37.33, 31.33, 133.33, 12.0],
+            [212.0, 32.0, 63.33, 9.33]
+          ]
+        },
+        {
+          "label": "取消选择",
+          "english": "Deselect",
+          "role": "item",
+          "id": "ai:menu/deselectall",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "D",
+          "shortcut": "Shift+Ctrl+A",
+          "occupied": true,
+          "rect": [2.0, 48.67, 295.33, 23.33],
+          "visible": [
+            [37.33, 54.67, 64.67, 12.0],
+            [203.33, 55.33, 72.0, 9.33]
+          ]
+        },
+        {
+          "label": "重新选择",
+          "english": "Reselect",
+          "role": "item",
+          "id": "ai:menu/Find Reselect menu item",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "R",
+          "shortcut": "Ctrl+6",
+          "occupied": false,
+          "rect": [2.0, 72.0, 295.33, 23.33],
+          "visible": [
+            [37.33, 78.0, 63.33, 12.0],
+            [239.33, 78.67, 35.33, 9.33]
+          ]
+        },
+        {
+          "label": "反向",
+          "english": "Inverse",
+          "role": "item",
+          "id": "ai:menu/Inverse menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "I",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 95.33, 295.33, 23.33],
+          "visible": [
+            [37.33, 101.33, 34.67, 12.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 118.67, 295.33, 7.33],
+          "visible": [
+            [8.67, 122.0, 282.0, 0.67]
+          ]
+        },
+        {
+          "label": "上方的下一个对象",
+          "english": "Next Object Above",
+          "role": "item",
+          "id": "ai:menu/Selection Hat 8",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "V",
+          "shortcut": "Alt+Ctrl+]",
+          "occupied": false,
+          "rect": [2.0, 126.0, 295.33, 23.33],
+          "visible": [
+            [37.33, 131.33, 111.33, 12.67],
+            [216.67, 132.67, 57.33, 11.33]
+          ]
+        },
+        {
+          "label": "下方的下一个对象",
+          "english": "Next Object Below",
+          "role": "item",
+          "id": "ai:menu/Selection Hat 9",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "B",
+          "shortcut": "Alt+Ctrl+[",
+          "occupied": false,
+          "rect": [2.0, 149.33, 295.33, 23.33],
+          "visible": [
+            [37.33, 154.67, 110.67, 12.67],
+            [216.67, 156.0, 58.67, 11.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 172.67, 295.33, 7.33],
+          "visible": [
+            [8.67, 176.0, 282.0, 0.67]
+          ]
+        },
+        {
+          "label": "相同",
+          "english": "Same",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "M",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 180.0, 295.33, 23.33],
+          "visible": [
+            [37.33, 186.0, 43.33, 12.0],
+            [280.0, 187.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "对象",
+          "english": "Object",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "O",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 203.33, 295.33, 23.33],
+          "visible": [
+            [37.33, 209.33, 41.33, 12.0],
+            [280.0, 210.67, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "启动全局编辑",
+          "english": "Start Global Edit",
+          "role": "item",
+          "id": "ai:menu/SmartEdit Menu Item",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 226.67, 295.33, 23.33],
+          "visible": [
+            [37.33, 232.0, 72.0, 12.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 250.0, 295.33, 7.33],
+          "visible": [
+            [8.67, 253.33, 282.0, 0.67]
+          ]
+        },
+        {
+          "label": "存储所选对象...",
+          "english": "Save Selection...",
+          "role": "item",
+          "id": "ai:menu/Selection Hat 10",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "S",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 257.33, 295.33, 23.33],
+          "visible": [
+            [37.33, 263.33, 94.0, 12.0]
+          ]
+        },
+        {
+          "label": "编辑所选对象...",
+          "english": "Edit Selection...",
+          "role": "item",
+          "id": "ai:menu/Selection Hat 11",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "E",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 280.67, 295.33, 23.33],
+          "visible": [
+            [37.33, 286.0, 94.0, 12.67]
+          ]
+        },
+        {
+          "label": "更新选区",
+          "english": "Update Selection",
+          "role": "item",
+          "id": "ai:menu/Selection Hat 14",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "U",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 304.0, 295.33, 23.33],
+          "visible": [
+            [37.33, 310.0, 64.0, 12.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-select"
+    },
+    "menu-select-01": {
+      "screenshot": "menu-select-01.png",
+      "label": "选择 ▸ 相同",
+      "origin": [599.33, 204.67],
+      "size": [229.33, 501.33],
+      "rows": [
+        {
+          "label": "形状和文本",
+          "english": "Shape and Text",
+          "role": "item",
+          "id": "ai:menu/#-2147483477",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "S",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 225.33, 23.33],
+          "visible": [
+            [37.33, 7.33, 74.0, 12.67]
+          ]
+        },
+        {
+          "label": "外观",
+          "english": "Appearance",
+          "role": "item",
+          "id": "ai:menu/Find Appearance menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "A",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 225.33, 23.33],
+          "visible": [
+            [37.33, 31.33, 40.0, 12.0]
+          ]
+        },
+        {
+          "label": "外观属性",
+          "english": "Appearance Attribute",
+          "role": "item",
+          "id": "ai:menu/Find Appearance Attributes menu item",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "B",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 225.33, 23.33],
+          "visible": [
+            [37.33, 54.67, 62.67, 12.0]
+          ]
+        },
+        {
+          "label": "混合模式",
+          "english": "Blending Mode",
+          "role": "item",
+          "id": "ai:menu/Find Blending Mode menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "B",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 72.0, 225.33, 23.33],
+          "visible": [
+            [37.33, 78.0, 62.67, 12.0]
+          ]
+        },
+        {
+          "label": "填色和描边",
+          "english": "Fill & Stroke",
+          "role": "item",
+          "id": "ai:menu/Find Fill & Stroke menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "R",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 95.33, 225.33, 23.33],
+          "visible": [
+            [37.33, 100.67, 75.33, 12.67]
+          ]
+        },
+        {
+          "label": "填充颜色",
+          "english": "Fill Color",
+          "role": "item",
+          "id": "ai:menu/Find Fill Color menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "F",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 118.67, 225.33, 23.33],
+          "visible": [
+            [37.33, 124.0, 62.0, 12.67]
+          ]
+        },
+        {
+          "label": "不透明度",
+          "english": "Opacity",
+          "role": "item",
+          "id": "ai:menu/Find Opacity menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "O",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 142.0, 225.33, 23.33],
+          "visible": [
+            [37.33, 148.0, 65.33, 12.0]
+          ]
+        },
+        {
+          "label": "描边颜色",
+          "english": "Stroke Color",
+          "role": "item",
+          "id": "ai:menu/Find Stroke Color menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "S",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 165.33, 225.33, 23.33],
+          "visible": [
+            [37.33, 170.67, 62.0, 12.67]
+          ]
+        },
+        {
+          "label": "描边粗细",
+          "english": "Stroke Weight",
+          "role": "item",
+          "id": "ai:menu/Find Stroke Weight menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "W",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 188.67, 225.33, 23.33],
+          "visible": [
+            [37.33, 194.0, 67.33, 12.67]
+          ]
+        },
+        {
+          "label": "图形样式",
+          "english": "Graphic Style",
+          "role": "item",
+          "id": "ai:menu/Find Style menu item",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "T",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 212.0, 225.33, 23.33],
+          "visible": [
+            [38.0, 218.0, 61.33, 12.0]
+          ]
+        },
+        {
+          "label": "形状",
+          "english": "Shape",
+          "role": "item",
+          "id": "ai:menu/Find Live Shape menu item",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "P",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 235.33, 225.33, 23.33],
+          "visible": [
+            [37.33, 241.33, 38.67, 12.0]
+          ]
+        },
+        {
+          "label": "符号实例",
+          "english": "Symbol Instance",
+          "role": "item",
+          "id": "ai:menu/Find Symbol Instance menu item",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "I",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 258.67, 225.33, 23.33],
+          "visible": [
+            [37.33, 264.0, 58.67, 12.67]
+          ]
+        },
+        {
+          "label": "链接块系列",
+          "english": "Link Block Series",
+          "role": "item",
+          "id": "ai:menu/Find Link Block Series menu item",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "L",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 282.0, 225.33, 23.33],
+          "visible": [
+            [37.33, 288.0, 73.33, 12.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 305.33, 225.33, 7.33],
+          "visible": [
+            [8.67, 308.67, 212.0, 0.67]
+          ]
+        },
+        {
+          "label": "文本",
+          "english": "Text",
+          "role": "item",
+          "id": "ai:menu/#-2147483476",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "T",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 312.67, 225.33, 23.33],
+          "visible": [
+            [37.33, 318.0, 38.0, 12.67]
+          ]
+        },
+        {
+          "label": "字体系列",
+          "english": "Font Family",
+          "role": "item",
+          "id": "ai:menu/Find Text Font Family menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "N",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 336.0, 225.33, 23.33],
+          "visible": [
+            [37.33, 341.33, 65.33, 12.67]
+          ]
+        },
+        {
+          "label": "字体系列和样式",
+          "english": "Font Family & Style",
+          "role": "item",
+          "id": "ai:menu/Find Text Font Family Style menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "T",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 359.33, 225.33, 23.33],
+          "visible": [
+            [37.33, 364.67, 98.0, 12.67]
+          ]
+        },
+        {
+          "label": "字体系列、样式和大小",
+          "english": "Font Family, Style & Size",
+          "role": "item",
+          "id": "ai:menu/Find Text Font Family Style Size menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "M",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 382.67, 225.33, 23.33],
+          "visible": [
+            [37.33, 388.0, 139.33, 12.67]
+          ]
+        },
+        {
+          "label": "字体大小",
+          "english": "Font Size",
+          "role": "item",
+          "id": "ai:menu/Find Text Font Size menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "Z",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 406.0, 225.33, 23.33],
+          "visible": [
+            [37.33, 411.33, 62.67, 12.67]
+          ]
+        },
+        {
+          "label": "文本填充颜色",
+          "english": "Text Fill Color",
+          "role": "item",
+          "id": "ai:menu/Find Text Fill Color menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "E",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 429.33, 225.33, 23.33],
+          "visible": [
+            [37.33, 434.67, 86.0, 12.67]
+          ]
+        },
+        {
+          "label": "文本描边颜色",
+          "english": "Text Stroke Color",
+          "role": "item",
+          "id": "ai:menu/Find Text Stroke Color menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "X",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 452.67, 225.33, 23.33],
+          "visible": [
+            [37.33, 458.0, 87.33, 12.67]
+          ]
+        },
+        {
+          "label": "文本填充和描边颜色",
+          "english": "Text Fill & Stroke Color",
+          "role": "item",
+          "id": "ai:menu/Find Text Fill Stroke Color menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "K",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 476.0, 225.33, 23.33],
+          "visible": [
+            [37.33, 481.33, 122.67, 12.67]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-select-01"
+    },
+    "menu-select-02": {
+      "screenshot": "menu-select-02.png",
+      "label": "选择 ▸ 对象",
+      "origin": [599.33, 228.0],
+      "size": [226.0, 228.67],
+      "rows": [
+        {
+          "label": "同一图层上的所有对象",
+          "english": "All on Same Layers",
+          "role": "item",
+          "id": "ai:menu/Selection Hat 3",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "A",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 222.0, 23.33],
+          "visible": [
+            [38.0, 8.0, 135.33, 12.0]
+          ]
+        },
+        {
+          "label": "方向手柄",
+          "english": "Direction Handles",
+          "role": "item",
+          "id": "ai:menu/Selection Hat 1",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "D",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 222.0, 23.33],
+          "visible": [
+            [37.33, 30.67, 64.67, 12.67]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 48.67, 222.0, 7.33],
+          "visible": [
+            [8.67, 52.0, 208.67, 0.67]
+          ]
+        },
+        {
+          "label": "毛刷画笔描边",
+          "english": "Bristle Brush Strokes",
+          "role": "item",
+          "id": "ai:menu/Bristle Brush Strokes menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 56.0, 222.0, 23.33],
+          "visible": [
+            [37.33, 61.33, 72.0, 12.0]
+          ]
+        },
+        {
+          "label": "画笔描边",
+          "english": "Brush Strokes",
+          "role": "item",
+          "id": "ai:menu/Brush Strokes menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "B",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 79.33, 222.0, 23.33],
+          "visible": [
+            [37.33, 84.67, 62.67, 12.67]
+          ]
+        },
+        {
+          "label": "剪切蒙版",
+          "english": "Clipping Masks",
+          "role": "item",
+          "id": "ai:menu/Clipping Masks menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "C",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 102.67, 222.0, 23.33],
+          "visible": [
+            [37.33, 108.67, 63.33, 12.0]
+          ]
+        },
+        {
+          "label": "游离点",
+          "english": "Stray Points",
+          "role": "item",
+          "id": "ai:menu/Stray Points menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "S",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 126.0, 222.0, 23.33],
+          "visible": [
+            [37.33, 131.33, 50.0, 12.67]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 149.33, 222.0, 7.33],
+          "visible": [
+            [8.67, 152.67, 208.67, 0.67]
+          ]
+        },
+        {
+          "label": "所有文本对象",
+          "english": "All Text Objects",
+          "role": "item",
+          "id": "ai:menu/Text Objects menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "A",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 156.67, 222.0, 23.33],
+          "visible": [
+            [37.33, 162.0, 88.0, 12.67]
+          ]
+        },
+        {
+          "label": "点状文字对象",
+          "english": "Point Type Objects",
+          "role": "item",
+          "id": "ai:menu/Point Text Objects menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "P",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 180.0, 222.0, 23.33],
+          "visible": [
+            [37.33, 185.33, 86.67, 12.67]
+          ]
+        },
+        {
+          "label": "区域文字对象",
+          "english": "Area Type Objects",
+          "role": "item",
+          "id": "ai:menu/Area Text Objects menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "A",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 203.33, 222.0, 23.33],
+          "visible": [
+            [38.0, 208.67, 87.33, 12.67]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-select-02"
+    },
+    "menu-select-ab": {
+      "screenshot": "menu-select-ab.png",
+      "label": "选择",
+      "origin": [304.0, 26.67],
+      "size": [299.33, 329.33],
+      "rows": [
+        {
+          "label": "全部",
+          "english": "All",
+          "role": "item",
+          "id": "ai:menu/selectall",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "A",
+          "shortcut": "Ctrl+A",
+          "occupied": false,
+          "rect": [2.0, 2.0, 295.33, 23.33],
+          "visible": [
+            [37.33, 8.0, 40.0, 12.0],
+            [237.33, 8.67, 38.0, 9.33]
+          ]
+        },
+        {
+          "label": "现用画板上的全部对象",
+          "english": "All on Active Artboard",
+          "role": "item",
+          "id": "ai:menu/selectallinartboard",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "L",
+          "shortcut": "Alt+Ctrl+A",
+          "occupied": false,
+          "rect": [2.0, 25.33, 295.33, 23.33],
+          "visible": [
+            [37.33, 31.33, 133.33, 12.0],
+            [212.0, 32.0, 63.33, 9.33]
+          ]
+        },
+        {
+          "label": "取消选择",
+          "english": "Deselect",
+          "role": "item",
+          "id": "ai:menu/deselectall",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "D",
+          "shortcut": "Shift+Ctrl+A",
+          "occupied": true,
+          "rect": [2.0, 48.67, 295.33, 23.33],
+          "visible": [
+            [37.33, 54.67, 64.67, 12.0],
+            [202.67, 55.33, 72.67, 9.33]
+          ]
+        },
+        {
+          "label": "重新选择",
+          "english": "Reselect",
+          "role": "item",
+          "id": "ai:menu/Find Reselect menu item",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "R",
+          "shortcut": "Ctrl+6",
+          "occupied": false,
+          "rect": [2.0, 72.0, 295.33, 23.33],
+          "visible": [
+            [37.33, 78.0, 63.33, 12.0],
+            [239.33, 78.67, 35.33, 9.33]
+          ]
+        },
+        {
+          "label": "反向",
+          "english": "Inverse",
+          "role": "item",
+          "id": "ai:menu/Inverse menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "I",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 95.33, 295.33, 23.33],
+          "visible": [
+            [37.33, 101.33, 34.67, 12.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 118.67, 295.33, 7.33],
+          "visible": [
+            [8.67, 122.0, 282.0, 0.67]
+          ]
+        },
+        {
+          "label": "上方的下一个对象",
+          "english": "Next Object Above",
+          "role": "item",
+          "id": "ai:menu/Selection Hat 8",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "V",
+          "shortcut": "Alt+Ctrl+]",
+          "occupied": false,
+          "rect": [2.0, 126.0, 295.33, 23.33],
+          "visible": [
+            [37.33, 131.33, 111.33, 12.67],
+            [216.67, 132.67, 58.0, 11.33]
+          ]
+        },
+        {
+          "label": "下方的下一个对象",
+          "english": "Next Object Below",
+          "role": "item",
+          "id": "ai:menu/Selection Hat 9",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "B",
+          "shortcut": "Alt+Ctrl+[",
+          "occupied": false,
+          "rect": [2.0, 149.33, 295.33, 23.33],
+          "visible": [
+            [37.33, 154.67, 110.67, 12.67],
+            [216.67, 156.0, 58.67, 11.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 172.67, 295.33, 7.33],
+          "visible": [
+            [8.67, 176.0, 282.0, 0.67]
+          ]
+        },
+        {
+          "label": "相同",
+          "english": "Same",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "M",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 180.0, 295.33, 23.33],
+          "visible": [
+            [37.33, 186.0, 43.33, 12.0],
+            [280.0, 187.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "对象",
+          "english": "Object",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "O",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 203.33, 295.33, 23.33],
+          "visible": [
+            [37.33, 209.33, 41.33, 12.0],
+            [280.0, 210.67, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "启动全局编辑",
+          "english": "Start Global Edit",
+          "role": "item",
+          "id": "ai:menu/SmartEdit Menu Item",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 226.67, 295.33, 23.33],
+          "visible": [
+            [37.33, 232.0, 72.0, 12.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 250.0, 295.33, 7.33],
+          "visible": [
+            [8.67, 253.33, 282.0, 0.67]
+          ]
+        },
+        {
+          "label": "存储所选对象...",
+          "english": "Save Selection...",
+          "role": "item",
+          "id": "ai:menu/Selection Hat 10",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "S",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 257.33, 295.33, 23.33],
+          "visible": [
+            [37.33, 263.33, 94.67, 12.0]
+          ]
+        },
+        {
+          "label": "编辑所选对象...",
+          "english": "Edit Selection...",
+          "role": "item",
+          "id": "ai:menu/Selection Hat 11",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "E",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 280.67, 295.33, 23.33],
+          "visible": [
+            [37.33, 286.0, 94.0, 12.67]
+          ]
+        },
+        {
+          "label": "更新选区",
+          "english": "Update Selection",
+          "role": "item",
+          "id": "ai:menu/Selection Hat 14",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "U",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 304.0, 295.33, 23.33],
+          "visible": [
+            [37.33, 310.0, 64.0, 12.0]
+          ]
+        }
+      ],
+      "selection": "已选两个矩形",
+      "menu": "menu-select"
+    },
+    "menu-select-01-ab": {
+      "screenshot": "menu-select-01-ab.png",
+      "label": "选择 ▸ 相同",
+      "origin": [599.33, 204.67],
+      "size": [229.33, 501.33],
+      "rows": [
+        {
+          "label": "形状和文本",
+          "english": "Shape and Text",
+          "role": "item",
+          "id": "ai:menu/#-2147483477",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "S",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 225.33, 23.33],
+          "visible": [
+            [37.33, 7.33, 74.0, 12.67]
+          ]
+        },
+        {
+          "label": "外观",
+          "english": "Appearance",
+          "role": "item",
+          "id": "ai:menu/Find Appearance menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "A",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 225.33, 23.33],
+          "visible": [
+            [37.33, 31.33, 40.0, 12.0]
+          ]
+        },
+        {
+          "label": "外观属性",
+          "english": "Appearance Attribute",
+          "role": "item",
+          "id": "ai:menu/Find Appearance Attributes menu item",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "B",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 225.33, 23.33],
+          "visible": [
+            [37.33, 54.67, 62.67, 12.0]
+          ]
+        },
+        {
+          "label": "混合模式",
+          "english": "Blending Mode",
+          "role": "item",
+          "id": "ai:menu/Find Blending Mode menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "B",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 72.0, 225.33, 23.33],
+          "visible": [
+            [37.33, 78.0, 62.67, 12.0]
+          ]
+        },
+        {
+          "label": "填色和描边",
+          "english": "Fill & Stroke",
+          "role": "item",
+          "id": "ai:menu/Find Fill & Stroke menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "R",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 95.33, 225.33, 23.33],
+          "visible": [
+            [37.33, 100.67, 75.33, 12.67]
+          ]
+        },
+        {
+          "label": "填充颜色",
+          "english": "Fill Color",
+          "role": "item",
+          "id": "ai:menu/Find Fill Color menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "F",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 118.67, 225.33, 23.33],
+          "visible": [
+            [37.33, 124.0, 62.0, 12.67]
+          ]
+        },
+        {
+          "label": "不透明度",
+          "english": "Opacity",
+          "role": "item",
+          "id": "ai:menu/Find Opacity menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "O",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 142.0, 225.33, 23.33],
+          "visible": [
+            [37.33, 148.0, 65.33, 12.0]
+          ]
+        },
+        {
+          "label": "描边颜色",
+          "english": "Stroke Color",
+          "role": "item",
+          "id": "ai:menu/Find Stroke Color menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "S",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 165.33, 225.33, 23.33],
+          "visible": [
+            [37.33, 170.67, 62.0, 12.67]
+          ]
+        },
+        {
+          "label": "描边粗细",
+          "english": "Stroke Weight",
+          "role": "item",
+          "id": "ai:menu/Find Stroke Weight menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "W",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 188.67, 225.33, 23.33],
+          "visible": [
+            [37.33, 194.0, 67.33, 12.67]
+          ]
+        },
+        {
+          "label": "图形样式",
+          "english": "Graphic Style",
+          "role": "item",
+          "id": "ai:menu/Find Style menu item",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "T",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 212.0, 225.33, 23.33],
+          "visible": [
+            [38.0, 218.0, 61.33, 12.0]
+          ]
+        },
+        {
+          "label": "形状",
+          "english": "Shape",
+          "role": "item",
+          "id": "ai:menu/Find Live Shape menu item",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "P",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 235.33, 225.33, 23.33],
+          "visible": [
+            [37.33, 241.33, 38.67, 12.0]
+          ]
+        },
+        {
+          "label": "符号实例",
+          "english": "Symbol Instance",
+          "role": "item",
+          "id": "ai:menu/Find Symbol Instance menu item",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "I",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 258.67, 225.33, 23.33],
+          "visible": [
+            [37.33, 264.0, 58.67, 12.67]
+          ]
+        },
+        {
+          "label": "链接块系列",
+          "english": "Link Block Series",
+          "role": "item",
+          "id": "ai:menu/Find Link Block Series menu item",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "L",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 282.0, 225.33, 23.33],
+          "visible": [
+            [37.33, 288.0, 73.33, 12.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 305.33, 225.33, 7.33],
+          "visible": [
+            [8.67, 308.67, 212.0, 0.67]
+          ]
+        },
+        {
+          "label": "文本",
+          "english": "Text",
+          "role": "item",
+          "id": "ai:menu/#-2147483476",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "T",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 312.67, 225.33, 23.33],
+          "visible": [
+            [37.33, 318.0, 38.0, 12.67]
+          ]
+        },
+        {
+          "label": "字体系列",
+          "english": "Font Family",
+          "role": "item",
+          "id": "ai:menu/Find Text Font Family menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "N",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 336.0, 225.33, 23.33],
+          "visible": [
+            [37.33, 341.33, 65.33, 12.67]
+          ]
+        },
+        {
+          "label": "字体系列和样式",
+          "english": "Font Family & Style",
+          "role": "item",
+          "id": "ai:menu/Find Text Font Family Style menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "T",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 359.33, 225.33, 23.33],
+          "visible": [
+            [37.33, 364.67, 98.0, 12.67]
+          ]
+        },
+        {
+          "label": "字体系列、样式和大小",
+          "english": "Font Family, Style & Size",
+          "role": "item",
+          "id": "ai:menu/Find Text Font Family Style Size menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "M",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 382.67, 225.33, 23.33],
+          "visible": [
+            [37.33, 388.0, 139.33, 12.67]
+          ]
+        },
+        {
+          "label": "字体大小",
+          "english": "Font Size",
+          "role": "item",
+          "id": "ai:menu/Find Text Font Size menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "Z",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 406.0, 225.33, 23.33],
+          "visible": [
+            [37.33, 411.33, 62.67, 12.67]
+          ]
+        },
+        {
+          "label": "文本填充颜色",
+          "english": "Text Fill Color",
+          "role": "item",
+          "id": "ai:menu/Find Text Fill Color menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "E",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 429.33, 225.33, 23.33],
+          "visible": [
+            [37.33, 434.67, 86.0, 12.67]
+          ]
+        },
+        {
+          "label": "文本描边颜色",
+          "english": "Text Stroke Color",
+          "role": "item",
+          "id": "ai:menu/Find Text Stroke Color menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "X",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 452.67, 225.33, 23.33],
+          "visible": [
+            [37.33, 458.0, 87.33, 12.67]
+          ]
+        },
+        {
+          "label": "文本填充和描边颜色",
+          "english": "Text Fill & Stroke Color",
+          "role": "item",
+          "id": "ai:menu/Find Text Fill Stroke Color menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "K",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 476.0, 225.33, 23.33],
+          "visible": [
+            [37.33, 481.33, 122.67, 12.67]
+          ]
+        }
+      ],
+      "selection": "已选两个矩形",
+      "menu": "menu-select-01"
+    }
+  },
+  "cases": [
+    {
+      "id": "AI-MENUSELECT-001",
+      "covers": [
+        "ai:menu/selectall",
+        "ai:menu/selectallinartboard",
+        "ai:menu/deselectall",
+        "ai:menu/Find Reselect menu item",
+        "ai:menu/Inverse menu item",
+        "ai:menu/Selection Hat 8",
+        "ai:menu/Selection Hat 9",
+        "ai:menu/SmartEdit Menu Item",
+        "ai:menu/Selection Hat 10",
+        "ai:menu/Selection Hat 11",
+        "ai:menu/Selection Hat 14"
+      ],
+      "before": "未选图稿",
+      "action": "单击菜单栏 选择 (330, 16.67)",
+      "result": "外框 299.33 × 329.33。共 13 行，灰显 8 行。",
+      "state": "menu-select",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUSELECT-002",
+      "covers": [
+        "ai:menu/#-2147483477",
+        "ai:menu/Find Appearance menu item",
+        "ai:menu/Find Appearance Attributes menu item",
+        "ai:menu/Find Blending Mode menu item",
+        "ai:menu/Find Fill & Stroke menu item",
+        "ai:menu/Find Fill Color menu item",
+        "ai:menu/Find Opacity menu item",
+        "ai:menu/Find Stroke Color menu item",
+        "ai:menu/Find Stroke Weight menu item",
+        "ai:menu/Find Style menu item",
+        "ai:menu/Find Live Shape menu item",
+        "ai:menu/Find Symbol Instance menu item",
+        "ai:menu/Find Link Block Series menu item",
+        "ai:menu/#-2147483476",
+        "ai:menu/Find Text Font Family menu item",
+        "ai:menu/Find Text Font Family Style menu item",
+        "ai:menu/Find Text Font Family Style Size menu item",
+        "ai:menu/Find Text Font Size menu item",
+        "ai:menu/Find Text Fill Color menu item",
+        "ai:menu/Find Text Stroke Color menu item",
+        "ai:menu/Find Text Fill Stroke Color menu item"
+      ],
+      "before": "未选图稿，选择 已打开",
+      "action": "在父菜单内移到 相同 (285.33, 191.33)，悬停约 0.56 秒后检查",
+      "result": "外框 229.33 × 501.33。共 21 行，灰显 7 行。",
+      "state": "menu-select-01",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUSELECT-003",
+      "covers": [
+        "ai:menu/Selection Hat 3",
+        "ai:menu/Selection Hat 1",
+        "ai:menu/Bristle Brush Strokes menu item",
+        "ai:menu/Brush Strokes menu item",
+        "ai:menu/Clipping Masks menu item",
+        "ai:menu/Stray Points menu item",
+        "ai:menu/Text Objects menu item",
+        "ai:menu/Point Text Objects menu item",
+        "ai:menu/Area Text Objects menu item"
+      ],
+      "before": "未选图稿，选择 已打开",
+      "action": "在父菜单内移到 对象 (285.33, 214.67)，悬停约 0.56 秒后检查",
+      "result": "外框 226 × 228.67。共 9 行，灰显 2 行。",
+      "state": "menu-select-02",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUSELECT-004",
+      "covers": [
+        "ai:menu/selectall",
+        "ai:menu/selectallinartboard",
+        "ai:menu/deselectall",
+        "ai:menu/Find Reselect menu item",
+        "ai:menu/Inverse menu item",
+        "ai:menu/Selection Hat 8",
+        "ai:menu/Selection Hat 9",
+        "ai:menu/SmartEdit Menu Item",
+        "ai:menu/Selection Hat 10",
+        "ai:menu/Selection Hat 11",
+        "ai:menu/Selection Hat 14"
+      ],
+      "before": "已选两个矩形",
+      "action": "单击菜单栏 选择 (330, 16.67)",
+      "result": "外框 299.33 × 329.33。共 13 行，灰显 4 行。变化为取消选择 可用、上方的下一个对象 可用、下方的下一个对象 可用、存储所选对象... 可用。",
+      "state": "menu-select-ab",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUSELECT-005",
+      "covers": [
+        "ai:menu/#-2147483477",
+        "ai:menu/Find Appearance menu item",
+        "ai:menu/Find Appearance Attributes menu item",
+        "ai:menu/Find Blending Mode menu item",
+        "ai:menu/Find Fill & Stroke menu item",
+        "ai:menu/Find Fill Color menu item",
+        "ai:menu/Find Opacity menu item",
+        "ai:menu/Find Stroke Color menu item",
+        "ai:menu/Find Stroke Weight menu item",
+        "ai:menu/Find Style menu item",
+        "ai:menu/Find Live Shape menu item",
+        "ai:menu/Find Symbol Instance menu item",
+        "ai:menu/Find Link Block Series menu item",
+        "ai:menu/#-2147483476",
+        "ai:menu/Find Text Font Family menu item",
+        "ai:menu/Find Text Font Family Style menu item",
+        "ai:menu/Find Text Font Family Style Size menu item",
+        "ai:menu/Find Text Font Size menu item",
+        "ai:menu/Find Text Fill Color menu item",
+        "ai:menu/Find Text Stroke Color menu item",
+        "ai:menu/Find Text Fill Stroke Color menu item"
+      ],
+      "before": "已选两个矩形，选择 已打开",
+      "action": "在父菜单内移到 相同 (285.33, 191.33)，悬停约 0.56 秒后检查",
+      "result": "外框 229.33 × 501.33。共 21 行，灰显 7 行。勾选、灰显和名称均未见变化。",
+      "state": "menu-select-01-ab",
+      "status": "实测"
+    }
+  ]
+}

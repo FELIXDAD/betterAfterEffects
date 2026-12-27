@@ -1,0 +1,374 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-PREFERENCESNOTIFICATIONS-001",
+      "covers": [
+        "ps:menu/edit-2337"
+      ],
+      "start": "打开 RGB 8 位测试图，直接从编辑菜单进入当前页。仅查看",
+      "action": "编辑 → 首选项 → 通知",
+      "result": "窗口 1512 × 968 物理像素，折算 1008.0 × 645.33 px。系统警报常开。工具提示、丰富提示、新功能和入门指南已勾，静音模式关。后三项相对静音模式缩进。",
+      "screenshot": "preferences-notifications.png"
+    },
+    {
+      "id": "PS-PREFERENCESNOTIFICATIONS-002",
+      "covers": [
+        "ps:menu/edit-2337"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        1512,
+        968
+      ],
+      "size": [
+        1008.0,
+        645.33
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "搜索",
+          "rect": [
+            692.0,
+            5.33,
+            268.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "通知设置",
+          "rect": [
+            204.0,
+            62.0,
+            550.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "系统警报",
+          "rect": [
+            230.0,
+            94.0,
+            550.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "警报说明",
+          "rect": [
+            228.0,
+            118.0,
+            550.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "工具提示",
+          "rect": [
+            204.0,
+            148.67,
+            107.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": true
+        },
+        {
+          "kind": "Static",
+          "label": "提示说明",
+          "rect": [
+            228.0,
+            175.33,
+            550.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "启用静音模式",
+          "rect": [
+            204.0,
+            205.33,
+            110.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "丰富的工具提示",
+          "rect": [
+            228.0,
+            232.0,
+            123.33,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": true
+        },
+        {
+          "kind": "Static",
+          "label": "丰富提示说明",
+          "rect": [
+            252.0,
+            258.67,
+            600.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "新增功能",
+          "rect": [
+            228.0,
+            281.33,
+            82.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": true
+        },
+        {
+          "kind": "Static",
+          "label": "新功能说明",
+          "rect": [
+            252.0,
+            307.33,
+            550.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "功能入门指南",
+          "rect": [
+            228.0,
+            330.0,
+            110.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "checked": true
+        },
+        {
+          "kind": "Static",
+          "label": "指南说明",
+          "rect": [
+            252.0,
+            356.67,
+            550.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            904.67,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            904.67,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "上一个",
+          "rect": [
+            904.67,
+            108.67,
+            91.33,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "下一个",
+          "rect": [
+            904.67,
+            143.33,
+            92.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#4A4A4A",
+        "#262626",
+        "#ADADAD",
+        "#3C3C3C",
+        "#E1E1E1"
+      ],
+      "ink": [],
+      "screenshot": "preferences-notifications.png",
+      "fields": [
+        {
+          "label": "搜索",
+          "display": null
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 1290580
+        },
+        {
+          "color": "#4A4A4A",
+          "pixels": 6763
+        },
+        {
+          "color": "#ADADAD",
+          "pixels": 4825
+        },
+        {
+          "color": "#262626",
+          "pixels": 4456
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 2875
+        },
+        {
+          "color": "#324B76",
+          "pixels": 1213
+        },
+        {
+          "color": "#623232",
+          "pixels": 1194
+        },
+        {
+          "color": "#4B3232",
+          "pixels": 1150
+        }
+      ]
+    }
+  ]
+}

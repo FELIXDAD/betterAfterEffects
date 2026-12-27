@@ -1,0 +1,4889 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "panel": "窗口菜单",
+  "english": "Window Menu",
+  "englishSource": "英文对照译名，未切换语言实测",
+  "status": "29 条实测，涉及 29 / 34 个菜单节点。未展开窗口 ▸ 扩展功能、窗口 ▸ 图形样式库 ▸ 用户定义、窗口 ▸ 画笔库 ▸ 用户定义、窗口 ▸ 符号库 ▸ 用户定义、窗口 ▸ 色板库 ▸ 用户定义。本页记录展开和各行状态，未逐项执行菜单命令。",
+  "unopened": [
+    "窗口 ▸ 扩展功能",
+    "窗口 ▸ 图形样式库 ▸ 用户定义",
+    "窗口 ▸ 画笔库 ▸ 用户定义",
+    "窗口 ▸ 符号库 ▸ 用户定义",
+    "窗口 ▸ 色板库 ▸ 用户定义"
+  ],
+  "setup": "本地未保存的 1200 × 720 pt RGB 文档，画布 47.06%。测试层上有矩形、嵌套组和锁定或隐藏的路径。两矩形分别为红色 160 × 100 pt 和蓝色 100 × 140 pt，均无描边。",
+  "method": "坐标和尺寸均为系统缩放 100% 的 px，由实测物理像素除以 1.5，保留至多两位小数。矩形为左、上、宽、高。以各截图左上角为原点。画布缩放不影响界面读数。菜单起点为相对主窗口的坐标。",
+  "style": "系统菜单字体 Microsoft YaHei UI，Windows 在 144 dpi 下返回高度 18 物理 px，折合 12 px，字重 400。底色 #F9F9F9，主字 #000000，灰字 #9F9F9F，分隔线 #D7D7D7，外边 #E5E5E5。",
+  "shortcuts": "表中的快捷键只读自实机菜单，未在本轮按键。† 表示这台电脑上被别的程序占用，没有真按过。",
+  "states": {
+    "menu-window": {
+      "screenshot": "menu-window.png",
+      "label": "窗口",
+      "origin": [468.0, 26.67],
+      "size": [362.0, 1308.0],
+      "rows": [
+        {
+          "label": "新建窗口",
+          "english": "New Window",
+          "role": "item",
+          "id": "ai:menu/newwindow",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "W",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 358.0, 23.33],
+          "visible": [
+            [37.33, 8.0, 67.33, 12.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 25.33, 358.0, 7.33],
+          "visible": [
+            [8.67, 28.67, 344.67, 0.67]
+          ]
+        },
+        {
+          "label": "排列",
+          "english": "Arrange",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "A",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 32.67, 358.0, 23.33],
+          "visible": [
+            [37.33, 38.67, 40.0, 12.0],
+            [342.67, 40.0, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "查找有关 Exchange 的扩展功能...",
+          "english": "Find Extensions on Exchange...",
+          "role": "item",
+          "id": "ai:menu/Browse Add-Ons Menu",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 56.0, 358.0, 23.33],
+          "visible": [
+            [37.33, 61.33, 177.33, 13.33]
+          ]
+        },
+        {
+          "label": "工作区",
+          "english": "Workspace",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 79.33, 358.0, 23.33],
+          "visible": [
+            [37.33, 85.33, 36.0, 11.33],
+            [342.67, 86.67, 4.0, 8.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 102.67, 358.0, 7.33],
+          "visible": [
+            [8.67, 106.0, 344.67, 0.67]
+          ]
+        },
+        {
+          "label": "扩展功能",
+          "english": "Extensions",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 110.0, 358.0, 23.33],
+          "visible": [
+            [37.33, 116.0, 48.0, 11.33],
+            [342.67, 117.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 133.33, 358.0, 7.33],
+          "visible": [
+            [8.67, 136.67, 344.67, 0.67]
+          ]
+        },
+        {
+          "label": "上下文任务栏",
+          "english": "Contextual Task Bar",
+          "role": "item",
+          "id": "ai:menu/#-2147483223",
+          "disabled": false,
+          "checked": true,
+          "mnemonic": "C",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 140.67, 358.0, 23.33],
+          "visible": [
+            [12.67, 149.33, 9.33, 6.0],
+            [37.33, 146.0, 87.33, 12.67]
+          ]
+        },
+        {
+          "label": "工具栏",
+          "english": "Toolbars",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 164.0, 358.0, 23.33],
+          "visible": [
+            [37.33, 170.0, 36.0, 11.33],
+            [342.67, 171.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "帮助栏",
+          "english": "Help Bar",
+          "role": "item",
+          "id": "ai:menu/#-2147483547",
+          "disabled": false,
+          "checked": true,
+          "mnemonic": "H",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 187.33, 358.0, 23.33],
+          "visible": [
+            [12.67, 196.0, 9.33, 6.0],
+            [37.33, 193.33, 52.67, 12.0]
+          ]
+        },
+        {
+          "label": "控制",
+          "english": "Control",
+          "role": "item",
+          "id": "ai:menu/drover control palette plugin",
+          "disabled": false,
+          "checked": true,
+          "mnemonic": "C",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 210.67, 358.0, 23.33],
+          "visible": [
+            [12.67, 219.33, 9.33, 6.0],
+            [37.33, 216.0, 39.33, 12.67]
+          ]
+        },
+        {
+          "label": "隐藏生成式菜单",
+          "english": "Hide Generative Menus",
+          "role": "item",
+          "id": "ai:menu/#-2147483391",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 234.0, 358.0, 23.33],
+          "visible": [
+            [38.0, 240.0, 83.33, 12.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 257.33, 358.0, 7.33],
+          "visible": [
+            [8.67, 260.67, 344.67, 0.67]
+          ]
+        },
+        {
+          "label": "3D 和材质",
+          "english": "3D and Materials",
+          "role": "item",
+          "id": "ai:menu/Adobe 3D Panel",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 264.67, 358.0, 23.33],
+          "visible": [
+            [38.0, 270.0, 55.33, 12.0]
+          ]
+        },
+        {
+          "label": "CSS 属性（已弃用）",
+          "english": "CSS Properties (Deprecated)",
+          "role": "item",
+          "id": "ai:menu/CSS Menu Item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 288.0, 358.0, 23.33],
+          "visible": [
+            [37.33, 294.0, 101.33, 12.0]
+          ]
+        },
+        {
+          "label": "Retype",
+          "english": "Retype",
+          "role": "item",
+          "id": "ai:menu/ReTypeWindowMenu",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 311.33, 358.0, 23.33],
+          "visible": [
+            [38.0, 318.0, 40.0, 12.0]
+          ]
+        },
+        {
+          "label": "SVG 交互",
+          "english": "SVG Interactivity",
+          "role": "item",
+          "id": "ai:menu/Adobe SVG Interactivity Palette",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "Y",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 334.67, 358.0, 23.33],
+          "visible": [
+            [37.33, 340.67, 65.33, 12.0]
+          ]
+        },
+        {
+          "label": "信息",
+          "english": "Info",
+          "role": "item",
+          "id": "ai:menu/internal palettes posing as plug-in menus-info",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "Ctrl+F8",
+          "occupied": false,
+          "rect": [2.0, 358.0, 358.0, 23.33],
+          "visible": [
+            [37.33, 364.0, 24.0, 11.33],
+            [294.67, 364.67, 43.33, 9.33]
+          ]
+        },
+        {
+          "label": "分色预览",
+          "english": "Separations Preview",
+          "role": "item",
+          "id": "ai:menu/Adobe Separation Preview Panel",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 381.33, 358.0, 23.33],
+          "visible": [
+            [37.33, 386.67, 48.0, 12.0]
+          ]
+        },
+        {
+          "label": "动作",
+          "english": "Actions",
+          "role": "item",
+          "id": "ai:menu/Adobe Action Palette",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "N",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 404.67, 358.0, 23.33],
+          "visible": [
+            [37.33, 410.67, 41.33, 12.0]
+          ]
+        },
+        {
+          "label": "历史记录",
+          "english": "History",
+          "role": "item",
+          "id": "ai:menu/Adobe History Panel Menu Item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 428.0, 358.0, 23.33],
+          "visible": [
+            [37.33, 434.0, 48.0, 11.33]
+          ]
+        },
+        {
+          "label": "变换",
+          "english": "Transform",
+          "role": "item",
+          "id": "ai:menu/AdobeTransformObjects1",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "Shift+F8",
+          "occupied": false,
+          "rect": [2.0, 451.33, 358.0, 23.33],
+          "visible": [
+            [37.33, 457.33, 24.0, 11.33],
+            [289.33, 458.0, 48.67, 9.33]
+          ]
+        },
+        {
+          "label": "变量",
+          "english": "Variables",
+          "role": "item",
+          "id": "ai:menu/Adobe Variables Palette Menu Item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "R",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 474.67, 358.0, 23.33],
+          "visible": [
+            [37.33, 480.67, 39.33, 12.0]
+          ]
+        },
+        {
+          "label": "图像描摹",
+          "english": "Image Trace",
+          "role": "item",
+          "id": "ai:menu/Adobe Vectorize Panel",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 498.0, 358.0, 23.33],
+          "visible": [
+            [38.0, 504.0, 47.33, 11.33]
+          ]
+        },
+        {
+          "label": "图层",
+          "english": "Layers",
+          "role": "item",
+          "id": "ai:menu/AdobeLayerPalette1",
+          "disabled": false,
+          "checked": true,
+          "mnemonic": "L",
+          "shortcut": "F7",
+          "occupied": false,
+          "rect": [2.0, 521.33, 358.0, 23.33],
+          "visible": [
+            [12.67, 530.0, 9.33, 6.0],
+            [38.0, 528.0, 36.67, 11.33],
+            [324.67, 528.0, 13.33, 9.33]
+          ]
+        },
+        {
+          "label": "图形样式",
+          "english": "Graphic Styles",
+          "role": "item",
+          "id": "ai:menu/Adobe Style Palette",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "S",
+          "shortcut": "Shift+F5",
+          "occupied": false,
+          "rect": [2.0, 544.67, 358.0, 23.33],
+          "visible": [
+            [38.0, 550.67, 61.33, 12.0],
+            [289.33, 551.33, 48.0, 9.33]
+          ]
+        },
+        {
+          "label": "图案选项",
+          "english": "Pattern Options",
+          "role": "item",
+          "id": "ai:menu/Adobe Pattern Panel Toggle",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 568.0, 358.0, 23.33],
+          "visible": [
+            [38.0, 574.0, 47.33, 11.33]
+          ]
+        },
+        {
+          "label": "外观",
+          "english": "Appearance",
+          "role": "item",
+          "id": "ai:menu/Style Palette",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "E",
+          "shortcut": "Shift+F6",
+          "occupied": false,
+          "rect": [2.0, 591.33, 358.0, 23.33],
+          "visible": [
+            [37.33, 597.33, 38.0, 12.0],
+            [289.33, 598.0, 48.67, 9.33]
+          ]
+        },
+        {
+          "label": "对齐",
+          "english": "Align",
+          "role": "item",
+          "id": "ai:menu/AdobeAlignObjects2",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "Shift+F7",
+          "occupied": false,
+          "rect": [2.0, 614.67, 358.0, 23.33],
+          "visible": [
+            [37.33, 620.67, 24.0, 11.33],
+            [289.33, 621.33, 48.67, 9.33]
+          ]
+        },
+        {
+          "label": "导航器",
+          "english": "Navigator",
+          "role": "item",
+          "id": "ai:menu/AdobeNavigator",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 638.0, 358.0, 23.33],
+          "visible": [
+            [37.33, 644.0, 36.0, 11.33]
+          ]
+        },
+        {
+          "label": "属性",
+          "english": "Properties",
+          "role": "item",
+          "id": "ai:menu/Adobe Property Palette",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 661.33, 358.0, 23.33],
+          "visible": [
+            [37.33, 667.33, 24.0, 11.33]
+          ]
+        },
+        {
+          "label": "库",
+          "english": "Libraries",
+          "role": "item",
+          "id": "ai:menu/Adobe CSXS Extension com.adobe.DesignLibraries.angularLibraries",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 684.67, 358.0, 23.33],
+          "visible": [
+            [37.33, 690.67, 12.0, 11.33]
+          ]
+        },
+        {
+          "label": "拼合器预览",
+          "english": "Flattener Preview",
+          "role": "item",
+          "id": "ai:menu/Adobe Flattening Preview",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 708.0, 358.0, 23.33],
+          "visible": [
+            [37.33, 714.0, 60.0, 11.33]
+          ]
+        },
+        {
+          "label": "描边",
+          "english": "Stroke",
+          "role": "item",
+          "id": "ai:menu/Adobe Stroke Palette",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "K",
+          "shortcut": "Ctrl+F10",
+          "occupied": false,
+          "rect": [2.0, 731.33, 358.0, 23.33],
+          "visible": [
+            [37.33, 737.33, 38.67, 12.0],
+            [287.33, 738.0, 50.67, 9.33]
+          ]
+        },
+        {
+          "label": "文字",
+          "english": "Type",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 754.67, 358.0, 23.33],
+          "visible": [
+            [37.33, 760.0, 24.0, 11.33],
+            [342.67, 762.0, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "文档信息",
+          "english": "Document Info",
+          "role": "item",
+          "id": "ai:menu/DocInfo1",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "M",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 778.0, 358.0, 23.33],
+          "visible": [
+            [37.33, 783.33, 67.33, 12.67]
+          ]
+        },
+        {
+          "label": "模型",
+          "english": "Mockup",
+          "role": "item",
+          "id": "ai:menu/Adobe Vector Edge Panel",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 801.33, 358.0, 23.33],
+          "visible": [
+            [37.33, 807.33, 24.0, 11.33]
+          ]
+        },
+        {
+          "label": "注释",
+          "english": "Comments",
+          "role": "item",
+          "id": "ai:menu/Adobe Commenting Palette",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 824.67, 358.0, 23.33],
+          "visible": [
+            [38.0, 830.67, 23.33, 11.33]
+          ]
+        },
+        {
+          "label": "渐变",
+          "english": "Gradient",
+          "role": "item",
+          "id": "ai:menu/Adobe Gradient Palette",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "Ctrl+F9",
+          "occupied": false,
+          "rect": [2.0, 848.0, 358.0, 23.33],
+          "visible": [
+            [37.33, 854.0, 24.0, 11.33],
+            [294.67, 854.67, 42.67, 9.33]
+          ]
+        },
+        {
+          "label": "版本历史记录",
+          "english": "Version History",
+          "role": "item",
+          "id": "ai:menu/Adobe Version History File Menu Item",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 871.33, 358.0, 23.33],
+          "visible": [
+            [37.33, 877.33, 72.0, 12.0]
+          ]
+        },
+        {
+          "label": "特性",
+          "english": "Attributes",
+          "role": "item",
+          "id": "ai:menu/internal palettes posing as plug-in menus-attributes",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "Ctrl+F11",
+          "occupied": false,
+          "rect": [2.0, 894.67, 358.0, 23.33],
+          "visible": [
+            [37.33, 900.67, 24.0, 11.33],
+            [287.33, 901.33, 48.67, 9.33]
+          ]
+        },
+        {
+          "label": "画板",
+          "english": "Artboards",
+          "role": "item",
+          "id": "ai:menu/Adobe Artboard Palette",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 918.0, 358.0, 23.33],
+          "visible": [
+            [37.33, 924.67, 24.0, 10.67]
+          ]
+        },
+        {
+          "label": "画笔",
+          "english": "Brushes",
+          "role": "item",
+          "id": "ai:menu/Adobe BrushManager Menu Item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "B",
+          "shortcut": "F5",
+          "occupied": false,
+          "rect": [2.0, 941.33, 358.0, 23.33],
+          "visible": [
+            [37.33, 946.67, 38.67, 12.67],
+            [324.67, 948.0, 12.67, 9.33]
+          ]
+        },
+        {
+          "label": "符号",
+          "english": "Symbols",
+          "role": "item",
+          "id": "ai:menu/Adobe Symbol Palette",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "Shift+Ctrl+F11",
+          "occupied": false,
+          "rect": [2.0, 964.67, 358.0, 23.33],
+          "visible": [
+            [37.33, 970.0, 24.67, 12.0],
+            [252.67, 971.33, 83.33, 9.33]
+          ]
+        },
+        {
+          "label": "色板",
+          "english": "Swatches",
+          "role": "item",
+          "id": "ai:menu/Adobe Swatches Menu Item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "H",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 988.0, 358.0, 23.33],
+          "visible": [
+            [37.33, 993.33, 40.67, 12.67]
+          ]
+        },
+        {
+          "label": "资源导出",
+          "english": "Asset Export",
+          "role": "item",
+          "id": "ai:menu/Adobe SmartExport Panel Menu Item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 1011.33, 358.0, 23.33],
+          "visible": [
+            [37.33, 1017.33, 47.33, 11.33]
+          ]
+        },
+        {
+          "label": "路径查找器",
+          "english": "Pathfinder",
+          "role": "item",
+          "id": "ai:menu/AdobePathfinderPalette1",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "P",
+          "shortcut": "Shift+Ctrl+F9",
+          "occupied": false,
+          "rect": [2.0, 1034.67, 358.0, 23.33],
+          "visible": [
+            [37.33, 1040.0, 74.67, 12.67],
+            [260.0, 1041.33, 77.33, 9.33]
+          ]
+        },
+        {
+          "label": "透明度",
+          "english": "Transparency",
+          "role": "item",
+          "id": "ai:menu/Adobe Transparency Palette Menu Item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "Shift+Ctrl+F10",
+          "occupied": false,
+          "rect": [2.0, 1058.0, 358.0, 23.33],
+          "visible": [
+            [37.33, 1064.0, 36.0, 11.33],
+            [252.67, 1064.67, 85.33, 9.33]
+          ]
+        },
+        {
+          "label": "链接",
+          "english": "Links",
+          "role": "item",
+          "id": "ai:menu/Adobe LinkPalette Menu Item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "I",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 1081.33, 358.0, 23.33],
+          "visible": [
+            [37.33, 1087.33, 34.67, 12.0]
+          ]
+        },
+        {
+          "label": "颜色",
+          "english": "Color",
+          "role": "item",
+          "id": "ai:menu/Adobe Color Palette",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "F6",
+          "occupied": false,
+          "rect": [2.0, 1104.67, 358.0, 23.33],
+          "visible": [
+            [37.33, 1110.0, 24.0, 12.0],
+            [324.67, 1111.33, 13.33, 9.33]
+          ]
+        },
+        {
+          "label": "颜色参考",
+          "english": "Color Guide",
+          "role": "item",
+          "id": "ai:menu/Adobe Harmony Palette",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "Shift+F3",
+          "occupied": false,
+          "rect": [2.0, 1128.0, 358.0, 23.33],
+          "visible": [
+            [37.33, 1133.33, 48.0, 12.0],
+            [289.33, 1134.67, 48.0, 9.33]
+          ]
+        },
+        {
+          "label": "魔棒",
+          "english": "Magic Wand",
+          "role": "item",
+          "id": "ai:menu/AI Magic Wand",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 1151.33, 358.0, 23.33],
+          "visible": [
+            [37.33, 1157.33, 24.0, 11.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 1174.67, 358.0, 7.33],
+          "visible": [
+            [8.67, 1178.0, 344.67, 0.67]
+          ]
+        },
+        {
+          "label": "图形样式库",
+          "english": "Graphic Style Libraries",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 1182.0, 358.0, 23.33],
+          "visible": [
+            [38.0, 1188.0, 59.33, 12.0],
+            [342.67, 1189.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "画笔库",
+          "english": "Brush Libraries",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 1205.33, 358.0, 23.33],
+          "visible": [
+            [37.33, 1210.67, 36.0, 12.0],
+            [342.67, 1212.67, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "符号库",
+          "english": "Symbol Libraries",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 1228.67, 358.0, 23.33],
+          "visible": [
+            [37.33, 1234.0, 36.0, 12.0],
+            [342.67, 1236.0, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "色板库",
+          "english": "Swatch Libraries",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 1252.0, 358.0, 23.33],
+          "visible": [
+            [37.33, 1257.33, 36.0, 12.0],
+            [342.67, 1259.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 1275.33, 358.0, 7.33],
+          "visible": [
+            [8.67, 1278.67, 344.67, 0.67]
+          ]
+        },
+        {
+          "label": "当前测试文档",
+          "english": "Current test document",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": true,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 1282.67, 358.0, 23.33],
+          "visible": [
+            [12.67, 1291.33, 9.33, 6.0],
+            [37.33, 1288.67, 183.33, 12.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-window"
+    },
+    "menu-window-01": {
+      "screenshot": "menu-window-01.png",
+      "label": "窗口 ▸ 排列",
+      "origin": [826.0, 57.33],
+      "size": [202.0, 128.0],
+      "rows": [
+        {
+          "label": "层叠",
+          "english": "Cascade",
+          "role": "item",
+          "id": "ai:menu/cascade",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "C",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 198.0, 23.33],
+          "visible": [
+            [37.33, 8.67, 39.33, 11.33]
+          ]
+        },
+        {
+          "label": "平铺",
+          "english": "Tile",
+          "role": "item",
+          "id": "ai:menu/tile",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "T",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 198.0, 23.33],
+          "visible": [
+            [37.33, 31.33, 38.0, 12.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 48.67, 198.0, 7.33],
+          "visible": [
+            [8.67, 52.0, 184.67, 0.67]
+          ]
+        },
+        {
+          "label": "在窗口中浮动",
+          "english": "Float in Window",
+          "role": "item",
+          "id": "ai:menu/floatInWindow",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "W",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 56.0, 198.0, 23.33],
+          "visible": [
+            [37.33, 62.0, 91.33, 12.0]
+          ]
+        },
+        {
+          "label": "全部在窗口中浮动",
+          "english": "Float All in Windows",
+          "role": "item",
+          "id": "ai:menu/floatAllInWindows",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "A",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 79.33, 198.0, 23.33],
+          "visible": [
+            [37.33, 85.33, 112.0, 12.0]
+          ]
+        },
+        {
+          "label": "合并所有窗口",
+          "english": "Consolidate All Windows",
+          "role": "item",
+          "id": "ai:menu/consolidateAllWindows",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "O",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 102.67, 198.0, 23.33],
+          "visible": [
+            [37.33, 108.67, 89.33, 12.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-window-01"
+    },
+    "menu-window-02": {
+      "screenshot": "menu-window-02.png",
+      "label": "窗口 ▸ 工作区",
+      "origin": [826.0, 104.0],
+      "size": [174.0, 376.0],
+      "rows": [
+        {
+          "label": "测试工作区",
+          "english": "Test workspace",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": true,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 170.0, 23.33],
+          "visible": [
+            [12.67, 10.67, 9.33, 6.0],
+            [38.0, 8.67, 60.0, 9.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 25.33, 170.0, 7.33],
+          "visible": [
+            [8.67, 28.67, 156.67, 0.67]
+          ]
+        },
+        {
+          "label": "Web",
+          "english": "Web",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 32.67, 170.0, 23.33],
+          "visible": [
+            [37.33, 39.33, 26.67, 9.33]
+          ]
+        },
+        {
+          "label": "上色",
+          "english": "Painting",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 56.0, 170.0, 23.33],
+          "visible": [
+            [37.33, 61.33, 24.0, 11.33]
+          ]
+        },
+        {
+          "label": "传统基本功能",
+          "english": "Essentials Classic",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 79.33, 170.0, 23.33],
+          "visible": [
+            [37.33, 84.67, 72.0, 12.67]
+          ]
+        },
+        {
+          "label": "基本功能",
+          "english": "Essentials",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 102.67, 170.0, 23.33],
+          "visible": [
+            [37.33, 108.67, 48.0, 12.0]
+          ]
+        },
+        {
+          "label": "快速入门",
+          "english": "Quick Start",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 126.0, 170.0, 23.33],
+          "visible": [
+            [37.33, 132.0, 47.33, 11.33]
+          ]
+        },
+        {
+          "label": "打印和校样",
+          "english": "Printing and Proofing",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 149.33, 170.0, 23.33],
+          "visible": [
+            [37.33, 155.33, 60.0, 12.0]
+          ]
+        },
+        {
+          "label": "排版规则",
+          "english": "Typography",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 172.67, 170.0, 23.33],
+          "visible": [
+            [37.33, 178.67, 47.33, 12.0]
+          ]
+        },
+        {
+          "label": "描摹",
+          "english": "Tracing",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 196.0, 170.0, 23.33],
+          "visible": [
+            [37.33, 202.0, 24.0, 11.33]
+          ]
+        },
+        {
+          "label": "版面",
+          "english": "Layout",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 219.33, 170.0, 23.33],
+          "visible": [
+            [37.33, 225.33, 24.0, 11.33]
+          ]
+        },
+        {
+          "label": "自动",
+          "english": "Automation",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 242.67, 170.0, 23.33],
+          "visible": [
+            [38.67, 248.67, 22.67, 11.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 266.0, 170.0, 7.33],
+          "visible": [
+            [8.67, 269.33, 156.67, 0.67]
+          ]
+        },
+        {
+          "label": "触摸",
+          "english": "Touch",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 273.33, 170.0, 23.33],
+          "visible": [
+            [37.33, 278.67, 24.0, 12.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 296.67, 170.0, 7.33],
+          "visible": [
+            [8.67, 300.0, 156.67, 0.67]
+          ]
+        },
+        {
+          "label": "重置测试工作区",
+          "english": "Reset",
+          "role": "item",
+          "id": "ai:menu/Adobe Reset Workspace",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 304.0, 170.0, 23.33],
+          "visible": [
+            [37.33, 310.67, 84.67, 10.0]
+          ]
+        },
+        {
+          "label": "新建工作区...",
+          "english": "New Workspace...",
+          "role": "item",
+          "id": "ai:menu/Adobe New Workspace",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 327.33, 170.0, 23.33],
+          "visible": [
+            [37.33, 333.33, 68.0, 11.33]
+          ]
+        },
+        {
+          "label": "管理工作区...",
+          "english": "Manage Workspaces...",
+          "role": "item",
+          "id": "ai:menu/Adobe Manage Workspace",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 350.67, 170.0, 23.33],
+          "visible": [
+            [37.33, 356.0, 68.0, 12.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-window-02"
+    },
+    "menu-window-04": {
+      "screenshot": "menu-window-04.png",
+      "label": "窗口 ▸ 工具栏",
+      "origin": [826.0, 188.67],
+      "size": [175.33, 128.0],
+      "rows": [
+        {
+          "label": "基本",
+          "english": "Basic",
+          "role": "item",
+          "id": "ai:menu/Adobe Basic Toolbar Menu",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 171.33, 23.33],
+          "visible": [
+            [37.33, 8.0, 24.0, 12.0]
+          ]
+        },
+        {
+          "label": "快速入门",
+          "english": "Quick Start",
+          "role": "item",
+          "id": "ai:menu/Adobe Quick Toolbar Menu",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 171.33, 23.33],
+          "visible": [
+            [37.33, 31.33, 47.33, 11.33]
+          ]
+        },
+        {
+          "label": "高级",
+          "english": "Advanced",
+          "role": "item",
+          "id": "ai:menu/Adobe Advanced Toolbar Menu",
+          "disabled": false,
+          "checked": true,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 171.33, 23.33],
+          "visible": [
+            [12.67, 57.33, 9.33, 6.0],
+            [37.33, 54.67, 24.0, 10.67]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 72.0, 171.33, 7.33],
+          "visible": [
+            [8.67, 75.33, 158.0, 0.67]
+          ]
+        },
+        {
+          "label": "新建工具栏...",
+          "english": "New Toolbar...",
+          "role": "item",
+          "id": "ai:menu/New Tools Panel",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "N",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 79.33, 171.33, 23.33],
+          "visible": [
+            [37.33, 85.33, 86.0, 12.0]
+          ]
+        },
+        {
+          "label": "管理工具栏...",
+          "english": "Manage Toolbars...",
+          "role": "item",
+          "id": "ai:menu/Manage Tools Panel",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 102.67, 171.33, 23.33],
+          "visible": [
+            [37.33, 108.0, 68.0, 12.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-window-04"
+    },
+    "menu-window-05": {
+      "screenshot": "menu-window-05.png",
+      "label": "窗口 ▸ 文字",
+      "origin": [826.0, 779.33],
+      "size": [279.33, 190.67],
+      "rows": [
+        {
+          "label": "OpenType",
+          "english": "OpenType",
+          "role": "item",
+          "id": "ai:menu/internal palettes posing as plug-in menus-opentype",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "O",
+          "shortcut": "Alt+Shift+Ctrl+T",
+          "occupied": false,
+          "rect": [2.0, 2.0, 275.33, 23.33],
+          "visible": [
+            [37.33, 8.67, 77.33, 12.0],
+            [159.33, 8.67, 96.0, 9.33]
+          ]
+        },
+        {
+          "label": "Reflow 查看器",
+          "english": "Reflow Viewer",
+          "role": "item",
+          "id": "ai:menu/ReflowWindowMenu",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "R",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 275.33, 23.33],
+          "visible": [
+            [38.0, 30.67, 92.67, 12.67]
+          ]
+        },
+        {
+          "label": "制表符",
+          "english": "Tabs",
+          "role": "item",
+          "id": "ai:menu/internal palettes posing as plug-in menus-tab",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "T",
+          "shortcut": "Shift+Ctrl+T",
+          "occupied": false,
+          "rect": [2.0, 48.67, 275.33, 23.33],
+          "visible": [
+            [37.33, 54.0, 50.0, 12.67],
+            [184.67, 55.33, 70.67, 9.33]
+          ]
+        },
+        {
+          "label": "字形",
+          "english": "Glyphs",
+          "role": "item",
+          "id": "ai:menu/alternate glyph palette plugin 2",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "G",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 72.0, 275.33, 23.33],
+          "visible": [
+            [37.33, 77.33, 40.0, 12.67]
+          ]
+        },
+        {
+          "label": "字符",
+          "english": "Character",
+          "role": "item",
+          "id": "ai:menu/internal palettes posing as plug-in menus-character",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "C",
+          "shortcut": "Ctrl+T",
+          "occupied": false,
+          "rect": [2.0, 95.33, 275.33, 23.33],
+          "visible": [
+            [37.33, 100.67, 39.33, 12.67],
+            [219.33, 102.0, 36.0, 9.33]
+          ]
+        },
+        {
+          "label": "字符样式",
+          "english": "Character Styles",
+          "role": "item",
+          "id": "ai:menu/Character Styles",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 118.67, 275.33, 23.33],
+          "visible": [
+            [37.33, 124.0, 48.0, 12.67]
+          ]
+        },
+        {
+          "label": "段落",
+          "english": "Paragraph",
+          "role": "item",
+          "id": "ai:menu/internal palettes posing as plug-in menus-paragraph",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "P",
+          "shortcut": "Alt+Ctrl+T",
+          "occupied": false,
+          "rect": [2.0, 142.0, 275.33, 23.33],
+          "visible": [
+            [37.33, 148.0, 38.67, 12.0],
+            [194.0, 148.67, 61.33, 9.33]
+          ]
+        },
+        {
+          "label": "段落样式",
+          "english": "Paragraph Styles",
+          "role": "item",
+          "id": "ai:menu/Adobe Paragraph Styles Palette",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 165.33, 275.33, 23.33],
+          "visible": [
+            [37.33, 171.33, 48.0, 12.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-window-05"
+    },
+    "menu-window-06": {
+      "screenshot": "menu-window-06.png",
+      "label": "窗口 ▸ 图形样式库",
+      "origin": [826.0, 896.0],
+      "size": [185.33, 338.0],
+      "rows": [
+        {
+          "label": "3D 效果",
+          "english": "3D Effects",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 181.33, 23.33],
+          "visible": [
+            [38.0, 7.33, 43.33, 12.0]
+          ]
+        },
+        {
+          "label": "Vonster 图案样式",
+          "english": "Vonster Pattern Styles",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 181.33, 23.33],
+          "visible": [
+            [37.33, 31.33, 95.33, 12.0]
+          ]
+        },
+        {
+          "label": "图像效果",
+          "english": "Image Effects",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 181.33, 23.33],
+          "visible": [
+            [38.0, 54.0, 47.33, 12.0]
+          ]
+        },
+        {
+          "label": "按钮和翻转效果",
+          "english": "Buttons and Rollovers",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 72.0, 181.33, 23.33],
+          "visible": [
+            [37.33, 77.33, 84.0, 12.0]
+          ]
+        },
+        {
+          "label": "文字效果",
+          "english": "Type Effects",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 95.33, 181.33, 23.33],
+          "visible": [
+            [37.33, 100.67, 48.0, 12.0]
+          ]
+        },
+        {
+          "label": "斑点画笔的附属品",
+          "english": "Additive for Blob Brush",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 118.67, 181.33, 23.33],
+          "visible": [
+            [37.33, 124.0, 95.33, 12.0]
+          ]
+        },
+        {
+          "label": "涂抹效果",
+          "english": "Scribble Effects",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 142.0, 181.33, 23.33],
+          "visible": [
+            [37.33, 147.33, 48.0, 12.0]
+          ]
+        },
+        {
+          "label": "照亮样式",
+          "english": "Illuminate Styles",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 165.33, 181.33, 23.33],
+          "visible": [
+            [37.33, 171.33, 48.0, 12.0]
+          ]
+        },
+        {
+          "label": "纹理",
+          "english": "Textures",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 188.67, 181.33, 23.33],
+          "visible": [
+            [37.33, 194.0, 24.0, 11.33]
+          ]
+        },
+        {
+          "label": "艺术效果",
+          "english": "Artistic Effects",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 212.0, 181.33, 23.33],
+          "visible": [
+            [37.33, 217.33, 48.0, 12.0]
+          ]
+        },
+        {
+          "label": "附属品",
+          "english": "Additive",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 235.33, 181.33, 23.33],
+          "visible": [
+            [38.0, 241.33, 34.67, 11.33]
+          ]
+        },
+        {
+          "label": "霓虹效果",
+          "english": "Neon Effects",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 258.67, 181.33, 23.33],
+          "visible": [
+            [37.33, 264.0, 48.0, 12.0]
+          ]
+        },
+        {
+          "label": "用户定义",
+          "english": "User Defined",
+          "role": "submenu",
+          "id": null,
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 282.0, 181.33, 23.33],
+          "visible": [
+            [38.0, 288.0, 47.33, 11.33],
+            [166.0, 290.0, 4.0, 6.67]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 305.33, 181.33, 7.33],
+          "visible": [
+            [8.67, 308.67, 168.0, 0.67]
+          ]
+        },
+        {
+          "label": "其它库...",
+          "english": "Other Library...",
+          "role": "item",
+          "id": "ai:menu/Adobe Art Style Plugin Other libraries menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "O",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 312.67, 181.33, 23.33],
+          "visible": [
+            [37.33, 318.0, 62.0, 12.67]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-window-06"
+    },
+    "menu-window-07": {
+      "screenshot": "menu-window-07.png",
+      "label": "窗口 ▸ 画笔库",
+      "origin": [826.0, 1012.67],
+      "size": [180.0, 244.67],
+      "rows": [
+        {
+          "label": "Wacom 6D 画笔",
+          "english": "Wacom 6D Brushes",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 176.0, 23.33],
+          "visible": [
+            [37.33, 7.33, 90.67, 12.0],
+            [160.67, 9.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "图像画笔",
+          "english": "Image Brushes",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 176.0, 23.33],
+          "visible": [
+            [38.0, 30.67, 47.33, 12.0],
+            [160.67, 32.67, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "毛刷画笔",
+          "english": "Bristle Brush",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 176.0, 23.33],
+          "visible": [
+            [37.33, 54.0, 48.0, 12.0],
+            [160.67, 56.0, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "矢量包",
+          "english": "Vector Packs",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 72.0, 176.0, 23.33],
+          "visible": [
+            [37.33, 78.0, 36.0, 11.33],
+            [160.67, 79.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "箭头",
+          "english": "Arrows",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 95.33, 176.0, 23.33],
+          "visible": [
+            [37.33, 100.67, 24.0, 12.0],
+            [160.67, 102.67, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "艺术效果",
+          "english": "Artistic",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 118.67, 176.0, 23.33],
+          "visible": [
+            [37.33, 124.0, 48.0, 12.0],
+            [160.67, 126.0, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "装饰",
+          "english": "Decorative",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 142.0, 176.0, 23.33],
+          "visible": [
+            [37.33, 148.0, 24.0, 12.0],
+            [160.67, 149.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "边框",
+          "english": "Borders",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 165.33, 176.0, 23.33],
+          "visible": [
+            [37.33, 171.33, 24.0, 11.33],
+            [160.67, 172.67, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "用户定义",
+          "english": "User Defined",
+          "role": "submenu",
+          "id": null,
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 188.67, 176.0, 23.33],
+          "visible": [
+            [38.0, 194.67, 47.33, 11.33],
+            [160.67, 196.67, 4.0, 6.67]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 212.0, 176.0, 7.33],
+          "visible": [
+            [8.67, 215.33, 162.67, 0.67]
+          ]
+        },
+        {
+          "label": "其它库...",
+          "english": "Other Library...",
+          "role": "item",
+          "id": "ai:menu/AdobeBrushMgrUI Other libraries menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "O",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 219.33, 176.0, 23.33],
+          "visible": [
+            [37.33, 224.67, 62.0, 12.67]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-window-07"
+    },
+    "menu-window-07-01": {
+      "screenshot": "menu-window-07-01.png",
+      "label": "窗口 ▸ 画笔库 ▸ Wacom 6D 画笔",
+      "origin": [1002.0, 1012.67],
+      "size": [180.0, 27.33],
+      "rows": [
+        {
+          "label": "6d 艺术钢笔画笔",
+          "english": "6D Art Pen Brushes",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 176.0, 23.33],
+          "visible": [
+            [38.0, 7.33, 90.0, 12.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-window-07-01"
+    },
+    "menu-window-07-02": {
+      "screenshot": "menu-window-07-02.png",
+      "label": "窗口 ▸ 画笔库 ▸ 图像画笔",
+      "origin": [1002.0, 1036.0],
+      "size": [149.33, 27.33],
+      "rows": [
+        {
+          "label": "图像画笔库",
+          "english": "Image Brush Library",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 145.33, 23.33],
+          "visible": [
+            [38.0, 7.33, 59.33, 12.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-window-07-02"
+    },
+    "menu-window-07-03": {
+      "screenshot": "menu-window-07-03.png",
+      "label": "窗口 ▸ 画笔库 ▸ 毛刷画笔",
+      "origin": [1002.0, 1059.33],
+      "size": [149.33, 27.33],
+      "rows": [
+        {
+          "label": "毛刷画笔库",
+          "english": "Bristle Brush Library",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 145.33, 23.33],
+          "visible": [
+            [37.33, 7.33, 60.0, 12.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-window-07-03"
+    },
+    "menu-window-07-04": {
+      "screenshot": "menu-window-07-04.png",
+      "label": "窗口 ▸ 画笔库 ▸ 矢量包",
+      "origin": [1002.0, 1082.67],
+      "size": [173.33, 50.67],
+      "rows": [
+        {
+          "label": "手绘画笔矢量包",
+          "english": "Hand Drawn Brushes Vector Pack",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 169.33, 23.33],
+          "visible": [
+            [37.33, 7.33, 84.0, 12.67]
+          ]
+        },
+        {
+          "label": "颓废画笔矢量包",
+          "english": "Grunge Brushes Vector Pack",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 169.33, 23.33],
+          "visible": [
+            [37.33, 30.67, 84.0, 12.67]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-window-07-04"
+    },
+    "menu-window-07-05": {
+      "screenshot": "menu-window-07-05.png",
+      "label": "窗口 ▸ 画笔库 ▸ 箭头",
+      "origin": [1002.0, 1106.0],
+      "size": [142.67, 74.0],
+      "rows": [
+        {
+          "label": "图案箭头",
+          "english": "Pattern Arrows",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 138.67, 23.33],
+          "visible": [
+            [38.0, 7.33, 47.33, 12.0]
+          ]
+        },
+        {
+          "label": "箭头_标准",
+          "english": "Arrows Standard",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 138.67, 23.33],
+          "visible": [
+            [37.33, 30.67, 53.33, 14.0]
+          ]
+        },
+        {
+          "label": "箭头_特殊",
+          "english": "Arrows Special",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 138.67, 23.33],
+          "visible": [
+            [37.33, 54.0, 53.33, 14.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-window-07-05"
+    },
+    "menu-window-07-06": {
+      "screenshot": "menu-window-07-06.png",
+      "label": "窗口 ▸ 画笔库 ▸ 艺术效果",
+      "origin": [1002.0, 1129.33],
+      "size": [214.67, 144.0],
+      "rows": [
+        {
+          "label": "艺术效果_书法",
+          "english": "Artistic Calligraphic",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 210.67, 23.33],
+          "visible": [
+            [37.33, 7.33, 77.33, 14.0]
+          ]
+        },
+        {
+          "label": "艺术效果_卷轴笔",
+          "english": "Artistic Scroll Pen",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 210.67, 23.33],
+          "visible": [
+            [37.33, 30.67, 89.33, 14.0]
+          ]
+        },
+        {
+          "label": "艺术效果_水彩",
+          "english": "Artistic Watercolor",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 210.67, 23.33],
+          "visible": [
+            [37.33, 54.0, 77.33, 14.0]
+          ]
+        },
+        {
+          "label": "艺术效果_油墨",
+          "english": "Artistic Ink",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 72.0, 210.67, 23.33],
+          "visible": [
+            [37.33, 77.33, 77.33, 14.0]
+          ]
+        },
+        {
+          "label": "艺术效果_画笔",
+          "english": "Artistic Paintbrush",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 95.33, 210.67, 23.33],
+          "visible": [
+            [37.33, 100.67, 77.33, 14.0]
+          ]
+        },
+        {
+          "label": "艺术效果_粉笔炭笔铅笔",
+          "english": "Artistic Chalk Charcoal Pencil",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 118.67, 210.67, 23.33],
+          "visible": [
+            [37.33, 124.0, 125.33, 14.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-window-07-06"
+    },
+    "menu-window-07-07": {
+      "screenshot": "menu-window-07-07.png",
+      "label": "窗口 ▸ 画笔库 ▸ 装饰",
+      "origin": [1002.0, 1152.67],
+      "size": [221.33, 97.33],
+      "rows": [
+        {
+          "label": "典雅的卷曲和花形画笔组",
+          "english": "Elegant Curl and Floral Brush Set",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 217.33, 23.33],
+          "visible": [
+            [37.33, 7.33, 132.0, 12.0]
+          ]
+        },
+        {
+          "label": "装饰_散布",
+          "english": "Decorative Scatter",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 217.33, 23.33],
+          "visible": [
+            [37.33, 30.67, 53.33, 14.0]
+          ]
+        },
+        {
+          "label": "装饰_文本分隔线",
+          "english": "Decorative Text Dividers",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 217.33, 23.33],
+          "visible": [
+            [37.33, 54.0, 89.33, 14.0]
+          ]
+        },
+        {
+          "label": "装饰_横幅和封条",
+          "english": "Decorative Banners and Seals",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 72.0, 217.33, 23.33],
+          "visible": [
+            [37.33, 77.33, 89.33, 14.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-window-07-07"
+    },
+    "menu-window-07-08": {
+      "screenshot": "menu-window-07-08.png",
+      "label": "窗口 ▸ 画笔库 ▸ 边框",
+      "origin": [1002.0, 1176.0],
+      "size": [166.67, 167.33],
+      "rows": [
+        {
+          "label": "边框_几何图形",
+          "english": "Borders Geometric",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 162.67, 23.33],
+          "visible": [
+            [37.33, 8.0, 77.33, 13.33]
+          ]
+        },
+        {
+          "label": "边框_原始",
+          "english": "Borders Primitive",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 162.67, 23.33],
+          "visible": [
+            [37.33, 31.33, 53.33, 13.33]
+          ]
+        },
+        {
+          "label": "边框_新奇",
+          "english": "Borders Novelty",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 162.67, 23.33],
+          "visible": [
+            [37.33, 54.67, 53.33, 13.33]
+          ]
+        },
+        {
+          "label": "边框_框架",
+          "english": "Borders Frames",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 72.0, 162.67, 23.33],
+          "visible": [
+            [37.33, 77.33, 53.33, 14.0]
+          ]
+        },
+        {
+          "label": "边框_线条",
+          "english": "Borders Lines",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 95.33, 162.67, 23.33],
+          "visible": [
+            [37.33, 100.67, 53.33, 14.0]
+          ]
+        },
+        {
+          "label": "边框_虚线",
+          "english": "Borders Dashed",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 118.67, 162.67, 23.33],
+          "visible": [
+            [37.33, 124.67, 53.33, 13.33]
+          ]
+        },
+        {
+          "label": "边框_装饰",
+          "english": "Borders Decorative",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 142.0, 162.67, 23.33],
+          "visible": [
+            [37.33, 148.0, 53.33, 13.33]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-window-07-08"
+    },
+    "menu-window-08": {
+      "screenshot": "menu-window-08.png",
+      "label": "窗口 ▸ 符号库",
+      "origin": [826.0, 569.33],
+      "size": [179.33, 711.33],
+      "rows": [
+        {
+          "label": "3D 符号",
+          "english": "3D Symbols",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 175.33, 23.33],
+          "visible": [
+            [38.0, 7.33, 44.0, 12.0]
+          ]
+        },
+        {
+          "label": "Web 按钮和条形",
+          "english": "Web Buttons and Bars",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 175.33, 23.33],
+          "visible": [
+            [37.33, 30.67, 90.0, 12.0]
+          ]
+        },
+        {
+          "label": "传家宝",
+          "english": "Heirloom",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 175.33, 23.33],
+          "visible": [
+            [37.33, 54.67, 36.0, 11.33]
+          ]
+        },
+        {
+          "label": "原始",
+          "english": "Primitive",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 72.0, 175.33, 23.33],
+          "visible": [
+            [37.33, 78.0, 24.0, 11.33]
+          ]
+        },
+        {
+          "label": "图表",
+          "english": "Charts",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 95.33, 175.33, 23.33],
+          "visible": [
+            [38.0, 101.33, 23.33, 11.33]
+          ]
+        },
+        {
+          "label": "地图",
+          "english": "Maps",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 118.67, 175.33, 23.33],
+          "visible": [
+            [37.33, 124.67, 23.33, 11.33]
+          ]
+        },
+        {
+          "label": "复古",
+          "english": "Retro",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 142.0, 175.33, 23.33],
+          "visible": [
+            [37.33, 148.0, 24.0, 11.33]
+          ]
+        },
+        {
+          "label": "寿司",
+          "english": "Sushi",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 165.33, 175.33, 23.33],
+          "visible": [
+            [37.33, 171.33, 23.33, 10.67]
+          ]
+        },
+        {
+          "label": "庆祝",
+          "english": "Celebration",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 188.67, 175.33, 23.33],
+          "visible": [
+            [37.33, 194.67, 24.0, 11.33]
+          ]
+        },
+        {
+          "label": "徽标元素",
+          "english": "Logo Elements",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 212.0, 175.33, 23.33],
+          "visible": [
+            [37.33, 217.33, 48.0, 12.0]
+          ]
+        },
+        {
+          "label": "提基",
+          "english": "Tiki",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 235.33, 175.33, 23.33],
+          "visible": [
+            [37.33, 241.33, 24.0, 11.33]
+          ]
+        },
+        {
+          "label": "时尚",
+          "english": "Fashion",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 258.67, 175.33, 23.33],
+          "visible": [
+            [37.33, 264.67, 23.33, 11.33]
+          ]
+        },
+        {
+          "label": "毛发和毛皮",
+          "english": "Hair and Fur",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 282.0, 175.33, 23.33],
+          "visible": [
+            [37.33, 288.0, 60.0, 11.33]
+          ]
+        },
+        {
+          "label": "污点矢量包",
+          "english": "Grime Vector Pack",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 305.33, 175.33, 23.33],
+          "visible": [
+            [37.33, 311.33, 60.0, 11.33]
+          ]
+        },
+        {
+          "label": "点状图案矢量包",
+          "english": "Dot Pattern Vector Pack",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 328.67, 175.33, 23.33],
+          "visible": [
+            [37.33, 334.67, 84.0, 11.33]
+          ]
+        },
+        {
+          "label": "照亮丝带",
+          "english": "Illuminate Ribbons",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 352.0, 175.33, 23.33],
+          "visible": [
+            [37.33, 358.0, 48.0, 11.33]
+          ]
+        },
+        {
+          "label": "照亮流程图",
+          "english": "Illuminate Flow Charts",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 375.33, 175.33, 23.33],
+          "visible": [
+            [37.33, 381.33, 59.33, 11.33]
+          ]
+        },
+        {
+          "label": "照亮组织结构图",
+          "english": "Illuminate Org Charts",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 398.67, 175.33, 23.33],
+          "visible": [
+            [37.33, 404.0, 83.33, 12.0]
+          ]
+        },
+        {
+          "label": "疯狂科学",
+          "english": "Mad Science",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 422.0, 175.33, 23.33],
+          "visible": [
+            [37.33, 428.0, 48.0, 11.33]
+          ]
+        },
+        {
+          "label": "移动",
+          "english": "Mobile",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 445.33, 175.33, 23.33],
+          "visible": [
+            [37.33, 451.33, 24.0, 12.0]
+          ]
+        },
+        {
+          "label": "箭头",
+          "english": "Arrows",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 468.67, 175.33, 23.33],
+          "visible": [
+            [37.33, 474.0, 24.0, 12.0]
+          ]
+        },
+        {
+          "label": "绚丽矢量包",
+          "english": "Florid Vector Pack",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 492.0, 175.33, 23.33],
+          "visible": [
+            [37.33, 498.0, 60.0, 11.33]
+          ]
+        },
+        {
+          "label": "网页图标",
+          "english": "Web Icons",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 515.33, 175.33, 23.33],
+          "visible": [
+            [38.0, 521.33, 47.33, 11.33]
+          ]
+        },
+        {
+          "label": "自然",
+          "english": "Nature",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 538.67, 175.33, 23.33],
+          "visible": [
+            [38.67, 544.67, 22.67, 11.33]
+          ]
+        },
+        {
+          "label": "至尊矢量包",
+          "english": "Regal Vector Pack",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 562.0, 175.33, 23.33],
+          "visible": [
+            [37.33, 568.0, 60.0, 11.33]
+          ]
+        },
+        {
+          "label": "艺术纹理",
+          "english": "Artistic Textures",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 585.33, 175.33, 23.33],
+          "visible": [
+            [37.33, 590.67, 48.0, 12.0]
+          ]
+        },
+        {
+          "label": "花朵",
+          "english": "Flowers",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 608.67, 175.33, 23.33],
+          "visible": [
+            [37.33, 614.0, 24.0, 12.0]
+          ]
+        },
+        {
+          "label": "通讯",
+          "english": "Communication",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 632.0, 175.33, 23.33],
+          "visible": [
+            [37.33, 638.0, 24.0, 11.33]
+          ]
+        },
+        {
+          "label": "用户定义",
+          "english": "User Defined",
+          "role": "submenu",
+          "id": null,
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 655.33, 175.33, 23.33],
+          "visible": [
+            [38.0, 661.33, 47.33, 11.33],
+            [160.0, 663.33, 4.0, 6.67]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 678.67, 175.33, 7.33],
+          "visible": [
+            [8.67, 682.0, 162.0, 0.67]
+          ]
+        },
+        {
+          "label": "其它库...",
+          "english": "Other Library...",
+          "role": "item",
+          "id": "ai:menu/Adobe Symbol Palette Plugin Other libraries menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "O",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 686.0, 175.33, 23.33],
+          "visible": [
+            [37.33, 691.33, 62.0, 12.67]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-window-08"
+    },
+    "menu-window-09": {
+      "screenshot": "menu-window-09.png",
+      "label": "窗口 ▸ 色板库",
+      "origin": [826.0, 756.0],
+      "size": [184.67, 548.0],
+      "rows": [
+        {
+          "label": "VisiBone2",
+          "english": "VisiBone2",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 180.67, 23.33],
+          "visible": [
+            [37.33, 8.67, 56.0, 9.33]
+          ]
+        },
+        {
+          "label": "Web",
+          "english": "Web",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 180.67, 23.33],
+          "visible": [
+            [37.33, 32.0, 26.67, 9.33]
+          ]
+        },
+        {
+          "label": "中性",
+          "english": "Neutral",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 180.67, 23.33],
+          "visible": [
+            [38.0, 54.67, 23.33, 11.33]
+          ]
+        },
+        {
+          "label": "儿童物品",
+          "english": "Kids Stuff",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 72.0, 180.67, 23.33],
+          "visible": [
+            [37.33, 77.33, 47.33, 12.0]
+          ]
+        },
+        {
+          "label": "公司",
+          "english": "Corporate",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 95.33, 180.67, 23.33],
+          "visible": [
+            [37.33, 102.0, 23.33, 10.67]
+          ]
+        },
+        {
+          "label": "图案",
+          "english": "Patterns",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 118.67, 180.67, 23.33],
+          "visible": [
+            [38.0, 124.67, 23.33, 11.33],
+            [165.33, 126.0, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "大地色调",
+          "english": "Earthtone",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 142.0, 180.67, 23.33],
+          "visible": [
+            [37.33, 147.33, 47.33, 12.0]
+          ]
+        },
+        {
+          "label": "庆祝",
+          "english": "Celebration",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 165.33, 180.67, 23.33],
+          "visible": [
+            [37.33, 171.33, 24.0, 11.33]
+          ]
+        },
+        {
+          "label": "渐变",
+          "english": "Gradients",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 188.67, 180.67, 23.33],
+          "visible": [
+            [37.33, 194.67, 24.0, 11.33],
+            [165.33, 196.0, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "科学",
+          "english": "Scientific",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 212.0, 180.67, 23.33],
+          "visible": [
+            [37.33, 218.0, 24.0, 11.33],
+            [165.33, 219.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "系统 (Macintosh)",
+          "english": "System (Macintosh)",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 235.33, 180.67, 23.33],
+          "visible": [
+            [37.33, 240.67, 94.67, 12.67]
+          ]
+        },
+        {
+          "label": "系统 (Windows)",
+          "english": "System (Windows)",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 258.67, 180.67, 23.33],
+          "visible": [
+            [37.33, 264.0, 87.33, 12.67]
+          ]
+        },
+        {
+          "label": "纺织品",
+          "english": "Textiles",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 282.0, 180.67, 23.33],
+          "visible": [
+            [37.33, 288.0, 35.33, 11.33]
+          ]
+        },
+        {
+          "label": "肤色",
+          "english": "Skintones",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 305.33, 180.67, 23.33],
+          "visible": [
+            [37.33, 310.67, 24.0, 12.0]
+          ]
+        },
+        {
+          "label": "自然",
+          "english": "Nature",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 328.67, 180.67, 23.33],
+          "visible": [
+            [38.67, 334.67, 22.67, 11.33],
+            [165.33, 336.0, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "色标簿",
+          "english": "Color Books",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 352.0, 180.67, 23.33],
+          "visible": [
+            [37.33, 357.33, 36.0, 12.0],
+            [165.33, 359.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "艺术史",
+          "english": "Art History",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 375.33, 180.67, 23.33],
+          "visible": [
+            [37.33, 380.67, 36.0, 12.0],
+            [165.33, 382.67, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "金属",
+          "english": "Metal",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 398.67, 180.67, 23.33],
+          "visible": [
+            [37.33, 404.67, 24.0, 11.33]
+          ]
+        },
+        {
+          "label": "颜色属性",
+          "english": "Color Properties",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 422.0, 180.67, 23.33],
+          "visible": [
+            [37.33, 427.33, 48.0, 12.0],
+            [165.33, 429.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "食品",
+          "english": "Foods",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 445.33, 180.67, 23.33],
+          "visible": [
+            [37.33, 451.33, 23.33, 11.33],
+            [165.33, 452.67, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "默认色板",
+          "english": "Default Swatches",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 468.67, 180.67, 23.33],
+          "visible": [
+            [37.33, 474.0, 48.0, 12.0],
+            [165.33, 476.0, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "用户定义",
+          "english": "User Defined",
+          "role": "submenu",
+          "id": null,
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 492.0, 180.67, 23.33],
+          "visible": [
+            [38.0, 498.0, 47.33, 11.33],
+            [165.33, 500.0, 4.0, 6.67]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 515.33, 180.67, 7.33],
+          "visible": [
+            [8.67, 518.67, 167.33, 0.67]
+          ]
+        },
+        {
+          "label": "其它库...",
+          "english": "Other Library...",
+          "role": "item",
+          "id": "ai:menu/AdobeSwatch_ Other libraries menu item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "O",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 522.67, 180.67, 23.33],
+          "visible": [
+            [37.33, 528.0, 62.0, 12.67]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-window-09"
+    },
+    "menu-window-09-01": {
+      "screenshot": "menu-window-09-01.png",
+      "label": "窗口 ▸ 色板库 ▸ 图案",
+      "origin": [1006.67, 872.67],
+      "size": [137.33, 74.0],
+      "rows": [
+        {
+          "label": "基本图形",
+          "english": "Basic Graphics",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 133.33, 23.33],
+          "visible": [
+            [37.33, 8.0, 48.0, 12.0],
+            [118.0, 9.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "自然",
+          "english": "Nature",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 133.33, 23.33],
+          "visible": [
+            [38.67, 31.33, 22.67, 11.33],
+            [118.0, 32.67, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "装饰",
+          "english": "Decorative",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 133.33, 23.33],
+          "visible": [
+            [37.33, 54.67, 24.0, 12.0],
+            [118.0, 56.0, 4.0, 8.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-window-09-01"
+    },
+    "menu-window-09-01-01": {
+      "screenshot": "menu-window-09-01-01.png",
+      "label": "窗口 ▸ 色板库 ▸ 图案 ▸ 基本图形",
+      "origin": [1140.0, 872.67],
+      "size": [166.67, 74.0],
+      "rows": [
+        {
+          "label": "基本图形_点",
+          "english": "Basic Graphics Dots",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 162.67, 23.33],
+          "visible": [
+            [37.33, 8.0, 65.33, 13.33]
+          ]
+        },
+        {
+          "label": "基本图形_纹理",
+          "english": "Basic Graphics Textures",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 162.67, 23.33],
+          "visible": [
+            [37.33, 30.67, 77.33, 14.0]
+          ]
+        },
+        {
+          "label": "基本图形_线条",
+          "english": "Basic Graphics Lines",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 162.67, 23.33],
+          "visible": [
+            [37.33, 54.0, 77.33, 14.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-window-09-01-01"
+    },
+    "menu-window-09-01-02": {
+      "screenshot": "menu-window-09-01-02.png",
+      "label": "窗口 ▸ 色板库 ▸ 图案 ▸ 自然",
+      "origin": [1140.0, 896.0],
+      "size": [154.67, 50.67],
+      "rows": [
+        {
+          "label": "自然_动物皮",
+          "english": "Nature Animal Skins",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 150.67, 23.33],
+          "visible": [
+            [38.67, 8.0, 64.0, 13.33]
+          ]
+        },
+        {
+          "label": "自然_叶子",
+          "english": "Nature Foliage",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 150.67, 23.33],
+          "visible": [
+            [38.67, 31.33, 52.0, 13.33]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-window-09-01-02"
+    },
+    "menu-window-09-01-03": {
+      "screenshot": "menu-window-09-01-03.png",
+      "label": "窗口 ▸ 色板库 ▸ 图案 ▸ 装饰",
+      "origin": [1140.0, 919.33],
+      "size": [160.67, 50.67],
+      "rows": [
+        {
+          "label": "Vonster 图案",
+          "english": "Vonster Patterns",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 156.67, 23.33],
+          "visible": [
+            [37.33, 8.0, 71.33, 11.33]
+          ]
+        },
+        {
+          "label": "装饰旧版",
+          "english": "Decorative Legacy",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 156.67, 23.33],
+          "visible": [
+            [37.33, 31.33, 48.0, 12.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-window-09-01-03"
+    },
+    "menu-window-09-02": {
+      "screenshot": "menu-window-09-02.png",
+      "label": "窗口 ▸ 色板库 ▸ 渐变",
+      "origin": [1006.67, 942.67],
+      "size": [149.33, 494.0],
+      "rows": [
+        {
+          "label": "中性色",
+          "english": "Neutrals",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 145.33, 23.33],
+          "visible": [
+            [38.0, 7.33, 35.33, 12.0]
+          ]
+        },
+        {
+          "label": "叶子",
+          "english": "Foliage",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 145.33, 23.33],
+          "visible": [
+            [38.0, 31.33, 23.33, 11.33]
+          ]
+        },
+        {
+          "label": "大地色调",
+          "english": "Earthtones",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 145.33, 23.33],
+          "visible": [
+            [37.33, 54.0, 47.33, 12.0]
+          ]
+        },
+        {
+          "label": "天空",
+          "english": "Sky",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 72.0, 145.33, 23.33],
+          "visible": [
+            [37.33, 78.0, 24.0, 11.33]
+          ]
+        },
+        {
+          "label": "季节",
+          "english": "Seasons",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 95.33, 145.33, 23.33],
+          "visible": [
+            [37.33, 101.33, 24.0, 11.33]
+          ]
+        },
+        {
+          "label": "明亮",
+          "english": "Brights",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 118.67, 145.33, 23.33],
+          "visible": [
+            [38.0, 124.67, 23.33, 11.33]
+          ]
+        },
+        {
+          "label": "晕影",
+          "english": "Vignettes",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 142.0, 145.33, 23.33],
+          "visible": [
+            [37.33, 148.0, 24.0, 12.0]
+          ]
+        },
+        {
+          "label": "木质",
+          "english": "Wood",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 165.33, 145.33, 23.33],
+          "visible": [
+            [37.33, 171.33, 24.0, 11.33]
+          ]
+        },
+        {
+          "label": "水",
+          "english": "Water",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 188.67, 145.33, 23.33],
+          "visible": [
+            [37.33, 194.67, 12.0, 10.67]
+          ]
+        },
+        {
+          "label": "水果和蔬菜",
+          "english": "Fruits and Vegetables",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 212.0, 145.33, 23.33],
+          "visible": [
+            [37.33, 218.0, 60.0, 12.0]
+          ]
+        },
+        {
+          "label": "淡色和暗色",
+          "english": "Tints and Shades",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 235.33, 145.33, 23.33],
+          "visible": [
+            [37.33, 240.67, 60.0, 12.0]
+          ]
+        },
+        {
+          "label": "渐隐",
+          "english": "Fades",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 258.67, 145.33, 23.33],
+          "visible": [
+            [37.33, 264.67, 24.0, 12.0]
+          ]
+        },
+        {
+          "label": "玉石和珠宝",
+          "english": "Gems and Jewels",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 282.0, 145.33, 23.33],
+          "visible": [
+            [37.33, 287.33, 60.0, 12.67]
+          ]
+        },
+        {
+          "label": "石头和砖块",
+          "english": "Stone and Brick",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 305.33, 145.33, 23.33],
+          "visible": [
+            [37.33, 311.33, 60.0, 12.0]
+          ]
+        },
+        {
+          "label": "简单径向",
+          "english": "Simple Radial",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 328.67, 145.33, 23.33],
+          "visible": [
+            [37.33, 334.67, 47.33, 11.33]
+          ]
+        },
+        {
+          "label": "肤色",
+          "english": "Skintones",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 352.0, 145.33, 23.33],
+          "visible": [
+            [37.33, 357.33, 24.0, 12.0]
+          ]
+        },
+        {
+          "label": "色彩调和",
+          "english": "Color Harmonies",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 375.33, 145.33, 23.33],
+          "visible": [
+            [37.33, 380.67, 47.33, 12.0]
+          ]
+        },
+        {
+          "label": "色谱",
+          "english": "Spectrums",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 398.67, 145.33, 23.33],
+          "visible": [
+            [37.33, 404.0, 24.0, 12.0]
+          ]
+        },
+        {
+          "label": "蜡笔",
+          "english": "Pastels",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 422.0, 145.33, 23.33],
+          "visible": [
+            [37.33, 427.33, 24.0, 12.0]
+          ]
+        },
+        {
+          "label": "金属",
+          "english": "Metals",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 445.33, 145.33, 23.33],
+          "visible": [
+            [37.33, 451.33, 24.0, 11.33]
+          ]
+        },
+        {
+          "label": "颜色组合",
+          "english": "Color Combinations",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 468.67, 145.33, 23.33],
+          "visible": [
+            [37.33, 474.0, 48.0, 12.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-window-09-02"
+    },
+    "menu-window-09-03": {
+      "screenshot": "menu-window-09-03.png",
+      "label": "窗口 ▸ 色板库 ▸ 科学",
+      "origin": [1006.67, 966.0],
+      "size": [149.33, 120.67],
+      "rows": [
+        {
+          "label": "三色组合",
+          "english": "Triadic",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 145.33, 23.33],
+          "visible": [
+            [37.33, 7.33, 48.0, 12.0]
+          ]
+        },
+        {
+          "label": "互补色",
+          "english": "Complementary",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 145.33, 23.33],
+          "visible": [
+            [37.33, 30.67, 36.0, 12.67]
+          ]
+        },
+        {
+          "label": "分裂互补色",
+          "english": "Split Complementary",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 145.33, 23.33],
+          "visible": [
+            [37.33, 54.0, 60.0, 12.67]
+          ]
+        },
+        {
+          "label": "四色组合",
+          "english": "Tetradic",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 72.0, 145.33, 23.33],
+          "visible": [
+            [38.0, 77.33, 47.33, 12.0]
+          ]
+        },
+        {
+          "label": "近似色",
+          "english": "Analogous",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 95.33, 145.33, 23.33],
+          "visible": [
+            [37.33, 100.67, 36.0, 12.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-window-09-03"
+    },
+    "menu-window-09-04": {
+      "screenshot": "menu-window-09-04.png",
+      "label": "窗口 ▸ 色板库 ▸ 自然",
+      "origin": [1006.67, 1082.67],
+      "size": [149.33, 144.0],
+      "rows": [
+        {
+          "label": "叶子",
+          "english": "Foliage",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 145.33, 23.33],
+          "visible": [
+            [38.0, 8.0, 23.33, 11.33]
+          ]
+        },
+        {
+          "label": "季节",
+          "english": "Seasons",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 145.33, 23.33],
+          "visible": [
+            [37.33, 31.33, 24.0, 11.33]
+          ]
+        },
+        {
+          "label": "海滩",
+          "english": "Beach",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 145.33, 23.33],
+          "visible": [
+            [37.33, 54.67, 24.0, 11.33]
+          ]
+        },
+        {
+          "label": "石头和砖块",
+          "english": "Stone and Brick",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 72.0, 145.33, 23.33],
+          "visible": [
+            [37.33, 78.0, 60.0, 12.0]
+          ]
+        },
+        {
+          "label": "花朵",
+          "english": "Flowers",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 95.33, 145.33, 23.33],
+          "visible": [
+            [37.33, 100.67, 24.0, 12.0]
+          ]
+        },
+        {
+          "label": "风景",
+          "english": "Landscape",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 118.67, 145.33, 23.33],
+          "visible": [
+            [37.33, 125.33, 24.0, 10.67]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-window-09-04"
+    },
+    "menu-window-09-05": {
+      "screenshot": "menu-window-09-05.png",
+      "label": "窗口 ▸ 色板库 ▸ 色标簿",
+      "origin": [1006.67, 1106.0],
+      "size": [234.0, 330.67],
+      "rows": [
+        {
+          "label": "ANPA Color",
+          "english": "ANPA Color",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 230.0, 23.33],
+          "visible": [
+            [37.33, 8.67, 68.67, 9.33]
+          ]
+        },
+        {
+          "label": "DIC Color Guide",
+          "english": "DIC Color Guide",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 230.0, 23.33],
+          "visible": [
+            [38.0, 32.0, 91.33, 9.33]
+          ]
+        },
+        {
+          "label": "FOCOLTONE",
+          "english": "FOCOLTONE",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 230.0, 23.33],
+          "visible": [
+            [38.0, 55.33, 73.33, 9.33]
+          ]
+        },
+        {
+          "label": "HKS E",
+          "english": "HKS E",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 72.0, 230.0, 23.33],
+          "visible": [
+            [38.0, 78.67, 32.67, 9.33]
+          ]
+        },
+        {
+          "label": "HKS E Process",
+          "english": "HKS E Process",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 95.33, 230.0, 23.33],
+          "visible": [
+            [38.0, 102.0, 78.67, 9.33]
+          ]
+        },
+        {
+          "label": "HKS K",
+          "english": "HKS K",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 118.67, 230.0, 23.33],
+          "visible": [
+            [38.0, 125.33, 33.33, 9.33]
+          ]
+        },
+        {
+          "label": "HKS K Process",
+          "english": "HKS K Process",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 142.0, 230.0, 23.33],
+          "visible": [
+            [38.0, 148.67, 79.33, 9.33]
+          ]
+        },
+        {
+          "label": "HKS N",
+          "english": "HKS N",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 165.33, 230.0, 23.33],
+          "visible": [
+            [38.0, 172.0, 35.33, 9.33]
+          ]
+        },
+        {
+          "label": "HKS N Process",
+          "english": "HKS N Process",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 188.67, 230.0, 23.33],
+          "visible": [
+            [38.0, 195.33, 82.0, 9.33]
+          ]
+        },
+        {
+          "label": "HKS Z",
+          "english": "HKS Z",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 212.0, 230.0, 23.33],
+          "visible": [
+            [38.0, 218.67, 33.33, 9.33]
+          ]
+        },
+        {
+          "label": "HKS Z Process",
+          "english": "HKS Z Process",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 235.33, 230.0, 23.33],
+          "visible": [
+            [38.0, 242.0, 79.33, 9.33]
+          ]
+        },
+        {
+          "label": "TOYO 94 COLOR FINDER",
+          "english": "TOYO 94 COLOR FINDER",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 258.67, 230.0, 23.33],
+          "visible": [
+            [37.33, 265.33, 144.67, 9.33]
+          ]
+        },
+        {
+          "label": "TOYO Color Finder",
+          "english": "TOYO Color Finder",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 282.0, 230.0, 23.33],
+          "visible": [
+            [37.33, 288.67, 108.0, 9.33]
+          ]
+        },
+        {
+          "label": "TRUMATCH",
+          "english": "TRUMATCH",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 305.33, 230.0, 23.33],
+          "visible": [
+            [37.33, 312.0, 67.33, 9.33]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-window-09-05"
+    },
+    "menu-window-09-06": {
+      "screenshot": "menu-window-09-06.png",
+      "label": "窗口 ▸ 色板库 ▸ 艺术史",
+      "origin": [1006.67, 1129.33],
+      "size": [185.33, 190.67],
+      "rows": [
+        {
+          "label": "中世纪风格",
+          "english": "Medieval",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 181.33, 23.33],
+          "visible": [
+            [38.0, 8.0, 59.33, 11.33]
+          ]
+        },
+        {
+          "label": "俄国海报艺术风格",
+          "english": "Russian Poster Art",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 181.33, 23.33],
+          "visible": [
+            [37.33, 30.67, 96.0, 12.0]
+          ]
+        },
+        {
+          "label": "印象派风格",
+          "english": "Impressionism",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 181.33, 23.33],
+          "visible": [
+            [37.33, 54.67, 60.0, 11.33]
+          ]
+        },
+        {
+          "label": "史前风格",
+          "english": "Prehistoric",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 72.0, 181.33, 23.33],
+          "visible": [
+            [37.33, 78.0, 48.0, 11.33]
+          ]
+        },
+        {
+          "label": "巴洛克风格",
+          "english": "Baroque",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 95.33, 181.33, 23.33],
+          "visible": [
+            [38.0, 100.67, 59.33, 12.0]
+          ]
+        },
+        {
+          "label": "文艺复兴风格",
+          "english": "Renaissance",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 118.67, 181.33, 23.33],
+          "visible": [
+            [37.33, 124.0, 72.0, 12.0]
+          ]
+        },
+        {
+          "label": "流行艺术风格",
+          "english": "Pop Art",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 142.0, 181.33, 23.33],
+          "visible": [
+            [37.33, 147.33, 72.0, 12.0]
+          ]
+        },
+        {
+          "label": "远古风格",
+          "english": "Ancient",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 165.33, 181.33, 23.33],
+          "visible": [
+            [37.33, 171.33, 48.0, 11.33]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-window-09-06"
+    },
+    "menu-window-09-07": {
+      "screenshot": "menu-window-09-07.png",
+      "label": "窗口 ▸ 色板库 ▸ 颜色属性",
+      "origin": [1006.67, 1176.0],
+      "size": [137.33, 190.67],
+      "rows": [
+        {
+          "label": "不饱和色",
+          "english": "Desaturated",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 133.33, 23.33],
+          "visible": [
+            [37.33, 7.33, 48.0, 12.0]
+          ]
+        },
+        {
+          "label": "亮色",
+          "english": "Bright",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 133.33, 23.33],
+          "visible": [
+            [37.33, 30.67, 24.0, 12.0]
+          ]
+        },
+        {
+          "label": "冷色",
+          "english": "Cool",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 133.33, 23.33],
+          "visible": [
+            [37.33, 54.0, 24.0, 12.0]
+          ]
+        },
+        {
+          "label": "暖色",
+          "english": "Warm",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 72.0, 133.33, 23.33],
+          "visible": [
+            [37.33, 77.33, 24.0, 12.0]
+          ]
+        },
+        {
+          "label": "暗色",
+          "english": "Dark",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 95.33, 133.33, 23.33],
+          "visible": [
+            [38.0, 100.67, 23.33, 12.0]
+          ]
+        },
+        {
+          "label": "柔和色",
+          "english": "Muted",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 118.67, 133.33, 23.33],
+          "visible": [
+            [37.33, 124.0, 36.0, 12.67]
+          ]
+        },
+        {
+          "label": "浅色",
+          "english": "Light",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 142.0, 133.33, 23.33],
+          "visible": [
+            [37.33, 147.33, 24.0, 12.0]
+          ]
+        },
+        {
+          "label": "饱和色",
+          "english": "Saturated",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 165.33, 133.33, 23.33],
+          "visible": [
+            [37.33, 170.67, 36.0, 12.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-window-09-07"
+    },
+    "menu-window-09-08": {
+      "screenshot": "menu-window-09-08.png",
+      "label": "窗口 ▸ 色板库 ▸ 食品",
+      "origin": [1006.67, 1199.33],
+      "size": [125.33, 120.67],
+      "rows": [
+        {
+          "label": "冰淇淋",
+          "english": "Ice Cream",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 121.33, 23.33],
+          "visible": [
+            [37.33, 8.0, 36.0, 11.33]
+          ]
+        },
+        {
+          "label": "水果",
+          "english": "Fruit",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 121.33, 23.33],
+          "visible": [
+            [37.33, 31.33, 24.0, 11.33]
+          ]
+        },
+        {
+          "label": "甜品",
+          "english": "Desserts",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 121.33, 23.33],
+          "visible": [
+            [37.33, 54.67, 23.33, 11.33]
+          ]
+        },
+        {
+          "label": "蔬菜",
+          "english": "Vegetables",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 72.0, 121.33, 23.33],
+          "visible": [
+            [37.33, 78.0, 24.0, 12.0]
+          ]
+        },
+        {
+          "label": "饮料",
+          "english": "Beverages",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 95.33, 121.33, 23.33],
+          "visible": [
+            [37.33, 101.33, 24.0, 11.33]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-window-09-08"
+    },
+    "menu-window-09-09": {
+      "screenshot": "menu-window-09-09.png",
+      "label": "窗口 ▸ 色板库 ▸ 默认色板",
+      "origin": [1006.67, 1222.67],
+      "size": [149.33, 120.67],
+      "rows": [
+        {
+          "label": "Web",
+          "english": "Web",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 145.33, 23.33],
+          "visible": [
+            [37.33, 8.67, 26.67, 9.33]
+          ]
+        },
+        {
+          "label": "基本 RGB",
+          "english": "Basic RGB",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 145.33, 23.33],
+          "visible": [
+            [37.33, 31.33, 51.33, 12.0]
+          ]
+        },
+        {
+          "label": "打印",
+          "english": "Print",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 145.33, 23.33],
+          "visible": [
+            [37.33, 54.67, 23.33, 10.67]
+          ]
+        },
+        {
+          "label": "视频和胶片",
+          "english": "Video and Film",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 72.0, 145.33, 23.33],
+          "visible": [
+            [37.33, 78.0, 60.0, 12.0]
+          ]
+        },
+        {
+          "label": "设备",
+          "english": "Devices",
+          "role": "item",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 95.33, 145.33, 23.33],
+          "visible": [
+            [37.33, 101.33, 24.0, 11.33]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-window-09-09"
+    }
+  },
+  "cases": [
+    {
+      "id": "AI-MENUWINDOW-001",
+      "covers": [
+        "ai:menu/newwindow",
+        "ai:menu/Browse Add-Ons Menu",
+        "ai:menu/#-2147483223",
+        "ai:menu/#-2147483547",
+        "ai:menu/drover control palette plugin",
+        "ai:menu/#-2147483391",
+        "ai:menu/Adobe 3D Panel",
+        "ai:menu/CSS Menu Item",
+        "ai:menu/ReTypeWindowMenu",
+        "ai:menu/Adobe SVG Interactivity Palette",
+        "ai:menu/internal palettes posing as plug-in menus-info",
+        "ai:menu/Adobe Separation Preview Panel",
+        "ai:menu/Adobe Action Palette",
+        "ai:menu/Adobe History Panel Menu Item",
+        "ai:menu/AdobeTransformObjects1",
+        "ai:menu/Adobe Variables Palette Menu Item",
+        "ai:menu/Adobe Vectorize Panel",
+        "ai:menu/AdobeLayerPalette1",
+        "ai:menu/Adobe Style Palette",
+        "ai:menu/Adobe Pattern Panel Toggle",
+        "ai:menu/Style Palette",
+        "ai:menu/AdobeAlignObjects2",
+        "ai:menu/AdobeNavigator",
+        "ai:menu/Adobe Property Palette",
+        "ai:menu/Adobe CSXS Extension com.adobe.DesignLibraries.angularLibraries",
+        "ai:menu/Adobe Flattening Preview",
+        "ai:menu/Adobe Stroke Palette",
+        "ai:menu/DocInfo1",
+        "ai:menu/Adobe Vector Edge Panel",
+        "ai:menu/Adobe Commenting Palette",
+        "ai:menu/Adobe Gradient Palette",
+        "ai:menu/Adobe Version History File Menu Item",
+        "ai:menu/internal palettes posing as plug-in menus-attributes",
+        "ai:menu/Adobe Artboard Palette",
+        "ai:menu/Adobe BrushManager Menu Item",
+        "ai:menu/Adobe Symbol Palette",
+        "ai:menu/Adobe Swatches Menu Item",
+        "ai:menu/Adobe SmartExport Panel Menu Item",
+        "ai:menu/AdobePathfinderPalette1",
+        "ai:menu/Adobe Transparency Palette Menu Item",
+        "ai:menu/Adobe LinkPalette Menu Item",
+        "ai:menu/Adobe Color Palette",
+        "ai:menu/Adobe Harmony Palette",
+        "ai:menu/AI Magic Wand"
+      ],
+      "before": "未选图稿",
+      "action": "单击菜单栏 窗口 (496.67, 16.67)",
+      "result": "外框 362 × 1308。共 54 行，灰显 2 行。",
+      "state": "menu-window",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUWINDOW-002",
+      "covers": [
+        "ai:menu/cascade",
+        "ai:menu/tile",
+        "ai:menu/floatInWindow",
+        "ai:menu/floatAllInWindows",
+        "ai:menu/consolidateAllWindows"
+      ],
+      "before": "未选图稿，窗口 已打开",
+      "action": "在父菜单内移到 排列 (348, 44)，悬停约 0.56 秒后检查",
+      "result": "外框 202 × 128。共 5 行，灰显 3 行。",
+      "state": "menu-window-01",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUWINDOW-003",
+      "covers": [
+        "ai:menu/Adobe Reset Workspace",
+        "ai:menu/Adobe New Workspace",
+        "ai:menu/Adobe Manage Workspace"
+      ],
+      "before": "未选图稿，窗口 已打开",
+      "action": "在父菜单内移到 工作区 (348, 90.67)，悬停约 0.56 秒后检查",
+      "result": "外框 174 × 376。共 15 行，灰显 0 行。",
+      "state": "menu-window-02",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUWINDOW-004",
+      "covers": [
+        "ai:menu/Adobe Basic Toolbar Menu",
+        "ai:menu/Adobe Quick Toolbar Menu",
+        "ai:menu/Adobe Advanced Toolbar Menu",
+        "ai:menu/New Tools Panel",
+        "ai:menu/Manage Tools Panel"
+      ],
+      "before": "未选图稿，窗口 已打开",
+      "action": "在父菜单内移到 工具栏 (348, 175.33)，悬停约 0.56 秒后检查",
+      "result": "外框 175.33 × 128。共 5 行，灰显 0 行。",
+      "state": "menu-window-04",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUWINDOW-005",
+      "covers": [
+        "ai:menu/internal palettes posing as plug-in menus-opentype",
+        "ai:menu/ReflowWindowMenu",
+        "ai:menu/internal palettes posing as plug-in menus-tab",
+        "ai:menu/alternate glyph palette plugin 2",
+        "ai:menu/internal palettes posing as plug-in menus-character",
+        "ai:menu/Character Styles",
+        "ai:menu/internal palettes posing as plug-in menus-paragraph",
+        "ai:menu/Adobe Paragraph Styles Palette"
+      ],
+      "before": "未选图稿，窗口 已打开",
+      "action": "在父菜单内移到 文字 (348, 766)，悬停约 0.56 秒后检查",
+      "result": "外框 279.33 × 190.67。共 8 行，灰显 0 行。",
+      "state": "menu-window-05",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUWINDOW-006",
+      "covers": [
+        "ai:menu/Adobe Art Style Plugin Other libraries menu item"
+      ],
+      "before": "未选图稿，窗口 已打开",
+      "action": "在父菜单内移到 图形样式库 (348, 1193.33)，悬停约 0.56 秒后检查",
+      "result": "外框 185.33 × 338。共 14 行，灰显 1 行。",
+      "state": "menu-window-06",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUWINDOW-007",
+      "covers": [
+        "ai:menu/AdobeBrushMgrUI Other libraries menu item"
+      ],
+      "before": "未选图稿，窗口 已打开",
+      "action": "在父菜单内移到 画笔库 (348, 1216.67)，悬停约 0.56 秒后检查",
+      "result": "外框 180 × 244.67。共 10 行，灰显 1 行。",
+      "state": "menu-window-07",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUWINDOW-008",
+      "covers": [],
+      "before": "未选图稿，窗口 ▸ 画笔库 已打开",
+      "action": "在父菜单内移到 Wacom 6D 画笔 (166, 13.33)，悬停约 0.56 秒后检查",
+      "result": "外框 180 × 27.33。共 1 行，灰显 0 行。本页为分组或动态项，没有单列静态命令 ID。",
+      "state": "menu-window-07-01",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUWINDOW-009",
+      "covers": [],
+      "before": "未选图稿，窗口 ▸ 画笔库 已打开",
+      "action": "在父菜单内移到 图像画笔 (166, 36.67)，悬停约 0.56 秒后检查",
+      "result": "外框 149.33 × 27.33。共 1 行，灰显 0 行。本页为分组或动态项，没有单列静态命令 ID。",
+      "state": "menu-window-07-02",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUWINDOW-010",
+      "covers": [],
+      "before": "未选图稿，窗口 ▸ 画笔库 已打开",
+      "action": "在父菜单内移到 毛刷画笔 (166, 60)，悬停约 0.56 秒后检查",
+      "result": "外框 149.33 × 27.33。共 1 行，灰显 0 行。本页为分组或动态项，没有单列静态命令 ID。",
+      "state": "menu-window-07-03",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUWINDOW-011",
+      "covers": [],
+      "before": "未选图稿，窗口 ▸ 画笔库 已打开",
+      "action": "在父菜单内移到 矢量包 (166, 83.33)，悬停约 0.56 秒后检查",
+      "result": "外框 173.33 × 50.67。共 2 行，灰显 0 行。本页为分组或动态项，没有单列静态命令 ID。",
+      "state": "menu-window-07-04",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUWINDOW-012",
+      "covers": [],
+      "before": "未选图稿，窗口 ▸ 画笔库 已打开",
+      "action": "在父菜单内移到 箭头 (166, 106.67)，悬停约 0.56 秒后检查",
+      "result": "外框 142.67 × 74。共 3 行，灰显 0 行。本页为分组或动态项，没有单列静态命令 ID。",
+      "state": "menu-window-07-05",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUWINDOW-013",
+      "covers": [],
+      "before": "未选图稿，窗口 ▸ 画笔库 已打开",
+      "action": "在父菜单内移到 艺术效果 (166, 130)，悬停约 0.56 秒后检查",
+      "result": "外框 214.67 × 144。共 6 行，灰显 0 行。本页为分组或动态项，没有单列静态命令 ID。",
+      "state": "menu-window-07-06",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUWINDOW-014",
+      "covers": [],
+      "before": "未选图稿，窗口 ▸ 画笔库 已打开",
+      "action": "在父菜单内移到 装饰 (166, 153.33)，悬停约 0.56 秒后检查",
+      "result": "外框 221.33 × 97.33。共 4 行，灰显 0 行。本页为分组或动态项，没有单列静态命令 ID。",
+      "state": "menu-window-07-07",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUWINDOW-015",
+      "covers": [],
+      "before": "未选图稿，窗口 ▸ 画笔库 已打开",
+      "action": "在父菜单内移到 边框 (166, 176.67)，悬停约 0.56 秒后检查",
+      "result": "外框 166.67 × 167.33。共 7 行，灰显 0 行。本页为分组或动态项，没有单列静态命令 ID。",
+      "state": "menu-window-07-08",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUWINDOW-016",
+      "covers": [
+        "ai:menu/Adobe Symbol Palette Plugin Other libraries menu item"
+      ],
+      "before": "未选图稿，窗口 已打开",
+      "action": "在父菜单内移到 符号库 (348, 1240)，悬停约 0.56 秒后检查",
+      "result": "外框 179.33 × 711.33。共 30 行，灰显 1 行。",
+      "state": "menu-window-08",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUWINDOW-017",
+      "covers": [
+        "ai:menu/AdobeSwatch_ Other libraries menu item"
+      ],
+      "before": "未选图稿，窗口 已打开",
+      "action": "在父菜单内移到 色板库 (348, 1263.33)，悬停约 0.56 秒后检查",
+      "result": "外框 184.67 × 548。共 23 行，灰显 1 行。",
+      "state": "menu-window-09",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUWINDOW-018",
+      "covers": [],
+      "before": "未选图稿，窗口 ▸ 色板库 已打开",
+      "action": "在父菜单内移到 图案 (170.67, 130)，悬停约 0.56 秒后检查",
+      "result": "外框 137.33 × 74。共 3 行，灰显 0 行。本页为分组或动态项，没有单列静态命令 ID。",
+      "state": "menu-window-09-01",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUWINDOW-019",
+      "covers": [],
+      "before": "未选图稿，窗口 ▸ 色板库 ▸ 图案 已打开",
+      "action": "在父菜单内移到 基本图形 (123.33, 13.33)，悬停约 0.56 秒后检查",
+      "result": "外框 166.67 × 74。共 3 行，灰显 0 行。本页为分组或动态项，没有单列静态命令 ID。",
+      "state": "menu-window-09-01-01",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUWINDOW-020",
+      "covers": [],
+      "before": "未选图稿，窗口 ▸ 色板库 ▸ 图案 已打开",
+      "action": "在父菜单内移到 自然 (123.33, 36.67)，悬停约 0.56 秒后检查",
+      "result": "外框 154.67 × 50.67。共 2 行，灰显 0 行。本页为分组或动态项，没有单列静态命令 ID。",
+      "state": "menu-window-09-01-02",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUWINDOW-021",
+      "covers": [],
+      "before": "未选图稿，窗口 ▸ 色板库 ▸ 图案 已打开",
+      "action": "在父菜单内移到 装饰 (123.33, 60)，悬停约 0.56 秒后检查",
+      "result": "外框 160.67 × 50.67。共 2 行，灰显 0 行。本页为分组或动态项，没有单列静态命令 ID。",
+      "state": "menu-window-09-01-03",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUWINDOW-022",
+      "covers": [],
+      "before": "未选图稿，窗口 ▸ 色板库 已打开",
+      "action": "在父菜单内移到 渐变 (170.67, 200)，悬停约 0.56 秒后检查",
+      "result": "外框 149.33 × 494。共 21 行，灰显 0 行。本页为分组或动态项，没有单列静态命令 ID。",
+      "state": "menu-window-09-02",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUWINDOW-023",
+      "covers": [],
+      "before": "未选图稿，窗口 ▸ 色板库 已打开",
+      "action": "在父菜单内移到 科学 (170.67, 223.33)，悬停约 0.56 秒后检查",
+      "result": "外框 149.33 × 120.67。共 5 行，灰显 0 行。本页为分组或动态项，没有单列静态命令 ID。",
+      "state": "menu-window-09-03",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUWINDOW-024",
+      "covers": [],
+      "before": "未选图稿，窗口 ▸ 色板库 已打开",
+      "action": "在父菜单内移到 自然 (170.67, 340)，悬停约 0.56 秒后检查",
+      "result": "外框 149.33 × 144。共 6 行，灰显 0 行。本页为分组或动态项，没有单列静态命令 ID。",
+      "state": "menu-window-09-04",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUWINDOW-025",
+      "covers": [],
+      "before": "未选图稿，窗口 ▸ 色板库 已打开",
+      "action": "在父菜单内移到 色标簿 (170.67, 363.33)，悬停约 0.56 秒后检查",
+      "result": "外框 234 × 330.67。共 14 行，灰显 0 行。本页为分组或动态项，没有单列静态命令 ID。",
+      "state": "menu-window-09-05",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUWINDOW-026",
+      "covers": [],
+      "before": "未选图稿，窗口 ▸ 色板库 已打开",
+      "action": "在父菜单内移到 艺术史 (170.67, 386.67)，悬停约 0.56 秒后检查",
+      "result": "外框 185.33 × 190.67。共 8 行，灰显 0 行。本页为分组或动态项，没有单列静态命令 ID。",
+      "state": "menu-window-09-06",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUWINDOW-027",
+      "covers": [],
+      "before": "未选图稿，窗口 ▸ 色板库 已打开",
+      "action": "在父菜单内移到 颜色属性 (170.67, 433.33)，悬停约 0.56 秒后检查",
+      "result": "外框 137.33 × 190.67。共 8 行，灰显 0 行。本页为分组或动态项，没有单列静态命令 ID。",
+      "state": "menu-window-09-07",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUWINDOW-028",
+      "covers": [],
+      "before": "未选图稿，窗口 ▸ 色板库 已打开",
+      "action": "在父菜单内移到 食品 (170.67, 456.67)，悬停约 0.56 秒后检查",
+      "result": "外框 125.33 × 120.67。共 5 行，灰显 0 行。本页为分组或动态项，没有单列静态命令 ID。",
+      "state": "menu-window-09-08",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUWINDOW-029",
+      "covers": [],
+      "before": "未选图稿，窗口 ▸ 色板库 已打开",
+      "action": "在父菜单内移到 默认色板 (170.67, 480)，悬停约 0.56 秒后检查",
+      "result": "外框 149.33 × 120.67。共 5 行，灰显 0 行。本页为分组或动态项，没有单列静态命令 ID。",
+      "state": "menu-window-09-09",
+      "status": "实测"
+    }
+  ]
+}

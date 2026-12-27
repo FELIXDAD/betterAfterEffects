@@ -1,0 +1,862 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "只展开了“关于增效工具”一级。账户和更新行不记录启用或勾选状态。未打开帮助、许可、登录及更新窗口。\n\n菜单栏单击点 (559.33, 11.33)。对能打开的子菜单，指针停在父行右端向左 11.33 px、行高中点，等 860 ms 后量。用 Esc 逐层收起。只记录展开状态，未执行命令或按对应快捷键。\n\n144 DPI。矩形以弹窗左上角为原点，尺寸换算为 100%。命令行高 20.67 px，分隔区高 7.33 px，四边留 2 px。整组菜单测得浅底 #F0F0F0，边框 #A0A0A0，正常文字 #000000，禁用文字 #6D6D6D，分隔线 #C0C0C0。系统菜单字体 Microsoft YaHei UI，lfHeight 为 −18，折合 12 px。自绘行实际字体没看清。JSON 的 ink 是各行可见内容外框，含勾、键位与箭头，按控件下标从 0 起算。\n\n行位置和状态取自 Windows 菜单。短名、键位来自 Photoshop 菜单接口，英文标“译”的是工作译名。菜单项编号见 controls 中的 menu。accessKey 只记接口明确标出的助记键。修饰键统一按 Ctrl、Alt、Shift 排列。被其他程序占用的组合见 [菜单清单](../menus.json) 的 occupied，没有真按过。",
+  "cases": [
+    {
+      "id": "PS-MENUHELP-001",
+      "covers": [
+        "ps:menu/help"
+      ],
+      "start": "无文档",
+      "action": "单击“帮助”",
+      "result": "182.67 × 274 px。12 项，3 条分隔线，1 个箭头，1 项灰显，0 项打勾。两项状态未计。",
+      "screenshot": "menu-help-empty.png"
+    },
+    {
+      "id": "PS-MENUHELP-002",
+      "covers": [
+        "ps:menu/help"
+      ],
+      "start": "普通像素层 A，无选区",
+      "action": "单击“帮助”",
+      "result": "182.67 × 274 px。12 项，3 条分隔线，1 个箭头，1 项灰显，0 项打勾。两项状态未计。",
+      "screenshot": "menu-help.png"
+    },
+    {
+      "id": "PS-MENUHELP-003",
+      "covers": [
+        "ps:menu/help",
+        "ps:menu/help-group-1400"
+      ],
+      "start": "普通像素层 A，无选区",
+      "action": "单击“帮助”，逐级悬停到“关于增效工具”",
+      "result": "166.67 × 45.33 px。2 项，0 条分隔线，0 个箭头，0 项灰显，0 项打勾。",
+      "screenshot": "menu-help-1400.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        274,
+        411
+      ],
+      "size": [
+        182.67,
+        274.0
+      ],
+      "origin": [
+        537.33,
+        22.67
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            178.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/help-5956",
+          "label": "Photoshop 帮助(H)...",
+          "en": "Photoshop Help",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            178.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/help-15203",
+          "label": "实操教程...",
+          "en": "Hands-on Tutorials",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            43.33,
+            178.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/help-15204",
+          "label": "新增功能...",
+          "en": "What's New",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            64.0,
+            178.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/help-1",
+          "label": "关于 Photoshop...",
+          "en": "About Photoshop",
+          "submenu": false,
+          "accessKey": "A"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            84.67,
+            178.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/help-group-1400",
+          "label": "关于增效工具",
+          "en": "About Plugins",
+          "submenu": true,
+          "accessKey": "B"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            105.33,
+            178.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            112.67,
+            178.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/help-15004",
+          "label": "系统信息...",
+          "en": "System Info",
+          "submenu": false,
+          "accessKey": "I"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            133.33,
+            178.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/help-15009",
+          "label": "GPU 兼容性...",
+          "en": "GPU Compatibility",
+          "submenu": false
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            154.0,
+            178.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            161.33,
+            178.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/help-15019",
+          "label": "详细了解生成式积分",
+          "en": "Learn more about generative credits",
+          "submenu": false,
+          "scope": "excluded"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            182.0,
+            178.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/help-15020",
+          "label": "Adobe 生成式 AI 用户指南",
+          "en": "Adobe generative AI user guidelines",
+          "submenu": false,
+          "scope": "excluded"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            202.67,
+            178.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            210.0,
+            178.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/help-d764",
+          "label": "管理我的帐户...",
+          "en": "Manage My Account",
+          "submenu": false,
+          "enSource": "译名",
+          "scope": "excluded"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            230.67,
+            178.67,
+            20.67
+          ],
+          "enabled": null,
+          "checked": null,
+          "menu": "ps:menu/help-d765",
+          "label": "登录...",
+          "en": "Sign In",
+          "submenu": false,
+          "enSource": "译名",
+          "scope": "excluded"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            251.33,
+            178.67,
+            20.67
+          ],
+          "enabled": null,
+          "checked": null,
+          "menu": "ps:menu/help-4002",
+          "label": "更新...",
+          "en": "Updates",
+          "submenu": false,
+          "scope": "excluded"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            20.0,
+            6.0,
+            108.67,
+            12.67
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            27.33,
+            54.67,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            18.67,
+            48.0,
+            55.33,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            19.33,
+            68.0,
+            108.67,
+            12.67
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            19.33,
+            88.67,
+            156.0,
+            14.67
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            2.0,
+            108.0,
+            178.0,
+            1.33
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            19.33,
+            116.67,
+            65.33,
+            12.67
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            19.33,
+            138.0,
+            68.67,
+            11.33
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            2.0,
+            157.33,
+            178.0,
+            0.67
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            18.67,
+            165.33,
+            109.33,
+            12.0
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            19.33,
+            186.0,
+            140.67,
+            11.33
+          ]
+        },
+        {
+          "index": 11,
+          "rect": [
+            2.0,
+            206.0,
+            178.0,
+            1.33
+          ]
+        },
+        {
+          "index": 12,
+          "rect": [
+            19.33,
+            213.33,
+            78.67,
+            12.0
+          ]
+        },
+        {
+          "index": 13,
+          "rect": [
+            18.67,
+            235.33,
+            31.33,
+            11.33
+          ]
+        },
+        {
+          "index": 14,
+          "rect": [
+            19.33,
+            256.0,
+            30.67,
+            10.67
+          ]
+        }
+      ],
+      "screenshot": "menu-help-empty.png",
+      "menu": "ps:menu/help",
+      "fixture": "empty"
+    },
+    {
+      "sizePx": [
+        274,
+        411
+      ],
+      "size": [
+        182.67,
+        274.0
+      ],
+      "origin": [
+        537.33,
+        22.67
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            178.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/help-5956",
+          "label": "Photoshop 帮助(H)...",
+          "en": "Photoshop Help",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            178.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/help-15203",
+          "label": "实操教程...",
+          "en": "Hands-on Tutorials",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            43.33,
+            178.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/help-15204",
+          "label": "新增功能...",
+          "en": "What's New",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            64.0,
+            178.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/help-1",
+          "label": "关于 Photoshop...",
+          "en": "About Photoshop",
+          "submenu": false,
+          "accessKey": "A"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            84.67,
+            178.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/help-group-1400",
+          "label": "关于增效工具",
+          "en": "About Plugins",
+          "submenu": true,
+          "accessKey": "B"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            105.33,
+            178.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            112.67,
+            178.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/help-15004",
+          "label": "系统信息...",
+          "en": "System Info",
+          "submenu": false,
+          "accessKey": "I"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            133.33,
+            178.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/help-15009",
+          "label": "GPU 兼容性...",
+          "en": "GPU Compatibility",
+          "submenu": false
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            154.0,
+            178.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            161.33,
+            178.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/help-15019",
+          "label": "详细了解生成式积分",
+          "en": "Learn more about generative credits",
+          "submenu": false,
+          "scope": "excluded"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            182.0,
+            178.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/help-15020",
+          "label": "Adobe 生成式 AI 用户指南",
+          "en": "Adobe generative AI user guidelines",
+          "submenu": false,
+          "scope": "excluded"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            202.67,
+            178.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            210.0,
+            178.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/help-d764",
+          "label": "管理我的帐户...",
+          "en": "Manage My Account",
+          "submenu": false,
+          "enSource": "译名",
+          "scope": "excluded"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            230.67,
+            178.67,
+            20.67
+          ],
+          "enabled": null,
+          "checked": null,
+          "menu": "ps:menu/help-d765",
+          "label": "登录...",
+          "en": "Sign In",
+          "submenu": false,
+          "enSource": "译名",
+          "scope": "excluded"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            251.33,
+            178.67,
+            20.67
+          ],
+          "enabled": null,
+          "checked": null,
+          "menu": "ps:menu/help-4002",
+          "label": "更新...",
+          "en": "Updates",
+          "submenu": false,
+          "scope": "excluded"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            20.0,
+            6.0,
+            108.67,
+            12.67
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            27.33,
+            54.67,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            18.67,
+            48.0,
+            55.33,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            19.33,
+            68.0,
+            108.67,
+            12.67
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            19.33,
+            88.67,
+            156.0,
+            14.67
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            2.0,
+            108.0,
+            178.0,
+            1.33
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            19.33,
+            116.67,
+            65.33,
+            12.67
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            19.33,
+            138.0,
+            68.67,
+            11.33
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            2.0,
+            157.33,
+            178.0,
+            0.67
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            18.67,
+            165.33,
+            109.33,
+            12.0
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            19.33,
+            186.0,
+            140.67,
+            11.33
+          ]
+        },
+        {
+          "index": 11,
+          "rect": [
+            2.0,
+            206.0,
+            178.0,
+            1.33
+          ]
+        },
+        {
+          "index": 12,
+          "rect": [
+            19.33,
+            213.33,
+            78.67,
+            12.0
+          ]
+        },
+        {
+          "index": 13,
+          "rect": [
+            18.67,
+            235.33,
+            31.33,
+            11.33
+          ]
+        },
+        {
+          "index": 14,
+          "rect": [
+            19.33,
+            256.0,
+            30.67,
+            10.67
+          ]
+        }
+      ],
+      "screenshot": "menu-help.png",
+      "menu": "ps:menu/help",
+      "fixture": "pixel"
+    },
+    {
+      "sizePx": [
+        250,
+        68
+      ],
+      "size": [
+        166.67,
+        45.33
+      ],
+      "origin": [
+        716.0,
+        105.33
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            162.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/help-d751",
+          "label": "Camera Raw...",
+          "en": "Camera Raw",
+          "submenu": false,
+          "enSource": "译名"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            162.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/help-d752",
+          "label": "Substance 3D Viewer...",
+          "en": "Substance 3D Viewer",
+          "submenu": false,
+          "enSource": "译名"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            6.67,
+            79.33,
+            9.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            28.0,
+            128.67,
+            9.33
+          ]
+        }
+      ],
+      "screenshot": "menu-help-1400.png",
+      "menu": "ps:menu/help-group-1400",
+      "fixture": "pixel"
+    }
+  ]
+}

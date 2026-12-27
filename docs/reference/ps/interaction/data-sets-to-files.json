@@ -1,0 +1,593 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-DATASETSTOFILES-001",
+      "covers": [
+        "ps:menu/file-7806"
+      ],
+      "start": "两层 RGB 8 位图像副本，普通像素层定义一个可见性变量，已建立第一组数据",
+      "action": "文件 → 导出 → 数据组作为文件",
+      "result": "窗口 976 × 522 物理像素，折算 650.67 × 348.0 px。数据组为所有数据组。命名六格按行依次为文档名称、下划线、数据组名称、无、无、无。扩展名 .psd。Windows 兼容性勾选且灰显，Mac OS 和 Unix 未勾。未选文件夹，确定灰显。",
+      "screenshot": "data-sets-to-files.png"
+    },
+    {
+      "id": "PS-DATASETSTOFILES-002",
+      "covers": [
+        "ps:menu/file-7806"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        976,
+        522
+      ],
+      "size": [
+        650.67,
+        348.0
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "选择文件夹...",
+          "rect": [
+            27.33,
+            62.0,
+            104.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "数据组",
+          "rect": [
+            60.0,
+            99.33,
+            48.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "数据组",
+          "rect": [
+            113.33,
+            96.0,
+            432.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "名称示例值",
+          "rect": [
+            548.67,
+            99.33,
+            13.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "名称示例",
+          "rect": [
+            27.33,
+            156.67,
+            58.0,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "命名1",
+          "rect": [
+            30.0,
+            182.0,
+            224.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "选项1",
+          "rect": [
+            261.33,
+            178.0,
+            16.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "+",
+          "rect": [
+            281.33,
+            182.0,
+            13.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "命名3",
+          "rect": [
+            30.0,
+            212.67,
+            224.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "选项3",
+          "rect": [
+            261.33,
+            208.67,
+            16.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "+",
+          "rect": [
+            281.33,
+            213.33,
+            13.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "命名5",
+          "rect": [
+            30.0,
+            244.0,
+            224.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "选项5",
+          "rect": [
+            261.33,
+            240.0,
+            16.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "+",
+          "rect": [
+            281.33,
+            244.0,
+            13.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "文件扩展名",
+          "rect": [
+            118.67,
+            275.33,
+            77.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "扩展名",
+          "rect": [
+            202.0,
+            274.67,
+            52.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "扩展名",
+          "rect": [
+            261.33,
+            270.67,
+            16.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "命名2",
+          "rect": [
+            298.0,
+            182.0,
+            224.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "选项2",
+          "rect": [
+            528.67,
+            178.0,
+            16.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "+",
+          "rect": [
+            548.67,
+            182.0,
+            13.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "命名4",
+          "rect": [
+            298.0,
+            212.67,
+            224.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "选项4",
+          "rect": [
+            528.67,
+            208.67,
+            16.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "+",
+          "rect": [
+            548.67,
+            213.33,
+            13.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "命名6",
+          "rect": [
+            298.0,
+            244.0,
+            224.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "选项6",
+          "rect": [
+            528.67,
+            240.0,
+            16.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "+",
+          "rect": [
+            548.67,
+            244.0,
+            13.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "兼容性",
+          "rect": [
+            27.33,
+            304.0,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "Windows",
+          "rect": [
+            85.33,
+            302.0,
+            106.0,
+            18.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "Mac OS",
+          "rect": [
+            200.0,
+            302.0,
+            96.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "Unix",
+          "rect": [
+            304.67,
+            302.0,
+            78.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            580.67,
+            46.0,
+            52.67,
+            26.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            580.67,
+            80.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#F3F3F3",
+        "#474747",
+        "#262626",
+        "#3C3C3C",
+        "#171717"
+      ],
+      "ink": [],
+      "screenshot": "data-sets-to-files.png",
+      "fields": [
+        {
+          "label": "命名1",
+          "display": null
+        },
+        {
+          "label": "命名2",
+          "display": null
+        },
+        {
+          "label": "命名3",
+          "display": null
+        },
+        {
+          "label": "命名4",
+          "display": null
+        },
+        {
+          "label": "命名5",
+          "display": null
+        },
+        {
+          "label": "命名6",
+          "display": null
+        },
+        {
+          "label": "扩展名",
+          "display": null
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 318775
+        },
+        {
+          "color": "#292929",
+          "pixels": 89383
+        },
+        {
+          "color": "#474747",
+          "pixels": 5714
+        },
+        {
+          "color": "#262626",
+          "pixels": 3916
+        },
+        {
+          "color": "#313131",
+          "pixels": 1040
+        },
+        {
+          "color": "#2F2F2F",
+          "pixels": 977
+        },
+        {
+          "color": "#3F3F3F",
+          "pixels": 976
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 865
+        }
+      ]
+    }
+  ]
+}

@@ -2,7 +2,7 @@
 
 Illustrator 2026 30.1.0（136R） · Windows 11 专业版 26200 x64 · 简体中文 · 3840 × 2160，150% · 2026-12-27
 
-本表 5 条，实测 5 条。已量八条滑条的两端。未测手输边界、压感设备和保真度内部数值。
+双击入口 5 条，八条滑条已测两端。新增 18 条输入记录。本轮补 6 条。另有 44 条随机模式和输入联动记录。未连接压感笔测试，也没有读出保真度的内部值。
 
 - 实机在单画板 RGB 文档中双击。高级工具栏双列停靠在左边。先切到目标工具，确认高亮，再在同一按钮连续单击两次，间隔约 70 ms。模态选项用 Esc 退出。
 - 以下位置和大小都是系统显示缩放 100% 的 px，用 150% 实测值除以 1.5。双击点相对应用窗口左上角。对话框内部坐标相对系统窗口外接框，含透明边缘。画布显示 47.06%，只影响画布。
@@ -22,7 +22,7 @@ Illustrator 2026 30.1.0（136R） · Windows 11 专业版 26200 x64 · 简体中
 
 ## 滑条两端
 
-在选项窗内按住滑条，先拖过左端，再拖过右端。保持按下时分别读取文本框。用 Esc 关闭窗口。这里测到的是滑条端点，手输值和确定时的校验未测。
+在选项窗内按住滑条，先拖过左端，再拖过右端。保持按下时分别读取文本框。用 Esc 关闭窗口。此处为滑条端点。手输后按 Tab 的结果见末节，按确定时的校验未测。
 
 | 工具 | 控件 | 初值 | 左端 | 右端 |
 |---|---|---|---|---|
@@ -87,3 +87,157 @@ Illustrator 2026 30.1.0（136R） · Windows 11 专业版 26200 x64 · 简体中
 | 铅笔 | tool-freehand.png | 374 × 459.33 | 13.33 | (262.67, 233.33, 38.67, 15.33)、(262.67, 289.33, 38.67, 15.33) |
 | 平滑 | tool-freehand-smooth.png | 336 × 201.33 | — | — |
 | 橡皮擦 | tool-eraser.png | 510.67 × 354.67 | 13.33 | (214.67, 164, 38.67, 16)、(414.67, 164, 52.67, 16)、(214.67, 207.33, 38.67, 15.33)、(414.67, 207.33, 52.67, 15.33)、(214.67, 250, 38.67, 16)、(414.67, 250, 52.67, 16) |
+
+## 键入越界值后按 Tab
+
+本组另用单列高级工具栏。画布 47.06%，未选图稿。切到目标工具后双击同一按钮。下表双击点相对主窗，字段点击点相对选项窗左上角。两者均为系统 100% 的 px，由 150% 实测值除以 1.5。英文为对照译名。
+
+依次点入各框，核对文本框焦点，按 Ctrl+A 后输入，不带单位。失焦前读回键入的全部字符，再按 Tab 读回显示值。各框先试正数，再试负数。未弹出提示。最后按 Esc 取消整个窗口。结果适用于本次失焦，不推断提交后精度。
+
+画笔范围下限为 2 px。铅笔的闭合距离和编辑范围下限都是 0 px，三框上限同为 20 px。斑点画笔大小下限 1 pt，橡皮擦最小显示 0 pt。两窗角度都回到 ±180°，圆度均在 0% 至 100% 内。八项可拖数值的失焦结果和原滑条端点一致。
+
+| 工具 | 双击点 | 打开时截图 | 最后一次 Tab 后截图 |
+|---|---|---|---|
+| 画笔 | 24, 328 | tool-brush-input.png | tool-brush-input-after.png |
+| 斑点画笔 | 24, 328 | tool-blob-brush-input.png | tool-blob-brush-input-after.png |
+| 铅笔 | 24, 352 | tool-freehand-input.png | tool-freehand-input-after.png |
+| 橡皮擦 | 24, 376 | tool-eraser-input.png | tool-eraser-input-after.png |
+
+| 工具 | 字段 | 点击点 | 打开时 | 输入 99999 后 | 输入 −99999 后 |
+|---|---|---|---|---|---|
+| 画笔 | 范围 / Within | 271.33, 240.67 | 12 px | 20 px | 2 px |
+| 斑点画笔 | 大小 / Size | 244, 332.67 | 10 pt | 1296 pt | 1 pt |
+| 斑点画笔 | 角度 / Angle | 244, 364 | 0° | 180° | -180° |
+| 斑点画笔 | 圆度 / Roundness | 244, 394.67 | 100% | 100% | 0% |
+| 铅笔 | 闭合距离 / Close paths within | 282, 240.67 | 15 px | 20 px | 0 px |
+| 铅笔 | 范围 / Within | 282, 296.67 | 6 px | 20 px | 0 px |
+| 橡皮擦 | 角度 / Angle | 234, 172 | 0° | 180° | -180° |
+| 橡皮擦 | 圆度 / Roundness | 234, 214.67 | 100% | 100% | 0% |
+| 橡皮擦 | 大小 / Size | 234, 258 | 10 pt | 1296 pt | 0 pt |
+
+| 编号 | 工具 | 按键前 | 操作 | 结果 | 清单 ID |
+|---|---|---|---|---|---|
+| AI-BRUSHINPUT-001 | 画笔 | 范围 12 px | 全选，输入 99999，按 Tab | 20 px | `ai:tool/Adobe Brush Tool` |
+| AI-BRUSHINPUT-002 | 画笔 | 范围 20 px | 全选，输入 -99999，按 Tab | 2 px | `ai:tool/Adobe Brush Tool` |
+| AI-BRUSHINPUT-003 | 斑点画笔 | 大小 10 pt | 全选，输入 99999，按 Tab | 1296 pt | `ai:tool/Adobe Blob Brush Tool` |
+| AI-BRUSHINPUT-004 | 斑点画笔 | 大小 1296 pt | 全选，输入 -99999，按 Tab | 1 pt | `ai:tool/Adobe Blob Brush Tool` |
+| AI-BRUSHINPUT-005 | 斑点画笔 | 角度 0° | 全选，输入 99999，按 Tab | 180° | `ai:tool/Adobe Blob Brush Tool` |
+| AI-BRUSHINPUT-006 | 斑点画笔 | 角度 180° | 全选，输入 -99999，按 Tab | -180° | `ai:tool/Adobe Blob Brush Tool` |
+| AI-BRUSHINPUT-007 | 斑点画笔 | 圆度 100% | 全选，输入 99999，按 Tab | 100% | `ai:tool/Adobe Blob Brush Tool` |
+| AI-BRUSHINPUT-008 | 斑点画笔 | 圆度 100% | 全选，输入 -99999，按 Tab | 0% | `ai:tool/Adobe Blob Brush Tool` |
+| AI-BRUSHINPUT-009 | 铅笔 | 闭合距离 15 px | 全选，输入 99999，按 Tab | 20 px | `ai:tool/Adobe Freehand Tool` |
+| AI-BRUSHINPUT-010 | 铅笔 | 闭合距离 20 px | 全选，输入 -99999，按 Tab | 0 px | `ai:tool/Adobe Freehand Tool` |
+| AI-BRUSHINPUT-011 | 铅笔 | 范围 6 px | 全选，输入 99999，按 Tab | 20 px | `ai:tool/Adobe Freehand Tool` |
+| AI-BRUSHINPUT-012 | 铅笔 | 范围 20 px | 全选，输入 -99999，按 Tab | 0 px | `ai:tool/Adobe Freehand Tool` |
+| AI-BRUSHINPUT-013 | 橡皮擦 | 角度 0° | 全选，输入 99999，按 Tab | 180° | `ai:tool/Adobe Eraser Tool` |
+| AI-BRUSHINPUT-014 | 橡皮擦 | 角度 180° | 全选，输入 -99999，按 Tab | -180° | `ai:tool/Adobe Eraser Tool` |
+| AI-BRUSHINPUT-015 | 橡皮擦 | 圆度 100% | 全选，输入 99999，按 Tab | 100% | `ai:tool/Adobe Eraser Tool` |
+| AI-BRUSHINPUT-016 | 橡皮擦 | 圆度 100% | 全选，输入 -99999，按 Tab | 0% | `ai:tool/Adobe Eraser Tool` |
+| AI-BRUSHINPUT-017 | 橡皮擦 | 大小 10 pt | 全选，输入 99999，按 Tab | 1296 pt | `ai:tool/Adobe Eraser Tool` |
+| AI-BRUSHINPUT-018 | 橡皮擦 | 大小 1296 pt | 全选，输入 -99999，按 Tab | 0 pt | `ai:tool/Adobe Eraser Tool` |
+
+## 下拉菜单实测
+
+单画板 RGB，未选图稿，画布显示 47.06%。切到目标工具，再双击当前按钮。工具栏点击点从应用窗口左上量。弹出位置及打开下拉的点从对话框左上量，分隔线相对下拉菜单。系统 150% 除以 1.5 后均为 100% 的 px。每次看完一项按 Esc 收起，退出对话框也用 Esc。
+
+| 编号 | 工具 | 起始状态 | 操作 | 结果 | 清单 ID |
+|---|---|---|---|---|---|
+| AI-BRUSHMENU-001 | 斑点画笔 | 打开斑点画笔工具选项 | 点大小下拉 (343.33, 333.33) | 7 项。固定 打勾。灰显 5 项。 | `ai:tool/Adobe Blob Brush Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-BRUSHMENU-002 | 斑点画笔 | 打开斑点画笔工具选项 | 点角度下拉 (343.33, 364) | 7 项。固定 打勾。灰显 5 项。 | `ai:tool/Adobe Blob Brush Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-BRUSHMENU-003 | 斑点画笔 | 打开斑点画笔工具选项 | 点圆度下拉 (343.33, 395.33) | 7 项。固定 打勾。灰显 5 项。 | `ai:tool/Adobe Blob Brush Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-BRUSHMENU-004 | 橡皮擦 | 打开橡皮擦工具选项 | 点角度下拉 (333.33, 171.33) | 7 项。固定 打勾。灰显 5 项。 | `ai:tool/Adobe Eraser Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-BRUSHMENU-005 | 橡皮擦 | 打开橡皮擦工具选项 | 点圆度下拉 (333.33, 216) | 7 项。固定 打勾。灰显 5 项。 | `ai:tool/Adobe Eraser Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+| AI-BRUSHMENU-006 | 橡皮擦 | 打开橡皮擦工具选项 | 点大小下拉 (333.33, 259.33) | 7 项。固定 打勾。灰显 5 项。 | `ai:tool/Adobe Eraser Tool`、`ai:menu/Adobe Advanced Toolbar Menu` |
+
+菜单项按画面顺序列出。英文为对照译名。JSON 另列各项文字相对菜单左上角的可见范围。
+
+### 斑点画笔工具
+
+单列高级工具栏双击点 (24, 328)。窗口见 tool-blob-brush-menus.png。
+
+**大小 / Size**
+
+tool-blob-brush-menus-size.png。起点 (276.67, 344)，宽高 78 × 154.67。固定 / Fixed（勾选）、随机 / Random、压力 / Pressure（灰）、光笔轮 / Stylus Wheel（灰）、倾斜 / Tilt（灰）、方位 / Bearing（灰）、旋转 / Rotation（灰）。
+
+**角度 / Angle**
+
+tool-blob-brush-menus-angle.png。起点 (276.67, 375.33)，宽高 78 × 154。固定 / Fixed（勾选）、随机 / Random、压力 / Pressure（灰）、光笔轮 / Stylus Wheel（灰）、倾斜 / Tilt（灰）、方位 / Bearing（灰）、旋转 / Rotation（灰）。
+
+**圆度 / Roundness**
+
+tool-blob-brush-menus-roundness.png。起点 (276.67, 406)，宽高 78 × 154.67。固定 / Fixed（勾选）、随机 / Random、压力 / Pressure（灰）、光笔轮 / Stylus Wheel（灰）、倾斜 / Tilt（灰）、方位 / Bearing（灰）、旋转 / Rotation（灰）。
+
+### 橡皮擦工具
+
+单列高级工具栏双击点 (24, 376)。窗口见 tool-eraser-menus.png。
+
+**角度 / Angle**
+
+tool-eraser-menus-angle.png。起点 (266.67, 183.33)，宽高 78 × 154。固定 / Fixed（勾选）、随机 / Random、压力 / Pressure（灰）、光笔轮 / Stylus Wheel（灰）、倾斜 / Tilt（灰）、方位 / Bearing（灰）、旋转 / Rotation（灰）。
+
+**圆度 / Roundness**
+
+tool-eraser-menus-roundness.png。起点 (266.67, 226)，宽高 78 × 154.67。固定 / Fixed（勾选）、随机 / Random、压力 / Pressure（灰）、光笔轮 / Stylus Wheel（灰）、倾斜 / Tilt（灰）、方位 / Bearing（灰）、旋转 / Rotation（灰）。
+
+**大小 / Size**
+
+tool-eraser-menus-size.png。起点 (266.67, 269.33)，宽高 78 × 154。固定 / Fixed（勾选）、随机 / Random、压力 / Pressure（灰）、光笔轮 / Stylus Wheel（灰）、倾斜 / Tilt（灰）、方位 / Bearing（灰）、旋转 / Rotation（灰）。
+
+- 斑点画笔右列标题为变量 / Variation，橡皮擦为变化 / Variation。每列下拉菜单都有七项，每行步距 22。蓝字项最亮像素 #46A0F5，普通字 #CDCDCD，灰显字 #525252。压感相关选项的灰显状态只代表这台机器。
+- 斑点画笔的固定和随机模式对照图为 tool-blob-brush-menus-random.png、tool-blob-brush-menus-maxima.png、tool-blob-brush-menus-fixed.png、tool-blob-brush-menus-upper.png、tool-blob-brush-menus-fixed-upper.png。
+- 橡皮擦的固定和随机模式对照图为 tool-eraser-menus-random.png、tool-eraser-menus-maxima.png、tool-eraser-menus-fixed.png、tool-eraser-menus-upper.png、tool-eraser-menus-fixed-upper.png。
+
+## 随机模式和主值联动
+
+选项窗分别重新打开。点同一模式控件，再点第二行随机。以下坐标从选项窗左上量，单位仍是系统 100% 下的 px。选中输入框后按 Ctrl+A，键入表中数值，再按 Tab。每次换一组基准前先回到初始状态。斑点画笔的大小和角度初值试验后，另开一次窗口测圆度和其他基准。
+
+| 编号 | 工具 | 起始状态 | 操作 | 结果 | 清单 ID |
+|---|---|---|---|---|---|
+| AI-BRUSHRANDOM-001 | 斑点画笔 | 大小 10 pt，模式固定 | 展开模式，点随机 (318.67, 376.67) | 大小变量亮起，显示 0 pt。 | `ai:tool/Adobe Blob Brush Tool` |
+| AI-BRUSHRANDOM-002 | 斑点画笔 | 角度 0°，模式固定 | 展开模式，点随机 (318.67, 408) | 角度变量亮起，显示 0°。 | `ai:tool/Adobe Blob Brush Tool` |
+| AI-BRUSHRANDOM-003 | 斑点画笔 | 圆度 100%，模式固定 | 展开模式，点随机 (318.67, 438.67) | 圆度变量仍为灰色，显示 0%。 | `ai:tool/Adobe Blob Brush Tool` |
+| AI-BRUSHRANDOM-004 | 斑点画笔 | 第一组，大小 10 pt，变量 0 pt | 大小变量输入 99999，按 Tab | 大小变量 10 pt。 | `ai:tool/Adobe Blob Brush Tool` |
+| AI-BRUSHRANDOM-005 | 斑点画笔 | 第一组，大小 10 pt，变量 10 pt | 大小变量输入 -99，按 Tab | 大小变量 0 pt。 | `ai:tool/Adobe Blob Brush Tool` |
+| AI-BRUSHRANDOM-006 | 斑点画笔 | 第一组，角度 0°，变量 0° | 角度变量输入 99999，按 Tab | 角度变量 180°。 | `ai:tool/Adobe Blob Brush Tool` |
+| AI-BRUSHRANDOM-007 | 斑点画笔 | 第一组，角度 0°，变量 180° | 角度变量输入 -99，按 Tab | 角度变量 0°。 | `ai:tool/Adobe Blob Brush Tool` |
+| AI-BRUSHRANDOM-008 | 斑点画笔 | 第一组，圆度 100%，变量 0% | 圆度输入 50，按 Tab | 圆度 50%。变量可输入。 | `ai:tool/Adobe Blob Brush Tool` |
+| AI-BRUSHRANDOM-009 | 斑点画笔 | 第一组，圆度 50%，变量 0% | 圆度变量输入 99999，按 Tab | 圆度变量 50%。 | `ai:tool/Adobe Blob Brush Tool` |
+| AI-BRUSHRANDOM-010 | 斑点画笔 | 第一组，圆度 50%，变量 50% | 圆度变量输入 -99，按 Tab | 圆度变量 0%。 | `ai:tool/Adobe Blob Brush Tool` |
+| AI-BRUSHRANDOM-011 | 斑点画笔 | 第一组，圆度 50%，变量 0% | 圆度输入 20，按 Tab | 圆度 20%。变量可输入。 | `ai:tool/Adobe Blob Brush Tool` |
+| AI-BRUSHRANDOM-012 | 斑点画笔 | 第一组，圆度 20%，变量 0% | 圆度变量输入 99999，按 Tab | 圆度变量 20%。 | `ai:tool/Adobe Blob Brush Tool` |
+| AI-BRUSHRANDOM-013 | 斑点画笔 | 第一组，大小 10 pt，变量 0 pt | 大小输入 34，按 Tab | 大小 34 pt。变量可输入。 | `ai:tool/Adobe Blob Brush Tool` |
+| AI-BRUSHRANDOM-014 | 斑点画笔 | 第一组，大小 34 pt，变量 0 pt | 大小变量输入 99999，按 Tab | 大小变量 34 pt。 | `ai:tool/Adobe Blob Brush Tool` |
+| AI-BRUSHRANDOM-015 | 斑点画笔 | 第一组，角度 0°，变量 0° | 角度输入 45，按 Tab | 角度 45°。变量可输入。 | `ai:tool/Adobe Blob Brush Tool` |
+| AI-BRUSHRANDOM-016 | 斑点画笔 | 第一组，角度 45°，变量 0° | 角度变量输入 99999，按 Tab | 角度变量 180°。 | `ai:tool/Adobe Blob Brush Tool` |
+| AI-BRUSHRANDOM-017 | 斑点画笔 | 第二组，圆度 100%，变量 0% | 圆度输入 80，按 Tab | 圆度 80%。变量可输入。 | `ai:tool/Adobe Blob Brush Tool` |
+| AI-BRUSHRANDOM-018 | 斑点画笔 | 第二组，圆度 80%，变量 0% | 圆度变量输入 99999，按 Tab | 圆度变量 20%。 | `ai:tool/Adobe Blob Brush Tool` |
+| AI-BRUSHRANDOM-019 | 斑点画笔 | 第二组，大小 10 pt，变量 0 pt | 大小输入 1200，按 Tab | 大小 1200 pt。变量可输入。 | `ai:tool/Adobe Blob Brush Tool` |
+| AI-BRUSHRANDOM-020 | 斑点画笔 | 第二组，大小 1200 pt，变量 0 pt | 大小变量输入 99999，按 Tab | 大小变量 96 pt。 | `ai:tool/Adobe Blob Brush Tool` |
+| AI-BRUSHRANDOM-021 | 斑点画笔 | 第二组，角度 0°，变量 0° | 角度输入 -175，按 Tab | 角度 -175°。变量可输入。 | `ai:tool/Adobe Blob Brush Tool` |
+| AI-BRUSHRANDOM-022 | 斑点画笔 | 第二组，角度 -175°，变量 0° | 角度变量输入 99999，按 Tab | 角度变量 180°。 | `ai:tool/Adobe Blob Brush Tool` |
+| AI-BRUSHRANDOM-023 | 橡皮擦 | 角度 0°，模式固定 | 展开模式，点随机 (308.67, 216) | 角度变化亮起，显示 0°。 | `ai:tool/Adobe Eraser Tool` |
+| AI-BRUSHRANDOM-024 | 橡皮擦 | 圆度 100%，模式固定 | 展开模式，点随机 (308.67, 258.67) | 圆度变化仍为灰色，显示 0%。 | `ai:tool/Adobe Eraser Tool` |
+| AI-BRUSHRANDOM-025 | 橡皮擦 | 大小 10 pt，模式固定 | 展开模式，点随机 (308.67, 302) | 大小变化亮起，显示 0 pt。 | `ai:tool/Adobe Eraser Tool` |
+| AI-BRUSHRANDOM-026 | 橡皮擦 | 第一组，角度 0°，变化 0° | 角度变化输入 99999，按 Tab | 角度变化 180°。 | `ai:tool/Adobe Eraser Tool` |
+| AI-BRUSHRANDOM-027 | 橡皮擦 | 第一组，角度 0°，变化 180° | 角度变化输入 -99，按 Tab | 角度变化 0°。 | `ai:tool/Adobe Eraser Tool` |
+| AI-BRUSHRANDOM-028 | 橡皮擦 | 第一组，大小 10 pt，变化 0 pt | 大小变化输入 99999，按 Tab | 大小变化 10 pt。 | `ai:tool/Adobe Eraser Tool` |
+| AI-BRUSHRANDOM-029 | 橡皮擦 | 第一组，大小 10 pt，变化 10 pt | 大小变化输入 -99，按 Tab | 大小变化 0 pt。 | `ai:tool/Adobe Eraser Tool` |
+| AI-BRUSHRANDOM-030 | 橡皮擦 | 第一组，圆度 100%，变化 0% | 圆度输入 50，按 Tab | 圆度 50%。变化可输入。 | `ai:tool/Adobe Eraser Tool` |
+| AI-BRUSHRANDOM-031 | 橡皮擦 | 第一组，圆度 50%，变化 0% | 圆度变化输入 99999，按 Tab | 圆度变化 50%。 | `ai:tool/Adobe Eraser Tool` |
+| AI-BRUSHRANDOM-032 | 橡皮擦 | 第一组，圆度 50%，变化 50% | 圆度变化输入 -99，按 Tab | 圆度变化 0%。 | `ai:tool/Adobe Eraser Tool` |
+| AI-BRUSHRANDOM-033 | 橡皮擦 | 第一组，圆度 50%，变化 0% | 圆度输入 20，按 Tab | 圆度 20%。变化可输入。 | `ai:tool/Adobe Eraser Tool` |
+| AI-BRUSHRANDOM-034 | 橡皮擦 | 第一组，圆度 20%，变化 0% | 圆度变化输入 99999，按 Tab | 圆度变化 20%。 | `ai:tool/Adobe Eraser Tool` |
+| AI-BRUSHRANDOM-035 | 橡皮擦 | 第一组，大小 10 pt，变化 0 pt | 大小输入 34，按 Tab | 大小 34 pt。变化可输入。 | `ai:tool/Adobe Eraser Tool` |
+| AI-BRUSHRANDOM-036 | 橡皮擦 | 第一组，大小 34 pt，变化 0 pt | 大小变化输入 99999，按 Tab | 大小变化 34 pt。 | `ai:tool/Adobe Eraser Tool` |
+| AI-BRUSHRANDOM-037 | 橡皮擦 | 第一组，角度 0°，变化 0° | 角度输入 45，按 Tab | 角度 45°。变化可输入。 | `ai:tool/Adobe Eraser Tool` |
+| AI-BRUSHRANDOM-038 | 橡皮擦 | 第一组，角度 45°，变化 0° | 角度变化输入 99999，按 Tab | 角度变化 180°。 | `ai:tool/Adobe Eraser Tool` |
+| AI-BRUSHRANDOM-039 | 橡皮擦 | 第二组，圆度 100%，变化 0% | 圆度输入 80，按 Tab | 圆度 80%。变化可输入。 | `ai:tool/Adobe Eraser Tool` |
+| AI-BRUSHRANDOM-040 | 橡皮擦 | 第二组，圆度 80%，变化 0% | 圆度变化输入 99999，按 Tab | 圆度变化 20%。 | `ai:tool/Adobe Eraser Tool` |
+| AI-BRUSHRANDOM-041 | 橡皮擦 | 第二组，大小 10 pt，变化 0 pt | 大小输入 1200，按 Tab | 大小 1200 pt。变化可输入。 | `ai:tool/Adobe Eraser Tool` |
+| AI-BRUSHRANDOM-042 | 橡皮擦 | 第二组，大小 1200 pt，变化 0 pt | 大小变化输入 99999，按 Tab | 大小变化 96 pt。 | `ai:tool/Adobe Eraser Tool` |
+| AI-BRUSHRANDOM-043 | 橡皮擦 | 第二组，角度 0°，变化 0° | 角度输入 -175，按 Tab | 角度 -175°。变化可输入。 | `ai:tool/Adobe Eraser Tool` |
+| AI-BRUSHRANDOM-044 | 橡皮擦 | 第二组，角度 -175°，变化 0° | 角度变化输入 99999，按 Tab | 角度变化 180°。 | `ai:tool/Adobe Eraser Tool` |
+
+- 两个窗口给出相同的测试结果。大小为 10、34、1200 pt 时，变量或变化最多显示 10、34、96 pt。圆度为 20%、50%、80% 时，最多显示 20%、50%、20%。圆度为 100% 时随机已选中，右框仍灰显为 0%。
+- 角度为 0°、45°、−175° 时，输入大数都回到 180°。三个变化框可编辑时输入 −99，分别回到 0 pt、0% 和 0°。只列实测基准，其他基准没有逐个试。
+- 两组完成后各将变化量设回零，主值设回 10 pt、0°、100%，再改回固定。复读初值一致，用 Esc 退出。

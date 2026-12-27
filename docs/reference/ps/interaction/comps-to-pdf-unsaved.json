@@ -1,0 +1,135 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-COMPSTOPDFUNSAVED-001",
+      "covers": [
+        "ps:menu/file-d748"
+      ],
+      "start": "尚未保存的测试文档有两个图层复合",
+      "action": "文件 → 导出 → 将图层复合导出到 PDF",
+      "result": "窗口 547 × 260 物理像素，折算 364.67 × 173.33 px。当前文档未保存。只见脚本警告，要求先保存文档。未出现目标、播放或导出设置。",
+      "screenshot": "comps-to-pdf-unsaved.png"
+    },
+    {
+      "id": "PS-COMPSTOPDFUNSAVED-002",
+      "covers": [
+        "ps:menu/file-d748"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Enter 确认提示",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        547,
+        260
+      ],
+      "size": [
+        364.67,
+        173.33
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            254.0,
+            126.0,
+            83.33,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "信息图标",
+          "rect": [
+            30.67,
+            56.67,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "未保存提示",
+          "rect": [
+            70.67,
+            64.67,
+            253.33,
+            17.33
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F0F0F0",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#000000",
+        "#B7B7B7",
+        "#B8B8B8"
+      ],
+      "ink": [],
+      "screenshot": "comps-to-pdf-unsaved.png",
+      "fields": [],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#FFFFFF",
+          "pixels": 60941
+        },
+        {
+          "color": "#F0F0F0",
+          "pixels": 32410
+        },
+        {
+          "color": "#FDFDFD",
+          "pixels": 3682
+        },
+        {
+          "color": "#000000",
+          "pixels": 772
+        },
+        {
+          "color": "#0078D4",
+          "pixels": 178
+        },
+        {
+          "color": "#8F3900",
+          "pixels": 162
+        },
+        {
+          "color": "#0D0D0D",
+          "pixels": 151
+        },
+        {
+          "color": "#FFB666",
+          "pixels": 148
+        }
+      ]
+    }
+  ]
+}

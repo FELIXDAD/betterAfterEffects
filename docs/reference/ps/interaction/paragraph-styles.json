@@ -1,0 +1,439 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "基本功能副本，右侧图标栏弹出面板。从窗口菜单调出后向左展开。顶部是标签、收回箭头、分隔线和菜单。自绘控件的精确字高、独立浮窗尺寸和焦点操作尚未测。",
+  "cases": [
+    {
+      "id": "PS-PARAGRAPHSTYLES-001",
+      "covers": [
+        "ps:panel/static.textparastyle",
+        "ps:menu/window-9067"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板",
+      "action": "打开段落样式",
+      "result": "318 × 233 物理像素。折算 212.0 × 155.33 px。当前行为基本段落。与字符样式共用标签组。菜单中的样式选项可用，重命名和删除为灰色。",
+      "screenshot": "paragraph-styles.png"
+    },
+    {
+      "id": "PS-PARAGRAPHSTYLES-002",
+      "covers": [
+        "ps:panel/static.textparastyle",
+        "ps:menu/window-9067"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板",
+      "action": "向右拖左边缘到最窄，使面板组宽度达到 318 物理像素",
+      "result": "318 × 233 物理像素。折算 212.0 × 155.33 px。",
+      "screenshot": "paragraph-styles-min.png"
+    },
+    {
+      "id": "PS-PARAGRAPHSTYLES-003",
+      "covers": [
+        "ps:panel/static.textparastyle",
+        "ps:menu/window-9067"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板",
+      "action": "向左拖左边缘拉宽，使面板组宽度达到 783 物理像素",
+      "result": "783 × 233 物理像素。折算 522.0 × 155.33 px。",
+      "screenshot": "paragraph-styles-wide.png"
+    },
+    {
+      "id": "PS-PARAGRAPHSTYLES-004",
+      "covers": [
+        "ps:panel/static.textparastyle",
+        "ps:menu/window-9067"
+      ],
+      "start": "前述文档，段落样式在前",
+      "action": "单击组右边缘向左 12 px、顶边向下 14.67 px 处",
+      "result": "显示 12 项。弹层折算 131.33 × 281.33 px。按 Esc 收起。",
+      "screenshot": "paragraph-styles-menu.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        318,
+        233
+      ],
+      "size": [
+        212.0,
+        155.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            196.0,
+            139.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            194.67,
+            34.0,
+            16.0,
+            94.67
+          ],
+          "enabled": true
+        }
+      ],
+      "frequentColors": [
+        "#2B2B2B",
+        "#323232",
+        "#4A4A4A",
+        "#262626",
+        "#292929",
+        "#212121",
+        "#E1E1E1"
+      ],
+      "rules": [
+        {
+          "top": 128.67,
+          "thickness": 1.33,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "paragraph-styles.png",
+      "originPx": [
+        2977,
+        529
+      ],
+      "body": [
+        0.67,
+        30.0,
+        210.0,
+        124.0
+      ],
+      "footerInk": [
+        {
+          "label": "重定义",
+          "rect": [
+            79.33,
+            135.33,
+            12.67,
+            12.0
+          ]
+        },
+        {
+          "label": "清除覆盖",
+          "rect": [
+            109.33,
+            136.0,
+            12.0,
+            10.67
+          ]
+        },
+        {
+          "label": "新建",
+          "rect": [
+            141.33,
+            135.33,
+            11.33,
+            12.0
+          ]
+        },
+        {
+          "label": "删除",
+          "rect": [
+            170.67,
+            135.33,
+            10.67,
+            12.0
+          ]
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        318,
+        233
+      ],
+      "size": [
+        212.0,
+        155.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            196.0,
+            139.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            194.67,
+            34.0,
+            16.0,
+            94.67
+          ],
+          "enabled": false
+        }
+      ],
+      "frequentColors": [
+        "#2B2B2B",
+        "#323232",
+        "#4A4A4A",
+        "#262626",
+        "#292929",
+        "#212121",
+        "#E1E1E1"
+      ],
+      "rules": [
+        {
+          "top": 128.67,
+          "thickness": 1.33,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "paragraph-styles-min.png",
+      "originPx": [
+        2977,
+        817
+      ],
+      "body": [
+        0.67,
+        30.0,
+        210.0,
+        124.0
+      ],
+      "footerInk": [
+        {
+          "label": "重定义",
+          "rect": [
+            79.33,
+            135.33,
+            12.67,
+            12.0
+          ]
+        },
+        {
+          "label": "清除覆盖",
+          "rect": [
+            109.33,
+            136.0,
+            12.0,
+            10.67
+          ]
+        },
+        {
+          "label": "新建",
+          "rect": [
+            141.33,
+            135.33,
+            11.33,
+            12.0
+          ]
+        },
+        {
+          "label": "删除",
+          "rect": [
+            170.67,
+            135.33,
+            10.67,
+            12.0
+          ]
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        783,
+        233
+      ],
+      "size": [
+        522.0,
+        155.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            506.0,
+            139.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            504.67,
+            34.0,
+            16.0,
+            94.67
+          ],
+          "enabled": false
+        }
+      ],
+      "frequentColors": [
+        "#2B2B2B",
+        "#323232",
+        "#262626",
+        "#4A4A4A",
+        "#292929",
+        "#212121",
+        "#272727"
+      ],
+      "rules": [
+        {
+          "top": 128.67,
+          "thickness": 1.33,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "paragraph-styles-wide.png",
+      "originPx": [
+        2512,
+        817
+      ],
+      "body": [
+        0.67,
+        30.0,
+        520.0,
+        124.0
+      ],
+      "footerInk": [
+        {
+          "label": "重定义",
+          "rect": [
+            389.33,
+            135.33,
+            12.67,
+            12.0
+          ]
+        },
+        {
+          "label": "清除覆盖",
+          "rect": [
+            419.33,
+            136.0,
+            12.0,
+            10.67
+          ]
+        },
+        {
+          "label": "新建",
+          "rect": [
+            451.33,
+            135.33,
+            11.33,
+            12.0
+          ]
+        },
+        {
+          "label": "删除",
+          "rect": [
+            480.67,
+            135.33,
+            10.67,
+            12.0
+          ]
+        }
+      ]
+    }
+  ],
+  "menuGroups": [
+    [
+      {
+        "label": "新建段落样式",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "样式选项",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "重命名样式",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "复制样式",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "删除样式",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "重新定义样式",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "载入段落样式",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "清除覆盖",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "载入默认文字样式",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "存储默认文字样式",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "关闭",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "关闭选项卡组",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ]
+  ]
+}

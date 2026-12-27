@@ -1,0 +1,245 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "基本功能副本，右侧图标栏弹出面板。从窗口菜单调出后向左展开。顶部是标签、收回箭头、分隔线和菜单。自绘控件的精确字高、独立浮窗尺寸和焦点操作尚未测。",
+  "cases": [
+    {
+      "id": "PS-HISTOGRAM-001",
+      "covers": [
+        "ps:panel/static.histogram",
+        "ps:menu/window-1382"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板",
+      "action": "打开直方图",
+      "result": "312 × 190 物理像素。折算 208.0 × 126.67 px。紧凑视图只留图表。统计数据显示为已勾选且禁用。",
+      "screenshot": "histogram.png"
+    },
+    {
+      "id": "PS-HISTOGRAM-002",
+      "covers": [
+        "ps:panel/static.histogram",
+        "ps:menu/window-1382"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板",
+      "action": "向右拖左边缘到最窄，使面板组宽度达到 312 物理像素",
+      "result": "312 × 190 物理像素。折算 208.0 × 126.67 px。",
+      "screenshot": "histogram-min.png"
+    },
+    {
+      "id": "PS-HISTOGRAM-003",
+      "covers": [
+        "ps:panel/static.histogram",
+        "ps:menu/window-1382"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板",
+      "action": "向左拖左边缘拉宽，使面板组宽度达到 783 物理像素",
+      "result": "783 × 190 物理像素。折算 522.0 × 126.67 px。",
+      "screenshot": "histogram-wide.png"
+    },
+    {
+      "id": "PS-HISTOGRAM-004",
+      "covers": [
+        "ps:panel/static.histogram",
+        "ps:menu/window-1382"
+      ],
+      "start": "前述文档，直方图在前",
+      "action": "单击组右边缘向左 12 px、顶边向下 14.67 px 处",
+      "result": "显示 8 项。弹层折算 155.33 × 191.33 px。按 Esc 收起。",
+      "screenshot": "histogram-menu.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        312,
+        190
+      ],
+      "size": [
+        208.0,
+        126.67
+      ],
+      "controls": [],
+      "frequentColors": [
+        "#474747",
+        "#323232",
+        "#262626",
+        "#212121",
+        "#2A2A2A",
+        "#272727",
+        "#232323"
+      ],
+      "rules": [
+        {
+          "top": 34.0,
+          "thickness": 0.67,
+          "color": "#262626"
+        },
+        {
+          "top": 120.67,
+          "thickness": 0.67,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "histogram.png",
+      "originPx": [
+        2983,
+        218
+      ],
+      "body": [
+        0.67,
+        30.0,
+        206.0,
+        95.33
+      ]
+    },
+    {
+      "sizePx": [
+        312,
+        190
+      ],
+      "size": [
+        208.0,
+        126.67
+      ],
+      "controls": [],
+      "frequentColors": [
+        "#474747",
+        "#323232",
+        "#262626",
+        "#212121",
+        "#2A2A2A",
+        "#272727",
+        "#232323"
+      ],
+      "rules": [
+        {
+          "top": 34.0,
+          "thickness": 0.67,
+          "color": "#262626"
+        },
+        {
+          "top": 120.67,
+          "thickness": 0.67,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "histogram-min.png",
+      "originPx": [
+        2983,
+        260
+      ],
+      "body": [
+        0.67,
+        30.0,
+        206.0,
+        95.33
+      ]
+    },
+    {
+      "sizePx": [
+        783,
+        190
+      ],
+      "size": [
+        522.0,
+        126.67
+      ],
+      "controls": [],
+      "frequentColors": [
+        "#474747",
+        "#262626",
+        "#323232",
+        "#212121",
+        "#2A2A2A",
+        "#272727",
+        "#232323"
+      ],
+      "rules": [
+        {
+          "top": 34.0,
+          "thickness": 0.67,
+          "color": "#262626"
+        },
+        {
+          "top": 120.67,
+          "thickness": 0.67,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "histogram-wide.png",
+      "originPx": [
+        2512,
+        260
+      ],
+      "body": [
+        0.67,
+        30.0,
+        520.0,
+        95.33
+      ]
+    }
+  ],
+  "menuGroups": [
+    [
+      {
+        "label": "不使用高速缓存的刷新",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "紧凑视图",
+        "enabled": true,
+        "checked": true,
+        "submenu": false
+      },
+      {
+        "label": "扩展视图",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "全部通道视图",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "显示统计数据",
+        "enabled": false,
+        "checked": true,
+        "submenu": false
+      },
+      {
+        "label": "用原色显示通道",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "关闭",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "关闭选项卡组",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ]
+  ]
+}

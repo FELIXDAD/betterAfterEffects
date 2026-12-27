@@ -288,6 +288,825 @@
       "action": "单击顶条双箭头",
       "result": "面板重新展开。",
       "status": "实测"
+    },
+    {
+      "id": "AI-SYMBOLS-007",
+      "covers": [
+        "ai:panel/Adobe Symbol Palette",
+        "ai:menu/Adobe Symbol Palette"
+      ],
+      "before": "符号，未选图稿",
+      "action": "单击菜单按钮 (230, 17.33)",
+      "result": "226 × 468，18 项。11 项灰显，1 项勾选。",
+      "status": "实测",
+      "menuState": "symbols-panel-menu"
+    },
+    {
+      "id": "AI-SYMBOLS-008",
+      "covers": [
+        "ai:panel/Adobe Symbol Palette",
+        "ai:menu/Adobe Symbol Palette"
+      ],
+      "before": "面板菜单打开",
+      "action": "在菜单内移至「打开符号库」 (212, 430.67)",
+      "result": "179.33 × 711.33，30 项。1 项灰显，0 项勾选。",
+      "status": "实测",
+      "menuState": "symbols-panel-menu-23"
+    },
+    {
+      "id": "AI-SYMBOLS-009",
+      "covers": [
+        "ai:panel/Adobe Symbol Palette",
+        "ai:menu/Adobe Symbol Palette"
+      ],
+      "before": "符号为活动标签，已收起菜单",
+      "action": "右击当前标签 (108, 17.33)",
+      "result": "185.33 × 128，5 项。0 项灰显，1 项勾选。",
+      "status": "实测",
+      "menuState": "symbols-tab-menu"
     }
-  ]
+  ],
+  "menuMeasurements": {
+    "method": "单画板 RGB，1200 × 720 pt，画布 47.06%，未选图稿。侧边展开面板外框 242 × 152。按系统 150% 实测值除以 1.5，以下单位均为 100% 下的 px。点击位置和菜单起点相对侧边展开面板左上角。行矩形相对各自菜单，依次为左、上、宽、高。",
+    "style": "系统菜单字体 Microsoft YaHei UI，Windows 在 144 dpi 下返回高度 18 物理 px，折合 12 px，字重 400。底色 #F9F9F9，主字 #000000，灰字 #9F9F9F，分隔线 #D7D7D7，外边 #E5E5E5。",
+    "states": {
+      "symbols-panel-menu": {
+        "screenshot": "symbols-panel-menu.png",
+        "offset": [-4.67, 10.67],
+        "size": [226.0, 468.0],
+        "rows": [
+          {
+            "role": "item",
+            "label": "新建符号...",
+            "english": "New Symbol...",
+            "rect": [2.0, 2.0, 222.0, 23.33],
+            "visible": [
+              [37.33, 7.33, 73.33, 12.67]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "N",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "重新定义符号",
+            "english": "Redefine Symbol",
+            "rect": [2.0, 25.33, 222.0, 23.33],
+            "visible": [
+              [37.33, 30.67, 86.0, 12.67]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "F",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "复制符号",
+            "english": "Duplicate Symbol",
+            "rect": [2.0, 48.67, 222.0, 23.33],
+            "visible": [
+              [37.33, 54.0, 64.67, 12.67]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "D",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "删除符号",
+            "english": "Delete Symbol",
+            "rect": [2.0, 72.0, 222.0, 23.33],
+            "visible": [
+              [37.33, 77.33, 62.0, 12.67]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "E",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "编辑符号",
+            "english": "Edit Symbol",
+            "rect": [2.0, 95.33, 222.0, 23.33],
+            "visible": [
+              [37.33, 100.67, 58.67, 12.67]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "I",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 118.67, 222.0, 7.33],
+            "visible": [
+              [8.67, 122.0, 208.67, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "放置符号实例",
+            "english": "Place Symbol Instance",
+            "rect": [2.0, 126.0, 222.0, 23.33],
+            "visible": [
+              [37.33, 131.33, 86.67, 12.67]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "P",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "替换符号",
+            "english": "Replace Symbol",
+            "rect": [2.0, 149.33, 222.0, 23.33],
+            "visible": [
+              [37.33, 154.67, 63.33, 12.67]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "R",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "断开符号链接",
+            "english": "Break Link to Symbol",
+            "rect": [2.0, 172.67, 222.0, 23.33],
+            "visible": [
+              [38.0, 178.0, 86.0, 12.67]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "K",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "重置变换",
+            "english": "Reset Transformation",
+            "rect": [2.0, 196.0, 222.0, 23.33],
+            "visible": [
+              [37.33, 202.0, 62.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "T",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 219.33, 222.0, 7.33],
+            "visible": [
+              [8.67, 222.67, 208.67, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "选择所有未使用的符号",
+            "english": "Select All Unused",
+            "rect": [2.0, 226.67, 222.0, 23.33],
+            "visible": [
+              [37.33, 232.0, 136.0, 12.67]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "U",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "选择所有实例",
+            "english": "Select All Instances",
+            "rect": [2.0, 250.0, 222.0, 23.33],
+            "visible": [
+              [37.33, 256.0, 82.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "I",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 273.33, 222.0, 7.33],
+            "visible": [
+              [8.67, 276.67, 208.67, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "按名称排序",
+            "english": "Sort by Name",
+            "rect": [2.0, 280.67, 222.0, 23.33],
+            "visible": [
+              [37.33, 286.67, 74.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "S",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 304.0, 222.0, 7.33],
+            "visible": [
+              [8.67, 307.33, 208.67, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "缩览图视图",
+            "english": "Thumbnail View",
+            "rect": [2.0, 311.33, 222.0, 23.33],
+            "visible": [
+              [12.67, 320.0, 9.33, 6.0],
+              [37.33, 316.67, 74.0, 12.67]
+            ],
+            "checked": true,
+            "disabled": false,
+            "mnemonic": "T",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "小列表视图",
+            "english": "Small List View",
+            "rect": [2.0, 334.67, 222.0, 23.33],
+            "visible": [
+              [37.33, 340.67, 76.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "A",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "大列表视图",
+            "english": "Large List View",
+            "rect": [2.0, 358.0, 222.0, 23.33],
+            "visible": [
+              [37.33, 364.0, 75.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "V",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 381.33, 222.0, 7.33],
+            "visible": [
+              [8.67, 384.67, 208.67, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "符号选项...",
+            "english": "Symbol Options...",
+            "rect": [2.0, 388.67, 222.0, 23.33],
+            "visible": [
+              [37.33, 394.0, 73.33, 12.67]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "O",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 412.0, 222.0, 7.33],
+            "visible": [
+              [8.67, 415.33, 208.67, 0.67]
+            ]
+          },
+          {
+            "role": "submenu",
+            "label": "打开符号库",
+            "english": "Open Symbol Library",
+            "rect": [2.0, 419.33, 222.0, 23.33],
+            "visible": [
+              [37.33, 424.67, 73.33, 12.67],
+              [206.67, 426.67, 4.0, 8.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "L",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "存储符号库...",
+            "english": "Save Symbol Library...",
+            "rect": [2.0, 442.67, 222.0, 23.33],
+            "visible": [
+              [37.33, 448.0, 83.33, 12.67]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "Y",
+            "shortcut": ""
+          }
+        ],
+        "click": [230.0, 17.33],
+        "title": "面板菜单 / Panel Menu"
+      },
+      "symbols-panel-menu-23": {
+        "screenshot": "symbols-panel-menu-23.png",
+        "offset": [-182.0, 428.0],
+        "size": [179.33, 711.33],
+        "rows": [
+          {
+            "role": "item",
+            "label": "3D 符号",
+            "english": "3D Symbols",
+            "rect": [2.0, 2.0, 175.33, 23.33],
+            "visible": [
+              [38.0, 7.33, 44.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "Web 按钮和条形",
+            "english": "Web Buttons and Bars",
+            "rect": [2.0, 25.33, 175.33, 23.33],
+            "visible": [
+              [37.33, 30.67, 90.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "传家宝",
+            "english": "Heirloom",
+            "rect": [2.0, 48.67, 175.33, 23.33],
+            "visible": [
+              [37.33, 54.67, 36.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "原始",
+            "english": "Primitive",
+            "rect": [2.0, 72.0, 175.33, 23.33],
+            "visible": [
+              [37.33, 78.0, 24.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "图表",
+            "english": "Charts",
+            "rect": [2.0, 95.33, 175.33, 23.33],
+            "visible": [
+              [38.0, 101.33, 23.33, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "地图",
+            "english": "Maps",
+            "rect": [2.0, 118.67, 175.33, 23.33],
+            "visible": [
+              [37.33, 124.67, 23.33, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "复古",
+            "english": "Retro",
+            "rect": [2.0, 142.0, 175.33, 23.33],
+            "visible": [
+              [37.33, 148.0, 24.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "寿司",
+            "english": "Sushi",
+            "rect": [2.0, 165.33, 175.33, 23.33],
+            "visible": [
+              [37.33, 171.33, 23.33, 10.67]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "庆祝",
+            "english": "Celebration",
+            "rect": [2.0, 188.67, 175.33, 23.33],
+            "visible": [
+              [37.33, 194.67, 24.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "徽标元素",
+            "english": "Logo Elements",
+            "rect": [2.0, 212.0, 175.33, 23.33],
+            "visible": [
+              [37.33, 217.33, 48.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "提基",
+            "english": "Tiki",
+            "rect": [2.0, 235.33, 175.33, 23.33],
+            "visible": [
+              [37.33, 241.33, 24.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "时尚",
+            "english": "Fashion",
+            "rect": [2.0, 258.67, 175.33, 23.33],
+            "visible": [
+              [37.33, 264.67, 23.33, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "毛发和毛皮",
+            "english": "Hair and Fur",
+            "rect": [2.0, 282.0, 175.33, 23.33],
+            "visible": [
+              [37.33, 288.0, 60.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "污点矢量包",
+            "english": "Grime Vector Pack",
+            "rect": [2.0, 305.33, 175.33, 23.33],
+            "visible": [
+              [37.33, 311.33, 60.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "点状图案矢量包",
+            "english": "Dot Pattern Vector Pack",
+            "rect": [2.0, 328.67, 175.33, 23.33],
+            "visible": [
+              [37.33, 334.67, 84.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "照亮丝带",
+            "english": "Illuminate Ribbons",
+            "rect": [2.0, 352.0, 175.33, 23.33],
+            "visible": [
+              [37.33, 358.0, 48.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "照亮流程图",
+            "english": "Illuminate Flow Charts",
+            "rect": [2.0, 375.33, 175.33, 23.33],
+            "visible": [
+              [37.33, 381.33, 59.33, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "照亮组织结构图",
+            "english": "Illuminate Org Charts",
+            "rect": [2.0, 398.67, 175.33, 23.33],
+            "visible": [
+              [37.33, 404.0, 83.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "疯狂科学",
+            "english": "Mad Science",
+            "rect": [2.0, 422.0, 175.33, 23.33],
+            "visible": [
+              [37.33, 428.0, 48.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "移动",
+            "english": "Mobile",
+            "rect": [2.0, 445.33, 175.33, 23.33],
+            "visible": [
+              [37.33, 451.33, 24.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "箭头",
+            "english": "Arrows",
+            "rect": [2.0, 468.67, 175.33, 23.33],
+            "visible": [
+              [37.33, 474.0, 24.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "绚丽矢量包",
+            "english": "Florid Vector Pack",
+            "rect": [2.0, 492.0, 175.33, 23.33],
+            "visible": [
+              [37.33, 498.0, 60.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "网页图标",
+            "english": "Web Icons",
+            "rect": [2.0, 515.33, 175.33, 23.33],
+            "visible": [
+              [38.0, 521.33, 47.33, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "自然",
+            "english": "Nature",
+            "rect": [2.0, 538.67, 175.33, 23.33],
+            "visible": [
+              [38.67, 544.67, 22.67, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "至尊矢量包",
+            "english": "Regal Vector Pack",
+            "rect": [2.0, 562.0, 175.33, 23.33],
+            "visible": [
+              [37.33, 568.0, 60.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "艺术纹理",
+            "english": "Artistic Textures",
+            "rect": [2.0, 585.33, 175.33, 23.33],
+            "visible": [
+              [37.33, 590.67, 48.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "花朵",
+            "english": "Flowers",
+            "rect": [2.0, 608.67, 175.33, 23.33],
+            "visible": [
+              [37.33, 614.0, 24.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "通讯",
+            "english": "Communication",
+            "rect": [2.0, 632.0, 175.33, 23.33],
+            "visible": [
+              [37.33, 638.0, 24.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "submenu",
+            "label": "用户定义",
+            "english": "User Defined",
+            "rect": [2.0, 655.33, 175.33, 23.33],
+            "visible": [
+              [38.0, 661.33, 47.33, 11.33],
+              [160.0, 663.33, 4.0, 6.67]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 678.67, 175.33, 7.33],
+            "visible": [
+              [8.67, 682.0, 162.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "其它库...",
+            "english": "Other Library...",
+            "rect": [2.0, 686.0, 175.33, 23.33],
+            "visible": [
+              [37.33, 691.33, 62.0, 12.67]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "O",
+            "shortcut": ""
+          }
+        ],
+        "parentRow": 23,
+        "hoverInParent": [212.0, 430.67],
+        "title": "打开符号库 / Open Symbol Library"
+      },
+      "symbols-tab-menu": {
+        "screenshot": "symbols-tab-menu.png",
+        "offset": [108.0, 17.33],
+        "size": [185.33, 128.0],
+        "rows": [
+          {
+            "role": "item",
+            "label": "关闭",
+            "english": "Close",
+            "rect": [2.0, 2.0, 181.33, 23.33],
+            "visible": [
+              [37.33, 8.0, 23.33, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "关闭选项卡组",
+            "english": "Close Tab Group",
+            "rect": [2.0, 25.33, 181.33, 23.33],
+            "visible": [
+              [37.33, 31.33, 72.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 48.67, 181.33, 7.33],
+            "visible": [
+              [8.67, 52.0, 168.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "自动折叠图标面板",
+            "english": "Auto-Collapse Iconic Panels",
+            "rect": [2.0, 56.0, 181.33, 23.33],
+            "visible": [
+              [38.67, 62.0, 94.67, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "自动显示隐藏面板",
+            "english": "Auto-Show Hidden Panels",
+            "rect": [2.0, 79.33, 181.33, 23.33],
+            "visible": [
+              [12.67, 88.0, 9.33, 6.0],
+              [38.67, 85.33, 94.67, 12.0]
+            ],
+            "checked": true,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "用户界面首选项...",
+            "english": "User Interface Preferences...",
+            "rect": [2.0, 102.67, 181.33, 23.33],
+            "visible": [
+              [37.33, 108.67, 92.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          }
+        ],
+        "click": [108.0, 17.33],
+        "title": "标签右键菜单 / Tab Menu"
+      }
+    }
+  }
 }

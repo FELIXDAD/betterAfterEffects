@@ -1,0 +1,300 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-BMPOPTIONS-001",
+      "covers": [
+        "ps:menu/file-33"
+      ],
+      "start": "RGB 8 位 1280 × 900 px，普通像素层在背景上，未存储的新文档",
+      "action": "文件 → 存储副本，保存类型选 BMP，填入未占用的临时名称，点保存",
+      "result": "窗口 529 × 482 物理像素，折算 352.67 × 321.33 px。文件格式选 Windows，OS/2 未选。可用的深度为 16、24、32 位，默认勾选 24。1、4、8 位及 RLE 压缩变灰。翻转行序未勾，高级模式按钮在底部。",
+      "screenshot": "bmp-options.png"
+    },
+    {
+      "id": "PS-BMPOPTIONS-002",
+      "covers": [
+        "ps:menu/file-33"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        529,
+        482
+      ],
+      "size": [
+        352.67,
+        321.33
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "Windows",
+          "rect": [
+            29.33,
+            62.0,
+            69.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "OS/2",
+          "rect": [
+            29.33,
+            82.0,
+            51.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "1 位",
+          "rect": [
+            29.33,
+            128.0,
+            51.33,
+            16.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "4 位",
+          "rect": [
+            29.33,
+            148.0,
+            51.33,
+            16.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "8 位",
+          "rect": [
+            29.33,
+            168.0,
+            51.33,
+            16.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "16 位",
+          "rect": [
+            29.33,
+            188.0,
+            57.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "24 位",
+          "rect": [
+            29.33,
+            208.0,
+            57.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "32 位",
+          "rect": [
+            29.33,
+            228.0,
+            57.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "压缩(RLE)",
+          "rect": [
+            23.33,
+            258.0,
+            81.33,
+            16.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "翻转行序",
+          "rect": [
+            23.33,
+            282.0,
+            75.33,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            227.33,
+            48.0,
+            100.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            227.33,
+            82.0,
+            100.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "高级模式",
+          "rect": [
+            135.33,
+            274.0,
+            200.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#171717",
+        "#3C3C3C",
+        "#262626",
+        "#D9D9D9"
+      ],
+      "ink": [],
+      "screenshot": "bmp-options.png",
+      "fields": [],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 189716
+        },
+        {
+          "color": "#292929",
+          "pixels": 10094
+        },
+        {
+          "color": "#262626",
+          "pixels": 940
+        },
+        {
+          "color": "#616161",
+          "pixels": 404
+        },
+        {
+          "color": "#A8A8A8",
+          "pixels": 393
+        },
+        {
+          "color": "#474747",
+          "pixels": 374
+        },
+        {
+          "color": "#CCCCCC",
+          "pixels": 360
+        },
+        {
+          "color": "#3E3E3E",
+          "pixels": 338
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,462 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "带可调大小边框，最小尺寸、拉宽未测。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-JPEG2000OPTIONS-001",
+      "covers": [
+        "ps:menu/file-33"
+      ],
+      "start": "RGB 8 位 1280 × 900 px，普通像素层在背景上，未存储的新文档",
+      "action": "文件 → 存储副本，保存类型选 JPEG 2000，填入未占用的临时名称，点保存",
+      "result": "窗口 3834 × 2082 物理像素，折算 2556.0 × 1388.0 px。保存类型选中后自动使用 JPF 后缀，测试目标手动填 JP2。左侧预览，右侧 JPF 设置。文件大小框空，快速模式已勾，无损未勾，品质 50。包括元数据、XMP、EXIF 已勾。颜色设置未勾，ICC 项和透明度变灰。JP2 兼容勾选且灰显，小波滤镜为浮点，拼贴大小 1024 × 1024。优化顺序显示逐渐增大的省略项，目标区域无，增强 50 灰显。打开时已接近满屏，未再拉宽。",
+      "screenshot": "jpeg2000-options.png"
+    },
+    {
+      "id": "PS-JPEG2000OPTIONS-002",
+      "covers": [
+        "ps:menu/file-33"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        3834,
+        2082
+      ],
+      "size": [
+        2556.0,
+        1388.0
+      ],
+      "controls": [
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            248.67,
+            1356.0,
+            1990.0,
+            16.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            2238.67,
+            97.33,
+            16.0,
+            1258.67
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            2344.67,
+            43.33,
+            114.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            2344.67,
+            77.33,
+            114.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "文件大小",
+          "rect": [
+            2378.67,
+            139.33,
+            86.0,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "无损",
+          "rect": [
+            2314.67,
+            166.0,
+            68.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "快速模式",
+          "rect": [
+            2434.67,
+            166.0,
+            92.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "品质",
+          "rect": [
+            2468.0,
+            195.33,
+            50.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "包括元数据",
+          "rect": [
+            2314.67,
+            256.0,
+            104.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "JPEG 2000 XML",
+          "rect": [
+            2324.67,
+            282.0,
+            122.67,
+            16.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "XMP",
+          "rect": [
+            2324.67,
+            302.0,
+            62.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "EXIF",
+          "rect": [
+            2324.67,
+            322.0,
+            68.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "包括颜色设置",
+          "rect": [
+            2314.67,
+            348.0,
+            116.67,
+            16.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "ICC 配置文件",
+          "rect": [
+            2324.67,
+            374.0,
+            116.67,
+            16.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "受限制的 ICC 配置文件",
+          "rect": [
+            2324.67,
+            394.0,
+            170.67,
+            16.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "包含透明度",
+          "rect": [
+            2314.67,
+            420.0,
+            104.67,
+            16.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "JP2 兼容",
+          "rect": [
+            2314.67,
+            446.0,
+            92.67,
+            16.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "小波滤镜",
+          "rect": [
+            2407.33,
+            472.0,
+            120.0,
+            20.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ComboBox",
+          "label": "拼贴大小",
+          "rect": [
+            2407.33,
+            504.0,
+            120.0,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "顺序",
+          "rect": [
+            2407.33,
+            556.0,
+            120.0,
+            20.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": "目标区域",
+          "rect": [
+            2407.33,
+            584.0,
+            120.0,
+            20.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Edit",
+          "label": "增强",
+          "rect": [
+            2468.0,
+            615.33,
+            50.0,
+            14.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            2376.67,
+            655.33,
+            50.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "NSimSun-18030",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#2B2B2B",
+        "#323232",
+        "#FFFFFF",
+        "#F3F3F3",
+        "#2C2C2C",
+        "#292929",
+        "#3669AD"
+      ],
+      "ink": [
+        {
+          "label": "品质滑轨与手柄",
+          "rect": [
+            2319.33,
+            217.33,
+            204.67,
+            8.0
+          ]
+        },
+        {
+          "label": "增强滑轨与手柄",
+          "rect": [
+            2319.33,
+            637.33,
+            204.67,
+            8.0
+          ]
+        }
+      ],
+      "screenshot": "jpeg2000-options.png",
+      "fields": [
+        {
+          "label": "文件大小",
+          "display": null
+        },
+        {
+          "label": "品质",
+          "display": null
+        },
+        {
+          "label": "增强",
+          "display": null
+        }
+      ],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#2B2B2B",
+          "pixels": 5135056
+        },
+        {
+          "color": "#323232",
+          "pixels": 1190546
+        },
+        {
+          "color": "#FFFFFF",
+          "pixels": 1016522
+        },
+        {
+          "color": "#2C2C2C",
+          "pixels": 116952
+        },
+        {
+          "color": "#3669AD",
+          "pixels": 30670
+        },
+        {
+          "color": "#292929",
+          "pixels": 26300
+        },
+        {
+          "color": "#262626",
+          "pixels": 20928
+        },
+        {
+          "color": "#FFFFFE",
+          "pixels": 7247
+        }
+      ]
+    }
+  ]
+}

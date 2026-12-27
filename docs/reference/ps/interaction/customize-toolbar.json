@@ -1,0 +1,812 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "已量打开、拉宽和最小状态。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-CUSTOMIZETOOLBAR-001",
+      "covers": [
+        "ps:menu/edit-5983"
+      ],
+      "start": "RGB 8 位，1280 × 900 px，背景层有蓝色笔迹，无选区",
+      "action": "编辑 → 工具栏",
+      "result": "窗口 1192 × 1022 物理像素，折算 794.67 × 681.33 px。左列为工具栏，按组分块。右列附加工具为空。两列分别有滚动条。右侧依次是完成、取消、恢复默认值、清除工具、存储预设、载入预设。左下是五个显示开关，禁用隐藏工具快捷键未勾。",
+      "screenshot": "customize-toolbar.png"
+    },
+    {
+      "id": "PS-CUSTOMIZETOOLBAR-002",
+      "covers": [
+        "ps:menu/edit-5983"
+      ],
+      "start": "窗口已打开",
+      "action": "拖右下角，向右 380、向下 220 物理像素",
+      "result": "窗口 1572 × 1242 物理像素，折算 1048.0 × 828.0 px。本机 customize-toolbar-wide.png。",
+      "screenshot": "customize-toolbar-wide.png"
+    },
+    {
+      "id": "PS-CUSTOMIZETOOLBAR-003",
+      "covers": [
+        "ps:menu/edit-5983"
+      ],
+      "start": "窗口已打开",
+      "action": "拖右下角向左上至不能缩小",
+      "result": "窗口 1192 × 1022 物理像素，折算 794.67 × 681.33 px。本机 customize-toolbar-min.png。",
+      "screenshot": "customize-toolbar-min.png"
+    },
+    {
+      "id": "PS-CUSTOMIZETOOLBAR-004",
+      "covers": [
+        "ps:menu/edit-5983"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        1192,
+        1022
+      ],
+      "size": [
+        794.67,
+        681.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "拖放说明",
+          "rect": [
+            22.0,
+            44.67,
+            646.0,
+            30.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            323.33,
+            112.0,
+            16.0,
+            500.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            650.0,
+            112.0,
+            16.0,
+            500.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Static",
+          "label": "显示",
+          "rect": [
+            22.0,
+            636.0,
+            36.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "禁用隐藏工具快捷键",
+          "rect": [
+            261.33,
+            634.0,
+            260.0,
+            18.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "完成",
+          "rect": [
+            678.0,
+            44.67,
+            94.0,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            678.0,
+            80.0,
+            94.0,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "恢复默认值",
+          "rect": [
+            678.0,
+            122.0,
+            94.0,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "清除工具",
+          "rect": [
+            678.0,
+            156.67,
+            94.0,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "存储预设...",
+          "rect": [
+            678.0,
+            198.67,
+            94.0,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "载入预设...",
+          "rect": [
+            678.0,
+            234.0,
+            94.0,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#2B2B2B",
+        "#F3F3F3",
+        "#292929",
+        "#1F1F1F",
+        "#262626",
+        "#161616"
+      ],
+      "ink": [
+        {
+          "label": "工具栏列表",
+          "rect": [
+            22.67,
+            110.0,
+            317.33,
+            502.67
+          ]
+        },
+        {
+          "label": "附加工具列表",
+          "rect": [
+            350.0,
+            110.0,
+            317.33,
+            502.67
+          ]
+        },
+        {
+          "label": "显示开关",
+          "rect": [
+            68.0,
+            629.33,
+            175.33,
+            29.33
+          ]
+        }
+      ],
+      "screenshot": "customize-toolbar.png",
+      "fields": [],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 948174
+        },
+        {
+          "color": "#2B2B2B",
+          "pixels": 80553
+        },
+        {
+          "color": "#292929",
+          "pixels": 33682
+        },
+        {
+          "color": "#1F1F1F",
+          "pixels": 6900
+        },
+        {
+          "color": "#262626",
+          "pixels": 5770
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 3674
+        },
+        {
+          "color": "#474747",
+          "pixels": 2315
+        },
+        {
+          "color": "#ADADAD",
+          "pixels": 2136
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        1572,
+        1242
+      ],
+      "size": [
+        1048.0,
+        828.0
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "拖放说明",
+          "rect": [
+            22.0,
+            44.67,
+            898.67,
+            30.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            449.33,
+            112.0,
+            16.0,
+            646.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            903.33,
+            112.0,
+            16.0,
+            646.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Static",
+          "label": "显示",
+          "rect": [
+            22.0,
+            782.0,
+            36.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "禁用隐藏工具快捷键",
+          "rect": [
+            261.33,
+            780.0,
+            260.0,
+            18.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "完成",
+          "rect": [
+            931.33,
+            44.67,
+            94.0,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            931.33,
+            80.0,
+            94.0,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "恢复默认值",
+          "rect": [
+            931.33,
+            122.0,
+            94.0,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "清除工具",
+          "rect": [
+            931.33,
+            156.67,
+            94.0,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "存储预设...",
+          "rect": [
+            931.33,
+            198.67,
+            94.0,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "载入预设...",
+          "rect": [
+            931.33,
+            234.0,
+            94.0,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#2B2B2B",
+        "#F3F3F3",
+        "#292929",
+        "#262626",
+        "#1F1F1F",
+        "#151515"
+      ],
+      "ink": [
+        {
+          "label": "工具栏列表",
+          "rect": [
+            22.67,
+            110.0,
+            443.33,
+            648.67
+          ]
+        },
+        {
+          "label": "附加工具列表",
+          "rect": [
+            476.0,
+            110.0,
+            444.67,
+            648.67
+          ]
+        },
+        {
+          "label": "显示开关",
+          "rect": [
+            68.0,
+            775.33,
+            175.33,
+            29.33
+          ]
+        }
+      ],
+      "screenshot": "customize-toolbar-wide.png",
+      "fields": [],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 1581637
+        },
+        {
+          "color": "#2B2B2B",
+          "pixels": 134676
+        },
+        {
+          "color": "#292929",
+          "pixels": 42574
+        },
+        {
+          "color": "#262626",
+          "pixels": 7625
+        },
+        {
+          "color": "#1F1F1F",
+          "pixels": 6900
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 4407
+        },
+        {
+          "color": "#474747",
+          "pixels": 3936
+        },
+        {
+          "color": "#ADADAD",
+          "pixels": 2128
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        1192,
+        1022
+      ],
+      "size": [
+        794.67,
+        681.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "拖放说明",
+          "rect": [
+            22.0,
+            44.67,
+            646.0,
+            30.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            323.33,
+            112.0,
+            16.0,
+            500.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            650.0,
+            112.0,
+            16.0,
+            500.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Static",
+          "label": "显示",
+          "rect": [
+            22.0,
+            636.0,
+            36.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "禁用隐藏工具快捷键",
+          "rect": [
+            261.33,
+            634.0,
+            260.0,
+            18.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "完成",
+          "rect": [
+            678.0,
+            44.67,
+            94.0,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            678.0,
+            80.0,
+            94.0,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "恢复默认值",
+          "rect": [
+            678.0,
+            122.0,
+            94.0,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "清除工具",
+          "rect": [
+            678.0,
+            156.67,
+            94.0,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "存储预设...",
+          "rect": [
+            678.0,
+            198.67,
+            94.0,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "载入预设...",
+          "rect": [
+            678.0,
+            234.0,
+            94.0,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#2B2B2B",
+        "#F3F3F3",
+        "#292929",
+        "#1F1F1F",
+        "#262626",
+        "#161616"
+      ],
+      "ink": [
+        {
+          "label": "工具栏列表",
+          "rect": [
+            22.67,
+            110.0,
+            317.33,
+            502.67
+          ]
+        },
+        {
+          "label": "附加工具列表",
+          "rect": [
+            350.0,
+            110.0,
+            317.33,
+            502.67
+          ]
+        },
+        {
+          "label": "显示开关",
+          "rect": [
+            68.0,
+            629.33,
+            175.33,
+            29.33
+          ]
+        }
+      ],
+      "screenshot": "customize-toolbar-min.png",
+      "fields": [],
+      "styleResizable": true,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 948174
+        },
+        {
+          "color": "#2B2B2B",
+          "pixels": 80553
+        },
+        {
+          "color": "#292929",
+          "pixels": 33682
+        },
+        {
+          "color": "#1F1F1F",
+          "pixels": 6900
+        },
+        {
+          "color": "#262626",
+          "pixels": 5770
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 3674
+        },
+        {
+          "color": "#474747",
+          "pixels": 2315
+        },
+        {
+          "color": "#ADADAD",
+          "pixels": 2136
+        }
+      ]
+    }
+  ]
+}

@@ -350,6 +350,619 @@
       "action": "单击顶条双箭头",
       "result": "面板重新展开。",
       "status": "实测"
+    },
+    {
+      "id": "AI-OPENTYPE-007",
+      "covers": [
+        "ai:panel/internal palettes posing as plug-in menus-opentype",
+        "ai:menu/internal palettes posing as plug-in menus-opentype"
+      ],
+      "before": "OpenType，未选图稿",
+      "action": "单击菜单按钮 (238, 27.33)",
+      "result": "185.33 × 322，13 项。10 项灰显，0 项勾选。",
+      "status": "实测",
+      "menuState": "opentype-panel-menu"
+    },
+    {
+      "id": "AI-OPENTYPE-008",
+      "covers": [
+        "ai:panel/internal palettes posing as plug-in menus-opentype",
+        "ai:menu/internal palettes posing as plug-in menus-opentype"
+      ],
+      "before": "面板菜单打开",
+      "action": "在菜单内移至「风格组合」 (171.33, 200)",
+      "result": "131.33 × 470.67，20 项。20 项灰显，0 项勾选。",
+      "status": "实测",
+      "menuState": "opentype-panel-menu-09"
+    },
+    {
+      "id": "AI-OPENTYPE-009",
+      "covers": [
+        "ai:panel/internal palettes posing as plug-in menus-opentype",
+        "ai:menu/internal palettes posing as plug-in menus-opentype"
+      ],
+      "before": "OpenType为活动标签，已收起菜单",
+      "action": "右击当前标签 (127.33, 28)",
+      "result": "185.33 × 174.67，7 项。0 项灰显，1 项勾选。",
+      "status": "实测",
+      "menuState": "opentype-tab-menu"
     }
-  ]
+  ],
+  "menuMeasurements": {
+    "method": "单画板 RGB，1200 × 720 pt，画布 47.06%，未选图稿。浮窗外框 250 × 203.33。按系统 150% 实测值除以 1.5，以下单位均为 100% 下的 px。点击位置和菜单起点相对浮窗左上角。行矩形相对各自菜单，依次为左、上、宽、高。",
+    "style": "系统菜单字体 Microsoft YaHei UI，Windows 在 144 dpi 下返回高度 18 物理 px，折合 12 px，字重 400。底色 #F9F9F9，主字 #000000，灰字 #9F9F9F，分隔线 #D7D7D7，外边 #E5E5E5。",
+    "states": {
+      "opentype-panel-menu": {
+        "screenshot": "opentype-panel-menu.png",
+        "offset": [247.33, 20.67],
+        "size": [185.33, 322.0],
+        "rows": [
+          {
+            "role": "item",
+            "label": "标准连字",
+            "english": "Standard Ligatures",
+            "rect": [2.0, 2.0, 181.33, 23.33],
+            "visible": [
+              [37.33, 7.33, 48.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "上下文替代字",
+            "english": "Contextual Alternates",
+            "rect": [2.0, 25.33, 181.33, 23.33],
+            "visible": [
+              [37.33, 30.67, 72.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "自由连字",
+            "english": "Discretionary Ligatures",
+            "rect": [2.0, 48.67, 181.33, 23.33],
+            "visible": [
+              [38.67, 54.0, 46.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "花饰字",
+            "english": "Swash",
+            "rect": [2.0, 72.0, 181.33, 23.33],
+            "visible": [
+              [37.33, 77.33, 36.0, 12.67]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "文体替代字",
+            "english": "Stylistic Alternates",
+            "rect": [2.0, 95.33, 181.33, 23.33],
+            "visible": [
+              [37.33, 100.67, 60.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "标题替代字",
+            "english": "Titling Alternates",
+            "rect": [2.0, 118.67, 181.33, 23.33],
+            "visible": [
+              [37.33, 124.0, 60.0, 12.67]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "序数字",
+            "english": "Ordinals",
+            "rect": [2.0, 142.0, 181.33, 23.33],
+            "visible": [
+              [37.33, 147.33, 36.0, 12.67]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "分数字",
+            "english": "Fractions",
+            "rect": [2.0, 165.33, 181.33, 23.33],
+            "visible": [
+              [37.33, 170.67, 36.0, 12.67]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "submenu",
+            "label": "风格组合",
+            "english": "Stylistic Sets",
+            "rect": [2.0, 188.67, 181.33, 23.33],
+            "visible": [
+              [37.33, 194.67, 48.0, 11.33],
+              [166.0, 196.0, 4.0, 8.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 212.0, 181.33, 7.33],
+            "visible": [
+              [8.67, 215.33, 168.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "等比公制字",
+            "english": "Proportional Metrics",
+            "rect": [2.0, 219.33, 181.33, 23.33],
+            "visible": [
+              [37.33, 224.67, 60.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "水平或垂直样式字",
+            "english": "Horizontal or Vertical Forms",
+            "rect": [2.0, 242.67, 181.33, 23.33],
+            "visible": [
+              [38.0, 248.0, 95.33, 12.67]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "罗马斜体字",
+            "english": "Roman Italics",
+            "rect": [2.0, 266.0, 181.33, 23.33],
+            "visible": [
+              [38.0, 271.33, 59.33, 12.67]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 289.33, 181.33, 7.33],
+            "visible": [
+              [8.67, 292.67, 168.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "重置面板",
+            "english": "Reset Panel",
+            "rect": [2.0, 296.67, 181.33, 23.33],
+            "visible": [
+              [37.33, 303.33, 48.0, 10.67]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          }
+        ],
+        "click": [238.0, 27.33],
+        "title": "面板菜单 / Panel Menu"
+      },
+      "opentype-panel-menu-09": {
+        "screenshot": "opentype-panel-menu-09.png",
+        "offset": [428.67, 207.33],
+        "size": [131.33, 470.67],
+        "rows": [
+          {
+            "role": "item",
+            "label": "组合 1",
+            "english": "Set 1",
+            "rect": [2.0, 2.0, 127.33, 23.33],
+            "visible": [
+              [38.0, 8.0, 31.33, 11.33]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "组合 2",
+            "english": "Set 2",
+            "rect": [2.0, 25.33, 127.33, 23.33],
+            "visible": [
+              [38.0, 31.33, 33.33, 11.33]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "组合 3",
+            "english": "Set 3",
+            "rect": [2.0, 48.67, 127.33, 23.33],
+            "visible": [
+              [38.0, 54.67, 33.33, 11.33]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "组合 4",
+            "english": "Set 4",
+            "rect": [2.0, 72.0, 127.33, 23.33],
+            "visible": [
+              [38.0, 78.0, 34.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "组合 5",
+            "english": "Set 5",
+            "rect": [2.0, 95.33, 127.33, 23.33],
+            "visible": [
+              [38.0, 101.33, 33.33, 11.33]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "组合 6",
+            "english": "Set 6",
+            "rect": [2.0, 118.67, 127.33, 23.33],
+            "visible": [
+              [38.0, 124.67, 33.33, 11.33]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "组合 7",
+            "english": "Set 7",
+            "rect": [2.0, 142.0, 127.33, 23.33],
+            "visible": [
+              [38.0, 148.0, 33.33, 11.33]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "组合 8",
+            "english": "Set 8",
+            "rect": [2.0, 165.33, 127.33, 23.33],
+            "visible": [
+              [38.0, 171.33, 33.33, 11.33]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "组合 9",
+            "english": "Set 9",
+            "rect": [2.0, 188.67, 127.33, 23.33],
+            "visible": [
+              [38.0, 194.67, 33.33, 11.33]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "组合 10",
+            "english": "Set 10",
+            "rect": [2.0, 212.0, 127.33, 23.33],
+            "visible": [
+              [38.0, 218.0, 40.67, 11.33]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "组合 11",
+            "english": "Set 11",
+            "rect": [2.0, 235.33, 127.33, 23.33],
+            "visible": [
+              [38.0, 241.33, 38.67, 11.33]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "组合 12",
+            "english": "Set 12",
+            "rect": [2.0, 258.67, 127.33, 23.33],
+            "visible": [
+              [38.0, 264.67, 40.67, 11.33]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "组合 13",
+            "english": "Set 13",
+            "rect": [2.0, 282.0, 127.33, 23.33],
+            "visible": [
+              [38.0, 288.0, 40.67, 11.33]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "组合 14",
+            "english": "Set 14",
+            "rect": [2.0, 305.33, 127.33, 23.33],
+            "visible": [
+              [38.0, 311.33, 41.33, 11.33]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "组合 15",
+            "english": "Set 15",
+            "rect": [2.0, 328.67, 127.33, 23.33],
+            "visible": [
+              [38.0, 334.67, 40.67, 11.33]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "组合 16",
+            "english": "Set 16",
+            "rect": [2.0, 352.0, 127.33, 23.33],
+            "visible": [
+              [38.0, 358.0, 40.67, 11.33]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "组合 17",
+            "english": "Set 17",
+            "rect": [2.0, 375.33, 127.33, 23.33],
+            "visible": [
+              [38.0, 381.33, 40.67, 11.33]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "组合 18",
+            "english": "Set 18",
+            "rect": [2.0, 398.67, 127.33, 23.33],
+            "visible": [
+              [38.0, 404.67, 40.67, 11.33]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "组合 19",
+            "english": "Set 19",
+            "rect": [2.0, 422.0, 127.33, 23.33],
+            "visible": [
+              [38.0, 428.0, 40.67, 11.33]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "组合 20",
+            "english": "Set 20",
+            "rect": [2.0, 445.33, 127.33, 23.33],
+            "visible": [
+              [38.0, 451.33, 40.67, 11.33]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "",
+            "shortcut": ""
+          }
+        ],
+        "parentRow": 9,
+        "hoverInParent": [171.33, 200.0],
+        "title": "风格组合 / Stylistic Sets"
+      },
+      "opentype-tab-menu": {
+        "screenshot": "opentype-tab-menu.png",
+        "offset": [127.33, 28.0],
+        "size": [185.33, 174.67],
+        "rows": [
+          {
+            "role": "item",
+            "label": "关闭",
+            "english": "Close",
+            "rect": [2.0, 2.0, 181.33, 23.33],
+            "visible": [
+              [37.33, 8.0, 23.33, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "关闭选项卡组",
+            "english": "Close Tab Group",
+            "rect": [2.0, 25.33, 181.33, 23.33],
+            "visible": [
+              [37.33, 31.33, 72.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "最小化",
+            "english": "Minimize",
+            "rect": [2.0, 48.67, 181.33, 23.33],
+            "visible": [
+              [37.33, 54.67, 36.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 72.0, 181.33, 7.33],
+            "visible": [
+              [8.67, 75.33, 168.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "折叠为图标",
+            "english": "Collapse to Icons",
+            "rect": [2.0, 79.33, 181.33, 23.33],
+            "visible": [
+              [37.33, 85.33, 60.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "自动折叠图标面板",
+            "english": "Auto-Collapse Iconic Panels",
+            "rect": [2.0, 102.67, 181.33, 23.33],
+            "visible": [
+              [38.67, 108.67, 94.67, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "自动显示隐藏面板",
+            "english": "Auto-Show Hidden Panels",
+            "rect": [2.0, 126.0, 181.33, 23.33],
+            "visible": [
+              [12.67, 134.67, 9.33, 6.0],
+              [38.67, 132.0, 94.67, 12.0]
+            ],
+            "checked": true,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "用户界面首选项...",
+            "english": "User Interface Preferences...",
+            "rect": [2.0, 149.33, 181.33, 23.33],
+            "visible": [
+              [37.33, 155.33, 92.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          }
+        ],
+        "click": [127.33, 28.0],
+        "title": "标签右键菜单 / Tab Menu"
+      }
+    }
+  }
 }

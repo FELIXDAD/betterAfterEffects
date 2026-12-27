@@ -1,0 +1,2113 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "application": "Adobe Illustrator 2026",
+    "version": "30.1.0",
+    "build": "136R",
+    "platform": "Windows 11 Pro x64 26200",
+    "locale": "zh_CN",
+    "display": "3840 × 2160，150%",
+    "capturedDate": "2026-12-27"
+  },
+  "panel": "编辑菜单",
+  "english": "Edit Menu",
+  "englishSource": "英文对照译名，未切换语言实测",
+  "status": "9 条实测，涉及 6 / 6 个菜单节点。已展开清单内本分支的全部菜单层级。本页记录展开和各行状态，未逐项执行菜单命令。",
+  "unopened": [],
+  "setup": "本地未保存的 1200 × 720 pt RGB 文档，画布 47.06%。测试层上有矩形、嵌套组和锁定或隐藏的路径。两矩形分别为红色 160 × 100 pt 和蓝色 100 × 140 pt，均无描边。",
+  "method": "坐标和尺寸均为系统缩放 100% 的 px，由实测物理像素除以 1.5，保留至多两位小数。矩形为左、上、宽、高。以各截图左上角为原点。画布缩放不影响界面读数。菜单起点为相对主窗口的坐标。",
+  "style": "系统菜单字体 Microsoft YaHei UI，Windows 在 144 dpi 下返回高度 18 物理 px，折合 12 px，字重 400。底色 #F9F9F9，主字 #000000，灰字 #9F9F9F，分隔线 #D7D7D7，外边 #E5E5E5。",
+  "shortcuts": "表中的快捷键只读自实机菜单，未在本轮按键。† 表示这台电脑上被别的程序占用，没有真按过。",
+  "states": {
+    "menu-edit": {
+      "screenshot": "menu-edit.png",
+      "label": "编辑",
+      "origin": [139.33, 26.67],
+      "size": [307.33, 676.67],
+      "rows": [
+        {
+          "label": "还原",
+          "english": "Undo",
+          "role": "item",
+          "id": "ai:menu/undo",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "U",
+          "shortcut": "Ctrl+Z",
+          "occupied": false,
+          "rect": [2.0, 2.0, 303.33, 23.33],
+          "visible": [
+            [37.33, 8.0, 40.0, 12.0],
+            [246.67, 8.67, 36.67, 9.33]
+          ]
+        },
+        {
+          "label": "重做",
+          "english": "Redo",
+          "role": "item",
+          "id": "ai:menu/redo",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "R",
+          "shortcut": "Shift+Ctrl+Z",
+          "occupied": false,
+          "rect": [2.0, 25.33, 303.33, 23.33],
+          "visible": [
+            [37.33, 31.33, 39.33, 12.0],
+            [212.67, 32.0, 70.67, 9.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 48.67, 303.33, 7.33],
+          "visible": [
+            [8.67, 52.0, 290.0, 0.67]
+          ]
+        },
+        {
+          "label": "剪切",
+          "english": "Cut",
+          "role": "item",
+          "id": "ai:menu/cut",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "T",
+          "shortcut": "Ctrl+X",
+          "occupied": false,
+          "rect": [2.0, 56.0, 303.33, 23.33],
+          "visible": [
+            [37.33, 62.0, 38.0, 12.0],
+            [246.67, 62.67, 36.67, 9.33]
+          ]
+        },
+        {
+          "label": "复制",
+          "english": "Copy",
+          "role": "item",
+          "id": "ai:menu/copy",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "C",
+          "shortcut": "Ctrl+C",
+          "occupied": false,
+          "rect": [2.0, 79.33, 303.33, 23.33],
+          "visible": [
+            [37.33, 85.33, 39.33, 12.0],
+            [246.67, 86.0, 36.0, 9.33]
+          ]
+        },
+        {
+          "label": "粘贴",
+          "english": "Paste",
+          "role": "item",
+          "id": "ai:menu/paste",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "P",
+          "shortcut": "Ctrl+V",
+          "occupied": false,
+          "rect": [2.0, 102.67, 303.33, 23.33],
+          "visible": [
+            [37.33, 108.67, 38.67, 12.0],
+            [246.0, 109.33, 37.33, 9.33]
+          ]
+        },
+        {
+          "label": "贴在前面",
+          "english": "Paste in Front",
+          "role": "item",
+          "id": "ai:menu/pasteFront",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "F",
+          "shortcut": "Ctrl+F",
+          "occupied": false,
+          "rect": [2.0, 126.0, 303.33, 23.33],
+          "visible": [
+            [37.33, 132.0, 62.0, 12.0],
+            [247.33, 132.67, 35.33, 9.33]
+          ]
+        },
+        {
+          "label": "贴在后面",
+          "english": "Paste in Back",
+          "role": "item",
+          "id": "ai:menu/pasteBack",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "B",
+          "shortcut": "Ctrl+B",
+          "occupied": false,
+          "rect": [2.0, 149.33, 303.33, 23.33],
+          "visible": [
+            [37.33, 155.33, 62.67, 12.0],
+            [246.67, 156.0, 36.67, 9.33]
+          ]
+        },
+        {
+          "label": "就地粘贴",
+          "english": "Paste in Place",
+          "role": "item",
+          "id": "ai:menu/pasteInPlace",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "S",
+          "shortcut": "Shift+Ctrl+V",
+          "occupied": false,
+          "rect": [2.0, 172.67, 303.33, 23.33],
+          "visible": [
+            [37.33, 178.67, 62.0, 12.0],
+            [211.33, 179.33, 72.0, 9.33]
+          ]
+        },
+        {
+          "label": "在所有画板上粘贴",
+          "english": "Paste on All Artboards",
+          "role": "item",
+          "id": "ai:menu/pasteInAllArtboard",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "S",
+          "shortcut": "Alt+Shift+Ctrl+V",
+          "occupied": false,
+          "rect": [2.0, 196.0, 303.33, 23.33],
+          "visible": [
+            [37.33, 202.0, 110.0, 12.0],
+            [186.0, 202.67, 97.33, 9.33]
+          ]
+        },
+        {
+          "label": "粘贴时不包含格式",
+          "english": "Paste without Formatting",
+          "role": "item",
+          "id": "ai:menu/pasteWithoutFormatting",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "F",
+          "shortcut": "Alt+Ctrl+V",
+          "occupied": false,
+          "rect": [2.0, 219.33, 303.33, 23.33],
+          "visible": [
+            [37.33, 225.33, 110.0, 12.0],
+            [220.67, 226.0, 62.67, 9.33]
+          ]
+        },
+        {
+          "label": "清除",
+          "english": "Clear",
+          "role": "item",
+          "id": "ai:menu/clear",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "L",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 242.67, 303.33, 23.33],
+          "visible": [
+            [38.0, 248.67, 36.67, 12.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 266.0, 303.33, 7.33],
+          "visible": [
+            [8.67, 269.33, 290.0, 0.67]
+          ]
+        },
+        {
+          "label": "查找和替换...",
+          "english": "Find and Replace...",
+          "role": "item",
+          "id": "ai:menu/Find and Replace",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "E",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 273.33, 303.33, 23.33],
+          "visible": [
+            [37.33, 278.67, 82.67, 12.67]
+          ]
+        },
+        {
+          "label": "查找下一个",
+          "english": "Find Next",
+          "role": "item",
+          "id": "ai:menu/Find Next",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "X",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 296.67, 303.33, 23.33],
+          "visible": [
+            [37.33, 302.0, 75.33, 12.67]
+          ]
+        },
+        {
+          "label": "拼写检查",
+          "english": "Spelling",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 320.0, 303.33, 23.33],
+          "visible": [
+            [37.33, 325.33, 48.0, 12.0],
+            [288.0, 327.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "编辑自定词典...",
+          "english": "Edit Custom Dictionary...",
+          "role": "item",
+          "id": "ai:menu/Edit Custom Dictionary...",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "D",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 343.33, 303.33, 23.33],
+          "visible": [
+            [37.33, 348.67, 97.33, 12.67]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 366.67, 303.33, 7.33],
+          "visible": [
+            [8.67, 370.0, 290.0, 0.67]
+          ]
+        },
+        {
+          "label": "编辑颜色",
+          "english": "Edit Colors",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 374.0, 303.33, 23.33],
+          "visible": [
+            [37.33, 379.33, 48.0, 12.0],
+            [288.0, 381.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 397.33, 303.33, 7.33],
+          "visible": [
+            [8.67, 400.67, 290.0, 0.67]
+          ]
+        },
+        {
+          "label": "编辑原稿",
+          "english": "Edit Original",
+          "role": "item",
+          "id": "ai:menu/EditOriginal Menu Item",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "O",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 404.67, 303.33, 23.33],
+          "visible": [
+            [37.33, 410.0, 65.33, 12.67]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 428.0, 303.33, 7.33],
+          "visible": [
+            [8.67, 431.33, 290.0, 0.67]
+          ]
+        },
+        {
+          "label": "透明度拼合器预设...",
+          "english": "Transparency Flattener Presets...",
+          "role": "item",
+          "id": "ai:menu/Transparency Presets",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "J",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 435.33, 303.33, 23.33],
+          "visible": [
+            [37.33, 441.33, 116.67, 12.0]
+          ]
+        },
+        {
+          "label": "打印预设...",
+          "english": "Print Presets...",
+          "role": "item",
+          "id": "ai:menu/Print Presets",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "Q",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 458.67, 303.33, 23.33],
+          "visible": [
+            [37.33, 464.67, 74.0, 12.0]
+          ]
+        },
+        {
+          "label": "Adobe PDF 预设...",
+          "english": "Adobe PDF Presets...",
+          "role": "item",
+          "id": "ai:menu/PDF Presets",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "M",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 482.0, 303.33, 23.33],
+          "visible": [
+            [37.33, 488.67, 120.67, 11.33]
+          ]
+        },
+        {
+          "label": "透视网格预设...",
+          "english": "Perspective Grid Presets...",
+          "role": "item",
+          "id": "ai:menu/PerspectiveGridPresets",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "G",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 505.33, 303.33, 23.33],
+          "visible": [
+            [37.33, 511.33, 96.67, 12.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 528.67, 303.33, 7.33],
+          "visible": [
+            [8.67, 532.0, 290.0, 0.67]
+          ]
+        },
+        {
+          "label": "颜色设置...",
+          "english": "Color Settings...",
+          "role": "item",
+          "id": "ai:menu/color",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "G",
+          "shortcut": "Shift+Ctrl+K",
+          "occupied": false,
+          "rect": [2.0, 536.0, 303.33, 23.33],
+          "visible": [
+            [37.33, 541.33, 72.67, 12.67],
+            [212.0, 542.67, 71.33, 9.33]
+          ]
+        },
+        {
+          "label": "指定配置文件...",
+          "english": "Assign Profile...",
+          "role": "item",
+          "id": "ai:menu/assignprofile",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "A",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 559.33, 303.33, 23.33],
+          "visible": [
+            [37.33, 564.67, 96.67, 12.67]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 582.67, 303.33, 7.33],
+          "visible": [
+            [8.67, 586.0, 290.0, 0.67]
+          ]
+        },
+        {
+          "label": "键盘快捷键...",
+          "english": "Keyboard Shortcuts...",
+          "role": "item",
+          "id": "ai:menu/KBSC Menu Item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "K",
+          "shortcut": "Alt+Shift+Ctrl+K",
+          "occupied": false,
+          "rect": [2.0, 590.0, 303.33, 23.33],
+          "visible": [
+            [37.33, 595.33, 83.33, 12.67],
+            [186.67, 596.67, 96.67, 9.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 613.33, 303.33, 7.33],
+          "visible": [
+            [8.67, 616.67, 290.0, 0.67]
+          ]
+        },
+        {
+          "label": "我的设置",
+          "english": "My Settings",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 620.67, 303.33, 23.33],
+          "visible": [
+            [37.33, 626.67, 48.0, 11.33],
+            [288.0, 628.0, 4.0, 8.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 644.0, 303.33, 7.33],
+          "visible": [
+            [8.67, 647.33, 290.0, 0.67]
+          ]
+        },
+        {
+          "label": "首选项",
+          "english": "Preferences",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "N",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 651.33, 303.33, 23.33],
+          "visible": [
+            [37.33, 657.33, 53.33, 12.0],
+            [288.0, 658.67, 4.0, 8.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-edit"
+    },
+    "menu-edit-01": {
+      "screenshot": "menu-edit-01.png",
+      "label": "编辑 ▸ 拼写检查",
+      "origin": [442.67, 344.67],
+      "size": [210.67, 50.67],
+      "rows": [
+        {
+          "label": "自动拼写检查",
+          "english": "Auto Spell Check",
+          "role": "item",
+          "id": "ai:menu/Auto Spell Check",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "U",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 206.67, 23.33],
+          "visible": [
+            [38.67, 7.33, 86.67, 12.67]
+          ]
+        },
+        {
+          "label": "拼写检查...",
+          "english": "Check Spelling...",
+          "role": "item",
+          "id": "ai:menu/Check Spelling",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "H",
+          "shortcut": "Ctrl+I",
+          "occupied": false,
+          "rect": [2.0, 25.33, 206.67, 23.33],
+          "visible": [
+            [37.33, 30.67, 73.33, 12.67],
+            [154.0, 32.0, 32.0, 9.33]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-edit-01"
+    },
+    "menu-edit-02": {
+      "screenshot": "menu-edit-02.png",
+      "label": "编辑 ▸ 编辑颜色",
+      "origin": [442.67, 398.67],
+      "size": [197.33, 322.0],
+      "rows": [
+        {
+          "label": "重新着色图稿...",
+          "english": "Recolor Artwork...",
+          "role": "item",
+          "id": "ai:menu/Recolor Art Dialog",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 193.33, 23.33],
+          "visible": [
+            [37.33, 7.33, 79.33, 12.0]
+          ]
+        },
+        {
+          "label": "使用预设值重新着色",
+          "english": "Recolor with Preset",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 193.33, 23.33],
+          "visible": [
+            [37.33, 30.67, 108.0, 12.0],
+            [178.0, 32.67, 4.0, 8.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 48.67, 193.33, 7.33],
+          "visible": [
+            [8.67, 52.0, 180.0, 0.67]
+          ]
+        },
+        {
+          "label": "生成式重新着色",
+          "english": "Generative Recolor",
+          "role": "item",
+          "id": "ai:menu/Generative Recolor Art Dialog",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 56.0, 193.33, 23.33],
+          "visible": [
+            [37.33, 61.33, 84.0, 12.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 79.33, 193.33, 7.33],
+          "visible": [
+            [8.67, 82.67, 180.0, 0.67]
+          ]
+        },
+        {
+          "label": "前后混合",
+          "english": "Blend Front to Back",
+          "role": "item",
+          "id": "ai:menu/Colors3",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "F",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 86.67, 193.33, 23.33],
+          "visible": [
+            [37.33, 92.67, 62.0, 12.0]
+          ]
+        },
+        {
+          "label": "反相颜色",
+          "english": "Invert Colors",
+          "role": "item",
+          "id": "ai:menu/Colors6",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "I",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 110.0, 193.33, 23.33],
+          "visible": [
+            [37.33, 115.33, 58.67, 12.67]
+          ]
+        },
+        {
+          "label": "叠印黑色...",
+          "english": "Overprint Black...",
+          "role": "item",
+          "id": "ai:menu/Overprint2",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "O",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 133.33, 193.33, 23.33],
+          "visible": [
+            [37.33, 138.67, 73.33, 12.67]
+          ]
+        },
+        {
+          "label": "垂直混合",
+          "english": "Blend Vertically",
+          "role": "item",
+          "id": "ai:menu/Colors5",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "V",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 156.67, 193.33, 23.33],
+          "visible": [
+            [37.33, 162.67, 63.33, 12.0]
+          ]
+        },
+        {
+          "label": "水平混合",
+          "english": "Blend Horizontally",
+          "role": "item",
+          "id": "ai:menu/Colors4",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "H",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 180.0, 193.33, 23.33],
+          "visible": [
+            [38.0, 186.0, 64.0, 12.0]
+          ]
+        },
+        {
+          "label": "调整色彩平衡...",
+          "english": "Adjust Color Balance...",
+          "role": "item",
+          "id": "ai:menu/Adjust3",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "A",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 203.33, 193.33, 23.33],
+          "visible": [
+            [37.33, 208.67, 96.0, 12.67]
+          ]
+        },
+        {
+          "label": "调整饱和度...",
+          "english": "Saturate...",
+          "role": "item",
+          "id": "ai:menu/Saturate3",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "S",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 226.67, 193.33, 23.33],
+          "visible": [
+            [37.33, 232.67, 82.0, 12.0]
+          ]
+        },
+        {
+          "label": "转换为 CMYK",
+          "english": "Convert to CMYK",
+          "role": "item",
+          "id": "ai:menu/Colors8",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "C",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 250.0, 193.33, 23.33],
+          "visible": [
+            [37.33, 256.0, 89.33, 12.0]
+          ]
+        },
+        {
+          "label": "转换为 RGB",
+          "english": "Convert to RGB",
+          "role": "item",
+          "id": "ai:menu/Colors9",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "R",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 273.33, 193.33, 23.33],
+          "visible": [
+            [37.33, 279.33, 78.67, 12.0]
+          ]
+        },
+        {
+          "label": "转换为灰度",
+          "english": "Convert to Grayscale",
+          "role": "item",
+          "id": "ai:menu/Colors7",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "G",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 296.67, 193.33, 23.33],
+          "visible": [
+            [37.33, 302.67, 76.0, 12.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-edit-02"
+    },
+    "menu-edit-02-01": {
+      "screenshot": "menu-edit-02-01.png",
+      "label": "编辑 ▸ 编辑颜色 ▸ 使用预设值重新着色",
+      "origin": [636.0, 422.0],
+      "size": [137.33, 120.67],
+      "rows": [
+        {
+          "label": "颜色库...",
+          "english": "Color Library...",
+          "role": "item",
+          "id": "ai:menu/#-2147483229",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 133.33, 23.33],
+          "visible": [
+            [37.33, 7.33, 43.33, 12.0]
+          ]
+        },
+        {
+          "label": "单色",
+          "english": "1 Color",
+          "role": "item",
+          "id": "ai:menu/#-2147483228",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 133.33, 23.33],
+          "visible": [
+            [37.33, 30.67, 24.0, 12.0]
+          ]
+        },
+        {
+          "label": "双色",
+          "english": "2 Colors",
+          "role": "item",
+          "id": "ai:menu/#-2147483227",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 133.33, 23.33],
+          "visible": [
+            [37.33, 54.0, 24.0, 12.0]
+          ]
+        },
+        {
+          "label": "三色",
+          "english": "3 Colors",
+          "role": "item",
+          "id": "ai:menu/#-2147483226",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 72.0, 133.33, 23.33],
+          "visible": [
+            [37.33, 77.33, 24.0, 11.33]
+          ]
+        },
+        {
+          "label": "颜色协调",
+          "english": "Color Harmony",
+          "role": "item",
+          "id": "ai:menu/#-2147483225",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 95.33, 133.33, 23.33],
+          "visible": [
+            [37.33, 100.67, 47.33, 12.0]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-edit-02-01"
+    },
+    "menu-edit-03": {
+      "screenshot": "menu-edit-03.png",
+      "label": "编辑 ▸ 我的设置",
+      "origin": [442.67, 645.33],
+      "size": [145.33, 50.67],
+      "rows": [
+        {
+          "label": "导出设置...",
+          "english": "Export Settings...",
+          "role": "item",
+          "id": "ai:menu/#339",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 141.33, 23.33],
+          "visible": [
+            [37.33, 8.0, 56.0, 11.33]
+          ]
+        },
+        {
+          "label": "导入设置...",
+          "english": "Import Settings...",
+          "role": "item",
+          "id": "ai:menu/#340",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 141.33, 23.33],
+          "visible": [
+            [37.33, 32.0, 56.0, 10.67]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-edit-03"
+    },
+    "menu-edit-04": {
+      "screenshot": "menu-edit-04.png",
+      "label": "编辑 ▸ 首选项",
+      "origin": [442.67, 676.0],
+      "size": [245.33, 377.33],
+      "rows": [
+        {
+          "label": "常规...",
+          "english": "General...",
+          "role": "item",
+          "id": "ai:menu/preference",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "G",
+          "shortcut": "Ctrl+K",
+          "occupied": false,
+          "rect": [2.0, 2.0, 241.33, 23.33],
+          "visible": [
+            [37.33, 8.0, 48.67, 12.0],
+            [184.67, 8.67, 36.67, 9.33]
+          ]
+        },
+        {
+          "label": "选择和锚点显示...",
+          "english": "Selection & Anchor Display...",
+          "role": "item",
+          "id": "ai:menu/selectPref",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "A",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 241.33, 23.33],
+          "visible": [
+            [37.33, 31.33, 108.67, 12.0]
+          ]
+        },
+        {
+          "label": "文字...",
+          "english": "Type...",
+          "role": "item",
+          "id": "ai:menu/keyboardPref",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "T",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 241.33, 23.33],
+          "visible": [
+            [37.33, 54.0, 46.67, 12.67]
+          ]
+        },
+        {
+          "label": "单位...",
+          "english": "Units...",
+          "role": "item",
+          "id": "ai:menu/unitundoPref",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "U",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 72.0, 241.33, 23.33],
+          "visible": [
+            [37.33, 78.0, 48.67, 12.0]
+          ]
+        },
+        {
+          "label": "参考线和网格...",
+          "english": "Guides & Grid...",
+          "role": "item",
+          "id": "ai:menu/guidegridPref",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "R",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 95.33, 241.33, 23.33],
+          "visible": [
+            [37.33, 101.33, 96.0, 12.0]
+          ]
+        },
+        {
+          "label": "智能参考线...",
+          "english": "Smart Guides...",
+          "role": "item",
+          "id": "ai:menu/snapPref",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "S",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 118.67, 241.33, 23.33],
+          "visible": [
+            [37.33, 124.0, 82.67, 12.67]
+          ]
+        },
+        {
+          "label": "切片...",
+          "english": "Slices...",
+          "role": "item",
+          "id": "ai:menu/slicePref",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "S",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 142.0, 241.33, 23.33],
+          "visible": [
+            [37.33, 148.0, 46.67, 12.0]
+          ]
+        },
+        {
+          "label": "连字...",
+          "english": "Hyphenation...",
+          "role": "item",
+          "id": "ai:menu/hyphenPref",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 165.33, 241.33, 23.33],
+          "visible": [
+            [37.33, 170.67, 32.0, 12.0]
+          ]
+        },
+        {
+          "label": "增效工具和暂存盘...",
+          "english": "Plug-ins & Scratch Disks...",
+          "role": "item",
+          "id": "ai:menu/pluginPref",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "P",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 188.67, 241.33, 23.33],
+          "visible": [
+            [37.33, 194.0, 119.33, 12.67]
+          ]
+        },
+        {
+          "label": "用户界面...",
+          "english": "User Interface...",
+          "role": "item",
+          "id": "ai:menu/UIPref",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "I",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 212.0, 241.33, 23.33],
+          "visible": [
+            [37.33, 218.0, 67.33, 12.0]
+          ]
+        },
+        {
+          "label": "性能...",
+          "english": "Performance...",
+          "role": "item",
+          "id": "ai:menu/GPUPerformancePref",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "P",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 235.33, 241.33, 23.33],
+          "visible": [
+            [37.33, 241.33, 47.33, 12.0]
+          ]
+        },
+        {
+          "label": "文件处理...",
+          "english": "File Handling...",
+          "role": "item",
+          "id": "ai:menu/FilePref",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "F",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 258.67, 241.33, 23.33],
+          "visible": [
+            [37.33, 264.0, 70.67, 12.67]
+          ]
+        },
+        {
+          "label": "剪贴板处理...",
+          "english": "Clipboard Handling...",
+          "role": "item",
+          "id": "ai:menu/ClipboardPref",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "C",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 282.0, 241.33, 23.33],
+          "visible": [
+            [37.33, 288.0, 84.0, 12.0]
+          ]
+        },
+        {
+          "label": "黑色外观...",
+          "english": "Appearance of Black...",
+          "role": "item",
+          "id": "ai:menu/BlackPref",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "B",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 305.33, 241.33, 23.33],
+          "visible": [
+            [37.33, 310.67, 71.33, 12.67]
+          ]
+        },
+        {
+          "label": "设备...",
+          "english": "Devices...",
+          "role": "item",
+          "id": "ai:menu/DevicesPref",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "D",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 328.67, 241.33, 23.33],
+          "visible": [
+            [37.33, 334.67, 49.33, 12.0]
+          ]
+        },
+        {
+          "label": "触摸工作区...",
+          "english": "Touch Workspace...",
+          "role": "item",
+          "id": "ai:menu/TouchPref",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "W",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 352.0, 241.33, 23.33],
+          "visible": [
+            [37.33, 357.33, 88.0, 12.67]
+          ]
+        }
+      ],
+      "selection": "未选图稿",
+      "menu": "menu-edit-04"
+    },
+    "menu-edit-ab": {
+      "screenshot": "menu-edit-ab.png",
+      "label": "编辑",
+      "origin": [139.33, 26.67],
+      "size": [307.33, 676.67],
+      "rows": [
+        {
+          "label": "还原",
+          "english": "Undo",
+          "role": "item",
+          "id": "ai:menu/undo",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "U",
+          "shortcut": "Ctrl+Z",
+          "occupied": false,
+          "rect": [2.0, 2.0, 303.33, 23.33],
+          "visible": [
+            [37.33, 8.0, 40.0, 12.0],
+            [246.67, 8.67, 36.67, 9.33]
+          ]
+        },
+        {
+          "label": "重做",
+          "english": "Redo",
+          "role": "item",
+          "id": "ai:menu/redo",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "R",
+          "shortcut": "Shift+Ctrl+Z",
+          "occupied": false,
+          "rect": [2.0, 25.33, 303.33, 23.33],
+          "visible": [
+            [37.33, 31.33, 39.33, 12.0],
+            [212.67, 32.0, 70.67, 9.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 48.67, 303.33, 7.33],
+          "visible": [
+            [8.67, 52.0, 290.0, 0.67]
+          ]
+        },
+        {
+          "label": "剪切",
+          "english": "Cut",
+          "role": "item",
+          "id": "ai:menu/cut",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "T",
+          "shortcut": "Ctrl+X",
+          "occupied": false,
+          "rect": [2.0, 56.0, 303.33, 23.33],
+          "visible": [
+            [37.33, 62.0, 38.0, 12.0],
+            [246.0, 62.67, 37.33, 9.33]
+          ]
+        },
+        {
+          "label": "复制",
+          "english": "Copy",
+          "role": "item",
+          "id": "ai:menu/copy",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "C",
+          "shortcut": "Ctrl+C",
+          "occupied": false,
+          "rect": [2.0, 79.33, 303.33, 23.33],
+          "visible": [
+            [37.33, 85.33, 39.33, 12.0],
+            [246.0, 86.0, 37.33, 9.33]
+          ]
+        },
+        {
+          "label": "粘贴",
+          "english": "Paste",
+          "role": "item",
+          "id": "ai:menu/paste",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "P",
+          "shortcut": "Ctrl+V",
+          "occupied": false,
+          "rect": [2.0, 102.67, 303.33, 23.33],
+          "visible": [
+            [37.33, 108.67, 38.67, 12.0],
+            [246.0, 109.33, 37.33, 9.33]
+          ]
+        },
+        {
+          "label": "贴在前面",
+          "english": "Paste in Front",
+          "role": "item",
+          "id": "ai:menu/pasteFront",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "F",
+          "shortcut": "Ctrl+F",
+          "occupied": false,
+          "rect": [2.0, 126.0, 303.33, 23.33],
+          "visible": [
+            [37.33, 132.0, 62.0, 12.0],
+            [247.33, 132.67, 35.33, 9.33]
+          ]
+        },
+        {
+          "label": "贴在后面",
+          "english": "Paste in Back",
+          "role": "item",
+          "id": "ai:menu/pasteBack",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "B",
+          "shortcut": "Ctrl+B",
+          "occupied": false,
+          "rect": [2.0, 149.33, 303.33, 23.33],
+          "visible": [
+            [37.33, 155.33, 62.67, 12.0],
+            [246.67, 156.0, 36.67, 9.33]
+          ]
+        },
+        {
+          "label": "就地粘贴",
+          "english": "Paste in Place",
+          "role": "item",
+          "id": "ai:menu/pasteInPlace",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "S",
+          "shortcut": "Shift+Ctrl+V",
+          "occupied": false,
+          "rect": [2.0, 172.67, 303.33, 23.33],
+          "visible": [
+            [37.33, 178.67, 62.0, 12.0],
+            [211.33, 179.33, 72.0, 9.33]
+          ]
+        },
+        {
+          "label": "在所有画板上粘贴",
+          "english": "Paste on All Artboards",
+          "role": "item",
+          "id": "ai:menu/pasteInAllArtboard",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "S",
+          "shortcut": "Alt+Shift+Ctrl+V",
+          "occupied": false,
+          "rect": [2.0, 196.0, 303.33, 23.33],
+          "visible": [
+            [37.33, 202.0, 110.0, 12.0],
+            [186.0, 202.67, 97.33, 9.33]
+          ]
+        },
+        {
+          "label": "粘贴时不包含格式",
+          "english": "Paste without Formatting",
+          "role": "item",
+          "id": "ai:menu/pasteWithoutFormatting",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "F",
+          "shortcut": "Alt+Ctrl+V",
+          "occupied": false,
+          "rect": [2.0, 219.33, 303.33, 23.33],
+          "visible": [
+            [37.33, 225.33, 110.0, 12.0],
+            [220.67, 226.0, 62.67, 9.33]
+          ]
+        },
+        {
+          "label": "清除",
+          "english": "Clear",
+          "role": "item",
+          "id": "ai:menu/clear",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "L",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 242.67, 303.33, 23.33],
+          "visible": [
+            [37.33, 248.67, 37.33, 12.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 266.0, 303.33, 7.33],
+          "visible": [
+            [8.67, 269.33, 290.0, 0.67]
+          ]
+        },
+        {
+          "label": "查找和替换...",
+          "english": "Find and Replace...",
+          "role": "item",
+          "id": "ai:menu/Find and Replace",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "E",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 273.33, 303.33, 23.33],
+          "visible": [
+            [37.33, 278.67, 82.67, 12.67]
+          ]
+        },
+        {
+          "label": "查找下一个",
+          "english": "Find Next",
+          "role": "item",
+          "id": "ai:menu/Find Next",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "X",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 296.67, 303.33, 23.33],
+          "visible": [
+            [37.33, 302.0, 75.33, 12.67]
+          ]
+        },
+        {
+          "label": "拼写检查",
+          "english": "Spelling",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 320.0, 303.33, 23.33],
+          "visible": [
+            [37.33, 325.33, 48.0, 12.0],
+            [288.0, 327.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "label": "编辑自定词典...",
+          "english": "Edit Custom Dictionary...",
+          "role": "item",
+          "id": "ai:menu/Edit Custom Dictionary...",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "D",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 343.33, 303.33, 23.33],
+          "visible": [
+            [37.33, 348.67, 97.33, 12.67]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 366.67, 303.33, 7.33],
+          "visible": [
+            [8.67, 370.0, 290.0, 0.67]
+          ]
+        },
+        {
+          "label": "编辑颜色",
+          "english": "Edit Colors",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 374.0, 303.33, 23.33],
+          "visible": [
+            [37.33, 379.33, 48.0, 12.0],
+            [288.0, 381.33, 4.0, 8.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 397.33, 303.33, 7.33],
+          "visible": [
+            [8.67, 400.67, 290.0, 0.67]
+          ]
+        },
+        {
+          "label": "编辑原稿",
+          "english": "Edit Original",
+          "role": "item",
+          "id": "ai:menu/EditOriginal Menu Item",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "O",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 404.67, 303.33, 23.33],
+          "visible": [
+            [37.33, 410.0, 65.33, 12.67]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 428.0, 303.33, 7.33],
+          "visible": [
+            [8.67, 431.33, 290.0, 0.67]
+          ]
+        },
+        {
+          "label": "透明度拼合器预设...",
+          "english": "Transparency Flattener Presets...",
+          "role": "item",
+          "id": "ai:menu/Transparency Presets",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "J",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 435.33, 303.33, 23.33],
+          "visible": [
+            [37.33, 441.33, 116.67, 12.0]
+          ]
+        },
+        {
+          "label": "打印预设...",
+          "english": "Print Presets...",
+          "role": "item",
+          "id": "ai:menu/Print Presets",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "Q",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 458.67, 303.33, 23.33],
+          "visible": [
+            [37.33, 464.67, 74.0, 12.0]
+          ]
+        },
+        {
+          "label": "Adobe PDF 预设...",
+          "english": "Adobe PDF Presets...",
+          "role": "item",
+          "id": "ai:menu/PDF Presets",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "M",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 482.0, 303.33, 23.33],
+          "visible": [
+            [37.33, 488.67, 120.67, 11.33]
+          ]
+        },
+        {
+          "label": "透视网格预设...",
+          "english": "Perspective Grid Presets...",
+          "role": "item",
+          "id": "ai:menu/PerspectiveGridPresets",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "G",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 505.33, 303.33, 23.33],
+          "visible": [
+            [37.33, 511.33, 96.67, 12.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 528.67, 303.33, 7.33],
+          "visible": [
+            [8.67, 532.0, 290.0, 0.67]
+          ]
+        },
+        {
+          "label": "颜色设置...",
+          "english": "Color Settings...",
+          "role": "item",
+          "id": "ai:menu/color",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "G",
+          "shortcut": "Shift+Ctrl+K",
+          "occupied": false,
+          "rect": [2.0, 536.0, 303.33, 23.33],
+          "visible": [
+            [37.33, 541.33, 72.67, 12.67],
+            [212.0, 542.67, 71.33, 9.33]
+          ]
+        },
+        {
+          "label": "指定配置文件...",
+          "english": "Assign Profile...",
+          "role": "item",
+          "id": "ai:menu/assignprofile",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "A",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 559.33, 303.33, 23.33],
+          "visible": [
+            [37.33, 564.67, 96.67, 12.67]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 582.67, 303.33, 7.33],
+          "visible": [
+            [8.67, 586.0, 290.0, 0.67]
+          ]
+        },
+        {
+          "label": "键盘快捷键...",
+          "english": "Keyboard Shortcuts...",
+          "role": "item",
+          "id": "ai:menu/KBSC Menu Item",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "K",
+          "shortcut": "Alt+Shift+Ctrl+K",
+          "occupied": false,
+          "rect": [2.0, 590.0, 303.33, 23.33],
+          "visible": [
+            [37.33, 595.33, 83.33, 12.67],
+            [186.67, 596.67, 96.67, 9.33]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 613.33, 303.33, 7.33],
+          "visible": [
+            [8.67, 616.67, 290.0, 0.67]
+          ]
+        },
+        {
+          "label": "我的设置",
+          "english": "My Settings",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 620.67, 303.33, 23.33],
+          "visible": [
+            [37.33, 626.67, 48.0, 11.33],
+            [288.0, 628.0, 4.0, 8.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 644.0, 303.33, 7.33],
+          "visible": [
+            [8.67, 647.33, 290.0, 0.67]
+          ]
+        },
+        {
+          "label": "首选项",
+          "english": "Preferences",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "N",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 651.33, 303.33, 23.33],
+          "visible": [
+            [37.33, 657.33, 53.33, 12.0],
+            [288.0, 658.67, 4.0, 8.0]
+          ]
+        }
+      ],
+      "selection": "已选两个矩形",
+      "menu": "menu-edit"
+    },
+    "menu-edit-02-ab": {
+      "screenshot": "menu-edit-02-ab.png",
+      "label": "编辑 ▸ 编辑颜色",
+      "origin": [442.67, 398.67],
+      "size": [197.33, 322.0],
+      "rows": [
+        {
+          "label": "重新着色图稿...",
+          "english": "Recolor Artwork...",
+          "role": "item",
+          "id": "ai:menu/Recolor Art Dialog",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 193.33, 23.33],
+          "visible": [
+            [37.33, 7.33, 80.0, 12.0]
+          ]
+        },
+        {
+          "label": "使用预设值重新着色",
+          "english": "Recolor with Preset",
+          "role": "submenu",
+          "id": null,
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 193.33, 23.33],
+          "visible": [
+            [37.33, 30.67, 108.0, 12.0],
+            [178.0, 32.67, 4.0, 8.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 48.67, 193.33, 7.33],
+          "visible": [
+            [8.67, 52.0, 180.0, 0.67]
+          ]
+        },
+        {
+          "label": "生成式重新着色",
+          "english": "Generative Recolor",
+          "role": "item",
+          "id": "ai:menu/Generative Recolor Art Dialog",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 56.0, 193.33, 23.33],
+          "visible": [
+            [37.33, 61.33, 84.0, 12.0]
+          ]
+        },
+        {
+          "role": "separator",
+          "rect": [2.0, 79.33, 193.33, 7.33],
+          "visible": [
+            [8.67, 82.67, 180.0, 0.67]
+          ]
+        },
+        {
+          "label": "前后混合",
+          "english": "Blend Front to Back",
+          "role": "item",
+          "id": "ai:menu/Colors3",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "F",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 86.67, 193.33, 23.33],
+          "visible": [
+            [37.33, 92.67, 62.0, 12.0]
+          ]
+        },
+        {
+          "label": "反相颜色",
+          "english": "Invert Colors",
+          "role": "item",
+          "id": "ai:menu/Colors6",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "I",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 110.0, 193.33, 23.33],
+          "visible": [
+            [37.33, 115.33, 58.67, 12.67]
+          ]
+        },
+        {
+          "label": "叠印黑色...",
+          "english": "Overprint Black...",
+          "role": "item",
+          "id": "ai:menu/Overprint2",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "O",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 133.33, 193.33, 23.33],
+          "visible": [
+            [37.33, 138.67, 74.0, 12.67]
+          ]
+        },
+        {
+          "label": "垂直混合",
+          "english": "Blend Vertically",
+          "role": "item",
+          "id": "ai:menu/Colors5",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "V",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 156.67, 193.33, 23.33],
+          "visible": [
+            [37.33, 162.67, 63.33, 12.0]
+          ]
+        },
+        {
+          "label": "水平混合",
+          "english": "Blend Horizontally",
+          "role": "item",
+          "id": "ai:menu/Colors4",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "H",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 180.0, 193.33, 23.33],
+          "visible": [
+            [37.33, 186.0, 64.67, 12.0]
+          ]
+        },
+        {
+          "label": "调整色彩平衡...",
+          "english": "Adjust Color Balance...",
+          "role": "item",
+          "id": "ai:menu/Adjust3",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "A",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 203.33, 193.33, 23.33],
+          "visible": [
+            [37.33, 208.67, 96.67, 12.67]
+          ]
+        },
+        {
+          "label": "调整饱和度...",
+          "english": "Saturate...",
+          "role": "item",
+          "id": "ai:menu/Saturate3",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "S",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 226.67, 193.33, 23.33],
+          "visible": [
+            [37.33, 232.67, 82.67, 12.0]
+          ]
+        },
+        {
+          "label": "转换为 CMYK",
+          "english": "Convert to CMYK",
+          "role": "item",
+          "id": "ai:menu/Colors8",
+          "disabled": true,
+          "checked": false,
+          "mnemonic": "C",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 250.0, 193.33, 23.33],
+          "visible": [
+            [37.33, 256.0, 89.33, 12.0]
+          ]
+        },
+        {
+          "label": "转换为 RGB",
+          "english": "Convert to RGB",
+          "role": "item",
+          "id": "ai:menu/Colors9",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "R",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 273.33, 193.33, 23.33],
+          "visible": [
+            [37.33, 279.33, 78.67, 12.0]
+          ]
+        },
+        {
+          "label": "转换为灰度",
+          "english": "Convert to Grayscale",
+          "role": "item",
+          "id": "ai:menu/Colors7",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "G",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 296.67, 193.33, 23.33],
+          "visible": [
+            [37.33, 302.67, 76.0, 12.0]
+          ]
+        }
+      ],
+      "selection": "已选两个矩形",
+      "menu": "menu-edit-02"
+    },
+    "menu-edit-02-01-ab": {
+      "screenshot": "menu-edit-02-01-ab.png",
+      "label": "编辑 ▸ 编辑颜色 ▸ 使用预设值重新着色",
+      "origin": [636.0, 422.0],
+      "size": [137.33, 120.67],
+      "rows": [
+        {
+          "label": "颜色库...",
+          "english": "Color Library...",
+          "role": "item",
+          "id": "ai:menu/#-2147483229",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 2.0, 133.33, 23.33],
+          "visible": [
+            [37.33, 7.33, 44.0, 12.0]
+          ]
+        },
+        {
+          "label": "单色",
+          "english": "1 Color",
+          "role": "item",
+          "id": "ai:menu/#-2147483228",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 25.33, 133.33, 23.33],
+          "visible": [
+            [37.33, 30.67, 24.0, 12.0]
+          ]
+        },
+        {
+          "label": "双色",
+          "english": "2 Colors",
+          "role": "item",
+          "id": "ai:menu/#-2147483227",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 48.67, 133.33, 23.33],
+          "visible": [
+            [37.33, 54.0, 24.0, 12.0]
+          ]
+        },
+        {
+          "label": "三色",
+          "english": "3 Colors",
+          "role": "item",
+          "id": "ai:menu/#-2147483226",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 72.0, 133.33, 23.33],
+          "visible": [
+            [37.33, 77.33, 24.0, 11.33]
+          ]
+        },
+        {
+          "label": "颜色协调",
+          "english": "Color Harmony",
+          "role": "item",
+          "id": "ai:menu/#-2147483225",
+          "disabled": false,
+          "checked": false,
+          "mnemonic": "",
+          "shortcut": "",
+          "occupied": false,
+          "rect": [2.0, 95.33, 133.33, 23.33],
+          "visible": [
+            [37.33, 100.67, 47.33, 12.0]
+          ]
+        }
+      ],
+      "selection": "已选两个矩形",
+      "menu": "menu-edit-02-01"
+    }
+  },
+  "cases": [
+    {
+      "id": "AI-MENUEDIT-001",
+      "covers": [
+        "ai:menu/undo",
+        "ai:menu/redo",
+        "ai:menu/cut",
+        "ai:menu/copy",
+        "ai:menu/paste",
+        "ai:menu/pasteFront",
+        "ai:menu/pasteBack",
+        "ai:menu/pasteInPlace",
+        "ai:menu/pasteInAllArtboard",
+        "ai:menu/pasteWithoutFormatting",
+        "ai:menu/clear",
+        "ai:menu/Find and Replace",
+        "ai:menu/Find Next",
+        "ai:menu/Edit Custom Dictionary...",
+        "ai:menu/EditOriginal Menu Item",
+        "ai:menu/Transparency Presets",
+        "ai:menu/Print Presets",
+        "ai:menu/PDF Presets",
+        "ai:menu/PerspectiveGridPresets",
+        "ai:menu/color",
+        "ai:menu/assignprofile",
+        "ai:menu/KBSC Menu Item"
+      ],
+      "before": "未选图稿",
+      "action": "单击菜单栏 编辑 (164.67, 16.67)",
+      "result": "外框 307.33 × 676.67。共 26 行，灰显 7 行。",
+      "state": "menu-edit",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUEDIT-002",
+      "covers": [
+        "ai:menu/Auto Spell Check",
+        "ai:menu/Check Spelling"
+      ],
+      "before": "未选图稿，编辑 已打开",
+      "action": "在父菜单内移到 拼写检查 (293.33, 331.33)，悬停约 0.56 秒后检查",
+      "result": "外框 210.67 × 50.67。共 2 行，灰显 0 行。",
+      "state": "menu-edit-01",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUEDIT-003",
+      "covers": [
+        "ai:menu/Recolor Art Dialog",
+        "ai:menu/Generative Recolor Art Dialog",
+        "ai:menu/Colors3",
+        "ai:menu/Colors6",
+        "ai:menu/Overprint2",
+        "ai:menu/Colors5",
+        "ai:menu/Colors4",
+        "ai:menu/Adjust3",
+        "ai:menu/Saturate3",
+        "ai:menu/Colors8",
+        "ai:menu/Colors9",
+        "ai:menu/Colors7"
+      ],
+      "before": "未选图稿，编辑 已打开",
+      "action": "在父菜单内移到 编辑颜色 (293.33, 385.33)，悬停约 0.56 秒后检查",
+      "result": "外框 197.33 × 322。共 13 行，灰显 12 行。",
+      "state": "menu-edit-02",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUEDIT-004",
+      "covers": [
+        "ai:menu/#-2147483229",
+        "ai:menu/#-2147483228",
+        "ai:menu/#-2147483227",
+        "ai:menu/#-2147483226",
+        "ai:menu/#-2147483225"
+      ],
+      "before": "未选图稿，编辑 ▸ 编辑颜色 已打开",
+      "action": "在父菜单内移到 使用预设值重新着色 (183.33, 36.67)，悬停约 0.56 秒后检查",
+      "result": "外框 137.33 × 120.67。共 5 行，灰显 5 行。",
+      "state": "menu-edit-02-01",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUEDIT-005",
+      "covers": [
+        "ai:menu/#339",
+        "ai:menu/#340"
+      ],
+      "before": "未选图稿，编辑 已打开",
+      "action": "在父菜单内移到 我的设置 (293.33, 632)，悬停约 0.56 秒后检查",
+      "result": "外框 145.33 × 50.67。共 2 行，灰显 0 行。",
+      "state": "menu-edit-03",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUEDIT-006",
+      "covers": [
+        "ai:menu/preference",
+        "ai:menu/selectPref",
+        "ai:menu/keyboardPref",
+        "ai:menu/unitundoPref",
+        "ai:menu/guidegridPref",
+        "ai:menu/snapPref",
+        "ai:menu/slicePref",
+        "ai:menu/hyphenPref",
+        "ai:menu/pluginPref",
+        "ai:menu/UIPref",
+        "ai:menu/GPUPerformancePref",
+        "ai:menu/FilePref",
+        "ai:menu/ClipboardPref",
+        "ai:menu/BlackPref",
+        "ai:menu/DevicesPref",
+        "ai:menu/TouchPref"
+      ],
+      "before": "未选图稿，编辑 已打开",
+      "action": "在父菜单内移到 首选项 (293.33, 662.67)，悬停约 0.56 秒后检查",
+      "result": "外框 245.33 × 377.33。共 16 行，灰显 0 行。",
+      "state": "menu-edit-04",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUEDIT-007",
+      "covers": [
+        "ai:menu/undo",
+        "ai:menu/redo",
+        "ai:menu/cut",
+        "ai:menu/copy",
+        "ai:menu/paste",
+        "ai:menu/pasteFront",
+        "ai:menu/pasteBack",
+        "ai:menu/pasteInPlace",
+        "ai:menu/pasteInAllArtboard",
+        "ai:menu/pasteWithoutFormatting",
+        "ai:menu/clear",
+        "ai:menu/Find and Replace",
+        "ai:menu/Find Next",
+        "ai:menu/Edit Custom Dictionary...",
+        "ai:menu/EditOriginal Menu Item",
+        "ai:menu/Transparency Presets",
+        "ai:menu/Print Presets",
+        "ai:menu/PDF Presets",
+        "ai:menu/PerspectiveGridPresets",
+        "ai:menu/color",
+        "ai:menu/assignprofile",
+        "ai:menu/KBSC Menu Item"
+      ],
+      "before": "已选两个矩形",
+      "action": "单击菜单栏 编辑 (164.67, 16.67)",
+      "result": "外框 307.33 × 676.67。共 26 行，灰显 4 行。变化为剪切 可用、复制 可用、清除 可用。",
+      "state": "menu-edit-ab",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUEDIT-008",
+      "covers": [
+        "ai:menu/Recolor Art Dialog",
+        "ai:menu/Generative Recolor Art Dialog",
+        "ai:menu/Colors3",
+        "ai:menu/Colors6",
+        "ai:menu/Overprint2",
+        "ai:menu/Colors5",
+        "ai:menu/Colors4",
+        "ai:menu/Adjust3",
+        "ai:menu/Saturate3",
+        "ai:menu/Colors8",
+        "ai:menu/Colors9",
+        "ai:menu/Colors7"
+      ],
+      "before": "已选两个矩形，编辑 已打开",
+      "action": "在父菜单内移到 编辑颜色 (293.33, 385.33)，悬停约 0.56 秒后检查",
+      "result": "外框 197.33 × 322。共 13 行，灰显 1 行。变化为重新着色图稿... 可用、生成式重新着色 可用、前后混合 可用、反相颜色 可用、叠印黑色... 可用、垂直混合 可用、水平混合 可用、调整色彩平衡... 可用、调整饱和度... 可用、转换为 RGB 可用、转换为灰度 可用。",
+      "state": "menu-edit-02-ab",
+      "status": "实测"
+    },
+    {
+      "id": "AI-MENUEDIT-009",
+      "covers": [
+        "ai:menu/#-2147483229",
+        "ai:menu/#-2147483228",
+        "ai:menu/#-2147483227",
+        "ai:menu/#-2147483226",
+        "ai:menu/#-2147483225"
+      ],
+      "before": "已选两个矩形，编辑 ▸ 编辑颜色 已打开",
+      "action": "在父菜单内移到 使用预设值重新着色 (183.33, 36.67)，悬停约 0.56 秒后检查",
+      "result": "外框 137.33 × 120.67。共 5 行，灰显 0 行。变化为颜色库... 可用、单色 可用、双色 可用、三色 可用、颜色协调 可用。",
+      "state": "menu-edit-02-01-ab",
+      "status": "实测"
+    }
+  ]
+}

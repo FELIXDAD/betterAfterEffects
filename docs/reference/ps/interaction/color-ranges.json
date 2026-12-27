@@ -1,0 +1,806 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "16 个输入框，16 个读到范围。RGB 8 位，1280 × 900 px，普通像素层 A 有蓝色矩形，无选区。用菜单命令打开窗口，对应字段依次测试。点输入框，按 Ctrl+A 全选，输入后用 Tab 移走焦点。每项读回并核对原值。整窗用 Esc 取消。未提交到图层。\n\n“提示”表示从越界警告直接读取两端。“双向输入”表示分别输入大正数和大负数，记录移走焦点后自动改写的值。仅测试当前选项组合与单位。初始显示值可能受本次打开状态影响。单位未标明的保留空值。\n\n色彩平衡用中间调。通道混合器的菜单与窗口用字不同，窗口写“通道混和器”。选红色输出，单色关闭。把红改到 200，绿、蓝、常量保持 0，总计变成 200% 并出现三角警告。红、绿、蓝为 100、0、0 时，把常量改到 200，总计仍为 100%，没有三角警告。各输入框未单独标出单位。",
+  "cases": [
+    {
+      "id": "PS-ADJUSTCOLORRANGE-001",
+      "covers": [
+        "ps:filter/image-1804",
+        "ps:menu/image-1804"
+      ],
+      "start": "色彩平衡，青转红为 0",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 +100。",
+      "field": "青转红",
+      "before": "0",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "+100",
+      "restored": "0",
+      "screenshot": "range-color-balance-1-post.png",
+      "filterRange": {
+        "filterId": "ps:filter/image-1804",
+        "label": "青转红",
+        "minimum": -100,
+        "maximum": 100,
+        "unit": null,
+        "method": "双向输入",
+        "tests": [
+          "PS-ADJUSTCOLORRANGE-001",
+          "PS-ADJUSTCOLORRANGE-002"
+        ]
+      }
+    },
+    {
+      "id": "PS-ADJUSTCOLORRANGE-002",
+      "covers": [
+        "ps:filter/image-1804",
+        "ps:menu/image-1804"
+      ],
+      "start": "色彩平衡，青转红为 0",
+      "action": "框内全选，键入 -9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 -100。",
+      "field": "青转红",
+      "before": "0",
+      "keys": "-9999",
+      "echo": "-9999",
+      "after": "-100",
+      "restored": "0",
+      "screenshot": "range-color-balance-1-min-post.png"
+    },
+    {
+      "id": "PS-ADJUSTCOLORRANGE-003",
+      "covers": [
+        "ps:filter/image-1804",
+        "ps:menu/image-1804"
+      ],
+      "start": "色彩平衡，洋红转绿为 0",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 +100。",
+      "field": "洋红转绿",
+      "before": "0",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "+100",
+      "restored": "0",
+      "screenshot": "range-color-balance-2-post.png",
+      "filterRange": {
+        "filterId": "ps:filter/image-1804",
+        "label": "洋红转绿",
+        "minimum": -100,
+        "maximum": 100,
+        "unit": null,
+        "method": "双向输入",
+        "tests": [
+          "PS-ADJUSTCOLORRANGE-003",
+          "PS-ADJUSTCOLORRANGE-004"
+        ]
+      }
+    },
+    {
+      "id": "PS-ADJUSTCOLORRANGE-004",
+      "covers": [
+        "ps:filter/image-1804",
+        "ps:menu/image-1804"
+      ],
+      "start": "色彩平衡，洋红转绿为 0",
+      "action": "框内全选，键入 -9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 -100。",
+      "field": "洋红转绿",
+      "before": "0",
+      "keys": "-9999",
+      "echo": "-9999",
+      "after": "-100",
+      "restored": "0",
+      "screenshot": "range-color-balance-2-min-post.png"
+    },
+    {
+      "id": "PS-ADJUSTCOLORRANGE-005",
+      "covers": [
+        "ps:filter/image-1804",
+        "ps:menu/image-1804"
+      ],
+      "start": "色彩平衡，黄转蓝为 0",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 +100。",
+      "field": "黄转蓝",
+      "before": "0",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "+100",
+      "restored": "0",
+      "screenshot": "range-color-balance-3-post.png",
+      "filterRange": {
+        "filterId": "ps:filter/image-1804",
+        "label": "黄转蓝",
+        "minimum": -100,
+        "maximum": 100,
+        "unit": null,
+        "method": "双向输入",
+        "tests": [
+          "PS-ADJUSTCOLORRANGE-005",
+          "PS-ADJUSTCOLORRANGE-006"
+        ]
+      }
+    },
+    {
+      "id": "PS-ADJUSTCOLORRANGE-006",
+      "covers": [
+        "ps:filter/image-1804",
+        "ps:menu/image-1804"
+      ],
+      "start": "色彩平衡，黄转蓝为 0",
+      "action": "框内全选，键入 -9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 -100。",
+      "field": "黄转蓝",
+      "before": "0",
+      "keys": "-9999",
+      "echo": "-9999",
+      "after": "-100",
+      "restored": "0",
+      "screenshot": "range-color-balance-3-min-post.png"
+    },
+    {
+      "id": "PS-ADJUSTCOLORRANGE-007",
+      "covers": [
+        "ps:filter/image-3063",
+        "ps:menu/image-3063"
+      ],
+      "start": "照片滤镜，浓度为 25%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 100%。",
+      "field": "浓度",
+      "before": "25%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100%",
+      "restored": "25%",
+      "screenshot": "range-photo-filter-1-post.png",
+      "filterRange": {
+        "filterId": "ps:filter/image-3063",
+        "label": "浓度",
+        "minimum": 0,
+        "maximum": 100,
+        "unit": "%",
+        "method": "双向输入",
+        "tests": [
+          "PS-ADJUSTCOLORRANGE-007",
+          "PS-ADJUSTCOLORRANGE-008"
+        ]
+      }
+    },
+    {
+      "id": "PS-ADJUSTCOLORRANGE-008",
+      "covers": [
+        "ps:filter/image-3063",
+        "ps:menu/image-3063"
+      ],
+      "start": "照片滤镜，浓度为 25%",
+      "action": "框内全选，键入 -9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 0%。",
+      "field": "浓度",
+      "before": "25%",
+      "keys": "-9999",
+      "echo": "-9999",
+      "after": "0%",
+      "restored": "25%",
+      "screenshot": "range-photo-filter-1-min-post.png"
+    },
+    {
+      "id": "PS-ADJUSTCOLORRANGE-009",
+      "covers": [
+        "ps:filter/image-3056",
+        "ps:menu/image-3056"
+      ],
+      "start": "通道混合器，红为 100",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 200。",
+      "field": "红",
+      "before": "100",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "200",
+      "restored": "100",
+      "screenshot": "range-channel-mixer-1-post.png",
+      "filterRange": {
+        "filterId": "ps:filter/image-3056",
+        "label": "红",
+        "minimum": -200,
+        "maximum": 200,
+        "unit": null,
+        "method": "双向输入",
+        "tests": [
+          "PS-ADJUSTCOLORRANGE-009",
+          "PS-ADJUSTCOLORRANGE-010"
+        ]
+      }
+    },
+    {
+      "id": "PS-ADJUSTCOLORRANGE-010",
+      "covers": [
+        "ps:filter/image-3056",
+        "ps:menu/image-3056"
+      ],
+      "start": "通道混合器，红为 100",
+      "action": "框内全选，键入 -9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 -200。",
+      "field": "红",
+      "before": "100",
+      "keys": "-9999",
+      "echo": "-9999",
+      "after": "-200",
+      "restored": "100",
+      "screenshot": "range-channel-mixer-1-min-post.png"
+    },
+    {
+      "id": "PS-ADJUSTCOLORRANGE-011",
+      "covers": [
+        "ps:filter/image-3056",
+        "ps:menu/image-3056"
+      ],
+      "start": "通道混合器，绿为 0",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 200。",
+      "field": "绿",
+      "before": "0",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "200",
+      "restored": "0",
+      "screenshot": "range-channel-mixer-2-post.png",
+      "filterRange": {
+        "filterId": "ps:filter/image-3056",
+        "label": "绿",
+        "minimum": -200,
+        "maximum": 200,
+        "unit": null,
+        "method": "双向输入",
+        "tests": [
+          "PS-ADJUSTCOLORRANGE-011",
+          "PS-ADJUSTCOLORRANGE-012"
+        ]
+      }
+    },
+    {
+      "id": "PS-ADJUSTCOLORRANGE-012",
+      "covers": [
+        "ps:filter/image-3056",
+        "ps:menu/image-3056"
+      ],
+      "start": "通道混合器，绿为 0",
+      "action": "框内全选，键入 -9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 -200。",
+      "field": "绿",
+      "before": "0",
+      "keys": "-9999",
+      "echo": "-9999",
+      "after": "-200",
+      "restored": "0",
+      "screenshot": "range-channel-mixer-2-min-post.png"
+    },
+    {
+      "id": "PS-ADJUSTCOLORRANGE-013",
+      "covers": [
+        "ps:filter/image-3056",
+        "ps:menu/image-3056"
+      ],
+      "start": "通道混合器，蓝为 0",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 200。",
+      "field": "蓝",
+      "before": "0",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "200",
+      "restored": "0",
+      "screenshot": "range-channel-mixer-3-post.png",
+      "filterRange": {
+        "filterId": "ps:filter/image-3056",
+        "label": "蓝",
+        "minimum": -200,
+        "maximum": 200,
+        "unit": null,
+        "method": "双向输入",
+        "tests": [
+          "PS-ADJUSTCOLORRANGE-013",
+          "PS-ADJUSTCOLORRANGE-014"
+        ]
+      }
+    },
+    {
+      "id": "PS-ADJUSTCOLORRANGE-014",
+      "covers": [
+        "ps:filter/image-3056",
+        "ps:menu/image-3056"
+      ],
+      "start": "通道混合器，蓝为 0",
+      "action": "框内全选，键入 -9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 -200。",
+      "field": "蓝",
+      "before": "0",
+      "keys": "-9999",
+      "echo": "-9999",
+      "after": "-200",
+      "restored": "0",
+      "screenshot": "range-channel-mixer-3-min-post.png"
+    },
+    {
+      "id": "PS-ADJUSTCOLORRANGE-015",
+      "covers": [
+        "ps:filter/image-3056",
+        "ps:menu/image-3056"
+      ],
+      "start": "通道混合器，常量为 0",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 200。",
+      "field": "常量",
+      "before": "0",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "200",
+      "restored": "0",
+      "screenshot": "range-channel-mixer-4-post.png",
+      "filterRange": {
+        "filterId": "ps:filter/image-3056",
+        "label": "常量",
+        "minimum": -200,
+        "maximum": 200,
+        "unit": null,
+        "method": "双向输入",
+        "tests": [
+          "PS-ADJUSTCOLORRANGE-015",
+          "PS-ADJUSTCOLORRANGE-016"
+        ]
+      }
+    },
+    {
+      "id": "PS-ADJUSTCOLORRANGE-016",
+      "covers": [
+        "ps:filter/image-3056",
+        "ps:menu/image-3056"
+      ],
+      "start": "通道混合器，常量为 0",
+      "action": "框内全选，键入 -9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 -200。",
+      "field": "常量",
+      "before": "0",
+      "keys": "-9999",
+      "echo": "-9999",
+      "after": "-200",
+      "restored": "0",
+      "screenshot": "range-channel-mixer-4-min-post.png"
+    },
+    {
+      "id": "PS-ADJUSTCOLORRANGE-017",
+      "covers": [
+        "ps:filter/image-1704",
+        "ps:menu/image-1704"
+      ],
+      "start": "色调分离，色阶为 4",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 255。",
+      "field": "色阶",
+      "before": "4",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "255",
+      "restored": "4",
+      "screenshot": "range-posterize-1-post.png",
+      "filterRange": {
+        "filterId": "ps:filter/image-1704",
+        "label": "色阶",
+        "minimum": 2,
+        "maximum": 255,
+        "unit": null,
+        "method": "双向输入",
+        "tests": [
+          "PS-ADJUSTCOLORRANGE-017",
+          "PS-ADJUSTCOLORRANGE-018"
+        ]
+      }
+    },
+    {
+      "id": "PS-ADJUSTCOLORRANGE-018",
+      "covers": [
+        "ps:filter/image-1704",
+        "ps:menu/image-1704"
+      ],
+      "start": "色调分离，色阶为 4",
+      "action": "框内全选，键入 -9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 2。",
+      "field": "色阶",
+      "before": "4",
+      "keys": "-9999",
+      "echo": "-9999",
+      "after": "2",
+      "restored": "4",
+      "screenshot": "range-posterize-1-min-post.png"
+    },
+    {
+      "id": "PS-ADJUSTCOLORRANGE-019",
+      "covers": [
+        "ps:filter/image-1703",
+        "ps:menu/image-1703"
+      ],
+      "start": "阈值，阈值色阶为 128",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 1 至 255，Enter 确认后显示 255。",
+      "field": "阈值色阶",
+      "before": "128",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "255",
+      "restored": "128",
+      "screenshot": "range-threshold-1-post.png",
+      "prompt": {
+        "screenshot": "range-threshold-1.png",
+        "rangeText": [
+          "1",
+          "255"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/image-1703",
+        "label": "阈值色阶",
+        "minimum": 1,
+        "maximum": 255,
+        "unit": null,
+        "method": "提示",
+        "tests": [
+          "PS-ADJUSTCOLORRANGE-019"
+        ]
+      }
+    },
+    {
+      "id": "PS-ADJUSTCOLORRANGE-020",
+      "covers": [
+        "ps:filter/image-1807",
+        "ps:menu/image-1807"
+      ],
+      "start": "可选颜色，青为 0%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 +100%。",
+      "field": "青",
+      "before": "0%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "+100%",
+      "restored": "0%",
+      "screenshot": "range-selective-color-1-post.png",
+      "filterRange": {
+        "filterId": "ps:filter/image-1807",
+        "label": "青",
+        "minimum": -100,
+        "maximum": 100,
+        "unit": "%",
+        "method": "双向输入",
+        "tests": [
+          "PS-ADJUSTCOLORRANGE-020",
+          "PS-ADJUSTCOLORRANGE-021"
+        ]
+      }
+    },
+    {
+      "id": "PS-ADJUSTCOLORRANGE-021",
+      "covers": [
+        "ps:filter/image-1807",
+        "ps:menu/image-1807"
+      ],
+      "start": "可选颜色，青为 0%",
+      "action": "框内全选，键入 -9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 -100%。",
+      "field": "青",
+      "before": "0%",
+      "keys": "-9999",
+      "echo": "-9999",
+      "after": "-100%",
+      "restored": "0%",
+      "screenshot": "range-selective-color-1-min-post.png"
+    },
+    {
+      "id": "PS-ADJUSTCOLORRANGE-022",
+      "covers": [
+        "ps:filter/image-1807",
+        "ps:menu/image-1807"
+      ],
+      "start": "可选颜色，洋红为 0%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 +100%。",
+      "field": "洋红",
+      "before": "0%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "+100%",
+      "restored": "0%",
+      "screenshot": "range-selective-color-2-post.png",
+      "filterRange": {
+        "filterId": "ps:filter/image-1807",
+        "label": "洋红",
+        "minimum": -100,
+        "maximum": 100,
+        "unit": "%",
+        "method": "双向输入",
+        "tests": [
+          "PS-ADJUSTCOLORRANGE-022",
+          "PS-ADJUSTCOLORRANGE-023"
+        ]
+      }
+    },
+    {
+      "id": "PS-ADJUSTCOLORRANGE-023",
+      "covers": [
+        "ps:filter/image-1807",
+        "ps:menu/image-1807"
+      ],
+      "start": "可选颜色，洋红为 0%",
+      "action": "框内全选，键入 -9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 -100%。",
+      "field": "洋红",
+      "before": "0%",
+      "keys": "-9999",
+      "echo": "-9999",
+      "after": "-100%",
+      "restored": "0%",
+      "screenshot": "range-selective-color-2-min-post.png"
+    },
+    {
+      "id": "PS-ADJUSTCOLORRANGE-024",
+      "covers": [
+        "ps:filter/image-1807",
+        "ps:menu/image-1807"
+      ],
+      "start": "可选颜色，黄为 0%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 +100%。",
+      "field": "黄",
+      "before": "0%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "+100%",
+      "restored": "0%",
+      "screenshot": "range-selective-color-3-post.png",
+      "filterRange": {
+        "filterId": "ps:filter/image-1807",
+        "label": "黄",
+        "minimum": -100,
+        "maximum": 100,
+        "unit": "%",
+        "method": "双向输入",
+        "tests": [
+          "PS-ADJUSTCOLORRANGE-024",
+          "PS-ADJUSTCOLORRANGE-025"
+        ]
+      }
+    },
+    {
+      "id": "PS-ADJUSTCOLORRANGE-025",
+      "covers": [
+        "ps:filter/image-1807",
+        "ps:menu/image-1807"
+      ],
+      "start": "可选颜色，黄为 0%",
+      "action": "框内全选，键入 -9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 -100%。",
+      "field": "黄",
+      "before": "0%",
+      "keys": "-9999",
+      "echo": "-9999",
+      "after": "-100%",
+      "restored": "0%",
+      "screenshot": "range-selective-color-3-min-post.png"
+    },
+    {
+      "id": "PS-ADJUSTCOLORRANGE-026",
+      "covers": [
+        "ps:filter/image-1807",
+        "ps:menu/image-1807"
+      ],
+      "start": "可选颜色，黑为 0%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 +100%。",
+      "field": "黑",
+      "before": "0%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "+100%",
+      "restored": "0%",
+      "screenshot": "range-selective-color-4-post.png",
+      "filterRange": {
+        "filterId": "ps:filter/image-1807",
+        "label": "黑",
+        "minimum": -100,
+        "maximum": 100,
+        "unit": "%",
+        "method": "双向输入",
+        "tests": [
+          "PS-ADJUSTCOLORRANGE-026",
+          "PS-ADJUSTCOLORRANGE-027"
+        ]
+      }
+    },
+    {
+      "id": "PS-ADJUSTCOLORRANGE-027",
+      "covers": [
+        "ps:filter/image-1807",
+        "ps:menu/image-1807"
+      ],
+      "start": "可选颜色，黑为 0%",
+      "action": "框内全选，键入 -9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 -100%。",
+      "field": "黑",
+      "before": "0%",
+      "keys": "-9999",
+      "echo": "-9999",
+      "after": "-100%",
+      "restored": "0%",
+      "screenshot": "range-selective-color-4-min-post.png"
+    },
+    {
+      "id": "PS-ADJUSTCOLORRANGE-028",
+      "covers": [
+        "ps:filter/image-3065",
+        "ps:menu/image-3065"
+      ],
+      "start": "阴影/高光，阴影为 35%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 100%。",
+      "field": "阴影",
+      "before": "35%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100%",
+      "restored": "35%",
+      "screenshot": "range-shadows-highlights-1-post.png",
+      "filterRange": {
+        "filterId": "ps:filter/image-3065",
+        "label": "阴影",
+        "minimum": 0,
+        "maximum": 100,
+        "unit": "%",
+        "method": "双向输入",
+        "tests": [
+          "PS-ADJUSTCOLORRANGE-028",
+          "PS-ADJUSTCOLORRANGE-029"
+        ]
+      }
+    },
+    {
+      "id": "PS-ADJUSTCOLORRANGE-029",
+      "covers": [
+        "ps:filter/image-3065",
+        "ps:menu/image-3065"
+      ],
+      "start": "阴影/高光，阴影为 35%",
+      "action": "框内全选，键入 -9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 0%。",
+      "field": "阴影",
+      "before": "35%",
+      "keys": "-9999",
+      "echo": "-9999",
+      "after": "0%",
+      "restored": "35%",
+      "screenshot": "range-shadows-highlights-1-min-post.png"
+    },
+    {
+      "id": "PS-ADJUSTCOLORRANGE-030",
+      "covers": [
+        "ps:filter/image-3065",
+        "ps:menu/image-3065"
+      ],
+      "start": "阴影/高光，高光为 0%",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 100%。",
+      "field": "高光",
+      "before": "0%",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100%",
+      "restored": "0%",
+      "screenshot": "range-shadows-highlights-2-post.png",
+      "filterRange": {
+        "filterId": "ps:filter/image-3065",
+        "label": "高光",
+        "minimum": 0,
+        "maximum": 100,
+        "unit": "%",
+        "method": "双向输入",
+        "tests": [
+          "PS-ADJUSTCOLORRANGE-030",
+          "PS-ADJUSTCOLORRANGE-031"
+        ]
+      }
+    },
+    {
+      "id": "PS-ADJUSTCOLORRANGE-031",
+      "covers": [
+        "ps:filter/image-3065",
+        "ps:menu/image-3065"
+      ],
+      "start": "阴影/高光，高光为 0%",
+      "action": "框内全选，键入 -9999，按 Tab",
+      "result": "没有范围弹窗，离开后显示 0%。",
+      "field": "高光",
+      "before": "0%",
+      "keys": "-9999",
+      "echo": "-9999",
+      "after": "0%",
+      "restored": "0%",
+      "screenshot": "range-shadows-highlights-2-min-post.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        512,
+        191
+      ],
+      "size": [
+        341.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            260.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            132.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#252525",
+        "#232323",
+        "#4A4A4A"
+      ],
+      "case": "PS-ADJUSTCOLORRANGE-019",
+      "screenshot": "range-threshold-1.png"
+    }
+  ]
+}
