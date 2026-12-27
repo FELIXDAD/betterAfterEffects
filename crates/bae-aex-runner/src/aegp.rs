@@ -917,6 +917,7 @@ mod iterate;
 mod keyframes;
 mod layers;
 mod masks;
+mod math;
 mod places;
 mod project;
 mod register;
@@ -1013,6 +1014,7 @@ fn own(name: &[u8], version: i32) -> Option<*const c_void> {
             (&raw const hash::HASH_SUITE1).cast()
         }
         n if n == ae::kAEGPIterateSuite && (v(1) || v(2)) => (&raw const iterate::SUITE).cast(),
+        n if n == ae::kAEGPMathSuite && v(1) => (&raw const math::SUITE).cast(),
         n if n == ae::kAEGPCompSuite => comp::suite(version)?,
         n if n == ae::kAEGPCompositeSuite => composite::suite(version)?,
         n if n == ae::kAEGPKeyframeSuite => keyframes::suite(version)?,

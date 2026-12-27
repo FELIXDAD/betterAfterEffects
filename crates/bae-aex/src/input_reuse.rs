@@ -31,6 +31,8 @@ pub(crate) struct InputKey {
     pub depth: Depth,
     pub size: [u32; 2],
     pub alpha: ImageAlpha,
+    /// The texel of it that comes first.
+    pub from: [i32; 2],
 }
 
 /// The input last put into a runner's frame memory, and what its sampled
@@ -110,6 +112,7 @@ mod tests {
             depth: Depth::Eight,
             size: [16, 4],
             alpha: ImageAlpha::Premultiplied,
+            from: [0, 0],
         }
     }
 

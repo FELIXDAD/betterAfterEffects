@@ -438,6 +438,8 @@ pub mod keys {
     pub const DISK_LIMIT_GB: &str = "disk.max_disk_cache_size_gb";
     pub const RAM_RESERVED_GB: &str = "memory_cpu.ram_reserved_for_other_apps_gb";
     pub const LEVELS_OF_UNDO: &str = "general.levels_of_undo";
+    /// BAE: more folders with plug-ins and scripts, one on each line.
+    pub const ADDED_FOLDERS: &str = "folders.added";
     /// Character panel menu ▸ Show Font Names in English (AE keeps it with
     /// its preferences; off: localized family names in the Chinese UI).
     pub const SHOW_ENGLISH_FONT_NAMES: &str = "type.show_english_font_names";

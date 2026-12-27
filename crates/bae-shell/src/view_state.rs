@@ -44,19 +44,11 @@ pub fn restore(app: &App, doc: &Document) {
     #[cfg(windows)]
     prepare_project_effects(app, doc);
     read_project_plugins_first(app, stage);
-    if let Some(dialogs) = app.resource::<bae_ui_motion::SharedDialogs>() {
-        let warn = (doc.location().is_some() || doc.origin().is_some())
-            && !app
-                .resource::<std::sync::Arc<bae_prefs::PrefsStore>>()
-                .is_some_and(|prefs| prefs.current().bool("type.do_not_warn_missing_fonts"));
-        dialogs.check_project_fonts(stage, warn);
-        // (What an After Effects project misses is in its own report.)
-        let own = |place: &std::path::Path| !crate::files::is_ae_project(place);
-        dialogs.check_project_footage(doc.location().is_some_and(own));
-    }
     let view = saved_view(doc);
     let project = bae_ui::Opened {
+        resources: app.resources(),
         stage,
+        place: doc.location(),
         view: &view,
         from: doc.origin(),
     };
@@ -227,8 +219,8 @@ fn script_save(app: &App, inv: &Invocation) -> Option<bae_ui_motion::script_serv
 }
 
 /// Another project is open now: Home goes away, the project's view and
-/// workspace come back, the render queue empties (it belongs to the
-/// project, AE #231), and motion tracking ends.
+/// workspace come back, and the render queue empties (it belongs to the
+/// project, AE #231).
 pub fn project_opened(app: &App, doc: &Document, workspace: &mut crate::ui::Workspace) {
     workspace.dismiss_home();
     restore(app, doc);
@@ -236,7 +228,6 @@ pub fn project_opened(app: &App, doc: &Document, workspace: &mut crate::ui::Work
     if let Some(queue) = app.resource::<bae_ui_motion::SharedRenderQueue>() {
         queue.lock().clear();
     }
-    bae_ui_motion::end_tracking(app.resources());
 }
 
 /// The project to open could not be read, as `error` says. Whether a script

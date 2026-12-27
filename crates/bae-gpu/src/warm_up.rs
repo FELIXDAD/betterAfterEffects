@@ -99,6 +99,12 @@ pub trait WarmUp: Send + Sync {
 
     /// Does the work (on the warm-up thread).
     fn run(&self, gpu: &Arc<GpuContext>) -> Result<(), String>;
+
+    /// Makes the pipelines this module needs, for a package that comes with their shaders
+    /// compiled (Windows).
+    fn for_distribution(&self, gpu: &Arc<GpuContext>) {
+        let _ = gpu;
+    }
 }
 
 /// Runs `tasks` in priority order on a new low-priority thread, those that

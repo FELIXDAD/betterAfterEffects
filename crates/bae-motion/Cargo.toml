@@ -19,6 +19,8 @@ bae-interop-psd.workspace = true
 # Illustrator / PDF footage read for Create Shapes from Vector Layer (no GPU).
 bae-interop-ai.workspace = true
 bae-app.workspace = true
+# The configurations of OCIO colour management (no GPU).
+bae-color.workspace = true
 bae-model.workspace = true
 bae-anim.workspace = true
 # Text layout and glyph outlines (Create Shapes / Masks from Text); no GPU.

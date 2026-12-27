@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use bae_model::{PrimPath, PrimType, Stage, StageEvent, Time};
 use bae_motion::query;
+use bae_ui::Invocation;
 use bae_ui::craft::{At, Craft, Opened, Part, Playback, Selection};
 use bae_ui::pointers::PointerAt;
 use serde::{Deserialize, Serialize};
@@ -154,6 +155,19 @@ impl Craft for MotionCraft {
         true
     }
 
+    fn stop(&self) {
+        if let Some(session) = self.session() {
+            session.lock().stop();
+        }
+    }
+
+    fn prepare(&self, command: &mut Invocation) {
+        let sets = matches!(command.id.as_str(), "attr.set_at" | "attr.set_many");
+        if sets && self.ask(|s| s.auto_key) {
+            command.params["auto_key"] = true.into();
+        }
+    }
+
     fn in_front(&self, front: bool) {
         // (The panels draw nothing while they are not shown, nor cache frames.)
         if !front && let Some(session) = self.session() {
@@ -166,6 +180,22 @@ impl Craft for MotionCraft {
             return;
         };
         let (stage, view) = (project.stage, project.view.clone());
+        if let Some(dialogs) = project.resources.get::<crate::SharedDialogs>() {
+            let prefs = project
+                .resources
+                .get::<std::sync::Arc<bae_prefs::PrefsStore>>();
+            let quiet =
+                prefs.is_some_and(|prefs| prefs.current().bool("type.do_not_warn_missing_fonts"));
+            let read = project.place.is_some() || project.from.is_some();
+            dialogs.check_project_fonts(stage, read && !quiet);
+            // (What an After Effects project misses is in its own report.)
+            let ae = |place: &std::path::Path| {
+                let extension = place.extension();
+                extension.is_some_and(|e| e.eq_ignore_ascii_case(bae_interop_ae::AEP_EXTENSION))
+            };
+            dialogs.check_project_footage(project.place.is_some_and(|place| !ae(place)));
+        }
+        crate::tracker::project_opened(project.resources);
         let saved = serde_json::from_value::<View>(Value::Object(view)).unwrap_or_default();
         session.replace_project();
         let mut s = session.lock();
@@ -210,6 +240,14 @@ impl Craft for MotionCraft {
         }
     }
 
+    fn tick(&self, stage: &Stage, now: Instant) -> Option<Duration> {
+        let session = self.session()?;
+        let mut s = session.lock();
+        s.sync_playback(stage);
+        s.tick(now);
+        s.animate_peers(stage, now)
+    }
+
     fn others_edited(&self, stage: &Stage, events: &[StageEvent], now: Instant) {
         if let Some(session) = self.session() {
             session.lock().peer_edits(stage, events, now);
@@ -223,6 +261,14 @@ impl Craft for MotionCraft {
         if let Some(session) = self.session() {
             session.lock().peer_drags(stage, samples, now);
         }
+    }
+
+    fn place_of(&self, stage: &Stage, who: &bae_ui::presence::Collaborator) -> Option<String> {
+        Some(crate::presence::location(stage, who))
+    }
+
+    fn picture(&self) -> Option<u64> {
+        self.ask(crate::Session::preview_pictures)
     }
 
     fn name_of(&self, stage: &Stage, prim: &PrimPath, attr: &str) -> Option<(String, String)> {

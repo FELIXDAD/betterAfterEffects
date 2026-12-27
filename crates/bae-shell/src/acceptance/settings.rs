@@ -84,6 +84,83 @@ fn file_association_waits_for_the_default_app() {
     assert_eq!(h.state_mut().workspace.take_settings_requests(), [SET_BAE]);
 }
 
+/// Plug-in & Script Folders: the shell is asked for the folders when the page is shown; Remove
+/// and Open Folder are for the row chosen, and only a folder of the user's can be removed.
+#[test]
+fn folders_are_listed_and_buttons_are_for_the_row_chosen() {
+    use crate::folders::{ADD, Folder, LIST, OPEN, REMOVE};
+    use bae_aex::Whose;
+    let mut h = gui();
+    h.state_mut().dispatch(Invocation::with_params(
+        bae_ui::settings::ACTION,
+        serde_json::json!({"page": "folders"}),
+    ));
+    settle(&mut h);
+    let requests = |h: &mut Ui| h.state_mut().workspace.take_settings_requests();
+    assert_eq!(requests(&mut h), [LIST], "once, when the page is shown");
+    let folder = |path: &str, whose, found| Folder {
+        path: path.into(),
+        scripts: false,
+        found,
+        whose,
+    };
+    h.state_mut().workspace.set_folders(&[
+        folder("/own", Whose::Bae, None),
+        folder("/ae", Whose::AfterEffects, Some(12)),
+        folder("/mine", Whose::Added, Some(3)),
+    ]);
+    settle(&mut h);
+    let greyed = |h: &Ui, label: &str| h.get_by_label(label).accesskit_node().is_disabled();
+    assert!(greyed(&h, "Remove") && greyed(&h, "Open Folder"));
+    h.get_by_label_contains("/ae, ").click();
+    settle(&mut h);
+    assert!(greyed(&h, "Remove") && !greyed(&h, "Open Folder"));
+    h.get_by_label("Open Folder").click();
+    settle(&mut h);
+    h.get_by_label_contains("/mine, ").click();
+    settle(&mut h);
+    h.get_by_label("Remove").click();
+    settle(&mut h);
+    h.get_by_label("Add Folder...").click();
+    settle(&mut h);
+    assert_eq!(requests(&mut h), [OPEN, REMOVE, ADD]);
+    let chosen = h.state().workspace.chosen_folder();
+    assert_eq!(chosen.as_deref(), Some(std::path::Path::new("/mine")));
+    // What the shell changes is kept with OK.
+    (h.state_mut().workspace).set_setting(keys::ADDED_FOLDERS, "/mine\n/new".to_owned());
+    h.get_by_label("OK").click();
+    settle(&mut h);
+    let kept = crate::folders::added(&h.state().prefs.current());
+    assert_eq!(kept, ["/mine", "/new"].map(std::path::PathBuf::from));
+}
+
+/// Scripts in a folder the user added come into the menus when they are read, and nothing waits
+/// for that: the folder may be on a server that is away.
+#[test]
+fn the_start_does_not_wait_for_folders_that_were_added() {
+    let h = gui();
+    let has = |title: &str| h.state().menu_items().iter().any(|i| i.title == title);
+    let menus = h
+        .state()
+        .app
+        .resource::<bae_ui_motion::scripts::ScriptMenus>();
+    let menus = menus.unwrap().clone();
+    let folder = tempfile::tempdir().unwrap();
+    let read = |name: &str| {
+        std::fs::write(folder.path().join(name), "1").unwrap();
+        vec![(bae_aex::Whose::Added, folder.path().to_owned())]
+    };
+    let first = read("there already.jsx");
+    assert_eq!(menus.search(move || first), 1);
+    let (answer, answered) = std::sync::mpsc::channel();
+    // (It would hang here if it waited.)
+    let reading = crate::folders::search_later(menus, move || answered.recv().unwrap()).unwrap();
+    assert!(has("there already.jsx") && !has("late.jsx"));
+    answer.send(read("late.jsx")).unwrap();
+    reading.join().unwrap();
+    assert!(has("there already.jsx") && has("late.jsx"));
+}
+
 #[test]
 fn cancel_keeps_the_stored_values() {
     let mut h = gui();

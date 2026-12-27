@@ -609,6 +609,7 @@ impl LayerOp {
         if let Some(mask) = &self.mask {
             key(mask.node)?.hash(h);
             mask.value.map(f32::to_bits).hash(h);
+            mask.hides.hash(h);
             self.hard_mask.hash(h);
         }
         self.bounds.hash(h);
@@ -658,6 +659,9 @@ pub struct MaskRef {
     pub node: NodeId,
     /// The draw multiplies alpha by `value[0] + value[1] · sample`.
     pub value: [f32; 2],
+    /// Where nothing is left of the picture its colours stay, under an alpha of 0
+    /// ([`crate::EffectParams::hidden_colors`]).
+    pub hides: bool,
 }
 
 /// A solid rendered into an image.
@@ -799,6 +803,10 @@ pub struct EffectFrame {
     pub input_all: Option<IRect>,
     /// See [`crate::EffectParams::transition`].
     pub transition: Option<crate::effect::TransitionAt>,
+    /// See [`crate::EffectParams::hidden_colors`]. (They are in the key of its input.)
+    pub hidden_colors: bool,
+    /// See [`crate::EffectParams::input_rect`]. (In the key of its input.)
+    pub input_rect: Option<IRect>,
     /// What the layer holds.
     pub layer_kind: crate::effect::LayerKind,
     /// The comp's background colour.
@@ -1211,6 +1219,8 @@ impl EffectFrame {
             input_opaque: self.input_opaque,
             input_all: self.input_all,
             transition: self.transition,
+            hidden_colors: self.hidden_colors,
+            input_rect: self.input_rect,
             layer_kind: self.layer_kind,
             comp_background: self.comp_background,
             layer_time_scale: self.layer_time_scale,
@@ -2129,6 +2139,10 @@ struct Builder<'a, 'f> {
     dedup: FxHashMap<u64, NodeId>,
     /// Sources' textures that several layers may draw with ([`LayerSource::shared_as`]).
     shared: FxHashMap<u64, NodeId>,
+    /// Footage with a layer whose first effect wants the colours under its transparent
+    /// pixels: every layer draws with the pictures that have them, or there would be two of
+    /// each.
+    hiding: FxHashSet<PrimPath>,
     warnings: Vec<String>,
     /// While planning an adjustment layer's coverage: that layer's effects
     /// apply to the backdrop, not to its own pixels.
@@ -2230,6 +2244,48 @@ fn plane(layer: &RenderLayer, part: &crate::source::ContentPlane) -> RenderLayer
     }
 }
 
+/// The footage in `comp` and the comps in it whose hidden colours an effect wants: the first
+/// of a layer, which gets its pictures as they are.
+fn hiding(comp: &RenderComp, effects: &EffectLibrary) -> FxHashSet<PrimPath> {
+    fn look(comp: &RenderComp, effects: &EffectLibrary, found: &mut FxHashSet<PrimPath>) {
+        for layer in &comp.layers {
+            match &layer.content {
+                LayerContent::Comp(nested) => look(nested, effects, found),
+                LayerContent::Footage(footage) => {
+                    let of = |e: &RenderEffect| effects.get(&e.effect);
+                    let mut all = layer.effects.iter().filter(|e| e.enabled).filter_map(of);
+                    let first = all.find(|effect| effect.renders_pixels());
+                    if first.is_some_and(|effect| effect.takes_hidden_colors()) {
+                        found.insert(footage.asset.clone());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut found = FxHashSet::default();
+    look(comp, effects, &mut found);
+    found
+}
+
+/// `footage`, with its hidden colours where it is one of `hiding`.
+fn with_hidden<'a>(
+    footage: &'a crate::input::FootageRef,
+    hiding: &FxHashSet<PrimPath>,
+) -> std::borrow::Cow<'a, crate::input::FootageRef> {
+    if !hiding.contains(&footage.asset) {
+        return std::borrow::Cow::Borrowed(footage);
+    }
+    let color = crate::FootageColor {
+        hidden: true,
+        ..(*footage.color).clone()
+    };
+    std::borrow::Cow::Owned(crate::input::FootageRef {
+        color: Arc::new(color),
+        ..footage.clone()
+    })
+}
+
 /// Whether a layer's effect input includes its placement in the composition.
 /// A collapsed pre-comp with effects is already placed (`crate::collapse`).
 pub fn comp_space_effects(layer: &RenderLayer) -> bool {
@@ -2288,6 +2344,7 @@ impl<'a, 'f> Builder<'a, 'f> {
             nodes: Vec::new(),
             dedup: FxHashMap::default(),
             shared: FxHashMap::default(),
+            hiding: hiding(comp, effects),
             warnings: Vec::new(),
             skip_effects_of: None,
             native_motion_blur: true,
@@ -4139,6 +4196,8 @@ impl Builder<'_, '_> {
             input_opaque: false,
             input_all: None,
             transition: layer.transition.as_ref().map(|t| t.at),
+            hidden_colors: false,
+            input_rect: None,
             layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,
             scale: 1.0 / scale,
@@ -4215,19 +4274,31 @@ impl Builder<'_, '_> {
         });
         // The masks go on what that one and those before it make of the whole layer, where
         // all of them change the colours alone, the hidden ones as those that show.
+        // (A median of the alpha too draws around the mask, and rounds its corners.)
+        let same_alpha = |(e, i): &(Arc<dyn Effect>, RenderEffect)| {
+            let p = frame.params(i);
+            e.transparency(&p).colors == Colors::PerPixel
+                && e.draws_within(&p, part).is_none_or(|to| to == part)
+        };
+        let masked_later = masks.is_some()
+            && vector_transform.is_none()
+            && placed_masks.is_none()
+            && layer.effect_masks.is_empty();
         let masked_after = around.filter(|&last| {
-            // (A median of the alpha too draws around the mask, and rounds its corners.)
-            let same_alpha = |(e, i): &(Arc<dyn Effect>, RenderEffect)| {
-                let p = frame.params(i);
-                e.transparency(&p).colors == Colors::PerPixel
-                    && e.draws_within(&p, part).is_none_or(|to| to == part)
-            };
-            support.is_some()
-                && vector_transform.is_none()
-                && placed_masks.is_none()
-                && layer.effect_masks.is_empty()
-                && effects[..=last].iter().all(same_alpha)
+            support.is_some() && masked_later && effects[..=last].iter().all(same_alpha)
         });
+        // They go on right before a plug-in that takes the colours they hide, in the picture
+        // it gets (AE 26.2.1 has them too after effects that change the colours alone).
+        let hidden_for = (effects.iter())
+            .position(|(e, _)| e.takes_hidden_colors())
+            .filter(|&at| {
+                let before = &effects[..at];
+                masked_later && kept.last.is_none() && before.iter().all(same_alpha)
+            });
+        let masked_after = match hidden_for {
+            Some(at) => at.checked_sub(1),
+            None => masked_after,
+        };
         let whole = whole && around.is_none()
             || support.is_some() && {
                 let last = effects.iter().rposition(outside).unwrap_or(0);
@@ -4322,7 +4393,7 @@ impl Builder<'_, '_> {
             bounds_chain.push(drawn);
         }
         // (Those before it hand on the colours around that.)
-        if let Some(last) = around {
+        if let Some(last) = around.or(hidden_for) {
             bounds_chain[..=last].copy_from_slice(&input_all[..=last]);
         }
         let layer_bounds = *bounds_chain.last().unwrap_or(&IRect::EMPTY);
@@ -4707,9 +4778,10 @@ impl Builder<'_, '_> {
         };
         kept.masked(masked_first || under.is_some());
         kept.colors = under;
-        if let Some(m) = mask.filter(|_| masked_first)
+        if let Some(mut m) = mask.filter(|_| masked_first)
             && has_effects
         {
+            m.hides = hidden_for == Some(0);
             if kept.left > 0 && kept.colors.is_none() {
                 kept.colors = Some(match input {
                     OpInput::Image(id) => id,
@@ -4745,6 +4817,7 @@ impl Builder<'_, '_> {
             let frame = EffectFrame {
                 input_opaque: opaque,
                 input_all: Some(input_all[i]),
+                hidden_colors: mask.is_some() && hidden_for == Some(i),
                 ..frames[i]
             };
             opaque = opaque && self.still_opaque(&*effect, &instance, &frame, input_id);
@@ -4769,8 +4842,9 @@ impl Builder<'_, '_> {
                 }
             });
             if masked_after == Some(i)
-                && let Some(m) = mask
+                && let Some(mut m) = mask
             {
+                m.hides = hidden_for == Some(i + 1);
                 input = self.masked(layer, input, m, rois[i + 1], scale, content_rect);
                 (op_mask, opaque) = (None, false);
             }
@@ -4939,7 +5013,11 @@ impl Builder<'_, '_> {
         let key = h.finish();
         let value = stack.output_value();
         if let Some(&node) = self.dedup.get(&key) {
-            return MaskRef { node, value };
+            return MaskRef {
+                node,
+                value,
+                hides: false,
+            };
         }
         let node = stack.plan(&layer.path, full, region, ps, unit);
         let pixel_scale = node.pixel_scale;
@@ -4951,7 +5029,11 @@ impl Builder<'_, '_> {
             key,
             cacheable: true,
         });
-        MaskRef { node, value }
+        MaskRef {
+            node,
+            value,
+            hides: false,
+        }
     }
 
     /// `input` with `mask` applied, as a layer-space image covering `roi` (the
@@ -5157,6 +5239,7 @@ impl Builder<'_, '_> {
         if let Some(mask) = mask {
             self.nodes[mask.node.index()].key.hash(&mut h);
             mask.value.map(f32::to_bits).hash(&mut h);
+            mask.hides.hash(&mut h);
         }
         roi.hash(&mut h);
         scale.to_bits().hash(&mut h);
@@ -5527,6 +5610,8 @@ impl Builder<'_, '_> {
             input_opaque: false,
             input_all: None,
             transition: layer.transition.as_ref().map(|t| t.at),
+            hidden_colors: false,
+            input_rect: None,
             layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,
             scale: 1.0 / scale,
@@ -5813,6 +5898,8 @@ impl Builder<'_, '_> {
             input_opaque: false,
             input_all: None,
             transition: layer.transition.as_ref().map(|t| t.at),
+            hidden_colors: false,
+            input_rect: None,
             layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,
             scale: 1.0 / scale,
@@ -5969,6 +6056,11 @@ impl Builder<'_, '_> {
     ) -> Result<NodeId, RenderError> {
         let mut h = FxHasher::default();
         "effect".hash(&mut h);
+        let planned = &self.nodes[input.index()];
+        let frame = EffectFrame {
+            input_rect: (planned.pixel_scale == scale).then_some(planned.rect),
+            ..frame
+        };
         let (parameter_keys, document) = self.effect_keys(&*effect, &instance);
         // Effects may vary with time on their own (noise evolution, wiggle);
         // the others render the same picture at every time their parameters
@@ -6843,69 +6935,71 @@ impl Builder<'_, '_> {
                     }
                 })
             }
-            LayerContent::Footage(footage) => match match self.sources.footage(footage) {
-                // The bars' name waits for the fonts: drawn again when ready.
-                Err(error) if error.is_warming_up() => {
-                    self.incomplete = true;
-                    return Ok(None);
+            LayerContent::Footage(footage) => {
+                match match self.sources.footage(&with_hidden(footage, &self.hiding)) {
+                    // The bars' name waits for the fonts: drawn again when ready.
+                    Err(error) if error.is_warming_up() => {
+                        self.incomplete = true;
+                        return Ok(None);
+                    }
+                    result => result?,
                 }
-                result => result?,
-            }
-            .map(|source| {
-                // A proxy is drawn at the item's size.
-                match footage.size.filter(|_| footage.proxy_of.is_some()) {
-                    Some(size) => std::sync::Arc::new(crate::source::ScaledSource {
-                        inner: source,
-                        size,
-                    })
-                        as std::sync::Arc<dyn crate::source::LayerSource>,
-                    None => source,
-                }
-            }) {
-                Some(source) => Some(match (footage.blend, source.frame_rate()) {
-                    (Some(blend), Some(rate)) => {
-                        if blend.pixel_motion {
-                            if let Some(interpolator) = self.effects.frame_interpolator() {
-                                let time = footage.source_time;
-                                let source = frame_blend::pixel_motion(
-                                    source,
-                                    interpolator,
-                                    &layer.path,
-                                    time,
-                                    rate,
-                                );
-                                return Ok(Some(Content::Source(source, time)));
-                            }
-                            self.warn(format!(
+                .map(|source| {
+                    // A proxy is drawn at the item's size.
+                    match footage.size.filter(|_| footage.proxy_of.is_some()) {
+                        Some(size) => std::sync::Arc::new(crate::source::ScaledSource {
+                            inner: source,
+                            size,
+                        })
+                            as std::sync::Arc<dyn crate::source::LayerSource>,
+                        None => source,
+                    }
+                }) {
+                    Some(source) => Some(match (footage.blend, source.frame_rate()) {
+                        (Some(blend), Some(rate)) => {
+                            if blend.pixel_motion {
+                                if let Some(interpolator) = self.effects.frame_interpolator() {
+                                    let time = footage.source_time;
+                                    let source = frame_blend::pixel_motion(
+                                        source,
+                                        interpolator,
+                                        &layer.path,
+                                        time,
+                                        rate,
+                                    );
+                                    return Ok(Some(Content::Source(source, time)));
+                                }
+                                self.warn(format!(
                                 "{}: Pixel Motion frame blending is not available yet; Frame Mix is used",
                                 layer.path
                             ));
+                            }
+                            let frames = frame_blend::weights(
+                                footage.source_time,
+                                blend.span,
+                                rate,
+                                footage.pass,
+                            );
+                            match frames.as_slice() {
+                                [(time, _)] => Content::Source(source, *time),
+                                _ => Content::Mix(source, frames),
+                            }
                         }
-                        let frames = frame_blend::weights(
-                            footage.source_time,
-                            blend.span,
-                            rate,
-                            footage.pass,
-                        );
-                        match frames.as_slice() {
-                            [(time, _)] => Content::Source(source, *time),
-                            _ => Content::Mix(source, frames),
-                        }
+                        _ => Content::Source(source, footage.source_time),
+                    }),
+                    None => {
+                        self.warn(format!(
+                            "{}: footage {} is missing",
+                            layer.path,
+                            footage.file.as_deref().map_or_else(
+                                || footage.asset.to_string(),
+                                |p| p.display().to_string()
+                            )
+                        ));
+                        None
                     }
-                    _ => Content::Source(source, footage.source_time),
-                }),
-                None => {
-                    self.warn(format!(
-                        "{}: footage {} is missing",
-                        layer.path,
-                        footage
-                            .file
-                            .as_deref()
-                            .map_or_else(|| footage.asset.to_string(), |p| p.display().to_string())
-                    ));
-                    None
                 }
-            },
+            }
             LayerContent::Comp(nested) => {
                 if nested.width == 0 || nested.height == 0 {
                     return Ok(None);

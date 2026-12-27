@@ -367,6 +367,7 @@ fn shared_setting(prim_type: &str, attr: &str) -> bool {
         "alpha_mode",
         "premultiply_color",
         "linear_light",
+        "color_space",
         "solid_color",
         "loop",
         "guides",

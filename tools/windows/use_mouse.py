@@ -211,12 +211,21 @@ class Mouse(Desk):
 
     def rects(self, pattern, inside=None):
         """The places of what has a name like `pattern`, from the top, in the part of the window `inside`."""
-        found = []
+        found, inside = [], inside and self.part(inside)
         for name, *r in self.panels.read():
             if re.search(pattern, name) and r[2] > r[0] and r[3] > r[1]:
                 if inside is None or (inside[0] <= r[0] < inside[2] and inside[1] <= r[1] < inside[3]):
                     found.append((r[1], r[0], r))
         return [r for *_, r in sorted(found)]
+
+    def part(self, inside):
+        """The part of the window `inside`, given for one of 1920 x 1032 points at 100 %: the bars at the top
+        keep their size in points, the panels share what there is."""
+        w, h = U.GetSystemMetrics(0) / 1920, (U.GetSystemMetrics(1) - 48 * self.bae.scale()) / 1032
+        s, (left, top, right, bottom) = self.bae.scale(), inside
+        if bottom <= 80:
+            return left * s, top * s, right * s, bottom * s
+        return left * w, top * h, right * w, bottom * h
 
     def rect(self, pattern, inside=None, which=0):
         found = until(lambda: self.rects(pattern, inside)[which:], 6, None)
@@ -311,8 +320,9 @@ class Mouse(Desk):
     def number(self, layer, key, name):
         """The number of a property in the Timeline: the thing of its row that begins furthest to the right of the name."""
         _, top, _, bottom = self.show(layer, key, f"{name}$")[0]
-        y = (top + bottom) / 2
-        row = [n for n in self.panels.read() if n[2] <= y <= n[4] and n[4] - n[2] < 24 and 262 <= n[1] < 540]
+        y, high = (top + bottom) / 2, 24 * self.bae.scale()
+        first, _, last, _ = self.part((262, 735, 540, 1035))
+        row = [n for n in self.panels.read() if n[2] <= y <= n[4] and n[4] - n[2] < high and first <= n[1] < last]
         print("the row of", name, "names:", row, flush=True)
         assert row, f"no number beside {name}"
         return (row[0][1] + row[0][3]) / 2, y
@@ -536,6 +546,21 @@ def _(d):
     d.hand.click(d.middle("“Blue” · Video"))
 
 
+@case("timeline", "Inverted clicked in a mask's row", "the mask is inverted", "project:inverted", select=picked("Green"))
+def _(d):
+    d.show("Green", "M", "Mask 1 · Inverted$")
+    d.hand.click(d.middle("“Green” · Mask 1 · Inverted$", TIMELINE))
+
+
+@case("timeline", "the mode of a mask picked in its row", "the mask subtracts", "project:subtract", select=picked("Green"))
+def _(d):
+    d.show("Green", "M", "Mask 1 · Mode")
+    d.hand.click(d.middle("“Green” · Mask 1 · Mode", TIMELINE))
+    d.settle()
+    d.bae.shot("mask modes")
+    d.hand.click(d.middle("^Subtract$"))
+
+
 @case("timeline", "the pick whip dragged to a layer", "that is its parent", "project:parent")
 def _(d):
     d.hand.drag(d.middle("“Words” · Parent Pick Whip"), d.layer("Blue"))
@@ -615,7 +640,8 @@ def _(d):
 def _(d):
     d.effect_controls()
     _, y = d.middle("^Opacity$", (0, 100, 320, 725), -1)
-    d.hand.drag((196, y), (166, y))
+    x, wide = d.part((196, 100, 320, 725))[0], 30 * d.bae.scale()
+    d.hand.drag((x, y), (x - wide, y))
 
 
 @case("effects", "a color swatch clicked, a color typed", "the effect has that color", "project", select=picked("Red"))
@@ -624,7 +650,7 @@ def _(d):
     # The swatch is right of the name, in the column of the values.
     _, y = d.middle("^Color$", (0, 100, 320, 725), -1)
     before = d.panels.read()
-    d.hand.click((196, y))
+    d.hand.click((d.part((196, 100, 320, 725))[0], y))
     d.settle()
     d.bae.shot("color picker")
     print("the picker names:", [n[1:] for n in names(before, d.panels.read()) if n[0] == "+"], flush=True)
@@ -693,7 +719,7 @@ def _(d):
     # (While it plays it is not asked: without a graphics card it has no time to answer.)
     from PIL import ImageChops, ImageGrab
 
-    clock = (0, 760, 95, 792)
+    clock = tuple(map(int, d.part((0, 760, 95, 792))))
     before = ImageGrab.grab(clock)
     time.sleep(1.5)
     if ImageChops.difference(before, ImageGrab.grab(clock)).getbbox():
@@ -797,7 +823,7 @@ OFTEN = {
     "an item dragged into the timeline", "an item dragged into a folder", "a file dragged from the Explorer",
     "a comp double-clicked", "a layer's bar dragged", "a layer's end dragged", "a layer dragged above another",
     "a keyframe dragged", "the end of the work area dragged from the end of the comp", "the time dragged in the ruler",
-    "a stopwatch clicked", "an eye clicked", "a value dragged", "a value clicked and typed over",
+    "a stopwatch clicked", "an eye clicked", "Inverted clicked in a mask's row", "a value dragged", "a value clicked and typed over",
     "a click beside a menu of the right button", "an effect dragged onto a layer in the timeline",
     "a color swatch clicked, a color typed", "a layer dragged", "a text layer double-clicked and typed",
     "the wheel", "Space held and dragged", "the middle button dragged", "Layer ▸ New ▸ Null Object",

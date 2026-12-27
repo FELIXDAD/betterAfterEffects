@@ -389,7 +389,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        test: [paste_keys, press_keys, use_mouse, saved_art, quiet_scripts, change_scale]
+        test: [paste_keys, press_keys, use_mouse, saved_art, quiet_scripts, change_scale, own_folders]
     steps:
       - uses: actions/checkout@v4
 
@@ -405,6 +405,7 @@ jobs:
           Expand-Archive -LiteralPath $zip -DestinationPath program
           Set-DisplayResolution -Width 1920 -Height 1080 -Force
           pip install pillow comtypes --quiet
+          $env:BAE_PACKAGE = $zip
           python tools/windows/run_all.py program/bae.exe out ${{ matrix.test }}
           exit $LASTEXITCODE
 

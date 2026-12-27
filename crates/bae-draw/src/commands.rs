@@ -4,6 +4,7 @@
 mod align;
 mod art;
 mod artboard;
+mod builder;
 mod cut;
 mod drawing;
 mod look;
@@ -30,13 +31,14 @@ use bae_model::making::{child, create, ensure_folder, fail, outermost, set};
 pub use align::AlignHow;
 pub use art::{ArtChanges, NewArt, NewKind, NewMask, TransformArtParams};
 pub use artboard::{ArtboardLayout, NewArtboard};
+pub use builder::faces;
 pub use drawing::{ColorMode, DrawingOutput};
 pub use look::NewItem;
 pub use order::To;
 pub use path::AnchorChange;
 pub use pathfinder::{OffsetJoins, PathfinderHow};
 pub use paths::AverageAxis;
-pub use points::{DeletePoints, PointsOf};
+pub use points::{DeletePoints, PointsOf, split};
 
 pub fn register_commands(to: &mut CommandRegistry) -> Result<(), CommandError> {
     // Covers in part: `ai:menu/new`: the command only, no dialog and no presets
@@ -60,6 +62,7 @@ pub fn register_commands(to: &mut CommandRegistry) -> Result<(), CommandError> {
     to.register(look::SetLook)?;
     to.register(path::SetPath)?;
     to.register(points::DeletePoints)?;
+    to.register(points::CutPath)?;
     to.register(text::SetArtText)?;
     to.register(text::SetArtTextStyle)?;
     to.register(paths::JoinPaths)?;
@@ -75,6 +78,7 @@ pub fn register_commands(to: &mut CommandRegistry) -> Result<(), CommandError> {
     // Covers in part: `ai:menu/OffsetPath v23`: not of open paths as Illustrator, not compared with it yet
     to.register(pathfinder::OffsetPath)?;
     to.register(pathfinder::Pathfinder)?;
+    to.register(builder::BuildShape)?;
     // Covers in part: `ai:menu/sendToFront`, `ai:menu/sendForward`: the command only, no menu item
     // Covers in part: `ai:menu/sendBackward`, `ai:menu/sendToBack`: the command only, no menu item
     to.register(order::ReorderArt)?;
