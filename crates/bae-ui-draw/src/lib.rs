@@ -204,6 +204,7 @@ const VIEWS: &[&str] = &[
 fn handled(action: &str) -> bool {
     let files = [open::OPEN, open::PLACE, save::SAVE];
     VIEWS.contains(&action)
+        || canvas::ids::VIEWING.contains(&action)
         || files.contains(&action)
         || export::ACTIONS.contains(&action)
         || effects::ACTIONS.contains(&action)
@@ -216,7 +217,7 @@ struct Views;
 
 impl ActionHandler for Views {
     fn actions(&self) -> Vec<String> {
-        let views = VIEWS.iter().copied();
+        let views = VIEWS.iter().chain(canvas::ids::VIEWING).copied();
         let objects = objects::all_items().map(|i| i.id);
         let all = views
             .chain(objects)
@@ -312,6 +313,7 @@ const ZH: &[(&str, &str)] = &[
     ("Layers", "图层"),
     ("View", "视图"),
     ("Preview", "预览"),
+    ("Outline", "轮廓"),
     ("Zoom In", "放大"),
     ("Zoom Out", "缩小"),
     ("Fit Artboard in Window", "画板适合窗口大小"),

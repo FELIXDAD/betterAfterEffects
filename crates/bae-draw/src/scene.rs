@@ -91,6 +91,8 @@ const MAX_DEPTH: usize = 16;
 
 /// Draws the artwork of one drawing.
 pub struct Painter<'s> {
+    /// Outlines alone, as wide as this: how Illustrator shows them in its outline mode.
+    pub(crate) wire: Option<f64>,
     stage: &'s Stage,
     drawing: PrimPath,
     sources: &'s dyn Sources,
@@ -99,10 +101,97 @@ pub struct Painter<'s> {
 impl<'s> Painter<'s> {
     pub fn new(stage: &'s Stage, drawing: &PrimPath, sources: &'s dyn Sources) -> Self {
         Painter {
+            wire: None,
             stage,
             drawing: drawing.clone(),
             sources,
         }
+    }
+
+    /// Only outlines, `width` wide in the drawing. `None`: all as it looks.
+    #[must_use]
+    pub fn wires(self, width: Option<f64>) -> Self {
+        Painter {
+            wire: width,
+            ..self
+        }
+    }
+
+    /// The outlines of `art`, also of what clips: no fills, strokes, effects and masks.
+    fn wire(
+        &self,
+        art: &PrimPath,
+        view: &PrimView<'_>,
+        own: Affine,
+        width: f64,
+        deep: usize,
+    ) -> Vec<DrawItem> {
+        let is = |t: &PrimType| view.is_a(t);
+        let line = |path: BezPath, transform: Affine| {
+            DrawItem::Stroke(StrokeDraw {
+                path: linear(transform) * path,
+                transform: Affine::translate(transform.translation()),
+                style: StrokeStyle {
+                    width,
+                    ..StrokeStyle::default()
+                },
+                brush: Brush::Solid([0.0, 0.0, 0.0, 1.0]),
+                opacity: 1.0,
+                outline: None,
+            })
+        };
+        if is(&PrimType::ART_PATH) {
+            let outline = shape::outline(view);
+            return outline
+                .map(|o| line(place::bez_path(&o), own))
+                .into_iter()
+                .collect();
+        }
+        if is(&PrimType::ART_TEXT) {
+            let mut letters = BezPath::new();
+            for item in self.text(art, view, Affine::IDENTITY) {
+                if let DrawItem::Fill(FillDraw {
+                    path, transform, ..
+                })
+                | DrawItem::Stroke(StrokeDraw {
+                    path, transform, ..
+                }) = item
+                {
+                    letters.extend(transform * path);
+                }
+            }
+            return vec![line(letters, own)];
+        }
+        if is(&PrimType::ART_IMAGE) {
+            // (Its frame, and a cross in it.)
+            let source = view.value("source").and_then(Value::as_prim_ref);
+            let asset = source.and_then(|s| self.stage.prim(s));
+            let pixels = |attr: &str| asset.as_ref()?.value(attr).and_then(Value::as_f64);
+            let Some((w, h)) = pixels("width").zip(pixels("height")) else {
+                return Vec::new();
+            };
+            let mut frame = Rect::new(0.0, 0.0, w, h).to_path(0.1);
+            for (from, to) in [((0.0, 0.0), (w, h)), ((w, 0.0), (0.0, h))] {
+                frame.move_to(from);
+                frame.line_to(to);
+            }
+            return vec![line(frame, own)];
+        }
+        let place = |object: &PrimPath| match object.parent() {
+            Some(parent) if parent != *art => own * place::up_to(self.stage, &parent, art),
+            _ => own,
+        };
+        let inside = if is(&PrimType::ART_INSTANCE) {
+            let symbol = view.value("source").and_then(Value::as_prim_ref);
+            let symbol = symbol.filter(|_| deep < MAX_DEPTH);
+            let all = symbol.map_or(Vec::new(), |s| query::artwork(self.stage, s));
+            return self.all(&all, own, deep + 1);
+        } else {
+            query::artwork(self.stage, art)
+        };
+        let all = inside.iter().rev();
+        all.flat_map(|object| self.object(object, place(object), deep))
+            .collect()
     }
 
     /// What a layer of a comp or a clip shows, from the top left corner of its artboard on.
@@ -140,10 +229,14 @@ impl<'s> Painter<'s> {
             return Vec::new();
         };
         let on = |attr: &str| view.value(attr) == Some(&Value::Bool(true));
-        if view.value("visible") == Some(&Value::Bool(false)) || on("clips") || on("guide") {
+        let clips = on("clips") && self.wire.is_none();
+        if view.value("visible") == Some(&Value::Bool(false)) || clips || on("guide") {
             return Vec::new();
         }
         let own = to * Placed::of(&view).matrix();
+        if let Some(width) = self.wire {
+            return self.wire(art, &view, own, width, deep);
+        }
         let mut items = self.whole_of(art, &view, own, deep);
         if let Some(mask) = query::mask(self.stage, art) {
             items = self.masked(&mask, items, own, deep);

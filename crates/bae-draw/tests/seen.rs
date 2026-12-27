@@ -574,6 +574,58 @@ fn lies(items: &[DrawItem], by: Affine) -> Vec<(BezPath, f64, Brush)> {
     items.iter().map(one).collect()
 }
 
+/// Outlines alone, as thin at every zoom, also of what clips; and all as it looks again.
+#[test]
+fn outlines_are_seen_without_what_paints_them() {
+    let clip = with(
+        shape("clip", [30.0, 30.0], [20.0, 20.0]),
+        &[("clips", Value::Bool(true))],
+    );
+    let art = vec![
+        group(
+            "cut",
+            vec![clip, shape("inside", [30.0, 30.0], [40.0, 40.0])],
+        ),
+        with(
+            shape("wide", [100.0, 100.0], [20.0, 20.0]),
+            &[
+                ("stroke:kind", enumerated("color")),
+                ("stroke:width", Value::Float(10.0)),
+            ],
+        ),
+        with(
+            shape("hidden", [200.0, 100.0], [20.0, 20.0]),
+            &[("visible", Value::Bool(false))],
+        ),
+    ];
+    let mut me = Me::new(art);
+    let painted = me.units.list().len();
+    assert!(me.units.show_wires(Some(0.5)));
+    let changed = me.units.follow(&me.stage, &me.drawing, &NoSources, None);
+    assert_eq!(changed, Changed::Everything);
+    let widths = |units: &Units| -> Vec<f64> {
+        let items = units.list().iter().flat_map(|u| &u.scene.items);
+        let one = |item: &DrawItem| match item {
+            DrawItem::Stroke(line) => line.style.width,
+            other => panic!("{other:?}"),
+        };
+        items.map(one).collect()
+    };
+    assert_eq!(widths(&me.units), [0.5; 3]);
+    // Another zoom needs nothing of the project.
+    assert!(!me.units.show_wires(Some(0.1)));
+    assert_eq!(widths(&me.units), [0.1; 3]);
+    assert!(!me.units.show_wires(Some(0.1)));
+    assert!(me.units.show_wires(None));
+    me.units.follow(&me.stage, &me.drawing, &NoSources, None);
+    assert_eq!(me.units.list().len(), painted);
+    let filled = |u: &bae_draw::units::Unit| {
+        let items = &u.scene.items;
+        items.iter().any(|i| !matches!(i, DrawItem::Stroke(_)))
+    };
+    assert!(me.units.list().iter().all(filled));
+}
+
 #[test]
 fn what_is_dragged_is_drawn_where_the_project_will_have_it() {
     let line = [

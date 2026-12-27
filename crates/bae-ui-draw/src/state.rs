@@ -62,6 +62,7 @@ pub struct DrawState {
     pub rulers: bool,
     /// What a drag lines up with.
     pub guides: On,
+    pub viewing: crate::canvas::viewing::Viewing,
     /// The guides of the drawing, if they are seen, and how the menu has them.
     pub lines: Lines,
     pub guide_lines: Shown,
@@ -170,7 +171,10 @@ impl Default for DrawState {
             guides: On {
                 lines: true,
                 points: true,
+                grid: false,
+                pixels: false,
             },
+            viewing: Default::default(),
             lines: Lines::default(),
             guide_lines: Shown::default(),
             reference: [0.5; 2],
@@ -384,6 +388,7 @@ impl DrawState {
             tool: self.tool,
             rulers: self.rulers,
             guides: self.guides,
+            viewing: self.viewing,
             guide_lines: self.guide_lines,
             reference: self.reference,
             paint: std::mem::take(&mut self.paint),

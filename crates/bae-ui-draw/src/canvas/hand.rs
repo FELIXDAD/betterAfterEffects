@@ -1645,3 +1645,42 @@ fn a_text_is_typed_along_a_path() {
     hand.frame(vec![Event::Text("Nowhere".into())]);
     assert_eq!(hand.count(), count);
 }
+
+/// Outlines are clicked on alone; the grid and whole points hold what is dragged.
+#[test]
+fn it_is_looked_at_in_other_ways() {
+    use super::viewing::act;
+    let mut hand = hand(Tool::Selection);
+    let turn = |hand: &Hand, id: &str| assert!(act(&mut hand.desk.state.lock(), id));
+    let left = |hand: &Hand| {
+        let all = hand.of("A");
+        all.iter().map(|at| at[0]).fold(f64::MAX, f64::min)
+    };
+    // Nothing holds but whole points.
+    (
+        hand.desk.state.lock().guides.lines,
+        hand.desk.state.lock().guides.points,
+    ) = (false, false);
+    hand.click([250.0, 190.0], NONE);
+    turn(&hand, super::ids::PIXEL_SNAP);
+    hand.drag([250.0, 190.0], [263.4, 190.3], NONE);
+    assert_eq!(left(&hand), 193.0);
+    hand.desk.undo();
+    turn(&hand, super::ids::PIXEL_SNAP);
+    // 180 is a line of the grid, 198 the next but one.
+    turn(&hand, super::ids::GRID_SNAP);
+    hand.drag([250.0, 190.0], [266.0, 190.0], NONE);
+    assert_eq!(left(&hand), 198.0);
+    hand.desk.undo();
+    turn(&hand, super::ids::GRID_SNAP);
+    // Without its box it is not made larger: a drag from the corner moves it.
+    turn(&hand, super::ids::BOUNDING_BOX);
+    let wide = |hand: &Hand| {
+        let all = hand.of("A");
+        let of = all.iter().map(|at| at[0]);
+        of.clone().fold(f64::MIN, f64::max) - of.fold(f64::MAX, f64::min)
+    };
+    let was = wide(&hand);
+    hand.drag([340.0, 240.0], [380.0, 260.0], NONE);
+    assert_eq!(wide(&hand), was);
+}

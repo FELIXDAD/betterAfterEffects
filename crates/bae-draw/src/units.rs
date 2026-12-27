@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use bae_model::{Change, PrimPath, PrimType, Stage, Value};
 use bae_vector::kurbo::{Affine, Rect};
-use bae_vector::scene::VectorScene;
+use bae_vector::scene::{DrawItem, VectorScene};
 
 use crate::place::{self, Placed};
 use crate::scene::{Painter, Sources};
@@ -30,6 +30,8 @@ pub struct Unit {
 /// The lowest first.
 #[derive(Clone, Debug, Default)]
 pub struct Units {
+    /// Only outlines, this wide.
+    wire: Option<f64>,
     list: Vec<Unit>,
     places: HashMap<PrimPath, u32>,
     grid: Grid,
@@ -73,6 +75,29 @@ impl Units {
         &self.list
     }
 
+    /// Shows only outlines, `width` wide in the drawing; `None`: all as it looks. `true`: all of it
+    /// has to be read again ([`Units::follow`] without changes).
+    pub fn show_wires(&mut self, width: Option<f64>) -> bool {
+        if self.wire == width {
+            return false;
+        }
+        let was = std::mem::replace(&mut self.wire, width);
+        let (Some(_), Some(width)) = (was, width) else {
+            return true;
+        };
+        // (Another zoom: the same lines, as thin on the screen.)
+        for unit in &mut self.list {
+            let mut scene = VectorScene::clone(&unit.scene);
+            for item in &mut scene.items {
+                if let DrawItem::Stroke(line) = item {
+                    line.style.width = width;
+                }
+            }
+            unit.scene = Arc::new(scene);
+        }
+        false
+    }
+
     pub fn get(&self, path: &PrimPath) -> Option<&Unit> {
         self.list.get(*self.places.get(path)? as usize)
     }
@@ -92,7 +117,7 @@ impl Units {
         sources: &dyn Sources,
         changes: Option<&[Change]>,
     ) -> Changed {
-        let painter = Painter::new(stage, drawing, sources);
+        let painter = Painter::new(stage, drawing, sources).wires(self.wire);
         let Some(changes) = changes else {
             *self = Self::read(stage, drawing, &painter, None);
             return Changed::Everything;
@@ -260,6 +285,7 @@ impl Units {
         let places = list.iter().enumerate();
         let places = places.map(|(i, u): (usize, &Unit)| (u.path.clone(), i as u32));
         Units {
+            wire: painter.wire,
             places: places.collect(),
             grid: Grid::new(&list),
             list,
@@ -328,6 +354,7 @@ impl Carrying {
             }
             list.extend_from_slice(&units.list[at..]);
             Units {
+                wire: units.wire,
                 grid: Grid::new(&list),
                 places: HashMap::new(),
                 list,
@@ -368,7 +395,10 @@ impl Carrying {
         let rigid = self.what.is_rigid();
         let painter = match project {
             _ if rigid => None,
-            Some((stage, drawing, sources)) => Some((stage, Painter::new(stage, drawing, sources))),
+            Some((stage, drawing, sources)) => {
+                let painter = Painter::new(stage, drawing, sources);
+                Some((stage, painter.wires(self.units.wire)))
+            }
             None => return Changed::Nothing,
         };
         let mut areas = Vec::with_capacity(2 * self.before.len());

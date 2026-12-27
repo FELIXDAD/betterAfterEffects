@@ -372,6 +372,15 @@ pub fn register(app: &mut AppBuilder) {
             ids::SNAP_TO_POINT => Some(|s| s.guides.points),
             ids::GUIDES_LOCK => Some(|s| s.guide_lines.locked),
             ids::GUIDES_SHOW => Some(|s| s.guide_lines.hidden),
+            ids::OUTLINE => Some(|s| s.viewing.outline),
+            ids::EDGES => Some(|s| s.viewing.no_edges),
+            ids::BOUNDING_BOX => Some(|s| s.viewing.no_box),
+            ids::SHOW_ARTBOARDS => Some(|s| s.viewing.no_boards),
+            ids::GRADIENT_ANNOTATOR => Some(|s| s.viewing.no_annotator),
+            ids::TRANSPARENCY_GRID => Some(|s| s.viewing.checks),
+            ids::GRID_SHOW => Some(|s| s.viewing.grid),
+            ids::GRID_SNAP => Some(|s| s.guides.grid),
+            ids::PIXEL_SNAP => Some(|s| s.guides.pixels),
             _ => None,
         };
         let item = match on {

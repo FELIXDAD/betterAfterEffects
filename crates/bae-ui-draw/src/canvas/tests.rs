@@ -163,6 +163,7 @@ fn view(scale: f64) -> View {
         scale,
         origin: [-10, -10],
         size: [1200, 700],
+        outline: false,
     }
 }
 
@@ -177,6 +178,7 @@ fn all_of_very_many_objects_are_there() {
         scale: 0.5,
         origin: [0, 0],
         size: [512, 1536],
+        outline: false,
     };
     let points: Vec<[f64; 2]> = (0..300)
         .map(|i| {
@@ -187,6 +189,35 @@ fn all_of_very_many_objects_are_there() {
         })
         .collect();
     assert!(shown.at(all, &points).iter().all(|c| *c == RED));
+}
+
+/// Only outlines, a pixel wide at every zoom; and all of it again.
+#[test]
+fn outlines_are_a_pixel_wide() {
+    let red = [1.0, 0.0, 0.0, 1.0];
+    let Some(mut shown) = shown(vec![shape("rectangle", [100.0; 2], 80.0, red)], usize::MAX) else {
+        return;
+    };
+    let inside = [[100.0, 100.0], [70.0, 130.0]];
+    let usual = view(1.0);
+    assert_eq!(shown.at(usual, &inside), [RED; 2]);
+    let mut row = |view: View| -> usize {
+        // (Across its left edge, half a pixel at a time.)
+        let steps = (-8..=8).map(|i| [60.0 + f64::from(i) * 0.5 / view.scale, 100.0]);
+        let all = shown.at(view, &steps.collect::<Vec<_>>());
+        let dark = all.iter().filter(|c| c[3] > 100 && c[0] < 100);
+        let dark = dark.count();
+        assert_eq!(shown.at(view, &inside), [NONE; 2]);
+        dark
+    };
+    for scale in [1.0, 4.0, 1.5] {
+        let dark = row(View {
+            outline: true,
+            ..view(scale)
+        });
+        assert!((1..=4).contains(&dark), "{scale}: {dark}");
+    }
+    assert_eq!(shown.at(usual, &inside), [RED; 2]);
 }
 
 /// Half of them multiply or screen what is under them: where the renderer has to stop and go on
@@ -213,6 +244,7 @@ fn in_several_goes_it_is_as_in_one() {
         scale: 1.7,
         origin: [0, 0],
         size: [512, 512],
+        outline: false,
     };
     let Some(mut once) = shown(art(), usize::MAX) else {
         return;
@@ -330,6 +362,7 @@ fn how_long_the_canvas_takes() {
         scale: 3.0,
         origin: [0, 0],
         size: [3840, 2160],
+        outline: false,
     };
     let timed = |what: &str, shown: &mut Shown, view: View| {
         let started = Instant::now();

@@ -25,6 +25,10 @@ const MOST: usize = 2000;
 pub struct On {
     pub lines: bool,
     pub points: bool,
+    /// The lines of the grid hold, and nothing else.
+    pub grid: bool,
+    /// All is on whole points.
+    pub pixels: bool,
 }
 
 #[derive(Debug, Default)]
@@ -37,6 +41,9 @@ pub struct Guides {
     held: Held,
     /// What is told beside the pointer.
     told: String,
+    /// Where the grid begins, while it holds; and whether whole points do.
+    grid: Option<[f64; 2]>,
+    pixels: bool,
 }
 
 impl Guides {
@@ -52,6 +59,13 @@ impl Guides {
     ) {
         self.end();
         let on = state.guides;
+        // (Smart guides do nothing then, as in Illustrator.)
+        self.pixels = on.pixels;
+        if on.grid {
+            let drawing = state.drawing(stage);
+            self.grid = drawing.map(|d| super::viewing::zero(stage, &d));
+            return;
+        }
         if !on.lines && !on.points {
             return;
         }
@@ -133,6 +147,35 @@ impl Guides {
         self.of = None;
         self.held = Held::default();
         self.told.clear();
+        (self.grid, self.pixels) = (None, false);
+    }
+
+    /// How far the nearest line of the grid, or whole point, is from the edges of `area`.
+    fn to_grid(&self, area: Rect, near: f64, free: [bool; 2]) -> Vec2 {
+        let sides = [[area.x0, area.x1], [area.y0, area.y1]];
+        let by = |k: usize| {
+            if !free[k] {
+                return 0.0;
+            }
+            if let Some(zero) = self.grid {
+                let to = |v: f64| super::viewing::nearest(v, zero[k]) - v;
+                let [a, b] = sides[k].map(to);
+                let least = if b.abs() < a.abs() { b } else { a };
+                if least.abs() <= near {
+                    return least;
+                }
+            }
+            match self.pixels {
+                true => sides[k][0].round() - sides[k][0],
+                false => 0.0,
+            }
+        };
+        Vec2::new(by(0), by(1))
+    }
+
+    /// Whether something else than what is there holds.
+    fn is_regular(&self) -> bool {
+        self.grid.is_some() || self.pixels
     }
 
     /// Something that would be at `area`, held at `grabbed` by the pointer: how far it goes from
@@ -147,10 +190,16 @@ impl Guides {
         keys: Modifiers,
     ) -> Vec2 {
         self.held = Held::default();
-        let Some(targets) = self.targets.as_ref().filter(|_| !keys.command) else {
+        if keys.command {
             return Vec2::ZERO;
-        };
+        }
         let near = NEAR / screen.zoom;
+        let Some(targets) = self.targets.as_ref() else {
+            return match self.is_regular() {
+                true => self.to_grid(area, near, free),
+                false => Vec2::ZERO,
+            };
+        };
         // An anchor that is dragged onto one is on it.
         if let Some(grabbed) = grabbed {
             let held = targets.hold_point(grabbed, near, free);
@@ -161,16 +210,27 @@ impl Guides {
         }
         let own = keys.alt.then_some(&self.own);
         self.held = targets.hold(area, near, free, own);
+        if self.held.by == Vec2::ZERO && self.pixels {
+            return self.to_grid(area, near, free);
+        }
         self.held.by
     }
 
     /// Where a point goes that is drawn or dragged to `at`.
     pub fn hold_point(&mut self, at: Point, screen: Screen, free: [bool; 2]) -> Point {
         self.held = Held::default();
+        let near = NEAR / screen.zoom;
+        let point = Rect::from_points(at, at);
         let Some(targets) = &self.targets else {
-            return at;
+            return match self.is_regular() {
+                true => at + self.to_grid(point, near, free),
+                false => at,
+            };
         };
-        self.held = targets.hold_point(at, NEAR / screen.zoom, free);
+        self.held = targets.hold_point(at, near, free);
+        if self.held.by == Vec2::ZERO && self.pixels {
+            return at + self.to_grid(point, near, free);
+        }
         at + self.held.by
     }
 

@@ -455,7 +455,7 @@ impl Select {
         more: bool,
     ) -> Doing {
         let from = screen.point_at(at);
-        if let Some(frame) = state.frame(stage) {
+        if let Some(frame) = state.frame(stage).filter(|_| !state.viewing.no_box) {
             if let Some(handle) = handle(&frame, screen, at) {
                 return Doing::Scaling { frame, handle };
             }

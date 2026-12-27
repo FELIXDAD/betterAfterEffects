@@ -21,6 +21,7 @@ pub mod sources;
 mod tests;
 mod tiles;
 mod turn;
+pub mod viewing;
 pub mod wand;
 mod way;
 
@@ -71,6 +72,27 @@ pub mod ids {
     pub const GUIDES_RELEASE: &str = "draw.guides_release";
     pub const GUIDES_CLEAR: &str = "draw.guides_clear";
     pub const CLEAR: &str = "draw.clear";
+    pub const OUTLINE: &str = "draw.outline";
+    pub const EDGES: &str = "draw.edges";
+    pub const BOUNDING_BOX: &str = "draw.bounding_box";
+    pub const SHOW_ARTBOARDS: &str = "draw.show_artboards";
+    pub const GRADIENT_ANNOTATOR: &str = "draw.gradient_annotator";
+    pub const TRANSPARENCY_GRID: &str = "draw.transparency_grid";
+    pub const GRID_SHOW: &str = "draw.grid_show";
+    pub const GRID_SNAP: &str = "draw.grid_snap";
+    pub const PIXEL_SNAP: &str = "draw.pixel_snap";
+    /// How the drawing is looked at (`viewing.rs`).
+    pub const VIEWING: &[&str] = &[
+        OUTLINE,
+        EDGES,
+        BOUNDING_BOX,
+        SHOW_ARTBOARDS,
+        GRADIENT_ANNOTATOR,
+        TRANSPARENCY_GRID,
+        GRID_SHOW,
+        GRID_SNAP,
+        PIXEL_SNAP,
+    ];
 }
 
 /// Around the artboards.
@@ -94,6 +116,7 @@ pub struct Canvas {
     gradients: gradients::Gradients,
     letters: Letters,
     placing: placing::Placing,
+    checks: viewing::Checks,
     /// The menu a right click opened.
     context: &'static str,
     /// The tool of the last frame.
@@ -130,6 +153,7 @@ impl Canvas {
             gradients: gradients::Gradients::default(),
             letters: Letters::default(),
             placing: placing::Placing::default(),
+            checks: viewing::Checks::default(),
             context: "context.nothing",
             used: Tool::default(),
             edits: false,
@@ -178,7 +202,11 @@ impl Canvas {
             pos2(at[0] as f32, at[1] as f32)
         };
         let boards = boards(cx.stage, drawing);
-        for board in &boards {
+        let viewing = self.state.lock().viewing;
+        if viewing::is_white(viewing) {
+            p.rect_filled(area, 0.0, Color32::WHITE);
+        }
+        for board in boards.iter().filter(|_| !viewing.no_boards) {
             let (x, y) = (board.origin[0] * scale, board.origin[1] * scale);
             let far = (x + board.size[0] * scale, y + board.size[1] * scale);
             let whole = Rect::from_min_max(
@@ -192,6 +220,9 @@ impl Canvas {
                 Stroke::new(1.0, EDGE),
                 egui::StrokeKind::Outside,
             );
+            if viewing.checks && !viewing.outline {
+                self.checks.paint(&p, whole);
+            }
         }
         if self.tiles.is_none() {
             let gpu = cx.resources.get::<Arc<GpuContext>>().cloned();
@@ -210,6 +241,7 @@ impl Canvas {
                 scale,
                 origin,
                 size: size.map(|v| v as u32),
+                outline: viewing.outline,
             };
             let carried = self.state.lock().carried.clone();
             tiles.look_at(cx.stage, drawing, view, carried.as_ref());
@@ -258,6 +290,7 @@ impl Canvas {
                 let on = &mut self.state.lock().guides.points;
                 *on = !*on;
             }
+            action if viewing::act(&mut self.state.lock(), action) => {}
             ids::RULERS => {
                 let mut state = self.state.lock();
                 state.rulers = !state.rulers;
@@ -433,7 +466,14 @@ impl Canvas {
         }
         let painter = ui.painter().with_clip_rect(self.area);
         let pointer = ui.input(|i| i.pointer.interact_pos());
+        let viewing = state.viewing;
         match tool {
+            // (While something is made it is seen all the same.)
+            _ if viewing.no_edges
+                && !self.select.is_busy()
+                && !self.direct.is_busy()
+                && !self.pen.is_busy()
+                && tool != Tool::Artboard => {}
             Tool::DirectSelection
             | Tool::Lasso
             | Tool::AddAnchor
@@ -454,12 +494,12 @@ impl Canvas {
             Tool::Artboard => (self.boards).paint(&painter, stage, screen, state, pointer),
             _ => {
                 let boxed = ![Tool::GroupSelection, Tool::Gradient].contains(&tool);
-                let boxed = boxed && !tool.turns();
+                let boxed = boxed && !tool.turns() && !viewing.no_box;
                 (self.select).paint(&painter, stage, screen, state, pointer, boxed);
                 if tool.turns() {
                     self.turns.paint(&painter, stage, screen, state);
                 }
-                if tool == Tool::Gradient {
+                if tool == Tool::Gradient && !viewing.no_annotator {
                     (self.gradients).paint(&painter, stage, screen, state);
                 }
             }
@@ -552,7 +592,10 @@ impl Panel for Canvas {
                 "{} @ {} % ({mode}/{})",
                 info.name,
                 view::percent(zoom),
-                tr("Preview")
+                match state.viewing.outline {
+                    true => tr("Outline"),
+                    false => tr("Preview"),
+                }
             );
             Some(DocumentTab {
                 key: drawing.as_str().to_owned(),
@@ -654,6 +697,9 @@ impl Panel for Canvas {
             if let Some(screen) = screen {
                 let selection = state.selection(cx.stage);
                 let p = ui.painter().with_clip_rect(self.area);
+                if state.viewing.grid {
+                    viewing::paint_grid(&p, screen, viewing::zero(cx.stage, &drawing));
+                }
                 state.lines.paint(&p, screen, &selection);
                 (self.pulled).frame(ui, cx, self.area, screen, &mut state);
             }

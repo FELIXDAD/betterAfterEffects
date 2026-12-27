@@ -42,6 +42,8 @@ pub struct View {
     pub origin: [i64; 2],
     /// In pixels.
     pub size: [u32; 2],
+    /// Only outlines, a pixel wide.
+    pub outline: bool,
 }
 
 impl View {
@@ -186,6 +188,7 @@ impl Tiles {
         }
         // (What gets larger is drawn anew, from the project.)
         let asks = carries && carried.is_some_and(|c| !c.is_rigid());
+        let asks = asks || self.view.outline != view.outline;
         let project = (changed || asks).then(|| {
             let changes = stage.changes_since(self.revision).filter(|_| !other);
             let changes = changes.map(|all| all.flat_map(|e| e.changes.iter().cloned()).collect());
@@ -567,8 +570,10 @@ impl Worker {
         let sources = self.sources.as_ref();
         let other = self.drawing.as_ref() != Some(&drawing);
         let mut changed = Changed::Nothing;
+        let thin = view.outline.then(|| 1.0 / view.scale.max(1e-9));
+        let again = self.units.show_wires(thin);
         if let Some((stage, changes)) = &project {
-            let changes = changes.as_deref().filter(|_| !other);
+            let changes = changes.as_deref().filter(|_| !other && !again);
             changed = (self.units).follow(stage, &drawing, sources, changes);
             if changed != Changed::Nothing {
                 *self.shared.units.lock() = Arc::new(self.units.clone());
