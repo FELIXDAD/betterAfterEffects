@@ -283,6 +283,10 @@ impl Shapes {
         self.from.is_some()
     }
 
+    pub fn stop(&mut self) {
+        self.from = None;
+    }
+
     /// One frame of the pointer over the canvas with `tool`.
     pub fn pointer(
         &mut self,

@@ -121,6 +121,7 @@ impl Hand {
                 canvas.work(ui, cx, &response, screen, &units, true);
             });
             out.textures_delta.clear();
+            assert_eq!(bae_ui::testing::clashes(&out), Vec::<String>::new());
         });
     }
 
@@ -526,6 +527,107 @@ fn single_anchors_are_selected_and_go() {
     }
 }
 
+/// The Delete key, as the shell hears it.
+fn clear(hand: &mut Hand) {
+    let state = hand.desk.state.clone();
+    let partly = state.lock().partly;
+    match partly {
+        true => state.lock().ask(super::ids::CLEAR),
+        false => _ = hand.desk.go(|cx| crate::objects::act("draw.clear", cx)),
+    }
+    let asked = state.lock().asked();
+    for asked in asked {
+        assert_eq!(asked, super::ids::CLEAR);
+        let direct = &mut hand.canvas.direct;
+        hand.desk.go(|cx| direct.delete(cx, &mut state.lock()));
+    }
+    hand.frame(Vec::new());
+    hand.frame(Vec::new());
+}
+
+#[test]
+fn delete_is_about_what_is_selected_of_each() {
+    let mut hand = hand(Tool::DirectSelection);
+    let count = hand.count();
+    // The upper side of A alone: it is open there, and all of it is selected.
+    hand.click([260.0, 140.0], NONE);
+    assert_eq!(hand.picked().1, 1);
+    clear(&mut hand);
+    assert_eq!((hand.count(), hand.of("A").len()), (count, 4));
+    assert_eq!(hand.picked(), (box_of([180.0, 140.0, 160.0, 100.0]), 0));
+    let open = |hand: &Hand| {
+        let view = hand.desk.stage.prim(&hand.named("A")).unwrap();
+        !shape::outline(&view).unwrap().contours[0].closed
+    };
+    assert!(open(&hand));
+    // Once more, and it is gone.
+    clear(&mut hand);
+    assert_eq!(hand.count(), count - 1);
+    hand.desk.undo();
+    hand.desk.undo();
+    assert!(!open(&hand));
+    // An anchor of A, and all of C: A loses that corner, C is gone; one step.
+    hand.click([600.0, 40.0], NONE);
+    hand.click([180.0, 140.0], NONE);
+    hand.click([790.0, 190.0], SHIFT);
+    assert_eq!(hand.picked().0.len(), 5);
+    clear(&mut hand);
+    assert_eq!((hand.count(), hand.of("A").len()), (count - 1, 3));
+    assert_eq!(hand.selected(), "A");
+    hand.desk.undo();
+    assert_eq!((hand.count(), hand.of("A").len()), (count, 4));
+    // Two corners that are not beside each other: two paths are left.
+    hand.click([600.0, 40.0], NONE);
+    hand.click([180.0, 140.0], NONE);
+    hand.click([340.0, 240.0], SHIFT);
+    clear(&mut hand);
+    assert_eq!(hand.count(), count + 1);
+    assert_eq!(hand.picked().0, [[180.0, 240.0], [340.0, 140.0]]);
+}
+
+/// Another tool while something is dragged, or Escape: it is as it was, and the pointer is free.
+/// What is moved is not given up with Escape, as in Illustrator.
+#[test]
+fn what_is_dragged_goes_back_when_it_is_given_up() {
+    for (tool, from, escapes) in [
+        (Tool::Selection, [260.0, 190.0], false),
+        (Tool::DirectSelection, [180.0, 140.0], false),
+        (Tool::Rotate, [300.0, 190.0], true),
+        (Tool::Artboard, [700.0, 600.0], true),
+    ] {
+        for another in [true, false] {
+            let mut hand = hand(tool);
+            let path = hand.named("A");
+            hand.desk.state.lock().select(vec![path]);
+            let before = hand.of("A");
+            hand.pull(from, [from[0] + 60.0, from[1] + 30.0], NONE);
+            let there = hand.of("A");
+            assert_ne!(there, before, "{tool:?}");
+            match another {
+                true => {
+                    hand.desk.state.lock().tool = Tool::Zoom;
+                    hand.frame(Vec::new());
+                }
+                false => hand.key(Key::Escape, NONE),
+            }
+            let goes_back = another || escapes;
+            let now = if goes_back { &before } else { &there };
+            assert_eq!(hand.of("A"), *now, "{tool:?} {another}");
+            hand.button(false);
+            hand.frame(Vec::new());
+            assert_eq!(hand.of("A"), *now, "{tool:?} {another}");
+            if !goes_back {
+                hand.desk.undo();
+                assert_eq!(hand.of("A"), before, "{tool:?}: one step");
+            }
+            // The next drag is another one.
+            hand.desk.state.lock().tool = Tool::Selection;
+            hand.drag([260.0, 190.0], [270.0, 190.0], NONE);
+            assert_eq!(hand.corner("A"), [190.0, 140.0], "{tool:?} {another}");
+        }
+    }
+}
+
 #[test]
 fn the_pen_draws_and_closes() {
     let mut hand = hand(Tool::Pen);
@@ -693,4 +795,127 @@ fn artboards_go_with_what_is_on_them() {
     assert_eq!(boards(&hand).len(), 1);
     hand.desk.go(|cx| crate::objects::act("draw.clear", cx));
     assert_eq!(boards(&hand).len(), 1);
+}
+
+/// An .ai file with so many rectangles.
+fn ten_thousand() -> Vec<u8> {
+    use bae_interop_ai::{AiDocument, AiItem, AiLayer, AiPath, Artboard};
+    use bae_vector::{BlendMode, Brush, Composite, FillRule, Paint, PaintKind};
+    let paint = Paint {
+        kind: PaintKind::Fill(FillRule::NonZero),
+        brush: Brush::Solid([0.2, 0.4, 0.8, 1.0]),
+        opacity: 1.0,
+        blend: BlendMode::Normal,
+        composite: Composite::Below,
+    };
+    let mut layer = AiLayer::new("Art");
+    for i in 0..10_000 {
+        let (x, y) = (f64::from(i % 100) * 12.0, f64::from(i / 100) * 7.0);
+        let path = bae_model::BezierPath {
+            vertices: vec![[x, y], [x + 9.0, y], [x + 9.0, y + 5.0], [x, y + 5.0]],
+            in_tangents: vec![[0.0; 2]; 4],
+            out_tangents: vec![[0.0; 2]; 4],
+            closed: true,
+            feather: Vec::new(),
+        };
+        let mut path = AiPath::new(vec![path]);
+        path.paints.push(paint.clone());
+        layer.items.push(AiItem::Path(path));
+    }
+    let board = Artboard {
+        name: "Page".into(),
+        origin: [0.0; 2],
+        size: [1200.0, 720.0],
+        layers: vec![layer],
+    };
+    bae_interop_ai::write_native(&AiDocument {
+        artboards: vec![board],
+        ..AiDocument::default()
+    })
+}
+
+/// What a frame takes on the thread of the UI while all of a file is dragged, in milliseconds:
+/// `cargo test --release -p bae-ui-draw -- --ignored --nocapture how_long_a_drag`. With
+/// `BAE_AI_FILE` that file, else one that is made here. (The canvas itself is drawn on another
+/// thread: `canvas::tests::how_long_the_canvas_takes`.)
+#[test]
+#[ignore = "measures"]
+fn how_long_a_drag_of_ten_thousand_takes() {
+    use std::time::{Duration, Instant};
+    let bytes = match std::env::var_os("BAE_AI_FILE") {
+        Some(file) => std::fs::read(file).unwrap(),
+        None => ten_thousand(),
+    };
+    for tool in [Tool::Selection, Tool::DirectSelection] {
+        let opened = bae_interop_ai::open_drawing(&bytes).unwrap();
+        let mut hand = hand(tool);
+        let me = crate::testing::me();
+        let make = |tx: &mut bae_model::Transaction<'_>| opened.create(tx, None, None, &[]);
+        let (made, _) = hand.desk.stage.transact(&me, "Open", make).unwrap();
+        hand.desk.state.lock().show(made.path.clone());
+        hand.desk.drawing = made.path;
+        let layers = query::layers(&hand.desk.stage, &hand.desk.drawing);
+        let all = layers
+            .iter()
+            .flat_map(|l| query::artwork(&hand.desk.stage, l));
+        let all: Vec<PrimPath> = all.collect();
+        let first = place::bounds(&hand.desk.stage, &all[0], Default::default()).unwrap();
+        let from = [first.center().x, first.center().y];
+        println!("{tool:?}: {} objects", all.len());
+        hand.desk.state.lock().select(all);
+        let mut units = Units::default();
+        units.follow(&hand.desk.stage, &hand.desk.drawing, &hand.sources, None);
+        let mut panels = crate::selected::Selected::of(hand.desk.state.clone());
+        hand.at = from;
+        let mut times: Vec<[Duration; 3]> = Vec::new();
+        for frame in 0..40 {
+            let by = f64::from(frame) * 2.0;
+            let mut events = vec![Event::PointerMoved(place_of([from[0] + by, from[1]]))];
+            if frame == 0 {
+                events.push(Event::PointerButton {
+                    pos: place_of(from),
+                    button: PointerButton::Primary,
+                    pressed: true,
+                    modifiers: NONE,
+                });
+            }
+            hand.time += 0.02;
+            let raw = egui::RawInput {
+                screen_rect: Some(hand.canvas.area),
+                time: Some(hand.time),
+                events,
+                ..Default::default()
+            };
+            let (ctx, canvas) = (&hand.ctx, &mut hand.canvas);
+            let screen = Screen::new(Pos2::ZERO, 1.0);
+            let begun = Instant::now();
+            let mut worked = Duration::ZERO;
+            hand.desk.go(|cx| {
+                let mut out = ctx.run_ui(raw, |ui| {
+                    let id = ui.id().with("canvas");
+                    let response = ui.interact(canvas.area, id, Sense::click_and_drag());
+                    canvas.work(ui, cx, &response, screen, &units, true);
+                });
+                out.textures_delta.clear();
+                worked = begun.elapsed();
+            });
+            let run = begun.elapsed();
+            hand.desk.go(|cx| panels.look(cx));
+            times.push([worked, run - worked, begun.elapsed() - run]);
+        }
+        let middle = |k: usize| {
+            let mut all: Vec<f64> = times[10..]
+                .iter()
+                .map(|t| t[k].as_secs_f64() * 1e3)
+                .collect();
+            all.sort_by(f64::total_cmp);
+            all[all.len() / 2]
+        };
+        println!(
+            "  canvas {:.1}, command {:.1}, panels {:.1}",
+            middle(0),
+            middle(1),
+            middle(2)
+        );
+    }
 }

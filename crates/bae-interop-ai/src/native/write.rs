@@ -130,27 +130,39 @@ fn document_data(out: &mut String, boards: &[Artboard], ruler: [f64; 2]) {
     out.push_str("%AI9_BeginDocumentData\r%_/Document :\r%_/Dictionary :\r");
     out.push_str("%_16383 /Int (AIDocumentCanvasSize) ,\r%_/Array :\r");
     for (i, board) in boards.iter().enumerate() {
-        let ([x, y], [w, h]) = (board.origin, board.size);
         let name = match board.name.trim() {
             "" => format!("Artboard {}", i + 1),
-            name => string(name),
+            name => name.to_owned(),
         };
-        let _ = write!(
-            out,
-            "%_/Dictionary :\r%_{} {} /RealPointRelToROrigin\r%_ (PositionPoint2) ,\r\
-             %_0 /Int (DisplayMark) ,\r%_({name}) /UnicodeString (Name) ,\r\
-             %_{} {} /RealPointRelToROrigin\r%_ (PositionPoint1) ,\r%_1 /Real (PAR) ,\r\
-             %_{} {} /RealPoint\r%_ (RulerOrigin) ,\r%_; ,\r",
-            number(x + w),
-            number(-(y + h)),
-            number(x),
-            number(-y),
-            number(ruler[0] + x),
-            number(ruler[1] + y),
-        );
+        let ruler = Vec2::new(ruler[0], ruler[1]);
+        artboard(out, &name, board.origin, board.size, ruler);
     }
     // (Which of them is the current one: without that Illustrator exports nothing.)
     out.push_str("%_; (ArtboardArray) ,\r%_0 /Int (CropAreaActive) ,\r%_; /Recorded ,\r%_;\r%AI9_EndDocumentData\r");
+}
+
+/// One of the document's list. `ruler`: where its coordinates begin on the canvas.
+pub(super) fn artboard(
+    out: &mut String,
+    name: &str,
+    [x, y]: [f64; 2],
+    [w, h]: [f64; 2],
+    ruler: Vec2,
+) {
+    let name = string(name);
+    let _ = write!(
+        out,
+        "%_/Dictionary :\r%_{} {} /RealPointRelToROrigin\r%_ (PositionPoint2) ,\r\
+         %_0 /Int (DisplayMark) ,\r%_({name}) /UnicodeString (Name) ,\r\
+         %_{} {} /RealPointRelToROrigin\r%_ (PositionPoint1) ,\r%_1 /Real (PAR) ,\r\
+         %_{} {} /RealPoint\r%_ (RulerOrigin) ,\r%_; ,\r",
+        number(x + w),
+        number(-(y + h)),
+        number(x),
+        number(-y),
+        number(ruler.x + x),
+        number(ruler.y + y),
+    );
 }
 
 fn texts(out: &mut String, texts: &[IllustratorText], ruler: [f64; 2]) {
