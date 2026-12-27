@@ -19,6 +19,7 @@ mod gradient;
 mod i18n;
 mod info;
 mod layers;
+mod links;
 mod live;
 mod names;
 mod objects;
@@ -160,7 +161,8 @@ fn register_opening(app: &mut AppBuilder) {
     {
         return;
     }
-    if own.register(bae_interop_ai::place::PlaceArt).is_err() {
+    let relink = own.register(bae_interop_ai::place::RelinkArt);
+    if relink.is_err() || own.register(bae_interop_ai::place::PlaceArt).is_err() {
         return;
     }
     let owner = app.current_owner();

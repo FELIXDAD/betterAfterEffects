@@ -209,7 +209,10 @@ panel ai.links "Links" "链接"
     item sort_kind "Sort by Kind" "按类型排序"
     item sort_status "Sort by Status" "按状态排序"
     menu sort_size "Sort by Size" "按大小排序"
+      item smallest "Ascending" "升序"
+      item largest "Descending" "降序"
     menu copy_info "Copy Info" "复制信息"
+      item copy_name "Copy File Name" "复制文件名"
     line
     item panel_options "Panel Options..." "面板选项..." opens=ai.links_options
   own list "Links" "链接" high=160
@@ -222,10 +225,13 @@ panel ai.links "Links" "链接"
     note link_name
     note link_format
     note link_space
+    note link_path
     note link_ppi
     note link_size
     note link_scale
-    note link_path
+    note link_bytes
+    note link_created
+    note link_modified
 
 panel ai.info "Info" "信息"
   menu

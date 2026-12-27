@@ -49,6 +49,7 @@ impl Desk {
         let mut commands = CommandRegistry::with_builtins();
         bae_draw::register_commands(&mut commands).unwrap();
         commands.register(bae_interop_ai::place::PlaceArt).unwrap();
+        commands.register(bae_interop_ai::place::RelinkArt).unwrap();
         let state = SharedDraw::default();
         let mut resources = bae_app::Resources::new();
         resources.insert(state.clone());

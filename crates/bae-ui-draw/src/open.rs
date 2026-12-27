@@ -23,15 +23,7 @@ const PICTURES: &[&str] = &["png", "jpg", "jpeg", "tif", "tiff", "webp"];
 
 /// Asks for pictures: the pointer has them then, until they are put somewhere.
 pub fn place(resources: &Resources) {
-    let request = OpenRequest {
-        title: tr("Place").to_owned(),
-        filters: vec![(
-            tr("Pictures").into(),
-            PICTURES.iter().map(|kind| (*kind).to_owned()).collect(),
-        )],
-        multiple: true,
-        folders: false,
-    };
+    let request = pictures();
     let files = SharedFilePicker::open(resources, &request);
     let files: Vec<_> = files
         .into_iter()
@@ -75,6 +67,19 @@ fn ask(resources: &Resources) {
         folders: false,
     };
     all(resources, SharedFilePicker::open(resources, &request));
+}
+
+/// What a window to choose pictures asks for.
+pub fn pictures() -> OpenRequest {
+    OpenRequest {
+        title: tr("Place").to_owned(),
+        filters: vec![(
+            tr("Pictures").into(),
+            PICTURES.iter().map(|kind| (*kind).to_owned()).collect(),
+        )],
+        multiple: true,
+        folders: false,
+    }
 }
 
 /// [`OPEN`]: these files, or those the user chooses.

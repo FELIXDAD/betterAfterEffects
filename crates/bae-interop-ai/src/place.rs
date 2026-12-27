@@ -4,7 +4,9 @@
 use std::path::{Path, PathBuf};
 
 use bae_draw::{NewArt, NewKind, build};
-use bae_model::{Command, CommandError, PrimPath, PrimType, Stage, Transaction, Value};
+use bae_model::{
+    AssetFile, Command, CommandError, PrimPath, PrimType, Stage, Transaction, Value, making,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -125,16 +127,40 @@ pub struct PlacedOutput {
     pub paths: Vec<PrimPath>,
 }
 
-/// The footage that is this file already.
-fn there(stage: &Stage, file: &Path) -> Option<PrimPath> {
-    let original = bae_model::AssetFile::from_path(file, None, false)
-        .ok()?
-        .original;
+/// The footage that is this file, as the file is now: what the project has of it already is
+/// brought up to date.
+fn footage(
+    tx: &mut Transaction<'_>,
+    file: PathBuf,
+    size: [u32; 2],
+) -> Result<PrimPath, CommandError> {
+    let now = AssetFile::from_path(&file, None, false).ok();
+    let there = now.as_ref().and_then(|now| there(tx.stage(), now));
+    let (Some(now), Some((path, had))) = (now, there) else {
+        return asset(tx, &pixels(size), Some(file));
+    };
+    if (now.size, now.mtime_ms) != (had.size, had.mtime_ms) {
+        let now = AssetFile {
+            relative: had.relative,
+            ..now
+        };
+        tx.ensure_spec(&path)?;
+        for op in now.to_ops(&path) {
+            tx.apply(op)?;
+        }
+        for (attr, pixels) in ["width", "height"].into_iter().zip(size) {
+            making::set(tx, &path, attr, Value::Int(pixels.into()))?;
+        }
+    }
+    Ok(path)
+}
+
+fn there(stage: &Stage, file: &AssetFile) -> Option<(PrimPath, AssetFile)> {
     let folder = PrimPath::new("/assets").ok()?;
     let of = |path: &PrimPath| {
-        let view = stage.prim(path)?;
-        let of = view.value(bae_model::asset::attrs::ORIGINAL)?.as_str()?;
-        (view.is_a(&PrimType::ASSET) && of == original).then(|| path.clone())
+        let view = stage.prim(path).filter(|v| v.is_a(&PrimType::ASSET))?;
+        let had = AssetFile::from_prim(&view)?;
+        (had.original == file.original).then(|| (path.clone(), had))
     };
     stage.children(&folder).iter().find_map(of)
 }
@@ -171,10 +197,7 @@ impl Command for PlaceArt {
                     "a picture has a place and a size".into(),
                 ));
             }
-            let source = match there(tx.stage(), &picture.file) {
-                Some(there) => there,
-                None => asset(tx, &pixels(found.size), Some(picture.file))?,
-            };
+            let source = footage(tx, picture.file, found.size)?;
             let scale = [0, 1].map(|i| size[i] / f64::from(found.size[i]) * 100.0);
             let scaled = scale.iter().any(|v| (v - 100.0).abs() > 1e-9);
             let set = scaled.then(|| ("transform:scale".to_owned(), Value::Vec2(scale)));
@@ -192,6 +215,43 @@ impl Command for PlaceArt {
         Ok(PlacedOutput {
             paths: build::artwork(tx, &p.within, new)?,
         })
+    }
+}
+
+pub struct RelinkArt;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct RelinkArtParams {
+    /// Placed pictures.
+    pub objects: Vec<PrimPath>,
+    /// The picture they show from now on.
+    pub file: PathBuf,
+}
+
+impl Command for RelinkArt {
+    type Params = RelinkArtParams;
+    type Output = ();
+    const ID: &'static str = "art.relink";
+    const FILESYSTEM: bool = true;
+    const TITLE: &'static str = "Relink";
+    const DESCRIPTION: &'static str = "Have placed pictures of a drawing show another file. Each stays as it is turned and scaled, with its top left corner where that was. Others that show the same file go on doing so. A file the project knows is read again if it was changed, for all that show it.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
+        let name = p.file.file_name().unwrap_or_default().to_string_lossy();
+        let bad = || CommandError::Failed(format!("{name} is not a picture that can be placed"));
+        let found = look(&p.file).ok_or_else(bad)?;
+        let source = footage(tx, p.file.clone(), found.size)?;
+        for object in &p.objects {
+            let view = tx.stage().require_prim(object)?;
+            if !view.is_a(&PrimType::ART_IMAGE) {
+                return Err(CommandError::Failed(format!(
+                    "{object} is no placed picture"
+                )));
+            }
+            let value = Value::PrimRef(source.clone());
+            making::set(tx, object, "source", value)?;
+        }
+        Ok(())
     }
 }
 
