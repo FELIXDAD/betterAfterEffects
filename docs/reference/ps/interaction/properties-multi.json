@@ -33,14 +33,15 @@
       "controls": [
         {
           "kind": "OWL.ResizeGripper",
-          "label": null,
+          "label": "调整大小手柄",
           "rect": [
             307.33,
             351.33,
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "Static",
@@ -56,7 +57,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Align"
         },
         {
           "kind": "Edit",
@@ -72,7 +74,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Rotation Angle",
+          "display": "0.00°"
         },
         {
           "kind": "Edit",
@@ -88,7 +92,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Y",
+          "display": "0 像素"
         },
         {
           "kind": "Static",
@@ -104,7 +110,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Y"
         },
         {
           "kind": "Edit",
@@ -120,7 +127,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "X",
+          "display": "0 像素"
         },
         {
           "kind": "Static",
@@ -136,7 +145,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "X"
         },
         {
           "kind": "Edit",
@@ -152,7 +162,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Height",
+          "display": "900 像素"
         },
         {
           "kind": "Static",
@@ -168,7 +180,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "H"
         },
         {
           "kind": "Edit",
@@ -184,7 +197,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Width",
+          "display": "1280 像素"
         },
         {
           "kind": "Static",
@@ -200,18 +215,21 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "W"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "滚动条",
           "rect": [
             306.0,
             64.0,
             16.0,
             276.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Scroll Bar",
+          "trackColor": "#292929"
         },
         {
           "kind": "Static",
@@ -227,7 +245,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Pixel Layer"
         }
       ],
       "frequentColors": [
@@ -247,7 +266,8 @@
             255.33,
             13.33,
             15.33
-          ]
+          ],
+          "en": "Align Left Edges"
         },
         {
           "label": "水平居中",
@@ -256,7 +276,8 @@
             255.33,
             10.67,
             15.33
-          ]
+          ],
+          "en": "Align Horizontal Centers"
         },
         {
           "label": "右对齐",
@@ -265,7 +286,8 @@
             255.33,
             13.33,
             15.33
-          ]
+          ],
+          "en": "Align Right Edges"
         },
         {
           "label": "顶对齐",
@@ -274,7 +296,8 @@
             256.67,
             14.0,
             13.33
-          ]
+          ],
+          "en": "Align Top Edges"
         },
         {
           "label": "垂直居中",
@@ -283,7 +306,8 @@
             258.0,
             14.0,
             10.67
-          ]
+          ],
+          "en": "Align Vertical Centers"
         },
         {
           "label": "底对齐",
@@ -292,7 +316,8 @@
             256.0,
             14.0,
             13.33
-          ]
+          ],
+          "en": "Align Bottom Edges"
         },
         {
           "label": "更多",
@@ -301,6 +326,38 @@
             292.0,
             13.33,
             3.33
+          ],
+          "en": "More"
+        },
+        {
+          "label": "向上",
+          "en": "Scroll Up",
+          "rect": [
+            312.0,
+            72.0,
+            6.67,
+            4.0
+          ]
+        },
+        {
+          "label": "滑块",
+          "en": "Scroll Thumb",
+          "rect": [
+            308.0,
+            80.67,
+            12.0,
+            177.33
+          ],
+          "color": "#474747"
+        },
+        {
+          "label": "向下",
+          "en": "Scroll Down",
+          "rect": [
+            312.0,
+            328.67,
+            6.67,
+            4.0
           ]
         }
       ],
@@ -308,23 +365,28 @@
       "fields": [
         {
           "label": "宽度",
-          "display": "1280 像素"
+          "display": "1280 像素",
+          "en": "Width"
         },
         {
           "label": "X",
-          "display": "0 像素"
+          "display": "0 像素",
+          "en": "X"
         },
         {
           "label": "高度",
-          "display": "900 像素"
+          "display": "900 像素",
+          "en": "Height"
         },
         {
           "label": "Y",
-          "display": "0 像素"
+          "display": "0 像素",
+          "en": "Y"
         },
         {
           "label": "旋转角度",
-          "display": "0.00°"
+          "display": "0.00°",
+          "en": "Rotation Angle"
         }
       ],
       "colorCounts": [
