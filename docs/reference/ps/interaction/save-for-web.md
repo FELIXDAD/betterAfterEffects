@@ -156,3 +156,105 @@ Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。�
 | 四联 | 249.33, 70.0, 63.33, 24.0 |
 | 颜色表 | 761.33, 370.0, 193.33, 193.33 |
 | 宽高联动 | 832.0, 621.33, 18.67, 24.67 |
+
+## 控件中英文和显示状态
+
+下面按控件合并三档尺寸的读数。具体位置见上表及 JSON 的各档布局。英文为对照译名。未单独核对的值保留空白。
+颜色表为 16 行、16 列。三个样本的色格均为 16 × 16 物理像素，水平和垂直步距均为 18 物理像素。折算后每格 10.67 × 10.67 px，步距 12 px。间隔和外边框均宽 1.33 px，颜色 #262626。右下角最后一格有标记。帧数为 1/1，五个播放标记较暗，未点击。
+
+| 控件 | 英文对照 | 类型 | 显示或状态 | 启用 |
+| --- | --- | --- | --- | --- |
+| 了解更多 | Learn More | Button |  | 是 |
+| 预设 | Preset | ComboBox | [未命名] | 是 |
+| 格式 | Format | ComboBox | GIF | 是 |
+| 调板 | Color Reduction Algorithm | ComboBox | 可选择 | 是 |
+| 颜色 | Colors | Edit | 256 | 是 |
+| 仿色 | Dither Algorithm | ComboBox | 扩散 | 是 |
+| 仿色百分比 | Dither Amount | Edit | 100% | 是 |
+| 透明度 | Transparency | Button | 勾选 | 是 |
+| 透明度仿色 | Transparency Dither Algorithm | ComboBox | 无透明度仿色 | 是 |
+| 透明度仿色数量 | Transparency Dither Amount | Edit | 空白 | 否 |
+| 交错 | Interlaced | Button | 未勾选 | 是 |
+| Web靠色百分比 | Web Snap | Edit | 0% | 是 |
+| 损耗 | Lossy | Edit | 0 | 是 |
+| 转换为 sRGB | Convert to sRGB | Button | 勾选 | 是 |
+| 预览 | Preview | ComboBox | 显示器颜色 | 是 |
+| 元数据 | Metadata | ComboBox | 版权和联系信息 | 是 |
+| 宽度 | Width | Edit | 1280 | 是 |
+| 高度 | Height | Edit | 900 | 是 |
+| 百分比 | Percent | Edit | 100 | 是 |
+| 品质 | Quality | ComboBox | 两次立方 | 是 |
+| 循环选项 | Looping Options | ComboBox | 永远 | 否 |
+| 预览... | Preview… | Button |  | 是 |
+| 存储... | Save… | Button |  | 是 |
+| 取消 | Cancel | Button |  | 是 |
+| 完成 | Done | Button |  | 是 |
+| 抓手 | Hand | 自绘 |  | — |
+| 切片选择 | Slice Select | 自绘 |  | — |
+| 缩放 | Zoom | 自绘 |  | — |
+| 吸管 | Eyedropper | 自绘 |  | — |
+| 颜色块 | Color Swatch | 自绘 |  | — |
+| 原稿 | Original | 自绘 | 未选 | — |
+| 优化 | Optimized | 自绘 | 选中 | — |
+| 双联 | 2-Up | 自绘 | 未选 | — |
+| 四联 | 4-Up | 自绘 | 未选 | — |
+| 颜色表 | Color Table | 自绘 |  | — |
+| 宽高联动 | Constrain Proportions | 自绘 |  | — |
+
+### 自绘区域补测
+
+矩形按左、上、宽、高折算到 100% px，原点为各图左上角。量文字和标记的可见范围，不据此推算可点击范围。
+
+| 样本 | 标记 | 英文对照 | 可见边界 |
+| --- | --- | --- | --- |
+| save-for-web.png | 预设菜单 | Preset Menu | 1008.0, 75.33, 14.0, 6.67 |
+| save-for-web.png | 颜色表菜单 | Color Table Menu | 1008.0, 357.33, 14.0, 6.67 |
+| save-for-web.png | 杂边色块 | Matte Swatch | 959.33, 174.0, 34.0, 16.0 |
+| save-for-web.png | 颜色数 | Color Count | 774.67, 569.33, 17.33, 8.0 |
+| save-for-web.png | 透明度标记 | Transparency | 808.0, 568.67, 11.33, 11.33 |
+| save-for-web.png | 立方体标记 | Cube | 836.67, 567.33, 10.67, 12.67 |
+| save-for-web.png | 锁 | Lock | 865.33, 568.0, 10.0, 12.0 |
+| save-for-web.png | 新建 | New | 911.33, 568.67, 10.0, 10.67 |
+| save-for-web.png | 删除 | Delete | 939.33, 568.0, 11.33, 12.0 |
+| save-for-web.png | 图像大小 | Image Size | 704.0, 592.67, 46.0, 11.33 |
+| save-for-web.png | 动画 | Animation | 703.33, 666.67, 22.67, 11.33 |
+| save-for-web.png | 当前帧及总帧数 | Frame Counter | 774.0, 712.67, 16.0, 10.0 |
+| save-for-web.png | 首帧 | First Frame | 877.33, 716.0, 14.67, 6.67 |
+| save-for-web.png | 上一帧 | Previous Frame | 911.33, 716.0, 10.0, 6.67 |
+| save-for-web.png | 播放 | Play | 946.0, 715.33, 8.67, 8.0 |
+| save-for-web.png | 下一帧 | Next Frame | 978.67, 716.0, 9.33, 6.67 |
+| save-for-web.png | 末帧 | Last Frame | 1006.67, 716.0, 14.67, 6.67 |
+| save-for-web-wide.png | 预设菜单 | Preset Menu | 1260.67, 75.33, 14.0, 6.67 |
+| save-for-web-wide.png | 颜色表菜单 | Color Table Menu | 1260.67, 357.33, 14.0, 6.67 |
+| save-for-web-wide.png | 杂边色块 | Matte Swatch | 1212.0, 174.0, 34.0, 16.0 |
+| save-for-web-wide.png | 颜色数 | Color Count | 1027.33, 569.33, 17.33, 8.0 |
+| save-for-web-wide.png | 透明度标记 | Transparency | 1060.67, 568.67, 11.33, 11.33 |
+| save-for-web-wide.png | 立方体标记 | Cube | 1089.33, 567.33, 10.67, 12.67 |
+| save-for-web-wide.png | 锁 | Lock | 1118.0, 568.0, 10.0, 12.0 |
+| save-for-web-wide.png | 新建 | New | 1164.0, 568.67, 10.0, 10.67 |
+| save-for-web-wide.png | 删除 | Delete | 1192.0, 568.0, 11.33, 12.0 |
+| save-for-web-wide.png | 图像大小 | Image Size | 956.67, 592.67, 46.0, 11.33 |
+| save-for-web-wide.png | 动画 | Animation | 956.0, 666.67, 22.67, 11.33 |
+| save-for-web-wide.png | 当前帧及总帧数 | Frame Counter | 1026.67, 712.67, 16.0, 10.0 |
+| save-for-web-wide.png | 首帧 | First Frame | 1130.0, 716.0, 14.67, 6.67 |
+| save-for-web-wide.png | 上一帧 | Previous Frame | 1164.0, 716.0, 10.0, 6.67 |
+| save-for-web-wide.png | 播放 | Play | 1198.67, 715.33, 8.67, 8.0 |
+| save-for-web-wide.png | 下一帧 | Next Frame | 1231.33, 716.0, 9.33, 6.67 |
+| save-for-web-wide.png | 末帧 | Last Frame | 1259.33, 716.0, 14.67, 6.67 |
+| save-for-web-min.png | 预设菜单 | Preset Menu | 1002.67, 75.33, 14.0, 6.67 |
+| save-for-web-min.png | 颜色表菜单 | Color Table Menu | 1002.67, 357.33, 14.0, 6.67 |
+| save-for-web-min.png | 杂边色块 | Matte Swatch | 954.0, 174.0, 34.0, 16.0 |
+| save-for-web-min.png | 颜色数 | Color Count | 769.33, 569.33, 17.33, 8.0 |
+| save-for-web-min.png | 透明度标记 | Transparency | 802.67, 568.67, 11.33, 11.33 |
+| save-for-web-min.png | 立方体标记 | Cube | 831.33, 567.33, 10.67, 12.67 |
+| save-for-web-min.png | 锁 | Lock | 860.0, 568.0, 10.0, 12.0 |
+| save-for-web-min.png | 新建 | New | 906.0, 568.67, 10.0, 10.67 |
+| save-for-web-min.png | 删除 | Delete | 934.0, 568.0, 11.33, 12.0 |
+| save-for-web-min.png | 图像大小 | Image Size | 698.67, 592.67, 46.0, 11.33 |
+| save-for-web-min.png | 动画 | Animation | 698.0, 666.67, 22.67, 11.33 |
+| save-for-web-min.png | 当前帧及总帧数 | Frame Counter | 768.67, 712.67, 16.0, 10.0 |
+| save-for-web-min.png | 首帧 | First Frame | 872.0, 716.0, 14.67, 6.67 |
+| save-for-web-min.png | 上一帧 | Previous Frame | 906.0, 716.0, 10.0, 6.67 |
+| save-for-web-min.png | 播放 | Play | 940.67, 715.33, 8.67, 8.0 |
+| save-for-web-min.png | 下一帧 | Next Frame | 973.33, 716.0, 9.33, 6.67 |
+| save-for-web-min.png | 末帧 | Last Frame | 1001.33, 716.0, 14.67, 6.67 |
