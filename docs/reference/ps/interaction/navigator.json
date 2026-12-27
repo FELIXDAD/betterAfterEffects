@@ -84,7 +84,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "Edit",
@@ -100,7 +101,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Zoom",
+          "display": "100%"
         }
       ],
       "frequentColors": [
@@ -138,7 +141,8 @@
             150.0,
             27.33,
             8.0
-          ]
+          ],
+          "en": "Zoom"
         },
         {
           "label": "缩小",
@@ -147,7 +151,8 @@
             152.0,
             10.0,
             5.33
-          ]
+          ],
+          "en": "Zoom Out"
         },
         {
           "label": "滑块",
@@ -156,7 +161,8 @@
             150.0,
             72.0,
             12.67
-          ]
+          ],
+          "en": "Zoom Slider"
         },
         {
           "label": "放大",
@@ -165,7 +171,109 @@
             149.33,
             16.67,
             7.33
+          ],
+          "en": "Zoom In"
+        }
+      ],
+      "containers": [
+        {
+          "label": "视框外缘",
+          "en": "View Box",
+          "rect": [
+            33.33,
+            34.67,
+            144.0,
+            101.33
+          ],
+          "border": "#FF4A4A",
+          "borderWidth": 1.33
+        },
+        {
+          "label": "视框内部",
+          "en": "View Box Interior",
+          "rect": [
+            34.67,
+            36.0,
+            141.33,
+            98.67
+          ],
+          "background": "#FFFFFF"
+        },
+        {
+          "label": "缩放滑轨",
+          "en": "Zoom Track",
+          "rect": [
+            88.67,
+            150.0,
+            72.0,
+            3.33
+          ],
+          "background": "#575757"
+        }
+      ],
+      "ink": [
+        {
+          "label": "导航器文字",
+          "en": "Navigator Label",
+          "rect": [
+            10.0,
+            7.33,
+            33.33,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "直方图文字",
+          "en": "Histogram Label",
+          "rect": [
+            60.0,
+            6.67,
+            32.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            167.33,
+            11.33,
+            9.33,
+            7.33
           ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            186.0,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            197.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "滑块指针",
+          "en": "Zoom Thumb",
+          "rect": [
+            118.67,
+            153.33,
+            10.0,
+            9.33
+          ],
+          "minRed": 120
         }
       ]
     },
@@ -188,7 +296,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "Edit",
@@ -204,7 +313,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Zoom",
+          "display": "100%"
         }
       ],
       "frequentColors": [
@@ -242,7 +353,8 @@
             150.0,
             27.33,
             8.0
-          ]
+          ],
+          "en": "Zoom"
         },
         {
           "label": "缩小",
@@ -251,7 +363,8 @@
             152.0,
             10.0,
             5.33
-          ]
+          ],
+          "en": "Zoom Out"
         },
         {
           "label": "滑块",
@@ -260,7 +373,8 @@
             150.0,
             72.0,
             12.67
-          ]
+          ],
+          "en": "Zoom Slider"
         },
         {
           "label": "放大",
@@ -269,7 +383,109 @@
             149.33,
             16.67,
             7.33
+          ],
+          "en": "Zoom In"
+        }
+      ],
+      "containers": [
+        {
+          "label": "视框外缘",
+          "en": "View Box",
+          "rect": [
+            33.33,
+            34.67,
+            144.0,
+            101.33
+          ],
+          "border": "#FF4A4A",
+          "borderWidth": 1.33
+        },
+        {
+          "label": "视框内部",
+          "en": "View Box Interior",
+          "rect": [
+            34.67,
+            36.0,
+            141.33,
+            98.67
+          ],
+          "background": "#FFFFFF"
+        },
+        {
+          "label": "缩放滑轨",
+          "en": "Zoom Track",
+          "rect": [
+            88.67,
+            150.0,
+            72.0,
+            3.33
+          ],
+          "background": "#575757"
+        }
+      ],
+      "ink": [
+        {
+          "label": "导航器文字",
+          "en": "Navigator Label",
+          "rect": [
+            10.0,
+            7.33,
+            33.33,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "直方图文字",
+          "en": "Histogram Label",
+          "rect": [
+            60.0,
+            6.67,
+            32.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            167.33,
+            11.33,
+            9.33,
+            7.33
           ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            186.0,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            197.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "滑块指针",
+          "en": "Zoom Thumb",
+          "rect": [
+            122.67,
+            153.33,
+            10.0,
+            9.33
+          ],
+          "minRed": 120
         }
       ]
     },
@@ -292,7 +508,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "Edit",
@@ -308,7 +525,9 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Zoom",
+          "display": "100%"
         }
       ],
       "frequentColors": [
@@ -346,7 +565,8 @@
             150.0,
             27.33,
             8.0
-          ]
+          ],
+          "en": "Zoom"
         },
         {
           "label": "缩小",
@@ -355,7 +575,8 @@
             152.0,
             10.0,
             5.33
-          ]
+          ],
+          "en": "Zoom Out"
         },
         {
           "label": "滑块",
@@ -364,7 +585,8 @@
             150.0,
             380.0,
             12.67
-          ]
+          ],
+          "en": "Zoom Slider"
         },
         {
           "label": "放大",
@@ -373,7 +595,109 @@
             149.33,
             16.67,
             7.33
+          ],
+          "en": "Zoom In"
+        }
+      ],
+      "containers": [
+        {
+          "label": "视框外缘",
+          "en": "View Box",
+          "rect": [
+            187.33,
+            34.67,
+            144.0,
+            101.33
+          ],
+          "border": "#FF4A4A",
+          "borderWidth": 1.33
+        },
+        {
+          "label": "视框内部",
+          "en": "View Box Interior",
+          "rect": [
+            188.67,
+            36.0,
+            141.33,
+            98.67
+          ],
+          "background": "#FFFFFF"
+        },
+        {
+          "label": "缩放滑轨",
+          "en": "Zoom Track",
+          "rect": [
+            88.67,
+            150.0,
+            380.0,
+            3.33
+          ],
+          "background": "#575757"
+        }
+      ],
+      "ink": [
+        {
+          "label": "导航器文字",
+          "en": "Navigator Label",
+          "rect": [
+            10.0,
+            7.33,
+            33.33,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "直方图文字",
+          "en": "Histogram Label",
+          "rect": [
+            60.0,
+            6.67,
+            32.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            476.0,
+            11.33,
+            9.33,
+            7.33
           ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            494.67,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            505.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "滑块指针",
+          "en": "Zoom Thumb",
+          "rect": [
+            292.0,
+            152.67,
+            10.0,
+            10.0
+          ],
+          "minRed": 120
         }
       ]
     },
