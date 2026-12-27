@@ -496,8 +496,8 @@ panel ai.attributes "Attributes" "特性"
     button direction_on "Reverse Path Direction On" "反转路径方向（开）" icon=turns_on
     space
     icons rule "Fill Rule" "填充规则" bare
-      - nonzero "Use Non-Zero Winding Fill Rule" "使用非零缠绕填充规则" icon=nonzero
-      - evenodd "Use Even-Odd Fill Rule" "使用奇偶填充规则" icon=evenodd
+      - non_zero "Use Non-Zero Winding Fill Rule" "使用非零缠绕填充规则" icon=nonzero
+      - even_odd "Use Even-Odd Fill Rule" "使用奇偶填充规则" icon=evenodd
   choice map "Image Map:" "图像映射："
     - none "None" "无"
     - rectangle "Rectangle" "矩形"

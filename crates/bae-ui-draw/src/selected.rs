@@ -39,6 +39,10 @@ const PAINT: &[(&str, &str)] = &[
     ("join", "stroke:line_join"),
     ("miter_limit", "stroke:miter_limit"),
     ("align", "stroke:align"),
+    // Covers in part: `ai:panel/internal palettes posing as plug-in menus-attributes`: no center point, image map, web address and note, not compared with Illustrator in a window yet
+    ("overprint_fill", "fill:overprint"),
+    ("overprint_stroke", "stroke:overprint"),
+    ("rule", "fill:fill_rule"),
 ];
 /// Those that are one of the selected objects themselves.
 const OBJECT: &[(&str, &str)] = &[
@@ -521,7 +525,11 @@ impl Side for Selected {
         if let Some(attr) = attr_of(id) {
             let of_paint = PAINT.iter().any(|(_, a)| *a == attr);
             // (There is no stroke that could be wider.)
-            let none = self.seen.token("stroke:kind") == Some("none");
+            let kind = match attr.starts_with("fill:") {
+                true => "fill:kind",
+                false => "stroke:kind",
+            };
+            let none = self.seen.token(kind) == Some("none");
             if of_paint && (self.seen.painted.is_empty() || none) {
                 return Is::Idle(None);
             }
@@ -569,6 +577,14 @@ impl Side for Selected {
                 .into(),
             )),
             "flip_h" | "flip_v" | "fill_none" | "stroke_none" => known(Some(Shown::On(false))),
+            // (Of several paths no one says which way each goes.)
+            "direction_off" | "direction_on" => {
+                let path = |p: &PrimPath| {
+                    let view = cx.stage.prim(p);
+                    view.is_some_and(|v| v.is_a(&PrimType::ART_PATH))
+                };
+                known(Some(Shown::On(false)).filter(|_| self.seen.painted.iter().any(path)))
+            }
             "more_appearance" => Is::Now(Shown::On(false)),
             _ => Is::NotDone,
         }
@@ -633,6 +649,9 @@ impl Side for Selected {
             state.select_after(cx.stage, vec![name.clone()]);
             let params = json!({"objects": selection, "how": id, "prim": name});
             return cx.invoke_with("art.pathfinder", params);
+        }
+        if matches!(id, "direction_off" | "direction_on") {
+            return cx.invoke_with("art.reverse", json!({"objects": selection}));
         }
         let none = |item: &str| {
             let none = json!({"type": "enum", "value": "none"});
@@ -905,6 +924,25 @@ mod tests {
                 other => panic!("{id}: {other:?}"),
             }
         }
+    }
+
+    #[test]
+    fn attributes_are_those_of_all_that_is_painted() {
+        const PANEL: &str = "ai.attributes";
+        let mut desk = desk();
+        let fill = json!({"fill:kind": {"type": "enum", "value": "color"}});
+        let first = desk.desk.objects[0].clone();
+        let one = json!({"objects": [first], "set": fill});
+        desk.desk.go(|cx| cx.invoke_with("art.set_look", one));
+        let on = |on: bool| Is::Now(Shown::On(on));
+        assert_eq!(desk.is(PANEL, "overprint_stroke"), on(false));
+        desk.set(PANEL, "overprint_stroke", Shown::On(true), Step::Done);
+        assert_eq!(desk.is(PANEL, "overprint_stroke"), on(true));
+        desk.set(PANEL, "rule", Shown::Text("even_odd".into()), Step::Done);
+        let is = desk.is(PANEL, "rule");
+        assert_eq!(is, Is::Now(Shown::Text("even_odd".into())));
+        assert_eq!(desk.is(PANEL, "direction_on"), on(false));
+        assert_eq!(desk.is(PANEL, "url"), Is::NotDone);
     }
 
     #[test]

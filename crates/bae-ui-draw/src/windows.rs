@@ -35,6 +35,7 @@ const SELECTED: &[&str] = &[
     "ai.pathfinder",
     "ai.stroke",
     "ai.transparency",
+    "ai.attributes",
 ];
 /// What the Properties panel is while nothing is selected: no panel of its own.
 const DOCUMENT: &str = "ai.properties.document";
