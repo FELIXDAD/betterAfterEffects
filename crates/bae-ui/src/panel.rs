@@ -193,6 +193,9 @@ pub struct PanelKind {
     pub is_placeholder: bool,
     /// Its values and switches change the project ([`PanelKind::edits_project`]).
     pub edits_project: bool,
+    /// Opened for the first time it goes to the frame of the first of these that is open
+    /// ([`PanelKind::beside`]).
+    pub beside: &'static [&'static str],
     factory: Box<PanelFactory>,
 }
 
@@ -207,6 +210,7 @@ impl PanelKind {
             in_window_menu: true,
             is_placeholder: false,
             edits_project: false,
+            beside: &[],
             factory: Box::new(factory),
         }
     }
@@ -216,6 +220,12 @@ impl PanelKind {
     /// disabled ([`crate::read_only`]).
     pub fn edits_project(mut self) -> Self {
         self.edits_project = true;
+        self
+    }
+
+    /// Where it opens when the workspace has no place for it.
+    pub fn beside(mut self, panels: &'static [&'static str]) -> Self {
+        self.beside = panels;
         self
     }
 

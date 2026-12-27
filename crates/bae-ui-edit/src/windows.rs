@@ -249,7 +249,10 @@ pub(crate) fn register(
             }
         });
         // (The menu bar says where it is in the Window menu.)
-        if let Err(error) = app.register(window.id, kind.hidden_from_window_menu()) {
+        let kind = kind
+            .hidden_from_window_menu()
+            .beside(habits.near(window.id));
+        if let Err(error) = app.register(window.id, kind) {
             debug_assert!(false, "{}: {error}", window.id);
         }
     }

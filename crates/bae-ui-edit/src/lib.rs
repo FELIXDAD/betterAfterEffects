@@ -244,6 +244,7 @@ impl AppModule for EditUiModule {
                 .edits_project(),
                 _ => PanelKind::placeholder(*title),
             };
+            let kind = kind.beside(habits.near(id));
             if let Err(error) = app.register(*id, kind) {
                 debug_assert!(false, "panel {id}: {error}");
             }
@@ -263,6 +264,35 @@ mod layout_tests {
 
     use super::*;
     use crate::habits::PREMIERE;
+
+    /// A panel the workspace has no place for opens beside one that is there, whichever has the
+    /// focus; over the timeline only the export page does.
+    #[test]
+    fn no_panel_opens_over_the_timeline() {
+        let mut builder = AppBuilder::new();
+        builder
+            .add_module(bae_ui::UiModule)
+            .add_module(EditUiModule);
+        let mut app = builder.build();
+        let kinds = app.registry::<PanelKind>().snapshot();
+        let mut opens = |id: &str, beside: &str| {
+            let mut bench = bae_ui::Workbench::new(&mut app, Default::default());
+            let timeline = "edit_timeline".into();
+            bench.dock_mut().focus_panel(&timeline);
+            let there = bench.dock().contains(&id.into());
+            bench.open_panel(id.into());
+            let at = |panel: &str| bench.dock().frame_of(&panel.into());
+            let over = !there && at(id) == at("edit_timeline");
+            assert_eq!(over, id == "pr.export", "{id}");
+            assert!(beside.is_empty() || at(id) == at(beside), "{id}");
+        };
+        for entry in kinds.iter().filter(|e| e.id().starts_with("pr.")) {
+            opens(entry.id(), "");
+        }
+        opens("pr.track_mixer", "edit_source");
+        opens("pr.clip_mixer", "edit_source");
+        opens("edit_markers", "edit_project");
+    }
 
     #[test]
     fn the_workspace_has_all_its_panels_in_both_languages() {
