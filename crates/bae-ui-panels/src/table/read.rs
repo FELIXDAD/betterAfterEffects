@@ -335,6 +335,7 @@ fn part(line: &Line, inside: &[Line], drawn: &Drawings) -> At<Part> {
         "slot" => Kind::Slot,
         "tool" => Kind::Tool,
         "-" => Kind::Option,
+        "list" => Kind::List(line.number("high").map_err(at)?.unwrap_or(0.0) as f32),
         "own" => Kind::Own(line.number("high").map_err(at)?.unwrap_or(0.0) as f32),
         "number" => {
             let (from, to) = line.range.take().unwrap_or((-1e9, 1e9));
@@ -402,7 +403,7 @@ fn part(line: &Line, inside: &[Line], drawn: &Drawings) -> At<Part> {
     let options = parts.iter().any(|p| p.kind == Kind::Option);
     let chooses = matches!(
         kind,
-        Kind::Choice | Kind::Radio | Kind::Icons | Kind::Number(_)
+        Kind::Choice | Kind::Radio | Kind::Icons | Kind::Number(_) | Kind::List(_)
     );
     if options && !chooses {
         return Err(at(format!("`{}` has nothing to choose", line.kind)));
