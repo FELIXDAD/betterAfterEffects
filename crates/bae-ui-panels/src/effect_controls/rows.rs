@@ -1252,7 +1252,8 @@ fn row_buttons(
     );
     let layout = egui::Layout::left_to_right(egui::Align::Center);
     let build = UiBuilder::new()
-        .id_salt(("row-buttons", at.prim.as_str(), at.attr))
+        // (Two rows can be of one attribute: Scale and Scale Width.)
+        .id_salt(("row-buttons", at.prim.as_str(), at.attr, param.id))
         .max_rect(place)
         .layout(layout);
     let buttons = &mut ui.new_child(build);

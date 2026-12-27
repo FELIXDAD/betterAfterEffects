@@ -576,7 +576,7 @@ fn premieres_rows_keep_their_columns() {
     let resources = bae_app::Resources::new();
     let id = bae_ui::PanelId::new("effect_controls");
     // Two of the same kind of thing on one clip.
-    let fixed = |name: &str, attrs: [&str; 2]| {
+    let fixed = |name: &str, first: u32, attrs: &[&str]| {
         let mut def = bae_effects::get("ADBE Gaussian Blur 2")
             .unwrap()
             .def()
@@ -591,7 +591,7 @@ fn premieres_rows_keep_their_columns() {
             .enumerate()
             .map(|(k, attr)| {
                 let mut p = slider.clone();
-                p.id = k as u32 + 1;
+                p.id = first + k as u32;
                 p.name = format!("{name} {k}");
                 p.match_name = Some((*attr).to_owned());
                 p.flags = Default::default();
@@ -606,8 +606,13 @@ fn premieres_rows_keep_their_columns() {
         parts: vec![Part {
             title: Some("Video".into()),
             all: vec![
-                fixed("Motion", ["transform:scale", "transform:turn"]),
-                fixed("Opacity", ["opacity", "blend"]),
+                // (The first and the last are two rows of one attribute.)
+                fixed(
+                    "Motion",
+                    1,
+                    &["transform:scale", "transform:turn", "transform:scale"],
+                ),
+                fixed("Opacity", 11, &["opacity", "blend"]),
             ],
         }],
     };
@@ -676,8 +681,8 @@ fn premieres_rows_keep_their_columns() {
     assert!(!written.iter().any(|(t, _)| t == "Reset"), "{written:?}");
     let title = of(&written, "Video");
     assert!((title.left() - left - 26.0).abs() < 2.0, "{title:?}");
-    // The title, two headers and four rows: nothing is open.
-    assert_eq!(side.beside.len(), 6);
+    // The title, two headers and five rows: nothing is open.
+    assert_eq!(side.beside.len(), 7);
     for (k, place) in side.beside.iter().enumerate() {
         assert_eq!(place.x_range(), side.beside[0].x_range());
         assert_eq!(place.width(), 200.0);
@@ -690,6 +695,7 @@ fn premieres_rows_keep_their_columns() {
         "Motion",
         "Motion 0",
         "Motion 1",
+        "Motion 2",
         "Opacity",
         "Opacity 0",
         "Opacity 1",
@@ -697,7 +703,7 @@ fn premieres_rows_keep_their_columns() {
         let reset = of(&named, &format!("{name} · Reset"));
         assert_eq!((reset.left(), reset.right()), (ends - 16.0, ends), "{name}");
     }
-    for name in ["Motion 0", "Motion 1", "Opacity 0", "Opacity 1"] {
+    for name in ["Motion 0", "Motion 1", "Motion 2", "Opacity 0", "Opacity 1"] {
         let value = of(&named, name);
         assert!(
             (value.left() - left - 150.0).abs() < 2.0,
@@ -719,6 +725,7 @@ fn premieres_rows_keep_their_columns() {
     for (name, does) in [
         ("Opacity", "all of Opacity"),
         ("Motion 1", "transform:turn"),
+        ("Motion 2", "transform:scale"),
         ("Opacity 1", "blend"),
     ] {
         let at = of(&named, &format!("{name} · Reset")).center();
@@ -730,7 +737,7 @@ fn premieres_rows_keep_their_columns() {
     let (_, written, _) = click(&mut side, twirl);
     assert!(side.beside.is_empty() && !written.iter().any(|(t, _)| t == "Motion"));
     click(&mut side, twirl);
-    assert_eq!(side.beside.len(), 6);
+    assert_eq!(side.beside.len(), 7);
     // A slider opens by hand.
     let row = side.beside[1];
     let (_, written, _) = click(&mut side, pos2(left + 24.0, row.center().y));
