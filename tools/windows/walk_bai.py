@@ -27,7 +27,8 @@ WORDS = {
               "Save as Illustrator File...": "存储为 Illustrator 文件...", "Artboards": "画板",
               "Color": "颜色", "Gradient": "渐变", "Stroke": "描边", "Swatches": "色板", "Evening": "傍晚",
               "Expand": "展开", "Select": "选择", "Fill": "填色", "Export": "导出", "Export As...": "导出为...",
-              "Export Options": "导出选项", "Place...": "置入..."},
+              "Export Options": "导出选项", "Place...": "置入...",
+              "Arrange": "排列"},
     "en": {},
 }
 
@@ -278,6 +279,11 @@ def tools(w):
     w.settle()
     third = w.places()
     w.step("again", len({str(p) for p in (first, second, third)}) == 3, "a drag, and Ctrl+D does it again")
+    hand.click(w.canvas(0.565, 0.42), button="right")
+    w.settle()
+    w.step("right_click", w.rect("Arrange"), "a right click opens the menu of what is there")
+    press("Esc")
+    w.settle(0.5)
     groups = w.count("ArtGroup")
     hand.click(w.middle("Fill") or w.canvas(0.95, 0.95))
     w.settle()
