@@ -22,9 +22,11 @@
 mod dialogs;
 mod draw;
 mod drawing;
+mod list;
 mod menus;
 pub mod once;
 mod panel;
+pub mod pictures;
 mod read;
 #[cfg(test)]
 mod tests;
@@ -38,6 +40,7 @@ use serde_json::{Value as Json, json};
 pub use dialogs::{DialogSide, TableDialogs, Values};
 pub use draw::{menu, show};
 pub use drawing::{Drawing, Picture};
+pub use list::{Cell, Listed, Row};
 pub use menus::Menus;
 pub use panel::TablePanel;
 pub use tools::tool_keys;
@@ -102,7 +105,7 @@ pub struct Part {
     pub name: Names,
     /// Its name is not shown: it is for screen readers and for who points at it.
     pub bare: bool,
-    /// The choices are under each other, not side by side (a [`Kind::Radio`]).
+    /// The choices are under each other, as they are too where they do not fit side by side.
     pub down: bool,
     /// A button of a dialog that is an OK of its own: the command gets its id as `true` (Copy).
     pub ends: bool,
@@ -183,7 +186,10 @@ pub enum Kind {
     Tool,
     /// Something a choice can be.
     Option,
-    /// The craft draws it: a list, a picture. So high; 0: as much as there is.
+    /// Rows with a head ([`Side::rows`]); its columns are what a choice's options are for others.
+    /// So high; 0: down to the end of the panel, with room for what follows.
+    List(f32),
+    /// The craft draws it: a picture, say. So high; 0: as much as there is.
     Own(f32),
 }
 
@@ -288,6 +294,19 @@ pub trait Side {
     fn own(&mut self, _: &mut Ui, _: &mut PanelContext<'_>, _: &Part) -> bool {
         false
     }
+
+    /// How many rows a [`Kind::List`] has.
+    fn rows(&self, _: &PanelContext<'_>, _: &Part) -> usize {
+        0
+    }
+
+    /// One of them, from 0. Only those that are seen are asked for, every frame.
+    fn row(&self, _: &PanelContext<'_>, _: &Part, _: usize) -> Row {
+        Row::default()
+    }
+
+    /// The user did something with a list.
+    fn listed(&mut self, _: &mut PanelContext<'_>, _: &Part, _: Listed) {}
 
     /// The choices of one that the table does not know (styles, printers): value and name.
     fn choices(&self, _: &PanelContext<'_>, _: &Part) -> Option<Vec<(String, String)>> {

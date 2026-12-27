@@ -12,7 +12,7 @@ use egui::{Id, Ui};
 use parking_lot::Mutex;
 use serde_json::{Map, Value as Json, json};
 
-use super::{Is, Kind, Part, Side, Step, Tables, Unit, Value, Window};
+use super::{Is, Kind, Listed, Part, Row, Side, Step, Tables, Unit, Value, Window};
 
 /// The values of a dialog's controls, by their ids.
 pub type Values = HashMap<&'static str, Value>;
@@ -63,6 +63,19 @@ pub trait DialogSide: Send + Sync + 'static {
     fn own(&self, _: &mut Ui, _: &mut PanelContext<'_>, _: &Part, _: &mut Values) -> bool {
         false
     }
+
+    /// As [`Side::rows`].
+    fn rows(&self, _: &PanelContext<'_>, _: &Part, _: &Values) -> usize {
+        0
+    }
+
+    /// As [`Side::row`].
+    fn row(&self, _: &PanelContext<'_>, _: &Part, _: usize, _: &Values) -> Row {
+        Row::default()
+    }
+
+    /// As [`Side::listed`].
+    fn listed(&self, _: &mut PanelContext<'_>, _: &Part, _: Listed, _: &mut Values) {}
 
     /// As [`Side::choices`].
     fn choices(&self, _: &PanelContext<'_>, _: &Part) -> Option<Vec<(String, String)>> {
@@ -167,6 +180,18 @@ impl Side for Draft<'_> {
 
     fn own(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, part: &Part) -> bool {
         self.works && self.side.own(ui, cx, part, self.values)
+    }
+
+    fn rows(&self, cx: &PanelContext<'_>, part: &Part) -> usize {
+        self.side.rows(cx, part, self.values)
+    }
+
+    fn row(&self, cx: &PanelContext<'_>, part: &Part, i: usize) -> Row {
+        self.side.row(cx, part, i, self.values)
+    }
+
+    fn listed(&mut self, cx: &mut PanelContext<'_>, part: &Part, did: Listed) {
+        self.side.listed(cx, part, did, self.values);
     }
 
     fn choices(&self, cx: &PanelContext<'_>, part: &Part) -> Option<Vec<(String, String)>> {

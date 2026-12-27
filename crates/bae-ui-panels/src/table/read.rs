@@ -335,6 +335,7 @@ fn part(line: &Line, inside: &[Line], drawn: &Drawings) -> At<Part> {
         "slot" => Kind::Slot,
         "tool" => Kind::Tool,
         "-" => Kind::Option,
+        "list" => Kind::List(line.number("high").map_err(at)?.unwrap_or(0.0) as f32),
         "own" => Kind::Own(line.number("high").map_err(at)?.unwrap_or(0.0) as f32),
         "number" => {
             let (from, to) = line.range.take().unwrap_or((-1e9, 1e9));
@@ -358,7 +359,7 @@ fn part(line: &Line, inside: &[Line], drawn: &Drawings) -> At<Part> {
     let wide = line.number("wide").map_err(at)?.unwrap_or(0.0) as f32;
     let deep = line.number("deep").map_err(at)?.unwrap_or(0.0) as f32;
     let runs = match kind {
-        Kind::Item | Kind::Tool => Runs {
+        Kind::Item | Kind::Tool | Kind::Button => Runs {
             opens: line.take("opens"),
             action: line.take("runs"),
             key: line.take("key"),
@@ -367,7 +368,7 @@ fn part(line: &Line, inside: &[Line], drawn: &Drawings) -> At<Part> {
         _ => Runs::default(),
     };
     let bare = line.flag("bare");
-    let down = kind == Kind::Radio && line.flag("down");
+    let down = matches!(kind, Kind::Radio | Kind::Icons) && line.flag("down");
     let ends = kind == Kind::Button && line.flag("ends");
     let name = line.names().map_err(at)?;
     line.done().map_err(at)?;
@@ -402,7 +403,7 @@ fn part(line: &Line, inside: &[Line], drawn: &Drawings) -> At<Part> {
     let options = parts.iter().any(|p| p.kind == Kind::Option);
     let chooses = matches!(
         kind,
-        Kind::Choice | Kind::Radio | Kind::Icons | Kind::Number(_)
+        Kind::Choice | Kind::Radio | Kind::Icons | Kind::Number(_) | Kind::List(_)
     );
     if options && !chooses {
         return Err(at(format!("`{}` has nothing to choose", line.kind)));
