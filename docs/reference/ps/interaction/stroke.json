@@ -6,7 +6,7 @@
     "locale": "zh_CN",
     "date": "2026-12-27"
   },
-  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。英文为对照译名。初始读数对应本次截图。横线表示无独立读数或没看清。",
   "cases": [
     {
       "id": "PS-STROKE-001",
@@ -53,7 +53,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Width"
         },
         {
           "kind": "Edit",
@@ -69,7 +70,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Width",
+          "display": "1 像素",
+          "unit": "px"
         },
         {
           "kind": "Static",
@@ -85,7 +89,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Color"
         },
         {
           "kind": "Button",
@@ -101,7 +106,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Inside",
+          "checked": false
         },
         {
           "kind": "Button",
@@ -117,7 +124,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Center",
+          "checked": true
         },
         {
           "kind": "Button",
@@ -133,7 +142,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Outside",
+          "checked": false
         },
         {
           "kind": "Static",
@@ -149,7 +160,8 @@
             "face": "Tahoma",
             "lfHeight": -12,
             "px": 8.0
-          }
+          },
+          "en": "Mode"
         },
         {
           "kind": "ComboBox",
@@ -160,7 +172,9 @@
             136.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Mode",
+          "display": "正常"
         },
         {
           "kind": "Static",
@@ -176,7 +190,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Opacity"
         },
         {
           "kind": "Edit",
@@ -192,7 +207,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Opacity",
+          "display": "100",
+          "unit": "%"
         },
         {
           "kind": "Static",
@@ -208,7 +226,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Button",
@@ -224,7 +243,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preserve Transparency",
+          "checked": false
         },
         {
           "kind": "Button",
@@ -240,7 +261,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -256,7 +278,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         }
       ],
       "frequentColors": [
@@ -276,18 +299,23 @@
             98.67,
             60.0,
             22.0
-          ]
+          ],
+          "en": "Color Swatch"
         }
       ],
       "screenshot": "stroke.png",
       "fields": [
         {
           "label": "宽度",
-          "display": "1 像素"
+          "display": "1 像素",
+          "en": "Width",
+          "unit": "px"
         },
         {
           "label": "不透明度",
-          "display": "100"
+          "display": "100",
+          "en": "Opacity",
+          "unit": "%"
         }
       ],
       "styleResizable": false,
