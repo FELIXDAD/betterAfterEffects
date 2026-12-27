@@ -34,6 +34,9 @@ pub enum Trim {
     /// The clip on the other side of the cut gives or takes as much (Rolling
     /// Edit tool).
     Roll,
+    /// It shows the same part of its source, slower or faster (Rate Stretch tool):
+    /// PR-TOOLS-152 and 170.
+    Stretch,
 }
 
 /// Where clips go.
@@ -301,8 +304,10 @@ impl Draft<'_> {
         for (at, edge) in &ends {
             let clip = timeline.clip_at(*at);
             let (track, room) = (&timeline.tracks[at.0], clip.place.duration() - frame);
-            let (earlier, later) = self.reach(*at, *edge);
-            within(earlier, later);
+            if how != Trim::Stretch {
+                let (earlier, later) = self.reach(*at, *edge);
+                within(earlier, later);
+            }
             match edge {
                 Edge::In => within(None, Some(room)),
                 Edge::Out => within(Some(-room), None),
@@ -311,11 +316,11 @@ impl Draft<'_> {
             let (start, end) = (clip.place.start(), clip.place.end());
             let (before, after) = track.neighbors(clip);
             match (how, edge) {
-                (Trim::Regular, Edge::In) => {
+                (Trim::Regular | Trim::Stretch, Edge::In) => {
                     let ends = others.map(|c| c.place.end()).filter(|e| *e <= start);
                     within(Some(ends.max().unwrap_or_default() - start), None);
                 }
-                (Trim::Regular, Edge::Out) => {
+                (Trim::Regular | Trim::Stretch, Edge::Out) => {
                     let starts = others.map(|c| c.place.start()).filter(|s| *s >= end);
                     within(None, starts.min().map(|s| s - end));
                 }
@@ -350,6 +355,14 @@ impl Draft<'_> {
         }
         if how == Trim::Ripple {
             return Ok(self.ripple(&ends, by, sync_lock));
+        }
+        if how == Trim::Stretch {
+            for (at, edge) in &ends {
+                let (track, i) = self.find(*at).expect("a clip that was there");
+                let place = &mut self.pieces(track)[i].place;
+                *place = place.stretched(*edge == Edge::In, by);
+            }
+            return Ok(by);
         }
         for (at, edge) in &ends {
             let mut cuts = vec![(*at, *edge)];

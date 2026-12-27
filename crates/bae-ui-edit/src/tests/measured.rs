@@ -361,3 +361,155 @@ fn transitions_are_pulled() {
     assert_eq!(there(&b), [12, 13]);
     assert!(b.session.lock().fade().is_some());
 }
+
+impl Bench {
+    fn take(&mut self, tool: Tool) {
+        self.session.lock().tool = tool;
+    }
+}
+
+/// PR-TOOLS-123 to 145 (`interaction/tools.md`): from the clip under the pointer on, on every
+/// track; with Shift on one.
+#[test]
+fn whole_tracks_are_selected() {
+    let picked = |linked: bool, tool: Tool, keys: Modifiers, row: &str, seconds: f64| {
+        let mut b = four();
+        b.session.lock().linked = linked;
+        b.take(tool);
+        b.with(keys, |b| b.click(at(row, seconds)));
+        b.picked()
+    };
+    let (forward, backward) = (Tool::TrackForward, Tool::TrackBackward);
+    let (none, shift) = (Modifiers::NONE, Modifiers::SHIFT);
+    let from_second = "V1 2 V1 4 V1 6 A1 2 A1 4 A1 6";
+    let from_third = "V1 4 V1 6 A1 4 A1 6";
+    let to_third = "V1 0 V1 2 V1 4 A1 0 A1 2 A1 4";
+    for (keys, row, seconds, is) in [
+        (none, "V1", 3.0, from_second),
+        (none, "A1", 5.0, from_third),
+        (shift, "V1", 3.0, from_second),
+        (none, "V2", 3.0, from_second),
+    ] {
+        assert_eq!(picked(true, forward, keys, row, seconds), is);
+    }
+    assert_eq!(picked(true, backward, none, "V1", 5.0), to_third);
+    assert_eq!(picked(true, backward, shift, "A1", 5.0), to_third);
+    // Without what is linked.
+    for (tool, keys, row, seconds, is) in [
+        (forward, shift, "V1", 3.0, "V1 2 V1 4 V1 6"),
+        (forward, none, "A1", 5.0, from_third),
+        (forward, shift, "V2", 3.0, ""),
+        (forward, none, "V2", 5.0, from_third),
+        (backward, shift, "A1", 5.0, "A1 0 A1 2 A1 4"),
+        (backward, shift, "V2", 5.0, ""),
+        (backward, none, "V2", 3.0, "V1 0 V1 2 A1 0 A1 2"),
+    ] {
+        assert_eq!(picked(false, tool, keys, row, seconds), is);
+    }
+
+    // Dragged they all go; while Shift is held they stay where they are in time.
+    let mut b = four();
+    b.take(forward);
+    b.drag(at("V1", 3.0), at("V1", 4.0));
+    assert_eq!(b.picture()[0], "V1 0-2@4 3-5@4 5-7@4 7-9@4");
+    b.undo();
+    b.with(shift, |b| b.drag(at("V1", 3.0), at("V1", 4.0)));
+    assert_eq!(b.picture(), four().picture());
+    b.take(backward);
+    b.drag(at("V1", 5.0), at("V1", 4.0));
+    assert_eq!(b.picture(), four().picture());
+}
+
+/// PR-TOOLS-180 to 182: what is clicked is in the middle then, a rectangle fills the panel.
+#[test]
+fn zooming_with_the_tool() {
+    let mut b = four();
+    let seen = |b: &Bench| {
+        let mut session = b.session.lock();
+        let view = session.view().unwrap();
+        (view.from.as_seconds(), view.scale)
+    };
+    let near = |a: (f64, f64), b: (f64, f64)| {
+        assert!(
+            (a.0 - b.0).abs() < 0.01 && (a.1 - b.1).abs() < 0.5,
+            "{a:?} {b:?}"
+        );
+    };
+    b.take(Tool::Zoom);
+    b.click(at("V1", 5.0));
+    near(seen(&b), (2.5, 200.0));
+    b.with(Modifiers::ALT, |b| b.click(at("V1", 5.0)));
+    near(seen(&b), (0.0, 100.0));
+    b.drag(at("V2", 2.0), at("V1", 4.5));
+    near(seen(&b), (2.0, 400.0));
+    assert!(b.said.is_empty());
+}
+
+/// PR-TOOLS-204 to 222: where the razor cuts, and how near to the playhead it cuts there.
+#[test]
+fn the_razor() {
+    let cut = |keys: Modifiers, place: Pos2| {
+        let mut b = four();
+        b.take(Tool::Razor);
+        b.with(keys, |b| b.click(place));
+        assert_eq!(b.picked(), "");
+        b.picture()
+    };
+    let whole = four().picture();
+    let (v, a) = (
+        "V1 0-2@4 2-4@4 4-5@4 5-6@5 6-8@4",
+        "A1 0-2@4 2-4@4 4-5@4 5-6@5 6-8@4",
+    );
+    let (none, shift, alt) = (Modifiers::NONE, Modifiers::SHIFT, Modifiers::ALT);
+    for keys in [none, shift, Modifiers::COMMAND] {
+        assert_eq!(cut(keys, at("V1", 5.0)), [v, a]);
+    }
+    assert_eq!(cut(alt, at("V1", 5.0)), [v, &whole[1]]);
+    assert_eq!(cut(alt, at("A1", 5.0)), [&whole[0], a]);
+    assert_eq!(cut(none, at("V2", 5.0)), whole);
+    assert_eq!(cut(shift, at("V2", 5.0)), [v, a]);
+    assert_eq!(cut(none, at("V1", 4.0)), whole);
+    for (off, to) in [
+        (0.0, 3.0),
+        (8.0, 3.0),
+        (-7.0, 3.0),
+        (-8.0, 2.92),
+        (9.0, 3.08),
+    ] {
+        let mut b = four();
+        b.take(Tool::Razor);
+        b.session.lock().snap = true;
+        b.look_at(3.0);
+        b.click(at("V1", 3.0) + egui::vec2(off, 0.0));
+        let ends = b.picture()[0].clone();
+        assert!(
+            ends.contains(&format!(" 2-{to}@4 {to}-4@")),
+            "{off}: {ends}"
+        );
+    }
+}
+
+/// PR-TOOLS-152 and 170: as much of the source, faster.
+#[test]
+fn an_end_is_stretched() {
+    let speed = |b: &Bench, i: usize| {
+        let t = b.timeline();
+        let all = t.tracks.iter().filter(|t| !t.clips().is_empty());
+        all.map(|t| t.clips()[i].place.speed.round() as i64)
+            .collect::<Vec<_>>()
+    };
+    let mut b = four();
+    b.take(Tool::Stretch);
+    b.drag(at("V1", 3.97), at("V1", 2.97));
+    let there = "V1 0-2@4 2-3@4 4-6@4 6-8@4";
+    assert_eq!(b.picture(), [there, &there.replace('V', "A")]);
+    assert_eq!(speed(&b, 1), [200, 200]);
+    b.undo();
+    b.drag(at("V1", 6.03), at("V1", 7.03));
+    assert_eq!(b.picture()[0], "V1 0-2@4 2-4@4 4-6@4 7-8@4");
+    assert_eq!(speed(&b, 3), [200, 200]);
+    b.undo();
+    // Not over the next one.
+    b.drag(at("V1", 3.97), at("V1", 4.97));
+    assert_eq!(b.picture(), four().picture());
+}

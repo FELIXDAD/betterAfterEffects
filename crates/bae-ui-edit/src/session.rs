@@ -59,6 +59,8 @@ pub enum Tool {
     Ripple,
     // Covers in part: `pr:tool/rolling-edit`: not tried beside Premiere by hand yet
     Roll,
+    // Covers in part: `pr:tool/rate-stretch`: not tried beside Premiere by hand yet
+    Stretch,
     // Covers in part: `pr:tool/razor`: not tried beside Premiere by hand yet
     Razor,
     // Covers in part: `pr:tool/slip`: not tried beside Premiere by hand yet
@@ -72,12 +74,13 @@ pub enum Tool {
 }
 
 impl Tool {
-    pub const ALL: [Tool; 10] = [
+    pub const ALL: [Tool; 11] = [
         Tool::Selection,
         Tool::TrackForward,
         Tool::TrackBackward,
         Tool::Ripple,
         Tool::Roll,
+        Tool::Stretch,
         Tool::Razor,
         Tool::Slip,
         Tool::Slide,
@@ -93,6 +96,7 @@ impl Tool {
             Tool::TrackBackward => "track_select_backward",
             Tool::Ripple => "ripple",
             Tool::Roll => "roll",
+            Tool::Stretch => "stretch",
             Tool::Razor => "razor",
             Tool::Slip => "slip",
             Tool::Slide => "slide",

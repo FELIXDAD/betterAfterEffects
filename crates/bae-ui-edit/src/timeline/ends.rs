@@ -32,6 +32,7 @@ pub(super) fn at(clips: &[Clip], scale: &Scale, taking: Taking<'_>) -> Option<Po
         Tool::Selection => Trim::Regular,
         Tool::Ripple => Trim::Ripple,
         Tool::Roll => Trim::Roll,
+        Tool::Stretch => Trim::Stretch,
         _ => return None,
     };
     // Of the cuts near by the nearest one.

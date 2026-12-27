@@ -42,6 +42,10 @@ pub(crate) enum Drag {
         linked: bool,
         cuts: bool,
     },
+    /// A rectangle that is looked at closer, a click on it, or with `out` farther away.
+    Zoom {
+        out: bool,
+    },
     /// Something from elsewhere, one behind the other.
     Guests(Vec<Guest>),
     Playhead,
@@ -207,6 +211,55 @@ impl Grip {
         self.last.as_ref()?.2.clone()
     }
 
+    /// How far it went, and how long that is now which it makes longer or shorter: what is shown
+    /// beside the pointer.
+    pub fn said(&self, t: &Timeline) -> Option<(Time, Option<Time>)> {
+        let (held, _, shown) = self.last.as_ref()?;
+        let shown = shown.as_deref().unwrap_or(t);
+        let place = |t: &Timeline, clip: &PrimPath| Some(t.clip(clip)?.1.place);
+        Some(match &self.drag {
+            Drag::Move { .. } if held.copy => (held.by, None),
+            Drag::Move { clips, .. } => {
+                let first = clips.first()?;
+                let was = place(t, first)?.start();
+                (place(shown, first)?.start() - was, None)
+            }
+            Drag::Trim { ends, .. } => {
+                let (clip, edge) = ends.first()?;
+                let (was, now) = (place(t, clip)?.duration(), place(shown, clip)?.duration());
+                let by = if *edge == Edge::In {
+                    was - now
+                } else {
+                    now - was
+                };
+                (by, Some(now))
+            }
+            Drag::Slip { clip } => {
+                // (To the right what was there earlier comes.)
+                let (was, now) = (place(t, clip)?, place(shown, clip)?);
+                let own = |p: &bae_edit::Place| p.clip_time(p.start());
+                let by = (own(&was) - own(&now)).0 as f64 * 100.0 / was.speed;
+                (Time(by.round() as i64), None)
+            }
+            Drag::Slide { clip } => (place(shown, clip)?.start() - place(t, clip)?.start(), None),
+            Drag::Fade { transition, before } => {
+                let own = |t: &Timeline| {
+                    let (_, clip) = t.clip(&transition.parent()?)?;
+                    let all = [&clip.transition_in, &clip.transition_out];
+                    let own = all.into_iter().flatten().find(|f| f.path == *transition)?;
+                    Some((own.before, own.after))
+                };
+                let (was, now) = (own(t)?, own(shown)?);
+                let by = match before {
+                    true => was.0 - now.0,
+                    false => now.1 - was.1,
+                };
+                (by, Some(now.0 + now.1))
+            }
+            _ => return None,
+        })
+    }
+
     /// What writes down what was shown last, and that.
     pub fn done(self, t: &Timeline) -> Option<(Arc<Timeline>, &'static str, Value)> {
         let (held, _, shown) = self.last?;
@@ -284,9 +337,11 @@ impl Drag {
                 draft.slip(std::slice::from_ref(clip), linked, by).map(drop)
             }
             Drag::Slide { clip } => draft.slide(clip, linked, by).map(drop),
-            Drag::Fade { .. } | Drag::Frame { .. } | Drag::Playhead | Drag::Pan { .. } => {
-                return None;
-            }
+            Drag::Fade { .. }
+            | Drag::Frame { .. }
+            | Drag::Zoom { .. }
+            | Drag::Playhead
+            | Drag::Pan { .. } => return None,
         };
         done.ok()?;
         Some(draft.plan().on(t))
@@ -325,6 +380,7 @@ impl Drag {
                     Trim::Regular => "regular",
                     Trim::Ripple => "ripple",
                     Trim::Roll => "roll",
+                    Trim::Stretch => "stretch",
                 };
                 let end = |e: &Edge| match e {
                     Edge::In => "in",
@@ -350,7 +406,9 @@ impl Drag {
                 "transition.set",
                 json!({"transition": transition, "grow": outwards(*before, by)}),
             ),
-            Drag::Frame { .. } | Drag::Playhead | Drag::Pan { .. } => return None,
+            Drag::Frame { .. } | Drag::Zoom { .. } | Drag::Playhead | Drag::Pan { .. } => {
+                return None;
+            }
         })
     }
 }

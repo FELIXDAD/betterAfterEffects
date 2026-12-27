@@ -383,7 +383,7 @@ impl TimelinePanel {
             look.points(&ui.painter_at(tracks), shown, &rows, points);
         }
         if let Some(grip) = &self.grip
-            && matches!(grip.drag, Drag::Frame { .. })
+            && matches!(grip.drag, Drag::Frame { .. } | Drag::Zoom { out: false })
             && let Some(now) = ui.input(|i| i.pointer.interact_pos())
         {
             look.frame(&ui.painter_at(tracks), Rect::from_two_pos(grip.start, now));
@@ -392,6 +392,11 @@ impl TimelinePanel {
             look.edge(&ui.painter_at(tracks), at);
         }
         look.playhead(ui, ruler, tracks, playhead);
+        if let Some(said) = self.grip.as_ref().and_then(|g| g.said(&t))
+            && let Some(now) = ui.input(|i| i.pointer.interact_pos())
+        {
+            look.said(&ui.painter_at(whole), now, t.sequence.frame_rate, said);
+        }
 
         let on_ruler = ui.interact(ruler, ui.id().with("ruler"), Sense::click_and_drag());
         let on_tracks = ui.interact(tracks, ui.id().with("tracks"), Sense::click_and_drag());
@@ -426,6 +431,22 @@ impl TimelinePanel {
                     bae_edit::Edge::In => clip.place.start(),
                     bae_edit::Edge::Out => clip.place.end(),
                 });
+            }
+            if let Drag::Zoom { out } = grip.drag
+                && let Some(now) = ui.input(|i| i.pointer.interact_pos())
+                && let Some(view) = session.view()
+            {
+                let (from, to) = (scale.time(grip.start.x), scale.time(now.x));
+                match (now - grip.start).length() < 3.0 {
+                    // (What was clicked is in the middle then: PR-TOOLS-180 and 181.)
+                    true => look_at(view, view.scale * if out { 0.5 } else { 2.0 }, to),
+                    false if out => {}
+                    false => {
+                        let long = Time((to - from).0.abs()).as_seconds().max(1e-6);
+                        let middle = Time(from.0.midpoint(to.0));
+                        look_at(view, f64::from(view.wide) / long, middle);
+                    }
+                }
             }
             if let Some((shown, id, params)) = held.and_then(|_| grip.done(&t)) {
                 session.points = None;
@@ -564,6 +585,7 @@ impl TimelinePanel {
                 session.selected.extend(before.iter().cloned());
                 return (None, None);
             }
+            Drag::Zoom { .. } => return (None, None),
             _ => {}
         }
         // (A click that trembles is no drag.)
@@ -572,7 +594,11 @@ impl TimelinePanel {
         }
         let mut by = scale.long(now.x - start.x);
         let mut edge = None;
-        if session.snap {
+        // (Of whole tracks, with Shift only to other tracks: PR-TOOLS-142 and 145.)
+        let stays = matches!(session.tool, Tool::TrackForward | Tool::TrackBackward);
+        if stays && own.more.on(keys) {
+            by = Time::ZERO;
+        } else if session.snap {
             (by, edge) = grip.snapped(session.playhead(), by, scale.long(STICKS));
         }
         let up = match &grip.drag {
@@ -654,13 +680,27 @@ impl TimelinePanel {
         let fade_end = fade_end.flatten();
         let hit = hit(t, scale, rows, at.y, taking);
         let hit = hit.filter(|h| fade.is_none() && free(h.track));
+        let cut = (tool == Tool::Razor && self.grip.is_none())
+            .then(|| razor((&*session, t), (scale, rows), hit.as_ref(), at, keys))
+            .flatten();
+        if let Some((_, x, across, sticks)) = &cut {
+            // (PR-TOOLS-204 to 210 and 217.)
+            let color = match sticks {
+                true => egui::Color32::from_rgb(0xfa, 0xfa, 0xfa),
+                false => egui::Color32::from_rgb(0x06, 0x6c, 0xe7),
+            };
+            let p = ui.painter_at(scale.area);
+            for y in across {
+                p.vline(*x, *y, egui::Stroke::new(1.0, color));
+            }
+        }
         ui.ctx().set_cursor_icon(match (&hit, tool) {
             _ if self.grip.is_some() => return,
             _ if fade_end.is_some() => CursorIcon::ResizeHorizontal,
             (_, Tool::Hand) => CursorIcon::Grab,
             (_, Tool::Zoom) if own.zoom.on(keys) => CursorIcon::ZoomOut,
             (_, Tool::Zoom) => CursorIcon::ZoomIn,
-            (Some(_), Tool::Razor) => CursorIcon::Crosshair,
+            (_, Tool::Razor) if cut.is_some() => CursorIcon::Crosshair,
             (Some(h), _) if h.points.is_some() => CursorIcon::ResizeHorizontal,
             _ => CursorIcon::Default,
         });
@@ -725,27 +765,37 @@ impl TimelinePanel {
         }
         let drag = match (tool, hit) {
             (Tool::Hand, _) => Some(pan),
-            (Tool::Zoom, _) => {
-                let times = if own.zoom.on(keys) { 0.5 } else { 2.0 };
-                if let Some(view) = session.view() {
-                    zoom(view, times, scale.time(at.x));
-                }
-                None
-            }
+            (Tool::Zoom, _) => Some(Drag::Zoom {
+                out: own.zoom.on(keys),
+            }),
             (Tool::TrackForward | Tool::TrackBackward, _) => {
                 let time = scale.time(at.x);
                 let all = session.free().filter(|(_, c)| match tool {
                     Tool::TrackForward => c.place.end() > time,
                     _ => c.place.start() < time,
                 });
-                let all = all.map(|(_, c)| c.path.clone()).collect();
-                session.selected = all;
+                // With Shift those of the track under the pointer (and what they are linked with),
+                // of an empty one none: PR-TOOLS-123 to 138.
+                let one = own.more.on(keys);
+                let under = rows.at(at.y).map(|row| row.track);
+                let all = all.filter(|(track, _)| !one || Some(*track) == under);
+                let all: Vec<_> = all.map(|(_, c)| c.path.clone()).collect();
+                session.selected = match one {
+                    true => {
+                        let with = all.iter().flat_map(|c| session.with_all(c, false));
+                        with.collect()
+                    }
+                    false => all.into_iter().collect(),
+                };
+                session.points = None;
                 let track = rows.at(at.y).map_or(0, |row| row.track);
                 let clips = session.chosen();
                 (!clips.is_empty()).then_some(Drag::Move { clips, track })
             }
-            (Tool::Razor, Some(h)) => {
-                self.razor(ui, session, t, scale, &h, at);
+            (Tool::Razor, _) => {
+                if let Some((params, ..)) = cut {
+                    actions::later(ui.ctx(), "clip.razor", params);
+                }
                 None
             }
             (Tool::Slip, Some(h)) => Some(Drag::Slip { clip: h.clip }),
@@ -866,33 +916,6 @@ impl TimelinePanel {
         if let Some(done) = done {
             actions::later(ui.ctx(), &done.id, done.params);
         }
-    }
-
-    /// Cuts the clip under the pointer, with Shift every track.
-    fn razor(
-        &self,
-        ui: &Ui,
-        session: &EditSession,
-        t: &Timeline,
-        scale: &Scale,
-        hit: &Hit,
-        at: Pos2,
-    ) {
-        let keys = ui.input(|i| i.modifiers);
-        let own = session.habits.held;
-        let mut time = nearest_frame(t.sequence.frame_rate, scale.time(at.x));
-        let playhead = session.playhead();
-        if session.snap && (scale.x(playhead) - at.x).abs() < STICKS {
-            time = playhead;
-        }
-        let track = &t.tracks[hit.track].info.path;
-        let mut params = json!({
-            "sequence": t.sequence.path, "at": time, "linked": session.linked && !own.alone.on(keys),
-        });
-        if !own.more.on(keys) {
-            params["tracks"] = json!([track]);
-        }
-        actions::later(ui.ctx(), "clip.razor", params);
     }
 
     /// The bars: below everything the time, and beside each half how high its tracks are.
@@ -1049,6 +1072,45 @@ fn hit(t: &Timeline, scale: &Scale, rows: &Rows, y: f32, taking: ends::Taking<'_
     })
 }
 
+/// A cut that a click makes: what the command is told, where it is on the screen and across which
+/// rows, and whether it is on the playhead.
+type Cut = (Value, f32, Vec<egui::Rangef>, bool);
+
+/// The cut under the pointer: of the clip there with what it is linked with, or of every track.
+fn razor(
+    (session, t): (&EditSession, &Timeline),
+    (scale, rows): (&Scale, &Rows),
+    hit: Option<&Hit>,
+    at: Pos2,
+    keys: egui::Modifiers,
+) -> Option<Cut> {
+    let own = session.habits.held;
+    let mut time = nearest_frame(t.sequence.frame_rate, scale.time(at.x));
+    let (playhead, off) = (session.playhead(), at.x - scale.x(session.playhead()));
+    // (Eight points to the right it still sticks, to the left no more: PR-TOOLS-217 to 222.)
+    let sticks = session.snap && off > -STICKS && off <= STICKS;
+    if sticks {
+        time = playhead;
+    }
+    let mut params = json!({"sequence": t.sequence.path, "at": time});
+    if own.more.on(keys) {
+        return Some((params, scale.x(time), vec![scale.area.y_range()], sticks));
+    }
+    let hit = hit?;
+    let linked = session.linked != own.alone.on(keys);
+    let over = |c: &Clip| c.place.start() < time && time < c.place.end();
+    t.clip(&hit.clip).filter(|(_, c)| over(c))?;
+    params["tracks"] = json!([t.tracks[hit.track].info.path]);
+    params["linked"] = json!(linked);
+    let all = match linked {
+        true => t.linked(&hit.clip),
+        false => t.clip(&hit.clip).into_iter().collect(),
+    };
+    let across = all.into_iter().filter(|(_, c)| over(c));
+    let across = across.filter_map(|(track, _)| Some(rows.of_track(track)?.rect.y_range()));
+    Some((params, scale.x(time), across.collect(), sticks))
+}
+
 /// The track for the picture and the one for the sound of what is held over `track`: the
 /// other has the same number, or is the last there is.
 fn pair(t: &Timeline, track: usize) -> [Option<usize>; 2] {
@@ -1092,6 +1154,13 @@ pub(crate) fn zoom(view: &mut View, times: f64, at: Time) {
     view.scale = (before * times).clamp(LEAST, MOST);
     let kept = (at - view.from).0 as f64 * before / view.scale;
     view.from = Time((at.0 as f64 - kept) as i64).max(Time::ZERO);
+}
+
+/// Shows `scale` points a second, with `middle` in the middle.
+fn look_at(view: &mut View, scale: f64, middle: Time) {
+    view.scale = scale.clamp(LEAST, MOST);
+    let half = Time::from_seconds(f64::from(view.wide) / 2.0 / view.scale);
+    view.from = (middle - half).max(Time::ZERO);
 }
 
 /// The wheel scrolls the tracks of the half it is over, with Shift the time, and with

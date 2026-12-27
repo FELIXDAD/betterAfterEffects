@@ -141,12 +141,7 @@ fn open(resources: &Resources, kit: &Kit) -> Option<Screen> {
 
 impl MonitorPanel {
     /// The menu of a right click on the picture.
-    fn menu(
-        &mut self,
-        cx: &mut PanelContext<'_>,
-        session: &EditSession,
-        back: &egui::Response,
-    ) {
+    fn menu(&mut self, cx: &mut PanelContext<'_>, session: &EditSession, back: &egui::Response) {
         let name = match session.deck {
             Deck::Program => "program",
             Deck::Source => "source",

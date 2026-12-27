@@ -53,6 +53,7 @@ pub static PREMIERE: Habits = Habits {
         (Tool::TrackBackward, "Track Select Backward Tool"),
         (Tool::Ripple, "Ripple Edit Tool"),
         (Tool::Roll, "Rolling Edit Tool"),
+        (Tool::Stretch, "Rate Stretch Tool"),
         (Tool::Razor, "Razor Tool"),
         (Tool::Slip, "Slip Tool"),
         (Tool::Slide, "Slide Tool"),
@@ -483,6 +484,7 @@ pub static PREMIERE: Habits = Habits {
         ),
         ("B", ("edit.tool", r#"{"tool":"ripple"}"#)),
         ("N", ("edit.tool", r#"{"tool":"roll"}"#)),
+        ("R", ("edit.tool", r#"{"tool":"stretch"}"#)),
         ("C", ("edit.tool", r#"{"tool":"razor"}"#)),
         ("Y", ("edit.tool", r#"{"tool":"slip"}"#)),
         ("U", ("edit.tool", r#"{"tool":"slide"}"#)),
@@ -927,8 +929,9 @@ pub static PREMIERE: Habits = Habits {
         on: Color32::from_rgb(0x00, 0x5c, 0xc8),
         mute: Color32::from_rgb(0x4c, 0xb0, 0x5a),
         solo: Color32::from_rgb(0xe2, 0xc0, 0x3a),
-        end: Color32::from_rgb(0xf0, 0x3c, 0x3c),
-        ripple: Color32::from_rgb(0xf2, 0xc2, 0x2e),
+        // (PR-TOOLS-148 and 150.)
+        end: Color32::from_rgb(0xff, 0, 0),
+        ripple: Color32::from_rgb(0xff, 0xba, 0),
     },
     blends: &[
         ("normal", "Normal"),

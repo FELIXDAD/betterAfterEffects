@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use bae_edit::query::{Clip, TrackKind, Transition};
 use bae_edit::{Edge, Timeline, Track, Trim};
-use bae_model::{PrimPath, Stage, Time, TimeRange};
+use bae_model::{FrameRate, PrimPath, Stage, Time, TimeRange};
 use bae_ui::theme::{self, color as colors};
 use bae_ui_panels::rail::step;
 use egui::{
@@ -314,6 +314,29 @@ impl Look<'_> {
             pos2(x - 5.5, low - 5.0),
         ];
         p.add(Shape::convex_polygon(head, colors::PLAYHEAD, Stroke::NONE));
+    }
+
+    /// Beside the pointer how far something was dragged, and how long it is then. (What it says is
+    /// as in PR-TOOLS-148 to 156; how it looks was not measured.)
+    pub fn said(&self, p: &Painter, at: Pos2, rate: FrameRate, (by, long): (Time, Option<Time>)) {
+        let sign = if by < Time::ZERO { "-" } else { "+" };
+        let mut text = format!("{sign}{}", timecode(rate, Time(by.0.abs())));
+        if let Some(long) = long {
+            let name = bae_ui::tr("Duration");
+            text += &format!("  {name}: {}", timecode(rate, long));
+        }
+        let font = FontId::proportional(11.0);
+        let text = p.layout_no_wrap(text, font, colors::TEXT);
+        // (Never outside of the panel.)
+        let size = text.size() + vec2(10.0, 6.0);
+        let room = p.clip_rect().shrink(2.0);
+        let left = (at.x + 14.0).min(room.right() - size.x).max(room.left());
+        let top = (at.y + 18.0).min(room.bottom() - size.y).max(room.top());
+        let rect = Rect::from_min_size(pos2(left, top), size);
+        p.rect_filled(rect, 2.0, colors::PANEL);
+        let line = Stroke::new(1.0, colors::SEPARATOR);
+        p.rect_stroke(rect, 2.0, line, StrokeKind::Inside);
+        p.galley(rect.min + vec2(5.0, 3.0), text, colors::TEXT);
     }
 
     /// Where something dragged sticks.
