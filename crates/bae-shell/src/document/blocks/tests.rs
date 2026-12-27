@@ -464,3 +464,130 @@ fn it_is_said_when_what_is_painted_cannot_be_written() {
     doc.save_as(&dir.path().join("a.bae")).unwrap();
     is_whole(&dir.path().join("a.bae"), 4);
 }
+
+// ---------------------------------------------------------------- originals
+
+/// A drawing that is from an .ai file, as it is opened: the file is kept, and what is in it says
+/// which one it was.
+fn open_drawing(doc: &mut Document, name: &str, fingerprint: &str) {
+    let originals = doc.pixels.blocks.originals();
+    originals
+        .put(fingerprint, "ai", fingerprint.as_bytes())
+        .unwrap();
+    let drawing = PrimPath::new(&format!("/{name}")).unwrap();
+    let art = drawing.child("a").unwrap();
+    let create = |path: &PrimPath, prim_type| Op::CreatePrim {
+        path: path.clone(),
+        specifier: Default::default(),
+        prim_type: Some(prim_type),
+        index: None,
+    };
+    let of = Op::SetValue {
+        path: art.clone(),
+        attr: "ai:of".into(),
+        value: Some(Value::String(format!("{fingerprint}:3"))),
+    };
+    let make = vec![
+        create(&drawing, PrimType::DRAWING),
+        create(&art, PrimType::ART_PATH),
+        of,
+    ];
+    run(doc, make);
+}
+
+/// Whether the project at `path` has that original in it, for a computer that never saw it.
+fn has_original(path: &Path, fingerprint: &str) -> bool {
+    let nowhere = tempfile::tempdir().unwrap();
+    let blocks = Blocks::new(&nowhere.path().join("blocks"), Some(path));
+    let read = blocks.originals().read_all(&format!("{fingerprint}.ai"));
+    read.is_ok_and(|bytes| bytes == fingerprint.as_bytes())
+}
+
+#[test]
+fn an_opened_file_stays_with_the_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let to = |name: &str| dir.path().join(name);
+    let mut doc = document(&to("one"));
+    open_drawing(&mut doc, "a", "aa11");
+    doc.save_as(&to("a.bae")).unwrap();
+    assert!(has_original(&to("a.bae"), "aa11"));
+    // A version that is made of it keeps it when the drawing is deleted.
+    let gone = |name: &str| Op::DeletePrim {
+        path: PrimPath::new(&format!("/{name}")).unwrap(),
+    };
+    doc.create_version("First", "").unwrap();
+    run(&mut doc, vec![gone("a")]);
+    doc.save().unwrap();
+    assert!(has_original(&to("a.bae"), "aa11"));
+    // Without one it goes, and is back with an undo.
+    let mut doc = document(&to("one"));
+    open_drawing(&mut doc, "b", "bb22");
+    doc.save_as(&to("b.bae")).unwrap();
+    run(&mut doc, vec![gone("b")]);
+    doc.save().unwrap();
+    assert!(!has_original(&to("b.bae"), "bb22"));
+    let me = doc.author.clone();
+    doc.project.stage.undo(&me).unwrap();
+    doc.say_blocks();
+    doc.save().unwrap();
+    assert!(has_original(&to("b.bae"), "bb22"));
+    // An auto-saved copy finds it where the project is.
+    doc.save_copy(&to("auto.bae")).unwrap();
+    assert!(!has_original(&to("auto.bae"), "bb22"));
+    let copy = opened(&to("two"), &to("auto.bae"));
+    assert!(!copy.pixels.blocks.originals().is_gone("bb22.ai"));
+    // Where it is nowhere that is said, and the project is saved all the same.
+    std::fs::remove_file(to("b.bae")).unwrap();
+    let mut copy = opened(&to("three"), &to("auto.bae"));
+    let mut told = Vec::new();
+    until("told", || {
+        copy.poll_blocks();
+        told.extend(copy.take_sharing_notices());
+        !told.is_empty()
+    });
+    let is =
+        |told: &[SharingNotice]| matches!(told, [SharingNotice::MissingOriginals { count: 1 }]);
+    assert!(is(&told), "{told:?}");
+    copy.save_as(&to("c.bae")).unwrap();
+    let told = copy.take_sharing_notices();
+    assert!(is(&told), "{told:?}");
+}
+
+#[test]
+fn what_one_opens_the_other_has_and_the_last_one_saves() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.bae");
+    let mut one = document(&dir.path().join("one"));
+    // One was opened before anybody was there, and not saved.
+    one.save_as(&path).unwrap();
+    open_drawing(&mut one, "a", "aa11");
+    let mut two = opened(&dir.path().join("two"), &path);
+    let link = |doc: &mut Document, who: &str| {
+        doc.share(ClientId::new(who).unwrap(), Arc::new(|| {}))
+            .unwrap();
+    };
+    link(&mut one, "one");
+    link(&mut two, "two");
+    let turn = |one: &mut Document, two: &mut Document| {
+        for doc in [one, two] {
+            doc.pump_sync();
+            doc.poll_blocks();
+        }
+    };
+    let has = |doc: &Document, name: &str| doc.pixels.blocks.originals().len(name).is_ok();
+    until("the first", || {
+        turn(&mut one, &mut two);
+        has(&two, "aa11.ai")
+    });
+    // And one while both are there, by the other one.
+    open_drawing(&mut two, "b", "bb22");
+    until("the second", || {
+        turn(&mut one, &mut two);
+        has(&one, "bb22.ai")
+    });
+    // Neither saves: whoever leaves last takes both into the file.
+    close(two);
+    close(one);
+    assert!(has_original(&path, "aa11") && has_original(&path, "bb22"));
+    assert!(!team_folder(&path).exists());
+}

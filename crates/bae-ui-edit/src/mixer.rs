@@ -552,13 +552,17 @@ impl Side for Mixer {
             return false;
         }
         let (now, gone) = ui.input(|i| (i.time, i.stable_dt.min(0.1)));
-        let mut moves = self.session.lock().plays().is_some();
+        let plays = self.session.lock().plays().is_some();
+        let mut moves = plays;
         for strip in &all {
             let session = self.session.lock();
             let peaks = session.transport.peaks_of(strip.track.as_ref());
             drop(session);
             let levels = self.levels.entry(strip.track.clone()).or_default();
-            levels.follow(peaks, now, gone, false);
+            match plays {
+                true => levels.follow(peaks, now, gone, false),
+                false => levels.rest(false),
+            }
             moves |= levels.moves();
         }
         if moves {

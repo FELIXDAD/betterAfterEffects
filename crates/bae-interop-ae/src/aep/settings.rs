@@ -41,9 +41,10 @@ const HEADERS: [(&str, usize, usize, Names, u8); 5] = [
 
 /// JSON after a mark: how colors are managed (OCIO, LUTs) and the display's
 /// space. The working space is `color.rs`'s.
+pub(super) const MANAGEMENT: &str = "ae:colorManagement";
 const TEXTS: [(&str, &[u8; 4], &str); 2] = [
     (
-        "ae:colorManagement",
+        MANAGEMENT,
         b"pcms",
         r#"{"lutInterpolationMethod":1,"ocioConfigurationFile":"ACES 1.2"}"#,
     ),

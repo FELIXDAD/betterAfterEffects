@@ -502,7 +502,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
                 let _ = render_proxy.send_event(UserEvent::Render(event));
             },
         )));
-        font_changes::watch(bae_ui::shell_part::parts(&app));
+        font_changes::watch();
         let proxy = std::sync::Mutex::new(proxy.clone());
         open_documents::install(move |paths| {
             let proxy = proxy.lock().unwrap();
@@ -4833,7 +4833,7 @@ impl ApplicationHandler<UserEvent> for Shell {
                 }
                 #[cfg(windows)]
                 if let Some(hwnd) = dialogs::hwnd(&view.window) {
-                    font_changes::watch(hwnd, bae_ui::shell_part::parts(&self.app));
+                    font_changes::watch(hwnd);
                     win_dpi::watch(hwnd);
                 }
                 let software = view.gpu.capabilities().software;

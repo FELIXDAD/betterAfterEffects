@@ -50,6 +50,7 @@ fn own_project() -> &'static str {
     tr(match bae_platform::product().extension {
         "bai" => "BAI Project",
         "bpr" => "BPR Project",
+        "bps" => "BPS Project",
         _ => "BAE Project",
     })
 }

@@ -7,7 +7,9 @@ panel pr.text "Text" "文本"
       row
         text find_words "Search" "搜索" bare wide=210
         button filter_words "Filter" "过滤"
-      own transcript "Transcript" "转录文本" high=0
+      list transcript "Transcript" "转录文本"
+        - time "Time" "时间" wide=90 bare
+        - text "Text" "文本" bare
     tab "Captions" "字幕"
       row
         text find_captions "Search" "搜索" bare wide=210
@@ -17,12 +19,17 @@ panel pr.text "Text" "文本"
       button from_transcript "Create captions from transcript" "从转录文本创建字幕"
       button new_track "Create new caption track" "创建新字幕轨"
       button from_file "Import captions from file" "从文件导入说明性字幕"
-      own captions "Captions" "字幕" high=0
+      list captions "Captions" "字幕"
+        - number "Number" "编号" wide=34 bare
+        - time "Time" "时间" wide=90 bare
+        - text "Text" "文本" bare
     tab "Graphics" "图形"
       row
         text find_graphics "Search" "搜索" bare wide=210
         button filter_graphics "Filter" "过滤"
-      own graphics "Graphics" "图形" high=0
+      list graphics "Graphics" "图形"
+        - time "Time" "时间" wide=90 bare
+        - text "Text" "文本" bare
       number size "Size" "大小" 0..100 slider bare
   menu more "More" "更多"
     menu export "Export" "导出"
@@ -37,7 +44,9 @@ panel pr.text "Text" "文本"
 
 # What it has depends on what is selected: a clip, a graphic, a layer of one, a caption.
 panel pr.properties "Properties" "属性"
-  own layers "Name and layers" "名称和图层" high=80
+  list layers "Layers" "图层" high=80
+    - shown "Visible" "可见" wide=28 icon=Eye bare
+    - name "Name" "名称" bare
   fold "Text" "文本"
     choice font "Font" "字体" bare wide=300
       - lucida "Lucida Console"
@@ -161,5 +170,7 @@ panel pr.graphics_templates "Graphics Templates" "图形模板"
     button sort "Sort by" "排序方式" icon=SortUp
     button add "Install Motion Graphics Template..." "安装动态图形模板..." icon=Add
   check local_folder "Local Templates Folder" "本地模板文件夹" is=on
-  own templates "Templates" "模板" high=0
+  list templates "Templates" "模板"
+    - favorite "Favorite" "收藏" wide=28 icon=Star bare
+    - name "Name" "名称" bare
   number size "Size" "大小" 0..100 is=50 slider bare

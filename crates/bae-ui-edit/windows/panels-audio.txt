@@ -7,19 +7,22 @@ panel pr.essential_sound "Essential Sound" "基本声音"
   tabs page
     tab "Browse" "浏览"
       text find "Search" "搜索" bare wide=282
-      own sounds "Sounds" "声音" high=0
+      list sounds "Sounds" "声音"
+        - name "Name" "名称"
+        - long "Duration" "持续时间" wide=80
     tab "Edit" "编辑"
       note "No clip is selected" "未选择剪辑"
       choice preset "Preset:" "预设:" wide=282
         - default "(Default)" "（默认）"
-      radio kind "Audio Type" "音频类型" down bare
-        - none "Assign an audio type to the selection" "为所选剪辑分配一个音频类型"
-        - dialogue "Dialogue" "对话"
-        - music "Music" "音乐"
-        - sfx "SFX" "SFX"
-        - ambience "Ambience" "环境"
-      button auto_tag "Auto Tag" "自动标记" wide=87
-      button clear_kind "Clear Audio Type" "清除音频类型" shown=!kind:none
+      # (In the middle of the panel; narrow the four kinds are not there.)
+      own guide "Assign an audio type to the selection to enable editing options" "为选择项指定一个音频类型以启用编辑选项" high=104
+      row
+        button auto_tag "Auto Tag" "自动标记" wide=87
+        button dialogue "Dialogue" "对话" wide=70
+        button music "Music" "音乐" wide=70
+        button sfx "SFX" "SFX" wide=70
+        button ambience "Ambience" "环境" wide=70
+      button clear_kind "Clear Audio Type" "清除音频类型"
       fold "Loudness" "响度" closed
         button auto_match "Auto-Match" "自动匹配" wide=87
       fold "Repair" "修复" closed
@@ -101,7 +104,17 @@ panel pr.clip_effect_editor "Audio Clip Effect Editor" "音频剪辑效果编辑
   row
     number gain "Gain" "增益" -48..48 decimals=1
     own picture "Frequency response" "频率响应" high=230
-  own bands "Frequency, Gain, Q / Width, Band" "频率、增益、Q/宽度、频段" high=100
+  list bands "Bands" "频段" high=114
+    - what "Band" "频段" wide=60
+    - b0 "HP" wide=56
+    - b1 "L" wide=56
+    - b2 "1" wide=56
+    - b3 "2" wide=56
+    - b4 "3" wide=56
+    - b5 "4" wide=56
+    - b6 "5" wide=56
+    - b7 "H" wide=56
+    - b8 "LP" wide=56
   row
     radio constant "Constant" "常量" down
       - q "Q"
@@ -119,7 +132,17 @@ panel pr.track_effect_editor "Audio Track Effect Editor" "音频轨道效果编�
   row
     number gain "Gain" "增益" -48..48 decimals=1
     own picture "Frequency response" "频率响应" high=230
-  own bands "Frequency, Gain, Q / Width, Band" "频率、增益、Q/宽度、频段" high=100
+  list bands "Bands" "频段" high=114
+    - what "Band" "频段" wide=60
+    - b0 "HP" wide=56
+    - b1 "L" wide=56
+    - b2 "1" wide=56
+    - b3 "2" wide=56
+    - b4 "3" wide=56
+    - b5 "4" wide=56
+    - b6 "5" wide=56
+    - b7 "H" wide=56
+    - b8 "LP" wide=56
   row
     radio constant "Constant" "常量" down
       - q "Q"

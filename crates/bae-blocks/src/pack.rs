@@ -111,6 +111,11 @@ impl Part {
         Ok(out)
     }
 
+    /// `len` bytes from `at` on.
+    pub fn bytes(&self, at: u64, len: usize) -> io::Result<Vec<u8>> {
+        self.read(&*self.open()?, at, len)
+    }
+
     pub fn record(&self, place: Place) -> io::Result<Vec<u8>> {
         self.read(&*self.open()?, place.offset, place.len as usize)
     }

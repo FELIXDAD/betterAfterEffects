@@ -659,6 +659,13 @@ pub mod file {
             store.file = Some(file);
             (store, loaded.status)
         }
+
+        /// The preferences in `path`, only looked at ([`SettingsFile::peek`]).
+        pub fn peek(path: impl Into<std::path::PathBuf>) -> Preferences {
+            let data = SettingsFile::<PrefsData>::new(path).peek();
+            data.map(|data| Preferences::from_json(&data.0).0)
+                .unwrap_or_default()
+        }
     }
 }
 

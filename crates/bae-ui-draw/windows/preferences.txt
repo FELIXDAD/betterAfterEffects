@@ -99,7 +99,7 @@ dialog ai.preferences "Preferences" "首选项" runs=prefs.set_drawing wide=800
         - ha "Ha" "齿"
         - px "Pixels" "像素"
       check numbers_are_points "Numbers Without Units Are Points" "无单位的数字以点为单位"
-      radio identify "Identify Objects By:" "对象识别依据："
+      radio identify "Identify Objects By:" "对象识别依据：" down
         - name "Object Name" "对象名称"
         - id "XML ID" "XML ID"
     tab "Guides & Grid" "参考线和网格"
@@ -166,7 +166,7 @@ dialog ai.preferences "Preferences" "首选项" runs=prefs.set_drawing wide=800
         - medium_dark "Medium Dark" "中等深色"
         - medium_light "Medium Light" "中等浅色"
         - light "Light" "浅色"
-      radio canvas "Canvas Color:" "画布颜色："
+      radio canvas "Canvas Color:" "画布颜色：" down
         - match "Match User Interface Brightness" "与用户界面亮度匹配"
         - white "White" "白色"
       check auto_collapse "Auto-Collapse Iconic Panels" "自动折叠图标面板"

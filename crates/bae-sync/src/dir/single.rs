@@ -506,7 +506,8 @@ pub fn discard(file: &Path, client: &ClientId, job: WriteJob<'_>) -> Result<Fold
 }
 
 /// The blocks (pixels of photo documents) in the team folder `root` that the project needs and its
-/// file does not have, in one file, to be written with the project. `stage`: the project as it
+/// file does not have, in one file, and the originals of its documents, to be written with the
+/// project. `stage`: the project as it
 /// will be in the file; `all`: something else may need them, too (branches).
 fn blocks_for(
     file: &Path,
@@ -521,8 +522,15 @@ fn blocks_for(
     // (Not one of the files of blocks: whoever looks sees that nothing was added.)
     let to = root.join(format!("blocks{TMP_MARK}{}", new_generation()));
     let wanted = |name: &BlockName| all || needed.contains(name);
+    let originals = bae_blocks::originals_in(stage, false);
+    let wanted_original = |name: &str| all || originals.iter().any(|n| n == name);
+    let originals = bae_blocks::originals_from_team(root, file, wanted_original);
+    let originals = originals.map_err(SyncError::io(root))?;
     match bae_blocks::from_team(root, file, wanted, &to) {
-        Ok(pack) => Ok(pack.map(|pack| Taken { pack, to })),
+        Ok(pack) => {
+            let files: Vec<BaezAsset> = pack.into_iter().chain(originals).collect();
+            Ok((!files.is_empty()).then_some(Taken { files, to }))
+        }
         Err(e) => {
             let _ = fs::remove_file(&to);
             Err(SyncError::io(root)(e))
@@ -532,7 +540,8 @@ fn blocks_for(
 
 /// [`blocks_for`]: the file goes when it is written into the project's.
 struct Taken {
-    pack: BaezAsset,
+    files: Vec<BaezAsset>,
+    /// Those of blocks were put into this one.
     to: PathBuf,
 }
 
@@ -553,9 +562,7 @@ fn put_blocks_in_file(file: &Path, root: &Path, job: WriteJob<'_>) -> Result<(),
     };
     let project = Project::open_with(file, &options).map_err(|e| file_error(file, e))?;
     if let Some(taken) = blocks_for(file, root, &project.stage, false)? {
-        let contents = project
-            .contents()
-            .also(vec![taken.pack.clone()], Vec::new());
+        let contents = project.contents().also(taken.files.clone(), Vec::new());
         contents.write(file, job).map_err(|e| file_error(file, e))?;
     }
     Ok(())
@@ -719,11 +726,11 @@ fn put_in_file(file: &Path, root: &Path, job: WriteJob<'_>) -> Result<InFile, Sy
         let side = lines.side_docs(&history, &crate::branch::Line::Main, &project.stage);
         let branches = !side.docs.is_empty();
         let taken = blocks_for(file, root, &project.stage, branches)?;
-        let packs = taken.iter().map(|taken| taken.pack.clone());
+        let files = taken.as_ref().map(|taken| taken.files.clone());
         project
             .contents()
             .with_side_docs(side)
-            .also(packs.collect(), Vec::new())
+            .also(files.unwrap_or_default(), Vec::new())
             .write(file, job)
             .map_err(|e| file_error(file, e))?;
     }

@@ -14,8 +14,10 @@ use super::scale::{Rows, Scale};
 use crate::effects::{is_fade, put_effect, put_transition};
 use crate::session::EditSession;
 
-/// How near to an end of a clip a transition is taken, in points.
-const NEAR: f32 = 48.0;
+/// How near to an end of a clip a transition is taken, and how near it lies over the cut instead
+/// of beside it, in points (PR-EFFECTS-109, at one zoom).
+const NEAR: f32 = 14.7;
+const OVER: f32 = 7.3;
 
 impl TimelinePanel {
     /// Something of the Effects panel is over the tracks: where it would go, and there it goes
@@ -67,14 +69,13 @@ impl TimelinePanel {
                     true => (Edge::In, ends[0]),
                     false => (Edge::Out, ends[1]),
                 };
-                if off[0].min(off[1]) > NEAR.max((ends[1] - ends[0]) / 4.0) {
+                if off[0].min(off[1]) > NEAR {
                     return;
                 }
                 let long = session.fade_long;
-                let wide = (long.as_seconds() * scale.scale) as f32;
                 let align = match at.x - cut {
-                    by if by < -(wide / 4.0).max(5.0) => Align::End,
-                    by if by > (wide / 4.0).max(5.0) => Align::Start,
+                    by if by < -OVER => Align::End,
+                    by if by > OVER => Align::Start,
                     _ => Align::Center,
                 };
                 let wish = Wish {

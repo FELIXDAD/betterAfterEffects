@@ -150,6 +150,11 @@ pub fn opens_as_ae(path: &Path) -> bool {
     is_ae_project(path) || bae_interop_ae::mogrt::is_template(path)
 }
 
+/// Whether `path`, dropped where no panel takes it, is opened (it is no footage).
+pub fn opens_on_drop(path: &Path) -> bool {
+    opens_as_ae(path) || bae_model::project::is_named_project_or_package(path)
+}
+
 /// A Premiere project, in the program that has a timeline for it. (BAE imports the sequences
 /// of one as comps, as After Effects does.)
 pub fn opens_as_premiere(path: &Path) -> bool {
@@ -208,7 +213,7 @@ pub fn is_foreign_folder(path: &Path) -> bool {
         && std::fs::read_dir(path).is_ok_and(|mut d| d.next().is_some())
 }
 
-/// `MyFilm` → `MyFilm.bae` (in BAI `.bai`, in BPR `.bpr`); names that have one of our
+/// `MyFilm` → `MyFilm.bae` (in BAI `.bai`, in BPR `.bpr`, in BPS `.bps`); names that have one of our
 /// extensions are kept (the extension
 /// lower-cased: the model recognizes exactly `.baez`).
 pub fn with_project_extension(path: PathBuf) -> PathBuf {

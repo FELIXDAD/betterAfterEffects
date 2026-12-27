@@ -987,7 +987,7 @@ pub(crate) fn dropdown_with_source(
                         .iter()
                         .map(|i| (!i.starts_with("(-")).then_some(*i))
                         .collect();
-                    crate::native_menu::list(&lines, Some(*selected))
+                    crate::native_menu::list(&lines, Some(*selected), |_| true)
                 };
                 match crate::native_menu::instead_of_popup(ui, id, below, lines) {
                     crate::native_menu::Outcome::Draw => {}
@@ -1145,6 +1145,24 @@ pub fn list_dropdown<S: AsRef<str>>(
     width: f32,
     label: &str,
 ) -> Option<usize> {
+    long_dropdown(ui, id, current, selected, items, |_| true, width, label)
+}
+
+/// More items than this scroll.
+const LONG_MENU: usize = 24;
+
+/// [`list_dropdown`] of any length (it scrolls), its items greyed where not `enabled`.
+#[allow(clippy::too_many_arguments)]
+pub fn long_dropdown<S: AsRef<str>>(
+    ui: &mut Ui,
+    id: Id,
+    current: &str,
+    selected: Option<usize>,
+    items: &[Option<S>],
+    enabled: impl Fn(usize) -> bool,
+    width: f32,
+    label: &str,
+) -> Option<usize> {
     crate::read_only::lockable(ui, |ui| {
         let resp = dropdown_field(ui, width, current, label);
         let mut picked = None;
@@ -1153,7 +1171,7 @@ pub fn list_dropdown<S: AsRef<str>>(
             .id(id)
             .width(width.max(DROPDOWN_MENU_WIDTH))
             .show(|ui| {
-                let lines = || crate::native_menu::list(items, selected);
+                let lines = || crate::native_menu::list(items, selected, &enabled);
                 match crate::native_menu::instead_of_popup(ui, id, below, lines) {
                     crate::native_menu::Outcome::Draw => {}
                     outcome => {
@@ -1161,22 +1179,29 @@ pub fn list_dropdown<S: AsRef<str>>(
                         return;
                     }
                 }
-                for (i, item) in items.iter().enumerate() {
-                    match item {
-                        Some(text) => {
-                            let clicked = if selected.is_some() {
-                                ui.selectable_label(selected == Some(i), text.as_ref())
-                            } else {
-                                ui.button(text.as_ref())
-                            };
-                            if clicked.clicked() {
-                                picked = Some(i);
-                            }
-                        }
-                        None => {
+                let mut lines = |ui: &mut Ui| {
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                    for (i, item) in items.iter().enumerate() {
+                        let Some(text) = item else {
                             ui.separator();
+                            continue;
+                        };
+                        let line = |ui: &mut Ui| match selected {
+                            Some(at) => ui.selectable_label(at == i, text.as_ref()),
+                            None => ui.button(text.as_ref()),
+                        };
+                        if ui.add_enabled_ui(enabled(i), line).inner.clicked() {
+                            picked = Some(i);
                         }
                     }
+                };
+                match items.len() > LONG_MENU {
+                    true => {
+                        let room = ui.ctx().content_rect().height() * 0.6;
+                        let area = egui::ScrollArea::vertical().max_height(room);
+                        area.show(ui, lines);
+                    }
+                    false => lines(ui),
                 }
             });
         picked
@@ -1186,7 +1211,7 @@ pub fn list_dropdown<S: AsRef<str>>(
 /// AE's closed dropdown: the field box with `text` and a chevron, 18 points
 /// tall, or as tall as the other controls where `ui` makes them taller (a
 /// form's rows).
-fn dropdown_field(ui: &mut Ui, width: f32, text: &str, label: &str) -> Response {
+pub fn dropdown_field(ui: &mut Ui, width: f32, text: &str, label: &str) -> Response {
     let height = ui.spacing().interact_size.y.clamp(18.0, 24.0);
     let (rect, resp) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     let resp = resp.labeled_value(egui::WidgetType::ComboBox, label, text);

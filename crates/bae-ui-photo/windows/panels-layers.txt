@@ -1,0 +1,403 @@
+# The panels about what a document consists of. Menus and first values as in Photoshop 27.3.1
+# (docs/reference/ps/interaction/<panel>.md).
+
+panel ps.layers "Layers" "图层"
+  menu
+    item layer_from_background "Layer from Background" "背景图层"
+    line
+    item new_layer "New Layer..." "新建图层..."
+    item new_group "New Group..." "新建组..."
+    item duplicate_layer "Duplicate Layer..." "复制图层..."
+    line
+    item quick_export "Quick Export as PNG" "快速导出为 PNG"
+    item export_as "Export As..." "导出为..."
+    line
+    item new_artboard "New Artboard..." "新建画板..."
+    item artboard_from_layers "Artboard from Layers..." "来自图层的画板..."
+    line
+    item to_smart_object "Convert to Smart Object" "转换为智能对象"
+    item mask_all_objects "Mask All Objects" "遮住所有对象"
+    line
+    menu filter_options "Filter Options" "筛选选项"
+    menu animation_options "Animation Options" "动画选项"
+    item panel_options "Panel Options..." "面板选项..." opens=ps.layers_options
+  row
+    choice filter "Filter" "筛选" bare
+      - kind "Kind" "类型"
+      - name "Name" "名称"
+      - effect "Effect" "效果"
+      - mode "Mode" "模式"
+      - attribute "Attribute" "属性"
+      - color "Color" "颜色"
+      - smart_object "Smart Object" "智能对象"
+      - selected "Selected" "选定"
+      - artboard "Artboard" "画板"
+    toggle filter_pixels "Filter for pixel layers" "像素图层滤镜" icon=marquee
+    toggle filter_adjustments "Filter for adjustment layers" "调整图层滤镜" icon=Adjustment
+    toggle filter_type "Filter for type layers" "文字图层滤镜" icon=Type
+    toggle filter_shapes "Filter for shape layers" "形状图层滤镜" icon=Rectangle
+    toggle filter_smart "Filter for smart objects" "智能对象滤镜" icon=Composition
+    toggle filter_on "Turn layer filtering on/off" "打开或关闭图层滤镜" icon=Eye
+  row
+    choice blend_mode "Blending Mode" "混合模式" bare wide=110
+      - pass_through "Pass Through" "穿透"
+      - normal "Normal" "正常"
+      - dissolve "Dissolve" "溶解"
+      line
+      - darken "Darken" "变暗"
+      - multiply "Multiply" "正片叠底"
+      - color_burn "Color Burn" "颜色加深"
+      - linear_burn "Linear Burn" "线性加深"
+      - darker_color "Darker Color" "深色"
+      line
+      - lighten "Lighten" "变亮"
+      - screen "Screen" "滤色"
+      - color_dodge "Color Dodge" "颜色减淡"
+      - linear_dodge "Linear Dodge (Add)" "线性减淡（添加）"
+      - lighter_color "Lighter Color" "浅色"
+      line
+      - overlay "Overlay" "叠加"
+      - soft_light "Soft Light" "柔光"
+      - hard_light "Hard Light" "强光"
+      - vivid_light "Vivid Light" "亮光"
+      - linear_light "Linear Light" "线性光"
+      - pin_light "Pin Light" "点光"
+      - hard_mix "Hard Mix" "实色混合"
+      line
+      - difference "Difference" "差值"
+      - exclusion "Exclusion" "排除"
+      - subtract "Subtract" "减去"
+      - divide "Divide" "划分"
+      line
+      - hue "Hue" "色相"
+      - saturation "Saturation" "饱和度"
+      - color "Color" "颜色"
+      - luminosity "Luminosity" "明度"
+    number opacity "Opacity:" "不透明度：" 0..100 in=percent is=100
+  row "Lock:" "锁定："
+    toggle lock_transparency "Lock transparent pixels" "锁定透明像素" icon=TransparencyGrid
+    toggle lock_pixels "Lock image pixels" "锁定图像像素" icon=Brush
+    toggle lock_position "Lock position" "锁定位置" icon=move
+    toggle lock_artboard "Prevent auto-nesting into and out of artboards and frames" "防止在画板和画框内外自动嵌套" icon=board
+    toggle locked "Lock all" "锁定全部" icon=Lock
+    number fill_opacity "Fill:" "填充：" 0..100 in=percent is=100
+  own list "Layers" "图层" high=0
+
+panel ps.channels "Channels" "通道"
+  menu
+    item new_channel "New Channel..." "新建通道..." opens=ps.new_channel
+    item duplicate_channel "Duplicate Channel..." "复制通道..."
+    item delete_channel "Delete Channel" "删除通道"
+    line
+    item new_spot "New Spot Channel..." "新建专色通道..." opens=ps.new_spot_channel
+    item merge_spot "Merge Spot Channel" "合并专色通道"
+    line
+    item channel_options "Channel Options..." "通道选项..."
+    line
+    item split_channels "Split Channels" "分离通道"
+    item merge_channels "Merge Channels..." "合并通道..."
+    line
+    item channels_options "Panel Options..." "面板选项..."
+  own list "Channels" "通道" high=0
+  row
+    space
+    button load_selection "Load channel as selection" "将通道作为选区载入" icon=load_selection bare
+    button save_selection "Save selection as channel" "将选区存储为通道" icon=mask bare
+    button new_channel "Create new channel" "创建新通道" icon=new_layer bare
+    button delete_channel "Delete current channel" "删除当前通道" icon=Trash bare
+
+panel ps.paths "Paths" "路径"
+  menu
+    item new_path "New Path..." "新建路径..." opens=ps.new_path
+    item duplicate_path "Duplicate Path..." "复制路径..."
+    item delete_path "Delete Path" "删除路径"
+    line
+    item make_work_path "Make Work Path..." "建立工作路径..." opens=ps.make_work_path
+    line
+    item make_selection "Make Selection..." "建立选区..." opens=ps.make_selection
+    item fill_path "Fill Path..." "填充路径..."
+    item stroke_path "Stroke Path..." "描边路径..."
+    line
+    item clipping_path "Clipping Path..." "剪贴路径..."
+    line
+    item make_symmetry "Make Symmetry Path" "建立对称路径"
+    item disable_symmetry "Disable Symmetry Path" "禁用对称路径"
+    line
+    item paths_options "Panel Options..." "面板选项..."
+  own list "Paths" "路径" high=0
+  row
+    space
+    button fill_path "Fill path with foreground color" "用前景色填充路径" icon=half_circle bare
+    button stroke_path "Stroke path with brush" "用画笔描边路径" icon=Brush bare
+    button path_selection "Load path as a selection" "将路径作为选区载入" icon=load_selection bare
+    button work_path "Make work path from selection" "从选区生成工作路径" icon=lasso bare
+    button path_mask "Add a mask" "添加蒙版" icon=mask bare
+    button new_path "Create new path" "创建新路径" icon=new_layer bare
+    button delete_path "Delete current path" "删除当前路径" icon=Trash bare
+
+panel ps.layer_comps "Layer Comps" "图层复合"
+  menu
+    item new_comp "New Layer Comp..." "新建图层复合..." opens=ps.new_layer_comp
+    item duplicate_comp "Duplicate Layer Comp" "复制图层复合"
+    item delete_comp "Delete Layer Comp" "删除图层复合"
+    line
+    item update_comp "Update Layer Comp" "更新图层复合"
+    item update_layers "Update Layers" "更新图层"
+    item update_visibility "Update Layer Visibility" "更新图层可见性"
+    item update_position "Update Layer Position" "更新图层位置"
+    item update_appearance "Update Layer Appearance" "更新图层外观"
+    item update_smart "Update Layer Comp Selection for Smart Objects" "更新智能对象的图层复合选区"
+    line
+    item apply_comp "Apply Layer Comp" "应用图层复合"
+    item next_comp "Next Layer Comp" "下一个图层复合"
+    item previous_comp "Previous Layer Comp" "上一个图层复合"
+    item restore_state "Restore Last Document State" "恢复最后的文档状态"
+    line
+    item comp_options "Layer Comp Options..." "图层复合选项..."
+  own list "Layer Comps" "图层复合" high=0
+  row
+    space
+    button previous_comp "Apply Previous Layer Comp" "应用上一个图层复合" icon=TriangleLeft bare
+    button next_comp "Apply Next Layer Comp" "应用下一个图层复合" icon=TriangleRight bare
+    button update_comp "Update Layer Comp" "更新图层复合" icon=reset bare
+    button new_comp "Create New Layer Comp" "创建新的图层复合" icon=new_layer bare
+    button delete_comp "Delete Layer Comp" "删除图层复合" icon=Trash bare
+
+# What is selected decides what is here: a pixel layer, a mask, an adjustment, type, a shape.
+panel ps.properties "Properties" "属性"
+  fold "Canvas" "画布"
+    row
+      number canvas_w "W" "W" in=length wide=72
+      number canvas_h "H" "H" in=length wide=72
+    row
+      number canvas_x "X" "X" in=length wide=72
+      number canvas_y "Y" "Y" in=length wide=72
+    number resolution "Resolution:" "分辨率：" 1..29999 in=ppi decimals=2
+    choice mode "Mode" "模式"
+      - bitmap "Bitmap" "位图"
+      - gray "Grayscale" "灰度"
+      - duotone "Duotone" "双色调"
+      - indexed "Indexed Color" "索引颜色"
+      - rgb "RGB Color" "RGB 颜色"
+      - cmyk "CMYK Color" "CMYK 颜色"
+      - lab "Lab Color" "Lab 颜色"
+      - multichannel "Multichannel" "多通道"
+    choice depth "Bit Depth" "位深度"
+      - 8 "8 Bits/Channel" "8 位/通道"
+      - 16 "16 Bits/Channel" "16 位/通道"
+      - 32 "32 Bits/Channel" "32 位/通道"
+    choice fill "Fill" "填色"
+      - background "Background Color" "背景色"
+      - white "White" "白色"
+      - black "Black" "黑色"
+      - transparent "Transparent" "透明"
+      - custom "Custom" "自定"
+  fold "Rulers & Grids" "标尺和网格"
+    row
+      toggle rulers "Rulers" "标尺" icon=ruler
+      toggle grid "Grid" "网格" icon=TransparencyGrid
+      choice ruler_units "Units" "单位" bare
+        - px "Pixels" "像素"
+        - in "Inches" "英寸"
+        - cm "Centimeters" "厘米"
+        - mm "Millimeters" "毫米"
+        - pt "Points" "点"
+        - pc "Picas" "派卡"
+        - percent "Percent" "百分比"
+  fold "Guides" "参考线"
+    row
+      toggle guides "View Guides" "查看参考线" icon=Guides
+      toggle lock_guides "Lock Guides" "锁定参考线" icon=Lock
+      toggle smart_guides "Smart Guides" "智能参考线" icon=SnapEdges
+  fold "Quick Actions" "快速操作"
+    row
+      button image_size "Image Size" "图像大小" opens=ps.image_size
+      button crop "Crop" "裁剪"
+    row
+      button trim "Trim" "裁切" opens=ps.trim
+      button rotate "Rotate" "旋转"
+
+panel ps.adjustments "Adjustments" "调整"
+  menu
+    item auto_parameter "Auto-Select Parameter" "自动选择参数"
+    line
+    item add_vibrance "Color and Vibrance" "颜色和自然饱和度"
+    item add_clarity "Clarity and Dehaze" "清晰度和去除薄雾"
+    item add_grain "Grain" "颗粒"
+    line
+    item add_brightness "Brightness/Contrast" "亮度/对比度"
+    item add_levels "Levels" "色阶"
+    item add_curves "Curves" "曲线"
+    item add_exposure "Exposure" "曝光度"
+    line
+    item add_hue "Hue/Saturation" "色相/饱和度"
+    item add_balance "Color Balance" "色彩平衡"
+    item add_black_white "Black & White" "黑白"
+    item add_photo_filter "Photo Filter" "照片滤镜"
+    item add_mixer "Channel Mixer" "通道混合器"
+    item add_lookup "Color Lookup" "颜色查找"
+    item add_selective "Selective Color" "可选颜色"
+    line
+    item add_invert "Invert" "反相"
+    item add_posterize "Posterize" "色调分离"
+    item add_threshold "Threshold" "阈值"
+    item add_gradient_map "Gradient Map" "渐变映射"
+    line
+    item thumb_small "Small Thumbnail" "小缩览图"
+    item thumb_medium "Medium Thumbnail" "中缩览图"
+    item thumb_large "Large Thumbnail" "大缩览图"
+    item list_small "Small List" "小列表"
+    item list_large "Large List" "大列表"
+    line
+    item add_mask "Add Mask by Default" "默认情况下添加蒙版"
+    item clip_to_layer "Clip to Layer" "剪切到图层"
+    line
+    item append_defaults "Append Default Presets" "附加默认预设"
+    item import_presets "Import Presets..." "导入预设..."
+    item export_presets "Export All Custom Presets..." "导出所有自定义预设..."
+    line
+    item always_names "Always Show Names" "始终显示名称"
+    line
+    item view_modern "Modern View" "现代视图"
+    item view_classic "Classic View" "经典视图"
+  fold "Adjustments Presets" "调整预设"
+    own presets "Presets" "预设" high=120
+  fold "Your Presets" "您的预设"
+    own own_presets "Your Presets" "您的预设" high=60
+  fold "Single Adjustments" "单一调整"
+    row
+      button add_vibrance "Color and Vibrance" "颜色和自然饱和度"
+      button add_clarity "Clarity and Dehaze" "清晰度和去除薄雾"
+    row
+      button add_grain "Grain" "颗粒"
+      button add_brightness "Brightness/Contrast" "亮度/对比度"
+    row
+      button add_levels "Levels" "色阶"
+      button add_curves "Curves" "曲线"
+      button add_exposure "Exposure" "曝光度"
+    row
+      button add_hue "Hue/Saturation" "色相/饱和度"
+      button add_balance "Color Balance" "色彩平衡"
+    row
+      button add_black_white "Black & White" "黑白"
+      button add_photo_filter "Photo Filter" "照片滤镜"
+    row
+      button add_mixer "Channel Mixer" "通道混合器"
+      button add_lookup "Color Lookup" "颜色查找"
+    row
+      button add_invert "Invert" "反相"
+      button add_posterize "Posterize" "色调分离"
+      button add_threshold "Threshold" "阈值"
+    row
+      button add_gradient_map "Gradient Map" "渐变映射"
+      button add_selective "Selective Color" "可选颜色"
+
+panel ps.notes "Notes" "注释"
+  text author "Author" "作者"
+  own text "Note" "注释内容" high=0
+  row
+    button previous_note "Select previous note" "选择上一个注释" icon=TriangleLeft bare
+    button next_note "Select next note" "选择下一个注释" icon=TriangleRight bare
+    space
+    button delete_note "Delete note" "删除注释" icon=Trash bare
+
+panel ps.navigator "Navigator" "导航器"
+  menu
+    item navigator_options "Panel Options..." "面板选项..." opens=ps.navigator_options
+  own picture "Navigator" "导航器" high=0
+  row
+    number zoom "Zoom" "缩放" 0.2..12800 in=percent decimals=2 slider bare
+
+panel ps.info "Info" "信息"
+  menu
+    item info_options "Panel Options..." "面板选项..." opens=ps.info_options
+    item color_samplers "Color Samplers" "颜色取样器"
+  own values "Info" "信息" high=0
+
+panel ps.histogram "Histogram" "直方图"
+  menu
+    item uncached "Uncached Refresh" "不使用高速缓存的刷新"
+    line
+    item view_compact "Compact View" "紧凑视图"
+    item view_expanded "Expanded View" "扩展视图"
+    item view_channels "All Channels View" "全部通道视图"
+    line
+    item statistics "Show Statistics" "显示统计数据"
+    item in_color "Show Channels in Color" "用原色显示通道"
+  choice channel "Channel:" "通道："
+    - rgb "RGB" "RGB"
+    - red "Red" "红"
+    - green "Green" "绿"
+    - blue "Blue" "蓝"
+    - luminosity "Luminosity" "明度"
+    - colors "Colors" "颜色"
+  own graph "Histogram" "直方图" high=110
+
+panel ps.measurement_log "Measurement Log" "测量记录"
+  menu
+    menu set_scale "Set Measurement Scale" "设置测量比例"
+      item scale_default "Default" "默认值"
+      item scale_custom "Custom..." "自定..." opens=ps.measurement_scale
+    menu data_points "Select Data Points" "选择数据点"
+      item data_points_custom "Custom..." "自定..."
+    item record "Record Measurements" "记录测量"
+    line
+    item select_all "Select All" "全选"
+    item select_none "Deselect All" "全部取消选择"
+    item export "Export Selected..." "导出所选测量..."
+    item delete "Delete Selected" "删除所选测量"
+    line
+    item show_automatically "Show Panel Automatically" "自动显示面板"
+  row
+    button record "Record Measurements" "记录测量"
+    space
+    button select_all "Select All" "全选" icon=Checkmark bare
+    button export "Export" "导出" icon=Launch bare
+    button delete "Delete" "删除" icon=Trash bare
+  own rows "Measurements" "测量记录" high=0
+
+panel ps.timeline "Timeline" "时间轴"
+  menu
+    menu go_to "Go to" "转到"
+      item go_time "Time..." "时间..."
+      item go_next "Next Frame" "下一帧"
+      item go_previous "Previous Frame" "上一帧"
+      item go_first "First Frame" "第一帧"
+      item go_last "Last Frame" "最后一帧"
+      item go_work_start "Beginning of Work Area" "工作区域开头"
+      item go_work_end "End of Work Area" "工作区域结尾"
+    line
+    item split "Split at Playhead" "在播放头处拆分"
+    menu move_trim "Move & Trim" "移动和裁切"
+    menu convert_frames "Convert Frames" "转换帧"
+    menu work_area "Work Area" "工作区域"
+    item delete_timeline "Delete Timeline" "删除时间轴"
+    line
+    menu keyframes "Keyframes" "关键帧"
+    menu comments "Comments" "注释"
+    line
+    item loop "Loop Playback" "循环播放"
+    item skip_frames "Allow Frame Skipping" "允许跳帧"
+    line
+    menu show "Show" "显示"
+    item timeline_keys "Enable Timeline Shortcut Keys" "启用时间轴快捷键"
+    item auto_group "Enable Auto-Grouping of Clips" "启用剪辑的自动编组"
+    item onion_skins "Enable Onion Skins" "启用洋葱皮"
+    item onion_settings "Onion Skin Settings..." "洋葱皮设置..."
+    item frame_rate "Set Timeline Frame Rate..." "设置时间轴帧速率..." opens=ps.timeline_frame_rate
+    item timeline_options "Panel Options..." "面板选项..."
+    line
+    item render_video "Render Video..." "渲染视频..." opens=ps.render_video
+  row
+    button first_frame "Go to first frame" "转到第一帧" icon=FirstFrame bare
+    button previous_frame "Go to previous frame" "转到上一帧" icon=PrevFrame bare
+    button play "Play" "播放" icon=Play bare
+    button next_frame "Go to next frame" "转到下一帧" icon=NextFrame bare
+    toggle mute "Mute Audio Playback" "关闭视频组中的音频播放" icon=Speaker
+    button settings "Set playback options" "设置回放选项" icon=Settings bare
+    button split "Split at Playhead" "在播放头处拆分" icon=slice bare
+    button transition "Select a transition to apply" "选择过渡效果并拖动以应用" icon=grad_linear bare
+    space
+    button create_video "Create Video Timeline" "创建视频时间轴"
+    button create_frames "Create Frame Animation" "创建帧动画"
+  own tracks "Timeline" "时间轴" high=0

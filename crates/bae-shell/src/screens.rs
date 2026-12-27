@@ -275,8 +275,11 @@ impl<'a> Tour<'a> {
                 continue;
             }
             scene.workspace.show_settings(Some(page.id));
-            self.window(app, scene);
-            self.keep(PREFERENCES, page.id, page.title, lang)?;
+            // (Not one this program leaves out.)
+            if scene.workspace.preferences_page() == page.id {
+                self.window(app, scene);
+                self.keep(PREFERENCES, page.id, page.title, lang)?;
+            }
             self.close(app, scene);
         }
         Ok(())

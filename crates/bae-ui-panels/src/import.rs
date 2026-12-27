@@ -117,7 +117,7 @@ mod tests {
         std::fs::write(path("more/also.csv"), "a\n1\n").unwrap();
         let files = ["cube.obj", "list.csv", "notes.xyz", "more"].map(path);
         let into = PrimPath::new("/day").unwrap();
-        let library = crate::media_library::own();
+        let library = bae_import::own_library();
         let done = read(&files, Some(&into), &ImportDefaults::default(), &library);
         assert_eq!(done.len(), 2, "{done:?}");
         assert_eq!(done[0].id, "item.import");

@@ -226,6 +226,7 @@ const ZH: &[(&str, &str)] = &[
     ("BAE Project", "BAE 项目"),
     ("BAI Project", "BAI 项目"),
     ("BPR Project", "BPR 项目"),
+    ("BPS Project", "BPS 项目"),
     // Windows Explorer: the default verb of `.bae` project folders.
     ("Open in BAE", "用 BAE 打开"),
     ("BAE Package", "BAE 打包项目"),

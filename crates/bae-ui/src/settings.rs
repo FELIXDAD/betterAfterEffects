@@ -371,6 +371,8 @@ pub struct SettingsDialog {
     chosen: Option<(&'static str, usize)>,
     /// Host buttons for the row chosen.
     row_buttons: &'static [&'static str],
+    /// Pages this program has nothing for.
+    left_out: Vec<&'static str>,
     /// The UI language when the window opened and the Language value shown: a
     /// new choice switches the UI at once, Cancel switches it back.
     lang_at_open: Option<(crate::i18n::Lang, String)>,
@@ -460,6 +462,22 @@ impl SettingsDialog {
         self
     }
 
+    /// Leaves out the page `id`: this program has nothing for it.
+    pub fn without_page(mut self, id: &'static str) -> Self {
+        self.left_out.push(id);
+        self
+    }
+
+    fn has_page(&self, at: usize) -> bool {
+        !self.left_out.contains(&PAGES[at].id)
+    }
+
+    /// The page `steps` after the one shown, from the last on to the first.
+    fn next_page(&self, steps: usize) -> usize {
+        let mut after = (1..=PAGES.len()).map(|n| (self.page + n * steps) % PAGES.len());
+        after.find(|at| self.has_page(*at)).unwrap_or(0)
+    }
+
     pub fn with_cache_root(mut self, root: Option<std::path::PathBuf>) -> Self {
         self.cache_root = root;
         self
@@ -482,6 +500,7 @@ impl SettingsDialog {
     pub fn open(&mut self, page: Option<&str>, current: &Preferences) {
         self.page = page
             .and_then(|id| PAGES.iter().position(|p| p.id == id))
+            .filter(|at| self.has_page(*at))
             .unwrap_or(0);
         self.draft = current.clone();
         if let Some(total) = self.installed_ram {
@@ -695,12 +714,11 @@ impl SettingsDialog {
             dialog::pill_width(&mut buttons, text, text == texts[0], true, button_w).clicked()
         });
         // Previous / Next wrap around and are never disabled (AE 26).
-        let n = PAGES.len();
         match clicked.iter().position(|c| *c) {
             Some(0) => outcome = Outcome::Ok(self.draft.clone()),
             Some(1) => outcome = Outcome::Cancel,
-            Some(2) => self.page = (self.page + n - 1) % n,
-            Some(3) => self.page = (self.page + 1) % n,
+            Some(2) => self.page = self.next_page(PAGES.len() - 1),
+            Some(3) => self.page = self.next_page(1),
             _ => {}
         }
         outcome
@@ -708,6 +726,9 @@ impl SettingsDialog {
 
     fn page_list(&mut self, ui: &mut Ui) {
         for (i, page) in PAGES.iter().enumerate() {
+            if !self.has_page(i) {
+                continue;
+            }
             let selected = i == self.page;
             let size = vec2(ui.available_width(), LIST_ROW);
             let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());

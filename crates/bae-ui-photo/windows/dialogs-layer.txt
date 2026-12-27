@@ -1,0 +1,1165 @@
+# Layers. First values and units as Photoshop 27.3.1 has them (docs/reference/ps/interaction). Not
+# measured: how far a number goes (as the handbook says) and what a menu has beside what it is at
+# first.
+
+dialog ps.new_layer "New Layer" "新建图层" runs=photo.new_layer wide=590
+  # It is called "Layer" and the next number.
+  text name "Name:" "名称："
+  check clip "Use Previous Layer to Create Clipping Mask" "使用前一图层创建剪贴蒙版"
+  choice color "Color:" "颜色："
+    - none "None" "无"
+    - red "Red" "红色"
+    - orange "Orange" "橙色"
+    - yellow "Yellow" "黄色"
+    - green "Green" "绿色"
+    - blue "Blue" "蓝色"
+    - violet "Violet" "紫色"
+    - gray "Gray" "灰色"
+  row
+    choice mode "Mode:" "模式："
+      - normal "Normal" "正常"
+      - dissolve "Dissolve" "溶解"
+      line
+      - darken "Darken" "变暗"
+      - multiply "Multiply" "正片叠底"
+      - color_burn "Color Burn" "颜色加深"
+      - linear_burn "Linear Burn" "线性加深"
+      - darker_color "Darker Color" "深色"
+      line
+      - lighten "Lighten" "变亮"
+      - screen "Screen" "滤色"
+      - color_dodge "Color Dodge" "颜色减淡"
+      - linear_dodge "Linear Dodge (Add)" "线性减淡（添加）"
+      - lighter_color "Lighter Color" "浅色"
+      line
+      - overlay "Overlay" "叠加"
+      - soft_light "Soft Light" "柔光"
+      - hard_light "Hard Light" "强光"
+      - vivid_light "Vivid Light" "亮光"
+      - linear_light "Linear Light" "线性光"
+      - pin_light "Pin Light" "点光"
+      - hard_mix "Hard Mix" "实色混合"
+      line
+      - difference "Difference" "差值"
+      - exclusion "Exclusion" "排除"
+      - subtract "Subtract" "减去"
+      - divide "Divide" "划分"
+      line
+      - hue "Hue" "色相"
+      - saturation "Saturation" "饱和度"
+      - color "Color" "颜色"
+      - luminosity "Luminosity" "明度"
+    number opacity "Opacity:" "不透明度：" 0..100 in=percent is=100
+  # The name says which color, once a mode is chosen that has a neutral one.
+  check neutral "Fill with neutral color" "填充中性色" when=mode:darken|multiply|color_burn|linear_burn|lighten|screen|color_dodge|linear_dodge|overlay|soft_light|hard_light|vivid_light|linear_light|pin_light
+
+dialog ps.new_adjustment "New Layer" "新建填充或调整图层" runs=photo.new_adjustment wide=540
+  text name "Name:" "名称："
+  check clip "Use Previous Layer to Create Clipping Mask" "使用前一图层创建剪贴蒙版"
+  choice color "Color:" "颜色："
+    - none "None" "无"
+    - red "Red" "红色"
+    - orange "Orange" "橙色"
+    - yellow "Yellow" "黄色"
+    - green "Green" "绿色"
+    - blue "Blue" "蓝色"
+    - violet "Violet" "紫色"
+    - gray "Gray" "灰色"
+  row
+    choice mode "Mode:" "模式："
+      - normal "Normal" "正常"
+      - dissolve "Dissolve" "溶解"
+      line
+      - darken "Darken" "变暗"
+      - multiply "Multiply" "正片叠底"
+      - color_burn "Color Burn" "颜色加深"
+      - linear_burn "Linear Burn" "线性加深"
+      - darker_color "Darker Color" "深色"
+      line
+      - lighten "Lighten" "变亮"
+      - screen "Screen" "滤色"
+      - color_dodge "Color Dodge" "颜色减淡"
+      - linear_dodge "Linear Dodge (Add)" "线性减淡（添加）"
+      - lighter_color "Lighter Color" "浅色"
+      line
+      - overlay "Overlay" "叠加"
+      - soft_light "Soft Light" "柔光"
+      - hard_light "Hard Light" "强光"
+      - vivid_light "Vivid Light" "亮光"
+      - linear_light "Linear Light" "线性光"
+      - pin_light "Pin Light" "点光"
+      - hard_mix "Hard Mix" "实色混合"
+      line
+      - difference "Difference" "差值"
+      - exclusion "Exclusion" "排除"
+      - subtract "Subtract" "减去"
+      - divide "Divide" "划分"
+      line
+      - hue "Hue" "色相"
+      - saturation "Saturation" "饱和度"
+      - color "Color" "颜色"
+      - luminosity "Luminosity" "明度"
+    number opacity "Opacity:" "不透明度：" 0..100 in=percent is=100
+
+dialog ps.layer_from_background "New Layer" "背景图层" runs=photo.layer_from_background wide=540
+  text name "Name:" "名称："
+  check clip "Use Previous Layer to Create Clipping Mask" "使用前一图层创建剪贴蒙版"
+  choice color "Color:" "颜色："
+    - none "None" "无"
+    - red "Red" "红色"
+    - orange "Orange" "橙色"
+    - yellow "Yellow" "黄色"
+    - green "Green" "绿色"
+    - blue "Blue" "蓝色"
+    - violet "Violet" "紫色"
+    - gray "Gray" "灰色"
+  row
+    choice mode "Mode:" "模式："
+      - normal "Normal" "正常"
+      - dissolve "Dissolve" "溶解"
+      line
+      - darken "Darken" "变暗"
+      - multiply "Multiply" "正片叠底"
+      - color_burn "Color Burn" "颜色加深"
+      - linear_burn "Linear Burn" "线性加深"
+      - darker_color "Darker Color" "深色"
+      line
+      - lighten "Lighten" "变亮"
+      - screen "Screen" "滤色"
+      - color_dodge "Color Dodge" "颜色减淡"
+      - linear_dodge "Linear Dodge (Add)" "线性减淡（添加）"
+      - lighter_color "Lighter Color" "浅色"
+      line
+      - overlay "Overlay" "叠加"
+      - soft_light "Soft Light" "柔光"
+      - hard_light "Hard Light" "强光"
+      - vivid_light "Vivid Light" "亮光"
+      - linear_light "Linear Light" "线性光"
+      - pin_light "Pin Light" "点光"
+      - hard_mix "Hard Mix" "实色混合"
+      line
+      - difference "Difference" "差值"
+      - exclusion "Exclusion" "排除"
+      - subtract "Subtract" "减去"
+      - divide "Divide" "划分"
+      line
+      - hue "Hue" "色相"
+      - saturation "Saturation" "饱和度"
+      - color "Color" "颜色"
+      - luminosity "Luminosity" "明度"
+    number opacity "Opacity:" "不透明度：" 0..100 in=percent is=100
+
+dialog ps.new_group "New Group" "新建组" runs=photo.new_group wide=590
+  # It is called "Group" and the next number.
+  text name "Name:" "名称："
+  choice color "Color:" "颜色："
+    - none "None" "无"
+    - red "Red" "红色"
+    - orange "Orange" "橙色"
+    - yellow "Yellow" "黄色"
+    - green "Green" "绿色"
+    - blue "Blue" "蓝色"
+    - violet "Violet" "紫色"
+    - gray "Gray" "灰色"
+  row
+    choice mode "Mode:" "模式："
+      - pass_through "Pass Through" "穿透"
+      line
+      - normal "Normal" "正常"
+      - dissolve "Dissolve" "溶解"
+      line
+      - darken "Darken" "变暗"
+      - multiply "Multiply" "正片叠底"
+      - color_burn "Color Burn" "颜色加深"
+      - linear_burn "Linear Burn" "线性加深"
+      - darker_color "Darker Color" "深色"
+      line
+      - lighten "Lighten" "变亮"
+      - screen "Screen" "滤色"
+      - color_dodge "Color Dodge" "颜色减淡"
+      - linear_dodge "Linear Dodge (Add)" "线性减淡（添加）"
+      - lighter_color "Lighter Color" "浅色"
+      line
+      - overlay "Overlay" "叠加"
+      - soft_light "Soft Light" "柔光"
+      - hard_light "Hard Light" "强光"
+      - vivid_light "Vivid Light" "亮光"
+      - linear_light "Linear Light" "线性光"
+      - pin_light "Pin Light" "点光"
+      - hard_mix "Hard Mix" "实色混合"
+      line
+      - difference "Difference" "差值"
+      - exclusion "Exclusion" "排除"
+      - subtract "Subtract" "减去"
+      - divide "Divide" "划分"
+      line
+      - hue "Hue" "色相"
+      - saturation "Saturation" "饱和度"
+      - color "Color" "颜色"
+      - luminosity "Luminosity" "明度"
+    number opacity "Opacity:" "不透明度：" 0..100 in=percent is=100
+
+dialog ps.group_from_layers "New Group from Layers" "从图层建立组" runs=photo.group_layers wide=590
+  text name "Name:" "名称："
+  choice color "Color:" "颜色："
+    - none "None" "无"
+    - red "Red" "红色"
+    - orange "Orange" "橙色"
+    - yellow "Yellow" "黄色"
+    - green "Green" "绿色"
+    - blue "Blue" "蓝色"
+    - violet "Violet" "紫色"
+    - gray "Gray" "灰色"
+  row
+    choice mode "Mode:" "模式："
+      - pass_through "Pass Through" "穿透"
+      line
+      - normal "Normal" "正常"
+      - dissolve "Dissolve" "溶解"
+      line
+      - darken "Darken" "变暗"
+      - multiply "Multiply" "正片叠底"
+      - color_burn "Color Burn" "颜色加深"
+      - linear_burn "Linear Burn" "线性加深"
+      - darker_color "Darker Color" "深色"
+      line
+      - lighten "Lighten" "变亮"
+      - screen "Screen" "滤色"
+      - color_dodge "Color Dodge" "颜色减淡"
+      - linear_dodge "Linear Dodge (Add)" "线性减淡（添加）"
+      - lighter_color "Lighter Color" "浅色"
+      line
+      - overlay "Overlay" "叠加"
+      - soft_light "Soft Light" "柔光"
+      - hard_light "Hard Light" "强光"
+      - vivid_light "Vivid Light" "亮光"
+      - linear_light "Linear Light" "线性光"
+      - pin_light "Pin Light" "点光"
+      - hard_mix "Hard Mix" "实色混合"
+      line
+      - difference "Difference" "差值"
+      - exclusion "Exclusion" "排除"
+      - subtract "Subtract" "减去"
+      - divide "Divide" "划分"
+      line
+      - hue "Hue" "色相"
+      - saturation "Saturation" "饱和度"
+      - color "Color" "颜色"
+      - luminosity "Luminosity" "明度"
+    number opacity "Opacity:" "不透明度：" 0..100 in=percent is=100
+
+dialog ps.new_artboard "New Artboard" "新建画板" runs=photo.new_artboard wide=350
+  text name "Name:" "名称："
+  choice preset "Set Artboard to Preset:" "将画板设置为预设："
+    - custom "Custom" "自定"
+    line
+    - web1920 "Web 1920" "Web 1920"
+    - web1366 "Web 1366" "Web 1366"
+    - web1280 "Web 1280" "Web 1280"
+    - phone "Phone 1080 x 1920" "手机 1080 x 1920"
+    - tablet "Tablet 1536 x 2048" "平板电脑 1536 x 2048"
+    - hd "HD 1920 x 1080" "HD 1920 x 1080"
+    - 4k "4K UHD 3840 x 2160" "4K UHD 3840 x 2160"
+    - a4 "A4" "A4"
+  row
+    number width "Width:" "宽度：" 1..300000 in=px is=1280
+    number height "Height:" "高度：" 1..300000 in=px is=900
+
+dialog ps.artboard_from_layers "New Artboard from Layers" "从图层新建画板" runs=photo.artboard_from_layers wide=350
+  text name "Name:" "名称："
+  choice preset "Set Artboard to Preset:" "将画板设置为预设："
+    - custom "Custom" "自定"
+    line
+    - web1920 "Web 1920" "Web 1920"
+    - web1366 "Web 1366" "Web 1366"
+    - web1280 "Web 1280" "Web 1280"
+    - phone "Phone 1080 x 1920" "手机 1080 x 1920"
+    - tablet "Tablet 1536 x 2048" "平板电脑 1536 x 2048"
+    - hd "HD 1920 x 1080" "HD 1920 x 1080"
+    - 4k "4K UHD 3840 x 2160" "4K UHD 3840 x 2160"
+    - a4 "A4" "A4"
+  row
+    number width "Width:" "宽度：" 1..300000 in=px is=1280
+    number height "Height:" "高度：" 1..300000 in=px is=900
+
+dialog ps.frame_from_layers "New Frame from Layers" "将图框添加到图层" runs=photo.frame_from_layers wide=350
+  text name "Name:" "名称："
+  row
+    number width "Width:" "宽度：" 1..300000 in=px is=1280
+    number height "Height:" "高度：" 1..300000 in=px is=900
+
+dialog ps.duplicate_layer "Duplicate Layer" "复制图层" runs=photo.duplicate_layers wide=400
+  note what "Duplicate:" "复制："
+  # It is called after the layer, with "copy".
+  text name "As:" "为："
+  group "Destination" "目标"
+    # Of what is open.
+    choice document "Document:" "文档："
+      - current "This image" "当前图像"
+      - new "New" "新建"
+    choice artboard "Artboard:" "画板："
+      - canvas "Canvas" "画布"
+    text new_name "Name:" "名称：" when=document:new
+
+dialog ps.rename_layer "Rename Layer" "重命名图层" runs=photo.rename_layer wide=320
+  text name "Name:" "名称："
+
+dialog ps.global_light "Global Light" "全局光" runs=photo.set_global_light preview wide=250
+  row
+    own dial "Angle" "角度盘" high=60 wide=60
+    column
+      number angle "Angle:" "角度：" -180..180 in=angle is=90
+      number altitude "Altitude:" "高度：" 0..90 in=angle is=30
+
+dialog ps.scale_effects "Scale Layer Effects" "缩放图层效果" runs=photo.scale_effects preview wide=240
+  number scale "Scale:" "缩放：" 1..1000 in=percent is=100 slider
+
+dialog ps.fill_gradient "Gradient Fill" "渐变填充" runs=photo.new_gradient_fill wide=320
+  row "Gradient:" "渐变："
+    own gradient "Gradient" "渐变" high=22
+    button edit "Edit..." "编辑..." opens=ps.gradient_editor
+  choice style "Style:" "样式："
+    - linear "Linear" "线性"
+    - radial "Radial" "径向"
+    - angle "Angle" "角度"
+    - reflected "Reflected" "对称的"
+    - diamond "Diamond" "菱形"
+  number angle "Angle:" "角度：" -360..360 in=angle is=90
+  number scale "Scale:" "缩放：" 1..1000 in=percent is=100 slider
+  row
+    check reverse "Reverse" "反向"
+    check dither "Dither" "仿色"
+  check align "Align with layer" "与图层对齐" is=on
+  row
+    button reset_alignment "Reset Alignment" "重置对齐"
+    button fit "Fit to Document" "适合文档"
+  choice method "Method:" "方法："
+    - perceptual "Perceptual" "可感知"
+    - linear "Linear" "线性"
+    - classic "Classic" "古典"
+    - smooth "Smooth" "平滑"
+    - stripes "Stripes" "条纹"
+
+dialog ps.fill_pattern "Pattern Fill" "图案填充" runs=photo.new_pattern_fill wide=390
+  row
+    own pattern "Pattern" "图案" high=70 wide=80
+    column
+      number angle "Angle:" "角度：" -360..360 in=angle is=0
+      number scale "Scale:" "缩放：" 1..1000 in=percent is=100 slider
+      check link "Link with Layer" "与图层链接" is=on
+      button snap "Snap to Origin" "贴紧原点"
+
+dialog ps.layer_style "Layer Style" "图层样式" runs=photo.set_layer_style preview wide=790
+  text name "Name:" "名称："
+  tabs page wide=190
+    tab "Styles" "样式"
+      own styles "Styles" "样式" high=380
+      row
+        button new_style "New Style..." "新建样式..." opens=ps.new_style
+    tab "Blending Options" "混合选项"
+      group "General Blending" "常规混合"
+        choice mode "Blend Mode:" "混合模式："
+          - pass_through "Pass Through" "穿透"
+          line
+          - normal "Normal" "正常"
+          - dissolve "Dissolve" "溶解"
+          line
+          - darken "Darken" "变暗"
+          - multiply "Multiply" "正片叠底"
+          - color_burn "Color Burn" "颜色加深"
+          - linear_burn "Linear Burn" "线性加深"
+          - darker_color "Darker Color" "深色"
+          line
+          - lighten "Lighten" "变亮"
+          - screen "Screen" "滤色"
+          - color_dodge "Color Dodge" "颜色减淡"
+          - linear_dodge "Linear Dodge (Add)" "线性减淡（添加）"
+          - lighter_color "Lighter Color" "浅色"
+          line
+          - overlay "Overlay" "叠加"
+          - soft_light "Soft Light" "柔光"
+          - hard_light "Hard Light" "强光"
+          - vivid_light "Vivid Light" "亮光"
+          - linear_light "Linear Light" "线性光"
+          - pin_light "Pin Light" "点光"
+          - hard_mix "Hard Mix" "实色混合"
+          line
+          - difference "Difference" "差值"
+          - exclusion "Exclusion" "排除"
+          - subtract "Subtract" "减去"
+          - divide "Divide" "划分"
+          line
+          - hue "Hue" "色相"
+          - saturation "Saturation" "饱和度"
+          - color "Color" "颜色"
+          - luminosity "Luminosity" "明度"
+        number opacity "Opacity:" "不透明度：" 0..100 in=percent is=100 slider
+      group "Advanced Blending" "高级混合"
+        number fill "Fill Opacity:" "填充不透明度：" 0..100 in=percent is=100 slider
+        row "Channels:" "通道："
+          check red "R" "R" is=on
+          check green "G" "G" is=on
+          check blue "B" "B" is=on
+        choice knockout "Knockout:" "挖空："
+          - none "None" "无"
+          - shallow "Shallow" "浅"
+          - deep "Deep" "深"
+        check interior "Blend Interior Effects as Group" "将内部效果混合成组"
+        check clipped "Blend Clipped Layers as Group" "将剪贴图层混合成组" is=on
+        check shapes "Transparency Shapes Layer" "透明形状图层" is=on
+        check mask_hides "Layer Mask Hides Effects" "图层蒙版隐藏效果"
+        check vector_hides "Vector Mask Hides Effects" "矢量蒙版隐藏效果"
+      group "Blend If" "混合颜色带"
+        choice blend_if "Blend If:" "混合颜色带："
+          - gray "Gray" "灰色"
+          - red "Red" "红"
+          - green "Green" "绿"
+          - blue "Blue" "蓝"
+        # From 0 to 255 each, and each end can be split.
+        own this_layer "This Layer:" "当前图层：" high=34
+        own underlying "Underlying Layer:" "下一图层：" high=34
+    tab "Bevel & Emboss" "斜面和浮雕" check=bevel
+      group "Structure" "结构"
+        choice bevel_style "Style:" "样式：" is=inner
+          - outer "Outer Bevel" "外斜面"
+          - inner "Inner Bevel" "内斜面"
+          - emboss "Emboss" "浮雕效果"
+          - pillow "Pillow Emboss" "枕状浮雕"
+          - stroke "Stroke Emboss" "描边浮雕"
+        choice bevel_technique "Technique:" "方法："
+          - smooth "Smooth" "平滑"
+          - hard "Chisel Hard" "雕刻清晰"
+          - soft "Chisel Soft" "雕刻柔和"
+        number bevel_depth "Depth:" "深度：" 1..1000 in=percent is=100 slider
+        radio bevel_direction "Direction:" "方向："
+          - up "Up" "上"
+          - down "Down" "下"
+        number bevel_size "Size:" "大小：" 0..250 in=px is=7 slider
+        number bevel_soften "Soften:" "软化：" 0..16 in=px is=0 slider
+      group "Shading" "阴影"
+        number bevel_angle "Angle:" "角度：" -180..180 in=angle is=90
+        check bevel_global "Use Global Light" "使用全局光" is=on
+        number bevel_altitude "Altitude:" "高度：" 0..90 in=angle is=30
+        row "Gloss Contour:" "光泽等高线："
+          own bevel_gloss "Gloss Contour" "光泽等高线" high=34 wide=48
+          check bevel_smooth "Anti-aliased" "消除锯齿"
+        row "Highlight Mode:" "高光模式："
+          choice bevel_light_mode "Highlight Mode" "高光模式" bare is=screen
+            - normal "Normal" "正常"
+            - dissolve "Dissolve" "溶解"
+            line
+            - darken "Darken" "变暗"
+            - multiply "Multiply" "正片叠底"
+            - color_burn "Color Burn" "颜色加深"
+            - linear_burn "Linear Burn" "线性加深"
+            - darker_color "Darker Color" "深色"
+            line
+            - lighten "Lighten" "变亮"
+            - screen "Screen" "滤色"
+            - color_dodge "Color Dodge" "颜色减淡"
+            - linear_dodge "Linear Dodge (Add)" "线性减淡（添加）"
+            - lighter_color "Lighter Color" "浅色"
+            line
+            - overlay "Overlay" "叠加"
+            - soft_light "Soft Light" "柔光"
+            - hard_light "Hard Light" "强光"
+            - vivid_light "Vivid Light" "亮光"
+            - linear_light "Linear Light" "线性光"
+            - pin_light "Pin Light" "点光"
+            - hard_mix "Hard Mix" "实色混合"
+            line
+            - difference "Difference" "差值"
+            - exclusion "Exclusion" "排除"
+            - subtract "Subtract" "减去"
+            - divide "Divide" "划分"
+            line
+            - hue "Hue" "色相"
+            - saturation "Saturation" "饱和度"
+            - color "Color" "颜色"
+            - luminosity "Luminosity" "明度"
+          color bevel_light "Color" "高光颜色" bare is=#FFFFFF
+        number bevel_light_opacity "Opacity:" "高光不透明度：" 0..100 in=percent is=50 slider
+        row "Shadow Mode:" "阴影模式："
+          choice bevel_shadow_mode "Shadow Mode" "阴影模式" bare is=multiply
+            - normal "Normal" "正常"
+            - dissolve "Dissolve" "溶解"
+            line
+            - darken "Darken" "变暗"
+            - multiply "Multiply" "正片叠底"
+            - color_burn "Color Burn" "颜色加深"
+            - linear_burn "Linear Burn" "线性加深"
+            - darker_color "Darker Color" "深色"
+            line
+            - lighten "Lighten" "变亮"
+            - screen "Screen" "滤色"
+            - color_dodge "Color Dodge" "颜色减淡"
+            - linear_dodge "Linear Dodge (Add)" "线性减淡（添加）"
+            - lighter_color "Lighter Color" "浅色"
+            line
+            - overlay "Overlay" "叠加"
+            - soft_light "Soft Light" "柔光"
+            - hard_light "Hard Light" "强光"
+            - vivid_light "Vivid Light" "亮光"
+            - linear_light "Linear Light" "线性光"
+            - pin_light "Pin Light" "点光"
+            - hard_mix "Hard Mix" "实色混合"
+            line
+            - difference "Difference" "差值"
+            - exclusion "Exclusion" "排除"
+            - subtract "Subtract" "减去"
+            - divide "Divide" "划分"
+            line
+            - hue "Hue" "色相"
+            - saturation "Saturation" "饱和度"
+            - color "Color" "颜色"
+            - luminosity "Luminosity" "明度"
+          color bevel_shadow "Color" "阴影颜色" bare
+        number bevel_shadow_opacity "Opacity:" "阴影不透明度：" 0..100 in=percent is=50 slider
+      row
+        button bevel_default "Make Default" "设置为默认值"
+        button bevel_reset "Reset to Default" "复位为默认值"
+    tab "Contour" "等高线" check=contour
+      group "Elements" "图素"
+        row "Contour:" "等高线："
+          own contour_curve "Contour" "等高线" high=34 wide=48
+          check contour_smooth "Anti-aliased" "消除锯齿"
+        number contour_range "Range:" "范围：" 1..100 in=percent is=50 slider
+    tab "Texture" "纹理" check=texture
+      group "Elements" "图素"
+        row "Pattern:" "图案："
+          own texture_pattern "Pattern" "图案" high=50 wide=60
+          button texture_snap "Snap to Origin" "贴紧原点"
+        number texture_scale "Scale:" "缩放：" 1..1000 in=percent is=100 slider
+        number texture_depth "Depth:" "深度：" -1000..1000 in=percent is=100 slider
+        check texture_invert "Invert" "反相"
+        check texture_link "Link with Layer" "与图层链接" is=on
+    tab "Stroke" "描边" check=stroke
+      group "Structure" "结构"
+        # Newer versions set how thick it is at first by how large the document is.
+        number stroke_size "Size:" "大小：" 1..250 in=px is=1 slider
+        choice stroke_position "Position:" "位置："
+          - outside "Outside" "外部"
+          - inside "Inside" "内部"
+          - center "Center" "居中"
+        choice stroke_mode "Blend Mode:" "混合模式："
+          - normal "Normal" "正常"
+          - dissolve "Dissolve" "溶解"
+          line
+          - darken "Darken" "变暗"
+          - multiply "Multiply" "正片叠底"
+          - color_burn "Color Burn" "颜色加深"
+          - linear_burn "Linear Burn" "线性加深"
+          - darker_color "Darker Color" "深色"
+          line
+          - lighten "Lighten" "变亮"
+          - screen "Screen" "滤色"
+          - color_dodge "Color Dodge" "颜色减淡"
+          - linear_dodge "Linear Dodge (Add)" "线性减淡（添加）"
+          - lighter_color "Lighter Color" "浅色"
+          line
+          - overlay "Overlay" "叠加"
+          - soft_light "Soft Light" "柔光"
+          - hard_light "Hard Light" "强光"
+          - vivid_light "Vivid Light" "亮光"
+          - linear_light "Linear Light" "线性光"
+          - pin_light "Pin Light" "点光"
+          - hard_mix "Hard Mix" "实色混合"
+          line
+          - difference "Difference" "差值"
+          - exclusion "Exclusion" "排除"
+          - subtract "Subtract" "减去"
+          - divide "Divide" "划分"
+          line
+          - hue "Hue" "色相"
+          - saturation "Saturation" "饱和度"
+          - color "Color" "颜色"
+          - luminosity "Luminosity" "明度"
+        number stroke_opacity "Opacity:" "不透明度：" 0..100 in=percent is=100 slider
+        check stroke_overprint "Overprint" "叠印"
+      group "Fill" "填充"
+        choice stroke_fill "Fill Type:" "填充类型："
+          - color "Color" "颜色"
+          - gradient "Gradient" "渐变"
+          - pattern "Pattern" "图案"
+        color stroke_color "Color:" "颜色：" shown=stroke_fill:color
+        own stroke_gradient "Gradient" "渐变" high=26 shown=stroke_fill:gradient
+        choice stroke_style "Style:" "样式：" shown=stroke_fill:gradient
+          - linear "Linear" "线性"
+          - radial "Radial" "径向"
+          - angle "Angle" "角度"
+          - reflected "Reflected" "对称的"
+          - diamond "Diamond" "菱形"
+          - burst "Shape Burst" "迸发状"
+        number stroke_angle "Angle:" "角度：" -180..180 in=angle is=90 shown=stroke_fill:gradient
+        own stroke_pattern "Pattern" "图案" high=60 shown=stroke_fill:pattern
+        number stroke_scale "Scale:" "缩放：" 1..1000 in=percent is=100 slider shown=stroke_fill:gradient|pattern
+      row
+        button stroke_default "Make Default" "设置为默认值"
+        button stroke_reset "Reset to Default" "复位为默认值"
+    tab "Inner Shadow" "内阴影" check=inner_shadow
+      group "Structure" "结构"
+        row "Blend Mode:" "混合模式："
+          choice inner_shadow_mode "Blend Mode" "混合模式" bare is=multiply
+            - normal "Normal" "正常"
+            - dissolve "Dissolve" "溶解"
+            line
+            - darken "Darken" "变暗"
+            - multiply "Multiply" "正片叠底"
+            - color_burn "Color Burn" "颜色加深"
+            - linear_burn "Linear Burn" "线性加深"
+            - darker_color "Darker Color" "深色"
+            line
+            - lighten "Lighten" "变亮"
+            - screen "Screen" "滤色"
+            - color_dodge "Color Dodge" "颜色减淡"
+            - linear_dodge "Linear Dodge (Add)" "线性减淡（添加）"
+            - lighter_color "Lighter Color" "浅色"
+            line
+            - overlay "Overlay" "叠加"
+            - soft_light "Soft Light" "柔光"
+            - hard_light "Hard Light" "强光"
+            - vivid_light "Vivid Light" "亮光"
+            - linear_light "Linear Light" "线性光"
+            - pin_light "Pin Light" "点光"
+            - hard_mix "Hard Mix" "实色混合"
+            line
+            - difference "Difference" "差值"
+            - exclusion "Exclusion" "排除"
+            - subtract "Subtract" "减去"
+            - divide "Divide" "划分"
+            line
+            - hue "Hue" "色相"
+            - saturation "Saturation" "饱和度"
+            - color "Color" "颜色"
+            - luminosity "Luminosity" "明度"
+          color inner_shadow_color "Color" "颜色" bare
+        number inner_shadow_opacity "Opacity:" "不透明度：" 0..100 in=percent is=35 slider
+        number inner_shadow_angle "Angle:" "角度：" -180..180 in=angle is=90
+        check inner_shadow_global "Use Global Light" "使用全局光" is=on
+        number inner_shadow_distance "Distance:" "距离：" 0..30000 in=px is=3 slider
+        number inner_shadow_choke "Choke:" "阻塞：" 0..100 in=percent is=0 slider
+        number inner_shadow_size "Size:" "大小：" 0..250 in=px is=7 slider
+      group "Quality" "品质"
+        row "Contour:" "等高线："
+          own inner_shadow_contour "Contour" "等高线" high=34 wide=48
+          check inner_shadow_smooth "Anti-aliased" "消除锯齿"
+        number inner_shadow_noise "Noise:" "杂色：" 0..100 in=percent is=0 slider
+      row
+        button inner_shadow_default "Make Default" "设置为默认值"
+        button inner_shadow_reset "Reset to Default" "复位为默认值"
+    tab "Inner Glow" "内发光" check=inner_glow
+      group "Structure" "结构"
+        choice inner_glow_mode "Blend Mode:" "混合模式：" is=screen
+          - normal "Normal" "正常"
+          - dissolve "Dissolve" "溶解"
+          line
+          - darken "Darken" "变暗"
+          - multiply "Multiply" "正片叠底"
+          - color_burn "Color Burn" "颜色加深"
+          - linear_burn "Linear Burn" "线性加深"
+          - darker_color "Darker Color" "深色"
+          line
+          - lighten "Lighten" "变亮"
+          - screen "Screen" "滤色"
+          - color_dodge "Color Dodge" "颜色减淡"
+          - linear_dodge "Linear Dodge (Add)" "线性减淡（添加）"
+          - lighter_color "Lighter Color" "浅色"
+          line
+          - overlay "Overlay" "叠加"
+          - soft_light "Soft Light" "柔光"
+          - hard_light "Hard Light" "强光"
+          - vivid_light "Vivid Light" "亮光"
+          - linear_light "Linear Light" "线性光"
+          - pin_light "Pin Light" "点光"
+          - hard_mix "Hard Mix" "实色混合"
+          line
+          - difference "Difference" "差值"
+          - exclusion "Exclusion" "排除"
+          - subtract "Subtract" "减去"
+          - divide "Divide" "划分"
+          line
+          - hue "Hue" "色相"
+          - saturation "Saturation" "饱和度"
+          - color "Color" "颜色"
+          - luminosity "Luminosity" "明度"
+        number inner_glow_opacity "Opacity:" "不透明度：" 0..100 in=percent is=35 slider
+        number inner_glow_noise "Noise:" "杂色：" 0..100 in=percent is=0 slider
+        row
+          radio inner_glow_fill "Fill" "填充" bare
+            - color "Color" "颜色"
+            - gradient "Gradient" "渐变"
+          color inner_glow_color "Color" "颜色" bare
+          own inner_glow_gradient "Gradient" "渐变" high=22
+        choice inner_glow_gradient_method "Method:" "渐变方法："
+          - perceptual "Perceptual" "可感知"
+          - linear "Linear" "线性"
+          - classic "Classic" "古典"
+          - smooth "Smooth" "平滑"
+          - stripes "Stripes" "条纹"
+      group "Elements" "图素"
+        choice inner_glow_technique "Technique:" "方法："
+          - softer "Softer" "柔和"
+          - precise "Precise" "精确"
+        radio inner_glow_source "Source:" "源：" is=edge
+          - center "Center" "居中"
+          - edge "Edge" "边缘"
+        number inner_glow_choke "Choke:" "阻塞：" 0..100 in=percent is=0 slider
+        number inner_glow_size "Size:" "大小：" 0..250 in=px is=7 slider
+      group "Quality" "品质"
+        row "Contour:" "等高线："
+          own inner_glow_contour "Contour" "等高线" high=34 wide=48
+          check inner_glow_smooth "Anti-aliased" "消除锯齿"
+        number inner_glow_range "Range:" "范围：" 1..100 in=percent is=50 slider
+        number inner_glow_jitter "Jitter:" "抖动：" 0..100 in=percent is=0 slider
+      row
+        button inner_glow_default "Make Default" "设置为默认值"
+        button inner_glow_reset "Reset to Default" "复位为默认值"
+    tab "Satin" "光泽" check=satin
+      group "Structure" "结构"
+        row "Blend Mode:" "混合模式："
+          choice satin_mode "Blend Mode" "混合模式" bare is=multiply
+            - normal "Normal" "正常"
+            - dissolve "Dissolve" "溶解"
+            line
+            - darken "Darken" "变暗"
+            - multiply "Multiply" "正片叠底"
+            - color_burn "Color Burn" "颜色加深"
+            - linear_burn "Linear Burn" "线性加深"
+            - darker_color "Darker Color" "深色"
+            line
+            - lighten "Lighten" "变亮"
+            - screen "Screen" "滤色"
+            - color_dodge "Color Dodge" "颜色减淡"
+            - linear_dodge "Linear Dodge (Add)" "线性减淡（添加）"
+            - lighter_color "Lighter Color" "浅色"
+            line
+            - overlay "Overlay" "叠加"
+            - soft_light "Soft Light" "柔光"
+            - hard_light "Hard Light" "强光"
+            - vivid_light "Vivid Light" "亮光"
+            - linear_light "Linear Light" "线性光"
+            - pin_light "Pin Light" "点光"
+            - hard_mix "Hard Mix" "实色混合"
+            line
+            - difference "Difference" "差值"
+            - exclusion "Exclusion" "排除"
+            - subtract "Subtract" "减去"
+            - divide "Divide" "划分"
+            line
+            - hue "Hue" "色相"
+            - saturation "Saturation" "饱和度"
+            - color "Color" "颜色"
+            - luminosity "Luminosity" "明度"
+          color satin_color "Color" "颜色" bare
+        number satin_opacity "Opacity:" "不透明度：" 0..100 in=percent is=50 slider
+        number satin_angle "Angle:" "角度：" -180..180 in=angle is=19
+        number satin_distance "Distance:" "距离：" 1..250 in=px is=50 slider
+        number satin_size "Size:" "大小：" 0..250 in=px is=80 slider
+        row "Contour:" "等高线："
+          own satin_contour "Contour" "等高线" high=34 wide=48
+          check satin_smooth "Anti-aliased" "消除锯齿"
+          check satin_invert "Invert" "反相" is=on
+      row
+        button satin_default "Make Default" "设置为默认值"
+        button satin_reset "Reset to Default" "复位为默认值"
+    tab "Color Overlay" "颜色叠加" check=color_overlay
+      group "Color" "颜色"
+        row "Blend Mode:" "混合模式："
+          choice color_overlay_mode "Blend Mode" "混合模式" bare
+            - normal "Normal" "正常"
+            - dissolve "Dissolve" "溶解"
+            line
+            - darken "Darken" "变暗"
+            - multiply "Multiply" "正片叠底"
+            - color_burn "Color Burn" "颜色加深"
+            - linear_burn "Linear Burn" "线性加深"
+            - darker_color "Darker Color" "深色"
+            line
+            - lighten "Lighten" "变亮"
+            - screen "Screen" "滤色"
+            - color_dodge "Color Dodge" "颜色减淡"
+            - linear_dodge "Linear Dodge (Add)" "线性减淡（添加）"
+            - lighter_color "Lighter Color" "浅色"
+            line
+            - overlay "Overlay" "叠加"
+            - soft_light "Soft Light" "柔光"
+            - hard_light "Hard Light" "强光"
+            - vivid_light "Vivid Light" "亮光"
+            - linear_light "Linear Light" "线性光"
+            - pin_light "Pin Light" "点光"
+            - hard_mix "Hard Mix" "实色混合"
+            line
+            - difference "Difference" "差值"
+            - exclusion "Exclusion" "排除"
+            - subtract "Subtract" "减去"
+            - divide "Divide" "划分"
+            line
+            - hue "Hue" "色相"
+            - saturation "Saturation" "饱和度"
+            - color "Color" "颜色"
+            - luminosity "Luminosity" "明度"
+          color color_overlay_color "Color" "颜色" bare
+        number color_overlay_opacity "Opacity:" "不透明度：" 0..100 in=percent is=100 slider
+      row
+        button color_overlay_default "Make Default" "设置为默认值"
+        button color_overlay_reset "Reset to Default" "复位为默认值"
+    tab "Gradient Overlay" "渐变叠加" check=gradient_overlay
+      group "Gradient" "渐变"
+        row "Blend Mode:" "混合模式："
+          choice gradient_overlay_mode "Blend Mode" "混合模式" bare
+            - normal "Normal" "正常"
+            - dissolve "Dissolve" "溶解"
+            line
+            - darken "Darken" "变暗"
+            - multiply "Multiply" "正片叠底"
+            - color_burn "Color Burn" "颜色加深"
+            - linear_burn "Linear Burn" "线性加深"
+            - darker_color "Darker Color" "深色"
+            line
+            - lighten "Lighten" "变亮"
+            - screen "Screen" "滤色"
+            - color_dodge "Color Dodge" "颜色减淡"
+            - linear_dodge "Linear Dodge (Add)" "线性减淡（添加）"
+            - lighter_color "Lighter Color" "浅色"
+            line
+            - overlay "Overlay" "叠加"
+            - soft_light "Soft Light" "柔光"
+            - hard_light "Hard Light" "强光"
+            - vivid_light "Vivid Light" "亮光"
+            - linear_light "Linear Light" "线性光"
+            - pin_light "Pin Light" "点光"
+            - hard_mix "Hard Mix" "实色混合"
+            line
+            - difference "Difference" "差值"
+            - exclusion "Exclusion" "排除"
+            - subtract "Subtract" "减去"
+            - divide "Divide" "划分"
+            line
+            - hue "Hue" "色相"
+            - saturation "Saturation" "饱和度"
+            - color "Color" "颜色"
+            - luminosity "Luminosity" "明度"
+          check gradient_overlay_dither "Dither" "仿色"
+        number gradient_overlay_opacity "Opacity:" "不透明度：" 0..100 in=percent is=100 slider
+        row "Gradient:" "渐变："
+          own gradient_overlay_gradient "Gradient" "渐变" high=22
+          check gradient_overlay_reverse "Reverse" "反向"
+        row "Style:" "样式："
+          choice gradient_overlay_style "Style" "样式" bare
+            - linear "Linear" "线性"
+            - radial "Radial" "径向"
+            - angle "Angle" "角度"
+            - reflected "Reflected" "对称的"
+            - diamond "Diamond" "菱形"
+          check gradient_overlay_align "Align with Layer" "与图层对齐" is=on
+        row "Angle:" "角度："
+          number gradient_overlay_angle "Angle" "角度" -180..180 in=angle is=90 bare
+          button gradient_overlay_realign "Reset Alignment" "重置对齐"
+        number gradient_overlay_scale "Scale:" "缩放：" 10..150 in=percent is=100 slider
+        choice gradient_overlay_method "Method:" "方法："
+          - perceptual "Perceptual" "可感知"
+          - linear "Linear" "线性"
+          - classic "Classic" "古典"
+          - smooth "Smooth" "平滑"
+          - stripes "Stripes" "条纹"
+      row
+        button gradient_overlay_default "Make Default" "设置为默认值"
+        button gradient_overlay_reset "Reset to Default" "复位为默认值"
+    tab "Pattern Overlay" "图案叠加" check=pattern_overlay
+      group "Pattern" "图案"
+        choice pattern_overlay_mode "Blend Mode:" "混合模式："
+          - normal "Normal" "正常"
+          - dissolve "Dissolve" "溶解"
+          line
+          - darken "Darken" "变暗"
+          - multiply "Multiply" "正片叠底"
+          - color_burn "Color Burn" "颜色加深"
+          - linear_burn "Linear Burn" "线性加深"
+          - darker_color "Darker Color" "深色"
+          line
+          - lighten "Lighten" "变亮"
+          - screen "Screen" "滤色"
+          - color_dodge "Color Dodge" "颜色减淡"
+          - linear_dodge "Linear Dodge (Add)" "线性减淡（添加）"
+          - lighter_color "Lighter Color" "浅色"
+          line
+          - overlay "Overlay" "叠加"
+          - soft_light "Soft Light" "柔光"
+          - hard_light "Hard Light" "强光"
+          - vivid_light "Vivid Light" "亮光"
+          - linear_light "Linear Light" "线性光"
+          - pin_light "Pin Light" "点光"
+          - hard_mix "Hard Mix" "实色混合"
+          line
+          - difference "Difference" "差值"
+          - exclusion "Exclusion" "排除"
+          - subtract "Subtract" "减去"
+          - divide "Divide" "划分"
+          line
+          - hue "Hue" "色相"
+          - saturation "Saturation" "饱和度"
+          - color "Color" "颜色"
+          - luminosity "Luminosity" "明度"
+        number pattern_overlay_opacity "Opacity:" "不透明度：" 0..100 in=percent is=100 slider
+        row "Pattern:" "图案："
+          own pattern_overlay_pattern "Pattern" "图案" high=50 wide=60
+          button pattern_overlay_snap "Snap to Origin" "贴紧原点"
+        number pattern_overlay_angle "Angle:" "角度：" -180..180 in=angle is=0
+        number pattern_overlay_scale "Scale:" "缩放：" 1..1000 in=percent is=100 slider
+        check pattern_overlay_link "Link with Layer" "与图层链接" is=on
+      row
+        button pattern_overlay_default "Make Default" "设置为默认值"
+        button pattern_overlay_reset "Reset to Default" "复位为默认值"
+    tab "Outer Glow" "外发光" check=outer_glow
+      group "Structure" "结构"
+        choice outer_glow_mode "Blend Mode:" "混合模式：" is=screen
+          - normal "Normal" "正常"
+          - dissolve "Dissolve" "溶解"
+          line
+          - darken "Darken" "变暗"
+          - multiply "Multiply" "正片叠底"
+          - color_burn "Color Burn" "颜色加深"
+          - linear_burn "Linear Burn" "线性加深"
+          - darker_color "Darker Color" "深色"
+          line
+          - lighten "Lighten" "变亮"
+          - screen "Screen" "滤色"
+          - color_dodge "Color Dodge" "颜色减淡"
+          - linear_dodge "Linear Dodge (Add)" "线性减淡（添加）"
+          - lighter_color "Lighter Color" "浅色"
+          line
+          - overlay "Overlay" "叠加"
+          - soft_light "Soft Light" "柔光"
+          - hard_light "Hard Light" "强光"
+          - vivid_light "Vivid Light" "亮光"
+          - linear_light "Linear Light" "线性光"
+          - pin_light "Pin Light" "点光"
+          - hard_mix "Hard Mix" "实色混合"
+          line
+          - difference "Difference" "差值"
+          - exclusion "Exclusion" "排除"
+          - subtract "Subtract" "减去"
+          - divide "Divide" "划分"
+          line
+          - hue "Hue" "色相"
+          - saturation "Saturation" "饱和度"
+          - color "Color" "颜色"
+          - luminosity "Luminosity" "明度"
+        number outer_glow_opacity "Opacity:" "不透明度：" 0..100 in=percent is=35 slider
+        number outer_glow_noise "Noise:" "杂色：" 0..100 in=percent is=0 slider
+        row
+          radio outer_glow_fill "Fill" "填充" bare
+            - color "Color" "颜色"
+            - gradient "Gradient" "渐变"
+          color outer_glow_color "Color" "颜色" bare
+          own outer_glow_gradient "Gradient" "渐变" high=22
+        choice outer_glow_gradient_method "Method:" "渐变方法："
+          - perceptual "Perceptual" "可感知"
+          - linear "Linear" "线性"
+          - classic "Classic" "古典"
+          - smooth "Smooth" "平滑"
+          - stripes "Stripes" "条纹"
+      group "Elements" "图素"
+        choice outer_glow_technique "Technique:" "方法："
+          - softer "Softer" "柔和"
+          - precise "Precise" "精确"
+        number outer_glow_spread "Spread:" "扩展：" 0..100 in=percent is=0 slider
+        number outer_glow_size "Size:" "大小：" 0..250 in=px is=7 slider
+      group "Quality" "品质"
+        row "Contour:" "等高线："
+          own outer_glow_contour "Contour" "等高线" high=34 wide=48
+          check outer_glow_smooth "Anti-aliased" "消除锯齿"
+        number outer_glow_range "Range:" "范围：" 1..100 in=percent is=50 slider
+        number outer_glow_jitter "Jitter:" "抖动：" 0..100 in=percent is=0 slider
+      row
+        button outer_glow_default "Make Default" "设置为默认值"
+        button outer_glow_reset "Reset to Default" "复位为默认值"
+    tab "Drop Shadow" "投影" check=drop_shadow
+      group "Structure" "结构"
+        row "Blend Mode:" "混合模式："
+          choice drop_shadow_mode "Blend Mode" "混合模式" bare is=multiply
+            - normal "Normal" "正常"
+            - dissolve "Dissolve" "溶解"
+            line
+            - darken "Darken" "变暗"
+            - multiply "Multiply" "正片叠底"
+            - color_burn "Color Burn" "颜色加深"
+            - linear_burn "Linear Burn" "线性加深"
+            - darker_color "Darker Color" "深色"
+            line
+            - lighten "Lighten" "变亮"
+            - screen "Screen" "滤色"
+            - color_dodge "Color Dodge" "颜色减淡"
+            - linear_dodge "Linear Dodge (Add)" "线性减淡（添加）"
+            - lighter_color "Lighter Color" "浅色"
+            line
+            - overlay "Overlay" "叠加"
+            - soft_light "Soft Light" "柔光"
+            - hard_light "Hard Light" "强光"
+            - vivid_light "Vivid Light" "亮光"
+            - linear_light "Linear Light" "线性光"
+            - pin_light "Pin Light" "点光"
+            - hard_mix "Hard Mix" "实色混合"
+            line
+            - difference "Difference" "差值"
+            - exclusion "Exclusion" "排除"
+            - subtract "Subtract" "减去"
+            - divide "Divide" "划分"
+            line
+            - hue "Hue" "色相"
+            - saturation "Saturation" "饱和度"
+            - color "Color" "颜色"
+            - luminosity "Luminosity" "明度"
+          color drop_shadow_color "Color" "颜色" bare
+        number drop_shadow_opacity "Opacity:" "不透明度：" 0..100 in=percent is=35 slider
+        number drop_shadow_angle "Angle:" "角度：" -180..180 in=angle is=90
+        check drop_shadow_global "Use Global Light" "使用全局光" is=on
+        number drop_shadow_distance "Distance:" "距离：" 0..30000 in=px is=3 slider
+        number drop_shadow_spread "Spread:" "扩展：" 0..100 in=percent is=0 slider
+        number drop_shadow_size "Size:" "大小：" 0..250 in=px is=7 slider
+      group "Quality" "品质"
+        row "Contour:" "等高线："
+          own drop_shadow_contour "Contour" "等高线" high=34 wide=48
+          check drop_shadow_smooth "Anti-aliased" "消除锯齿"
+        number drop_shadow_noise "Noise:" "杂色：" 0..100 in=percent is=0 slider
+      check drop_shadow_knockout "Layer Knocks Out Drop Shadow" "图层挖空投影" is=on
+      row
+        button drop_shadow_default "Make Default" "设置为默认值"
+        button drop_shadow_reset "Reset to Default" "复位为默认值"
+
+dialog ps.new_style "New Style" "新建样式" runs=photo.new_style wide=390
+  # Not measured yet: as the handbook has it.
+  text name "Name:" "名称："
+  check effects "Include Layer Effects" "包含图层效果" is=on
+  check blending "Include Layer Blending Options" "包含图层混合选项"
+  check library "Add to my Current Library" "添加到我的当前库"
+
+dialog ps.layers_options "Layers Panel Options" "图层面板选项" wide=330
+  # Not measured yet: as the handbook has it.
+  radio thumbnails "Thumbnail Size" "缩览图大小" is=small
+    - none "None" "无"
+    - small "Small" "小"
+    - medium "Medium" "中"
+    - large "Large" "大"
+  radio contents "Thumbnail Contents" "缩览图内容" is=document
+    - bounds "Layer Bounds" "图层边界"
+    - document "Entire Document" "整个文档"
+  check fill_masks "Use Default Masks on Fill Layers" "在填充图层上使用默认蒙版" is=on
+  check expand "Expand New Effects" "扩展新效果" is=on
+  check copy "Add “copy” to Copied Layers and Groups" "将“拷贝”添加到拷贝的图层和组" is=on
+
+dialog ps.new_layer_comp "New Layer Comp" "新建图层复合" runs=photo.new_layer_comp wide=400
+  # Not measured yet: as the handbook has it.
+  text name "Name:" "名称："
+  group "Apply To Layers:" "应用于图层："
+    check visibility "Visibility" "可见性" is=on
+    check position "Position" "位置"
+    check appearance "Appearance (Layer Style)" "外观（图层样式）"
+    check selection "Layer Comp Selection for Smart Objects" "智能对象的图层复合选区"
+  text comment "Comment:" "注释："
+
+dialog ps.new_channel "New Channel" "新建通道" runs=photo.new_channel wide=330
+  # Not measured yet: as the handbook has it.
+  text name "Name:" "名称："
+  radio shows "Color Indicates:" "色彩指示："
+    - masked "Masked Areas" "被蒙版区域"
+    - selected "Selected Areas" "所选区域"
+  row "Color" "颜色"
+    color color "Color" "颜色" bare
+    number opacity "Opacity:" "不透明度：" 0..100 in=percent is=50
+
+dialog ps.new_spot_channel "New Spot Channel" "新建专色通道" runs=photo.new_spot_channel wide=330
+  # Not measured yet: as the handbook has it.
+  text name "Name:" "名称："
+  row "Ink Characteristics" "油墨特性"
+    color color "Color:" "颜色："
+    number solidity "Solidity:" "密度：" 0..100 in=percent is=0
+
+dialog ps.new_path "New Path" "新建路径" runs=photo.new_path wide=360
+  # Not measured yet: as the handbook has it.
+  text name "Name:" "名称："
+
+# Matting
+
+dialog ps.defringe "Defringe" "去边" runs=photo.defringe wide=290
+  number width "Width:" "宽度：" 1..200 in=px is=1
+
+dialog ps.decontaminate "Color Decontaminate" "颜色净化" runs=photo.decontaminate preview wide=310
+  number amount "Amount:" "数量：" 0..100 in=percent is=50 slider
+
+# Several pictures on each other
+
+dialog ps.auto_align "Auto-Align Layers" "自动对齐图层" runs=photo.auto_align wide=500
+  group "Projection" "投影"
+    radio projection "Projection" "投影" bare
+      - auto "Auto" "自动"
+      - perspective "Perspective" "透视"
+      - collage "Collage" "拼贴"
+      - cylindrical "Cylindrical" "圆柱"
+      - spherical "Spherical" "球面"
+      - reposition "Reposition" "调整位置"
+  group "Lens Correction" "镜头校正"
+    check vignette "Vignette Removal" "晕影去除"
+    check geometric "Geometric Distortion" "几何扭曲"
+
+dialog ps.auto_blend "Auto-Blend Layers" "自动混合图层" runs=photo.auto_blend wide=250
+  group "Blend Method" "混合方法"
+    radio method "Blend Method" "混合方法" bare is=stack down
+      - panorama "Panorama" "全景图"
+      - stack "Stack Images" "堆叠图像"
+  check seamless "Seamless Tones and Colors" "无缝色调和颜色" is=on
+  check fill "Content Aware Fill Transparent Areas" "内容识别填充透明区域"
+
+# Video layers
+
+dialog ps.interpret_footage "Interpret Footage" "解释素材" runs=photo.interpret_footage preview wide=410
+  group "Alpha Channel" "Alpha 通道"
+    radio alpha "Alpha Channel" "Alpha 通道" bare down
+      - ignore "Ignore" "忽略"
+      - straight "Straight - Unmatted" "直接 - 无杂边"
+      - premultiplied "Premultiplied - Matted" "预先正片叠加 - 杂边"
+    color matte "Matte" "杂边颜色" bare when=alpha:premultiplied
+  check deinterlace "De-Interlace" "逐行"
+  choice field "Use:" "使用：" when=deinterlace
+    - upper "Upper Field" "高场"
+    - lower "Lower Field" "低场"
+  choice method "Method:" "方法：" when=deinterlace is=interpolation
+    - duplication "Duplication" "复制"
+    - interpolation "Interpolation" "插值"
+  row "Frame Rate:" "帧速率："
+    choice rate "Frame Rate" "帧速率" bare is=30
+      - 10 "10" "10"
+      - 12 "12" "12"
+      - 15 "15" "15"
+      - 23.976 "23.976" "23.976"
+      - 24 "24" "24"
+      - 25 "25" "25"
+      - 29.97 "29.97" "29.97"
+      - 30 "30" "30"
+      - 50 "50" "50"
+      - 59.94 "59.94" "59.94"
+      - 60 "60" "60"
+      - custom "Custom" "自定"
+    number fps "fps" "fps" 1..960 decimals=3 is=30 bare
+  choice profile "Color Profile:" "颜色配置文件："
+    - none "None" "无"
+  check convert "Convert Altered Frame Content" "转换已编辑的帧内容"
+  check mute "Mute Audio" "静音"
+
+dialog ps.timeline_frame_rate "Timeline Frame Rate" "时间轴帧速率" runs=photo.set_frame_rate wide=330
+  # Not measured yet: as the handbook has it.
+  row "Frame Rate:" "帧速率："
+    choice rate "Frame Rate" "帧速率" bare is=30
+      - 10 "10" "10"
+      - 12 "12" "12"
+      - 15 "15" "15"
+      - 23.976 "23.976" "23.976"
+      - 24 "24" "24"
+      - 25 "25" "25"
+      - 29.97 "29.97" "29.97"
+      - 30 "30" "30"
+      - 50 "50" "50"
+      - 59.94 "59.94" "59.94"
+      - 60 "60" "60"
+      - custom "Custom" "自定"
+    number fps "fps" "fps" 1..960 decimals=3 is=30 bare

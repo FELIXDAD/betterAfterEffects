@@ -1,5 +1,5 @@
 //! The Tools panel, and which of its tools is in use.
-// Covers in part: `ai:menu/Adobe Advanced Toolbar Menu`: only the selection tools, the pen, shapes, the tools that turn and scale, the eyedropper, artboards, hand and zoom do something, the basic toolbar and toolbars of one's own are missing
+// Covers in part: `ai:menu/Adobe Advanced Toolbar Menu`: only the selection tools, the pen, shapes, the tools that turn and scale, the eyedropper, artboards, type, hand and zoom do something, the basic toolbar and toolbars of one's own are missing
 
 use bae_ui::{Binding, PanelContext, PanelSpawn};
 use bae_ui_panels::table::{Is, Part, Side, Step, Value as Shown, Window, tool_keys};
@@ -40,6 +40,8 @@ pub enum Tool {
     Shear,
     Eyedropper,
     Artboard,
+    Type,
+    VerticalType,
 }
 
 impl Tool {
@@ -85,6 +87,8 @@ impl Tool {
             "shear" => Tool::Shear,
             "eyedropper" => Tool::Eyedropper,
             "artboard" => Tool::Artboard,
+            "type" => Tool::Type,
+            "vertical_type" => Tool::VerticalType,
             _ => return None,
         })
     }

@@ -578,6 +578,8 @@ pub(crate) fn go_to_time(cx: &PanelContext<'_>, session: &SharedSession) {
     }
 }
 
+pub(crate) use project_settings::display_menu as display_color_space;
+
 /// Open Project Settings.
 pub(crate) fn project_settings(cx: &PanelContext<'_>) {
     let dialogs = shared(cx.resources);

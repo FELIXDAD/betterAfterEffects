@@ -96,7 +96,7 @@ dialog ai.smart_punctuation "Smart Punctuation" "智能标点" runs=text.smart_p
     check ellipses "Ellipses (...)" "省略号（...）" is=on
     check fractions "Expert Fractions" "专业分数符号"
   group "Replace In" "替换范围"
-    radio where "Replace In:" "替换范围：" is=document
+    radio where "Replace In:" "替换范围：" is=document down
       - selection "Selected Text Only" "仅所选文本"
       - document "Entire Document" "整个文档"
   check report "Report Results" "报告结果" is=on

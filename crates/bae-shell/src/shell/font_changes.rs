@@ -1,30 +1,11 @@
 //! Fonts installed or removed while BAE runs: the OS says so (macOS posts
 //! `kCTFontManagerRegisteredFontsChangedNotification`, Windows sends
 //! `WM_FONTCHANGE` to top-level windows) and the fonts are scanned again
-//! ([`bae_text::reload_system_fonts`]).
-
-use std::sync::{Arc, OnceLock};
-
-use bae_ui::shell_part::ShellPart;
-
-/// Who else has to know. (The OS hands its callbacks nothing of ours.)
-static PARTS: OnceLock<Vec<Arc<dyn ShellPart>>> = OnceLock::new();
-
-/// Scans the fonts again in the background; then text is laid out and drawn again: a missing
-/// font that is now installed draws.
-fn changed() {
-    bae_text::reload_system_fonts(|| {
-        bae_gpu::warm_up::request_redraw();
-        for part in PARTS.get().into_iter().flatten() {
-            part.fonts_changed();
-        }
-    });
-}
+//! ([`bae_ui_panels::fonts::installed_fonts_changed`]).
 
 #[cfg(target_os = "macos")]
-pub(super) fn watch(parts: Vec<Arc<dyn ShellPart>>) {
+pub(super) fn watch() {
     use std::ffi::c_void;
-    let _ = PARTS.set(parts);
 
     #[link(name = "CoreFoundation", kind = "framework")]
     unsafe extern "C" {
@@ -50,14 +31,14 @@ pub(super) fn watch(parts: Vec<Arc<dyn ShellPart>>) {
     }
     const DELIVER_IMMEDIATELY: isize = 4;
 
-    extern "C" fn told(
+    extern "C" fn changed(
         _: *mut c_void,
         _: *mut c_void,
         _: *const c_void,
         _: *const c_void,
         _: *const c_void,
     ) {
-        changed();
+        bae_ui_panels::fonts::installed_fonts_changed();
     }
 
     // SAFETY: the local center lives for the process; the name is Core
@@ -66,7 +47,7 @@ pub(super) fn watch(parts: Vec<Arc<dyn ShellPart>>) {
         CFNotificationCenterAddObserver(
             CFNotificationCenterGetLocalCenter(),
             std::ptr::null(),
-            told,
+            changed,
             kCTFontManagerRegisteredFontsChangedNotification,
             std::ptr::null(),
             DELIVER_IMMEDIATELY,
@@ -75,12 +56,10 @@ pub(super) fn watch(parts: Vec<Arc<dyn ShellPart>>) {
 }
 
 #[cfg(windows)]
-pub(super) fn watch(hwnd: windows::Win32::Foundation::HWND, parts: Vec<Arc<dyn ShellPart>>) {
+pub(super) fn watch(hwnd: windows::Win32::Foundation::HWND) {
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
     use windows::Win32::UI::WindowsAndMessaging::{WM_FONTCHANGE, WM_NCDESTROY};
-
-    let _ = PARTS.set(parts);
 
     /// Beside the menu painter's subclass (ID 1).
     const ID: usize = 2;
@@ -94,7 +73,7 @@ pub(super) fn watch(hwnd: windows::Win32::Foundation::HWND, parts: Vec<Arc<dyn S
         _: usize,
     ) -> LRESULT {
         match message {
-            WM_FONTCHANGE => changed(),
+            WM_FONTCHANGE => bae_ui_panels::fonts::installed_fonts_changed(),
             // SAFETY: removal uses the callback and ID it was added with.
             WM_NCDESTROY => unsafe {
                 let _ = RemoveWindowSubclass(hwnd, Some(proc), ID);

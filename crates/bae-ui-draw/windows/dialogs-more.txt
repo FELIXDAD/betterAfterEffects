@@ -38,7 +38,7 @@ dialog ai.javascript_files "JavaScript Files" "JavaScript 文件" runs=svg.set_s
 dialog ai.layers_options "Layers Panel Options" "图层面板选项" runs=panel.set wide=264
   check layers_only "Show Layers Only" "仅显示图层"
   group "Row Size" "行大小"
-    radio row_size "Row Size" "行大小" bare is=medium
+    radio row_size "Row Size" "行大小" bare is=medium down
       - small "Small" "小"
       - medium "Medium" "中"
       - large "Large" "大"
@@ -52,7 +52,7 @@ dialog ai.layers_options "Layers Panel Options" "图层面板选项" runs=panel.
 
 dialog ai.links_options "Links Panel Options" "链接面板选项" runs=panel.set wide=212
   group "Thumbnail Size" "缩览图大小"
-    radio thumbnail "Thumbnail Size" "缩览图大小" bare is=small
+    radio thumbnail "Thumbnail Size" "缩览图大小" bare is=small down
       - none "None" "无"
       - small "Small" "小"
       - medium "Medium" "中"
@@ -81,7 +81,7 @@ dialog ai.new_workspace "New Workspace" "新建工作区" runs=workspace.create 
 
 dialog ai.new_brush "New Brush" "新建画笔" runs=brush.create wide=191
   group "Select a new brush type:" "选择新画笔类型："
-    radio type "Type" "类型" bare
+    radio type "Type" "类型" bare down
       - calligraphic "Calligraphic Brush" "书法画笔"
       - scatter "Scatter Brush" "散点画笔"
       - pattern "Pattern Brush" "图案画笔"
@@ -90,7 +90,7 @@ dialog ai.new_brush "New Brush" "新建画笔" runs=brush.create wide=191
 
 dialog ai.new_swatch_group "New Color Group" "新建色板组" runs=swatch.create_group wide=259
   text name "Name:" "名称：" wide=98
-  radio from "Create From:" "创建自：" is=artwork
+  radio from "Create From:" "创建自：" is=artwork down
     - swatches "Selected Swatches" "选定的色板"
     - artwork "Selected Artwork" "选定的图稿"
   check global "Convert Process to Global" "将印刷色转换为全局色" deep=1 when=from:artwork
@@ -98,7 +98,7 @@ dialog ai.new_swatch_group "New Color Group" "新建色板组" runs=swatch.creat
 
 dialog ai.spot_colors "Spot Color Options" "专色选项" runs=document.set_spot_colors wide=292
   group "Spot Colors" "专色"
-    radio values "Values" "数值" bare
+    radio values "Values" "数值" bare down
       - lab "Use Lab values specified by the book manufacturer" "使用由厂商指定的 Lab 值"
       - cmyk "Use CMYK values from the manufacturer's process books" "使用由厂商文档中的 CMYK 值"
   group "Description" "说明"
@@ -336,7 +336,7 @@ dialog ai.brush.art "Art Brush Options" "艺术画笔选项" runs=brush.set wide
       - pressure "Pressure" "压力"
       - profile "Width Points/Profile" "宽度点数/配置文件"
   group "Brush Scale Options" "画笔缩放选项"
-    radio scale "Scale" "缩放" bare is=stretch
+    radio scale "Scale" "缩放" bare is=stretch down
       - proportional "Scale Proportionately" "按比例缩放"
       - stretch "Stretch to Fit Stroke Length" "伸展以适合描边长度"
       - guides "Stretch Between Guides" "在参考线之间伸展"
@@ -364,7 +364,7 @@ dialog ai.brush.art "Art Brush Options" "艺术画笔选项" runs=brush.set wide
       group "Options" "选项"
         check flip_along "Flip Along" "横向翻转"
         check flip_across "Flip Across" "纵向翻转"
-        radio overlap "Overlap:" "重叠：" is=adjust
+        radio overlap "Overlap:" "重叠：" is=adjust down
           - keep "Do not adjust corners and folds" "不调整边角和皱折"
           - adjust "Adjust corners and folds to prevent overlap" "调整边角和皱折以防止重叠"
 
@@ -407,7 +407,7 @@ dialog ai.brush.pattern "Pattern Brush Options" "图案画笔选项" runs=brush.
         check flip_along "Flip Along" "横向翻转"
         check flip_across "Flip Across" "纵向翻转"
       group "Fit" "适合"
-        radio fit "Fit" "适合" bare
+        radio fit "Fit" "适合" bare down
           - stretch "Stretch to fit" "伸展以适合"
           - space "Add space to fit" "添加间距以适合"
           - approximate "Approximate path" "近似路径"

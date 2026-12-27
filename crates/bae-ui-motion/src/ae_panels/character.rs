@@ -18,74 +18,16 @@ use egui::{Align2, Color32, Id, Rect, Sense, Stroke, Ui, pos2, vec2};
 use serde_json::{Value as Json, json};
 
 use crate::common;
-use bae_ui_panels::fonts::FONTS;
-pub(crate) use bae_ui_panels::fonts::with_fonts;
+use bae_ui_panels::fonts;
+pub(crate) use bae_ui_panels::fonts::{
+    self as font_menu, missing_label, shown_style, style_name, whole_catalog, with_fonts,
+};
 use bae_ui_panels::values::trimmed;
-pub(crate) mod font_menu;
 
 /// Starts scanning the installed fonts on a background thread (at startup,
-/// before the Character panel first needs them). The font menu then indexes
-/// the families on the same font system.
+/// before the Character panel first needs them).
 pub(crate) fn prewarm() {
-    crate::render::text_preview::start_worker(|| {
-        let fonts = FONTS.get_or_init(|| {
-            let mut fonts = bae_text::FontSystem::new();
-            bae_text::layout_text(&mut fonts, &bae_text::layout::vertical_warmup_document());
-            std::sync::Mutex::new(fonts)
-        });
-        // Its own thread: it goes on drawing sample pages on request.
-        let spawned = std::thread::Builder::new()
-            .name("bae-font-menu".into())
-            .spawn(move || {
-                bae_gpu::warm_up::lower_priority();
-                // The menu says which fonts are missing: it has them all. (Before the fonts are
-                // locked for the index: texts are measured with them.)
-                bae_text::read_font_names();
-                font_menu::index(fonts);
-            });
-        if let Err(error) = spawned {
-            tracing::warn!(%error, "could not start the font menu index");
-        }
-    });
-}
-
-/// The installed fonts changed and were read again: the font menu lists the families anew. (This
-/// thread goes on drawing the menu's sample pages.)
-pub(crate) fn fonts_changed() {
-    if let Some(fonts) = FONTS.get() {
-        font_menu::index(fonts);
-    }
-}
-
-/// The font index, once it has the faces of all fonts, those of opened
-/// projects too: a package brings its own, and they are indexed when it opens.
-pub(crate) fn whole_catalog() -> Option<std::sync::Arc<font_menu::Catalog>> {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    /// The project fonts an index was made for last.
-    static ASKED: AtomicUsize = AtomicUsize::new(0);
-    if !bae_text::fonts_are_known() {
-        return None;
-    }
-    let catalog = font_menu::catalog().filter(|c| c.indexed())?;
-    if catalog.has_project_fonts() {
-        return Some(catalog);
-    }
-    let count = bae_text::project_font_count();
-    if ASKED.swap(count, Ordering::Relaxed) != count
-        && let Some(fonts) = FONTS.get()
-    {
-        // It goes on drawing the menu's sample pages.
-        let spawned = std::thread::Builder::new()
-            .name("bae-font-menu".into())
-            .spawn(move || {
-                bae_gpu::warm_up::lower_priority();
-                font_menu::index(fonts);
-            });
-        if let Err(error) = spawned {
-            tracing::warn!(%error, "could not index the project's fonts");
-        }
-    }
-    None
+    crate::render::text_preview::start_worker(fonts::read);
 }
 
 /// Use the warmed font collection for a pointer hit without waiting for a font scan.
@@ -106,17 +48,7 @@ pub(crate) fn hit_layout(doc: &TextDocument) -> Option<bae_text::TextLayout> {
     }
     // Another thread may be laying text out or resolving a font for a moment
     // (the fonts are only set once their scan is done): wait that long.
-    let fonts = FONTS.get()?;
-    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(20);
-    let mut fonts = loop {
-        match fonts.try_lock() {
-            Ok(fonts) => break fonts,
-            Err(std::sync::TryLockError::WouldBlock) if std::time::Instant::now() < deadline => {
-                std::thread::sleep(std::time::Duration::from_micros(200));
-            }
-            Err(_) => return None,
-        }
-    };
+    let mut fonts = fonts::soon(std::time::Duration::from_millis(20))?;
     let layout = bae_text::layout_text(&mut fonts, doc);
     recent.insert(doc, layout.clone());
     Some(layout)
@@ -137,7 +69,7 @@ pub(crate) fn font_axes(name: &str) -> Vec<bae_text::FontAxis> {
     if let Some((_, axes)) = known.iter().find(|(n, _)| n == name) {
         return axes.clone();
     }
-    let Some(Ok(mut fonts)) = FONTS.get().map(|f| f.try_lock()) else {
+    let Some(mut fonts) = fonts::soon(std::time::Duration::ZERO) else {
         return Vec::new();
     };
     let axes = fonts.axes(name);
@@ -206,46 +138,6 @@ fn current_doc(
         Some(Value::TextDocument(d)) => Some(*d),
         _ => None,
     }
-}
-
-/// A missing font as the font menu shows it: its name in brackets (AE),
-/// once the installed fonts are known (`scanned`). Mixed fonts show nothing.
-pub(crate) fn missing_label(scanned: bool, not_installed: bool, font: &str) -> Option<String> {
-    (scanned && not_installed && !font.is_empty()).then(|| format!("[{font}]"))
-}
-
-/// The style of the font `name`, found as `face`: for a variable font with
-/// its axes set by hand, their values.
-pub(crate) fn shown_style(face: &bae_text::FontFace, name: &str) -> String {
-    let by_hand = (face.instance.as_ref()).and_then(|i| i.set_by_hand(name));
-    by_hand.map_or_else(|| style_name(face), str::to_owned)
-}
-
-/// The style name of a face for the style menu (`Helvetica-BoldOblique` → "Bold Oblique").
-pub(crate) fn style_name(face: &bae_text::FontFace) -> String {
-    if let Some(instance) = &face.instance {
-        return instance.style.clone();
-    }
-    let suffix = face
-        .postscript_name
-        .split_once('-')
-        .map(|(_, s)| s.to_owned())
-        .unwrap_or_default();
-    if suffix.is_empty() {
-        return if face.italic {
-            "Italic".into()
-        } else {
-            "Regular".into()
-        };
-    }
-    let mut out = String::new();
-    for (i, c) in suffix.chars().enumerate() {
-        if i > 0 && c.is_uppercase() && !out.ends_with(' ') {
-            out.push(' ');
-        }
-        out.push(c);
-    }
-    out
 }
 
 impl Panel for CharacterPanel {
@@ -887,12 +779,7 @@ pub(crate) fn family_menu(
     english: bool,
     change: &mut Json,
 ) {
-    let catalog = font_menu::catalog();
-    egui::Popup::menu(resp).id(id).show(|ui| {
-        let Some(catalog) = catalog.as_deref() else {
-            ui.spinner();
-            return;
-        };
+    let picked = fonts::family_menu(resp, id, family, english, || {
         let prefs = crate::prefs::current(cx.resources);
         let height = match prefs.str("type.font_preview_size") {
             "medium" => 26.0,
@@ -901,45 +788,13 @@ pub(crate) fn family_menu(
             _ => 20.0,
         };
         let count = prefs.str("type.recent_fonts_count").parse().unwrap_or(0);
-        let recent: Vec<_> = crate::dialogs::project_fonts::recent(cx.resources, count)
-            .iter()
-            .filter_map(|name| catalog.lookup(name).map(|(i, _)| i))
-            .collect();
-        let first = if recent.is_empty() {
-            0
-        } else {
-            recent.len() + 2
-        };
-        // At most the room a small floating panel window has.
-        let room = bae_ui::native_menu::room(ui.ctx()).y - ui.spacing().menu_margin.sum().y;
-        egui::ScrollArea::vertical()
-            .max_height(room.clamp(60.0, 320.0))
-            .show_rows(ui, height, first + catalog.families.len(), |ui, rows| {
-                for row in rows {
-                    if first > 0 && row == 0 {
-                        ui.add_sized([250.0, height], egui::Label::new(tr("Recent Fonts")));
-                        continue;
-                    }
-                    if first > 0 && row == first - 1 {
-                        ui.add_sized([250.0, height], egui::Separator::default().horizontal());
-                        continue;
-                    }
-                    let i = if row < first {
-                        recent[row - 1]
-                    } else {
-                        row - first
-                    };
-                    let f = &catalog.families[i];
-                    let row = font_menu::row(ui, f.shown(english), f.name == family, i, height);
-                    bae_ui::a11y::value_source(&row, bae_ui::a11y::VERBATIM_VALUE);
-                    if row.clicked() {
-                        change["font"] = json!(f.default_face());
-                        crate::dialogs::project_fonts::selected(cx.resources, &f.name);
-                        ui.close();
-                    }
-                }
-            });
+        let recent = crate::dialogs::project_fonts::recent(cx.resources, count);
+        (height, recent)
     });
+    if let Some((family, face)) = picked {
+        change["font"] = json!(face);
+        crate::dialogs::project_fonts::selected(cx.resources, &family);
+    }
 }
 
 /// The font style menu of `resp`: the faces of the current family.
@@ -952,17 +807,10 @@ pub(crate) fn style_menu(
     family: &str,
     change: &mut Json,
 ) {
-    egui::Popup::menu(resp).id(id).show(|ui| {
-        for face in faces {
-            let name = style_name(face);
-            let response = ui.selectable_label(name == current, &name);
-            bae_ui::a11y::value_source(&response, bae_ui::a11y::VERBATIM_VALUE);
-            if response.clicked() {
-                change["font"] = json!(face.postscript_name);
-                crate::dialogs::project_fonts::selected(cx.resources, family);
-            }
-        }
-    });
+    if let Some(face) = fonts::style_menu(resp, id, faces, current) {
+        change["font"] = json!(face);
+        crate::dialogs::project_fonts::selected(cx.resources, family);
+    }
 }
 
 /// A hot number: while dragged its value is previewed (`Gesture::Live`), it

@@ -304,6 +304,36 @@ impl Timeline {
         &self.tracks[at.0].clips[at.1]
     }
 
+    /// The same with one more track of a kind, the last of them all: as it would be if it was
+    /// added.
+    pub fn with_track(&self, kind: TrackKind) -> Self {
+        let mut new = self.clone();
+        let same = self.tracks.iter().filter(|t| t.info.kind == kind).count();
+        let name = format!("new_{}", kind.as_str());
+        let Ok(path) = self.sequence.path.child(&name) else {
+            return new;
+        };
+        let mut track = Track {
+            info: TrackInfo {
+                path,
+                kind,
+                number: same + 1,
+                name: String::new(),
+                enabled: true,
+                muted: false,
+                solo: false,
+                locked: false,
+                sync_lock: true,
+            },
+            clips: Arc::default(),
+            by_path: Arc::default(),
+            spans: Arc::default(),
+        };
+        track.lay_out();
+        new.tracks.push(track);
+        new
+    }
+
     /// The same with other clips on some of its tracks.
     pub(crate) fn with_tracks(&self, tracks: BTreeMap<usize, Vec<Clip>>) -> Self {
         let mut new = self.clone();

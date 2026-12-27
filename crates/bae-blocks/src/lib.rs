@@ -9,12 +9,14 @@
 //! Nothing is made for a project without blocks: no folder, no thread.
 
 mod memory;
+mod originals;
 mod pack;
 mod record;
 mod scratch;
 mod shelf;
 mod store;
 
+pub use originals::{NoOriginal, Originals, OriginalsToSave, originals_from_team, originals_in};
 pub use record::Record;
 pub use store::{
     Blocks, FOLDER, ForSave, NotThere, OpenBlocks, from_team, in_event, in_history, needed,

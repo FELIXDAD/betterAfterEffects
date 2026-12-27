@@ -1,0 +1,504 @@
+# Colors, brushes, presets, actions. Menus and first values as in Photoshop 27.3.1.
+
+panel ps.color "Color" "颜色"
+  menu
+    item hue_cube "Hue Cube" "色相立方体"
+    item brightness_cube "Brightness Cube" "亮度立方体"
+    item color_wheel "Color Wheel" "色轮"
+    item sliders_gray "Grayscale Slider" "灰度滑块"
+    item sliders_rgb "RGB Sliders" "RGB 滑块"
+    item sliders_hsb "HSB Sliders" "HSB 滑块"
+    item sliders_cmyk "CMYK Sliders" "CMYK 滑块"
+    item sliders_lab "Lab Sliders" "Lab 滑块"
+    item sliders_web "Web Color Sliders" "Web 颜色滑块"
+    line
+    item copy_html "Copy Color as HTML" "将颜色拷贝为 HTML"
+    item copy_hex "Copy Color's Hex Code" "拷贝颜色的十六进制代码"
+    line
+    item ramp_rgb "RGB Spectrum" "RGB 色谱"
+    item ramp_cmyk "CMYK Spectrum" "CMYK 色谱"
+    item ramp_gray "Grayscale Ramp" "灰度色谱"
+    item ramp_current "Current Colors" "当前颜色"
+    line
+    item web_safe "Make Ramp Web Safe" "建立 Web 安全曲线"
+  row
+    own paint "Foreground and Background" "前景色和背景色" high=44 wide=48
+    own picker "Color" "颜色" high=150
+
+panel ps.swatches "Swatches" "色板"
+  menu
+    item new_preset "New Swatch Preset..." "新建色板预设..."
+    item new_group "New Swatch Group..." "新建色板组..."
+    line
+    item rename "Rename Swatch..." "重命名色板..."
+    item delete "Delete Swatch" "删除色板"
+    line
+    item view_tiny "Tiny Thumbnail" "小型缩览图"
+    item view_small "Small Thumbnail" "小缩览图"
+    item view_large "Large Thumbnail" "大缩览图"
+    item view_small_list "Small List" "小列表"
+    item view_large_list "Large List" "大列表"
+    line
+    item search_bar "Show Search Bar" "显示搜索栏"
+    item recents "Show Recents" "显示最近使用的项目"
+    line
+    item append_defaults "Append Default Swatches" "追加默认色板"
+    item import "Import Swatches..." "导入色板..."
+    item export "Export Selected Swatches..." "导出所选色板..."
+    item export_exchange "Export Swatches for Exchange..." "导出色板以供交换..."
+    line
+    item legacy "Legacy Swatches" "旧版色板"
+  text search "Search Swatches" "搜索色板" bare
+  own recent "Recents" "最近使用" high=22
+  own grid "Swatches" "色板" high=0
+  row
+    space
+    button new_group "Create new group" "创建新组" icon=group_folder bare
+    button new_preset "Create new swatch" "创建新色板" icon=new_layer bare
+    button delete "Delete swatch" "删除色板" icon=Trash bare
+
+panel ps.gradients "Gradients" "渐变"
+  menu
+    item new_preset "New Gradient Preset..." "新建渐变预设..." opens=ps.gradient_editor
+    item new_group "New Gradient Group..." "新建渐变组..."
+    line
+    item rename "Rename Gradient..." "重命名渐变..."
+    item delete "Delete Gradient" "删除渐变"
+    line
+    item view_text "Text Only" "仅文本"
+    item view_small "Small Thumbnail" "小缩览图"
+    item view_large "Large Thumbnail" "大缩览图"
+    item view_small_list "Small List" "小列表"
+    item view_large_list "Large List" "大列表"
+    line
+    item search_bar "Show Search Bar" "显示搜索栏"
+    item recents "Show Recents" "显示最近使用的项目"
+    line
+    item append_defaults "Append Default Gradients" "追加默认渐变"
+    item import "Import Gradients..." "导入渐变..."
+    item export "Export Selected Gradients..." "导出所选渐变..."
+    line
+    item legacy "Legacy Gradients" "旧版渐变"
+  text search "Search Gradients" "搜索渐变" bare
+  own grid "Gradients" "渐变" high=0
+  row
+    space
+    button new_group "Create new group" "创建新组" icon=group_folder bare
+    button new_preset "Create new gradient" "创建新渐变" icon=new_layer bare
+    button delete "Delete gradient" "删除渐变" icon=Trash bare
+
+panel ps.patterns "Patterns" "图案"
+  menu
+    item new_preset "New Pattern Preset..." "新建图案预设..."
+    item new_group "New Pattern Group..." "新建图案组..."
+    line
+    item rename "Rename Pattern..." "重命名图案..."
+    item delete "Delete Pattern" "删除图案"
+    line
+    item view_text "Text Only" "仅文本"
+    item view_small "Small Thumbnail" "小缩览图"
+    item view_large "Large Thumbnail" "大缩览图"
+    item view_small_list "Small List" "小列表"
+    item view_large_list "Large List" "大列表"
+    line
+    item search_bar "Show Search Bar" "显示搜索栏"
+    item recents "Show Recents" "显示最近使用的项目"
+    line
+    item append_defaults "Append Default Patterns" "追加默认图案"
+    item import "Import Patterns..." "导入图案..."
+    item export "Export Selected Patterns..." "导出所选图案..."
+    line
+    item legacy "Legacy Patterns and More" "旧版图案及其他"
+  text search "Search Patterns" "搜索图案" bare
+  own grid "Patterns" "图案" high=0
+  row
+    space
+    button new_group "Create new group" "创建新组" icon=group_folder bare
+    button new_preset "Create new pattern" "创建新图案" icon=new_layer bare
+    button delete "Delete pattern" "删除图案" icon=Trash bare
+
+panel ps.styles "Styles" "样式"
+  menu
+    item new_preset "New Style Preset..." "新建样式预设..." opens=ps.new_style
+    item new_group "New Style Group..." "新建样式组..."
+    line
+    item rename "Rename Style..." "重命名样式..."
+    item delete "Delete Style" "删除样式"
+    line
+    item view_text "Text Only" "仅文本"
+    item view_small "Small Thumbnail" "小缩览图"
+    item view_large "Large Thumbnail" "大缩览图"
+    item view_small_list "Small List" "小列表"
+    item view_large_list "Large List" "大列表"
+    line
+    item search_bar "Show Search Bar" "显示搜索栏"
+    item recents "Show Recents" "显示最近使用的项目"
+    line
+    item append_defaults "Append Default Styles" "追加默认样式"
+    item import "Import Styles..." "导入样式..."
+    item export "Export Selected Styles..." "导出所选样式..."
+    line
+    item legacy "Legacy Styles and More" "旧版样式及其他"
+  text search "Search Styles" "搜索样式" bare
+  own grid "Styles" "样式" high=0
+  row
+    space
+    button new_group "Create new group" "创建新组" icon=group_folder bare
+    button new_preset "Create new style" "创建新样式" icon=new_layer bare
+    button delete "Delete style" "删除样式" icon=Trash bare
+
+panel ps.shapes "Shapes" "形状"
+  menu
+    item new_group "New Shape Group..." "新建形状组..."
+    line
+    item rename "Rename Shape..." "重命名形状..."
+    item delete "Delete Shape" "删除形状"
+    line
+    item view_text "Text Only" "仅文本"
+    item view_small "Small Thumbnail" "小缩览图"
+    item view_large "Large Thumbnail" "大缩览图"
+    item view_small_list "Small List" "小列表"
+    item view_large_list "Large List" "大列表"
+    line
+    item search_bar "Show Search Bar" "显示搜索栏"
+    item recents "Show Recents" "显示最近使用的项目"
+    line
+    item append_defaults "Append Default Shapes" "追加默认形状"
+    item import "Import Shapes..." "导入形状..."
+    item export "Export Selected Shapes..." "导出所选形状..."
+    line
+    item legacy "Legacy Shapes and More" "旧版形状及其他"
+  text search "Search Shapes" "搜索形状" bare
+  own grid "Shapes" "形状" high=0
+  row
+    space
+    button new_group "Create new group" "创建新组" icon=group_folder bare
+    button delete "Delete shape" "删除形状" icon=Trash bare
+
+panel ps.brushes "Brushes" "画笔"
+  menu
+    item new_preset "New Brush Preset..." "新建画笔预设..." opens=ps.new_brush
+    item new_group "New Brush Group..." "新建画笔组..."
+    line
+    item rename "Rename Brush..." "重命名画笔..."
+    item delete "Delete Brush" "删除画笔"
+    line
+    item show_name "Brush Name" "画笔名称"
+    item show_stroke "Brush Stroke" "画笔描边"
+    item show_tip "Brush Tip" "画笔笔尖"
+    line
+    item show_info "Show Additional Preset Info" "显示其他预设信息"
+    line
+    item search_bar "Show Search Bar" "显示搜索栏"
+    item recents "Show Recent Brushes" "显示近期画笔"
+    line
+    item append_defaults "Append Default Brushes" "追加默认画笔"
+    item import "Import Brushes..." "导入画笔..."
+    item export "Export Selected Brushes..." "导出选中的画笔..."
+    line
+    item converted "Converted Legacy Tool Presets" "转换后的旧版工具预设"
+    item legacy "Legacy Brushes" "旧版画笔"
+  row
+    number size "Size:" "大小：" 1..5000 in=px slider
+    button brush_settings "Brush Settings" "画笔设置" icon=Settings bare opens=panel:ps.brush_settings
+  text search "Search Brushes" "搜索画笔" bare
+  own recent "Recent Brushes" "近期画笔" high=36
+  own grid "Brushes" "画笔" high=0
+  row
+    number thumbnail "Thumbnail size" "缩览图大小" 0..100 slider bare
+    space
+    button new_group "Create new group" "创建新组" icon=group_folder bare
+    button new_preset "Create new brush" "创建新画笔" icon=new_layer bare
+    button delete "Delete brush" "删除画笔" icon=Trash bare
+
+# The sections of docs/reference/ps/interaction/brush-settings.md; ranges and first values from it.
+panel ps.brush_settings "Brush Settings" "画笔设置"
+  menu
+    item new_preset "New Brush Preset..." "新建画笔预设..." opens=ps.new_brush
+    line
+    item clear_controls "Clear Brush Controls" "清除画笔控制"
+    item reset_locked "Reset All Locked Settings" "复位所有锁定设置"
+    item copy_texture "Copy Texture to Other Tools" "将纹理拷贝到其它工具"
+  row
+    button brushes "Brushes" "画笔" opens=panel:ps.brushes
+  tabs section
+    tab "Brush Tip Shape" "画笔笔尖形状"
+      own tips "Brush Tip" "画笔笔尖" high=120
+      number size "Size" "大小" 1..5000 in=px slider is=100
+      row
+        check flip_x "Flip X" "翻转 X"
+        check flip_y "Flip Y" "翻转 Y"
+      number angle "Angle:" "角度：" -180..180 in=angle is=0
+      number roundness "Roundness:" "圆度：" 0..100 in=percent is=100
+      number hardness "Hardness" "硬度" 0..100 in=percent slider is=50
+      row
+        check spacing_on "Spacing" "间距" is=on
+        number spacing "Spacing" "间距" 1..1000 in=percent slider is=25 bare when=spacing_on
+    tab "Shape Dynamics" "形状动态"
+      number size_jitter "Size Jitter" "大小抖动" 0..100 in=percent slider is=0
+      choice size_control "Control:" "控制："
+        - off "Off" "关"
+        - fade "Fade" "渐隐"
+        - dial "Dial" "Dial"
+        - pressure "Pen Pressure" "钢笔压力"
+        - tilt "Pen Tilt" "钢笔斜度"
+        - wheel "Stylus Wheel" "光笔轮"
+        - rotation "Rotation" "旋转"
+      number minimum_diameter "Minimum Diameter" "最小直径" 0..100 in=percent slider when=!size_control:off
+      number tilt_scale "Tilt Scale" "倾斜缩放比例" 0..200 in=percent slider when=size_control:tilt
+      number angle_jitter "Angle Jitter" "角度抖动" 0..100 in=percent slider is=0
+      choice angle_control "Control:" "控制："
+        - off "Off" "关"
+        - fade "Fade" "渐隐"
+        - dial "Dial" "Dial"
+        - pressure "Pen Pressure" "钢笔压力"
+        - tilt "Pen Tilt" "钢笔斜度"
+        - wheel "Stylus Wheel" "光笔轮"
+        - rotation "Rotation" "旋转"
+        - initial "Initial Direction" "初始方向"
+        - direction "Direction" "方向"
+      number roundness_jitter "Roundness Jitter" "圆度抖动" 0..100 in=percent slider is=0
+      choice roundness_control "Control:" "控制："
+        - off "Off" "关"
+        - fade "Fade" "渐隐"
+        - dial "Dial" "Dial"
+        - pressure "Pen Pressure" "钢笔压力"
+        - tilt "Pen Tilt" "钢笔斜度"
+        - wheel "Stylus Wheel" "光笔轮"
+        - rotation "Rotation" "旋转"
+      number minimum_roundness "Minimum Roundness" "最小圆度" 0..100 in=percent slider when=!roundness_control:off
+      row
+        check flip_x_jitter "Flip X Jitter" "翻转 X 抖动"
+        check flip_y_jitter "Flip Y Jitter" "翻转 Y 抖动"
+      check projection "Brush Projection" "画笔投影"
+    tab "Scattering" "散布"
+      row
+        number scatter "Scatter" "散布" 0..1000 in=percent slider is=0
+        check both_axes "Both Axes" "两轴"
+      choice scatter_control "Control:" "控制："
+        - off "Off" "关"
+        - fade "Fade" "渐隐"
+        - dial "Dial" "Dial"
+        - pressure "Pen Pressure" "钢笔压力"
+        - tilt "Pen Tilt" "钢笔斜度"
+        - wheel "Stylus Wheel" "光笔轮"
+        - rotation "Rotation" "旋转"
+      number count "Count" "数量" 1..16 slider is=1
+      number count_jitter "Count Jitter" "数量抖动" 0..100 in=percent slider is=0
+      choice count_control "Control:" "控制："
+        - off "Off" "关"
+        - fade "Fade" "渐隐"
+        - dial "Dial" "Dial"
+        - pressure "Pen Pressure" "钢笔压力"
+        - tilt "Pen Tilt" "钢笔斜度"
+        - wheel "Stylus Wheel" "光笔轮"
+        - rotation "Rotation" "旋转"
+    tab "Texture" "纹理"
+      own texture "Texture" "纹理" high=48
+      check texture_invert "Invert" "反相"
+      number texture_scale "Scale" "缩放" 1..1000 in=percent slider is=100
+      number texture_brightness "Brightness" "亮度" -150..150 slider is=0
+      number texture_contrast "Contrast" "对比度" -50..100 slider is=0
+      check texture_each "Texture Each Tip" "为每个笔尖设置纹理"
+      choice texture_mode "Mode:" "模式："
+        - multiply "Multiply" "正片叠底"
+        - subtract "Subtract" "减去"
+        - darken "Darken" "变暗"
+        - overlay "Overlay" "叠加"
+        - color_dodge "Color Dodge" "颜色减淡"
+        - color_burn "Color Burn" "颜色加深"
+        - linear_burn "Linear Burn" "线性加深"
+        - hard_mix "Hard Mix" "实色混合"
+        - linear_height "Linear Height" "线性高度"
+        - height "Height" "高度"
+      number texture_depth "Depth" "深度" 0..100 in=percent slider is=100
+      number texture_minimum "Minimum Depth" "最小深度" 0..100 in=percent slider when=texture_each
+      number texture_jitter "Depth Jitter" "深度抖动" 0..100 in=percent slider when=texture_each
+    tab "Dual Brush" "双重画笔"
+      choice dual_mode "Mode:" "模式："
+        - multiply "Multiply" "正片叠底"
+        - darken "Darken" "变暗"
+        - overlay "Overlay" "叠加"
+        - color_dodge "Color Dodge" "颜色减淡"
+        - color_burn "Color Burn" "颜色加深"
+        - linear_burn "Linear Burn" "线性加深"
+        - hard_mix "Hard Mix" "实色混合"
+        - linear_height "Linear Height" "线性高度"
+      check dual_flip "Flip" "翻转"
+      own dual_tips "Brush Tip" "画笔笔尖" high=100
+      number dual_size "Size" "大小" 1..5000 in=px slider
+      number dual_spacing "Spacing" "间距" 1..1000 in=percent slider
+      number dual_scatter "Scatter" "散布" 0..1000 in=percent slider
+      check dual_both "Both Axes" "两轴"
+      number dual_count "Count" "数量" 1..16 slider
+    tab "Color Dynamics" "颜色动态"
+      check color_each "Apply Per Tip" "应用每笔尖"
+      number color_jitter "Foreground/Background Jitter" "前景/背景抖动" 0..100 in=percent slider is=0
+      choice color_control "Control:" "控制："
+        - off "Off" "关"
+        - fade "Fade" "渐隐"
+        - dial "Dial" "Dial"
+        - pressure "Pen Pressure" "钢笔压力"
+        - tilt "Pen Tilt" "钢笔斜度"
+        - wheel "Stylus Wheel" "光笔轮"
+        - rotation "Rotation" "旋转"
+      number hue_jitter "Hue Jitter" "色相抖动" 0..100 in=percent slider is=0
+      number saturation_jitter "Saturation Jitter" "饱和度抖动" 0..100 in=percent slider is=0
+      number brightness_jitter "Brightness Jitter" "亮度抖动" 0..100 in=percent slider is=0
+      number purity "Purity" "纯度" -100..100 in=percent slider is=0
+    tab "Transfer" "传递"
+      number opacity_jitter "Opacity Jitter" "不透明度抖动" 0..100 in=percent slider is=0
+      choice opacity_control "Control:" "控制："
+        - off "Off" "关"
+        - fade "Fade" "渐隐"
+        - dial "Dial" "Dial"
+        - pressure "Pen Pressure" "钢笔压力"
+        - tilt "Pen Tilt" "钢笔斜度"
+        - wheel "Stylus Wheel" "光笔轮"
+        - rotation "Rotation" "旋转"
+      number opacity_minimum "Minimum" "最小" 0..100 in=percent slider when=!opacity_control:off
+      number flow_jitter "Flow Jitter" "流量抖动" 0..100 in=percent slider is=0
+      choice flow_control "Control:" "控制："
+        - off "Off" "关"
+        - fade "Fade" "渐隐"
+        - dial "Dial" "Dial"
+        - pressure "Pen Pressure" "钢笔压力"
+        - tilt "Pen Tilt" "钢笔斜度"
+        - wheel "Stylus Wheel" "光笔轮"
+        - rotation "Rotation" "旋转"
+      number flow_minimum "Minimum" "最小" 0..100 in=percent slider when=!flow_control:off
+      # Wetness and Mix are of the Mixer Brush: then opacity is grey.
+      number wetness_jitter "Wetness Jitter" "湿度抖动" 0..100 in=percent slider
+      number mix_jitter "Mix Jitter" "混合抖动" 0..100 in=percent slider
+    tab "Brush Pose" "画笔笔势"
+      number tilt_x "Tilt X" "倾斜 X" -100..100 slider is=0
+      check tilt_x_override "Override Tilt X" "覆盖倾斜 X"
+      number tilt_y "Tilt Y" "倾斜 Y" -100..100 slider is=0
+      check tilt_y_override "Override Tilt Y" "覆盖倾斜 Y"
+      number pose_rotation "Rotation" "旋转" 0..360 in=angle slider is=0
+      check rotation_override "Override Rotation" "覆盖旋转"
+      number pose_pressure "Pressure" "压力" 0..100 in=percent slider is=100
+      check pressure_override "Override Pressure" "覆盖压力"
+  line
+  check noise "Noise" "杂色"
+  check wet_edges "Wet Edges" "湿边"
+  check buildup "Build-up" "建立"
+  check smoothing "Smoothing" "平滑" is=on
+  check protect_texture "Protect Texture" "保护纹理"
+  own preview "Preview" "预览" high=64
+
+panel ps.clone_source "Clone Source" "仿制源"
+  menu
+    item source_1 "Clone Source 1" "源 1"
+    item source_2 "Clone Source 2" "源 2"
+    item source_3 "Clone Source 3" "源 3"
+    item source_4 "Clone Source 4" "源 4"
+    item source_5 "Clone Source 5" "源 5"
+    line
+    item reset "Reset Transform" "复位变换"
+    item lock_frame "Lock Frame" "锁定帧"
+    line
+    item show_overlay "Show Overlay" "显示叠加"
+    item clipped "Clip to Brush Tip" "剪切到画笔笔尖"
+    item auto_hide "Auto Hide Overlay" "自动隐藏叠加"
+    item invert "Invert Overlay" "反相叠加"
+  radio source "Source" "源" bare is=1
+    - 1 "1" "1"
+    - 2 "2" "2"
+    - 3 "3" "3"
+    - 4 "4" "4"
+    - 5 "5" "5"
+  row "Offset:" "位移："
+    number x "X:" "X：" in=px wide=64
+    number y "Y:" "Y：" in=px wide=64
+  row
+    number w "W:" "W：" -9999..9999 in=percent decimals=1 is=100 wide=64
+    number h "H:" "H：" -9999..9999 in=percent decimals=1 is=100 wide=64
+    toggle link "Maintain aspect ratio" "保持长宽比" icon=chain
+  row
+    number angle "Rotate" "旋转" -180..180 in=angle decimals=1 is=0
+    button reset "Reset transform" "复位变换" icon=reset bare
+  row
+    number frame_offset "Frame Offset:" "帧位移：" is=0
+    check lock_frame "Lock Frame" "锁定帧"
+  line
+  check show_overlay "Show Overlay" "显示叠加" is=on
+  number opacity "Opacity:" "不透明度：" 0..100 in=percent is=100 deep=1 when=show_overlay
+  check clipped "Clipped" "已剪切" is=on deep=1 when=show_overlay
+  check auto_hide "Auto Hide" "自动隐藏" deep=1 when=show_overlay
+  check invert "Invert" "反相" deep=1 when=show_overlay
+  choice overlay_mode "Mode" "模式" bare deep=1 when=show_overlay
+    - normal "Normal" "正常"
+    - darken "Darken" "变暗"
+    - lighten "Lighten" "变亮"
+    - difference "Difference" "差值"
+
+panel ps.tool_presets "Tool Presets" "工具预设"
+  menu
+    item new_preset "New Tool Preset..." "新建工具预设..."
+    line
+    item rename "Rename Tool Preset..." "重命名工具预设..."
+    item delete "Delete Tool Preset" "删除工具预设"
+    line
+    item sort "Sort by Tool" "按工具排序"
+    item show_all "Show All Tool Presets" "显示所有工具预设"
+    item show_current "Show Current Tool Presets" "显示当前工具预设"
+    line
+    item view_text "Text Only" "仅文本"
+    item view_small_list "Small List" "小列表"
+    item view_large_list "Large List" "大列表"
+    line
+    item reset_tool "Reset Tool" "复位工具"
+    item reset_all "Reset All Tools" "复位所有工具"
+    line
+    item manager "Preset Manager..." "预设管理器..." opens=ps.preset_manager
+    line
+    item reset_presets "Reset Tool Presets..." "复位工具预设..."
+    item load "Load Tool Presets..." "载入工具预设..."
+    item save "Save Tool Presets..." "存储工具预设..."
+    item replace "Replace Tool Presets..." "替换工具预设..."
+    line
+    item to_brush "Convert to Brush Preset" "转换为画笔预设"
+    item all_to_brush "Convert All to Brush Presets" "全部转换为画笔预设"
+  own list "Tool Presets" "工具预设" high=0
+  row
+    check current_only "Current Tool Only" "仅限当前工具" is=on
+    space
+    button new_preset "Create new tool preset" "创建新的工具预设" icon=new_layer bare
+    button delete "Delete tool preset" "删除工具预设" icon=Trash bare
+
+panel ps.actions "Actions" "动作"
+  menu
+    item button_mode "Button Mode" "按钮模式"
+    line
+    item new_action "New Action..." "新建动作..." opens=ps.new_action
+    item new_set "New Set..." "新建组..."
+    item duplicate "Duplicate" "复制"
+    item delete "Delete" "删除"
+    item play "Play" "播放"
+    line
+    item record "Start Recording" "开始记录"
+    item record_again "Record Again..." "再次记录..."
+    item insert_menu "Insert Menu Item..." "插入菜单项目..."
+    item insert_stop "Insert Stop..." "插入停止..."
+    item insert_condition "Insert Conditional..." "插入条件..."
+    item insert_path "Insert Path" "插入路径"
+    line
+    item action_options "Action Options..." "动作选项..."
+    item playback "Playback Options..." "回放选项..." opens=ps.playback_options
+    item allow_tools "Allow Tool Recording" "允许工具记录"
+    line
+    item clear_all "Clear All Actions" "清除全部动作"
+    item reset "Reset Actions" "复位动作"
+    item load "Load Actions..." "载入动作..."
+    item replace "Replace Actions..." "替换动作..."
+    item save "Save Actions..." "存储动作..."
+  own list "Actions" "动作" high=0
+  row
+    space
+    button stop "Stop playing/recording" "停止播放/记录" icon=Stop bare
+    button record "Begin recording" "开始记录" icon=half_circle bare
+    button play "Play selection" "播放选定的动作" icon=Play bare
+    button new_set "Create new set" "创建新组" icon=group_folder bare
+    button new_action "Create new action" "创建新动作" icon=new_layer bare
+    button delete "Delete" "删除" icon=Trash bare

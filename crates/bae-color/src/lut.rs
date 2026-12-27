@@ -28,6 +28,9 @@ pub struct Lut1d {
     pub domain_max: [f32; 3],
 }
 
+/// (So shared ones compare by where they are first.)
+impl Eq for Lut1d {}
+
 impl Lut1d {
     /// Identity LUT with `len` entries on `[0, 1]`.
     pub fn identity(len: usize) -> Self {
@@ -213,6 +216,9 @@ pub struct Lut3d {
     /// Interpolation.
     pub interpolation: Interpolation,
 }
+
+/// (So shared ones compare by where they are first.)
+impl Eq for Lut3d {}
 
 impl Lut3d {
     /// Identity LUT.

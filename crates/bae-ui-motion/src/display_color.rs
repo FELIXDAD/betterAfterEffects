@@ -4,7 +4,8 @@
 //! from the project's working space (Project Settings) and the viewer's
 //! choices. bae-render applies it in the viewers' output pass only; exports
 //! never. Unmanaged projects (no working space) show their numbers as they
-//! are, as before.
+//! are, as before. A project OCIO manages the colours of is seen through the
+//! display and view it chose.
 //!
 //! The display is sRGB: the window is tagged sRGB, and the system converts
 //! it to the monitor's own profile and gamut. In the display's extended range
@@ -123,10 +124,19 @@ pub(crate) fn extended_display() -> Option<ExtendedDisplay> {
 /// `extended` when the window is in the display's extended range.
 fn transform(
     working: WorkingSpace,
+    view: &str,
     managed: bool,
     simulate: SimulateOutput,
     extended: Option<ExtendedDisplay>,
 ) -> Option<ColorTransform> {
+    if working.ocio.is_some() {
+        // A display's numbers: the monitor's own, whatever display it is, as in AE.
+        let seen = managed.then(|| through(&working, view)).flatten();
+        let window = extended.map(|e| builtin::SRGB.transform_to(&e.space()));
+        let window = window.and_then(Result::ok).unwrap_or_default();
+        let t = seen.unwrap_or_default().then(&window);
+        return (!t.is_identity()).then_some(t);
+    }
     if let Some(extended) = extended {
         // The window wants its own encoding: unmanaged numbers (or with
         // display colour management off) count as sRGB, as they are shown
@@ -169,6 +179,13 @@ fn transform(
     (!t.is_identity()).then_some(t)
 }
 
+/// `working` seen through the project's display and view (Project Settings ▸ Display Color
+/// Space). `None`: there is none, or BAE cannot draw it: the numbers are shown.
+fn through(working: &WorkingSpace, view: &str) -> Option<ColorTransform> {
+    let config = bae_color::ocio::config(working.ocio.as_deref()?).ok()?;
+    config.seen(&working.space.as_ref()?.name, view)
+}
+
 pub(crate) type Current = (u64, Option<Arc<ColorTransform>>);
 
 fn cell() -> &'static Mutex<Current> {
@@ -181,9 +198,15 @@ fn cell() -> &'static Mutex<Current> {
 /// cache key: cached frames are display-converted).
 pub(crate) fn update(stage: &Stage, managed: bool, simulate: SimulateOutput) -> Current {
     let working = bae_render::project_working_space(stage);
+    let view = match &working.ocio {
+        Some(_) => bae_motion::project_settings::display_color_space(stage),
+        None => String::new(),
+    };
+    // (A configuration that was read again may have another view of the name.)
+    let read = working.ocio.as_ref().map(|_| bae_color::ocio::times_read());
     let key = |extended: Option<ExtendedDisplay>| {
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        (&working, managed, simulate, extended).hash(&mut h);
+        (&working, managed, simulate, extended, &view, read).hash(&mut h);
         h.finish().max(1)
     };
     // The viewers' float frames in the window's extended space.
@@ -194,7 +217,7 @@ pub(crate) fn update(stage: &Stage, managed: bool, simulate: SimulateOutput) -> 
             Some(space) if current.0 != key(Some(space)) => {
                 *current = (
                     key(Some(space)),
-                    transform(working.clone(), managed, simulate, Some(space)).map(Arc::new),
+                    transform(working.clone(), &view, managed, simulate, Some(space)).map(Arc::new),
                 );
             }
             None => *current = (0, None),
@@ -206,7 +229,7 @@ pub(crate) fn update(stage: &Stage, managed: bool, simulate: SimulateOutput) -> 
     if current.0 != sdr {
         *current = (
             sdr,
-            transform(working, managed, simulate, None).map(Arc::new),
+            transform(working, &view, managed, simulate, None).map(Arc::new),
         );
     }
     current.clone()
@@ -239,10 +262,11 @@ mod tests {
 
     #[test]
     fn unmanaged_or_off_shows_the_numbers() {
-        assert!(transform(ws("", false), true, SimulateOutput::None, None).is_none());
+        assert!(transform(ws("", false), "", true, SimulateOutput::None, None).is_none());
         assert!(
             transform(
                 ws("HDTV (Rec. 709)", false),
+                "",
                 false,
                 SimulateOutput::None,
                 None
@@ -253,6 +277,7 @@ mod tests {
         assert!(
             transform(
                 ws("sRGB IEC61966-2.1", false),
+                "",
                 true,
                 SimulateOutput::None,
                 None
@@ -261,11 +286,35 @@ mod tests {
         );
     }
 
+    /// A project of OCIO is seen through its display and view, as After Effects 26.2.1 draws it,
+    /// not with display color management off, and as its numbers without a view.
+    #[test]
+    fn ocio_projects_are_seen_through_their_view() {
+        let working = || WorkingSpace::of_ocio("ACES 1.2", "ACES/ACES - ACEScg");
+        let none = SimulateOutput::None;
+        let near = |t: ColorTransform, wanted: [f32; 3]| {
+            let got = t.apply([0.18, 0.5, 0.9]);
+            let all = got.iter().zip(wanted).all(|(a, b)| (a - b).abs() < 1e-3);
+            assert!(all, "{got:?}, {wanted:?}");
+        };
+        let shown = transform(working(), "ACES/sRGB", true, none, None).unwrap();
+        near(shown, [0.0, 0.6657, 0.8031]);
+        assert!(transform(working(), "ACES/sRGB", false, none, None).is_none());
+        for view in ["", "ACES/Nowhere"] {
+            assert!(transform(working(), view, true, none, None).is_none());
+        }
+        // In the window's extended range: the light of those numbers.
+        let light = Some(ExtendedDisplay::LinearSrgb);
+        let shown = transform(working(), "ACES/sRGB", true, none, light).unwrap();
+        near(shown, [0.0, 0.4006, 0.6090]);
+    }
+
     #[test]
     fn managed_projects_convert_to_the_display() {
         // Linearized sRGB: linear 0.5 is shown encoded (≈ 0.735).
         let t = transform(
             ws("sRGB IEC61966-2.1", true),
+            "",
             true,
             SimulateOutput::None,
             None,
@@ -276,6 +325,7 @@ mod tests {
         // Legacy Macintosh RGB shows sRGB numbers as gamma 1.8: lighter.
         let mac = transform(
             ws("sRGB IEC61966-2.1", false),
+            "",
             true,
             SimulateOutput::LegacyMac,
             None,
@@ -294,13 +344,14 @@ mod tests {
     #[test]
     fn hdr_frames_end_in_the_windows_extended_space() {
         let linear = Some(ExtendedDisplay::LinearSrgb);
-        let t = transform(ws("", false), true, SimulateOutput::None, linear).unwrap();
+        let t = transform(ws("", false), "", true, SimulateOutput::None, linear).unwrap();
         assert!((t.apply([0.5; 3])[0] - 0.2140).abs() < 1e-3);
         assert!(t.apply([1.5; 3])[0] > 1.5);
         // A linearized sRGB project is already linear: nothing to do.
         assert!(
             transform(
                 ws("sRGB IEC61966-2.1", true),
+                "",
                 true,
                 SimulateOutput::None,
                 linear
@@ -310,6 +361,7 @@ mod tests {
         // Extended Display P3: sRGB grey stays grey.
         let p3 = transform(
             ws("sRGB IEC61966-2.1", false),
+            "",
             true,
             SimulateOutput::None,
             Some(ExtendedDisplay::DisplayP3),

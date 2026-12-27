@@ -1,0 +1,338 @@
+# Selections and guides. First values and units as Photoshop 27.3.1 has them
+# (docs/reference/ps/interaction). Not measured: how far a number goes (as the handbook says) and
+# what a menu has beside what it is at first.
+
+dialog ps.color_range "Color Range" "颜色范围" runs=photo.select_color_range wide=420
+  choice select "Select:" "选择："
+    - sampled "Sampled Colors" "取样颜色"
+    line
+    - reds "Reds" "红色"
+    - yellows "Yellows" "黄色"
+    - greens "Greens" "绿色"
+    - cyans "Cyans" "青色"
+    - blues "Blues" "蓝色"
+    - magentas "Magentas" "洋红"
+    line
+    - highlights "Highlights" "高光"
+    - midtones "Midtones" "中间调"
+    - shadows "Shadows" "阴影"
+    line
+    - skin "Skin Tones" "肤色"
+    - gamut "Out of Gamut" "溢色"
+  row
+    check faces "Detect Faces" "检测人脸" when=select:sampled|skin
+    check localized "Localized Color Clusters" "本地化颜色簇" when=select:sampled
+  number fuzziness "Fuzziness:" "颜色容差：" 0..200 is=40 slider
+  number range "Range:" "范围：" 0..100 in=percent is=100 slider when=localized
+  own view "Selection" "选区预览图" high=200
+  radio shows "Shows" "显示" bare
+    - selection "Selection" "选择范围"
+    - image "Image" "图像"
+  choice preview "Selection Preview:" "选区预览："
+    - none "None" "无"
+    - grayscale "Grayscale" "灰度"
+    - black "Black Matte" "黑色杂边"
+    - white "White Matte" "白色杂边"
+    - quick_mask "Quick Mask" "快速蒙版"
+  row
+    toggle pick "Eyedropper" "吸管工具" icon=Eyedropper
+    toggle pick_add "Add to Sample" "添加到取样" icon=Eyedropper
+    toggle pick_less "Subtract from Sample" "从取样中减去" icon=Eyedropper
+    check invert "Invert" "反相"
+  row
+    button load "Load..." "载入..."
+    button save "Save..." "存储..."
+
+dialog ps.focus_area "Focus Area" "焦点区域" runs=photo.select_focus preview wide=450
+  row
+    column wide=30
+      icons tool "Tool" "工具" bare
+        - add "Focus Area Add Tool" "焦点区域添加工具" icon=sel_add
+        - subtract "Focus Area Subtract Tool" "焦点区域减去工具" icon=sel_subtract
+        - hand "Hand Tool" "抓手工具" icon=Hand
+        - zoom "Zoom Tool" "缩放工具" icon=Zoom
+    column
+      choice view "View:" "视图：" is=white
+        - ants "Marching Ants" "闪烁虚线"
+        - overlay "Overlay" "叠加"
+        - black "On Black" "黑底"
+        - white "On White" "白底"
+        - black_white "Black & White" "黑白"
+        - layers "On Layers" "背景图层"
+        - reveal "Reveal Layer" "显示图层"
+      group "Parameters" "参数"
+        number range "In-Focus Range:" "焦点对准范围：" 0..7.5 decimals=2 is=3 slider
+        check auto "Auto" "自动" is=on
+      fold "Advanced" "高级" closed
+        number noise "Image Noise Level:" "图像杂色级别：" 0..5 decimals=2 is=0 slider
+        check noise_auto "Auto" "杂色自动" is=on
+      choice output "Output To:" "输出到："
+        - selection "Selection" "选区"
+        - mask "Layer Mask" "图层蒙版"
+        - layer "New Layer" "新建图层"
+        - layer_mask "New Layer with Layer Mask" "新建带有图层蒙版的图层"
+        - document "New Document" "新建文档"
+        - document_mask "New Document with Layer Mask" "新建带有图层蒙版的文档"
+      check soften "Soften Edge" "柔化边缘"
+      button refine "Select and Mask..." "选择并遮住..." opens=ps.select_and_mask
+
+dialog ps.select_and_mask "Select and Mask" "选择并遮住" runs=photo.select_and_mask wide=1100
+  row
+    icons way "Way" "方式" bare
+      - add "Add to selection" "添加到选区" icon=sel_add
+      - subtract "Subtract from selection" "从选区减去" icon=sel_subtract
+    number size "Size:" "大小：" 1..2500 is=13
+    check all_layers "Sample All Layers" "对所有图层取样"
+    button subject "Select Subject" "选择主体"
+    button hair "Refine Hair" "调整细线"
+  row
+    column wide=30
+      icons tool "Tool" "工具" bare
+        - quick "Quick Selection Tool" "快速选择工具" icon=QuickSelection
+        - refine "Refine Edge Brush Tool" "调整边缘画笔工具" icon=RefineEdge
+        - brush "Brush Tool" "画笔工具" icon=Brush
+        - object "Object Selection Tool" "对象选择工具" icon=object_selection
+        - lasso "Lasso Tool" "套索工具" icon=lasso
+        - hand "Hand Tool" "抓手工具" icon=Hand
+        - zoom "Zoom Tool" "缩放工具" icon=Zoom
+    column
+      own canvas "Image" "图像" high=640
+      number zoom "Zoom" "视图缩放" 1..3200 in=percent is=100 bare
+    column wide=270
+      fold "View Mode" "视图模式"
+        choice view "View:" "视图："
+          - onion "Onion Skin" "洋葱皮"
+          - ants "Marching Ants" "闪烁虚线"
+          - overlay "Overlay" "叠加"
+          - black "On Black" "黑底"
+          - white "On White" "白底"
+          - black_white "Black & White" "黑白"
+          - layers "On Layers" "图层"
+        check show_edge "Show Edge (J)" "显示边缘 (J)"
+        check show_original "Show Original (P)" "显示原稿 (P)"
+        check realtime "Real-time Refinement" "实时调整"
+        check quality "High Quality Preview" "高品质预览"
+        number transparency "Transparency:" "透明度：" 0..100 in=percent is=20 slider
+        choice preset "Preset:" "预设："
+          - default "Default" "默认"
+          - load "Load Preset..." "载入预设..."
+          - save "Save Preset..." "存储预设..."
+      fold "Refine Mode" "调整模式"
+        icons refine_mode "Refine Mode" "调整方式" bare
+          - color "Color Aware" "颜色识别" icon=refine_color
+          - object "Object Aware" "对象识别" icon=refine_object
+      fold "Edge Detection" "边缘检测"
+        number radius "Radius:" "半径：" 0..250 in=px is=0 slider
+        check smart "Smart Radius" "智能半径"
+      fold "Global Refinements" "全局调整"
+        number smooth "Smooth:" "平滑：" 0..100 is=0 slider
+        number feather "Feather:" "羽化：" 0..1000 in=px decimals=1 is=0 slider
+        number contrast "Contrast:" "对比度：" 0..100 in=percent is=0 slider
+        number shift "Shift Edge:" "移动边缘：" -100..100 in=percent is=0 slider
+        row
+          button clear "Clear Selection" "清除选区"
+          button invert "Invert" "反相"
+      fold "Output Settings" "输出设置"
+        check decontaminate "Decontaminate Colors" "净化颜色"
+        number amount "Amount:" "数量：" 0..100 in=percent is=100 slider when=decontaminate
+        choice output "Output To:" "输出到："
+          - selection "Selection" "选区"
+          - mask "Layer Mask" "图层蒙版"
+          - layer "New Layer" "新建图层"
+          - layer_mask "New Layer with Layer Mask" "新建带有图层蒙版的图层"
+          - document "New Document" "新建文档"
+          - document_mask "New Document with Layer Mask" "新建带有图层蒙版的文档"
+      check remember "Remember Settings" "记住设置"
+      row
+        button reset "Reset" "复位工作区"
+
+dialog ps.border "Border Selection" "边界选区" runs=photo.border_selection wide=290
+  number width "Width:" "宽度：" 1..200 in=px is=4
+  check bounds "Apply effect at canvas bounds" "应用画布边界的效果"
+
+dialog ps.smooth "Smooth Selection" "平滑选区" runs=photo.smooth_selection wide=290
+  number radius "Sample Radius:" "采样半径：" 1..500 in=px is=1
+  check bounds "Apply effect at canvas bounds" "应用画布边界的效果"
+
+dialog ps.expand "Expand Selection" "扩展选区" runs=photo.expand_selection wide=290
+  number by "Expand By:" "扩展量：" 1..500 in=px is=1
+  check bounds "Apply effect at canvas bounds" "应用画布边界的效果"
+
+dialog ps.contract "Contract Selection" "收缩选区" runs=photo.contract_selection wide=290
+  number by "Contract By:" "收缩量：" 1..500 in=px is=1
+  check bounds "Apply effect at canvas bounds" "应用画布边界的效果"
+
+dialog ps.feather "Feather Selection" "羽化选区" runs=photo.feather_selection wide=290
+  number radius "Feather Radius:" "羽化半径：" 0.1..1000 in=px decimals=1 is=5
+  check bounds "Apply effect at canvas bounds" "应用画布边界的效果"
+
+dialog ps.load_selection "Load Selection" "载入选区" runs=photo.load_selection wide=380
+  group "Source" "源"
+    # Of what is open.
+    choice document "Document:" "文档："
+      - current "This image" "当前图像"
+    choice channel "Channel:" "通道："
+      - transparency "Transparency" "透明"
+    check invert "Invert" "反相"
+  group "Operation" "操作"
+    radio way "Operation" "操作" bare down
+      - new "New Selection" "新建选区"
+      - add "Add to Selection" "添加到选区"
+      - subtract "Subtract from Selection" "从选区中减去"
+      - intersect "Intersect with Selection" "与选区交叉"
+
+dialog ps.save_selection "Save Selection" "存储选区" runs=photo.save_selection wide=380
+  group "Destination" "目标"
+    choice document "Document:" "文档："
+      - current "This image" "当前图像"
+      - new "New" "新建"
+    choice channel "Channel:" "通道："
+      - new "New" "新建"
+    text name "Name:" "名称："
+  group "Operation" "操作"
+    radio way "Operation" "操作" bare down
+      - new "New Channel" "新建通道"
+      - add "Add to Channel" "添加到通道"
+      - subtract "Subtract from Channel" "从通道中减去"
+      - intersect "Intersect with Channel" "与通道交叉"
+
+dialog ps.make_selection "Make Selection" "建立选区" runs=photo.path_to_selection wide=330
+  # Not measured yet: as the handbook has it.
+  group "Rendering" "渲染"
+    number feather "Feather Radius:" "羽化半径：" 0..250 in=px decimals=1 is=0
+    check smooth "Anti-aliased" "消除锯齿" is=on
+  group "Operation" "操作"
+    radio way "Operation" "操作" bare down
+      - new "New Selection" "新建选区"
+      - add "Add to Selection" "添加到选区"
+      - subtract "Subtract from Selection" "从选区中减去"
+      - intersect "Intersect with Selection" "与选区交叉"
+
+dialog ps.make_work_path "Make Work Path" "建立工作路径" runs=photo.selection_to_path wide=290
+  # Not measured yet: as the handbook has it.
+  number tolerance "Tolerance:" "容差：" 0.5..10 in=px decimals=1 is=2
+
+# Guides
+
+dialog ps.new_guide "New Guide" "新参考线" runs=photo.new_guide wide=260
+  radio way "Orientation" "取向" down
+    - horizontal "Horizontal" "水平"
+    - vertical "Vertical" "垂直"
+  number at "Position:" "位置：" -300000..300000 in=length decimals=3 is=0
+  row "Color:" "颜色："
+    choice color "Color" "颜色" bare
+      - cyan "Cyan" "青色"
+      - light_blue "Light Blue" "浅蓝色"
+      - light_red "Light Red" "浅红色"
+      - green "Green" "绿色"
+      - medium_blue "Medium Blue" "中度蓝色"
+      - yellow "Yellow" "黄色"
+      - magenta "Magenta" "洋红"
+      - gray "Gray" "灰色"
+      - black "Black" "黑色"
+      - custom "Custom..." "自定..."
+    color custom "Custom" "自定颜色" bare
+
+dialog ps.new_guide_layout "New Guide Layout" "新建参考线版面" runs=photo.new_guide_layout preview wide=380
+  choice preset "Preset:" "预设："
+    - default "Default" "默认值"
+    - 8 "8 Column" "8 列"
+    - 12 "12 Column" "12 列"
+    - 16 "16 Column" "16 列"
+    - 24 "24 Column" "24 列"
+    line
+    - custom "Custom" "自定"
+    - load "Load Preset..." "载入预设..."
+    - save "Save Preset..." "存储预设..."
+  choice target "Target:" "目标："
+    - canvas "Canvas" "画布"
+    - artboards "All Artboards" "所有画板"
+    - selected "Selected Artboards" "所选画板"
+  choice color "Color:" "颜色："
+    - cyan "Cyan" "青色"
+    - light_blue "Light Blue" "浅蓝色"
+    - light_red "Light Red" "浅红色"
+    - green "Green" "绿色"
+    - medium_blue "Medium Blue" "中度蓝色"
+    - yellow "Yellow" "黄色"
+    - magenta "Magenta" "洋红"
+    - gray "Gray" "灰色"
+    - black "Black" "黑色"
+    - custom "Custom..." "自定..."
+  row
+    column
+      check columns "Columns" "列" is=on
+      number column_count "Number:" "列数：" 1..1000 is=8 when=columns
+      # Empty: as wide as fits.
+      text column_width "Width:" "宽度：" when=columns
+      number column_gutter "Gutter:" "装订线：" 0..300000 in=length decimals=2 is=20 when=columns
+    column
+      check rows "Rows" "行数"
+      number row_count "Number:" "行数：" 1..1000 is=1 when=rows
+      text row_height "Height:" "高度：" when=rows
+      number row_gutter "Gutter:" "装订线：" 0..300000 in=length decimals=2 is=20 when=rows
+  check margin "Margin" "边距"
+  row
+    text top "Top:" "上边距：" when=margin
+    text left "Left:" "左边距：" when=margin
+    text bottom "Bottom:" "下边距：" when=margin
+    text right "Right:" "右边距：" when=margin
+  check center "Center Columns" "列居中"
+  check clear "Clear Existing Guides" "清除现有的参考线"
+
+dialog ps.show_extras "Show Extras Options" "显示额外选项" runs=photo.show_extras wide=330
+  row
+    column
+      check selection_edges "Selection Edges" "选区边缘" is=on
+      check target_path "Target Path" "目标路径" is=on
+      check notes "Notes" "注释" is=on
+      check layer_edges "Layer Edges" "图层边缘"
+      check count "Count" "数量" is=on
+      check pins "Edit Pins" "编辑图钉" is=on
+      check grid "Grid" "网格（G）"
+    column
+      check canvas_guides "Canvas Guides" "画布参考线" is=on
+      check artboard_guides "Artboard Guides" "画板参考线" is=on
+      check artboard_names "Artboard Names" "画板名称" is=on
+      check smart_guides "Smart Guides" "智能参考线" is=on
+      check slices "Slices" "切片" is=on
+      check mesh "Mesh" "网格（H）"
+      check pixel_grid "Pixel Grid" "像素网格" is=on
+
+# Measuring
+
+dialog ps.measurement_scale "Measurement Scale" "测量比例" runs=photo.set_measurement_scale wide=480
+  row
+    choice preset "Presets:" "预设："
+      - default "Default" "默认值"
+      - custom "Custom" "自定"
+    button save_preset "Save Preset..." "存储预设(S)..."
+    button delete_preset "Delete Preset..." "删除预设(D)..."
+  number pixels "Pixel Length:" "像素长度：" 0.001..300000 decimals=3 is=1
+  number logical "Logical Length:" "逻辑长度：" 0.000001..1000000 decimals=6 is=1
+  text units "Logical Units:" "逻辑单位："
+  note scale "Measurement Scale" "测量比例"
+
+dialog ps.scale_marker "Measurement Scale Marker" "测量比例标记" runs=photo.place_scale_marker wide=390
+  number length "Length:" "长度：" 0.000001..1000000 decimals=3 is=1
+  choice font "Font:" "字体："
+  number size "Font Size:" "字体大小：" 1..1296 in=pt is=12
+  check text "Display Text" "显示文本" is=on
+  radio side "Text Position" "文本位置" down
+    - bottom "Bottom" "底部"
+    - top "Top" "顶部"
+  radio color "Color" "颜色" down
+    - black "Black" "黑色"
+    - white "White" "白色"
+
+dialog ps.measurement_points "Select Data Points" "选择数据点" runs=photo.set_data_points wide=360
+  row
+    choice preset "Preset:" "预设："
+      - default "Default" "默认值"
+      - custom "Custom" "自定"
+    button save_preset "Save Preset..." "存储预设..."
+    button delete_preset "Delete Preset..." "删除预设..."
+  own points "Data Points" "数据点" high=300
+  row
+    button all "Select All" "全选"
+    button none "Deselect All" "全部取消选择"

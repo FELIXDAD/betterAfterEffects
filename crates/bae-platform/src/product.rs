@@ -47,6 +47,15 @@ pub static BPR: Product = Product {
     extension: "bpr",
 };
 
+/// Photos and painting: the pack BPS on its own.
+pub static BPS: Product = Product {
+    name: "BPS",
+    binary: "bps",
+    about: "BPS — GPU-first painting and photo editing",
+    workspace: "photo",
+    extension: "bps",
+};
+
 static CURRENT: OnceLock<&'static Product> = OnceLock::new();
 
 /// The program that runs; BAE when nothing said so (tests, helper programs).

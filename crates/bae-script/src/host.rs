@@ -1900,8 +1900,9 @@ fn answer(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R {
         // does); a working space BAE does not offer is None, as AE sets an
         // unknown name.
         "setProjectSettings" => {
+            let offered = bae_motion::project_settings::working_spaces(s.stage());
             let space = args["workingSpace"].as_str().map(|n| {
-                let known = bae_motion::project_settings::WORKING_SPACES.contains(&n);
+                let known = offered.iter().any(|o| o == n);
                 if known { n } else { "" }
             });
             s.invoke(
@@ -1909,6 +1910,8 @@ fn answer(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R {
                 json!({
                     "bit_depth": args["bitsPerChannel"].as_u64().map(|b| b.to_string()),
                     "blend_colors_using_gamma_1": args["linearBlending"].as_bool(),
+                    "color_engine": args["ocio"].as_bool().map(|on| if on { "ocio" } else { "adobe" }),
+                    "ocio_configuration": args["ocioConfiguration"].as_str(),
                     "working_space": space,
                     "working_gamma": args["workingGamma"].as_f64(),
                     "linearize": args["linearizeWorkingSpace"].as_bool(),
@@ -1970,7 +1973,10 @@ fn answer(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R {
             let space = value("working_space")
                 .and_then(|v| v.as_str().map(str::to_owned))
                 .filter(|v| !v.is_empty());
+            let colors = bae_motion::project_settings::management(s.stage());
             Ok(json!({
+                "ocio": colors.is_ocio(),
+                "ocioConfiguration": colors.configuration(),
                 "bitsPerChannel": bae_motion::project_settings::bit_depth(s.stage()),
                 "linearBlending": flag("blend_colors_using_gamma_1"),
                 "workingSpace": space.as_deref().unwrap_or("None"),
@@ -2013,8 +2019,8 @@ fn answer(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R {
             Ok(crate::essential::alternate(s.stage(), &layer, &string(args, "attr")?))
         }
         "workingSpaces" => {
-            let offered = bae_motion::project_settings::WORKING_SPACES;
-            Ok(offered.iter().filter(|n| !n.is_empty()).copied().collect())
+            let offered = bae_motion::project_settings::working_spaces(s.stage());
+            Ok(offered.into_iter().filter(|n| !n.is_empty()).collect())
         }
         "fonts" => crate::fonts::installed(args),
         "usedFonts" => Ok(crate::fonts::used(s.stage())),

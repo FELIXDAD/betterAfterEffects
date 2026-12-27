@@ -67,6 +67,23 @@ BAE_PAGES = [
                 "带安装程序的插件（蓝宝石、Red Giant）要用它的安装程序装，只拷文件不行。",
         },
     ),
+    # Shown where packs are in the program (bae-shell `packs.rs`).
+    (
+        "packs", "Packs", "拓展包",
+        'Item::P(b("packs.bai", "BAI: Vector Drawing", false)), '
+        'Item::P(b("packs.bpr", "BPR: Video Editing", false)), '
+        'Item::P(b("packs.bps", "BPS: Painting and Photos", false)), '
+        'Item::Info("A pack brings a workspace of its own with its menus, panels and tools. '
+        'A change shows when BAE is opened again.", "")',
+        {
+            "BAI: Vector Drawing": "BAI：矢量绘图",
+            "BPR: Video Editing": "BPR：视频剪辑",
+            "BPS: Painting and Photos": "BPS：绘画和修图",
+            "A pack brings a workspace of its own with its menus, panels and tools. "
+            "A change shows when BAE is opened again.":
+                "拓展包带来自己的工作区，和里面的菜单、面板、工具。改了以后，下次打开 BAE 时生效。",
+        },
+    ),
 ]
 
 # BAE's own groups (not in AE), last on their page. File Association: which

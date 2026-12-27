@@ -12,12 +12,12 @@
 //! | system plugins | `/Library/Application Support/BAE/Plug-ins` | `%CommonProgramFiles%\BAE\Plug-ins` | `/usr/lib/bae/plugins` |
 //! | bundled plugins | `BAE.app/Contents/PlugIns` | `<exe dir>\Plug-ins` | `<exe dir>/plugins` |
 //!
-//! That is BAE's. BAI and BPR, opened on their own, have folders of their own named
+//! That is BAE's. BAI, BPR and BPS, opened on their own, have folders of their own named
 //! after them, next to BAE's. They use BAE's plug-ins, and read and write there what a
 //! user should not have to set in each program ([`AppDirs::common_config`]).
 //!
 //! Setting `BAE_HOME=<dir>` puts everything under `<dir>` (portable installs, tests,
-//! CI); BAI and BPR use `<dir>/bai` and `<dir>/bpr`. Project-local plugins (`<project>/plugins`) are resolved by the plugin host.
+//! CI); BAI, BPR and BPS use `<dir>/bai`, `<dir>/bpr` and `<dir>/bps`. Project-local plugins (`<project>/plugins`) are resolved by the plugin host.
 
 use std::io;
 use std::path::{Path, PathBuf};

@@ -16,16 +16,20 @@ media = ["dep:bae-media"]
 
 [dependencies]
 bae-media = { workspace = true, optional = true }
+flate2.workspace = true
 rustc-hash.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
+
+[build-dependencies]
+flate2.workspace = true
 
 [dev-dependencies]
 # GPU tests compare the WGSL snippets with the CPU reference; they skip when the
 # machine has no adapter (same rule as bae-gpu's tests).
 bae-gpu.workspace = true
 pollster.workspace = true
-serde_json.workspace = true
 
 [lints]
 workspace = true

@@ -31,7 +31,7 @@ pub struct App {
 }
 
 /// BAE, and its packs as programs of their own.
-pub const APPS: [App; 3] = [
+pub const APPS: [App; 4] = [
     App {
         id: APP_PACKAGE,
         name: "BAE",
@@ -50,13 +50,19 @@ pub const APPS: [App; 3] = [
         project: "BPR Project",
         category: "public.app-category.video",
     },
+    App {
+        id: "bps",
+        name: "BPS",
+        project: "BPS Project",
+        category: "public.app-category.photography",
+    },
 ];
 
 impl App {
     pub fn find(id: &str) -> Result<&'static App> {
         APPS.iter()
             .find(|app| app.id == id)
-            .with_context(|| format!("no program `{id}`: bae, bai or bpr"))
+            .with_context(|| format!("no program `{id}`: bae, bai, bpr or bps"))
     }
 }
 

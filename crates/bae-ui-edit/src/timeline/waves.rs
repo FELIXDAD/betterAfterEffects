@@ -2,19 +2,19 @@
 //! the clip's own place, speed and direction.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use bae_app::Resources;
 use bae_edit::Timeline;
 use bae_edit::query::{Clip, TrackKind};
 use bae_media::ItemSound;
 use bae_media::conform::ConformedAudio;
-use bae_media::peaks::{Find, PeakStore, Peaks};
+use bae_media::peaks::{PeakStore, Peaks};
 use bae_model::{AssetFile, PrimPath, Stage, Time};
-use bae_render::AssetFiles;
 use egui::{Color32, Painter, Rect, epaint::Mesh, pos2};
 
 use super::scale::{Rows, Scale};
+use crate::pictures::Files;
 
 /// Narrower clips have none.
 const LEAST: f32 = 8.0;
@@ -34,9 +34,6 @@ pub(super) struct Shown<'a> {
     pub rows: &'a Rows,
     pub scale: Scale,
 }
-
-/// The files of a project, opened on the reading thread when the first is looked for.
-type Files = Arc<Mutex<Option<(Option<std::path::PathBuf>, AssetFiles)>>>;
 
 #[derive(Default)]
 pub(super) struct Waves {
@@ -115,29 +112,10 @@ impl Waves {
             let ctx = ctx.clone();
             PeakStore::new(cache, move || ctx.request_repaint())
         });
-        let find = || {
-            let project = resources
-                .get::<bae_ui::files::ProjectFile>()
-                .and_then(|p| p.get());
-            find(self.files.clone(), project, sound.file.clone())
-        };
+        let find = || self.files.find(resources, &sound.file);
         let peaks = store.get(&sound.file.original, find)?;
         Some((peaks, sound.of))
     }
-}
-
-/// Where `file` of `project` is now.
-fn find(files: Files, project: Option<std::path::PathBuf>, file: AssetFile) -> Find {
-    Box::new(move || {
-        let mut files = files.lock().unwrap_or_else(PoisonError::into_inner);
-        let there = files.take_if(|(of, _)| *of == project);
-        let (_, assets) = files.insert(there.unwrap_or_else(|| {
-            let assets = AssetFiles::open(project.as_deref());
-            (project, assets)
-        }));
-        let path = assets.resolve_file(&file).ok().flatten();
-        path.or_else(|| Some(bae_model::asset::known(&file.original).as_ref().into()))
-    })
 }
 
 /// What `source` sounds like, when it is a file.

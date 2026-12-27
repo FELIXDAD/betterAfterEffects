@@ -124,6 +124,25 @@ impl Place {
         }
     }
 
+    /// Its beginning (`first`) or its end `by` later, and the same part of its source: at another
+    /// speed.
+    #[must_use]
+    pub fn stretched(self, first: bool, by: Time) -> Self {
+        let long = self.duration();
+        let (start, new) = match first {
+            true => (self.start() + by, long - by),
+            false => (self.start(), long + by),
+        };
+        Place {
+            anchor: start,
+            anchor_source: self.clip_time(self.start()),
+            head: Time::ZERO,
+            tail: new,
+            speed: self.speed * long.0 as f64 / new.0.max(1) as f64,
+            reverse: self.reverse,
+        }
+    }
+
     /// At another speed, or the other way round: from the same start on, the
     /// same part of its source. It ends on a frame of the sequence and lasts
     /// one at least.
