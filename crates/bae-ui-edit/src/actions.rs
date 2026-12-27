@@ -477,7 +477,7 @@ fn tracks(session: &mut EditSession, what: &str, half: Option<usize>, by: i64) {
             view.zoom = [if by > 0 { LARGE } else { LOW } / ROW; 2];
         }
         _ => {
-            for zoom in half.and_then(|half| view.zoom.get_mut(half)) {
+            if let Some(zoom) = half.and_then(|half| view.zoom.get_mut(half)) {
                 *zoom = (*zoom * 1.25_f32.powi(by as i32)).clamp(LOW / ROW, HIGH / ROW);
             }
         }

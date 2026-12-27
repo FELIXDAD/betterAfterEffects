@@ -709,8 +709,12 @@ impl Panel for ControlsPanel {
                     let delta = own(start + by) - own(start);
                     moved.entry(delta).or_default().push(key);
                 }
+                // (However many commands that is, it is one thing to undo.)
+                let group = bae_model::UndoGroup::new();
                 for (delta, keys) in moved {
-                    cx.invoke_with("key.move", json!({"keys": keys, "delta": delta}));
+                    let mut params = json!({"keys": keys, "delta": delta});
+                    params[bae_model::UNDO_GROUP] = json!(group);
+                    cx.invoke_with("key.move", params);
                 }
             }
             None => {}
@@ -995,7 +999,7 @@ mod tests {
         let middle = Value::Vec2([960.0, 540.0]);
         let edit =
             |value: &Value| json!({"path": clip, "attr": position, "time": s(2.0), "value": value});
-        let mut run = |stage: &mut Stage, id: &str, params: serde_json::Value| {
+        let run = |stage: &mut Stage, id: &str, params: serde_json::Value| {
             commands.execute(stage, &author, id, params).unwrap();
         };
         let away = json!({"edits": [edit(&Value::Vec2([10.0, 20.0]))]});

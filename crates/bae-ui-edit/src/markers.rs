@@ -266,7 +266,7 @@ pub(crate) fn on_ruler(
             select(session, &m.path, more);
             session.go_to(m.time);
         }
-        if r.double_clicked() {
+        if bae_ui::clicks::double_clicked(&r) {
             select(session, &m.path, false);
             cx.invoke(dialogs::MARKER);
         }
