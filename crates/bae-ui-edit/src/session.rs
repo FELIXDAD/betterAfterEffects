@@ -268,6 +268,8 @@ pub struct EditSession {
     pub items: Vec<PrimPath>,
     /// Edit points that are selected, instead of clips.
     pub points: Option<Points>,
+    /// A transition that is selected, while nothing else is ([`EditSession::fade`]).
+    fade: Option<PrimPath>,
     pub tool: Tool,
     /// Dragged things stick to edges (Snap in Timeline).
     pub snap: bool,
@@ -304,6 +306,7 @@ impl Default for EditSession {
             markers: Markers::default(),
             items: Vec::new(),
             points: None,
+            fade: None,
             tool: Tool::default(),
             snap: true,
             linked: true,
@@ -361,6 +364,7 @@ impl EditSession {
                 self.marked.retain(|m| stage.prim(m).is_some());
                 let there = |p: &Points| p.ends.iter().all(|(c, _)| t.clip(c).is_some());
                 self.points = self.points.take().filter(there);
+                self.fade = self.fade.take().filter(|p| stage.prim(p).is_some());
             }
         }
     }
@@ -635,6 +639,19 @@ impl EditSession {
             let on = !view.patch[usize::from(sound)].off;
             on.then(|| t.tracks[track].info.path.clone())
         })
+    }
+
+    /// The transition that is selected.
+    pub fn fade(&self) -> Option<&PrimPath> {
+        let alone = self.selected.is_empty() && self.points.is_none();
+        self.fade.as_ref().filter(|_| alone)
+    }
+
+    /// Selects a transition, or none, and nothing else.
+    pub(crate) fn pick_fade(&mut self, transition: Option<PrimPath>) {
+        self.selected.clear();
+        self.points = None;
+        self.fade = transition;
     }
 
     /// Selects a clip with what goes along with it, or takes it out again (`more`: the

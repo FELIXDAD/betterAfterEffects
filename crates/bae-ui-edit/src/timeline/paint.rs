@@ -8,7 +8,9 @@ use bae_edit::query::{Clip, TrackKind, Transition};
 use bae_edit::{Edge, Timeline, Track, Trim};
 use bae_model::{PrimPath, Stage, Time};
 use bae_ui::theme::{self, color as colors};
-use egui::{Align2, Color32, FontId, Painter, Rect, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{
+    Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, pos2, vec2,
+};
 
 use super::scale::{Rows, Scale, step};
 use crate::habits::Colors;
@@ -213,25 +215,17 @@ impl Look<'_> {
     }
 
     fn transition(&self, p: &Painter, clip: &Clip, t: &Transition, comes: bool, row: Rect) {
-        let (from, to) = match comes {
-            true => (clip.place.start() - t.before, clip.place.start() + t.after),
-            false => (clip.place.end() - t.before, clip.place.end()),
-        };
-        let from = if t.both {
-            from
-        } else {
-            from.max(clip.place.start())
-        };
-        let to = to.min(clip.place.end());
-        let x = self.scale.x(from)..=self.scale.x(to);
-        let top = row.top() + (row.height() / 3.0).min(15.0);
-        let rect = Rect::from_x_y_ranges(x, top..=row.bottom() - 2.0);
+        let rect = over(&self.scale, clip, t, comes, row);
         if rect.width() < 2.0 {
             return;
         }
         p.rect_filled(rect, 1.0, self.colors.transition);
         let line = Stroke::new(1.0, Color32::from_black_alpha(140));
         p.line_segment([rect.left_bottom(), rect.right_top()], line);
+        let line = match self.session.fade() == Some(&t.path) {
+            true => Stroke::new(2.0, colors::TEXT_STRONG),
+            false => line,
+        };
         p.rect_stroke(rect, 1.0, line, StrokeKind::Inside);
     }
 
@@ -309,6 +303,42 @@ impl Look<'_> {
 
 fn round(v: f64) -> f64 {
     (v * 100.0).round() / 100.0
+}
+
+/// Where a transition of `clip` is drawn: over the lower part of its track, so that the cut can
+/// still be taken hold of above it.
+fn over(scale: &Scale, clip: &Clip, t: &Transition, comes: bool, row: Rect) -> Rect {
+    let (from, to) = match comes {
+        true => (clip.place.start() - t.before, clip.place.start() + t.after),
+        false => (clip.place.end() - t.before, clip.place.end()),
+    };
+    let from = if t.both {
+        from
+    } else {
+        from.max(clip.place.start())
+    };
+    let to = to.min(clip.place.end());
+    let top = row.top() + (row.height() / 3.0).min(15.0);
+    Rect::from_x_y_ranges(scale.x(from)..=scale.x(to), top..=row.bottom() - 2.0)
+}
+
+/// The transition that is drawn at `at`.
+pub(super) fn fade_at<'c>(
+    scale: &Scale,
+    clips: &'c [Clip],
+    row: Rect,
+    at: Pos2,
+) -> Option<&'c Transition> {
+    let near = clips.partition_point(|c| c.place.start() <= scale.time(at.x));
+    // (Its own clip may only begin there.)
+    let around = clips[near.saturating_sub(2)..(near + 1).min(clips.len())].iter();
+    let mut all = around.flat_map(|c| {
+        let own = [(&c.transition_in, true), (&c.transition_out, false)];
+        own.into_iter()
+            .filter_map(move |(t, comes)| Some((c, t.as_ref()?, comes)))
+    });
+    let found = all.find(|(c, t, comes)| over(scale, c, t, *comes, row).contains(at));
+    found.map(|(_, t, _)| t)
 }
 
 /// A track that cannot be changed.

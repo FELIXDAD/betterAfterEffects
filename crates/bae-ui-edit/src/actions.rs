@@ -234,8 +234,7 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             session.selected = all.map(|(_, c)| c.path.clone()).collect();
         }
         DESELECT => {
-            session.selected.clear();
-            session.points = None;
+            session.pick_fade(None);
         }
         SELECT_HERE => {
             let now = session.playhead();
@@ -273,6 +272,10 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 _ => None,
             };
             tracks(&mut session, &action.id, half, number("by"));
+        }
+        CLEAR | RIPPLE_DELETE if session.fade().is_some() => {
+            let gone: Vec<_> = session.fade().into_iter().collect();
+            cx.invoke_with("transition.remove", json!({ "transitions": gone }));
         }
         CLEAR | RIPPLE_DELETE if chosen.is_empty() => cx.notice("No clip is selected."),
         CLEAR | RIPPLE_DELETE => {

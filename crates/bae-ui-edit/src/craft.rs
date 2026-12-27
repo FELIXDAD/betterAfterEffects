@@ -59,6 +59,7 @@ impl Craft for EditCraft {
                     bae_edit::Edge::Out => ClipEnd::Out,
                 },
             });
+            let fade = s.fade().cloned().into_iter().map(Part::Transition);
             let mut markers: Vec<_> = s.marked.iter().cloned().collect();
             markers.sort_unstable();
             let markers = markers.into_iter().map(Part::Marker);
@@ -66,7 +67,12 @@ impl Craft for EditCraft {
             Selection {
                 open: s.active.clone(),
                 time: s.active.is_some().then(|| s.playhead()),
-                parts: clips.chain(ends).chain(markers).chain(items).collect(),
+                parts: clips
+                    .chain(ends)
+                    .chain(fade)
+                    .chain(markers)
+                    .chain(items)
+                    .collect(),
             }
         })
     }

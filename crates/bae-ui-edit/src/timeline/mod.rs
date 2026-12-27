@@ -449,7 +449,13 @@ impl TimelinePanel {
             other: own.other_trim.on(keys),
             ends: &session.habits.ends,
         };
-        let hit = hit(t, scale, rows, at.y, taking);
+        let row = rows.at(at.y).filter(|_| tool == Tool::Selection);
+        let fade = row.and_then(|row| {
+            let clips = t.tracks[row.track].clips();
+            let own = paint::fade_at(scale, clips, row.rect, at)?;
+            Some(own.path.clone())
+        });
+        let hit = hit(t, scale, rows, at.y, taking).filter(|_| fade.is_none());
         ui.ctx().set_cursor_icon(match (&hit, tool) {
             _ if self.grip.is_some() => return,
             (_, Tool::Hand) => CursorIcon::Grab,
@@ -470,6 +476,10 @@ impl TimelinePanel {
             return;
         }
         if !(pressed && on_tracks.is_pointer_button_down_on()) {
+            return;
+        }
+        if fade.is_some() {
+            session.pick_fade(fade);
             return;
         }
         let drag = match (tool, hit) {
@@ -536,6 +546,9 @@ impl TimelinePanel {
                     false => std::mem::take(&mut session.selected),
                 };
                 session.points = None;
+                if !more {
+                    session.pick_fade(None);
+                }
                 Some(Drag::Frame { before, more })
             }
         };
