@@ -1,0 +1,65 @@
+# Panels about files and what the program does (docs/reference/pr/interaction, 2026-12-27). Info and
+# History are those all programs share. English names of controls were not measured.
+
+panel pr.media_browser "Media Browser" "媒体浏览器"
+  row
+    choice place "Location" "位置" bare wide=140
+      - local "Local Drives" "本地驱动器"
+    button back "Back" "后退" icon=ChevronLeft
+    button forward "Forward" "前进" icon=ChevronRight
+    check ingest "Ingest" "收录"
+    button ingest_settings "Open Ingest Settings" "打开收录设置" icon=Settings
+    button kinds "File Types Displayed" "已显示文件类型"
+    text search "Search" "搜索" bare wide=120
+  row
+    own tree "Favorites, Local Drives, Network Drives" "收藏夹、本地驱动器、网络驱动器" high=300 wide=205
+    own files "Files" "文件" high=300
+  row
+    toggle list "List View" "列表视图" icon=PaneSwitches
+    toggle icons_view "Thumbnail View" "缩略图视图" icon=CompButton is=on
+    number size "Size" "大小" 0..100 is=50 slider bare
+  menu more "Menu" "菜单"
+    item new_panel "New Media Browser Panel" "新建媒体浏览器面板"
+    line
+    item favorite "Add to Favorites" "添加到收藏夹"
+    item refresh "Refresh" "刷新"
+    line
+    item edit_columns "Edit Columns..." "编辑列..."
+    item hover_scrub "Hover Scrub" "悬停划动"
+
+panel pr.metadata "Metadata" "元数据"
+  row
+    text search "Search" "搜索" bare wide=220
+    button previous "Previous" "上一个" icon=TriangleLeft
+    button next "Next" "下一个" icon=TriangleRight
+  fold "Clip" "剪辑"
+    own clip "Property, Value" "属性、值" high=180
+  fold "File" "文件"
+    own file "Property, Value" "属性、值" high=300
+  menu more "Menu" "菜单"
+    item display "Metadata Display..." "元数据显示..." opens=pr.metadata_display
+    item link "Link New Metadata Properties on Import..." "导入时链接新元数据属性..."
+
+panel pr.events "Events" "事件"
+  own events "Type, Time, Event" "类型、时间、事件" high=0
+  row
+    button details "Details..." "详细信息..." wide=84
+    button clear_all "Clear All" "清除全部" wide=84
+
+panel pr.progress "Progress" "进度"
+  own tasks "Tasks" "任务" high=0
+  row
+    button clear_done "Clear Completed" "清除完成项" wide=111
+    button cancel_all "Cancel All" "全部取消" wide=88
+
+# Premiere's looks into pictures and speech with a model; this one looks for names, markers and words.
+panel pr.search "Search" "搜索"
+  row
+    choice within "Search in" "搜索范围" bare wide=83
+      - all "All" "全部"
+      - project "Project" "项目"
+      - sequence "Sequence" "序列"
+    text query "Search" "搜索" bare wide=190
+    button filter "Filter" "筛选"
+    button sort "Sort by" "排序方式" icon=SortUp
+  own found "Results" "结果" high=0

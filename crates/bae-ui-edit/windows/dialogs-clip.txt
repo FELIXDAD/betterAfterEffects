@@ -1,0 +1,377 @@
+# The dialogs of the Clip and Edit menus (docs/reference/pr/interaction, 2026-12-27). English names of
+# controls were not measured: the interface that was looked at is Chinese.
+
+dialog pr.speed "Clip Speed / Duration" "剪辑速度/持续时间" wide=268
+  number speed "Speed:" "速度:" 0.01..10000 in=percent decimals=2 is=100 wide=75
+  text duration "Duration:" "持续时间:" is=00:00:15:23 wide=96
+  toggle linked "Speed and duration change together" "速度和持续时间一起变" icon=Link is=on
+  check reverse "Reverse Speed" "倒放速度"
+  check pitch "Maintain Audio Pitch" "保持音频音调"
+  check ripple "Ripple Edit, Shifting Trailing Clips" "波纹编辑，移动尾部剪辑"
+  choice interpolation "Time Interpolation:" "时间插值:" wide=120
+    - frame_sampling "Frame Sampling" "帧采样"
+    - frame_blend "Frame Blending" "帧混合"
+    - optical_flow "Optical Flow" "光流法"
+
+dialog pr.gain "Audio Gain" "音频增益" wide=196
+  radio how down is=adjust
+    - set "Set Gain to:" "将增益设置为:"
+    - adjust "Adjust Gain by:" "调整增益值:"
+    - max_peak "Normalize Max Peak to:" "标准化最大峰值为:"
+    - all_peaks "Normalize All Peaks to:" "标准化所有峰值为:"
+  number set "Set Gain to" "将增益设置为" -96..96 decimals=1 is=0 when=how:set wide=50
+  number adjust "Adjust Gain by" "调整增益值" -96..96 decimals=1 is=0 when=how:adjust wide=50
+  number peak "Normalize to" "标准化为" -96..0 decimals=1 is=0 when=how:max_peak|all_peaks wide=50
+  note "Peak Amplitude: -55.0 dB" "峰值振幅: -55.0 dB"
+
+dialog pr.nest "Nested Sequence Name" "嵌套序列名称" wide=260
+  text name "Name:" "名称:" wide=225
+
+dialog pr.subclip "Make Subclip" "制作子剪辑" wide=398
+  text name "Name:" "名称:" is=Clip.Subclip001 wide=363
+  check restrict "Restrict Trims To Subclip Boundaries" "将修剪限制为子剪辑边界" is=on
+
+dialog pr.edit_subclip "Edit Subclip" "编辑子剪辑" wide=433
+  group "Source Clip" "源剪辑"
+    row "Start:" "开始:"
+      note "00:00:00:00"
+      note "End: 00:01:03:24" "结束: 00:01:03:24"
+      note "Duration: 00:01:04:00" "持续时间: 00:01:04:00"
+  group "Subclip" "子剪辑"
+    row
+      text start "Start:" "开始:" is=00:00:00:00 wide=96
+      text end "End:" "结束:" is=00:01:03:24 wide=96
+    row
+      text start_by "Move:" "移动:" is=00:00:00:00 wide=96
+      text end_by "Move:" "移动:" is=00:00:00:00 wide=96
+    note "Duration: 00:01:04:00" "持续时间: 00:01:04:00"
+    check restrict "Restrict Trims To Subclip Boundaries" "将修剪限制为子剪辑边界" is=on
+  check to_source "Convert to Source Clip" "转换到源剪辑"
+  note "If sequences refer to this subclip it may not be possible to make it shorter." "如果有序列引用此子剪辑，可能无法任意缩短它的范围。"
+
+dialog pr.edit_offline "Edit Offline File" "编辑脱机文件" wide=384
+  group "General" "常规"
+    choice contains "Contains:" "包含:" wide=220
+      - both "Audio and Video" "音频和视频"
+      - audio "Audio" "音频"
+      - video "Video" "视频"
+    choice audio_format "Audio Format:" "音频格式:" wide=220
+      - stereo "Stereo" "立体声"
+      - mono "Mono" "单声道"
+      - 51 "5.1"
+    text tape "Tape Name:" "磁带名称:" wide=220
+    text file_name "File Name:" "文件名:" wide=220
+    text description "Description:" "描述:" wide=220
+    text scene "Scene:" "场景:" wide=220
+    text shot "Shot/Take:" "拍摄/获取:" wide=220
+    text log_note "Log Note:" "记录注释:" wide=220
+  group "Timecode" "时间码"
+    text start "Media Start:" "媒体开始:" is=00:00:00:00 wide=96
+    text end "Media End:" "媒体结束:" is=00:00:09:24 wide=96
+    text duration "Media Duration:" "媒体持续时间:" is=00:00:10:00 wide=96
+
+dialog pr.render_replace "Render and Replace" "渲染和替换" wide=472
+  choice source "Source:" "源:" wide=389
+    - sequence "Sequence" "序列"
+    - individual "Individual Clips" "单独的剪辑"
+    - preset "Preset" "预设"
+  choice format "Format:" "格式:" wide=389
+    - quicktime "QuickTime"
+    - mxf "MXF OP1a"
+  choice preset "Preset:" "预设:" wide=389
+    - prores_422 "Apple ProRes 422"
+    - prores_lt "Apple ProRes 422 LT"
+  choice where "Destination:" "位置:" wide=389
+    - beside "Next to Original Media" "原始媒体旁边"
+    - browse "Choose Location..." "选择位置..."
+  row
+    check handles "Include Handles:" "包含过渡帧:" is=on
+    number handle_frames "Frames" "帧" 0..1000 is=25 wide=40 when=handles
+  check effects "Include Video Effects" "包括视频效果"
+
+dialog pr.merge_clips "Merge Clips" "合并剪辑" wide=342
+  text name "Name:" "名称:" wide=305
+  group "Synchronize Point" "同步点"
+    radio point down
+      - in "In Points" "入点"
+      - out "Out Points" "出点"
+      - timecode "Timecode" "时间码"
+      - marker "Clip Marker" "剪辑标记"
+      - audio "Audio" "音频"
+    check ignore_hours "Ignore Hours" "忽略小时" deep=1 when=point:timecode
+    choice marker "Clip Marker" "剪辑标记" wide=233 bare when=point:marker
+      - none "None" "无"
+    choice channel "Track Channel" "音轨通道" wide=193 when=point:audio
+      - 1 "1"
+      - mix "Mix Down" "混音"
+  group "Audio" "音频"
+    check audio_timecode "Use audio timecode from clip" "使用剪辑的音频时间码"
+    choice audio_clip "Clip Name:" "剪辑名称:" wide=239 when=audio_timecode
+      - none "Audio File" "独立音频文件"
+    check remove_av "Remove audio from AV clip" "移除 AV 剪辑的音频"
+
+dialog pr.synchronize "Synchronize Clips" "同步剪辑" wide=262
+  radio point down
+    - start "Clip Start" "剪辑开始"
+    - end "Clip End" "剪辑结束"
+    - timecode "Timecode" "时间码"
+    - marker "Clip Marker" "剪辑标记"
+    - audio "Audio Track Channel" "音轨通道"
+  text timecode "Timecode" "时间码" bare is=00:00:00:00 wide=96 when=point:timecode
+  check ignore_hours "Ignore Hours" "忽略小时" deep=1 when=point:timecode
+  choice marker "Clip Marker" "剪辑标记" wide=181 bare when=point:marker
+    - none "None" "无"
+  choice channel "Track Channel" "音轨通道" wide=141 when=point:audio
+    - 1 "1"
+
+dialog pr.automate "Automate to Sequence" "序列自动化" wide=382
+  group "Project" "项目"
+    choice order "Ordering:" "顺序:" wide=232
+      - selection "Selection Order" "选择顺序"
+      - sort "Sort Order" "排序"
+  group "Sequence" "序列"
+    choice placement "Placement:" "放置:" wide=232
+      - sequentially "Sequentially" "按顺序"
+      - markers "At Unnumbered Markers" "在未编号标记"
+    choice method "Method:" "方法:" is=overwrite wide=232
+      - insert "Insert Edit" "插入编辑"
+      - overwrite "Overwrite Edit" "覆盖编辑"
+    row "Clip Overlap:" "剪辑重叠:"
+      number overlap "Clip Overlap" "剪辑重叠" 0..10000 is=30 wide=80 bare
+      choice overlap_in "Unit" "单位" bare wide=140
+        - frames "Frames" "帧"
+        - seconds "Seconds" "秒"
+    note "Still Clip Duration" "静止剪辑持续时间"
+    radio still down
+      - marks "Use In/Out Range" "使用入点/出点范围"
+      - frames "Use number of frames per Still:" "每个静止剪辑的帧数:"
+    number still_frames "Number of frames" "帧数" 1..100000 is=99 wide=50 when=still:frames bare
+    note "Transitions" "过渡"
+    check audio_transition "Apply Default Audio Transition" "应用默认音频过渡" is=on
+    check video_transition "Apply Default Video Transition" "应用默认视频过渡" is=on
+    note "Ignore Options" "忽略选项"
+    check no_audio "Ignore Audio" "忽略音频"
+    check no_video "Ignore Video" "忽略视频"
+
+dialog pr.multicam "Create Multi-Camera Source Sequence" "创建多机位源序列" wide=350
+  row
+    choice naming "Name" "名称" bare wide=169
+      - video "Video Clip Name +" "视频剪辑名称 +"
+      - audio "Audio Clip Name +" "音频剪辑名称 +"
+      - custom "Custom" "自定义"
+    text name "Name" "名称" bare is=Multicam wide=171
+  group "Synchronize Point" "同步点"
+    radio point down
+      - in "In Points" "入点"
+      - out "Out Points" "出点"
+      - timecode "Timecode" "时间码"
+      - sound_timecode "Sound Timecode" "声音时间码"
+      - marker "Clip Marker" "剪辑标记"
+      - audio "Audio Track Channel" "音轨通道"
+    check single "Create single multi-camera source sequence" "创建单个多机位源序列" deep=1 when=point:timecode
+    choice assign "Track Assignment:" "轨道分配:" wide=173 when=single
+      - auto "Automatic" "自动"
+    check ignore_hours "Ignore Hours" "忽略小时" deep=1 when=point:timecode
+    choice marker "Clip Marker" "剪辑标记" wide=233 bare when=point:marker
+      - none "None" "无"
+    choice channel "Track Channel" "音轨通道" wide=193 when=point:audio
+      - 1 "1"
+      - mix "Mix Down" "混音"
+  group "Options" "选项"
+    choice preset "Sequence Preset:" "序列预设:" wide=225
+      - automatic "Automatic" "自动"
+    number offset "Offset Audio by (frames):" "偏移音频（帧）:" -10000..10000 is=0 wide=45
+    check move_sources "Move source clips to Processed Clips bin" "将源剪辑移动至“处理的剪辑”素材箱"
+  group "Audio" "音频"
+    choice audio "Sequence Settings:" "序列设置:" wide=196
+      - camera_1 "Camera 1" "摄像机 1"
+      - all "All Cameras" "所有摄像机"
+      - switch "Switch Audio" "切换音频"
+    choice audio_channels "Audio Channels Preset:" "音频声道预设:" wide=196
+      - automatic "Automatic" "自动"
+  group "Camera Names" "摄像机名称"
+    radio cameras down
+      - enumerate "Enumerate Cameras" "枚举摄像机"
+      - tracks "Use Track Names" "使用轨道名称"
+      - clips "Use Clip Names" "使用剪辑名称"
+
+dialog pr.field_options "Field Options" "场选项" wide=280
+  check reverse "Reverse Field Dominance" "交换场序"
+  group "Processing Options" "处理选项"
+    radio processing down
+      - none "None" "无"
+      - deinterlace "Always Deinterlace" "始终去隔行"
+      - flicker "Flicker Removal" "消除闪烁"
+
+dialog pr.frame_hold "Frame Hold Options" "帧定格选项" wide=262
+  row
+    check on "Hold On:" "定格位置:" is=on
+    choice where "Hold On" "定格位置" bare wide=160 when=on
+      - source "Source Timecode" "源时间码"
+      - sequence "Sequence Timecode" "序列时间码"
+      - in "In Point" "入点"
+      - out "Out Point" "出点"
+      - playhead "Playhead" "播放指示器"
+  row
+    check filters "Hold Filters" "定格滤镜"
+    text frame "Frame:" "帧:" is=00:00:15:20 wide=96 when=on
+
+dialog pr.modify "Modify Clip" "修改剪辑" wide=594
+  tabs page
+    tab "Audio Channels" "音频声道"
+      row "Preset:" "预设:"
+        choice preset "Preset" "预设" bare wide=88
+          - file "Use File" "使用文件"
+          - mono "Mono" "单声道"
+          - stereo "Stereo" "立体声"
+        button save_preset "Save Preset..." "保存预设..." icon=Save
+        button delete_preset "Delete Preset" "删除预设" icon=Trash
+      choice format "Clip Channel Format:" "剪辑声道格式:" wide=88
+        - stereo "Stereo" "立体声"
+        - mono "Mono" "单声道"
+        - 51 "5.1"
+        - adaptive "Adaptive" "自适应"
+      number clips "Number of Audio Clips:" "音频剪辑数:" 1..32 is=1 wide=88
+      own matrix "Media Source Channel" "媒体源声道" high=380
+      row "Preview Media Source Channel:" "预览媒体源声道:"
+        choice listen "Channel" "声道" bare wide=90
+          - left "Left" "左侧"
+          - right "Right" "右侧"
+        button play "Play" "播放" icon=Play
+      check matching "Apply changes to matching clips in sequences" "将更改应用于序列中的匹配剪辑" is=on
+    # Of the other pages only the names were read.
+    tab "Color" "颜色"
+      choice override "Override Media Color Space:" "覆盖媒体色彩空间:" wide=300
+        - none "Use Media Color Space" "使用媒体色彩空间"
+        - rec709 "Rec. 709"
+        - rec2100_hlg "Rec. 2100 HLG"
+        - rec2100_pq "Rec. 2100 PQ"
+      choice lut "Input LUT:" "输入 LUT:" wide=300
+        - none "None" "无"
+        - browse "Add LUTs..." "添加 LUT..."
+    tab "Interpret Footage" "解释素材"
+      group "Frame Rate" "帧速率"
+        radio rate_from down
+          - file "Use Frame Rate from File: 25.00 fps" "使用文件中的帧速率: 25.00 fps"
+          - assume "Assume this frame rate:" "采用此帧速率:"
+        number rate "Frame Rate" "帧速率" 1..999 decimals=3 is=25 wide=70 bare when=rate_from:assume
+      group "Pixel Aspect Ratio" "像素长宽比"
+        radio pixels_from down
+          - file "Use Pixel Aspect Ratio from File: Square Pixels (1.0)" "使用文件中的像素长宽比: 方形像素 (1.0)"
+          - conform "Conform to:" "符合:"
+        choice pixels "Pixel Aspect Ratio" "像素长宽比" bare wide=260 when=pixels_from:conform
+          - square "Square Pixels (1.0)" "方形像素 (1.0)"
+      group "Field Order" "场序"
+        radio fields_from down
+          - file "Use Field Order from File: No Fields" "使用文件中的场序: 无场"
+          - conform "Conform to:" "符合:"
+        choice fields "Field Order" "场序" bare wide=260 when=fields_from:conform
+          - progressive "No Fields (Progressive Scan)" "无场（逐行扫描）"
+          - upper "Upper Field First" "高场优先"
+          - lower "Lower Field First" "低场优先"
+      group "Alpha Channel" "Alpha 通道"
+        check ignore_alpha "Ignore Alpha Channel" "忽略 Alpha 通道"
+        check invert_alpha "Invert Alpha Channel" "反转 Alpha 通道"
+        check premultiplied "Premultiplied Alpha" "预乘 Alpha"
+    tab "Timecode" "时间码"
+      text timecode "Timecode:" "时间码:" is=00:00:00:00 wide=100
+      radio set_at down
+        - beginning "Set at beginning" "设置在开头"
+        - current "Set at current frame" "设置在当前帧"
+      choice display "Display Format:" "显示格式:" wide=200
+        - 25 "25 fps Timecode" "25 fps 时间码"
+      check alternate "Use Alternate Timecode Track" "使用备用时间码轨道"
+    tab "VR Properties" "VR 属性"
+      choice projection "Projection:" "投影:" wide=260
+        - none "None" "无"
+        - equirectangular "Equirectangular" "球面投影"
+
+dialog pr.scene_edit "Scene Edit Detection" "场景编辑检测" wide=244
+  note "Find the cuts in the selected clip and:" "查找所选剪辑中的剪切点，并:"
+  check cut "Apply a cut at each detected cut point" "在每个检测到的剪切点应用剪切" is=on
+  check bin "Create bin of subclips from each detected cut point" "从每个检测到的剪切点创建子剪辑素材箱"
+  check markers "Generate clip markers at each detected cut point" "在每个检测到的剪切点生成剪辑标记"
+
+# The names of the effects come from the clips.
+dialog pr.paste_attributes "Paste Attributes" "粘贴属性" wide=346
+  group "Video Attributes" "视频属性"
+    check motion "Motion" "运动" is=on
+    check vector_motion "Vector Motion" "矢量运动"
+    check opacity "Opacity" "不透明度" is=on
+    check time "Time Remapping" "时间重映射" is=on
+    check masks "Unassigned Masks" "未分配的蒙版"
+    check video_effects "Effects" "效果"
+    own video_list "Video Effects" "视频效果" high=100
+  group "Audio Attributes" "音频属性"
+    check volume "Volume" "音量" is=on
+    check channel_volume "Channel Volume" "声道音量" is=on
+    check panner "Panner" "声像器" is=on
+    check audio_effects "Effects" "效果"
+    own audio_list "Audio Effects" "音频效果" high=100
+  check scale_times "Scale Attribute Times" "缩放属性时间" is=on
+
+dialog pr.remove_attributes "Remove Attributes" "删除属性" wide=346
+  group "Video Attributes" "视频属性"
+    check motion "Motion" "运动" is=on
+    check vector_motion "Vector Motion" "矢量运动"
+    check opacity "Opacity" "不透明度" is=on
+    check time "Time Remapping" "时间重映射" is=on
+    check masks "Unassigned Masks" "未分配的蒙版"
+    check video_effects "Effects" "效果"
+    own video_list "Video Effects" "视频效果" high=100
+  group "Audio Attributes" "音频属性"
+    check volume "Volume" "音量" is=on
+    check channel_volume "Channel Volume" "声道音量" is=on
+    check panner "Panner" "声像器" is=on
+    check audio_effects "Effects" "效果"
+    own audio_list "Audio Effects" "音频效果" high=100
+
+dialog pr.find "Find" "查找" wide=690
+  row
+    column wide=200
+      choice column_1 "Column" "列" is=label wide=200
+        - name "Name" "名称"
+        - label "Label" "标签"
+        - rate "Frame Rate" "帧速率"
+      choice column_2 "Column" "列" bare is=label wide=200
+        - name "Name" "名称"
+        - label "Label" "标签"
+        - rate "Frame Rate" "帧速率"
+    column wide=150
+      choice operator_1 "Operator" "运算符" wide=150
+        - contains "Contains" "包含"
+        - starts "Starts with" "开头为"
+        - ends "Ends with" "结尾为"
+        - exactly "Matches exactly" "完全匹配"
+      choice operator_2 "Operator" "运算符" bare wide=150
+        - contains "Contains" "包含"
+        - starts "Starts with" "开头为"
+        - ends "Ends with" "结尾为"
+        - exactly "Matches exactly" "完全匹配"
+    column wide=200
+      text what_1 "Find What" "查找目标" wide=200
+      text what_2 "Find What" "查找目标" bare wide=200
+  choice match "Match:" "匹配:" wide=162
+    - all "All" "全部"
+    - any "Any" "任意"
+  check case "Case Sensitive" "区分大小写"
+
+dialog pr.spelling "Check Spelling" "检查拼写" wide=400
+  text word "Not in Dictionary:" "不在词典中:" wide=250
+  text change_to "Change To:" "更改为:" wide=250
+  own suggestions "Suggestions:" "建议:" high=120
+  row
+    button ignore "Ignore" "忽略"
+    button ignore_all "Ignore All" "全部忽略"
+    button change "Change" "更改"
+    button change_all "Change All" "全部更改"
+
+dialog pr.audio_channels_assign "Track Output Channel Assignments" "轨道输出通道分配" wide=400
+  own matrix "Output Channels" "输出通道" high=200
+
+dialog pr.transition_duration "Set Transition Duration" "设置过渡持续时间" wide=220
+  text duration "Duration:" "持续时间:" is=00:00:01:00 wide=96
+
+# There is less of the sources than the transition needs: only to be read.
+dialog pr.transition_handles "Transition" "过渡" wide=250
+  note "Insufficient media. This transition will contain repeated frames." "媒体不足。此过渡将包含重复的帧。"

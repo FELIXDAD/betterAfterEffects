@@ -1031,6 +1031,42 @@ fn clips_are_cut_and_pasted() {
     assert_eq!(places(&b, audio.unwrap()), places(&b, 0));
 }
 
+/// What a menu is about is selected when it opens: a clip with what it is linked with, unless it is
+/// selected already, or an edit point.
+#[test]
+fn a_right_click_selects_what_it_is_on() {
+    let mut b = Bench::new();
+    b.film(0.0, 3.0);
+    b.film(3.0, 6.0);
+    b.plain();
+    let right = |b: &mut Bench, at: Pos2| {
+        b.frame(vec![Event::PointerMoved(at)]);
+        for pressed in [true, false] {
+            let (button, modifiers) = (PointerButton::Secondary, Modifiers::NONE);
+            b.frame(vec![Event::PointerButton {
+                pos: at,
+                button,
+                pressed,
+                modifiers,
+            }]);
+        }
+        b.frame(Vec::new());
+    };
+    right(&mut b, at("V1", 1.0));
+    assert_eq!(b.selected(), 2);
+    // The menu is there: a click beside it closes it, and does nothing else.
+    assert!(egui::Popup::is_any_open(&b.ctx));
+    b.action("edit.select_all", Value::Null);
+    b.click(at("V1", 5.9));
+    b.action("edit.select_all", Value::Null);
+    right(&mut b, at("V1", 1.0));
+    assert_eq!(b.selected(), 4);
+    b.click(at("V1", 5.9));
+    right(&mut b, at("V1", 3.03));
+    assert!(b.session.lock().points.is_some());
+    assert_eq!(b.selected(), 0);
+}
+
 /// Where no sequence is open yet, what is dragged onto the timeline makes one and is in it.
 #[test]
 fn the_first_one_dropped_makes_a_sequence() {

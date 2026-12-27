@@ -1388,6 +1388,7 @@ dependencies = [
  "bae-ui",
  "bae-ui-panels",
  "egui",
+ "flate2",
  "serde",
  "serde_json",
  "tracing",

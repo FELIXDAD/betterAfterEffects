@@ -1,0 +1,505 @@
+# The menu bar, in the order of docs/reference/pr/menus.json. Without what only Adobe's servers and
+# programs can (tools/packs/left_out.txt). What a line does is in the habits (src/habits): here is
+# only what opens a window or belongs to the shell. The lines between groups are not measured.
+
+menubar pr.menus "Menu Bar" "菜单栏"
+  menu file_menu "File" "文件"
+    menu file_new "New" "新建"
+      item file_new_project "Project..." "项目..." key=Cmd+Alt+N runs=file.new_project
+      item file_new_sequence "Sequence..." "序列..." key=Cmd+N opens=pr.new_sequence
+      item file_new_sequence_from_clip "Sequence From Clip" "来自剪辑的序列"
+      item file_new_bin "Bin" "素材箱" key=Cmd+/
+      item file_new_bin_from_selection "Bin From Selection" "来自选择项的素材箱"
+      item file_new_search_bin "Search Bin..." "搜索素材箱..." opens=pr.search_bin
+      line
+      item file_new_project_shortcut "Project Shortcut" "项目快捷方式"
+      line
+      item file_new_offline_file "Offline File..." "脱机文件..." opens=pr.offline_media
+      item file_new_adjustment_layer "Adjustment Layer..." "调整图层..." opens=pr.adjustment_layer
+      item file_new_photoshop_file "Photoshop File..." "Photoshop 文件..." opens=pr.photoshop_file
+      item file_new_bars_and_tone "Bars and Tone..." "彩条..." opens=pr.bars_and_tone
+      item file_new_black_video "Black Video..." "黑场视频..." opens=pr.black_video
+      item file_new_color_matte "Color Matte..." "颜色遮罩..." opens=pr.color_matte
+      item file_new_universal_counting_leader "Universal Counting Leader..." "通用倒计时片头..." opens=pr.leader
+      item file_new_transparent_video "Transparent Video..." "透明视频..." opens=pr.transparent_video
+    line
+    item file_open_project "Open Project..." "打开项目..." key=Cmd+O runs=file.open_project
+    menu file_open_recent "Open Recent" "打开最近使用的内容"
+    line
+    item file_close "Close" "关闭" key=Cmd+W runs=window.close_panel
+    item file_close_project "Close Project" "关闭项目" key=Cmd+Shift+W runs=file.close_project
+    item file_close_all_projects "Close All Projects" "关闭所有项目"
+    item file_close_all_other_projects "Close All Other Projects" "关闭所有其他项目"
+    line
+    item file_refresh_all_projects "Refresh All Projects" "刷新所有项目"
+    line
+    item file_save "Save" "保存" key=Cmd+S runs=file.save
+    item file_save_as "Save As..." "另存为..." key=Cmd+Shift+S runs=file.save_as
+    item file_save_a_copy "Save a Copy..." "保存副本..." key=Cmd+Alt+S runs=file.save_a_copy
+    item file_save_as_template "Save as Template..." "另存为模板..." opens=pr.save_template
+    item file_save_all "Save All" "全部保存"
+    item file_revert "Revert" "还原" runs=file.revert
+    line
+    item file_link_media "Link Media..." "链接媒体..." opens=pr.link_media
+    item file_make_offline "Make Offline..." "设为脱机..." opens=pr.make_offline
+    line
+    menu file_link "Dynamic Link" "动态链接"
+      item file_adobe_dynamic_link_replace_with_after_effects_composition "Replace With BAE Composition" "替换为 BAE 合成"
+      item file_adobe_dynamic_link_new_after_effects_composition "New BAE Composition" "新建 BAE 合成"
+      item file_adobe_dynamic_link_import_after_effects_composition "Import BAE Composition" "导入 BAE 合成"
+    item file_import_from_media_browser "Import from Media Browser" "从媒体浏览器导入" key=Cmd+Alt+I
+    line
+    item file_import "Import..." "导入..." key=Cmd+I
+    menu file_import_recent_file "Import Recent File" "导入最近使用的文件"
+    line
+    menu file_export "Export" "导出"
+      item file_export_media "Media..." "媒体..." key=Cmd+M opens=pr.export
+      item file_export_motion_graphics_template "Motion Graphics Template..." "动态图形模板..." opens=pr.export_graphic
+      line
+      item file_export_captions "Captions..." "字幕..." opens=pr.export_captions
+      item file_export_edl "EDL..." "EDL..." opens=pr.export_edl
+      item file_export_omf "OMF..." "OMF..." opens=pr.export_omf
+      item file_export_markers "Markers..." "标记..." opens=pr.export_markers
+      item file_export_selection_as_premiere_project "Selection as Premiere Project..." "将选择项导出为 Premiere 项目..."
+      item file_export_aaf "AAF..." "AAF..." opens=pr.export_aaf
+      item file_export_avid_log_exchange "Avid Log Exchange..." "Avid Log Exchange..."
+      item file_export_final_cut_pro_xml "Final Cut Pro XML..." "Final Cut Pro XML..."
+      item file_export_opentimelineio "OpenTimelineIO..." "OpenTimelineIO..."
+    line
+    menu file_properties_for "Get Media File Properties for" "获取其媒体文件属性"
+      item file_get_properties_for_file "File..." "文件..."
+      item file_get_properties_for_selection "Selection" "选择" key=Cmd+Shift+H opens=pr.file_properties
+    line
+    menu file_project_settings "Project Settings" "项目设置"
+      item file_project_settings_general "General..." "常规..." opens=pr.project_settings
+      item file_project_settings_color "Color..." "颜色..." opens=pr.project_settings
+      item file_project_settings_scratch_disks "Scratch Disks..." "暂存盘..." opens=pr.project_settings
+      item file_project_settings_ingest_settings "Ingest Settings..." "收录设置..." opens=pr.project_settings
+    line
+    item file_project_manager "Project Manager..." "项目管理..." opens=pr.project_manager
+    line
+    item file_exit "Exit" "退出" key=Cmd+Q runs=app.quit
+  menu edit_menu "Edit" "编辑"
+    item edit_undo "Undo" "撤消" key=Cmd+Z runs=edit.undo
+    item edit_redo "Redo" "重做" key=Cmd+Shift+Z runs=edit.redo
+    line
+    item edit_cut "Cut" "剪切" key=Cmd+X
+    item edit_copy "Copy" "复制" key=Cmd+C
+    item edit_paste "Paste" "粘贴" key=Cmd+V
+    item edit_paste_insert "Paste Insert" "粘贴插入" key=Cmd+Shift+V
+    item edit_paste_attributes "Paste Attributes..." "粘贴属性..." key=Cmd+Alt+V opens=pr.paste_attributes
+    item edit_remove_attributes "Remove Attributes..." "删除属性..." opens=pr.remove_attributes
+    line
+    item edit_clear "Clear" "清除" key=Delete
+    item edit_ripple_delete "Ripple Delete" "波纹删除" key=Shift+Delete
+    line
+    item edit_duplicate "Duplicate" "重复" key=Cmd+Shift+/
+    line
+    item edit_select_all "Select All" "全选" key=Cmd+A
+    item edit_select_all_matching "Select All Matching" "选择所有匹配项"
+    item edit_deselect_all "Deselect All" "取消全选" key=Cmd+Shift+A
+    line
+    item edit_find "Find..." "查找..." key=Cmd+F opens=pr.find
+    item edit_find_next "Find Next" "查找下一个"
+    line
+    menu edit_spelling "Spelling" "拼写"
+      item edit_spelling_check_spelling "Check Spelling..." "拼写检查..." opens=pr.spelling
+      item edit_spelling_spelling_settings "Spelling Settings..." "拼写检查设置..." opens=pr.spelling_settings
+    line
+    menu edit_label "Label" "标签"
+      item edit_label_select_label_group "Select Label Group" "选择标签组"
+      line
+      item edit_label_violet "Violet"
+      item edit_label_iris "Iris"
+      item edit_label_caribbean "Caribbean"
+      item edit_label_lavender "Lavender"
+      item edit_label_cerulean "Cerulean"
+      item edit_label_forest "Forest"
+      item edit_label_rose "Rose"
+      item edit_label_mango "Mango"
+      item edit_label_purple "Purple"
+      item edit_label_blue "Blue"
+      item edit_label_teal "Teal"
+      item edit_label_magenta "Magenta"
+      item edit_label_tan "Tan"
+      item edit_label_green "Green"
+      item edit_label_brown "Brown"
+      item edit_label_yellow "Yellow"
+    line
+    item edit_remove_unused "Remove Unused" "移除未使用资源"
+    item edit_consolidate_duplicates "Consolidate Duplicates" "合并重复项"
+    item edit_generate_source_clips_for_media "Generate Source Clips for Media" "生成媒体的源剪辑"
+    item edit_reassociate_source_clips "Reassociate Source Clips..." "重新关联源剪辑..."
+    line
+    item edit_edit_original "Edit Original" "编辑原始" key=Cmd+E
+    item edit_edit_in_adobe_photoshop "Edit in BPS" "在 BPS 中编辑"
+    line
+    item edit_keyboard_shortcuts "Keyboard Shortcuts..." "快捷键..." key=Cmd+Alt+K runs=app.keyboard_shortcuts
+    menu edit_preferences "Preferences" "首选项"
+      item edit_preferences_general "General" "常规" opens=pr.preferences
+      item edit_preferences_appearance "Appearance" "外观" opens=pr.preferences
+      item edit_preferences_audio "Audio" "音频" opens=pr.preferences
+      item edit_preferences_audio_hardware "Audio Hardware" "音频硬件" opens=pr.preferences
+      item edit_preferences_auto_save "Auto Save" "自动保存" opens=pr.preferences
+      item edit_preferences_color "Color" "颜色" opens=pr.preferences
+      item edit_preferences_control_surface "Control Surface" "操纵面板" opens=pr.preferences
+      item edit_preferences_graphics "Graphics" "图形" opens=pr.preferences
+      item edit_preferences_labels "Labels" "标签" opens=pr.preferences
+      item edit_preferences_media "Media" "媒体" opens=pr.preferences
+      item edit_preferences_media_analysis_and_transcription "Media Analysis and Transcription" "媒体分析与转录" opens=pr.preferences
+      item edit_preferences_media_cache "Media Cache" "媒体缓存" opens=pr.preferences
+      item edit_preferences_memory "Memory" "内存" opens=pr.preferences
+      item edit_preferences_playback "Playback" "回放" opens=pr.preferences
+      item edit_preferences_plugins "Plugins" "增效工具" opens=pr.preferences
+      item edit_preferences_timeline "Timeline" "时间轴" opens=pr.preferences
+      item edit_preferences_trim "Trim" "修剪" opens=pr.preferences
+  menu clip_menu "Clip" "剪辑"
+    item clip_rename "Rename" "重命名"
+    line
+    item clip_make_subclip "Make Subclip..." "制作子剪辑..." key=Cmd+U opens=pr.subclip
+    item clip_edit_subclip "Edit Subclip..." "编辑子剪辑..." opens=pr.edit_subclip
+    item clip_edit_offline "Edit Offline..." "编辑脱机..." opens=pr.edit_offline
+    item clip_source_settings "Source Settings..." "源设置..."
+    line
+    menu clip_modify "Modify" "修改"
+      item clip_modify_audio_channels "Audio Channels..." "音频声道..." key=Shift+G opens=pr.modify
+      item clip_modify_color "Color..." "颜色..." opens=pr.modify
+      item clip_modify_interpret_footage "Interpret Footage..." "解释素材..." opens=pr.modify
+      item clip_modify_timecode "Timecode..." "时间码..." opens=pr.modify
+      item clip_modify_vr_properties "VR Properties..." "VR 属性..." opens=pr.modify
+    line
+    menu clip_video_options "Video Options" "视频选项"
+      item clip_video_options_frame_hold_options "Frame Hold Options..." "帧定格选项..." opens=pr.frame_hold
+      item clip_video_options_add_frame_hold "Add Frame Hold" "添加帧定格"
+      item clip_video_options_insert_frame_hold_segment "Insert Frame Hold Segment" "插入帧定格分段"
+      line
+      item clip_video_options_field_options "Field Options..." "场选项..." opens=pr.field_options
+      menu clip_video_options_interpolation "Time Interpolation" "时间插值"
+        item clip_video_options_time_interpolation_frame_sampling "Frame Sampling" "帧采样"
+        item clip_video_options_time_interpolation_frame_blending "Frame Blending" "帧混合"
+        item clip_video_options_time_interpolation_optical_flow "Optical Flow" "光流法"
+      line
+      item clip_video_options_scale_to_frame_size "Scale to Frame Size" "缩放为帧大小"
+      item clip_video_options_fit_to_frame "Fit to Frame" "贴合帧"
+      item clip_video_options_fill_frame "Fill Frame" "填充帧"
+    menu clip_audio_options "Audio Options" "音频选项"
+      item clip_audio_options_audio_gain "Audio Gain..." "音频增益..." key=G opens=pr.gain
+      item clip_audio_options_breakout_to_mono "Breakout to Mono" "拆分为单声道"
+      item clip_audio_options_extract_audio "Extract Audio" "提取音频"
+    line
+    item clip_speed_duration "Speed/Duration..." "速度/持续时间..." key=Cmd+R opens=pr.speed
+    item clip_scene_edit_detection "Scene Edit Detection..." "场景编辑检测..." opens=pr.scene_edit
+    item clip_enable_enhance_speech "Enable Enhance Speech" "启用增强语音"
+    menu clip_remix "Remix" "重新混合"
+      item clip_remix_enable_remix "Enable Remix" "启用重新混合"
+      item clip_remix_remix_properties "Remix Properties..." "重新混合属性..."
+      item clip_remix_revert_remix "Revert Remix" "恢复重新混合"
+    line
+    item clip_insert "Insert" "插入" key=,
+    item clip_overwrite "Overwrite" "覆盖" key=.
+    line
+    item clip_replace_footage "Replace Footage..." "替换素材..."
+    menu clip_replace_with "Replace With Clip" "替换为剪辑"
+      item clip_replace_with_clip_from_source_monitor "From Source Monitor" "从源监视器"
+      item clip_replace_with_clip_from_source_monitor_match_frame "From Source Monitor, Match Frame" "从源监视器，匹配帧"
+      item clip_replace_with_clip_from_bin "From Bin" "从素材箱"
+    line
+    item clip_render_and_replace "Render and Replace..." "渲染和替换..." opens=pr.render_replace
+    item clip_restore_unrendered "Restore Unrendered" "恢复未渲染的内容"
+    item clip_restore_captions_from_source_clip "Restore Captions from Source Clip" "从源剪辑恢复字幕"
+    line
+    item clip_update_metadata "Update Metadata..." "更新元数据..."
+    item clip_generate_audio_waveform "Generate Audio Waveform" "生成音频波形"
+    item clip_auto_tag_audio_types "Auto Tag Audio Types" "自动标记音频类型"
+    line
+    item clip_automate_to_sequence "Automate to Sequence..." "自动匹配序列..." opens=pr.automate
+    line
+    item clip_enable "Enable" "启用" key=Shift+E
+    line
+    item clip_link_or_not "Link" "链接" key=Cmd+L
+    line
+    item clip_group "Group" "编组" key=Cmd+G
+    item clip_ungroup "Ungroup" "取消编组" key=Cmd+Shift+G
+    line
+    item clip_synchronize "Synchronize..." "同步..." opens=pr.synchronize
+    item clip_merge_clips "Merge Clips..." "合并剪辑..." opens=pr.merge_clips
+    line
+    item clip_nest "Nest..." "嵌套..." opens=pr.nest
+    item clip_create_multi_camera_source_sequence "Create Multi-Camera Source Sequence..." "创建多机位源序列..." opens=pr.multicam
+    menu clip_multicam "Multi-Camera" "多机位"
+      item clip_multi_camera_enable "Enable" "启用"
+      item clip_multi_camera_flatten "Flatten" "拼合"
+  menu sequence_menu "Sequence" "序列"
+    item sequence_sequence_settings "Sequence Settings..." "序列设置..." opens=pr.sequence_settings
+    line
+    item sequence_render_effects_in_work_area "Render Effects in Work Area" "渲染工作区域内的效果" key=Enter
+    item sequence_render_entire_work_area "Render Entire Work Area" "渲染完整工作区域"
+    item sequence_render_selection "Render Selection" "渲染选择项"
+    item sequence_render_audio "Render Audio" "渲染音频"
+    line
+    item sequence_delete_render_files "Delete Render Files" "删除渲染文件"
+    item sequence_delete_work_area_render_files "Delete Work Area Render Files" "删除工作区域渲染文件"
+    line
+    item sequence_match_frame "Match Frame" "匹配帧" key=F
+    item sequence_reverse_match_frame "Reverse Match Frame" "反转匹配帧" key=Shift+R
+    line
+    item sequence_add_edit "Add Edit" "添加编辑" key=Cmd+K
+    item sequence_add_edit_to_all_tracks "Add Edit to All Tracks" "添加编辑到所有轨道" key=Cmd+Shift+K
+    item sequence_trim_edit "Trim Edit" "修剪编辑" key=Shift+T
+    item sequence_extend_selected_edit_to_playhead "Extend Selected Edit to Playhead" "将所选编辑点扩展到播放指示器" key=E
+    line
+    item sequence_apply_video_transition "Apply Video Transition" "应用视频过渡" key=Cmd+D
+    item sequence_apply_audio_transition "Apply Audio Transition" "应用音频过渡" key=Cmd+Shift+D
+    item sequence_apply_default_transitions_to_selection "Apply Default Transitions to Selection" "应用默认过渡到选择项" key=Shift+D
+    line
+    item sequence_lift "Lift" "提升" key=;
+    item sequence_extract "Extract" "提取" key='
+    line
+    item sequence_zoom_in "Zoom In" "放大" key==
+    item sequence_zoom_out "Zoom Out" "缩小" key=-
+    line
+    item sequence_close_gap "Close Gap" "封闭间隙"
+    menu sequence_gap "Go to Gap" "转到间隔"
+      item sequence_go_to_gap_next_in_sequence "Next in Sequence" "序列中下一段" key=Shift+;
+      item sequence_go_to_gap_previous_in_sequence "Previous in Sequence" "序列中上一段" key=Cmd+Shift+;
+      line
+      item sequence_go_to_gap_next_in_track "Next in Track" "轨道中下一段"
+      item sequence_go_to_gap_previous_in_track "Previous in Track" "轨道中上一段"
+    line
+    item sequence_snap_in_timeline "Snap in Timeline" "在时间轴中对齐" key=S
+    item sequence_linked_selection "Linked Selection" "链接选择项"
+    item sequence_selection_follows_playhead "Selection Follows Playhead" "选择跟随播放指示器"
+    item sequence_show_through_edits "Show Through Edits" "显示连接的编辑点"
+    line
+    item sequence_normalize_mix_track "Normalize Mix Track..." "标准化混合轨道..." opens=pr.normalize_mix
+    line
+    item sequence_make_subsequence "Make Subsequence" "制作子序列" key=Shift+U
+    item sequence_auto_reframe_sequence "Auto Reframe Sequence..." "自动重构序列..." opens=pr.auto_reframe
+    item sequence_transcribe_sequence "Transcribe Sequence..." "转录序列..."
+    item sequence_simplify_sequence "Simplify Sequence..." "简化序列..." opens=pr.simplify_sequence
+    line
+    item sequence_add_tracks "Add Tracks..." "添加轨道..." opens=pr.add_tracks
+    item sequence_delete_tracks "Delete Tracks..." "删除轨道..." opens=pr.delete_tracks
+    line
+    menu sequence_captions "Captions" "字幕"
+      item sequence_captions_add_new_caption_track "Add New Caption Track..." "添加新字幕轨道..." key=Cmd+Alt+A opens=pr.caption_track
+      item sequence_captions_add_caption_at_playhead "Add Caption at Playhead" "在播放指示器处添加字幕" key=Cmd+Alt+C
+      line
+      item sequence_captions_hide_all_caption_tracks "Hide All Caption Tracks" "隐藏所有字幕轨道"
+      item sequence_captions_show_all_caption_tracks "Show All Caption Tracks" "显示所有字幕轨道"
+      item sequence_captions_show_active_caption_track_only "Show Active Caption Track Only" "仅显示活动字幕轨道"
+      line
+      item sequence_captions_go_to_next_caption_segment "Go to Next Caption Segment" "转到下一个字幕区段"
+      item sequence_captions_go_to_previous_caption_segment "Go to Previous Caption Segment" "转到上一个字幕区段"
+  menu markers_menu "Markers" "标记"
+    item markers_mark_in "Mark In" "标记入点" key=I
+    item markers_mark_out "Mark Out" "标记出点" key=O
+    line
+    item markers_mark_clip "Mark Clip" "标记剪辑" key=X
+    item markers_mark_selection "Mark Selection" "标记选择项" key=/
+    menu markers_mark_split "Mark Split" "标记拆分"
+      item markers_mark_split_video_in "Video In" "视频入点"
+      item markers_mark_split_video_out "Video Out" "视频出点"
+      line
+      item markers_mark_split_audio_in "Audio In" "音频入点"
+      item markers_mark_split_audio_out "Audio Out" "音频出点"
+    line
+    item markers_go_to_in "Go to In" "转到入点" key=Shift+I
+    item markers_go_to_out "Go to Out" "转到出点" key=Shift+O
+    menu markers_go_split "Go to Split" "转到拆分"
+      item markers_go_to_split_video_in "Video In" "视频入点"
+      item markers_go_to_split_video_out "Video Out" "视频出点"
+      line
+      item markers_go_to_split_audio_in "Audio In" "音频入点"
+      item markers_go_to_split_audio_out "Audio Out" "音频出点"
+    line
+    item markers_clear_in "Clear In" "清除入点" key=Cmd+Shift+I
+    item markers_clear_out "Clear Out" "清除出点" key=Cmd+Shift+O
+    item markers_clear_in_and_out "Clear In and Out" "清除入点和出点" key=Cmd+Shift+X
+    line
+    item markers_add_marker "Add Marker" "添加标记" key=M
+    item markers_go_to_next_marker "Go to Next Marker" "转到下一标记" key=Shift+M
+    item markers_go_to_previous_marker "Go to Previous Marker" "转到上一标记" key=Cmd+Shift+M
+    item markers_clear_selected_marker "Clear Selected Marker" "清除所选标记" key=Cmd+Alt+M
+    item markers_clear_markers "Clear Markers" "清除标记" key=Cmd+Alt+Shift+M
+    line
+    item markers_show_all_marker_colors "Show All Marker Colors" "显示所有标记颜色"
+    line
+    item markers_edit_marker "Edit Marker..." "编辑标记..." opens=pr.marker
+    line
+    item markers_add_chapter_marker "Add Chapter Marker..." "添加章节标记..." opens=pr.marker
+    item markers_add_flash_cue_marker "Add Flash Cue Marker..." "添加 Flash 提示标记..." opens=pr.marker
+    line
+    item markers_ripple_sequence_markers "Ripple Sequence Markers" "波纹序列标记"
+    item markers_copy_paste_includes_sequence_markers "Copy Paste Includes Sequence Markers" "复制粘贴包括序列标记"
+  menu graphics_menu "Graphics and Titles" "图形和标题"
+    item graphics_and_titles_install_motion_graphics_template "Install Motion Graphics Template..." "安装动态图形模板..."
+    line
+    menu graphics_new_layer "New Layer" "新建图层"
+      item graphics_and_titles_new_layer_text "Text" "文本" key=Cmd+T
+      item graphics_and_titles_new_layer_vertical_text "Vertical Text" "直排文本"
+      item graphics_and_titles_new_layer_rectangle "Rectangle" "矩形" key=Cmd+Alt+R
+      item graphics_and_titles_new_layer_ellipse "Ellipse" "椭圆" key=Cmd+Alt+E
+      item graphics_and_titles_new_layer_polygon "Polygon" "多边形"
+      line
+      item graphics_and_titles_new_layer_from_file "From File..." "来自文件..."
+    line
+    menu graphics_align "Align to Video Frame" "对齐到视频帧"
+      item graphics_and_titles_align_to_video_frame_left "Left" "左侧"
+      item graphics_and_titles_align_to_video_frame_horizontal_center "Horizontal Center" "水平居中"
+      item graphics_and_titles_align_to_video_frame_right "Right" "右侧"
+      line
+      item graphics_and_titles_align_to_video_frame_top "Top" "顶部"
+      item graphics_and_titles_align_to_video_frame_vertical_center "Vertical Center" "垂直居中"
+      item graphics_and_titles_align_to_video_frame_bottom "Bottom" "底部"
+    menu graphics_align_group "Align as Group to Video Frame" "作为组对齐到视频帧"
+      item graphics_and_titles_align_as_group_to_video_frame_left "Left" "左侧"
+      item graphics_and_titles_align_as_group_to_video_frame_horizontal_center "Horizontal Center" "水平居中"
+      item graphics_and_titles_align_as_group_to_video_frame_right "Right" "右侧"
+      line
+      item graphics_and_titles_align_as_group_to_video_frame_top "Top" "顶部"
+      item graphics_and_titles_align_as_group_to_video_frame_vertical_center "Vertical Center" "垂直居中"
+      item graphics_and_titles_align_as_group_to_video_frame_bottom "Bottom" "底部"
+    menu graphics_align_selection "Align to Selection" "对齐到选区"
+      item graphics_and_titles_align_to_selection_left "Left" "左侧"
+      item graphics_and_titles_align_to_selection_horizontal_center "Horizontal Center" "水平居中"
+      item graphics_and_titles_align_to_selection_right "Right" "右侧"
+      line
+      item graphics_and_titles_align_to_selection_top "Top" "顶部"
+      item graphics_and_titles_align_to_selection_vertical_center "Vertical Center" "垂直居中"
+      item graphics_and_titles_align_to_selection_bottom "Bottom" "底部"
+    menu graphics_distribute "Distribute" "分布"
+      item graphics_and_titles_distribute_distribute_vertically "Distribute Vertically" "垂直均匀分布"
+      item graphics_and_titles_distribute_distribute_vertical_spacing "Distribute Vertical Spacing" "垂直分布空间"
+      item graphics_and_titles_distribute_distribute_horizontally "Distribute Horizontally" "水平均匀分布"
+      item graphics_and_titles_distribute_distribute_horizontal_spacing "Distribute Horizontal Spacing" "水平分布空间"
+    line
+    menu graphics_arrange "Arrange" "排列"
+      item graphics_and_titles_arrange_bring_to_front "Bring to Front" "移到最前" key=Cmd+Shift+]
+      item graphics_and_titles_arrange_bring_forward "Bring Forward" "前移" key=Cmd+]
+      item graphics_and_titles_arrange_send_backward "Send Backward" "后移" key=Cmd+[
+      item graphics_and_titles_arrange_send_to_back "Send to Back" "移到最后" key=Cmd+Shift+[
+    menu graphics_select "Select" "选择"
+      item graphics_and_titles_select_select_next_graphic "Select Next Graphic" "选择下一个图形"
+      item graphics_and_titles_select_select_previous_graphic "Select Previous Graphic" "选择上一个图形"
+      item graphics_and_titles_select_select_next_layer "Select Next Layer" "选择下一个图层" key=Cmd+Alt+]
+      item graphics_and_titles_select_select_previous_layer "Select Previous Layer" "选择上一个图层" key=Cmd+Alt+[
+    line
+    item graphics_and_titles_upgrade_to_source_graphic "Upgrade to Source Graphic" "升级为源图"
+    item graphics_and_titles_upgrade_caption_to_graphic "Upgrade Caption to Graphic" "将字幕升级为图形"
+    line
+    item graphics_and_titles_reset_all_parameters "Reset All Parameters" "重置所有参数"
+    item graphics_and_titles_reset_duration "Reset Duration" "重置持续时间"
+    line
+    item graphics_and_titles_export_as_motion_graphics_template "Export as Motion Graphics Template..." "导出为动态图形模板..." opens=pr.export_graphic
+    line
+    item graphics_and_titles_replace_fonts_in_project "Replace Fonts in Project..." "替换项目中的字体..." opens=pr.replace_fonts
+  menu view_menu "View" "视图"
+    menu view_playback "Playback Resolution" "回放分辨率"
+      item view_playback_resolution_full "Full" "完整"
+      item view_playback_resolution_half "1/2" "1/2"
+      item view_playback_resolution_quarter "1/4" "1/4"
+      item view_playback_resolution_eighth "1/8" "1/8"
+      item view_playback_resolution_sixteenth "1/16" "1/16"
+    menu view_paused "Paused Resolution" "暂停分辨率"
+      item view_paused_resolution_full "Full" "完整"
+      item view_paused_resolution_half "1/2" "1/2"
+      item view_paused_resolution_quarter "1/4" "1/4"
+      item view_paused_resolution_eighth "1/8" "1/8"
+      item view_paused_resolution_sixteenth "1/16" "1/16"
+    line
+    item view_high_quality_playback "High Quality Playback" "高品质回放"
+    line
+    menu view_display "Display Mode" "显示模式"
+      item view_display_mode_composite_video "Composite Video" "合成视频"
+      item view_display_mode_alpha "Alpha" "Alpha"
+      item view_display_mode_red "Red" "红色"
+      item view_display_mode_green "Green" "绿色"
+      item view_display_mode_blue "Blue" "蓝色"
+      line
+      item view_display_mode_multi_camera "Multi-Camera" "多机位"
+      item view_display_mode_audio_waveform "Audio Waveform" "音频波形"
+      item view_display_mode_comparison_view "Comparison View" "比较视图"
+    line
+    menu view_magnification "Magnification" "放大率"
+      item view_magnification_fit "Fit" "适合"
+      item view_magnification_10 "10%" "10%"
+      item view_magnification_25 "25%" "25%"
+      item view_magnification_50 "50%" "50%"
+      item view_magnification_75 "75%" "75%"
+      item view_magnification_100 "100%" "100%"
+      item view_magnification_150 "150%" "150%"
+      item view_magnification_200 "200%" "200%"
+      item view_magnification_400 "400%" "400%"
+      item view_magnification_800 "800%" "800%"
+      item view_magnification_1600 "1600%" "1600%"
+    line
+    item view_show_rulers "Show Rulers" "显示标尺"
+    item view_show_guides "Show Guides" "显示参考线"
+    item view_lock_guides "Lock Guides" "锁定参考线"
+    item view_add_guide "Add Guide..." "添加参考线..." opens=pr.add_guide
+    item view_clear_guides "Clear Guides" "清除参考线"
+    line
+    item view_snap_in_program_monitor "Snap in Program Monitor" "在节目监视器中对齐"
+    menu view_guides "Guide Templates" "参考线模板"
+      item view_guide_templates_safe_margins "Safe Margins" "安全边距"
+      line
+      item view_guide_templates_save_guides_as_template "Save Guides as Template..." "将参考线保存为模板..." opens=pr.save_guides
+      item view_guide_templates_manage_guides "Manage Guides..." "管理参考线..." opens=pr.manage_guides
+    line
+    item view_dynamic_audio_waveforms "Dynamic Audio Waveforms" "动态音频波形"
+  menu window_menu "Window" "窗口"
+    menu window_workspaces "Workspace" "工作区"
+      item window_workspaces_reset_to_saved_layout "Reset to Saved Layout" "重置为保存的布局" key=Alt+Shift+0 runs=workspace.reset
+      line
+      item window_workspaces_save_changes_to_this_workspace "Save Changes to This Workspace" "保存对此工作区所做的更改" runs=workspace.save
+      item window_workspaces_save_as_new_workspace "Save as New Workspace..." "另存为新工作区..." runs=workspace.new
+      item window_workspaces_edit_workspaces "Edit Workspaces..." "编辑工作区..." runs=workspace.edit
+      item window_workspaces_import_workspace_from_projects "Import Workspace from Projects" "导入项目中的工作区"
+    line
+    menu window_extensions "Extensions" "扩展"
+    menu window_uxp "UXP Plugins" "UXP 增效工具"
+      item window_uxp_plugins_browse_plugins "Browse Plugins..." "浏览增效工具..."
+      item window_uxp_plugins_manage_plugins "Manage Plugins..." "管理增效工具..."
+    line
+    item window_maximize_frame "Maximize Frame" "最大化框架" key=Shift+` runs=window.maximize_frame
+    line
+    item window_audio_clip_effect_editor "Audio Clip Effect Editor" "音频剪辑效果编辑器" opens=pr.clip_effect_editor
+    item window_audio_track_effect_editor "Audio Track Effect Editor" "音频轨道效果编辑器" opens=pr.track_effect_editor
+    item window_markers "Markers" "标记" opens=panel:edit_markers
+    item window_search "Search" "搜索" opens=pr.search
+    item window_properties "Properties" "属性" opens=pr.properties
+    item window_metadata "Metadata" "元数据" opens=pr.metadata
+    item window_effects "Effects" "效果" key=Shift+7 opens=panel:edit_effects
+    item window_effect_controls "Effect Controls" "效果控件" key=Shift+5 opens=panel:edit_effect_controls
+    item window_lumetri_scopes "Lumetri Scopes" "Lumetri 范围" opens=pr.lumetri_scopes
+    item window_lumetri_color "Lumetri Color" "Lumetri 颜色" opens=pr.lumetri_color
+    item window_projects "Projects" "项目" key=Shift+1 opens=panel:edit_project
+    item window_events "Events" "事件" opens=pr.events
+    item window_info "Info" "信息" opens=panel:info
+    item window_history "History" "历史记录" opens=panel:history
+    item window_graphics_templates "Graphics Templates" "图形模板" opens=pr.graphics_templates
+    item window_essential_sound "Essential Sound" "基本声音" opens=pr.essential_sound
+    item window_media_browser "Media Browser" "媒体浏览器" key=Shift+8 opens=pr.media_browser
+    item window_tools "Tools" "工具" opens=panel:edit_tools
+    item window_text "Text" "文本" opens=pr.text
+    item window_timecode "Timecode" "时间码" opens=panel:edit_timecode
+    item window_timelines "Timelines" "时间轴" key=Shift+3 opens=panel:edit_timeline
+    item window_source_monitor "Source Monitor" "源监视器" key=Shift+2 opens=panel:edit_source
+    item window_program_monitor "Program Monitor" "节目监视器" key=Shift+4 opens=panel:edit_program
+    item window_progress "Progress" "进度" opens=pr.progress
+    item window_audio_track_mixer "Audio Track Mixer" "音轨混合器" key=Shift+6 opens=pr.track_mixer
+    item window_audio_clip_mixer "Audio Clip Mixer" "音频剪辑混合器" key=Shift+9 opens=pr.clip_mixer
+    item window_audio_meters "Audio Meters" "音频仪表" opens=panel:edit_meters
+  menu help_menu "Help" "帮助"
+    item help_premiere_help "BPR Help" "BPR 帮助" key=F1 runs=help.docs
+    line
+    item help_reveal_log_files "Reveal Log Files" "显示日志文件"
+    item help_provide_feedback "Provide Feedback..." "提供反馈..."
+    item help_system_compatibility_report "System Compatibility Report..." "系统兼容性报告..."
+    line
+    item help_keyboard "Keyboard..." "键盘..."
+    line
+    item help_updates "Check for Updates..." "检查更新..."
+    line
+    item help_about_premiere "About BPR..." "关于 BPR..." runs=app.about

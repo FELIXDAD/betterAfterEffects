@@ -13,7 +13,8 @@ use bae_ui::icons::{self, Icon};
 use bae_ui::{Invocation, PanelContext, tr};
 use bae_ui_panels::columns::Column;
 use bae_ui_panels::project::{
-    Chosen, Facts, Footer, Item, ItemKind, Kind, On, OpenFolder, ProjectPanel, ProjectSide, View,
+    Asked, Chosen, Facts, Footer, Item, ItemKind, Kind, On, OpenFolder, ProjectPanel, ProjectSide,
+    View,
 };
 use egui::{Rect, Ui, pos2, vec2};
 use serde_json::{Value, json};
@@ -130,6 +131,13 @@ impl ProjectSide for EditSide {
 
     fn begin(&self, cx: &PanelContext<'_>) {
         self.program.lock().sync(cx.stage);
+    }
+
+    fn asked(&self, _: &PanelContext<'_>) -> Asked {
+        Asked {
+            reveal: self.program.lock().reveal.take(),
+            ..Asked::default()
+        }
     }
 
     fn columns(&self) -> &'static [Column] {

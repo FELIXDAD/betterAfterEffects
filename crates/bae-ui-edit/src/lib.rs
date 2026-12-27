@@ -22,6 +22,7 @@ mod timecode;
 mod timeline;
 mod times;
 mod tools;
+mod windows;
 mod zh;
 
 pub use session::{Deck, EditSession, Marks, Points, SharedEdit, Tool, View};
@@ -67,7 +68,20 @@ impl AppModule for EditUiModule {
         {
             debug_assert!(false, "actions: {error}");
         }
-        bae_ui::basics::register(app, habits.workspace.0, habits.workspace.1);
+        // (Of the menus of every program only the workspaces, and a Mac's own one: the table has
+        // the others.)
+        let owner = app.current_owner();
+        app.registry::<bae_ui::menu::MenuItemSpec>().batch(|tx| {
+            for (id, item) in bae_ui::basics::menu_items(habits.workspace.0, habits.workspace.1) {
+                let path: Vec<&str> = item.path.iter().map(String::as_str).collect();
+                let own = matches!(path[..], [bae_ui::menu::APP_MENU] | ["Window", "Workspace"]);
+                if own && let Err(error) = tx.register(owner.clone(), id.clone(), item) {
+                    debug_assert!(false, "{id}: {error}");
+                }
+            }
+        });
+        let own = habits.panels.iter().map(|(id, _)| *id).collect();
+        windows::register(app, habits, &own);
         bae_ui::i18n::register(bae_ui_panels::project::ZH);
         let sequences = std::sync::Arc::new(project::Sequences);
         if let Err(error) = app.register_arc::<dyn ItemKind>("Sequence", sequences) {

@@ -1,0 +1,221 @@
+# Small windows that name something, or list what was named (docs/reference/pr/interaction,
+# 2026-12-27). English names of controls were not measured.
+
+dialog pr.save_workspace "New Workspace" "新建工作区" wide=246
+  text name "Name:" "名称:" is=Workspace wide=203
+
+dialog pr.edit_workspaces "Edit Workspaces" "编辑工作区" wide=470
+  own workspaces "Workspaces" "工作区" high=390
+  row
+    note "Drag to change the order." "拖动可以调整顺序。"
+    button delete "Delete" "删除" wide=60
+
+dialog pr.save_layout "Save Layout As" "将新布局另存为" wide=372
+  text name "Name of the Freeform layout:" "自由变换布局名称:" wide=203
+
+dialog pr.save_view "Save Preset" "保存预设" wide=270
+  text name "Name:" "名称:" wide=203
+  choice key "Keyboard Shortcut:" "键盘快捷键:" wide=200
+    - none "None" "无"
+
+dialog pr.save_track_heights "Save Track Height Preset" "保存轨道高度预设" wide=270
+  text name "Name:" "名称:" wide=201
+  choice key "Keyboard Shortcut:" "键盘快捷键:" wide=200
+    - none "None" "无"
+
+dialog pr.manage_track_heights "Manage Track Height Presets" "管理轨道高度预设" wide=410
+  own presets "Preset Name, Keyboard Shortcut, Delete" "预设名称、键盘快捷键、删除" high=240
+
+dialog pr.save_sources "Save Source Assignment Preset" "保存源分配预设" wide=270
+  text name "Name:" "名称:" wide=201
+  choice key "Keyboard Shortcut:" "键盘快捷键:" wide=200
+    - none "None" "无"
+
+dialog pr.manage_sources "Manage Source Assignment Presets" "管理源分配预设" wide=410
+  own presets "Preset Name, Keyboard Shortcut, Delete" "预设名称、键盘快捷键、删除" high=240
+
+dialog pr.save_timecode "Save Timecode Preset" "保存时间码预设" wide=270
+  text name "Name:" "名称:" wide=203
+  choice key "Keyboard Shortcut:" "键盘快捷键:" wide=200
+    - none "None" "无"
+
+dialog pr.manage_timecode "Manage Timecode Presets" "管理时间码预设" wide=410
+  own presets "Preset Name, Keyboard Shortcut, Delete" "预设名称、键盘快捷键、删除" high=240
+
+dialog pr.save_overlay "Save Overlay Preset As" "将叠加预设另存为" wide=290
+  text name "Overlay Preset Name:" "叠加预设名称:" wide=199
+
+dialog pr.metadata_display "Metadata Display" "元数据显示" wide=682
+  text search "Search" "搜索" bare wide=682
+  row
+    own schemas "Schemas and their properties" "架构和它们的属性" high=300 wide=500
+    column wide=170
+      choice settings "Settings" "设置" bare wide=170
+        - custom "Custom" "自定义"
+        - default "Default" "默认"
+      button save_settings "Save Settings..." "保存设置..." wide=170
+      button delete_settings "Delete Settings" "删除设置" wide=170
+      button new_schema "New Schema..." "新建架构..." wide=170
+
+dialog pr.metadata_property "Add Property" "添加属性" wide=260
+  text name "Name:" "名称:" wide=221
+  choice kind "Type:" "类型:" wide=219
+    - integer "Integer" "整数"
+    - real "Real" "实数"
+    - text "Text" "文本"
+    - boolean "Boolean" "布尔值"
+
+dialog pr.metadata_schema "New Schema" "新建架构" wide=246
+  text name "Name:" "名称:" wide=203
+
+dialog pr.metadata_settings "Save Settings" "保存设置" wide=246
+  text name "Name:" "名称:" wide=203
+
+dialog pr.freeform_options "Freeform View Options" "自由视图选项" wide=274
+  choice first "Metadata 1:" "元数据 1:" wide=200
+    - name "Name" "名称"
+    - duration "Media Duration" "媒体持续时间"
+    - none "None" "无"
+  choice second "Metadata 2:" "元数据 2:" is=none wide=200
+    - name "Name" "名称"
+    - duration "Media Duration" "媒体持续时间"
+    - none "None" "无"
+  row
+    check labels "Label Color" "标签颜色" is=on
+    check badges "Badges" "徽章" is=on
+
+dialog pr.history_settings "History Settings" "历史记录设置" wide=270
+  number states "History States:" "历史记录状态:" 1..100 is=32 wide=185
+
+dialog pr.add_guide "Add Guide" "添加参考线" wide=238
+  number position "Position:" "位置:" -30000..30000 is=50 wide=75
+  radio from
+    - left "Left" "左侧"
+    - right "Right" "右侧"
+  choice unit "Unit:" "单位:" wide=206
+    - pixels "Pixels" "像素"
+    - percent "Percent" "百分比"
+  color color "Color:" "颜色:" is=#00FFFF
+  choice orientation "Orientation:" "方向:" wide=206
+    - vertical "Vertical" "垂直"
+    - horizontal "Horizontal" "水平"
+
+dialog pr.save_guides "Save Guide Template" "保存参考线模板" wide=246
+  text name "Name:" "名称:" wide=203
+
+dialog pr.manage_guides "Manage Guide Templates" "管理参考线模板" wide=400
+  own templates "Name" "名称" high=190
+  row
+    button delete "Delete" "删除" wide=80
+    button import "Import..." "导入..." wide=80
+    button export "Export..." "导出..." wide=80
+
+dialog pr.caption_track "New Caption Track" "新字幕轨道" wide=200
+  choice format "Format" "格式" wide=200
+    - subtitle "Subtitle" "字幕"
+    - cea608 "CEA-608"
+    - cea708 "CEA-708"
+    - ebu "EBU Subtitle" "EBU 字幕"
+    - teletext "Teletext" "图文电视"
+  choice stream "Stream" "流" wide=200 when=format:cea608|cea708
+    - cc1 "CC1"
+  choice style "Style" "样式" wide=200
+    - none "None" "无"
+
+dialog pr.caption_track_settings "Caption Track Settings" "字幕轨道设置" wide=200
+  choice format "Format" "格式" wide=200
+    - subtitle "Subtitle" "字幕"
+  choice stream "Stream" "流" wide=200
+    - cc1 "CC1"
+  choice style "Style" "样式" wide=200
+    - none "None" "无"
+  group "Style Options" "样式选项"
+    check ligatures "Ligatures" "合字" is=on
+    check hindi "Hindi Digits" "印地语数字"
+
+dialog pr.text_style "New Text Style" "新建文本样式" wide=252
+  text name "Name:" "名称:" is=Style wide=152
+  check project "Save to project" "保存到项目" is=on
+  check local "Save to Local Styles" "保存到本地样式"
+
+dialog pr.text_properties "Text Properties" "文本属性" wide=180
+  choice layer "Text Layer" "文本图层" wide=180
+    - point "Point Text" "点文本"
+    - paragraph "Paragraph Text" "段落文本"
+  check hindi "Hindi Digits" "印地语数字"
+  check ligatures "Ligatures" "合字" is=on
+
+dialog pr.graphics_properties "Graphics Properties" "图形属性" wide=228
+  group "Stroke Style" "描边样式"
+    choice join "Line Join:" "线段连接:" wide=140
+      - miter "Miter Join" "斜接连接"
+      - round "Round Join" "圆角连接"
+      - bevel "Bevel Join" "斜角连接"
+    choice cap "Line Cap:" "线段端点:" wide=140
+      - butt "Butt Cap" "平头端点"
+      - round "Round Cap" "圆头端点"
+      - square "Projecting Cap" "方头端点"
+    number miter "Miter Limit:" "斜接限制:" 1..100 decimals=1 is=2.5 when=join:miter
+  group "Background Style" "背景样式"
+    choice fill "Fill Mode:" "填充模式:" wide=140
+      - all "All Lines" "所有线段"
+      - each "Per Line" "每行"
+
+dialog pr.replace_fonts "Replace Fonts in Project" "替换项目中的字体" wide=500
+  own fonts "Font, Usage, Replacement Font" "字体、用法、替换字体" high=200
+  group "Replacement Font" "替换字体"
+    row
+      choice font "Replacement Font" "替换字体" bare wide=426
+        - none "Choose replacement font" "选择替换字体"
+      button clear "Clear" "清除" wide=42
+
+dialog pr.spelling_settings "Spelling" "拼写检查" wide=260
+  check on "Spelling" "拼写检查" is=on
+  group "Language" "语言"
+    choice language "Language" "语言" bare wide=240
+      - zh_cn "Chinese (China)" "中文（中国）"
+      - en_us "English (United States)" "英语（美国）"
+  group "Dictionary" "词典"
+    text word "Word" "单词" bare wide=150
+    row
+      button learn "Learn" "学习" wide=42
+      button forget "Forget" "忘记" wide=42
+
+dialog pr.show_tracks "Show/Hide Tracks" "显示/隐藏轨道" wide=392
+  row
+    own tracks "Tracks" "轨道" high=200 wide=298
+    column wide=73
+      button show_all "Show All" "全部显示" wide=73
+      button hide_all "Hide All" "全部隐藏" wide=73
+
+dialog pr.audio_plugins "Audio Plug-In Manager" "音频增效工具管理器" wide=785
+  note "VST Plug-In Folders" "VST 增效工具文件夹"
+  row
+    button add "Add" "添加" wide=60
+    button remove "Remove" "移除" wide=60
+    button default "Default" "默认" wide=60
+  own folders "VST Plug-In Folders" "VST 增效工具文件夹" high=90
+  note "Available Plug-Ins" "可用增效工具"
+  row
+    button scan "Scan for Plug-Ins" "扫描增效工具" wide=110
+    check rescan "Rescan existing plug-ins" "重新扫描现有增效工具"
+    button enable_all "Enable All" "全部启用" wide=81
+    button disable_all "Disable All" "全部禁用" wide=81
+    text filter "Filter" "过滤" bare wide=263
+  own plugins "On, Name, Type, Status, Version, Path" "启用、名称、类型、状态、版本、路径" high=170
+
+dialog pr.video_effects_manager "Video Effects Manager" "视频效果管理器" wide=769
+  row
+    text search "Search" "搜索" bare wide=605
+    button enable_all "Enable All" "启用全部" wide=71
+    button disable_all "Disable All" "全部禁用" wide=71
+  own effects "On, Name, Category, File Path" "启用、名称、类别、文件路径" high=440
+
+# The Button Editors of the track headers are drawn like the monitors' (src/monitor/buttons.rs).
+dialog pr.video_header "Button Editor" "按钮编辑器" wide=388
+  own buttons "Video Header" "视频头" high=130
+  button reset "Reset Layout" "重置布局"
+
+dialog pr.audio_header "Button Editor" "按钮编辑器" wide=388
+  own buttons "Audio Header" "音频头" high=150
+  button reset "Reset Layout" "重置布局"

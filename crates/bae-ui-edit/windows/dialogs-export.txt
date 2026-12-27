@@ -1,0 +1,122 @@
+# File > Export (docs/reference/pr/interaction, 2026-12-27). English names of controls were not
+# measured. The export page itself is a panel (panels-export.txt).
+
+dialog pr.export_captions "Sidecar Caption Settings" "Sidecar 字幕设置" wide=312
+  choice format "File Format:" "文件格式:" wide=250
+    - srt "SubRip Subtitle Format (.srt)" "SubRip 字幕格式（.srt）"
+    - stl "EBU N19 Subtitle File (.stl)" "EBU N19 字幕文件（.stl）"
+    - scc "Scenarist Closed Caption File (.scc)" "Scenarist 隐藏字幕文件（.scc）"
+  choice rate "Frame Rate:" "帧速率:" wide=250 when=format:stl|scc
+    - ms "Milliseconds" "毫秒"
+  check styling "Include SRT Styling" "包括 SRT 样式" when=format:srt
+
+dialog pr.export_edl "EDL Export Settings (CMX 3600)" "EDL 导出设置 (CMX 3600)" wide=314
+  text title "EDL Title:" "EDL 字幕:" wide=243
+  text start "Start Timecode:" "开始时间码:" is=00:00:00:00 wide=96
+  row
+    column wide=145
+      check video_levels "Video levels" "视频电平" is=on
+      check audio_levels "Audio levels" "音频电平" is=on
+      check source_names "Source file name" "源文件名称"
+      check original_video "Original video file name" "原始视频文件名"
+      check original_audio "Original audio file name" "原始音频文件名"
+      check long_names "32 character names" "32 字符名称"
+    column wide=145
+      check key_track "Key track" "主轨道"
+      check transitions "Transitions" "过渡" is=on
+      check sound_roll "Sound roll or timecode" "声音滚动或时间码"
+      check cdl "ASC CDL and LUT" "ASC CDL 和 LUT"
+      check markers "Clip markers" "剪辑标记"
+      check blank "Blank events" "空白事件" is=on
+  choice audio "Audio Processing:" "音频处理:" wide=240
+    - follows "Audio Follows Video" "音频跟随视频"
+    - separately "Audio Separately" "音频单独"
+    - end "Audio At End" "音频在末尾"
+  group "Tracks to Export" "要导出的轨道"
+    choice video "Video:" "视频:" wide=230
+      - 1 "Video 1" "视频 1"
+    choice audio_1 "Audio 1:" "音频 1:" wide=230
+      - 1l "Audio 1 Channel 1" "音频 1 声道 1"
+      - none "None" "无"
+    choice audio_2 "Audio 2:" "音频 2:" wide=230
+      - 1r "Audio 1 Channel 2" "音频 1 声道 2"
+      - none "None" "无"
+    choice audio_3 "Audio 3:" "音频 3:" wide=230
+      - 2l "Audio 2 Channel 1" "音频 2 声道 1"
+      - none "None" "无"
+    choice audio_4 "Audio 4:" "音频 4:" wide=230
+      - 2r "Audio 2 Channel 2" "音频 2 声道 2"
+      - none "None" "无"
+
+dialog pr.export_omf "OMF Export Settings" "OMF 导出设置" wide=294
+  text title "OMF Title:" "OMF 字幕:" wide=223
+  choice sample_rate "Sample Rate:" "采样率:" is=48000 wide=220
+    - 44100 "44100"
+    - 48000 "48000"
+    - 96000 "96000"
+  choice bits "Bits per Sample:" "每采样位数:" wide=220
+    - 16 "16"
+    - 24 "24"
+  choice files "Files:" "文件:" wide=220
+    - embed "Embed Audio" "嵌入音频"
+    - separate "Separate Audio" "独立音频"
+  choice format "Format:" "格式:" wide=220 when=files:separate
+    - aiff "AIFF"
+    - wav "Broadcast Wave" "广播波形"
+  choice render "Render:" "渲染:" wide=220
+    - complete "Copy Complete Audio Files" "复制完整音频文件"
+    - trim "Trim Audio Files" "修剪音频文件"
+  number handles "Handle Frames:" "过渡帧:" 0..1000 is=25 wide=40 when=render:trim
+  check pan "Include Pan" "包括声像" is=on
+
+dialog pr.export_markers "Export Markers" "标记" wide=350
+  choice kind "File Type:" "文件类型:" wide=350
+    - html "Web Page (.html)" "Web 页（.html）"
+    - csv "Comma Separated Values (.csv)" "逗号分隔值（.csv）"
+    - txt "Plain Text (.txt)" "纯文本（.txt）"
+  button browse "Choose Location..." "浏览位置..." wide=350
+  text name "Output Name:" "输出文件名:" wide=350
+
+dialog pr.export_aaf "AAF Export Settings" "AAF 导出设置" wide=314
+  check mixdown "Mixdown Video" "混音视频"
+  check tape "Use Tape Sources" "使用磁带源"
+  group "Breakout to Mono" "拆分为单声道"
+    check breakout "Enable" "启用"
+    check render_effects "Render Audio Clip Effects" "渲染音频剪辑效果" when=breakout
+    check copies "Include Clip Copies Without Effects" "包含无效果的剪辑副本" when=breakout
+  choice sample_rate "Sample Rate:" "采样率:" is=48000 wide=220
+    - 44100 "44100"
+    - 48000 "48000"
+    - 96000 "96000"
+  choice bits "Bits per Sample:" "每采样位数:" wide=220
+    - 16 "16"
+    - 24 "24"
+  choice files "Files:" "文件:" wide=220
+    - embed "Embed Audio" "嵌入音频"
+    - separate "Separate Audio" "独立音频"
+  check folder_names "Preserve Media Folder Names" "保留媒体目录名称"
+  choice format "Format:" "格式:" wide=220 when=files:separate
+    - aiff "AIFF"
+    - wav "Broadcast Wave" "广播波形"
+  choice render "Render:" "渲染:" wide=220
+    - complete "Copy Complete Audio Files" "复制完整音频文件"
+    - trim "Trim Audio Files" "修剪音频文件"
+  number handles "Handle Frames:" "过渡帧:" 0..1000 is=0 wide=40
+
+dialog pr.export_graphic "Export as Motion Graphics Template" "导出为动态图形模板" wide=502
+  text name "Name:" "名称:" wide=465
+  group "Destination" "目标"
+    choice where "Destination" "目标" bare wide=481
+      - local "Local Templates Folder" "本地模板文件夹"
+      - drive "Local Drive" "本地驱动器"
+    button browse "Browse..." "浏览..." wide=81 when=where:drive
+    check preview "Include Video Preview" "包括视频预览" is=on
+  group "Compatibility" "兼容性"
+    check fonts "Warn me if fonts used in this Motion Graphics Template aren't available" "如果此动态图形模板使用的字体不可用，请提醒我"
+    check effects "Warn me if this Motion Graphics Template has effects that need other programs" "如果此动态图形模板有需要其他程序的效果，请提醒我"
+  group "Keywords" "关键字"
+    own keywords "Keywords" "关键字" high=100
+
+# It is shown while the file is written.
+dialog pr.encoding "Encoding" "编码" wide=340
+  own progress "Encoding" "编码" high=60

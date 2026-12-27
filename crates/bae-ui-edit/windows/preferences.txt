@@ -1,0 +1,368 @@
+# Preferences (docs/reference/pr/interaction/preferences.md, 2026-12-27): the pages of Premiere that do
+# not need its servers. What a page says was read; English names of controls were not measured. How the
+# program itself looks, its keys and its cache are in the Settings all programs share.
+
+dialog pr.preferences "Preferences" "首选项" wide=880
+  tabs page wide=210
+    tab "General" "常规"
+      choice start "At Startup:" "启动时:" wide=160
+        - home "Show Home" "显示主页"
+        - recent "Open Most Recent" "打开最近使用的项目"
+      choice open "When Opening a Project:" "打开项目时:" wide=160
+        - dialog "Show Open Dialog" "显示打开对话框"
+      group "Bins" "素材箱"
+        choice bin_double "Double-click:" "双击:" wide=160
+          - in_place "Open in place" "在当前处打开"
+          - new_tab "Open new tab" "打开新选项卡"
+          - new_window "Open in new window" "在新窗口中打开"
+        choice bin_command "+ Ctrl:" "+ Ctrl:" is=new_tab wide=160
+          - in_place "Open in place" "在当前处打开"
+          - new_tab "Open new tab" "打开新选项卡"
+          - new_window "Open in new window" "在新窗口中打开"
+        choice bin_alt "+ Alt:" "+ Alt:" is=new_window wide=160
+          - in_place "Open in place" "在当前处打开"
+          - new_tab "Open new tab" "打开新选项卡"
+          - new_window "Open in new window" "在新窗口中打开"
+      group "Projects" "项目"
+        choice project_double "Double-click:" "双击:" wide=160
+          - new_tab "Open new tab" "打开新选项卡"
+          - new_window "Open in new window" "在新窗口中打开"
+        choice project_alt "+ Alt:" "+ Alt:" is=new_window wide=160
+          - new_tab "Open new tab" "打开新选项卡"
+          - new_window "Open in new window" "在新窗口中打开"
+      check event_indicator "Show Event Indicator" "显示事件指示器" is=on
+      check tool_tips "Show Tool Tips" "显示工具提示" is=on
+      check rich_tips "Show rich tool tips where available" "尽可能显示丰富的工具提示" is=on deep=1
+      check reset_warning "Display warning when resetting workspace" "重置工作区时显示警告" is=on
+      check load_errors "Show Project Loading Errors" "显示项目加载错误" is=on
+      check compatibility "Show System Compatibility Issues at Startup" "启动时显示系统兼容性问题" is=on
+      check tab_prefix "Show panel name before the name of what it shows" "在标签中显示面板名前缀" is=on
+      check tracker_preview "Show live preview while tracking" "跟踪时显示实时预览" is=on
+      check gpu_interface "Draw the interface with the GPU" "使用 GPU 绘制界面" is=on
+    tab "Appearance" "外观"
+      own themes "Darkest, Dark, Light" "最暗、深色、浅色" high=150
+      check contrast "Accessible Color Contrast" "无障碍色彩对比度"
+    tab "Audio" "音频"
+      number automatch "Automatch Time:" "自动匹配时间:" 0..30 decimals=3 is=1 in=seconds wide=70
+      choice mixdown "5.1 Mixdown Type:" "5.1 混音类型:" wide=240
+        - front "Front Only" "仅前置"
+        - front_rear "Front + Rear Surround" "前置 + 后置环绕"
+        - front_lfe "Front + LFE" "前置 + 重低音"
+        - all "Front + Rear Surround + LFE" "前置 + 后置环绕 + 重低音"
+      number large_step "Large Volume Adjustment:" "大幅音量调整:" 0..48 is=6 wide=70
+      check conform_search "Search project folder for audio conform files" "在项目文件夹中查找音频匹配文件" is=on
+      check play_scrubbing "Play audio while scrubbing" "搜索时播放音频" is=on
+      check play_shuttling "Play audio while shuttling" "往复期间播放音频" is=on
+      check maintain_pitch "Maintain pitch while shuttling" "往复期间保持音高"
+      check auto_peaks "Automatic peak file generation" "自动峰值文件生成" is=on
+      check auto_conform "Default audio tracks to unpinned" "默认音频轨道为未固定"
+      check render_with_video "Render audio when rendering video" "渲染视频时渲染音频"
+      check keep_time "Automatic audio waveform generation" "自动生成音频波形" is=on
+      check no_input "Mute input during timeline recording" "时间轴录制期间静音输入"
+      group "Automation Keyframe Optimization" "自动关键帧优化"
+        check thinning "Linear keyframe thinning" "线性关键帧细化" is=on
+        check interval "Minimum time interval thinning" "减少最小时间间隔"
+        number interval_ms "Minimum time:" "最小时间:" 1..2000 is=20 wide=70 when=interval
+      choice rendered_to "Rendered audio location:" "编辑后文件位置:" wide=240
+        - beside "Next to Original Media" "原始媒体旁边"
+        - scratch "Scratch Disk" "暂存盘"
+    tab "Audio Hardware" "音频硬件"
+      choice device_class "Device Class:" "设备类型:" wide=300
+        - system "System" "系统"
+      choice input "Default Input:" "默认输入:" wide=300
+        - none "No Input" "无输入"
+      choice output "Default Output:" "默认输出:" wide=300
+        - system "System Default" "系统默认"
+      choice clock "Clock:" "时钟:" wide=300
+        - device "Device" "设备"
+      number latency "Latency:" "等待时间:" 1..1000 is=40 wide=70
+      choice sample_rate "Sample Rate:" "采样率:" is=48000 wide=140
+        - 44100 "44100 Hz"
+        - 48000 "48000 Hz"
+        - 96000 "96000 Hz"
+      line
+      button settings "Settings..." "设置..." wide=90
+      own mapping "Output Mapping" "输出映射" high=120
+    tab "Auto Save" "自动保存"
+      group "Local" "本地"
+        check auto_save "Automatically save projects" "自动保存项目" is=on
+        number every "Automatically Save Every:" "自动保存时间间隔:" 1..1440 is=5 wide=70 when=auto_save
+        number versions "Maximum Project Versions:" "最大项目版本:" 1..1000 is=10 wide=70 when=auto_save
+        check save_current "Auto Save also saves the current project(s)" "自动保存也会保存当前项目" is=on when=auto_save
+    tab "Color" "颜色"
+      group "Display Color" "显示颜色"
+        check display_management "Display Color Management" "显示色彩管理"
+        check extended_range "Extended Dynamic Range Monitoring (when available)" "扩展动态范围监控（如可用）"
+      note "More is on the Settings page of the Lumetri Color panel." "其他参数在“Lumetri 颜色”面板的“设置”页。"
+    tab "Control Surface" "操纵面板"
+      own devices "Device Class" "设备类型" high=260
+      row
+        button edit_device "Edit..." "编辑..." wide=80
+        button add_device "Add..." "添加..." wide=80
+        button remove_device "Remove" "移除" wide=80
+    tab "Graphics" "图形"
+      group "Text" "文本"
+        check ligatures "Ligatures" "合字" is=on
+        check hindi "Hindi Digits" "印地语数字"
+        check smart_quotes "Smart Quotes" "智能引用" is=on
+        choice direction "Paragraph Direction:" "段落方向:" wide=200
+          - ltr "Left-to-Right" "从左至右"
+          - rtl "Right-to-Left" "从右至左"
+        choice text_join "Line Join:" "线段连接:" wide=200
+          - miter "Miter Join" "斜接连接"
+          - round "Round Join" "圆角连接"
+          - bevel "Bevel Join" "斜角连接"
+        number text_miter "Miter Limit:" "斜接限制:" 1..100 decimals=1 is=2.5 wide=70 when=text_join:miter
+        choice text_cap "Line Cap:" "线段端点:" wide=200
+          - butt "Butt Cap" "平头端点"
+          - round "Round Cap" "圆头端点"
+          - square "Projecting Cap" "方头端点"
+        choice text_font "Default Font:" "默认字体:" wide=200
+          - system "System" "系统"
+      group "Shape" "形状"
+        choice shape_join "Line Join:" "线段连接:" wide=200
+          - miter "Miter Join" "斜接连接"
+          - round "Round Join" "圆角连接"
+          - bevel "Bevel Join" "斜角连接"
+        number shape_miter "Miter Limit:" "斜接限制:" 1..100 decimals=1 is=2.5 wide=70 when=shape_join:miter
+        choice shape_cap "Line Cap:" "线段端点:" wide=200
+          - butt "Butt Cap" "平头端点"
+          - round "Round Cap" "圆头端点"
+          - square "Projecting Cap" "方头端点"
+      group "Closed Captions" "隐藏字幕"
+        check monospaced "Monospaced fonts only" "仅限等宽字体" is=on
+    # The sixteen colors that were seen had been changed: they are not those it comes with.
+    tab "Labels" "标签"
+      row
+        column wide=300
+          own labels "Label Colors" "标签颜色" high=580
+        column wide=330
+          group "Label Defaults" "标签默认值"
+            choice bin "Bin:" "素材箱:" wide=160
+              - mango "Mango"
+            choice sequence "Sequence:" "序列:" wide=160
+              - forest "Forest"
+            choice video "Video:" "视频:" wide=160
+              - violet "Violet"
+            choice audio "Audio:" "音频:" wide=160
+              - caribbean "Caribbean"
+            choice movie "Movie (audio and video):" "影片（音频和视频）:" wide=160
+              - iris "Iris"
+            choice still "Still:" "静止图像:" wide=160
+              - lavender "Lavender"
+            choice linked "BAE Composition:" "BAE 合成:" wide=160
+              - rose "Rose"
+            choice caption "Captions:" "字幕:" wide=160
+              - mango "Mango"
+          choice label_preset "Label Color Preset:" "标签颜色预设:" wide=200
+            - default "Default" "默认"
+            - classic "Classic" "经典"
+            - vibrant "Vibrant" "鲜明"
+    tab "Media" "媒体"
+      choice still_rate "Indeterminate Media Timebase:" "不确定的媒体时基:" is=25 wide=200
+        - 23.976 "23.976 fps"
+        - 24 "24.00 fps"
+        - 25 "25.00 fps"
+        - 29.97 "29.97 fps"
+        - 30 "30.00 fps"
+      choice timecode "Timecode:" "时间码:" wide=200
+        - source "Use Media Source" "使用媒体源"
+        - zero "Start at 00:00:00:00" "从 00:00:00:00 开始"
+      choice frame_count "Frame Count:" "帧数:" wide=200
+        - zero "Start at 0" "从 0 开始"
+        - one "Start at 1" "从 1 开始"
+        - timecode "Timecode Conversion" "时间码转换"
+      choice scaling "Default Media Scaling:" "默认媒体缩放:" wide=200
+        - none "None" "无"
+        - scale "Scale to frame size" "缩放为帧大小"
+        - set "Set to frame size" "设置为帧大小"
+      check import_captions "Include captions on import" "导入时包含字幕" is=on
+      check proxies "Enable proxies" "启用代理"
+      check refresh_growing "Automatically refresh growing files" "自动刷新生长文件" is=on
+      number refresh_every "Refresh growing files every (seconds):" "生成文件刷新间隔（秒）:" 1..3600 is=60 wide=70 when=refresh_growing
+      check hardware_decoding "Enable hardware accelerated decoding (requires restart)" "启用硬件加速解码（需要重新启动）" is=on
+      check hardware_encoding "Enable hardware accelerated encoding (requires restart)" "启用硬件加速编码（需要重新启动）" is=on
+    # Not read.
+    tab "Media Analysis & Transcription" "媒体分析与转录"
+      choice transcribe "Automatically transcribe:" "自动转录:" wide=260
+        - never "Never" "从不"
+        - all "All imported clips" "所有导入的剪辑"
+        - in_sequence "Only clips added to a sequence" "仅添加到序列的剪辑"
+      check speakers "Recognize when different speakers are talking" "识别不同说话者说话的时间"
+      choice language "Language:" "语言:" wide=260
+        - auto "Automatic" "自动检测"
+    tab "Media Cache" "媒体缓存"
+      group "Media Cache Files" "媒体缓存文件"
+        row "Location:" "位置:"
+          button browse_files "Browse..." "浏览..." wide=80
+        button delete_files "Delete..." "删除..." wide=80
+      group "Media Cache Database" "媒体缓存数据库"
+        row "Location:" "位置:"
+          button browse_database "Browse..." "浏览..." wide=80
+        check beside "Save media cache files next to originals when possible" "如有可能，将媒体缓存文件保存在原始文件旁边"
+      group "Media Cache Management" "媒体缓存管理"
+        radio clean "Clean" "清理" down bare is=size
+          - never "Do not delete cache files automatically" "不要自动删除缓存文件"
+          - age "Automatically delete cache files older than:" "自动删除早于以下时间的缓存文件:"
+          - size "Automatically delete oldest cache files when cache exceeds:" "当缓存超过以下大小时自动删除最早的缓存文件:"
+        number older "Days:" "天:" 1..3650 is=90 wide=70 when=clean:age
+        number larger "GB:" "GB:" 1..10000 is=43 wide=70 when=clean:size
+    tab "Memory" "内存"
+      note "Installed RAM" "已安装的内存"
+      number others "RAM reserved for other applications (GB):" "为其他应用程序保留的内存 (GB):" 0..1024 decimals=1 is=6 wide=70
+      note "RAM available for all programs of this family" "可供这几个程序使用的内存"
+    tab "Playback" "回放"
+      number preroll "Preroll:" "预卷:" 0..60 is=3 in=seconds wide=70
+      number postroll "Postroll:" "过卷:" 0..60 is=2 in=seconds wide=70
+      number many "Step forward/back many:" "前进/后退多帧:" 1..100 is=5 wide=70
+      check pause_queue "Pause the export queue during playback" "回放期间暂停编码队列" is=on
+      check transmit "Enable Mercury Transmit" "启用外部传输" is=on
+      choice audio_device "Audio Device:" "音频设备:" wide=240
+        - system "System Default Output" "系统默认输出"
+      number audio_offset "Offset (ms):" "偏移 (ms):" -1000..1000 is=0 wide=70
+      own video_devices "Device, Video, Offset, Audio, Setup" "设备、视频、偏移、音频、设置" high=140 when=transmit
+      check background "Disable video output when in the background" "在后台时禁用视频输出" is=on
+    tab "Plugins" "增效工具"
+      group "UXP Plugins" "UXP 增效工具"
+        check developer "Enable developer mode" "启用开发人员模式"
+        note "This takes effect after the program is started again." "更改将在重新启动程序后生效。"
+    tab "Timeline" "时间轴"
+      row "Video Transition Default Duration:" "视频过渡默认持续时间:"
+        number video_transition "Duration" "持续时间" 1..10000 is=25 wide=70 bare
+        choice video_transition_in "Unit" "单位" bare wide=100
+          - frames "Frames" "帧"
+          - seconds "Seconds" "秒"
+      number audio_transition "Audio Transition Default Duration:" "音频过渡默认持续时间:" 0.01..100 decimals=2 is=1 in=seconds wide=70
+      row "Still Image Default Duration:" "静止图像默认持续时间:"
+        number still_duration "Duration" "持续时间" 0.01..10000 decimals=2 is=5 wide=70 bare
+        choice still_in "Unit" "单位" bare is=seconds wide=100
+          - frames "Frames" "帧"
+          - seconds "Seconds" "秒"
+      choice auto_scroll "Timeline Playback Auto-Scrolling:" "时间轴播放自动滚屏:" is=page wide=160
+        - none "No Scroll" "不滚动"
+        - page "Page Scroll" "页面滚动"
+        - smooth "Smooth Scroll" "平滑滚动"
+      choice wheel "Timeline Mouse Scrolling:" "时间轴鼠标滚动:" wide=160
+        - horizontal "Horizontal" "水平"
+        - vertical "Vertical" "垂直"
+      group "Default Audio Tracks" "默认音频轨道"
+        choice mono_media "Mono Media:" "单声道媒体:" wide=160
+          - file "Use File" "使用文件"
+          - mono "Mono" "单声道"
+          - stereo "Stereo" "立体声"
+        choice stereo_media "Stereo Media:" "立体声媒体:" wide=160
+          - file "Use File" "使用文件"
+          - mono "Mono" "单声道"
+          - stereo "Stereo" "立体声"
+        choice surround_media "5.1 Media:" "5.1 媒体:" wide=160
+          - file "Use File" "使用文件"
+          - 51 "5.1"
+        choice multi_media "Multichannel Mono Media:" "多声道单声道媒体:" wide=160
+          - file "Use File" "使用文件"
+          - mono "Mono" "单声道"
+      check to_playhead "Set focus on the Timeline when performing Insert/Overwrite edits" "执行插入/覆盖编辑时，将重点放在时间轴上"
+      check snap_playhead "Snap playhead in Timeline when Snap is enabled" "启用对齐时在时间轴内对齐播放指示器"
+      check at_end "At playback end, return to beginning when restarting playback" "在回放末尾，重新开始回放时返回开头" is=on
+      check render_previews "Render previews after rendering" "渲染后播放工作区域"
+      check fit_dialog "Open Fit Clip dialog for edit range mismatches" "对于不匹配的编辑范围，打开“适合剪辑”对话框" is=on
+      check mismatch "Show Clip Mismatch Warning dialog" "显示“剪辑不匹配警告”对话框" is=on
+      check match_in_out "Match Frame sets In point" "匹配帧设置入点"
+      check mute_new "Display out of sync indicators for unlinked clips" "显示未链接剪辑的不同步指示器" is=on
+    tab "Trim" "修剪"
+      number large_frames "Large Trim Offset (frames):" "大修剪偏移（帧）:" 1..1000 is=5 wide=70
+      number large_units "Large Trim Offset (audio time units):" "大修剪偏移（音频时间单位）:" 1..100000 is=100 wide=70
+      check without_modifiers "Allow Selection tool to choose Roll and Ripple trims without modifier key" "允许选择工具在没有修饰键的情况下选择滚动和波纹修剪"
+      check change_type "Allow current tool to change trim type of previously selected edit point" "允许当前工具更改以前所选编辑点的修剪类型" is=on
+      check move_overlapped "Shift clips that overlap trim point during ripple trimming" "在波纹修剪过程中移动与修剪点重叠的剪辑"
+      check loop "Playback after trimming loops" "修剪后循环回放"
+
+dialog pr.program_overlays "Overlay Settings" "叠加设置" wide=701
+  row "Preset:" "预设:"
+    choice preset "Preset" "预设" bare wide=249
+      - custom "[Custom Overlay]" "[自定义叠加]"
+    button save "Save Preset..." "保存预设..." icon=Save
+    button import "Import Preset..." "导入预设..."
+    button export "Export Preset..." "导出预设..."
+    button delete "Delete Preset" "删除预设" icon=Trash
+  row
+    column wide=225
+      group "Left" "左"
+        choice left "Left" "左" bare is=source_timecode wide=190
+          - none "None" "无"
+          - source_timecode "Source Timecode" "源时间码"
+          - sequence_timecode "Sequence Timecode" "序列时间码"
+          - markers "Markers" "标记"
+          - clip_name "Clip Name" "剪辑名称"
+        choice left_tracks "Tracks" "轨道" bare wide=190 when=!left:none
+          - all "All Tracks" "全部跟踪"
+        choice left_align "Align" "对齐" bare wide=190 when=!left:none
+          - middle "Align Center Vertically" "垂直居中对齐"
+          - top "Align Top" "顶部对齐"
+          - bottom "Align Bottom" "底部对齐"
+    column wide=225
+      group "Top" "上"
+        choice top "Top" "上" bare wide=190
+          - none "None" "无"
+          - source_timecode "Source Timecode" "源时间码"
+          - sequence_timecode "Sequence Timecode" "序列时间码"
+          - markers "Markers" "标记"
+          - clip_name "Clip Name" "剪辑名称"
+        choice top_tracks "Tracks" "轨道" bare wide=190 when=!top:none
+          - all "All Tracks" "全部跟踪"
+        choice top_align "Align" "对齐" bare wide=190 when=!top:none
+          - top "Align Top" "顶部对齐"
+      group "Bottom" "下"
+        choice bottom "Bottom" "下" bare is=markers wide=190
+          - none "None" "无"
+          - source_timecode "Source Timecode" "源时间码"
+          - sequence_timecode "Sequence Timecode" "序列时间码"
+          - markers "Markers" "标记"
+          - clip_name "Clip Name" "剪辑名称"
+        choice bottom_tracks "Tracks" "轨道" bare wide=190 when=!bottom:none
+          - all "All Tracks" "全部跟踪"
+        choice bottom_align "Align" "对齐" bare wide=190 when=!bottom:none
+          - bottom "Align Bottom" "底部对齐"
+    column wide=225
+      group "Right" "右"
+        choice right "Right" "右" bare wide=190
+          - none "None" "无"
+          - source_timecode "Source Timecode" "源时间码"
+          - sequence_timecode "Sequence Timecode" "序列时间码"
+          - markers "Markers" "标记"
+          - clip_name "Clip Name" "剪辑名称"
+        choice right_tracks "Tracks" "轨道" bare wide=190 when=!right:none
+          - all "All Tracks" "全部跟踪"
+        choice right_align "Align" "对齐" bare wide=190 when=!right:none
+          - top "Align Top" "顶部对齐"
+  group "Multi-Camera Source" "多机位源"
+    row
+      choice camera_left "Left" "左" bare wide=215
+        - none "None" "无"
+        - camera "Camera Name" "摄像机名称"
+      choice camera_middle "Middle" "中" bare wide=215
+        - none "None" "无"
+        - camera "Camera Name" "摄像机名称"
+      choice camera_align "Align" "对齐" bare wide=215
+        - top "Align Top" "顶部对齐"
+        - bottom "Align Bottom" "底部对齐"
+  group "Action and Title Safe Areas" "动作与字幕安全区域"
+    row
+      column wide=330
+        check four_three "Include 4:3 Safe Margins" "包括 4:3 安全边距"
+      column wide=340
+        row "Title Safe Area" "字幕安全区域"
+          number title_x "Horizontal" "水平" 0..50 in=percent is=20 wide=41
+          number title_y "Vertical" "垂直" 0..50 in=percent is=20 wide=41
+        row "Action Safe Area" "动作安全区域"
+          number action_x "Horizontal" "水平" 0..50 in=percent is=10 wide=41
+          number action_y "Vertical" "垂直" 0..50 in=percent is=10 wide=41
+  row
+    column wide=270
+      check end_mark "End of Media/Sequence Indicator" "媒体/序列指示器结尾" is=on
+      check edit_mark "Edit Point Indicators" "编辑点指示器" is=on
+    column wide=270
+      check transmit "Enable Overlays for Transmit" "为传送启用叠加"
+      check playing "Enable Overlays during Playback" "在回放期间启用叠加"
+    column wide=130
+      number text_size "Size:" "大小:" 4..200 is=16 wide=50
+      number opacity "Opacity:" "不透明度:" 0..100 in=percent is=50 wide=50

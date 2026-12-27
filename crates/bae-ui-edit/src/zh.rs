@@ -1,6 +1,15 @@
 //! What the panels say in Chinese, whatever things are called (`habits`).
 
 pub(crate) const ZH: &[(&str, &str)] = &[
+    // The menus every program has.
+    ("Workspace", "工作区"),
+    ("Settings...", "设置..."),
+    ("Preferences...", "首选项..."),
+    ("Services", "服务"),
+    ("Hide BAE", "隐藏 BAE"),
+    ("Hide Others", "隐藏其他"),
+    ("Show All", "全部显示"),
+    ("Quit BAE", "退出 BAE"),
     ("Sequence", "序列"),
     ("Nested Sequence", "嵌套序列"),
     (
@@ -31,6 +40,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Source: (no clips)", "源: (无剪辑)"),
     ("Timeline: (no sequences)", "时间轴: (无序列)"),
     ("Open Sequence", "打开序列"),
+    ("Clip Settings", "剪辑设置"),
+    ("Reveal in Project", "在项目中显示"),
     ("Not made yet", "还没做"),
     ("Clip", "剪辑"),
     ("Position in the sequence", "序列中的位置"),

@@ -1,0 +1,179 @@
+# File > New, and what these ask for first (docs/reference/pr/interaction, 2026-12-27). Values are those
+# the windows had in a sequence of 960 × 540 at 25 frames; the real ones come from the sequence in
+# front. English names of controls were not measured: the interface that was looked at is Chinese.
+
+dialog pr.new_project "New Project" "新建项目" wide=376
+  text name "Project Name" "项目名" is=Untitled wide=371
+  row "Location" "位置"
+    choice folder "Location" "位置" bare wide=300
+    button browse "Browse" "浏览" wide=61
+  choice template "Template" "模板" wide=368
+    - none "None" "无"
+  check skip_import "Skip import mode" "跳过导入模式" is=on
+  button settings "Settings" "设置" icon=Settings
+
+dialog pr.search_bin "Create Search Bin" "创建搜索素材箱" wide=414
+  row
+    column wide=201
+      choice where_1 "Search:" "搜索:" wide=201
+        - all "All Metadata" "全部元数据"
+      choice logic "And / Or" "与 / 或" bare wide=120
+        - and "AND" "与"
+        - or "OR" "或"
+      choice where_2 "Search" "搜索" bare wide=201
+        - all "All Metadata" "全部元数据"
+    column wide=201
+      text find_1 "Find:" "查找:" wide=201
+      space
+      text find_2 "Find" "查找" bare wide=201
+
+dialog pr.offline_media "New Offline File" "新建脱机文件" wide=294
+  group "Video Settings" "视频设置"
+    number width "Width:" "宽度:" 1..30000 is=960 wide=72
+    number height "Height:" "高度:" 1..30000 is=540 wide=72
+    choice rate "Timebase:" "时基:" is=25 wide=200
+      - 23.976 "23.976 fps"
+      - 24 "24.00 fps"
+      - 25 "25.00 fps"
+      - 29.97 "29.97 fps"
+      - 30 "30.00 fps"
+      - 50 "50.00 fps"
+      - 59.94 "59.94 fps"
+      - 60 "60.00 fps"
+    choice pixels "Pixel Aspect Ratio:" "像素长宽比:" wide=200
+      - square "Square Pixels (1.0)" "方形像素 (1.0)"
+  group "Audio Settings" "音频设置"
+    choice sample_rate "Sample Rate:" "采样率:" is=48000 wide=200
+      - 32000 "32000 Hz"
+      - 44100 "44100 Hz"
+      - 48000 "48000 Hz"
+      - 88200 "88200 Hz"
+      - 96000 "96000 Hz"
+
+dialog pr.offline_file "Offline File" "脱机文件" wide=384
+  group "General" "常规"
+    choice contains "Contains:" "包含:" wide=220
+      - both "Audio and Video" "音频和视频"
+      - audio "Audio" "音频"
+      - video "Video" "视频"
+    choice audio_format "Audio Format:" "音频格式:" wide=220
+      - stereo "Stereo" "立体声"
+      - mono "Mono" "单声道"
+      - 51 "5.1"
+    text tape "Tape Name:" "磁带名称:" wide=220
+    text file_name "File Name:" "文件名:" wide=220
+    text description "Description:" "描述:" wide=220
+    text scene "Scene:" "场景:" wide=220
+    text shot "Shot/Take:" "拍摄/获取:" wide=220
+    text log_note "Log Note:" "记录注释:" wide=220
+  group "Timecode" "时间码"
+    text start "Media Start:" "媒体开始:" is=00:00:00:00 wide=96
+    text end "Media End:" "媒体结束:" is=00:00:09:24 wide=96
+    text duration "Media Duration:" "媒体持续时间:" is=00:00:10:00 wide=96
+
+dialog pr.adjustment_layer "Adjustment Layer" "调整图层" wide=294
+  group "Video Settings" "视频设置"
+    number width "Width:" "宽度:" 1..30000 is=960 wide=72
+    number height "Height:" "高度:" 1..30000 is=540 wide=72
+    choice rate "Timebase:" "时基:" is=25 wide=200
+      - 25 "25.00 fps"
+    choice pixels "Pixel Aspect Ratio:" "像素长宽比:" wide=200
+      - square "Square Pixels (1.0)" "方形像素 (1.0)"
+
+dialog pr.photoshop_file "New Photoshop File" "新建 Photoshop 文件" wide=294
+  group "Video Settings" "视频设置"
+    number width "Width:" "宽度:" 1..30000 is=960 wide=72
+    number height "Height:" "高度:" 1..30000 is=540 wide=72
+    choice rate "Timebase:" "时基:" is=25 wide=200
+      - 25 "25.00 fps"
+    choice pixels "Pixel Aspect Ratio:" "像素长宽比:" wide=200
+      - square "Square Pixels (1.0)" "方形像素 (1.0)"
+
+dialog pr.black_video "New Black Video" "新建黑场视频" wide=294
+  group "Video Settings" "视频设置"
+    number width "Width:" "宽度:" 1..30000 is=960 wide=72
+    number height "Height:" "高度:" 1..30000 is=540 wide=72
+    choice rate "Timebase:" "时基:" is=25 wide=200
+      - 25 "25.00 fps"
+    choice pixels "Pixel Aspect Ratio:" "像素长宽比:" wide=200
+      - square "Square Pixels (1.0)" "方形像素 (1.0)"
+
+dialog pr.transparent_video "New Transparent Video" "新建透明视频" wide=294
+  group "Video Settings" "视频设置"
+    number width "Width:" "宽度:" 1..30000 is=960 wide=72
+    number height "Height:" "高度:" 1..30000 is=540 wide=72
+    choice rate "Timebase:" "时基:" is=25 wide=200
+      - 25 "25.00 fps"
+    choice pixels "Pixel Aspect Ratio:" "像素长宽比:" wide=200
+      - square "Square Pixels (1.0)" "方形像素 (1.0)"
+
+# The color comes from the color picker all programs share, afterwards.
+dialog pr.color_matte "New Color Matte" "新建颜色遮罩" wide=294
+  group "Video Settings" "视频设置"
+    number width "Width:" "宽度:" 1..30000 is=960 wide=72
+    number height "Height:" "高度:" 1..30000 is=540 wide=72
+    choice rate "Timebase:" "时基:" is=25 wide=200
+      - 25 "25.00 fps"
+    choice pixels "Pixel Aspect Ratio:" "像素长宽比:" wide=200
+      - square "Square Pixels (1.0)" "方形像素 (1.0)"
+  color color "Color:" "颜色:" is=#000000
+
+dialog pr.bars_and_tone "New Bars and Tone" "新建色条和色调" wide=300
+  choice preset "Preset:" "预设:" wide=220
+    - sequence "Match Sequence" "自动匹配序列"
+  row "Width:" "宽度:"
+    number width "Width" "宽度" 1..30000 is=960 wide=72 bare
+    number height "Height:" "高度:" 1..30000 is=540 wide=72
+  choice rate "Timebase:" "时基:" is=25 wide=220
+    - 25 "25.00 fps"
+  choice pixels "Pixel Aspect Ratio:" "像素长宽比:" wide=220
+    - square "Square Pixels (1.0)" "方形像素 (1.0)"
+  choice color_space "Color Space:" "色彩空间:" wide=220
+    - rec709 "Rec. 709"
+    - rec2100_hlg "Rec. 2100 HLG"
+    - rec2100_pq "Rec. 2100 PQ"
+  choice sample_rate "Sample Rate:" "采样率:" is=48000 wide=220
+    - 48000 "48000 Hz"
+  line
+  radio tone down
+    - steady "Steady Audio Tone" "稳定音频音调"
+    - identify "Identify Audio Channels" "识别音频声道"
+  row
+    number frequency "Frequency:" "频率:" 20..20000 is=1000 wide=50 when=tone:steady
+    number amplitude "Amplitude:" "振幅:" -96..0 is=-12 wide=50 when=tone:steady
+  choice format "Format:" "格式:" wide=150 when=tone:identify
+    - stereo "Stereo" "立体声"
+    - mono "Mono" "单声道"
+    - 51 "5.1"
+
+dialog pr.leader "New Universal Counting Leader" "新建通用倒计时片头" wide=294
+  group "Video Settings" "视频设置"
+    number width "Width:" "宽度:" 1..30000 is=960 wide=72
+    number height "Height:" "高度:" 1..30000 is=540 wide=72
+    choice rate "Timebase:" "时基:" is=25 wide=200
+      - 25 "25.00 fps"
+    choice pixels "Pixel Aspect Ratio:" "像素长宽比:" wide=200
+      - square "Square Pixels (1.0)" "方形像素 (1.0)"
+  group "Audio Settings" "音频设置"
+    choice sample_rate "Sample Rate:" "采样率:" is=48000 wide=200
+      - 48000 "48000 Hz"
+
+dialog pr.leader_setup "Universal Counting Leader Setup" "通用倒计时设置" wide=462
+  group "Video" "视频"
+    row
+      column wide=110
+        color wipe "Wipe Color:" "擦除颜色:" is=#A0A0A0
+        color background "Background Color:" "背景色:" is=#DADADA
+        color lines "Line Color:" "线条颜色:" is=#000000
+        color target "Target Color:" "目标颜色:" is=#F0F0F0
+        color numbers "Numeral Color:" "数字颜色:" is=#000000
+      column wide=330
+        own picture "Preview" "预览" high=186
+    check cue_out "Cue Blip on out" "出点时提示音" is=on
+  group "Audio" "音频"
+    check cue_two "Cue Blip on 2" "倒数 2 秒提示音" is=on
+    check cue_each "Cue Blip at all Second Starts" "在每秒都响提示音"
+
+dialog pr.save_sequence_preset "Save Sequence Preset" "保存序列预设" wide=300
+  text name "Name:" "名称:" wide=300
+  own description "Description:" "描述:" high=220

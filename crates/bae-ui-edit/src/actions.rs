@@ -50,6 +50,9 @@ pub(crate) const PASTE: &str = "edit.paste";
 const ENABLE: &str = "edit.enable";
 const ADD_EDIT: &str = "edit.add_edit";
 const LINK: &str = "edit.link";
+const LINKED: &str = "edit.linked";
+const CLIP_SET: &str = "edit.clip_set";
+const REVEAL: &str = "edit.reveal";
 const NUDGE: &str = "edit.nudge";
 const NEST: &str = "edit.nest";
 
@@ -353,7 +356,25 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
         LINK => {
             let t = session.timeline();
             let on = t.is_some_and(|t| chosen.iter().any(|c| t.linked(c).len() < 2));
+            let on = params.get("on").and_then(Value::as_bool).unwrap_or(on);
             cx.invoke_with("clip.link", json!({"clips": chosen, "on": on}));
+        }
+        LINKED => session.linked = !session.linked,
+        CLIP_SET | REVEAL if chosen.is_empty() => cx.notice("No clip is selected."),
+        CLIP_SET => {
+            let value = json!(bae_model::Value::Enum(
+                word("to").unwrap_or_default().to_owned()
+            ));
+            let attr = &params["attr"];
+            let one = |c| json!({"path": c, "attr": attr, "time": Time::ZERO, "value": value});
+            let edits: Vec<_> = chosen.iter().map(one).collect();
+            cx.invoke_with("attr.set_many", json!({ "edits": edits }));
+        }
+        REVEAL => {
+            let t = session.timeline();
+            let source = |c: &bae_model::PrimPath| t?.clip(c)?.1.source.clone();
+            session.reveal = chosen.iter().find_map(source);
+            cx.open_panel("edit_project");
         }
         NUDGE if chosen.is_empty() => cx.notice("No clip is selected."),
         NUDGE => {
@@ -386,7 +407,8 @@ fn tracks(session: &mut EditSession, what: &str, half: Option<usize>, by: i64) {
         TARGET => {
             // All of them; where all are, none.
             let own = t.tracks.iter().map(|t| &t.info);
-            let own: Vec<_> = own.filter(|t| Some(t.kind) == kind).collect();
+            let is = |t: &&bae_edit::query::TrackInfo| kind.is_none_or(|kind| t.kind == kind);
+            let own: Vec<_> = own.filter(is).collect();
             let on = own.iter().all(|t| view.targeted(t));
             let turned = own.into_iter().filter(|t| view.targeted(t) == on);
             for track in turned.collect::<Vec<_>>() {
@@ -394,8 +416,13 @@ fn tracks(session: &mut EditSession, what: &str, half: Option<usize>, by: i64) {
             }
         }
         PATCH => {
-            if let Some(half) = half {
-                view.patch[half].off = !view.patch[half].off;
+            let own = match half {
+                Some(half) => &mut view.patch[half..=half],
+                None => &mut view.patch[..],
+            };
+            let on = own.iter().all(|p| p.off);
+            for patch in own {
+                patch.off = !on;
             }
         }
         _ => {

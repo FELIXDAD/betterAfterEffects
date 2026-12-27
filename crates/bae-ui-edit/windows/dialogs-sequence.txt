@@ -1,0 +1,294 @@
+# Dialogs about sequences and tracks (docs/reference/pr/interaction, 2026-12-27). English names of
+# controls were not measured: the interface that was looked at is Chinese.
+
+dialog pr.new_sequence "New Sequence" "新建序列" runs=sequence.create wide=560
+  tabs page
+    tab "Sequence Presets" "序列预设"
+      own presets "Available Presets" "可用预设" high=300
+    tab "Settings" "设置"
+      choice mode "Editing Mode:" "编辑模式：" is=custom wide=260
+        - custom "Custom" "自定义"
+        - hd1080 "HD 1080p" "HD 1080p"
+        - uhd "UHD (4K)" "UHD (4K)"
+        - social "Social" "社交媒体"
+      choice rate "Timebase:" "时基：" is=25 wide=260
+        - 23.976 "23.976 frames/second" "23.976 帧/秒"
+        - 24 "24.00 frames/second" "24.00 帧/秒"
+        - 25 "25.00 frames/second" "25.00 帧/秒"
+        - 29.97 "29.97 frames/second" "29.97 帧/秒"
+        - 30 "30.00 frames/second" "30.00 帧/秒"
+        - 50 "50.00 frames/second" "50.00 帧/秒"
+        - 59.94 "59.94 frames/second" "59.94 帧/秒"
+        - 60 "60.00 frames/second" "60.00 帧/秒"
+      group "Video" "视频"
+        row "Frame Size:" "帧大小："
+          number width "Horizontal" "水平" 1..30000 in=px is=1920
+          number height "Vertical" "垂直" 1..30000 in=px is=1080
+        choice pixels "Pixel Aspect Ratio:" "像素长宽比：" wide=260
+          - square "Square Pixels (1.0)" "方形像素 (1.0)"
+          - ntsc "D1/DV NTSC (0.9091)" "D1/DV NTSC (0.9091)"
+          - ntsc_wide "D1/DV NTSC Widescreen 16:9 (1.2121)" "D1/DV NTSC 宽银幕 16:9 (1.2121)"
+          - pal "D1/DV PAL (1.0940)" "D1/DV PAL (1.0940)"
+          - pal_wide "D1/DV PAL Widescreen 16:9 (1.4587)" "D1/DV PAL 宽银幕 16:9 (1.4587)"
+          - anamorphic "Anamorphic 2:1 (2.0)" "变形 2:1 (2.0)"
+          - hd "HD Anamorphic 1080 (1.333)" "HD 变形 1080 (1.333)"
+        choice fields "Fields:" "场：" wide=260
+          - progressive "No Fields (Progressive Scan)" "无场（逐行扫描）"
+          - upper "Upper Field First" "高场优先"
+          - lower "Lower Field First" "低场优先"
+        choice display "Display Format:" "显示格式：" wide=260
+          - timecode "Timecode" "时间码"
+          - feet16 "Feet + Frames 16mm" "英尺 + 帧 16 毫米"
+          - feet35 "Feet + Frames 35mm" "英尺 + 帧 35 毫米"
+          - frames "Frames" "画框"
+      group "Audio" "音频"
+        choice sample_rate "Sample Rate:" "采样率：" is=48000 wide=260
+          - 32000 "32000 Hz" "32000 Hz"
+          - 44100 "44100 Hz" "44100 Hz"
+          - 48000 "48000 Hz" "48000 Hz"
+          - 88200 "88200 Hz" "88200 Hz"
+          - 96000 "96000 Hz" "96000 Hz"
+        choice audio_display "Display Format:" "显示格式：" wide=260
+          - samples "Audio Samples" "音频采样"
+          - milliseconds "Milliseconds" "毫秒"
+      group "Video Previews" "视频预览"
+        choice preview "Preview File Format:" "预览文件格式：" wide=260
+          - quicktime "QuickTime" "QuickTime"
+        check bit_depth "Maximum Bit Depth" "最大位深度"
+        check quality "Maximum Render Quality" "最高渲染质量"
+        check linear "Composite in Linear Color" "以线性颜色合成" is=on
+    tab "Tracks" "轨道"
+      group "Video" "视频"
+        number video_tracks "Tracks" "轨道" 1..99 is=3
+      group "Audio" "音频"
+        choice mix "Mix:" "混合：" wide=200
+          - stereo "Stereo" "立体声"
+          - 51 "5.1" "5.1"
+          - multichannel "Multichannel" "多声道"
+          - mono "Mono" "单声道"
+        number audio_tracks "Tracks" "轨道" 0..99 is=3
+        choice kind "Track Type:" "轨道类型：" wide=200
+          - standard "Standard" "标准"
+          - 51 "5.1" "5.1"
+          - adaptive "Adaptive" "自适应"
+          - mono "Mono" "单声道"
+    tab "VR Video" "VR 视频"
+      choice projection "Projection:" "投影：" wide=260
+        - none "None" "无"
+        - equirectangular "Equirectangular" "球面投影"
+      choice layout "Layout:" "布局：" wide=260 when=projection:equirectangular
+        - mono "Monoscopic" "单像"
+        - over "Stereoscopic - Over/Under" "立体 - 上/下"
+        - side "Stereoscopic - Side by Side" "立体 - 并排"
+      number captured_h "Horizontal Captured View:" "水平捕捉的视图：" 0..360 in=angle is=360 when=projection:equirectangular
+      number captured_v "Vertical:" "垂直：" 0..180 in=angle is=180 when=projection:equirectangular
+  text name "Sequence Name:" "序列名称：" wide=340
+
+dialog pr.mismatch "Clip Mismatch Warning" "剪辑不匹配警告" runs=clip.place wide=440
+  note "This clip does not match the sequence's settings. Change sequence to match the clip's settings?" "此剪辑与序列设置不匹配。是否更改序列以匹配剪辑的设置？"
+  button keep "Keep existing settings" "保持现有设置" ends
+  check always "Always ask" "始终询问" is=on
+
+dialog pr.sequence_settings "Sequence Settings" "序列设置" wide=566
+  tabs page
+    tab "General" "常规"
+      choice mode "Editing Mode:" "编辑模式:" is=custom wide=470
+        - custom "Custom" "自定义"
+      choice rate "Timebase:" "时基:" is=25 wide=470
+        - 23.976 "23.976 frames/second" "23.976 帧/秒"
+        - 24 "24.00 frames/second" "24.00 帧/秒"
+        - 25 "25.00 frames/second" "25.00 帧/秒"
+        - 29.97 "29.97 frames/second" "29.97 帧/秒"
+        - 30 "30.00 frames/second" "30.00 帧/秒"
+        - 50 "50.00 frames/second" "50.00 帧/秒"
+        - 59.94 "59.94 frames/second" "59.94 帧/秒"
+        - 60 "60.00 frames/second" "60.00 帧/秒"
+      group "Video" "视频"
+        row "Frame Size:" "帧大小:"
+          number width "Horizontal" "水平" 1..30000 is=960 wide=45 bare
+          number height "Vertical" "垂直" 1..30000 is=540 wide=45
+          note "16:9"
+        check scale_motion "Scale motion effects proportionally when changing frame size" "更改帧大小时按比例缩放运动效果" is=on
+        choice pixels "Pixel Aspect Ratio:" "像素长宽比:" wide=220
+          - square "Square Pixels (1.0)" "方形像素 (1.0)"
+        choice fields "Fields:" "场:" wide=220
+          - progressive "No Fields (Progressive Scan)" "无场（逐行扫描）"
+          - upper "Upper Field First" "高场优先"
+          - lower "Lower Field First" "低场优先"
+        choice display "Display Format:" "显示格式:" wide=220
+          - timecode "25 fps Timecode" "25 fps 时间码"
+          - frames "Frames" "画框"
+      group "Audio" "音频"
+        row "Channel Format:" "声道格式:"
+          choice channels "Channel Format" "声道格式" bare wide=140
+            - stereo "Stereo" "立体声"
+            - 51 "5.1"
+            - multichannel "Multichannel" "多声道"
+            - mono "Mono" "单声道"
+          number channel_count "Number of Channels:" "声道数:" 1..32 is=2 wide=70
+        choice sample_rate "Sample Rate:" "采样率:" is=48000 wide=220
+          - 32000 "32000 Hz"
+          - 44100 "44100 Hz"
+          - 48000 "48000 Hz"
+          - 88200 "88200 Hz"
+          - 96000 "96000 Hz"
+        choice audio_display "Display Format:" "显示格式:" wide=220
+          - samples "Audio Samples" "音频采样"
+          - milliseconds "Milliseconds" "毫秒"
+      group "Video Previews" "视频预览"
+        row "Preview File Format:" "预览文件格式:"
+          choice preview "Preview File Format" "预览文件格式" bare wide=220
+            - prores "QuickTime"
+          button configure "Configure..." "配置..." wide=60
+        choice codec "Codec:" "编解码器:" wide=220
+          - prores "Apple ProRes 422 LT"
+        row "Width:" "宽度:"
+          number preview_width "Width" "宽度" 1..30000 is=960 wide=45 bare
+          number preview_height "Height:" "高度:" 1..30000 is=540 wide=45
+          button reset_preview "Reset" "重置" wide=50
+      row
+        check bit_depth "Maximum Bit Depth" "最大位深度"
+        check quality "Maximum Render Quality" "最高渲染质量"
+      check linear "Composite in Linear Color (requires GPU acceleration or max render quality)" "以线性颜色合成（要求 GPU 加速或最高渲染品质）" is=on
+    # What is on the other two was not measured.
+    tab "Color Management" "色彩管理"
+      choice color_setup "Color Setup:" "颜色设置:" wide=300
+        - direct "Direct Rec. 709 (SDR)" "直接 Rec. 709（SDR）"
+        - wide "Wide Gamut (Tone Mapped)" "宽色域（色调映射）"
+        - disabled "Disable Color Management" "禁用色彩管理"
+      choice output_space "Output Color Space:" "输出色彩空间:" wide=300
+        - rec709 "Rec. 709"
+        - rec2100_hlg "Rec. 2100 HLG"
+        - rec2100_pq "Rec. 2100 PQ"
+    tab "VR Properties" "VR 属性"
+      choice projection "Projection:" "投影:" wide=260
+        - none "None" "无"
+        - equirectangular "Equirectangular" "球面投影"
+      choice layout "Layout:" "布局:" wide=260 when=projection:equirectangular
+        - mono "Monoscopic" "单像"
+        - over "Stereoscopic - Over/Under" "立体 - 上/下"
+        - side "Stereoscopic - Side by Side" "立体 - 并排"
+      row "Captured View:" "捕捉的视图:"
+        number horizontal "Horizontal" "水平" 0..360 in=angle is=360 wide=60 when=projection:equirectangular
+        number vertical "Vertical" "垂直" 0..180 in=angle is=180 wide=60 when=projection:equirectangular
+
+dialog pr.add_tracks "Add Tracks" "添加轨道" wide=276
+  group "Video Tracks" "视频轨道"
+    number video "Add:" "添加:" 0..99 is=1 wide=45
+    choice video_at "Placement:" "放置:" wide=200
+      - last "After Video 3" "视频 3 之后"
+      - first "Before First Track" "第一条轨道之前"
+  group "Audio Tracks" "音频轨道"
+    number audio "Add:" "添加:" 0..99 is=1 wide=45
+    choice audio_at "Placement:" "放置:" wide=200
+      - last "After Audio 3" "音频 3 之后"
+      - first "Before First Track" "第一条轨道之前"
+    choice audio_kind "Track Type:" "轨道类型:" wide=200
+      - standard "Standard" "标准"
+      - 51 "5.1"
+      - adaptive "Adaptive" "自适应"
+      - mono "Mono" "单声道"
+  group "Audio Submix Tracks" "音频子混合轨道"
+    number submix "Add:" "添加:" 0..99 is=0 wide=45
+    choice submix_at "Placement:" "放置:" wide=200
+      - first "Before First Track" "第一条轨道之前"
+    choice submix_kind "Track Type:" "轨道类型:" wide=200
+      - stereo "Stereo" "立体声"
+      - 51 "5.1"
+      - adaptive "Adaptive" "自适应"
+      - mono "Mono" "单声道"
+
+dialog pr.delete_tracks "Delete Tracks" "删除轨道" wide=280
+  group "Video Tracks" "视频轨道"
+    check video "Delete Video Track(s)" "删除视频轨道"
+    choice video_which "Video Tracks" "视频轨道" bare wide=260
+      - empty "All Empty Tracks" "全部空轨道"
+  group "Audio Tracks" "音频轨道"
+    check audio "Delete Audio Track(s)" "删除音频轨道"
+    choice audio_which "Audio Tracks" "音频轨道" bare wide=260
+      - empty "All Empty Tracks" "全部空轨道"
+  group "Audio Submix Tracks" "音频子混合轨道"
+    check submix "Delete Submix Track(s)" "删除子混合轨道"
+    choice submix_which "Audio Submix Tracks" "音频子混合轨道" bare wide=260
+      - unassigned "All Unassigned Tracks" "全部未分配的轨道"
+  group "Caption Tracks" "字幕轨道"
+    check caption "Delete Caption Track(s)" "删除字幕轨道"
+    choice caption_which "Caption Tracks" "字幕轨道" bare wide=260
+      - empty "All Empty Tracks" "全部空轨道"
+
+dialog pr.normalize_mix "Normalize Track" "标准化轨道" wide=260
+  number target "Target Volume for Mix Track:" "混合轨道的目标音量:" -96..15 is=0 decimals=1 wide=33
+
+dialog pr.auto_reframe "Auto Reframe Sequence" "自动重构序列" wide=494
+  note "Duplicates this sequence and applies the Auto Reframe effect to its clips." "复制此序列，并为其中的剪辑应用自动重构效果。"
+  text name "Sequence Name:" "序列名称:" wide=426
+  choice ratio "Target Aspect Ratio:" "目标长宽比:" is=square wide=200
+    - square "Square 1:1" "正方形 1:1"
+    - vertical "Vertical 9:16" "垂直 9:16"
+    - portrait "Vertical 4:5" "垂直 4:5"
+    - wide "Horizontal 16:9" "水平 16:9"
+    - custom "Custom" "自定义"
+  choice tracking "Motion Tracking:" "运动跟踪:" is=default wide=200
+    - slower "Slower Motion" "减慢动作"
+    - default "Default" "默认"
+    - faster "Faster Motion" "加快动作"
+  group "Clip Nesting" "剪辑嵌套"
+    radio nesting down
+      - no "Don't nest clips (replaces motion adjustments)" "不嵌套剪辑（替换运动调整）"
+      - yes "Nest clips (keeps motion adjustments, removes transitions)" "嵌套剪辑（保留运动调整，移除过渡）"
+
+dialog pr.simplify_sequence "Simplify Sequence" "简化序列" wide=406
+  text name "Sequence Name:" "序列名称:" wide=345
+  check close_gaps "Close vertical gaps in video" "关闭视频的垂直间隙" is=on
+  check flatten "Flatten multi-camera clips" "拼合多机位剪辑"
+  radio from "Remove from:" "删除对象:" is=both
+    - video "Video Tracks" "视频轨道"
+    - audio "Audio Tracks" "音轨"
+    - both "Both" "两者兼有"
+  row
+    column wide=110
+      check empty_tracks "Empty Tracks" "空轨道"
+      check graphics "Graphics" "图形"
+      check transitions "Transitions" "过渡"
+      check through_edits "Through Edits" "直通编辑点"
+    column wide=290
+      check muted_tracks "Disabled or Muted Tracks" "禁用或静音轨道"
+      check disabled_clips "Disabled Clips" "禁用的剪辑"
+      check offline_clips "Offline Clips" "离线剪辑"
+      row
+        check labeled "Clips with Label:" "带标签的剪辑:"
+        choice label "Label" "标签" bare wide=171 when=labeled
+          - violet "Violet"
+          - iris "Iris"
+          - caribbean "Caribbean"
+          - lavender "Lavender"
+          - cerulean "Cerulean"
+          - forest "Forest"
+          - rose "Rose"
+          - mango "Mango"
+          - purple "Purple"
+          - blue "Blue"
+          - teal "Teal"
+          - magenta "Magenta"
+          - tan "Tan"
+          - green "Green"
+          - brown "Brown"
+          - yellow "Yellow"
+  own markers "Remove Sequence Markers:" "删除序列标记:" high=24
+
+# The clip is shorter or longer than what is marked in the sequence.
+dialog pr.fit "Fit Clip" "适合剪辑" wide=262
+  note "The source is shorter than the destination." "源比目标短。"
+  group "Options" "选项"
+    radio fit down is=change_speed
+      - change_speed "Change Clip Speed (Fit to Fill)" "更改剪辑速度（适合填充）"
+      - ignore_source_in "Ignore Source In Point" "忽略源入点"
+      - ignore_source_out "Ignore Source Out Point" "忽略源出点"
+      - ignore_sequence_in "Ignore Sequence In Point" "忽略序列入点"
+      - ignore_sequence_out "Ignore Sequence Out Point" "忽略序列出点"
+  check always "Always use this choice" "总是使用此选择"
+
+dialog pr.start_time "Start Time" "开始时间" wide=160
+  text start "Start Time" "开始时间" bare is=00:00:00:00 wide=96
+  check default "Set as default value for future sequences" "设置为未来序列的默认值"
+  check from_clip "Set from first clip" "由第一个剪辑设置"

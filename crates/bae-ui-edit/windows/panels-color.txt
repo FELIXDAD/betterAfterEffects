@@ -1,0 +1,143 @@
+# Lumetri (docs/reference/pr/interaction/lumetri-color.md, lumetri-scopes.md, 2026-12-27). Seen in
+# Premiere were the first page with Basic Correction open and the names of the other groups; what is
+# in those is as the effect Lumetri Color has it. English names were not measured.
+
+panel pr.lumetri_color "Lumetri Color" "Lumetri 颜色"
+  tabs page
+    tab "Edit" "编辑"
+      choice effect "Effect" "效果" bare wide=260
+        - lumetri "Lumetri Color" "Lumetri 颜色"
+      fold "Basic Correction" "基本校正"
+        check basic "On" "打开" is=on
+        choice input_lut "Input LUT" "输入 LUT" wide=208
+          - none "None" "无"
+          - custom "Custom..." "自定义..."
+          - browse "Browse..." "浏览..."
+        row
+          button auto "Auto" "自动" wide=63
+          button reset_basic "Reset" "重置" wide=50
+        number intensity "Intensity" "强度" 0..100 decimals=1 is=0 slider
+        fold "Color" "颜色"
+          button white_balance "WB Selector" "白平衡选择器" icon=Eyedropper
+          number temperature "Temperature" "色温" -100..100 decimals=1 slider
+          number tint "Tint" "色彩" -100..100 decimals=1 slider
+          number basic_saturation "Saturation" "饱和度" 0..200 decimals=1 is=100 slider
+        fold "Light" "灯光"
+          number exposure "Exposure" "曝光" -7..7 decimals=1 slider
+          number contrast "Contrast" "对比度" -100..100 decimals=1 slider
+          number highlights "Highlights" "高光" -100..100 decimals=1 slider
+          number shadows "Shadows" "阴影" -100..100 decimals=1 slider
+          number whites "Whites" "白色" -100..100 decimals=1 slider
+          number blacks "Blacks" "黑色" -100..100 decimals=1 slider
+      fold "Creative" "创意" closed
+        check creative "On" "打开" is=on
+        choice look "Look" "Look" wide=208
+          - none "None" "无"
+          - custom "Custom..." "自定义..."
+          - browse "Browse..." "浏览..."
+        own look_picture "Look" "Look" high=120
+        number look_intensity "Intensity" "强度" 0..200 decimals=1 is=100 slider
+        note "Adjustments" "调整"
+        number faded_film "Faded Film" "淡化胶片" 0..100 decimals=1 slider
+        number sharpen "Sharpen" "锐化" -100..100 decimals=1 slider
+        number vibrance "Vibrance" "自然饱和度" -100..100 decimals=1 slider
+        number saturation "Saturation" "饱和度" 0..200 decimals=1 is=100 slider
+        own tint_wheels "Shadow Tint, Highlight Tint" "阴影色彩、高光色彩" high=120
+        number tint_balance "Tint Balance" "色彩平衡" -100..100 decimals=1 slider
+      fold "Curves" "曲线" closed
+        check curves "On" "打开" is=on
+        fold "RGB Curves" "RGB 曲线"
+          icons curve_of "Curve" "曲线" bare
+            - luma "Luma" "亮度"
+            - red "Red" "红"
+            - green "Green" "绿"
+            - blue "Blue" "蓝"
+          own rgb_curves "RGB Curves" "RGB 曲线" high=200
+        fold "Hue Saturation Curves" "色相饱和度曲线" closed
+          own hue_sat "Hue vs Sat" "色相与饱和度" high=90
+          own hue_hue "Hue vs Hue" "色相与色相" high=90
+          own hue_luma "Hue vs Luma" "色相与亮度" high=90
+          own luma_sat "Luma vs Sat" "亮度与饱和度" high=90
+          own sat_sat "Sat vs Sat" "饱和度与饱和度" high=90
+      fold "Color Wheels & Match" "色轮和匹配" closed
+        check wheels "On" "打开" is=on
+        row
+          button comparison "Comparison View" "比较视图"
+          button apply_match "Apply Match" "应用匹配"
+        check faces "Face Detection" "人脸检测" is=on
+        own color_wheels "Shadows, Midtones, Highlights" "阴影、中间调、高光" high=230
+      fold "HSL Secondary" "HSL 辅助" closed
+        check hsl "On" "打开"
+        fold "Key" "键"
+          row "Set color" "设置颜色"
+            button key_set "Set color" "设置颜色" icon=Eyedropper
+            button key_add "Add to color" "添加颜色" icon=PenAdd
+            button key_remove "Remove from color" "移除颜色" icon=PenDelete
+          own key_ranges "H, S, L" "H、S、L" high=110
+          row
+            check key_shown "Color/Gray" "彩色/灰色"
+            choice key_view "Mask" "蒙版" bare wide=120 when=key_shown
+              - gray "Color/Gray" "彩色/灰色"
+              - black "Color/Black" "彩色/黑色"
+              - white "White/Black" "白色/黑色"
+        fold "Refine" "优化"
+          number denoise "Denoise" "降噪" 0..100 decimals=1 slider
+          number blur "Blur" "模糊" 0..100 decimals=1 slider
+        fold "Correction" "更正"
+          own correction_wheels "Color Wheels" "色轮" high=150
+          number hsl_temperature "Temperature" "色温" -100..100 decimals=1 slider
+          number hsl_tint "Tint" "色彩" -100..100 decimals=1 slider
+          number hsl_contrast "Contrast" "对比度" -100..100 decimals=1 slider
+          number hsl_sharpen "Sharpen" "锐化" -100..100 decimals=1 slider
+          number hsl_saturation "Saturation" "饱和度" 0..200 decimals=1 is=100 slider
+      fold "Vignette" "晕影" closed
+        check vignette "On" "打开" is=on
+        number vignette_amount "Amount" "数量" -5..5 decimals=1 slider
+        number vignette_midpoint "Midpoint" "中点" 0..100 decimals=1 is=50 slider
+        number vignette_roundness "Roundness" "圆度" -100..100 decimals=1 slider
+        number vignette_feather "Feather" "羽化" 0..100 decimals=1 is=50 slider
+    # Not read.
+    tab "Settings" "设置"
+      fold "Preferences" "首选项"
+        check display_management "Display Color Management" "显示色彩管理"
+        check extended_range "Extended Dynamic Range Monitoring (when available)" "扩展动态范围监控（如可用）"
+      fold "Project" "项目"
+        choice white "HDR Graphics White (Nits)" "HDR 图形白色（尼特）" wide=170
+          - 203 "203 (75% HLG, 58% PQ)"
+          - 100 "100 (63% HLG, 51% PQ)"
+          - 300 "300 (83% HLG, 62% PQ)"
+        check auto_log "Auto Detect Log Video Color Space" "自动检测对数视频色彩空间" is=on
+      fold "Source Clip" "源剪辑"
+        choice override "Override Media Color Space" "覆盖媒体色彩空间" wide=170
+          - none "Use Media Color Space" "使用媒体色彩空间"
+      fold "Sequence" "序列"
+        choice working "Working Color Space" "工作色彩空间" wide=170
+          - rec709 "Rec. 709"
+        check auto_tone "Auto Tone Map Media" "自动色调映射媒体" is=on
+  menu more "Menu" "菜单"
+    item export_look "Export .look..." "导出 .look..."
+    item export_cube "Export .cube..." "导出 .cube..."
+    item save_preset "Save Preset..." "保存预设..."
+    item clear_effect "Clear" "清除"
+
+panel pr.lumetri_scopes "Lumetri Scopes" "Lumetri 范围"
+  own scopes "Waveform" "波形" high=0
+  row
+    button settings "Settings" "设置" icon=Settings
+    check clamp "Clamp Signal" "固定信号" is=on
+    choice depth "Bit Depth" "位深" bare wide=159
+      - 8 "8 Bit" "8 位"
+      - 10 "10 Bit" "10 位"
+      - float "float" "浮点"
+      - hdr "HDR"
+  menu show "Settings" "设置"
+    item vectorscope_hls "Vectorscope HLS" "矢量示波器 HLS"
+    item vectorscope_yuv "Vectorscope YUV" "矢量示波器 YUV"
+    item histogram "Histogram" "直方图"
+    item parade "Parade (RGB)" "分量 (RGB)"
+    item waveform "Waveform (RGB)" "波形 (RGB)"
+    line
+    menu brightness "Brightness" "亮度"
+      item bright "Bright" "明亮"
+      item normal "Normal" "正常"
+      item dimmed "Dimmed" "已变暗"

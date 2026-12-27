@@ -1,0 +1,165 @@
+# Panels about text, graphics and what is selected (docs/reference/pr/interaction/text.md,
+# properties.md, graphics-templates.md, 2026-12-27). English names of controls were not measured.
+
+panel pr.text "Text" "文本"
+  tabs page
+    tab "Transcript" "转录文本"
+      row
+        text find_words "Search" "搜索" bare wide=210
+        button filter_words "Filter" "过滤"
+      own transcript "Transcript" "转录文本" high=0
+    tab "Captions" "字幕"
+      row
+        text find_captions "Search" "搜索" bare wide=210
+        button add_caption "Add new caption segment" "添加新字幕分段" icon=Add
+        button split_caption "Split caption segment" "拆分字幕分段"
+        button merge_captions "Merge caption segments" "合并字幕分段"
+      button from_transcript "Create captions from transcript" "从转录文本创建字幕"
+      button new_track "Create new caption track" "创建新字幕轨"
+      button from_file "Import captions from file" "从文件导入说明性字幕"
+      own captions "Captions" "字幕" high=0
+    tab "Graphics" "图形"
+      row
+        text find_graphics "Search" "搜索" bare wide=210
+        button filter_graphics "Filter" "过滤"
+      own graphics "Graphics" "图形" high=0
+      number size "Size" "大小" 0..100 slider bare
+  menu more "More" "更多"
+    menu export "Export" "导出"
+      item export_txt "Export to Text File..." "导出到文本文件..."
+      item export_csv "Export to CSV File..." "导出到 CSV 文件..."
+      item export_srt "Export to SRT File..." "导出到 SRT 文件..."
+    line
+    item auto_scroll "Enable auto scrolling" "启用自动滚动"
+    menu spelling "Spelling" "拼写检查"
+      item check_spelling "Check Spelling..." "检查拼写..." opens=pr.spelling
+      item spelling_settings "Spelling Settings..." "拼写设置..." opens=pr.spelling_settings
+
+# What it has depends on what is selected: a clip, a graphic, a layer of one, a caption.
+panel pr.properties "Properties" "属性"
+  own layers "Name and layers" "名称和图层" high=80
+  fold "Text" "文本"
+    choice font "Font" "字体" bare wide=300
+      - lucida "Lucida Console"
+    choice style "Font Style" "字形" bare wide=244
+      - regular "Regular"
+    number size "Font Size" "字体大小" 1..1000 is=100 slider bare
+    row
+      icons align "Align" "对齐" bare
+        - left "Left align text" "左对齐文本" icon=TextAlignLeft
+        - center "Center align text" "居中对齐文本" icon=TextAlignCenter
+        - right "Right align text" "右对齐文本" icon=TextAlignRight
+        - justify "Justify" "两端对齐" icon=TextAlignJustify
+      icons vertical "Vertical align" "垂直对齐" bare
+        - top "Top align text" "顶对齐文本" icon=AlignTop
+        - middle "Center align text vertically" "垂直居中对齐文本" icon=AlignMiddle
+        - bottom "Bottom align text" "底对齐文本" icon=AlignBottom
+    row
+      number tracking "Tracking" "字距调整" -1000..10000 is=0
+      number kerning "Kerning" "字偶间距" -1000..10000 is=0
+      number leading "Leading" "行距" -1000..10000 is=0
+    row
+      number baseline "Baseline Shift" "基线位移" -1000..1000 is=0
+      number tab "Tab Width" "制表符宽度" 0..10000 is=400
+      number tsume "Tsume" "比例间距" 0..100 is=0
+    row
+      toggle bold "Faux Bold" "仿粗体" icon=TextBold
+      toggle italic "Faux Italic" "仿斜体" icon=TextItalic
+      toggle caps "All Caps" "全部大写字母"
+      toggle small_caps "Small Caps" "小型大写字母" icon=SmallCaps
+      toggle superscript "Superscript" "上标" icon=TextSuperscript
+      toggle subscript "Subscript" "下标" icon=TextSubscript
+      toggle underline "Underline" "下划线"
+    button text_settings "Text Properties" "文本属性" icon=Settings
+  fold "Appearance" "外观"
+    row
+      check fill "Fill" "填充" is=on
+      color fill_color "Fill Color" "填充颜色" bare
+    row
+      check stroke "Stroke" "描边"
+      color stroke_color "Stroke Color" "描边颜色" bare
+      number stroke_width "Stroke Width" "描边宽度" 0..1000 in=px decimals=1 is=4 bare when=stroke
+      choice stroke_at "Stroke Position" "描边位置" bare wide=90 when=stroke
+        - outer "Outer" "外侧"
+        - center "Center" "中心"
+        - inner "Inner" "内侧"
+    row
+      check background "Background" "背景"
+      color background_color "Background Color" "背景颜色" bare
+    number background_opacity "Opacity" "不透明度" 0..100 in=percent is=75 slider when=background
+    number background_size "Size" "大小" 0..500 decimals=1 slider when=background
+    number background_radius "Corner Radius" "角半径" 0..500 decimals=1 slider when=background
+    row
+      check shadow "Shadow" "阴影"
+      color shadow_color "Shadow Color" "阴影颜色" bare
+    number shadow_opacity "Opacity" "不透明度" 0..100 in=percent is=100 slider when=shadow
+    number shadow_angle "Angle" "角度" -360..360 in=angle is=135 slider when=shadow
+    number shadow_distance "Distance" "距离" 0..1000 decimals=1 is=3 slider when=shadow
+    number shadow_size "Size" "大小" 0..1000 decimals=1 is=6 slider when=shadow
+    number shadow_blur "Blur" "模糊" 0..250 is=12 slider when=shadow
+    check mask "Mask with Text" "文本蒙版"
+    check invert_mask "Invert" "反转" deep=1 when=mask
+    button graphics_settings "Graphics Properties" "图形属性" icon=Settings
+  fold "Align and Transform" "对齐并变换"
+    row
+      button align_left "Align Left" "左对齐" icon=AlignLeft
+      button align_center "Align Center Horizontally" "水平居中对齐" icon=AlignCenter
+      button align_right "Align Right" "右对齐" icon=AlignRight
+      button align_top "Align Top" "顶对齐" icon=AlignTop
+      button align_middle "Align Center Vertically" "垂直居中对齐" icon=AlignMiddle
+      button align_bottom "Align Bottom" "底对齐" icon=AlignBottom
+    row
+      button fill_frame "Fill" "填充"
+      button fit_frame "Fit" "适合"
+    row "Position" "位置"
+      number x "X" -30000..30000 decimals=1 is=480
+      number y "Y" -30000..30000 decimals=1 is=270
+    row "Anchor Point" "锚点"
+      number anchor_x "X" -30000..30000 decimals=1 is=480
+      number anchor_y "Y" -30000..30000 decimals=1 is=270
+    row "Scale" "比例"
+      number scale "Scale" "比例" 0..10000 in=percent decimals=1 is=100 bare
+      toggle uniform "Uniform Scale" "等比缩放" icon=Link is=on
+      number scale_width "Width" "宽度" 0..10000 in=percent decimals=1 is=100 bare when=!uniform
+    number rotation "Rotation" "旋转" -36000..36000 in=angle decimals=1
+    number opacity "Opacity" "不透明度" 0..100 in=percent decimals=1 is=100
+  fold "Crop" "裁剪"
+    number crop_left "Left" "左侧" 0..100 in=percent decimals=1
+    number crop_top "Top" "顶部" 0..100 in=percent decimals=1
+    number crop_right "Right" "右侧" 0..100 in=percent decimals=1
+    number crop_bottom "Bottom" "底部" 0..100 in=percent decimals=1
+  fold "Audio" "音频"
+    number volume "Volume" "音量" -96..15 decimals=1 slider
+    check mute "Mute" "静音"
+  fold "Linked Style" "链接样式"
+    row
+      choice linked_style "Linked Style" "链接样式" bare wide=240
+        - none "None" "无"
+      button new_style "Create Style..." "创建样式..." icon=Add
+  fold "Responsive Design - Position" "响应式设计 – 位置" closed
+    choice pin_to "Pin To:" "固定到:" wide=250
+      - frame "Video Frame" "视频帧"
+    own pins "Pinned edges" "固定的边" high=51
+  fold "Responsive Design - Time" "响应式设计 – 时间" closed
+    text intro "Intro Duration:" "开场持续时间:" is=00:00:00:00 wide=96
+    text outro "Outro Duration:" "结尾持续时间:" is=00:00:00:00 wide=96
+    check roll "Roll" "滚动"
+  button speed "Adjust Speed..." "调整速度..."
+  menu more "More" "更多"
+    item open_text "Open Text Panel" "打开“文本”面板" opens=pr.text
+    item open_controls "Open Advanced Effect Controls" "打开高级效果控件" opens=panel:edit_effect_controls
+    line
+    item browse_templates "Browse Graphics Templates" "浏览图形模板" opens=pr.graphics_templates
+
+panel pr.graphics_templates "Graphics Templates" "图形模板"
+  choice source "Source" "来源" bare wide=275
+    - local "My Templates" "本机"
+  row
+    toggle filter "Filter" "筛选"
+    text search "Search" "搜索" bare wide=150
+    toggle favorites "Favorites" "收藏" icon=Star
+    button sort "Sort by" "排序方式" icon=SortUp
+    button add "Install Motion Graphics Template..." "安装动态图形模板..." icon=Add
+  check local_folder "Local Templates Folder" "本地模板文件夹" is=on
+  own templates "Templates" "模板" high=0
+  number size "Size" "大小" 0..100 is=50 slider bare

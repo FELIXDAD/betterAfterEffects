@@ -1,0 +1,216 @@
+# The dialogs of the File menu besides New and Export (docs/reference/pr/interaction, 2026-12-27).
+# Those that only choose a file are the system's. English names of controls were not measured.
+
+dialog pr.save_template "New Project Template" "新建项目模板" wide=266
+  text name "Template Name:" "模板名称:" wide=203
+
+dialog pr.project_settings "Project Settings" "项目设置" wide=642
+  choice project "Project:" "项目:" wide=604
+    - this "Untitled" "未命名"
+  tabs page
+    tab "General" "常规"
+      group "Video Rendering and Playback" "视频渲染和回放"
+        choice renderer "Renderer:" "渲染程序:" wide=400
+          - gpu "GPU Acceleration" "GPU 加速"
+          - software "Software Only" "仅软件"
+        choice preview_cache "Preview Cache:" "预览缓存:" wide=107
+          - none "None" "无"
+      group "Video" "视频"
+        choice video_display "Display Format:" "显示格式:" wide=240
+          - timecode "Timecode" "时间码"
+          - feet16 "Feet + Frames 16mm" "英尺 + 帧 16 毫米"
+          - feet35 "Feet + Frames 35mm" "英尺 + 帧 35 毫米"
+          - frames "Frames" "画框"
+      group "Audio" "音频"
+        choice audio_display "Display Format:" "显示格式:" wide=240
+          - samples "Audio Samples" "音频采样"
+          - milliseconds "Milliseconds" "毫秒"
+      group "Action and Title Safe Areas" "动作与字幕安全区域"
+        row "Title Safe Area:" "字幕安全区域:"
+          number title_x "Horizontal" "水平" 0..50 in=percent is=20 wide=35
+          number title_y "Vertical" "垂直" 0..50 in=percent is=20 wide=35
+        row "Action Safe Area:" "动作安全区域:"
+          number action_x "Horizontal" "水平" 0..50 in=percent is=10 wide=35
+          number action_y "Vertical" "垂直" 0..50 in=percent is=10 wide=35
+    # Of the other pages only the names were read.
+    tab "Color" "颜色"
+      choice hdr_white "HDR Graphics White (Nits):" "HDR 图形白色（尼特）:" is=203 wide=200
+        - 100 "100 (63% HLG, 51% PQ)"
+        - 203 "203 (75% HLG, 58% PQ)"
+        - 300 "300 (83% HLG, 62% PQ)"
+      choice lut_interpolation "3D LUT Interpolation:" "3D LUT 插值:" wide=200
+        - trilinear "Trilinear" "三线性"
+        - tetrahedral "Tetrahedral (Requires GPU acceleration)" "四面体（需要 GPU 加速）"
+      check auto_detect "Auto Detect Log Video Color Space" "自动检测对数视频色彩空间" is=on
+    tab "Scratch Disks" "暂存盘"
+      choice captured_video "Captured Video:" "捕捉的视频:" wide=300
+        - project "Same as Project" "与项目相同"
+        - documents "Documents" "文档"
+        - custom "Custom" "自定义"
+      choice captured_audio "Captured Audio:" "捕捉的音频:" wide=300
+        - project "Same as Project" "与项目相同"
+        - documents "Documents" "文档"
+        - custom "Custom" "自定义"
+      choice video_previews "Video Previews:" "视频预览:" wide=300
+        - project "Same as Project" "与项目相同"
+        - documents "Documents" "文档"
+        - custom "Custom" "自定义"
+      choice audio_previews "Audio Previews:" "音频预览:" wide=300
+        - project "Same as Project" "与项目相同"
+        - documents "Documents" "文档"
+        - custom "Custom" "自定义"
+      choice auto_save "Project Auto Save:" "项目自动保存:" wide=300
+        - project "Same as Project" "与项目相同"
+        - documents "Documents" "文档"
+        - custom "Custom" "自定义"
+    tab "Ingest Settings" "收录设置"
+      check ingest "Ingest" "收录"
+      choice ingest_how "Ingest" "收录" bare wide=300 when=ingest
+        - copy "Copy" "复制"
+        - transcode "Transcode" "转码"
+        - proxies "Create Proxies" "创建代理"
+        - both "Copy and Create Proxies" "复制并创建代理"
+      choice ingest_preset "Preset:" "预设:" wide=300 when=ingest
+        - md5 "Copy With MD5 Verification" "使用 MD5 验证进行复制"
+      choice ingest_to "Primary Destination:" "主要目标:" wide=300 when=ingest
+        - project "Same as Project" "与项目相同"
+
+dialog pr.project_manager "Project Manager" "项目管理器" wide=738
+  own sequences "Sequence" "序列" high=180
+  row
+    column wide=491
+      group "Resulting Project" "生成项目"
+        radio how down
+          - collect "Collect Files and Copy to New Location" "收集文件并复制到新位置"
+          - consolidate "Consolidate and Transcode" "整合并转码"
+        choice source "Source:" "源:" wide=389 when=how:consolidate
+          - sequence "Sequence" "序列"
+          - individual "Individual Clips" "单独的剪辑"
+          - preset "Preset" "预设"
+        choice format "Format:" "格式:" wide=389 when=how:consolidate
+          - quicktime "QuickTime"
+        choice preset "Preset:" "预设:" wide=389 when=how:consolidate
+          - prores_422 "Apple ProRes 422"
+      group "Destination Path" "目标路径"
+        row
+          note "Choose a folder." "选择一个文件夹。"
+          button browse "Browse..." "浏览..." wide=81
+      group "Disk Space" "磁盘空间"
+        note "Original Project Size: not calculated" "原始项目大小: 未计算"
+        button calculate "Calculate" "计算" wide=81
+    column wide=235
+      group "Options" "选项"
+        check unused "Exclude Unused Clips" "排除未使用剪辑" is=on
+        row
+          check handles "Include Handles:" "包含过渡帧:" is=on
+          number handle_frames "Frames" "帧" 0..1000 is=24 wide=40 when=handles bare
+        check conformed "Include Audio Conform Files" "包含音频匹配文件"
+        check image_sequences "Convert Image Sequences to Clips" "将图像序列转换为剪辑"
+        check previews "Include Preview Files" "包含预览文件"
+        check rename "Rename Media Files to Match Clip Names" "重命名媒体文件以匹配剪辑名"
+        check comps "Convert BAE Compositions to Clips" "将 BAE 合成转换为剪辑"
+        check alpha "Preserve Alpha" "保留 Alpha"
+
+dialog pr.link_media "Link Media" "链接媒体" wide=900
+  row
+    note "Media is missing for these clips:" "缺少这些剪辑的媒体:"
+  own clips "Clip Name, File Name, File Path, Media Start, Tape Name" "剪辑名称、文件名、文件路径、媒体开始、磁带名称" high=200
+  row
+    column wide=440
+      group "Match File Properties" "匹配文件属性"
+        row
+          column wide=180
+            check by_name "File Name" "文件名" is=on
+            check by_extension "File Extension" "文件扩展名" is=on
+          column wide=100
+            check by_start "Media Start" "媒体开始"
+            check by_tape "Tape Name" "磁带名称"
+          column wide=130
+            check by_description "Description" "描述"
+            check by_id "Clip ID" "剪辑 ID"
+    column wide=210
+      check align "Align Timecode" "对齐时间码"
+      check relink "Relink others automatically" "自动重新链接其他媒体" is=on
+      check browser "Use Media Browser to locate files" "使用媒体浏览器查找文件" is=on
+    column wide=210
+      check transcript "Preserve source clip transcript" "保留源剪辑转录" is=on
+      check interpretation "Preserve interpret footage settings" "保留解释素材设置" is=on
+  row
+    note "0 of 1 clips linked." "已处理 0/1 个剪辑。"
+    button offline_all "Offline All" "全部脱机" wide=95
+    button offline "Offline" "脱机" wide=95
+    button locate "Locate" "查找" wide=95
+
+dialog pr.reconnect_media "Reconnect Full Resolution Media" "重新连接完整分辨率媒体" wide=900
+  note "Attach the full resolution media to these clips:" "将完整分辨率媒体连接到这些剪辑:"
+  own clips "Clip Name, File Name, File Path, Media Start, Tape Name" "剪辑名称、文件名、文件路径、媒体开始、磁带名称" high=200
+  row
+    column wide=440
+      group "Match File Properties" "匹配文件属性"
+        row
+          column wide=230
+            row
+              check by_name "File Name" "文件名" is=on
+              choice how "How" "匹配方式" bare wide=100
+                - exact "Exactly" "完全匹配"
+                - contains "Contains" "包含"
+            check by_extension "File Extension" "文件扩展名"
+          column wide=150
+            check by_start "Media Start" "媒体开始"
+            check by_tape "Tape Name" "磁带名称"
+    column wide=300
+      check relink "Relink others automatically" "自动重新链接其他媒体" is=on
+      check browser "Use Media Browser to attach files" "使用媒体浏览器附加文件" is=on
+  row
+    note "0 of 1 clips attached." "已处理 0/1 个剪辑。"
+    button skip_all "Skip All" "全部跳过" wide=95
+    button skip "Skip" "跳过" wide=95
+    button attach "Attach" "附加" wide=95
+
+dialog pr.attach_proxies "Attach Proxies" "连接代理" wide=900
+  note "Attach proxies to these clips:" "将代理连接到这些剪辑:"
+  own clips "Clip Name, File Name, File Path, Media Start, Tape Name" "剪辑名称、文件名、文件路径、媒体开始、磁带名称" high=200
+  row
+    column wide=440
+      group "Match File Properties" "匹配文件属性"
+        row
+          column wide=230
+            row
+              check by_name "File Name" "文件名" is=on
+              choice how "How" "匹配方式" bare wide=100
+                - exact "Exactly" "完全匹配"
+                - contains "Contains" "包含"
+            check by_extension "File Extension" "文件扩展名"
+          column wide=150
+            check by_start "Media Start" "媒体开始"
+            check by_tape "Tape Name" "磁带名称"
+    column wide=300
+      check relink "Relink others automatically" "自动重新链接其他媒体" is=on
+      check browser "Use Media Browser to attach files" "使用媒体浏览器附加文件" is=on
+  row
+    note "0 of 1 clips attached." "已处理 0/1 个剪辑。"
+    button skip_all "Skip All" "全部跳过" wide=95
+    button skip "Skip" "跳过" wide=95
+    button attach "Attach" "附加" wide=95
+
+# In Premiere Media Encoder makes them; here the program does.
+dialog pr.create_proxies "Create Proxies" "创建代理" wide=440
+  choice format "Format:" "格式:" wide=300
+    - quicktime "QuickTime"
+    - h264 "H.264"
+  choice preset "Preset:" "预设:" wide=300
+    - prores_proxy "ProRes 422 Proxy"
+    - half "Half Resolution" "一半分辨率"
+  choice where "Destination:" "目标:" wide=300
+    - beside "Next to Original Media, in Proxy folder" "原始媒体旁边的代理文件夹"
+    - browse "Choose Location..." "选择位置..."
+  check watermark "Add Watermark" "添加水印"
+
+dialog pr.make_offline "Make Offline" "设为脱机" wide=260
+  radio how down
+    - keep "Media Files Remain on Disk" "在磁盘上保留媒体文件"
+    - delete "Media Files Are Deleted" "媒体文件已删除"
+
+# Read only: what is known of a file.
+panel pr.file_properties "Media File Properties" "媒体文件属性"
+  own text "Media File Properties" "媒体文件属性" high=0

@@ -35,6 +35,9 @@ pub struct Habits {
     pub variants: &'static [(Doing, &'static str)],
     pub keys: &'static [(&'static str, Doing)],
     pub zh: &'static [(&'static str, &'static str)],
+    /// What the lines of the menus do, by their names in `windows/*.txt`; `timeline.…` is only of
+    /// that panel.
+    pub lines: &'static [(&'static str, Doing)],
     /// The buttons under the monitors: all there are, in the order of the Button Editor.
     pub buttons: &'static [Button],
     /// Which of them are there, by their ids, from left to right (empty: a space); for the
@@ -104,6 +107,8 @@ pub enum Face {
         out: bool,
         closes: bool,
     },
+    /// Two pictures beside each other, one of them full.
+    Halves,
     /// Tracks that stay together.
     Sync,
     Microphone,
@@ -199,6 +204,12 @@ pub(crate) fn params(json: &str) -> Value {
 }
 
 impl Habits {
+    /// What the line `id` of a menu does. `None`: it is not made yet.
+    pub(crate) fn line(&self, id: &str) -> Option<Doing> {
+        let known = self.lines.iter().find(|(line, _)| *line == id);
+        known.map(|(_, doing)| *doing)
+    }
+
     pub fn tool(&self, tool: Tool) -> &'static str {
         let known = self.tools.iter().find(|(t, _)| *t == tool);
         known.map_or("", |(_, name)| name)
@@ -238,6 +249,11 @@ impl Habits {
                 params => key.params(params),
             }
         }));
+        // (What is still to be made has its key already, and the menus show it.)
+        let own = crate::windows::bindings(self);
+        let free = |own: &Binding| !keys.iter().any(|k: &Binding| k.chord == own.chord);
+        let own: Vec<_> = own.into_iter().filter(free).collect();
+        keys.extend(own);
         Keymap::new(self.keymap.1, keys)
     }
 }

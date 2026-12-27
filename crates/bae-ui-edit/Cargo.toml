@@ -26,6 +26,10 @@ serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 
+[build-dependencies]
+# build.rs packs the tables of the windows into $OUT_DIR/windows.bin.
+flate2.workspace = true
+
 [dev-dependencies]
 bae-motion.workspace = true
 
