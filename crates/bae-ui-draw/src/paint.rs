@@ -384,27 +384,10 @@ impl Squares {
                 state.lock().stroke_in_front = stroke;
             }
             let paint = self.painted.front(stroke).cloned();
+            ui.painter()
+                .rect_filled(rect.expand(1.0), 0.0, color::PANEL);
+            square(ui, rect, stroke, paint.as_ref());
             let p = ui.painter();
-            p.rect_filled(rect.expand(1.0), 0.0, color::PANEL);
-            match &paint {
-                Some(paint) => colors::paint_tile(ui, rect, &paint.tile()),
-                None => {
-                    p.rect_filled(rect, 0.0, color::FIELD);
-                    let font = egui::TextStyle::Body.resolve(ui.style());
-                    let at = rect.center();
-                    p.text(at, egui::Align2::CENTER_CENTER, "?", font, color::TEXT);
-                }
-            }
-            if stroke {
-                let inside = rect.shrink(side * 0.3);
-                p.rect_filled(inside, 0.0, color::PANEL);
-                p.rect_stroke(
-                    inside,
-                    0.0,
-                    Stroke::new(1.0, Color32::BLACK),
-                    StrokeKind::Outside,
-                );
-            }
             let line = if on {
                 color::TEXT_STRONG
             } else {
@@ -455,6 +438,69 @@ impl Squares {
         let all = values(new, self.painted.cmyk);
         let all = self.painted.set(cx.stage, state, stroke, all);
         self.shows.run(cx, all, step);
+    }
+}
+
+/// What a fill or a stroke looks like in `rect`. `None`: several.
+pub fn square(ui: &Ui, rect: Rect, stroke: bool, paint: Option<&Paint>) {
+    let p = ui.painter();
+    match paint {
+        Some(paint) => colors::paint_tile(ui, rect, &paint.tile()),
+        None => {
+            p.rect_filled(rect, 0.0, color::FIELD);
+            let font = egui::TextStyle::Body.resolve(ui.style());
+            let at = rect.center();
+            p.text(at, egui::Align2::CENTER_CENTER, "?", font, color::TEXT);
+        }
+    }
+    if stroke {
+        let inside = rect.shrink(rect.height() * 0.3);
+        p.rect_filled(inside, 0.0, color::PANEL);
+        let line = Stroke::new(1.0, Color32::BLACK);
+        p.rect_stroke(inside, 0.0, line, StrokeKind::Outside);
+    }
+}
+
+/// What the square of a fill or a stroke opens: the swatches, or sliders for a color.
+pub struct Popover {
+    swatches: crate::swatches::SwatchPanel,
+    colors: crate::colors::ColorPanel,
+    sliders: bool,
+}
+
+impl Popover {
+    pub fn new(state: &SharedDraw) -> Self {
+        Popover {
+            swatches: crate::swatches::SwatchPanel::of(state.clone()),
+            colors: crate::colors::ColorPanel::of(state.clone()),
+            sliders: false,
+        }
+    }
+
+    /// Below `button`, which was pressed. With Shift it begins with the sliders.
+    pub fn show(&mut self, button: &egui::Response, cx: &mut PanelContext<'_>) {
+        if button.clicked() {
+            self.sliders = button.ctx.input(|i| i.modifiers.shift);
+        }
+        egui::Popup::from_toggle_button_response(button)
+            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+            .width(240.0)
+            .show(|ui| {
+                ui.horizontal(|ui| {
+                    for (sliders, name) in [(false, "Swatches"), (true, "Color")] {
+                        let on = self.sliders == sliders;
+                        if ui.selectable_label(on, tr(name)).clicked() {
+                            self.sliders = sliders;
+                        }
+                    }
+                });
+                ui.set_width(240.0);
+                ui.set_max_height(212.0);
+                match self.sliders {
+                    true => bae_ui::Panel::ui(&mut self.colors, ui, cx),
+                    false => bae_ui::Panel::ui(&mut self.swatches, ui, cx),
+                }
+            });
     }
 }
 

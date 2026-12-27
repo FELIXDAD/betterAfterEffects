@@ -523,6 +523,16 @@ pub struct SwatchPanel {
 }
 
 impl SwatchPanel {
+    /// The same beside the panel, where a square opens it.
+    pub fn of(state: SharedDraw) -> Self {
+        SwatchPanel {
+            window: crate::windows::tables()
+                .get(SWATCHES)
+                .expect("it is a table"),
+            side: SwatchSide::new(state),
+        }
+    }
+
     pub fn new(spawn: &PanelSpawn<'_>, window: &'static Window) -> Self {
         SwatchPanel {
             window,
