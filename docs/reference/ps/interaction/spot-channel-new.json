@@ -1,0 +1,251 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "此处为会话初值。操作坐标用屏幕物理像素。菜单行见 [PS-CHANNELS-005](channels.md)。界面为简体中文，英文为对照译名。没有可调整大小的系统边框，其他改宽方式没看清。",
+  "cases": [
+    {
+      "id": "PS-NEWSPOT-001",
+      "covers": [
+        "ps:panel/static.channels",
+        "ps:menu/window-1021"
+      ],
+      "start": "普通像素层 A 选中，无选区。通道面板在前",
+      "action": "单击面板菜单 (3822, 935)，再点“新建专色通道” (3746, 1058)",
+      "result": "名称“专色 1”全选。油墨特性一栏在左边显示红色色块，右边为密度 0%。",
+      "screenshot": "spot-channel-new.png",
+      "nativeCommand": 5110,
+      "sourceCase": "PS-CHANNELS-005"
+    },
+    {
+      "id": "PS-NEWSPOT-002",
+      "covers": [
+        "ps:panel/static.channels",
+        "ps:menu/window-1021"
+      ],
+      "start": "新建专色通道，初次打开",
+      "action": "单击取消 (2170, 706)",
+      "result": "关闭对话框，文档当前历史项和步数不变。"
+    },
+    {
+      "id": "PS-NEWSPOT-003",
+      "covers": [
+        "ps:panel/static.channels",
+        "ps:menu/window-1021"
+      ],
+      "start": "密度值已启用，原值 0",
+      "action": "单击输入框，用系统消息全选并核实，输入 99999 后按 Tab",
+      "result": "提示范围 0 至 100 %。按 Enter后显示 100。重新输入原值后读回 0。",
+      "screenshot": "limit-spot-channel-new-6.png",
+      "post": {
+        "screenshot": "limit-spot-channel-new-6-post.png"
+      },
+      "numeric": {
+        "label": "密度值",
+        "initial": "0",
+        "unit": "%",
+        "minimum": 0,
+        "maximum": 100,
+        "after": "100",
+        "restored": "0"
+      }
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        656,
+        224
+      ],
+      "size": [
+        437.33,
+        149.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "名称",
+          "rect": [
+            27.33,
+            44.0,
+            36.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Name"
+        },
+        {
+          "kind": "Edit",
+          "label": "名称值",
+          "rect": [
+            70.67,
+            44.0,
+            278.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Name",
+          "display": "专色 1"
+        },
+        {
+          "kind": "Static",
+          "label": "颜色",
+          "rect": [
+            27.33,
+            102.67,
+            36.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Color"
+        },
+        {
+          "kind": "Static",
+          "label": "密度",
+          "rect": [
+            212.0,
+            102.67,
+            60.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Solidity",
+          "accessKey": "S"
+        },
+        {
+          "kind": "Edit",
+          "label": "密度值",
+          "rect": [
+            280.0,
+            102.67,
+            34.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Solidity",
+          "display": "0",
+          "unit": "%",
+          "minimum": 0,
+          "maximum": 100
+        },
+        {
+          "kind": "Static",
+          "label": "%",
+          "rect": [
+            325.33,
+            102.67,
+            16.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            367.33,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            367.33,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Cancel"
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#3C3C3C",
+        "#262626",
+        "#FF0000",
+        "#0F64D2"
+      ],
+      "screenshot": "spot-channel-new.png",
+      "originPx": [
+        1580,
+        576
+      ],
+      "styleResizable": false,
+      "ink": [
+        {
+          "label": "色块",
+          "rect": [
+            72.0,
+            99.33,
+            22.0,
+            22.0
+          ],
+          "color": "#FF0000"
+        },
+        {
+          "label": "名称焦点框",
+          "rect": [
+            68.0,
+            40.0,
+            284.67,
+            22.67
+          ],
+          "color": "#0F64D2"
+        }
+      ],
+      "case": "PS-NEWSPOT-001"
+    }
+  ]
+}

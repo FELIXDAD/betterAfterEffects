@@ -1,0 +1,273 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "此处为会话初值。操作坐标用屏幕物理像素。菜单行见 [PS-CHANNELS-005](channels.md)。界面为简体中文，英文为对照译名。没有可调整大小的系统边框，其他改宽方式没看清。",
+  "cases": [
+    {
+      "id": "PS-NEWCHANNEL-001",
+      "covers": [
+        "ps:panel/static.channels",
+        "ps:menu/window-1021"
+      ],
+      "start": "普通像素层 A 选中，无选区。通道面板在前",
+      "action": "单击面板菜单 (3822, 935)，再点“新建通道” (3746, 954)",
+      "result": "名称 Alpha 1 全选。色彩指示选择被蒙版区域，所选区域未选。颜色为红，不透明度 50%。",
+      "screenshot": "channel-new.png",
+      "nativeCommand": 1022,
+      "sourceCase": "PS-CHANNELS-005"
+    },
+    {
+      "id": "PS-NEWCHANNEL-002",
+      "covers": [
+        "ps:panel/static.channels",
+        "ps:menu/window-1021"
+      ],
+      "start": "新建通道，初次打开",
+      "action": "单击取消 (2116, 655)",
+      "result": "关闭对话框，文档当前历史项和步数不变。"
+    },
+    {
+      "id": "PS-NEWCHANNEL-003",
+      "covers": [
+        "ps:panel/static.channels",
+        "ps:menu/window-1021"
+      ],
+      "start": "不透明度值已启用，原值 50",
+      "action": "单击输入框，用系统消息全选并核实，输入 99999 后按 Tab",
+      "result": "提示范围 0 至 100 %。按 Enter后显示 100。重新输入原值后读回 50。",
+      "screenshot": "limit-channel-new-7.png",
+      "post": {
+        "screenshot": "limit-channel-new-7-post.png"
+      },
+      "numeric": {
+        "label": "不透明度值",
+        "initial": "50",
+        "unit": "%",
+        "minimum": 0,
+        "maximum": 100,
+        "after": "100",
+        "restored": "50"
+      }
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        548,
+        376
+      ],
+      "size": [
+        365.33,
+        250.67
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "名称",
+          "rect": [
+            17.33,
+            44.0,
+            62.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Name",
+          "accessKey": "N"
+        },
+        {
+          "kind": "Edit",
+          "label": "名称值",
+          "rect": [
+            86.67,
+            44.0,
+            190.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Name",
+          "display": "Alpha 1"
+        },
+        {
+          "kind": "Button",
+          "label": "被蒙版区域",
+          "rect": [
+            27.33,
+            92.67,
+            242.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Masked Areas",
+          "accessKey": "M",
+          "checked": true
+        },
+        {
+          "kind": "Button",
+          "label": "所选区域",
+          "rect": [
+            27.33,
+            119.33,
+            242.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Selected Areas",
+          "accessKey": "S",
+          "checked": false
+        },
+        {
+          "kind": "Static",
+          "label": "不透明度",
+          "rect": [
+            75.33,
+            196.67,
+            81.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Opacity",
+          "accessKey": "O"
+        },
+        {
+          "kind": "Edit",
+          "label": "不透明度值",
+          "rect": [
+            168.0,
+            196.0,
+            42.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Opacity",
+          "display": "50",
+          "unit": "%",
+          "minimum": 0,
+          "maximum": 100
+        },
+        {
+          "kind": "Static",
+          "label": "%",
+          "rect": [
+            221.33,
+            196.67,
+            16.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            294.67,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            294.67,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Cancel"
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#FF0000",
+        "#262626",
+        "#171717",
+        "#3C3C3C"
+      ],
+      "screenshot": "channel-new.png",
+      "originPx": [
+        1635,
+        525
+      ],
+      "styleResizable": false,
+      "ink": [
+        {
+          "label": "色块",
+          "rect": [
+            27.33,
+            184.0,
+            40.0,
+            40.0
+          ],
+          "color": "#FF0000"
+        },
+        {
+          "label": "名称焦点框",
+          "rect": [
+            84.0,
+            40.0,
+            196.0,
+            22.67
+          ],
+          "color": "#0F64D2"
+        }
+      ],
+      "case": "PS-NEWCHANNEL-001"
+    }
+  ]
+}

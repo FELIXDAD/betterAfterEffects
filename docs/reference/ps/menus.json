@@ -20851,7 +20851,10 @@
         "on"
       ],
       "observations": [
-        "channels"
+        "channel-new",
+        "channels",
+        "channels-options",
+        "spot-channel-new"
       ]
     },
     {

@@ -392,7 +392,10 @@
       ],
       "visible": false,
       "observations": [
-        "channels"
+        "channel-new",
+        "channels",
+        "channels-options",
+        "spot-channel-new"
       ],
       "en": "Channels",
       "enSource": "menu"

@@ -2,7 +2,7 @@
 
 Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图像素除以 1.5 换算到 100%。
 
-共 340 对记录、2184 条用例。331 对包含 layout 数组，共 1429 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
+共 343 对记录、2192 条用例。334 对包含 layout 数组，共 1432 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
 
 顶层位置和取色见 [工作区](interaction/workspace.md)，此记录用 areas 存放矩形。
 
@@ -25,7 +25,7 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 | 形状 | `static.customshapes` | 可用 | [shapes](interaction/shapes.md) |
 | 工具预设 | `static.toolpresets` | 可用 | [tool-presets](interaction/tool-presets.md) |
 | 颜色 | `static.picker` | 可用 | [background-color](interaction/background-color.md)、[color](interaction/color.md)、[foreground-color](interaction/foreground-color.md)、[gallery-controls](interaction/gallery-controls.md)、[workspace](interaction/workspace.md) |
-| 通道 | `static.channels` | 可用 | [channels](interaction/channels.md) |
+| 通道 | `static.channels` | 可用 | [channel-new](interaction/channel-new.md)、[channels](interaction/channels.md)、[channels-options](interaction/channels-options.md)、[spot-channel-new](interaction/spot-channel-new.md) |
 | 图层 | `static.layers` | 可用 | [blend-modes](interaction/blend-modes.md)、[clipping](interaction/clipping.md)、[decontaminate](interaction/decontaminate.md)、[layer-style](interaction/layer-style.md)、[layer-style-order](interaction/layer-style-order.md)、[layers](interaction/layers.md)、[layers-options](interaction/layers-options.md)、[rename-layer](interaction/rename-layer.md)、[workspace](interaction/workspace.md) |
 | 图层复合 | `static.comps` | 可用 | [comp-new](interaction/comp-new.md)、[layer-comps](interaction/layer-comps.md) |
 | 时间轴 | `static.animation` | 可用 | [timeline](interaction/timeline.md)、[timeline-options](interaction/timeline-options.md) |
@@ -100,6 +100,8 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 | [Camera Raw 首选项](interaction/camera-raw-preferences.md) | 7 | 6 | 0 | 0 | — |
 | [画布大小](interaction/canvas-size.md) | 2 | 1 | 0 | 0 | — |
 | [通道混和器](interaction/channel-mixer.md) | 2 | 1 | 0 | 0 | — |
+| [新建通道](interaction/channel-new.md) | 3 | 1 | 0 | 0 | — |
+| [通道面板选项](interaction/channels-options.md) | 2 | 1 | 0 | 0 | — |
 | [通道](interaction/channels.md) | 5 | 4 | 1 | 1 | 11 |
 | [字符样式](interaction/character-styles.md) | 5 | 4 | 1 | 1 | 12 |
 | [字符](interaction/character.md) | 15 | 12 | 0 | 0 | 20 |
@@ -365,6 +367,7 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 | [拼写检查](interaction/spell-check.md) | 2 | 1 | 0 | 0 | — |
 | [球面化](interaction/spherize.md) | 2 | 1 | 0 | 0 | — |
 | [旋转模糊](interaction/spin-blur.md) | 4 | 3 | 1 | 1 | — |
+| [新建专色通道](interaction/spot-channel-new.md) | 3 | 1 | 0 | 0 | — |
 | [图像统计](interaction/statistics.md) | 2 | 1 | 0 | 0 | — |
 | [状态栏](interaction/status-bar.md) | 2 | 2 | 0 | 0 | — |
 | [描边](interaction/stroke.md) | 2 | 1 | 0 | 0 | — |
