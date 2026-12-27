@@ -18,7 +18,8 @@
       "action": "点面板菜单 (3277, 674)，单击样式选项 (3390, 713)",
       "result": "样式名称是基本段落。预览已勾，字体为 Adobe 黑体 Std，字号 12 点，行距自动。大小写和位置均为正常，五个样式按钮都未勾。",
       "screenshot": "paragraph-style-options.png",
-      "sourceCase": "PS-PARAGRAPHSTYLES-005"
+      "sourceCase": "PS-PARAGRAPHSTYLES-005",
+      "nativeCommand": 8362
     },
     {
       "id": "PS-PARASTYLEOPTIONS-002",

@@ -45,7 +45,21 @@ Photoshop 27.3.1，Windows 11 专业版 26200，简体中文，3840 × 2160，14
 - 清单中每个 `observations` 名称都有 `interaction/<名称>.md` 和同名 JSON。先看每条的开始状态和操作，再比对结果。多个文件可能涉及同一 ID，例如图层既有[面板外观](interaction/layers.md)，也有[剪贴](interaction/clipping.md)、[叠加多个样式](interaction/layer-style-order.md)和[混合数值](interaction/blend-modes.md)。有记录只表示覆盖了其中一部分。
 - [工作区](interaction/workspace.md)、[单列和双列工具栏](interaction/toolbar.md)、[画笔设置](interaction/brush-settings.md)、[画笔键鼠](interaction/brush-tool.md)、[圆笔断面](interaction/brush-profile.md)均在实机核对。键表的 `contextual` 是手动实测的组合键鼠，`cases` 指向实际操作。它独立于快捷键窗口导出的四表。
 - 滤镜与调整的 `parameters` 先按打开时可见的数值框排列。`initialText` 保留当前显示的小数位和空框，空值不按 0 处理。单位仅在能确认时填写。未测上下限为 `null`。下拉框、开关和自绘控件见对应记录。比如[色阶](interaction/levels.md)、[液化](interaction/liquify.md)、[Camera Raw](interaction/camera-raw-filter.md)。
-- 面板菜单在各同名文件的 `menuGroups` 里。分组之间有分隔线。布尔值表示这次打开时是否可用、选中或带下一级。单独展开子菜单、焦点和拖放仍需逐项测。
+- 面板菜单的 `menuGroups` 记录初次打开的分组。普通像素层状态下另量了 29 个面板菜单和 10 个可展开的子菜单，共 470 个命令项和 147 条分隔线。找 `layout` 中截图名以 `popup-` 开头的记录。每行保留系统矩形与可见内容边界。勾选和灰显分别存放。329 项通过 `shortcutRef` 对上快捷键表的 `panels` 行，尚未逐项按键。
+- `nativeCommand` 是这次菜单弹出的命令号。子菜单使用上级截图名和从零起算的行号，行号包括分隔线。没有创建时间轴时，“转到”等六行仍画灰色箭头，`arrow` 为真，系统未返回可展开的分支，`submenu` 为假。操作用例中的 `sourceCase` 可回查打开该窗口时的面板菜单。
+
+## 面板菜单和选项窗口
+
+图层面板在只有背景层时显示 15 项，选中普通像素层 A 后显示 27 项。两种状态均保留，不能只看其中一份。字符、段落和仿制源另测了拖出标签、向内外拖动边缘、双击收起、重新展开和折成图标。外窗与内容区的高度分开记录。
+
+| 面板 | 从面板打开的窗口 |
+| --- | --- |
+| [图层](interaction/layers.md)、[时间轴](interaction/timeline.md) | [图层面板选项](interaction/layers-options.md)、[动画面板选项](interaction/timeline-options.md) |
+| [通道](interaction/channels.md)、[路径](interaction/paths.md) | [通道面板选项](interaction/channels-options.md)、[新建通道](interaction/channel-new.md)、[新建专色通道](interaction/spot-channel-new.md)、[路径面板选项](interaction/paths-options.md)、[新建路径](interaction/path-new.md) |
+| [历史记录](interaction/history.md)、[图层复合](interaction/layer-comps.md) | [历史记录选项](interaction/history-options.md)、[新建快照](interaction/history-snapshot.md)、[新建图层复合](interaction/comp-new.md) |
+| [动作](interaction/actions.md) | [新建组](interaction/action-set-new.md)、[回放选项](interaction/actions-playback.md) |
+| [信息](interaction/info.md)、[导航器](interaction/navigator.md) | [信息面板选项](interaction/info-options.md)、[显示框颜色](interaction/navigator-options.md) |
+| [段落样式](interaction/paragraph-styles.md) | [段落样式选项的七页和五个列表](interaction/paragraph-style-options.md) |
 
 ## 怎样判断菜单什么时候变灰
 
@@ -71,11 +85,14 @@ Photoshop 27.3.1，Windows 11 专业版 26200，简体中文，3840 × 2160，14
 
 在 `tools.json` 的 `options` 与 `filters.json` 的 `parameters` 中，`rangeCase` 指向范围实测编号，`listCase` 指向下拉框实测编号。用编号查同页的 `cases`。上下限随条件变化时还要看 `when` 和 `fixturePx`。初始显示、可键入的字符、移焦后显示、滑轨端点分别核对。原框灰显时先按记录启用。
 
+滤镜和调整的 398 个参数中，349 个有范围记录，35 个有下拉框记录，另有 6 个用 `controlCase` 指向开关或色块。其余 8 个仍缺有效边界。色相和明度三次未能稳定输入，三种模糊的聚焦框灰显，镜头光晕和纤维未继续测试渲染。
+
 | 部分 | 实测记录 |
 | --- | --- |
 | 工具选项栏 | [选区](interaction/option-limits-select.md)、[修复](interaction/option-limits-retouch.md)、[绘画](interaction/option-limits-paint.md)、[擦除与明暗](interaction/option-limits-erase.md)、[形状](interaction/option-limits-shape.md)、[画板、文字与视图](interaction/option-limits-canvas.md)、[下拉框](interaction/option-lists.md) |
 | 图像调整 | [影调](interaction/tonal-ranges.md)、[色彩](interaction/color-ranges.md)、[匹配、替换颜色和黑白](interaction/match-ranges.md) |
-| 滤镜库 | [初值](interaction/gallery-effects.md)、[129 个滑块](interaction/gallery-ranges.md)、[16 个下拉框](interaction/gallery-lists.md) |
+| 滤镜库 | [初值](interaction/gallery-effects.md)、[129 个滑块](interaction/gallery-ranges.md)、[16 个下拉框](interaction/gallery-lists.md)、[反相和发光颜色](interaction/gallery-controls.md) |
+| 专用工作区 | [选择并遮住](interaction/select-and-mask.md)、[内容识别填充](interaction/content-aware-fill.md)、[模糊画廊](interaction/blurgallery-ranges.md)、[路径模糊下拉框](interaction/path-blur.md)、[HDR 色调](interaction/hdr-ranges.md) |
 | 常规滤镜 | [模糊和边缘](interaction/blur-ranges.md)、[锐化、杂色和位移](interaction/noise-ranges.md)、[扭曲和拼贴](interaction/distort-ranges.md)、[像素化和油画](interaction/pixel-ranges.md)、[波浪联动](interaction/wave-pair.md)、[自定矩阵](interaction/custom-ranges.md)、[滤镜与调整的下拉框](interaction/filter-lists.md) |
 | 镜头、液化与消失点 | [启用条件](interaction/filter-states.md)、[数值框](interaction/workspace-filter-ranges.md)、[下拉框](interaction/lens-filter-lists.md) |
 

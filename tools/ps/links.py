@@ -106,6 +106,7 @@ def main():
     references = defaultdict(set)
     ranges = {}
     dropdowns = {}
+    controls = {}
     folder = root / "interaction"
     for file in sorted(folder.glob("*.json")):
         data = load(file)
@@ -127,6 +128,12 @@ def main():
                 if key[0] not in case["covers"] or key in dropdowns:
                     raise ValueError(f"Invalid option list in {code}")
                 dropdowns[key] = code
+            control = case.get("filterControl")
+            if control:
+                key = (control["filterId"], control["label"])
+                if key[0] not in case["covers"] or key in controls:
+                    raise ValueError(f"Invalid filter control in {code}")
+                controls[key] = code
             bounds = case.get("optionRange") or case.get("filterRange")
             if bounds:
                 ident = bounds.get("toolId") or bounds["filterId"]
@@ -174,6 +181,8 @@ def main():
                     field.update(ranges.pop(key, {}))
                     if key in dropdowns:
                         field["listCase"] = dropdowns.pop(key)
+                    if key in controls:
+                        field["controlCase"] = controls.pop(key)
         else:
             row.pop("observations", None)
 
@@ -181,6 +190,8 @@ def main():
         raise ValueError(f"Lists without matching fields: {list(dropdowns)}")
     if ranges:
         raise ValueError(f"Ranges without matching fields: {list(ranges)}")
+    if controls:
+        raise ValueError(f"Controls without matching fields: {list(controls)}")
 
     for name, data in files.items():
         path = root / f"{name}.json"

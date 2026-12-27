@@ -28,7 +28,11 @@
         false,
         true,
         false
-      ]
+      ],
+      "filterControl": {
+        "filterId": "ps:filter/filter-d528",
+        "label": "反相"
+      }
     },
     {
       "id": "PS-GALLERYCONTROL-002",
@@ -50,7 +54,11 @@
         false,
         true,
         false
-      ]
+      ],
+      "filterControl": {
+        "filterId": "ps:filter/filter-d558",
+        "label": "反相"
+      }
     },
     {
       "id": "PS-GALLERYCONTROL-003",
@@ -72,7 +80,11 @@
         false,
         true,
         false
-      ]
+      ],
+      "filterControl": {
+        "filterId": "ps:filter/filter-d568",
+        "label": "反相"
+      }
     },
     {
       "id": "PS-GALLERYCONTROL-004",
@@ -94,7 +106,11 @@
         false,
         true,
         false
-      ]
+      ],
+      "filterControl": {
+        "filterId": "ps:filter/filter-d585",
+        "label": "反相"
+      }
     },
     {
       "id": "PS-GALLERYCONTROL-005",
@@ -116,7 +132,11 @@
         false,
         true,
         false
-      ]
+      ],
+      "filterControl": {
+        "filterId": "ps:filter/filter-d586",
+        "label": "反相"
+      }
     },
     {
       "id": "PS-GALLERYCONTROL-006",
@@ -135,7 +155,11 @@
       "clickPx": [
         3593,
         378
-      ]
+      ],
+      "filterControl": {
+        "filterId": "ps:filter/filter-d594",
+        "label": "发光颜色"
+      }
     }
   ],
   "layout": [
