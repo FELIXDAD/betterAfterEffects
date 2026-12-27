@@ -14,6 +14,7 @@ mod face;
 pub mod habits;
 mod markers;
 mod meters;
+mod mixer;
 mod monitor;
 mod play;
 mod project;

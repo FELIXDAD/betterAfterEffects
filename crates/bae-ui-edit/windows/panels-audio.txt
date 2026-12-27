@@ -70,7 +70,7 @@ panel pr.essential_sound "Essential Sound" "基本声音"
 panel pr.track_mixer "Audio Track Mixer" "音轨混合器"
   own strips "Input, Output, Pan, Automation, M S R, Volume" "输入、输出、声像、自动化、M S R、音量" high=0
   row
-    note "00:00:00:00"
+    note now "00:00:00:00"
     button go_in "Go to In" "转到入点" icon=FirstFrame
     button go_out "Go to Out" "转到出点" icon=LastFrame
     button play "Play" "播放" icon=Play

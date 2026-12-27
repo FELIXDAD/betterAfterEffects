@@ -19,13 +19,16 @@ use serde_json::Value as Json;
 use crate::WORKSPACE;
 use crate::dialogs::Dialogs;
 use crate::habits::{Habits, params};
+use crate::mixer;
 use crate::session::SharedEdit;
 
 // Covers in part: `pr:panel/audio-clip-effect-editor`, `pr:panel/audio-track-effect-editor`, `pr:panel/search`: only to be seen
 // Covers in part: `pr:panel/properties`, `pr:panel/metadata`, `pr:panel/lumetri-scopes`: only to be seen
 // Covers in part: `pr:panel/lumetri-color`, `pr:panel/events`, `pr:panel/graphics-templates`: only to be seen
 // Covers in part: `pr:panel/essential-sound`, `pr:panel/media-browser`, `pr:panel/text`: only to be seen
-// Covers in part: `pr:panel/progress`, `pr:panel/audio-track-mixer`, `pr:panel/audio-clip-mixer`: only to be seen
+// Covers in part: `pr:panel/progress`: only to be seen
+// Covers in part: `pr:panel/audio-track-mixer`: no inputs and outputs, no effects and sends, no automation, no meters
+// Covers in part: `pr:panel/audio-clip-mixer`: no keyframes written while it plays, no meters
 bae_ui_panels::tables!(tables);
 
 /// Before the names of the menus a right click opens.
@@ -171,8 +174,16 @@ pub(crate) fn register(
         if !i18n::has_translation(window.title.en) {
             i18n::register(&[(window.title.en, window.title.zh)]);
         }
+        let session = program.clone();
         let kind = PanelKind::new(window.title.en, move |_| {
-            Box::new(TablePanel::new(window, NotYet)) as Box<dyn Panel>
+            let mixer = |kind| mixer::Mixer::new(session.clone(), kind);
+            match window.id {
+                "pr.track_mixer" => {
+                    Box::new(TablePanel::new(window, mixer(mixer::Kind::Tracks))) as Box<dyn Panel>
+                }
+                "pr.clip_mixer" => Box::new(TablePanel::new(window, mixer(mixer::Kind::Clips))),
+                _ => Box::new(TablePanel::new(window, NotYet)),
+            }
         });
         // (The menu bar says where it is in the Window menu.)
         if let Err(error) = app.register(window.id, kind.hidden_from_window_menu()) {
