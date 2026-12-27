@@ -103,6 +103,23 @@
         return all.length;
     }
 
+    /* The lowest track of sounds that has nothing between two times; one is added where there is
+       none. */
+    function quiet(sequence, from, to) {
+        var all = sequence.audioTracks, before = all.numTracks, i, busy;
+        function meets(c) { if (ticks(c.start) < to && ticks(c.end) > from) { busy = true; } }
+        for (i = 0; i < before; i += 1) {
+            busy = false;
+            each(all[i].clips, meets);
+            if (!busy) { return i; }
+        }
+        app.enableQE();
+        // (1: a stereo track.)
+        qe.project.getActiveSequence().addTracks(0, 0, 1, 1, before);
+        if (sequence.audioTracks.numTracks <= before) { throw new Error("no free track for the sound, and none could be added"); }
+        return before;
+    }
+
     var api = {
         /* What is open and where the playhead is. */
         state: function () {
@@ -118,15 +135,27 @@
             return out;
         },
 
-        /* {file, name, at}: a movie on the timeline, above what is there. `at`: ticks; the
-           playhead's without it. */
+        /* {file, name, at, sound}: a movie on the timeline, above what is there; `sound`: it has
+           some, which goes on a track that is free. `at`: ticks; the playhead's without it. */
         place: function (a) {
             var s = current(), item = brought(a.file), at = String(a.at || s.getPlayerPosition().ticks);
-            var lasts = Number(a.duration || 0), track, clip = null;
+            var to = Number(at) + Math.max(Number(a.duration || 0), 1), track, sound, clip = null;
+            function there() {
+                each(s.videoTracks[track].clips, function (c) { if (Math.abs(ticks(c.start) - Number(at)) < Number(s.timebase)) { clip = c; } });
+                return clip;
+            }
             if (a.name) { item.name = a.name; }
-            track = above(s, Number(at), Number(at) + Math.max(lasts, 1));
-            s.videoTracks[track].overwriteClip(item, at);
-            each(s.videoTracks[track].clips, function (c) { if (Math.abs(ticks(c.start) - Number(at)) < Number(s.timebase)) { clip = c; } });
+            track = above(s, Number(at), to);
+            if (a.sound) {
+                sound = quiet(s, Number(at), to);
+                s.overwriteClip(item, at, track, sound);
+                // (For a sequence the manual says seconds. Ticks taken for those are beyond the end
+                // of time: nothing was put anywhere then.)
+                if (!there()) { s.overwriteClip(item, String(Number(at) / 254016000000), track, sound); }
+            } else {
+                s.videoTracks[track].overwriteClip(item, at);
+            }
+            there();
             if (!clip) { throw new Error("Premiere did not put the clip on the timeline"); }
             return {track: track, start: clip.start.ticks, end: clip.end.ticks, item: item.nodeId};
         },
@@ -177,7 +206,8 @@
             return {file: a.file, sequence: s.name, clips: clips};
         },
 
-        /* {clips: [{kind, track, start}]}: switched off, for what BAE made of them lies above. */
+        /* {clips: [{kind, track, start}], sound}: switched off, for what BAE made of them lies
+           above; the sounds only where that has them. */
         cover: function (a) {
             var s = current(), done = 0, i;
             function one(of) {
@@ -187,7 +217,7 @@
                     if (c.start.ticks === of.start) { c.disabled = true; done += 1; }
                 });
             }
-            for (i = 0; i < a.clips.length; i += 1) { if (a.clips[i].kind === "video") { one(a.clips[i]); } }
+            for (i = 0; i < a.clips.length; i += 1) { if (a.clips[i].kind === "video" || a.sound) { one(a.clips[i]); } }
             return {done: done};
         }
     };

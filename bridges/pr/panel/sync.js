@@ -44,7 +44,7 @@
           var pictures = taken.clips.filter(function (c) { return c.kind === 'video'; });
           var all = pictures.length ? pictures : taken.clips;
           var first = all.reduce(function (a, b) { return Number(b.start) < Number(a.start) ? b : a; });
-          wanted.push({id: reply.id, at: first.start, cover: pictures});
+          wanted.push({id: reply.id, at: first.start, cover: taken.clips});
           return self.look();
         });
       }).catch(failed);
@@ -53,9 +53,9 @@
     /* A comp's movie on the timeline. */
     function put(comp, of) {
       var ticks = Math.round(comp.frames * comp.rate[1] / comp.rate[0] * 254016000000);
-      return host('place', {file: comp.file, name: comp.name, at: of.at, duration: String(ticks)}).then(function () {
+      return host('place', {file: comp.file, name: comp.name, at: of.at, duration: String(ticks), sound: Boolean(comp.sound)}).then(function () {
         given[comp.id] = comp.file;
-        return of.cover && of.cover.length ? host('cover', {clips: of.cover}) : null;
+        return of.cover && of.cover.length ? host('cover', {clips: of.cover, sound: Boolean(comp.sound)}) : null;
       }).then(function () { show({state: 'done', what: 'placed', name: comp.name}); });
     }
 

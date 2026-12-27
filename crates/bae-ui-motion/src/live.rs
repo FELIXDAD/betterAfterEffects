@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use bae_app::Resources;
+use bae_media::mix::AudioMix;
 use bae_model::{PrimPath, Stage, Time};
 use bae_motion::query;
 use bae_render::export::ExportFormat;
@@ -45,6 +46,9 @@ struct Placed {
     format: String,
     /// What each frame shows.
     frames: Vec<u64>,
+    /// What is heard; 0: nothing.
+    #[serde(default)]
+    sound: u64,
     /// The movies before this one, there or not: a project of Premiere that
     /// was closed meanwhile still has one of them.
     #[serde(default)]
@@ -71,6 +75,8 @@ pub struct LiveComp {
     pub height: u32,
     pub rate: [u32; 2],
     pub frames: usize,
+    /// Its movie has a sound track.
+    pub sound: bool,
     pub state: LiveState,
 }
 
@@ -187,6 +193,7 @@ impl LiveComps {
                 height: p.size[1],
                 rate: p.rate,
                 frames: p.frames.len(),
+                sound: p.sound != 0,
                 state: state(p.id, false),
             });
         }
@@ -203,6 +210,7 @@ impl LiveComps {
                 height: info.height,
                 rate: [info.frame_rate.num, info.frame_rate.den],
                 frames: count(&info),
+                sound: false,
                 state: state(id, true),
             });
         }
@@ -478,6 +486,7 @@ impl Job {
             rate: [rate.num, rate.den],
             format: format.name().into(),
             frames,
+            sound: sound_of(stage, comp, &layers.evaluator()),
             old: Vec::new(),
         };
         // The frames of the movie there is that are different now.
@@ -492,6 +501,7 @@ impl Job {
             let fits = same_bae
                 && file.is_file()
                 && (p.size, p.rate, &p.format) == (next.size, next.rate, &next.format)
+                && p.sound == next.sound
                 && p.frames.len() == next.frames.len();
             if fits {
                 let pairs = p.frames.iter().zip(&next.frames).enumerate();
@@ -508,7 +518,8 @@ impl Job {
         let path = self.folder.join(&next.file);
         let all: Vec<i64> = (0..next.frames.len() as i64).collect();
         room_for(&self.folder, bytes_of(format, size, all.len()))?;
-        let mut render = |frames: &[i64], path: &Path| {
+        // (Some frames for a movie there is have none: the movie's own stays in it.)
+        let mut render = |frames: &[i64], sound: bool, path: &Path| {
             self.done.store(0, Ordering::Relaxed);
             self.total.store(frames.len(), Ordering::Relaxed);
             let mut one = || {
@@ -521,6 +532,7 @@ impl Job {
                 comp,
                 frames,
                 format,
+                sound,
                 path,
                 stop,
                 &mut one,
@@ -530,7 +542,7 @@ impl Job {
         if let Some((file, changed)) = base.filter(|(_, c)| c.len() * 4 < all.len() * 3) {
             let part = self.folder.join(format!(".{} frames.mov", next.number));
             let frames: Vec<i64> = changed.iter().map(|f| *f as i64).collect();
-            let rendered = render(&frames, &part)?;
+            let rendered = render(&frames, false, &part)?;
             let whole = self.folder.join(format!(".{} whole.mov", next.number));
             let spliced = rendered
                 && bae_media::splice(&file, &part, &changed, &whole)
@@ -545,7 +557,7 @@ impl Job {
                 return Ok(Made::New(next));
             }
         }
-        Ok(if render(&all, &path)? {
+        Ok(if render(&all, true, &path)? {
             Made::New(next)
         } else {
             Made::Stopped
@@ -602,6 +614,16 @@ enum Made {
     /// Nothing about it is different.
     Same,
     Stopped,
+}
+
+/// What is heard in a comp; 0: nothing.
+fn sound_of(stage: &Stage, comp: &PrimPath, evaluator: &bae_render::AnimEvaluator) -> u64 {
+    let place = |a: &bae_model::PrimView<'_>| evaluator.footage_file(a);
+    let mix = AudioMix::with_solo(stage, comp, &place, evaluator.solo_counts());
+    match mix.is_empty() {
+        true => 0,
+        false => mix.content().max(1),
+    }
 }
 
 /// The smallest format that has all of the picture.

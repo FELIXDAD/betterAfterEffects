@@ -149,6 +149,7 @@ impl LayerRenderer {
             &r.comp,
             &frames,
             format,
+            false,
             path,
             stop,
             frame_done,
@@ -185,7 +186,8 @@ impl LayerRenderer {
     }
 
     /// Renders `frames` of `comp` one after the other to `path`; `Ok(false)`
-    /// when it was stopped. The file has another name until it is whole.
+    /// when it was stopped. The file has another name until it is whole. `sound`: the comp's goes
+    /// along, if it has any.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn frames(
         &self,
@@ -194,6 +196,7 @@ impl LayerRenderer {
         comp: &PrimPath,
         frames: &[i64],
         format: ExportFormat,
+        sound: bool,
         path: &Path,
         stop: &Arc<AtomicBool>,
         frame_done: &mut dyn FnMut(),
@@ -208,7 +211,10 @@ impl LayerRenderer {
         let stem = path.file_stem().unwrap_or_default().to_string_lossy();
         let part = path.with_file_name(format!(".{stem}.part.{}", format.extension()));
         let mut settings = ExportSettings::new(format, &part);
-        settings.audio.output = AudioOutput::Off;
+        settings.audio.output = match sound {
+            true => AudioOutput::Auto,
+            false => AudioOutput::Off,
+        };
         if format == ExportFormat::QuickTimeH264 {
             let pixels = u64::from(info.width) * u64::from(info.height);
             settings.bit_rate = Some((pixels * H264_BITS / 10) * rate.as_f64().ceil() as u64);

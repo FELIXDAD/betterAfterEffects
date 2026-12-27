@@ -40,6 +40,13 @@ let r = call('place', { file: a, name: 'Title', duration: String(4 * TICKS) });
 same('placed above everything', [r.track, r.start, r.end], [2, String(2 * TICKS), String(6 * TICKS)]);
 r = call('place', { file: a, at: String(6 * TICKS), duration: String(TICKS) });
 same('placed on the lowest free track', r.track, 1);
+// One with sound: on A1 there is something until 5 s, so a second track is made; after it A1 is free.
+r = call('place', { file: a, at: String(3 * TICKS), duration: String(TICKS), sound: true });
+same('its sound on a track of its own', [r.track, s.audio.length, s.audio[1].all.map((c) => c.start.seconds), s.audio[0].all.length], [3, 2, [3], 1]);
+r = call('place', { file: a, at: String(12 * TICKS), duration: String(TICKS), sound: true });
+same('its sound where there is room', [r.track, s.audio[0].all.map((c) => c.start.seconds)], [0, [0, 12]]);
+for (const t of [...s.video, ...s.audio]) { t.all.splice(0, t.all.length, ...t.all.filter((c) => ![3, 12].includes(c.start.seconds))); }
+s.video.pop(); s.audio.pop();
 const bin = pr.app.project.rootItem.all[0];
 same('one item in one bin', [bin.name, bin.all.map((i) => i.name)], ['BAE', ['Title']]);
 
@@ -53,6 +60,9 @@ s.video[0].all[1].chosen = true;
 r = call('take', { file: path.join(here, 't.prproj') });
 same('taken', [r.sequence, r.clips], ['Main', [{ kind: 'video', track: 0, start: String(5 * TICKS), end: String(8 * TICKS) }]]);
 same('covered', [call('cover', { clips: r.clips }), s.video[0].all.map((c) => c.disabled)], [{ done: 1 }, [false, true]]);
+const heard = [{ kind: 'audio', track: 0, start: '0', end: String(5 * TICKS) }];
+same('a sound that nothing takes over stays', [call('cover', { clips: heard }), s.audio[0].all[0].disabled], [{ done: 0 }, false]);
+same('a sound that is in the movie', [call('cover', { clips: heard, sound: true }), s.audio[0].all[0].disabled], [{ done: 1 }, true]);
 
 // The panel, with a BAE that says what the test wants.
 async function panel() {

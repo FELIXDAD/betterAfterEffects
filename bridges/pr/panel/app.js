@@ -3,8 +3,8 @@
   'use strict';
   var cep = window.__adobe_cep__, $ = function (id) { return document.getElementById(id); };
   var english = {
-    take: 'Send to BAE', takeHint: 'The selected clips become a composition in BAE. What you make of them goes above the clips.',
-    place: 'To Timeline', placeHint: 'The composition that is open in BAE, at the playhead',
+    take: 'Edit in BAE', takeHint: 'The selected clips become a composition in BAE. What you make of them goes above the clips.',
+    place: 'Put on Timeline', placeHint: 'The composition that is open in BAE, at the playhead',
     settings: 'Settings', settingsHint: 'Whether changes in BAE are taken over by themselves',
     refresh: 'Update', refreshHint: 'Looks for changes in BAE now',
     auto: 'Update by itself when something changes in BAE',
@@ -15,7 +15,7 @@
     'no clips': 'Select clips on the timeline first.', 'no adobe': 'Open this in Premiere: Window > Extensions > BAE.'
   };
   var chinese = {
-    take: '送进 BAE', takeHint: '选中的片段在 BAE 里变成一个合成，做好的画面盖在原片段上面',
+    take: '用 BAE 编辑', takeHint: '选中的片段在 BAE 里变成一个合成，做好的画面盖在原片段上面',
     place: '放到时间轴', placeHint: '把 BAE 里打开的合成放到播放头的位置',
     settings: '设置', settingsHint: 'BAE 里改了，这里要不要自动换',
     refresh: '更新', refreshHint: '现在就看 BAE 里有没有改动',
