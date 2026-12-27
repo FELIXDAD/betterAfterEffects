@@ -51,6 +51,17 @@
       "action": "单击组右边缘向左 12 px、顶边向下 14.67 px 处",
       "result": "显示 5 项。弹层折算 151.33 × 122.0 px。按 Esc 收起。",
       "screenshot": "glyphs-menu.png"
+    },
+    {
+      "id": "PS-GLYPHS-005",
+      "covers": [
+        "ps:panel/static.textglyphspanel",
+        "ps:menu/window-9068"
+      ],
+      "start": "普通像素层 A，无选区，字形在前",
+      "action": "单击面板菜单按钮 (3277, 612)",
+      "result": "共 5 项，灰显 1 项，另有 2 条分隔线。",
+      "screenshot": "popup-glyphs.png"
     }
   ],
   "layout": [
@@ -535,6 +546,194 @@
             9.33
           ]
         }
+      ]
+    },
+    {
+      "sizePx": [
+        227,
+        183
+      ],
+      "size": [
+        151.33,
+        122.0
+      ],
+      "origin": [
+        2194.67,
+        401.33
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            147.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "nativeCommand": 8375,
+          "label": "按GID/CID排列字形",
+          "en": "Sort Glyphs by GID/CID",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            147.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 8376,
+          "label": "按Unicode排列字形",
+          "en": "Sort Glyphs by Unicode",
+          "submenu": false
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            43.33,
+            147.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            50.67,
+            147.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 8374,
+          "label": "清除近期字形",
+          "en": "Clear Recent Glyphs",
+          "submenu": false
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            71.33,
+            147.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            78.67,
+            147.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 8372,
+          "label": "关闭",
+          "en": "Close",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            99.33,
+            147.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 8373,
+          "label": "关闭选项卡组",
+          "en": "Close Tab Group",
+          "submenu": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            7.33,
+            5.33,
+            122.67,
+            12.0
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            26.67,
+            110.67,
+            12.0
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            2.0,
+            46.0,
+            147.33,
+            1.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            19.33,
+            54.67,
+            72.0,
+            12.0
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            2.0,
+            74.0,
+            147.33,
+            1.33
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            19.33,
+            83.33,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            19.33,
+            104.0,
+            72.67,
+            11.33
+          ]
+        }
+      ],
+      "case": "PS-GLYPHS-005",
+      "screenshot": "popup-glyphs.png",
+      "originPx": [
+        3292,
+        602
+      ],
+      "frequentColors": [
+        "#F0F0F0",
+        "#C0C0C0",
+        "#A0A0A0",
+        "#000000",
+        "#6D6D6D",
+        "#3687CE"
       ]
     }
   ],
