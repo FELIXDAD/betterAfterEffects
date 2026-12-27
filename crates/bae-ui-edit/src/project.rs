@@ -189,7 +189,7 @@ impl EditSide {
         let own = |line: &str| {
             let there = match line {
                 "file_new_bin" | "file_new_sequence" | "file_import" => true,
-                "edit_clear" | "clip_rename" => item.is_some(),
+                "edit_clear" | "clip_rename" | "file_new_bin_from_selection" => item.is_some(),
                 "open_timeline" => sequence,
                 "open_source" => item.is_some() && !folder_is,
                 "file_new_sequence_from_clip" => item.is_some() && !folder_is,
@@ -205,6 +205,11 @@ impl EditSide {
             ("file_new_bin", _) => {
                 let into = folder(&self.program, cx);
                 self.new_folder(cx, into.as_ref());
+            }
+            // (On purpose one step to undo; Premiere has two: PR-PROJECT-183 and 184.)
+            ("file_new_bin_from_selection", _) => {
+                let items = self.selected(cx);
+                self.bin(cx, None, &items);
             }
             ("file_new_sequence", _) => cx.invoke(dialogs::NEW_SEQUENCE),
             ("file_import", _) => cx.invoke(actions::IMPORT),
@@ -245,6 +250,17 @@ impl EditSide {
         if !edits.is_empty() {
             cx.invoke_with("attr.set_many", json!({ "edits": edits }));
         }
+    }
+
+    /// A new bin with `items` in it; `None`: beside the first of them.
+    fn bin(&self, cx: &mut PanelContext<'_>, into: Option<&PrimPath>, items: &[PrimPath]) {
+        let label = self.program.lock().habits.colors.folder;
+        let mut params = json!({ "name": tr("Bin"), "label": label, "items": items });
+        let beside = items.first().and_then(PrimPath::parent);
+        if let Some(folder) = into.cloned().or(beside).filter(|f| !f.is_root()) {
+            params["parent"] = json!(folder);
+        }
+        cx.invoke_with("folder.create", params);
     }
 
     /// A sequence with `items` in it, one behind the other.
@@ -317,12 +333,7 @@ impl ProjectSide for EditSide {
     }
 
     fn new_folder(&self, cx: &mut PanelContext<'_>, into: Option<&PrimPath>) {
-        let label = self.program.lock().habits.colors.folder;
-        let mut params = json!({ "name": tr("Bin"), "label": label });
-        if let Some(folder) = into {
-            params["parent"] = json!(folder);
-        }
-        cx.invoke_with("folder.create", params);
+        self.bin(cx, into, &[]);
     }
 
     /// What a file shows first; the rest have their icon.
