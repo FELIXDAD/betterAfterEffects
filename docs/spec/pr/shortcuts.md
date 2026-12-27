@@ -164,7 +164,7 @@ Pr 26.2 默认键位（编辑模式），按用途分组，并给出对应的 BA
 | 将上一个 / 下一个编辑点扩展到播放指示器 | Shift+Q / Shift+W | 同上 |
 | 向后 / 向前修剪 1 帧 | Opt+← / Opt+→ | `clip.trim` / `clip.ripple_trim` / `clip.roll`（按编辑点类型） |
 | 向后 / 向前修剪多帧 | Opt+Shift+← / Opt+Shift+→ | 同上（大修剪偏移） |
-| 切换修剪类型 | Ctrl+T | `edit.cycle_trim_type` |
+| 切换修剪类型 | Ctrl+Shift+T（26.0.2 实测；更早的版本是 Ctrl+T，现在那是新建文本） | `edit.cycle_trim_type` |
 | 修剪编辑（进入修剪模式） | Shift+T（键位文件里绑定的是内部名 `cmd.placeholder`，待核） | `edit.trim_mode` |
 | 将剪辑左移 / 右移 1 帧 | Cmd+← / Cmd+→ | `clip.move` |
 | 将剪辑左移 / 右移 5 帧 | Shift+Cmd+← / Shift+Cmd+→ | `clip.move` |

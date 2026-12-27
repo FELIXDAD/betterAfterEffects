@@ -283,7 +283,7 @@ impl Habits {
             }
             // (Keys of one panel.)
             if let Some((_, panel)) = self.of_panel.iter().find(|(own, _)| own == chord) {
-                key = key.when(panel);
+                key = key.when(*panel);
             }
             match params(json) {
                 Value::Null => key,
