@@ -51,6 +51,17 @@
       "action": "单击组右边缘向左 12 px、顶边向下 14.67 px 处",
       "result": "显示 13 项。弹层折算 116.67 × 316.67 px。按 Esc 收起。",
       "screenshot": "paths-menu.png"
+    },
+    {
+      "id": "PS-PATHS-005",
+      "covers": [
+        "ps:panel/static.paths",
+        "ps:menu/window-1065"
+      ],
+      "start": "普通像素层 A，无选区，路径在前",
+      "action": "单击面板菜单按钮 (3822, 935)",
+      "result": "共 13 项，灰显 9 项，另有 6 条分隔线。",
+      "screenshot": "popup-paths.png"
     }
   ],
   "layout": [
@@ -397,6 +408,477 @@
             12.0
           ]
         }
+      ]
+    },
+    {
+      "sizePx": [
+        175,
+        475
+      ],
+      "size": [
+        116.67,
+        316.67
+      ],
+      "origin": [
+        2443.33,
+        624.0
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            112.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 5029,
+          "label": "新建路径",
+          "en": "New Path",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-158"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            112.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 1151,
+          "label": "复制路径",
+          "en": "Duplicate Path",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-159"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            43.33,
+            112.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 1067,
+          "label": "删除路径",
+          "en": "Delete Path",
+          "submenu": false,
+          "shortcutRef": "panels-160"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            64.0,
+            112.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            71.33,
+            112.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 1068,
+          "label": "建立工作路径",
+          "en": "Make Work Path",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-161"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            92.0,
+            112.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            99.33,
+            112.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 1069,
+          "label": "建立选区",
+          "en": "Make Selection",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-162"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            120.0,
+            112.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 1070,
+          "label": "填充路径",
+          "en": "Fill Path",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-163"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            140.67,
+            112.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 1071,
+          "label": "描边路径",
+          "en": "Stroke Path",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-164"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            161.33,
+            112.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            168.67,
+            112.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 1077,
+          "label": "剪贴路径",
+          "en": "Clipping Path",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-165"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            189.33,
+            112.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            196.67,
+            112.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 1850,
+          "label": "建立对称路径",
+          "en": "Make Symmetry Path",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            217.33,
+            112.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 1851,
+          "label": "禁用对称路径",
+          "en": "Disable Symmetry Path",
+          "submenu": false
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            238.0,
+            112.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            245.33,
+            112.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1142,
+          "label": "面板选项",
+          "en": "Panel Options",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-166"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            266.0,
+            112.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            273.33,
+            112.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 7970,
+          "label": "关闭",
+          "en": "Close",
+          "submenu": false,
+          "shortcutRef": "panels-167"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            294.0,
+            112.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 7971,
+          "label": "关闭选项卡组",
+          "en": "Close Tab Group",
+          "submenu": false,
+          "shortcutRef": "panels-168"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            18.67,
+            6.0,
+            55.33,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            27.33,
+            54.67,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            18.67,
+            48.0,
+            48.67,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            2.0,
+            67.33,
+            112.0,
+            0.67
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            19.33,
+            75.33,
+            78.67,
+            12.0
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            2.0,
+            95.33,
+            112.0,
+            0.67
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            19.33,
+            103.33,
+            54.67,
+            12.0
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            19.33,
+            124.0,
+            54.67,
+            11.33
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            19.33,
+            145.33,
+            54.67,
+            11.33
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            2.0,
+            164.0,
+            112.0,
+            1.33
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            19.33,
+            173.33,
+            54.67,
+            11.33
+          ]
+        },
+        {
+          "index": 11,
+          "rect": [
+            2.0,
+            192.0,
+            112.0,
+            1.33
+          ]
+        },
+        {
+          "index": 12,
+          "rect": [
+            19.33,
+            200.67,
+            72.0,
+            12.0
+          ]
+        },
+        {
+          "index": 13,
+          "rect": [
+            19.33,
+            222.0,
+            72.0,
+            11.33
+          ]
+        },
+        {
+          "index": 14,
+          "rect": [
+            2.0,
+            241.33,
+            112.0,
+            0.67
+          ]
+        },
+        {
+          "index": 15,
+          "rect": [
+            19.33,
+            250.0,
+            54.67,
+            11.33
+          ]
+        },
+        {
+          "index": 16,
+          "rect": [
+            2.0,
+            269.33,
+            112.0,
+            0.67
+          ]
+        },
+        {
+          "index": 17,
+          "rect": [
+            19.33,
+            278.0,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 18,
+          "rect": [
+            19.33,
+            298.0,
+            72.67,
+            11.33
+          ]
+        }
+      ],
+      "case": "PS-PATHS-005",
+      "screenshot": "popup-paths.png",
+      "originPx": [
+        3665,
+        936
+      ],
+      "frequentColors": [
+        "#F0F0F0",
+        "#6D6D6D",
+        "#C0C0C0",
+        "#A0A0A0",
+        "#000000",
+        "#B1DBF0"
       ]
     }
   ],
