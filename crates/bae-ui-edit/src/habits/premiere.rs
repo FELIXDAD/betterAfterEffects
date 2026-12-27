@@ -144,7 +144,6 @@ pub static PREMIERE: Habits = Habits {
         // (The menu bar has one line for both.)
         ("clip_link_or_not", ("edit.link", "")),
         ("clip_unlink", ("edit.link", r#"{"on":false}"#)),
-        ("clip_nest", ("edit.nest", "")),
         ("sequence_close_gap", ("edit.close_gap", "")),
         (
             "sequence_go_to_gap_next_in_sequence",

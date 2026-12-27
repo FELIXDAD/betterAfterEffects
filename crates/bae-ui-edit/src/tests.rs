@@ -1211,6 +1211,8 @@ fn dialogs_do_what_they_say() {
         [3840, 2160]
     );
     assert_eq!(b.dialog("pr.new_sequence", &[("name", text("  "))]), None);
+}
+
 /// A click on a gap selects it, and Delete closes it as far as the other tracks have room; behind
 /// the last clip there is none.
 #[test]
