@@ -125,97 +125,116 @@
     {
       "label": "动作集",
       "rect": [104.0, 76.67, 298.67, 21.33],
-      "value": "默认动作集，蓝框"
+      "value": "默认动作集，蓝框",
+      "english": "Set"
     },
     {
       "label": "动作",
       "rect": [104.0, 108.0, 298.67, 21.33],
-      "value": "不透明度 60（所选项目）"
+      "value": "不透明度 60（所选项目）",
+      "english": "Action"
     },
     {
       "label": "源",
       "rect": [58.0, 158.67, 77.33, 21.33],
-      "value": "文件夹"
+      "value": "文件夹",
+      "english": "Source"
     },
     {
       "label": "源 · 选取…",
       "rect": [32.0, 190.0, 88.67, 21.33],
-      "value": "可用，未点"
+      "value": "可用，未点",
+      "english": "Choose source"
     },
     {
       "label": "忽略动作的打开命令",
       "rect": [33.33, 222.0, 12.0, 12.0],
-      "value": "未选"
+      "value": "未选",
+      "english": "Override Action Open Commands"
     },
     {
       "label": "包含所有子目录",
       "rect": [33.33, 246.67, 12.0, 12.0],
-      "value": "未选"
+      "value": "未选",
+      "english": "Include All Subfolders"
     },
     {
       "label": "将对象放置在同一文档中",
       "rect": [33.33, 272.0, 12.0, 12.0],
-      "value": "未选"
+      "value": "未选",
+      "english": "Place Objects in Same Document"
     },
     {
       "label": "目标",
       "rect": [71.33, 316.0, 103.33, 21.33],
-      "value": "无"
+      "value": "无",
+      "english": "Destination"
     },
     {
       "label": "存储 · 选取",
       "rect": [32.0, 346.67, 88.67, 21.33],
-      "value": "灰显"
+      "value": "灰显",
+      "english": "Choose save destination"
     },
     {
       "label": "忽略动作的存储命令",
       "rect": [33.33, 378.67, 12.0, 12.0],
-      "value": "未选，灰显"
+      "value": "未选，灰显",
+      "english": "Override Action Save Commands"
     },
     {
       "label": "导出 · 选取",
       "rect": [32.0, 402.67, 88.67, 21.33],
-      "value": "灰显"
+      "value": "灰显",
+      "english": "Choose export destination"
     },
     {
       "label": "忽略动作的导出命令",
       "rect": [33.33, 434.67, 12.0, 12.0],
-      "value": "未选，可用"
+      "value": "未选，可用",
+      "english": "Override Action Export Commands"
     },
     {
       "label": "文件 + 编号",
       "rect": [278.0, 374.0, 12.67, 12.67],
-      "value": "已选，灰显"
+      "value": "已选，灰显",
+      "english": "File + Number"
     },
     {
       "label": "文件 + 数据组名称",
       "rect": [278.0, 398.67, 13.33, 13.33],
-      "value": "未选，灰显"
+      "value": "未选，灰显",
+      "english": "File + Data Set Name"
     },
     {
       "label": "数据组名称",
       "rect": [278.0, 424.0, 13.33, 13.33],
-      "value": "未选，灰显"
+      "value": "未选，灰显",
+      "english": "Data Set Name"
     },
     {
       "label": "错误",
       "rect": [71.33, 478.67, 142.0, 21.33],
-      "value": "出错时停止"
+      "value": "出错时停止",
+      "english": "Errors"
     },
     {
       "label": "存储为…",
       "rect": [32.0, 510.0, 101.33, 21.33],
-      "value": "灰显"
+      "value": "灰显",
+      "english": "Save As..."
     },
     {
       "label": "确定",
       "rect": [251.33, 568.0, 92.67, 26.0],
-      "value": "粗框"
+      "value": "粗框",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [348.0, 568.0, 92.67, 26.0],
-      "value": "可用"
+      "value": "可用",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -246,5 +265,6 @@
       "result": "对话框关闭，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

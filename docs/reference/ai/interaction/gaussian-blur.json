@@ -56,32 +56,38 @@
     {
       "label": "滑轨",
       "rect": [82.0, 56.0, 101.33, 12.67],
-      "value": "蓝色圆钮约在中点"
+      "value": "蓝色圆钮约在中点",
+      "english": "Slider track"
     },
     {
       "label": "半径",
       "rect": [194.67, 52.0, 64.67, 21.33],
-      "value": "10"
+      "value": "10",
+      "english": "Radius"
     },
     {
       "label": "单位",
       "rect": [263.33, 57.33, 24.67, 12.0],
-      "value": "像素"
+      "value": "像素",
+      "english": "Units"
     },
     {
       "label": "预览",
       "rect": [23.33, 101.33, 12.0, 12.0],
-      "value": "开"
+      "value": "开",
+      "english": "Preview"
     },
     {
       "label": "确定",
       "rect": [99.33, 95.33, 92.0, 26.0],
-      "value": "粗描边"
+      "value": "粗描边",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [196.0, 95.33, 92.67, 26.0],
-      "value": "细描边"
+      "value": "细描边",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -112,5 +118,6 @@
       "result": "对话框关闭，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

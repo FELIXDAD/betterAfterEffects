@@ -74,42 +74,50 @@
     {
       "label": "对象",
       "rect": [33.33, 78.0, 12.0, 12.0],
-      "value": "未选，灰显"
+      "value": "未选，灰显",
+      "english": "Object"
     },
     {
       "label": "填充",
       "rect": [33.33, 102.67, 12.0, 12.0],
-      "value": "已选，蓝色"
+      "value": "已选，蓝色",
+      "english": "Fill"
     },
     {
       "label": "描边",
       "rect": [33.33, 128.0, 12.0, 12.0],
-      "value": "已选"
+      "value": "已选",
+      "english": "Stroke"
     },
     {
       "label": "渐变网格",
       "rect": [33.33, 198.0, 12.67, 12.67],
-      "value": "未选，灰显"
+      "value": "未选，灰显",
+      "english": "Gradient Mesh"
     },
     {
       "label": "指定",
       "rect": [33.33, 226.0, 12.67, 12.67],
-      "value": "未选，灰显"
+      "value": "未选，灰显",
+      "english": "Specify"
     },
     {
       "label": "对象数",
       "rect": [109.33, 222.0, 65.33, 21.33],
-      "value": "255，灰显"
+      "value": "255，灰显",
+      "english": "Objects"
     },
     {
       "label": "确定",
       "rect": [25.33, 280.0, 92.67, 26.0],
-      "value": "粗框"
+      "value": "粗框",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [122.0, 280.0, 92.67, 26.0],
-      "value": "可用"
+      "value": "可用",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -147,5 +155,6 @@
       "result": "没看到窗口。选中的仍是四锚点矩形，文档仍有 9 条路径。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

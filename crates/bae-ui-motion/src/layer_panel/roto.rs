@@ -125,7 +125,17 @@ pub(crate) struct Brush {
     /// Cmd/Ctrl-drag (AE): the brush size, from this centre.
     sizing: Option<egui::Pos2>,
     message: String,
+    /// Why a press just now drew nothing, and until when that is shown.
+    refused: Option<(String, f64)>,
+    /// The strokes the picture does not show yet, and when the first was let go.
+    drying: Vec<StrokeInput>,
+    dried_from: f64,
 }
+
+/// How long the reason of a press that drew nothing stays.
+const REFUSED_SECONDS: f64 = 5.0;
+/// How long the matte may take before the panel says that it computes.
+const QUIET_SECONDS: f64 = 0.25;
 impl Brush {
     /// Open the matte on first viewing a layer (including a reopened
     /// frozen one). Leave an explicit View popup choice alone afterwards.
@@ -134,6 +144,7 @@ impl Brush {
         if changed {
             self.shown_effect = effect.cloned();
             self.message.clear();
+            self.refused = None;
             self.pending_base = None;
             self.dragging = None;
             self.menu_span = None;
@@ -141,14 +152,27 @@ impl Brush {
         }
         changed || roto_tool
     }
+    /// Why the last press drew nothing.
+    #[cfg(test)]
+    pub fn refused(&self) -> Option<&str> {
+        self.refused.as_ref().map(|(why, _)| why.as_str())
+    }
     pub fn cancel_stroke(&mut self) {
         self.stroke = None;
         self.ring = None;
         self.sizing = None;
     }
-    pub fn cursor(&self, ui: &Ui, area: Rect, view: &View, min: DVec2) {
+    /// The ink of the strokes, the brush's ring, and what the panel has to say
+    /// over the picture. `ready`: the picture shows the project as it is now,
+    /// so it has all the strokes in it.
+    pub fn cursor(&mut self, ui: &Ui, area: Rect, view: &View, min: DVec2, ready: bool) {
         let painter = ui.painter_at(area);
-        if let Some(s) = &self.stroke {
+        let now = ui.input(|i| i.time);
+        // (The command of a stroke runs after the frame it ended in.)
+        if ready && now > self.dried_from {
+            self.drying.clear();
+        }
+        for s in self.drying.iter().chain(&self.stroke) {
             let c = ink(s.tool, s.background);
             let r = (s.radius as f32 * view.scale).max(1.);
             let mut last = None;
@@ -160,6 +184,17 @@ impl Brush {
                 painter.circle_filled(p, r, c);
                 last = Some(p);
             }
+        }
+        let slow = !self.drying.is_empty() && now - self.dried_from > QUIET_SECONDS;
+        if !self.drying.is_empty() {
+            ui.ctx().request_repaint();
+        }
+        self.refused.take_if(|(_, until)| now > *until);
+        let says = self.refused.as_ref().map(|(why, _)| why.as_str());
+        if let Some(text) = says.or(slow.then(|| tr("Computing the matte…"))) {
+            banner(&painter, area, text);
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(200));
         }
         if let Some((p, r, c)) = self.ring {
             painter.circle_stroke(p, r, Stroke::new(1.5, c));
@@ -199,13 +234,24 @@ impl Brush {
                 .iter()
                 .any(|s| s.contains(layer.layer_time))
         });
-        if let Some(reason) = locked.or_else(|| {
-            ((bg || refine) && (!has_base || new_base)).then_some("Mark foreground first")
-        }) {
+        self.drying
+            .retain(|s| s.layer == layer.path && s.time == layer.layer_time);
+        let refused = cannot_edit(cx, layer)
+            .or_else(|| locked.map(|reason| tr(reason).to_owned()))
+            .or_else(|| {
+                let first = (bg || refine) && (!has_base || new_base);
+                first.then(|| tr(foreground_first(bg)).to_owned())
+            });
+        if let Some(reason) = refused {
             self.cancel_stroke();
             let resp = ui.interact(area, ui.id().with("roto_blocked"), Sense::click_and_drag());
+            // A hover text comes late, and not at all to who draws at once.
+            if resp.is_pointer_button_down_on() {
+                let until = ui.input(|i| i.time) + REFUSED_SECONDS;
+                self.refused = Some((reason.clone(), until));
+            }
             resp.on_hover_cursor(egui::CursorIcon::NotAllowed)
-                .on_hover_text(tr(reason));
+                .on_hover_text(reason);
             return;
         }
         if self
@@ -237,6 +283,7 @@ impl Brush {
                 }),
             );
         if response.is_pointer_button_down_on() {
+            self.refused = None;
             self.stop();
             common::session(cx.resources).lock().stop();
         }
@@ -286,9 +333,13 @@ impl Brush {
         let Some(s) = self.stroke.as_mut() else {
             return;
         };
-        if let Some(p) = response.interact_pointer_pos() {
-            let last = !ui.input(|i| i.pointer.primary_down());
-            add_point(&mut s.points, loc(p), s.radius, last);
+        for p in bae_ui::clicks::passed(ui.ctx(), egui::PointerButton::Primary) {
+            add_point(&mut s.points, loc(p), s.radius, false);
+        }
+        if let Some(p) = response.interact_pointer_pos()
+            && !ui.input(|i| i.pointer.primary_down())
+        {
+            add_point(&mut s.points, loc(p), s.radius, true);
         }
         if ui.input(|i| i.pointer.primary_down()) {
             self.run = None;
@@ -306,9 +357,55 @@ impl Brush {
                 self.view.xray = true;
             }
             self.pending_base = None;
-            self.stroke = None;
+            if self.drying.is_empty() {
+                self.dried_from = ui.input(|i| i.time);
+            }
+            self.drying.extend(self.stroke.take());
+            ui.ctx().request_repaint();
         }
     }
+}
+
+/// Why nothing can be drawn on `layer`, whatever its matte is like.
+fn cannot_edit(cx: &PanelContext<'_>, layer: &EvaluatedLayer) -> Option<String> {
+    use bae_ui::read_only::{LAYER_LOCKED, READ_ONLY};
+    if bae_ui::ProjectReadOnly::of(cx.resources) {
+        return Some(tr(READ_ONLY).to_owned());
+    }
+    if query::is_locked(cx.stage, &layer.path) {
+        let name = query::display_name_of(cx.stage, &layer.path);
+        return Some(tr(LAYER_LOCKED).replace("{name}", &name));
+    }
+    let shows = bae_motion::roto::bounds(cx.stage, &layer.path)
+        .is_some_and(|b| (b.lo..=b.hi).contains(&layer.layer_time));
+    (!shows).then(|| tr(OUTSIDE).to_owned())
+}
+
+const OUTSIDE: &str =
+    "The layer does not show at the current time. Move the current-time indicator onto it.";
+
+/// The first stroke must mark the subject.
+fn foreground_first(background: bool) -> &'static str {
+    if !background {
+        "Mark foreground first: draw on the subject with the Object Matte tool."
+    } else if cfg!(target_os = "macos") {
+        "Mark foreground first: draw on the subject without Option."
+    } else {
+        "Mark foreground first: draw on the subject without Alt."
+    }
+}
+
+/// A line of text over the lower edge of the picture.
+fn banner(painter: &egui::Painter, area: Rect, text: &str) {
+    let bar = Rect::from_min_max(pos2(area.left(), area.bottom() - 20.), area.max);
+    painter.rect_filled(bar, 0., Color32::from_rgb(62, 65, 109));
+    painter.text(
+        bar.left_center() + vec2(6., 0.),
+        egui::Align2::LEFT_CENTER,
+        text,
+        egui::FontId::proportional(12.),
+        Color32::WHITE,
+    );
 }
 
 fn ink(tool: Tool, background: bool) -> Color32 {

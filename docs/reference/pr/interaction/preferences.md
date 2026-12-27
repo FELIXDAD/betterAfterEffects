@@ -1,6 +1,6 @@
 # 首选项 / Preferences
 
-Premiere 26.0.2.2 · Windows 11 x64 · 简体中文 · 2026-12-27。外观实测 16 项。左栏 20 项中查看 16 页。AI 模型、云媒体下载、协作、媒体分析与转录四页本轮未进，避免触发在线或模型相关操作。读数来自本机现有配置。未改值，按 Esc 关闭。
+Premiere 26.0.2.2 · Windows 11 x64 · 简体中文 · 2026-12-27。共 24 项。查看左栏 20 项中的 16 页。AI 模型、云媒体下载、协作、媒体分析与转录未进。原有 16 条是当前配置。新增标签预设实测仅在窗口内预览，点取消退出并复核原配置。
 
 各项关联 「pr:menu/edit.preferences.general」、「pr:menu/edit.preferences.appearance」、「pr:menu/edit.preferences.audio」、「pr:menu/edit.preferences.audio-hardware」、「pr:menu/edit.preferences.auto-save」、「pr:menu/edit.preferences.color」、「pr:menu/edit.preferences.control-surface」、「pr:menu/edit.preferences.graphics」、「pr:menu/edit.preferences.labels」、「pr:menu/edit.preferences.media」、「pr:menu/edit.preferences.media-cache」、「pr:menu/edit.preferences.memory」、「pr:menu/edit.preferences.playback」、「pr:menu/edit.preferences.plugins」、「pr:menu/edit.preferences.timeline」、「pr:menu/edit.preferences.trim」。详见 [preferences.json](preferences.json)。
 
@@ -83,7 +83,7 @@ Premiere 26.0.2.2 · Windows 11 x64 · 简体中文 · 2026-12-27。外观实测
 
 上表已折算到 100%。JSON 另列每张图的字形和图标范围、分隔线及主要色值。亮笔画相邻时会合并，不能据此推算点击热区。
 
-## 标签页色样
+## 标签页原配置（已修改）
 
 本机已修改的配置。取色块内部颜色，不含灰边。首块左上角 (403.33, 74.67)。
 
@@ -105,3 +105,172 @@ Premiere 26.0.2.2 · Windows 11 x64 · 简体中文 · 2026-12-27。外观实测
 | Green | #0D5D27 | — |
 | Brown | #5D3B06 | — |
 | Yellow | #6F6619 | — |
+
+## 标签 / Labels 内置预设
+
+从编辑 › 首选项 › 标签直接打开。切换预设后逐行点色块，读拾色器的 RGB，并对照十六进制值。退出拾色器，最后点首选项的取消。原始界面配置保留在上节。坐标以窗口可见外沿左上角为原点。下文点位先给 150% 实测物理像素，〔〕内为 100% 像素。
+
+预设中的标签名可能重复。按预设内 1 至 16 的行号查找，RGB 取拾色器中 R、G、B 三个整数，另核对十六进制。素材分配读取本机选择该预设后右侧八个下拉里的勾。没有重置本机首选项，未测全新用户配置。
+
+### PR-PREFERENCES-117 标签颜色预设 / Label Color Presets
+
+「pr:menu/edit.preferences.labels」
+
+标签页打开，当前是默认（修改）。点标签颜色预设 (1086,938)〔724,625.33〕。
+
+四行依次为默认（修改）、经典、充满活力、可编辑。第一行有勾。行中心在下拉框内 y=24、60、96、132〔16、40、64、88〕。只从下拉选择。没有按旁边的重置、保存、导入或删除。
+
+本机图名为 preferences-c-lpreset.png。尺寸 300 × 156〔200 × 104〕。
+
+另见本机图 preferences-c-lorig.png。
+
+### PR-PREFERENCES-118 标签默认值 / Label Defaults
+
+「pr:menu/edit.preferences.labels」
+
+首选项仍为本机修改过的状态。点影片（音频和视频）右侧 (1085,132)〔723.33,88〕。
+
+右侧按八种素材逐行选择。影片下拉列出本页的 16 个标签，Iris 有勾。顺序与左侧色块相同。行距 36〔24〕。按 Esc 收起，没有选新值。
+
+本机图名为 preferences-c-lassign.png。尺寸 210 × 588〔140 × 392〕。
+
+### PR-PREFERENCES-119 经典的 16 个标签和素材分配
+
+「pr:menu/edit.preferences.labels」
+
+标签页处于默认（修改）。打开预设列表，点列表内 (150,60)〔100,40〕。逐个点色块中心 x=651〔434〕，第一个 y=129〔86〕，以后每行向下 54〔36〕。每次读数后按 Esc 退出拾色器。
+
+16 个色块中心与拾色器 RGB 逐项相同。第 1、9 行同名为紫色。视频的勾在第 1 行。按预设内的行号区分。
+
+本机图名为 preferences-c-lp-classic.png。尺寸 1395 × 1094〔930 × 729.33〕。
+
+另见本机图 preferences-c-menu-classic.png、preferences-c-pick-classic-01.png、preferences-c-pick-classic-02.png、preferences-c-pick-classic-03.png、preferences-c-pick-classic-04.png、preferences-c-pick-classic-05.png、preferences-c-pick-classic-06.png、preferences-c-pick-classic-07.png、preferences-c-pick-classic-08.png、preferences-c-pick-classic-09.png、preferences-c-pick-classic-10.png、preferences-c-pick-classic-11.png、preferences-c-pick-classic-12.png、preferences-c-pick-classic-13.png、preferences-c-pick-classic-14.png、preferences-c-pick-classic-15.png、preferences-c-pick-classic-16.png。
+
+| 序号 | 界面名 | R | G | B | 十六进制 | 标签默认值 |
+|---:|---|---:|---:|---:|---|---|
+| 1 | 紫色 | 166 | 144 | 224 | #A690E0 | 视频 |
+| 2 | 光圈 | 114 | 154 | 204 | #729ACC | 影片（音频和视频） |
+| 3 | 加勒比海蓝色 | 41 | 214 | 152 | #29D698 | 音频 |
+| 4 | 淡紫色 | 227 | 132 | 227 | #E384E3 | 静止图像 |
+| 5 | 天蓝色 | 47 | 191 | 222 | #2FBFDE | — |
+| 6 | 森林绿色 | 81 | 184 | 88 | #51B858 | 序列 |
+| 7 | 玫瑰红 | 247 | 111 | 164 | #F76FA4 | Adobe Dynamic Link |
+| 8 | 芒果黄色 | 237 | 166 | 59 | #EDA63B | 素材箱、字幕 |
+| 9 | 紫色 | 151 | 0 | 151 | #970097 | — |
+| 10 | 蓝色 | 60 | 60 | 255 | #3C3CFF | — |
+| 11 | 深青色 | 0 | 128 | 128 | #008080 | — |
+| 12 | 洋红色 | 231 | 50 | 231 | #E732E7 | — |
+| 13 | 棕黄色 | 206 | 193 | 149 | #CEC195 | — |
+| 14 | 绿色 | 29 | 112 | 33 | #1D7021 | — |
+| 15 | 棕色 | 139 | 69 | 19 | #8B4513 | — |
+| 16 | 黄色 | 226 | 226 | 100 | #E2E264 | — |
+
+按影片、视频、音频、静止图像、序列、动态链接、素材箱、字幕顺序，打开各下拉，按勾所在行复核。行号从 1 起，为 2、1、3、4、6、7、8、8。本机图为 preferences-c-assign-classicrows-1.png、preferences-c-assign-classicrows-2.png、preferences-c-assign-classicrows-3.png、preferences-c-assign-classicrows-4.png、preferences-c-assign-classicrows-5.png、preferences-c-assign-classicrows-6.png、preferences-c-assign-classicrows-7.png、preferences-c-assign-classicrows-8.png。
+
+### PR-PREFERENCES-120 取消并复核 经典
+
+「pr:menu/edit.preferences.labels」
+
+接上一项。点首选项的取消 (1322,1045)〔881.33,696.67〕，再从编辑菜单重开标签页，截图后再次取消。
+
+显示默认（修改）。逐像素对比左侧名称、16 个色块、右侧八类分配和当前预设文字，四区均无差异。
+
+本机图名为 preferences-c-lafter-classic.png。尺寸 1395 × 1094〔930 × 729.33〕。
+
+另见本机图 preferences-c-lbefore-classic.png、preferences-c-lcurrent-classic.png。
+
+另一次只核对八项分配，取消后重开仍一致。图为 preferences-c-lp-classicrows.png、preferences-c-lafter-classicrows.png。
+
+### PR-PREFERENCES-121 充满活力的 16 个标签和素材分配
+
+「pr:menu/edit.preferences.labels」
+
+标签页处于默认（修改）。打开预设列表，点列表内 (150,96)〔100,64〕。逐个点色块中心 x=651〔434〕，第一个 y=129〔86〕，以后每行向下 54〔36〕。每次读数后按 Esc 退出拾色器。
+
+16 个色块中心与拾色器 RGB 逐项相同。
+
+本机图名为 preferences-c-lp-vibrant.png。尺寸 1395 × 1094〔930 × 729.33〕。
+
+另见本机图 preferences-c-menu-vibrant.png、preferences-c-pick-vibrant-01.png、preferences-c-pick-vibrant-02.png、preferences-c-pick-vibrant-03.png、preferences-c-pick-vibrant-04.png、preferences-c-pick-vibrant-05.png、preferences-c-pick-vibrant-06.png、preferences-c-pick-vibrant-07.png、preferences-c-pick-vibrant-08.png、preferences-c-pick-vibrant-09.png、preferences-c-pick-vibrant-10.png、preferences-c-pick-vibrant-11.png、preferences-c-pick-vibrant-12.png、preferences-c-pick-vibrant-13.png、preferences-c-pick-vibrant-14.png、preferences-c-pick-vibrant-15.png、preferences-c-pick-vibrant-16.png。
+
+| 序号 | 界面名 | R | G | B | 十六进制 | 标签默认值 |
+|---:|---|---:|---:|---:|---|---|
+| 1 | 紫色 | 211 | 65 | 213 | #D341D5 | 视频 |
+| 2 | 蓝色 | 64 | 150 | 243 | #4096F3 | 影片（音频和视频） |
+| 3 | 绿色 | 13 | 171 | 37 | #0DAB25 | 音频 |
+| 4 | 粉红色 | 252 | 124 | 173 | #FC7CAD | 静止图像 |
+| 5 | 深蓝色 | 0 | 78 | 166 | #004EA6 | — |
+| 6 | 深绿色 | 0 | 95 | 15 | #005F0F | 序列 |
+| 7 | 深粉色 | 209 | 43 | 114 | #D12B72 | Adobe Dynamic Link |
+| 8 | 橙色 | 249 | 137 | 23 | #F98917 | 素材箱、字幕 |
+| 9 | 深紫色 | 146 | 0 | 147 | #920093 | — |
+| 10 | 灰色 | 176 | 176 | 176 | #B0B0B0 | — |
+| 11 | 红色 | 238 | 67 | 49 | #EE4331 | — |
+| 12 | 深黄色 | 180 | 144 | 0 | #B49000 | — |
+| 13 | 深灰色 | 75 | 75 | 75 | #4B4B4B | — |
+| 14 | 深红色 | 167 | 0 | 0 | #A70000 | — |
+| 15 | 深橙色 | 186 | 82 | 0 | #BA5200 | — |
+| 16 | 黄色 | 247 | 216 | 4 | #F7D804 | — |
+
+按影片、视频、音频、静止图像、序列、动态链接、素材箱、字幕顺序，打开各下拉，按勾所在行复核。行号从 1 起，为 2、1、3、4、6、7、8、8。本机图为 preferences-c-assign-vibrant-1.png、preferences-c-assign-vibrant-2.png、preferences-c-assign-vibrant-3.png、preferences-c-assign-vibrant-4.png、preferences-c-assign-vibrant-5.png、preferences-c-assign-vibrant-6.png、preferences-c-assign-vibrant-7.png、preferences-c-assign-vibrant-8.png。
+
+### PR-PREFERENCES-122 取消并复核 充满活力
+
+「pr:menu/edit.preferences.labels」
+
+接上一项。点首选项的取消 (1322,1045)〔881.33,696.67〕，再从编辑菜单重开标签页，截图后再次取消。
+
+显示默认（修改）。逐像素对比左侧名称、16 个色块、右侧八类分配和当前预设文字，四区均无差异。
+
+本机图名为 preferences-c-lafter-vibrant.png。尺寸 1395 × 1094〔930 × 729.33〕。
+
+另见本机图 preferences-c-lbefore-vibrant.png、preferences-c-lcurrent-vibrant.png。
+
+### PR-PREFERENCES-123 可编辑的 16 个标签和素材分配
+
+「pr:menu/edit.preferences.labels」
+
+标签页处于默认（修改）。打开预设列表，点列表内 (150,132)〔100,88〕。逐个点色块中心 x=651〔434〕，第一个 y=129〔86〕，以后每行向下 54〔36〕。每次读数后按 Esc 退出拾色器。
+
+16 个色块中心与拾色器 RGB 逐项相同。第 4、6 行都叫字幕，且与第 3 行 GFX 同色。字幕类别的勾在第 6 行。影片和视频都勾第 1 行。第 8、15 行也同色。
+
+本机图名为 preferences-c-lp-editable.png。尺寸 1395 × 1094〔930 × 729.33〕。
+
+另见本机图 preferences-c-menu-editable.png、preferences-c-pick-editable-01.png、preferences-c-pick-editable-02.png、preferences-c-pick-editable-03.png、preferences-c-pick-editable-04.png、preferences-c-pick-editable-05.png、preferences-c-pick-editable-06.png、preferences-c-pick-editable-07.png、preferences-c-pick-editable-08.png、preferences-c-pick-editable-09.png、preferences-c-pick-editable-10.png、preferences-c-pick-editable-11.png、preferences-c-pick-editable-12.png、preferences-c-pick-editable-13.png、preferences-c-pick-editable-14.png、preferences-c-pick-editable-15.png、preferences-c-pick-editable-16.png。
+
+| 序号 | 界面名 | R | G | B | 十六进制 | 标签默认值 |
+|---:|---|---:|---:|---:|---|---|
+| 1 | 视频 | 163 | 145 | 219 | #A391DB | 影片（音频和视频）、视频 |
+| 2 | 音频/对话 | 123 | 153 | 200 | #7B99C8 | 音频 |
+| 3 | GFX | 70 | 185 | 20 | #46B914 | 静止图像 |
+| 4 | 字幕 | 70 | 185 | 20 | #46B914 | — |
+| 5 | 素材库视频片段 | 9 | 195 | 182 | #09C3B6 | — |
+| 6 | 字幕 | 70 | 185 | 20 | #46B914 | 字幕 |
+| 7 | Dynamic Link | 183 | 192 | 53 | #B7C035 | Adobe Dynamic Link |
+| 8 | VFX | 194 | 54 | 196 | #C236C4 | — |
+| 9 | 序列 | 195 | 172 | 86 | #C3AC56 | 序列 |
+| 10 | SFX | 206 | 209 | 41 | #CED129 | — |
+| 11 | ADR | 236 | 164 | 30 | #ECA41E | — |
+| 12 | 音乐 | 74 | 103 | 214 | #4A67D6 | — |
+| 13 | 分数 | 242 | 133 | 133 | #F28585 | — |
+| 14 | 混合 - 立体声 | 1 | 193 | 129 | #01C181 | — |
+| 15 | 混合 - 5.1 | 194 | 54 | 196 | #C236C4 | — |
+| 16 | 素材箱 | 150 | 169 | 213 | #96A9D5 | 素材箱 |
+
+按影片、视频、音频、静止图像、序列、动态链接、素材箱、字幕顺序，打开各下拉，按勾所在行复核。行号从 1 起，为 1、1、2、3、9、7、16、6。本机图为 preferences-c-assign-editable-1.png、preferences-c-assign-editable-2.png、preferences-c-assign-editable-3.png、preferences-c-assign-editable-4.png、preferences-c-assign-editable-5.png、preferences-c-assign-editable-6.png、preferences-c-assign-editable-7.png、preferences-c-assign-editable-8.png。
+
+### PR-PREFERENCES-124 取消并复核 可编辑
+
+「pr:menu/edit.preferences.labels」
+
+接上一项。点首选项的取消 (1322,1045)〔881.33,696.67〕，再从编辑菜单重开标签页，截图后再次取消。
+
+显示默认（修改）。逐像素对比左侧名称、16 个色块、右侧八类分配和当前预设文字，四区均无差异。
+
+本机图名为 preferences-c-lafter-editable.png。尺寸 1395 × 1094〔930 × 729.33〕。
+
+另见本机图 preferences-c-lbefore-editable.png、preferences-c-lcurrent-editable.png。
+
+## 预设与原配置的边界
+
+切到经典或可编辑后，再打开颜色预设列表，首行仍为默认（修改）。图为 preferences-c-listafter-classicrows.png、preferences-c-listafter-editable.png。只读到三套可直接选择的内置预设。此下拉未提供另一份未修改的默认项。PR-PREFERENCES-109 的色样只描述本机原配置。

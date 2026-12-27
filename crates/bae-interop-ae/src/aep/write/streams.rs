@@ -347,6 +347,19 @@ impl Chunks {
         }
         prop
     }
+    /// The stream of the source that is shown in place of a layer's own: none is.
+    /// `base`: the ticks in a second of the layer's.
+    pub(in crate::aep) fn no_source(base: u32) -> Self {
+        let timing = Timing {
+            base,
+            start: 0.,
+            stretch: 100.,
+        };
+        let mut stream = Self::split(timing, &[], None);
+        // As AE 26.2.1 has it (`tdsb`).
+        stream.0[11] = 3;
+        stream
+    }
     /// A path's keys (their values are the `omks` shapes): 64 bytes each,
     /// laid out as one-dimensional keys 8 bytes further on, as AE writes
     /// them. AE never finishes reading 16-byte path keys (#1087).

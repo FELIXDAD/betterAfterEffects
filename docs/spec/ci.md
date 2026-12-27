@@ -6,7 +6,7 @@
 
 | 检查名（GitHub check run 的 `name`） | 工作流 | 什么时候跑 |
 |---|---|---|
-| `fast / Windows x64`（macOS 只在 full 里跑） | `.github/workflows/ci-fast.yml` | PR 的 opened、synchronize（推送、update-branch）、reopened。加标签不触发 |
+| `fast / Windows x64`（macOS 只在 full 里跑） | `.github/workflows/ci-fast.yml` | PR 的 opened、synchronize（推送、update-branch）、reopened、ready_for_review（草稿转正）。草稿不跑，加标签不触发 |
 | `full / macOS arm64`、`full / Windows x64` | `.github/workflows/ci.yml` | 推送到 dev、main 或 `v*` 标签，或手动运行完整检查 |
 | `package / macOS arm64`、`package / Windows x64` | `.github/workflows/ci.yml` | 手动运行并选择 `packages_only`，或推送 `v*` 标签（标签打在全量通过的提交上，不再跑一遍测试）。生成 DMG 与 Windows ZIP |
 | `window / paste_keys`、`window / press_keys`、`window / use_mouse` | `.github/workflows/ci.yml` | 出安装包的那两种运行，安装包编好以后。拿包里的 `bae.exe` 开真窗口，真的按键、真的用鼠标（`tools/windows/README.md`）：粘贴，最常用的 25 个快捷键，最常用的 23 件鼠标操作。三台机器同时跑，约 10 分钟 |

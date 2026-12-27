@@ -22,6 +22,12 @@ pub fn register(pairs: &[(&'static str, &'static str)]) {
     bae_i18n::register(pairs);
 }
 
+/// [`bae_i18n::register_base`].
+pub fn register_base(pairs: impl IntoIterator<Item = (&'static str, &'static str)>) {
+    with_shell_strings();
+    bae_i18n::register_base(pairs);
+}
+
 /// [`bae_i18n::tr`].
 pub fn tr(en: &str) -> &str {
     if lang() == Lang::En {

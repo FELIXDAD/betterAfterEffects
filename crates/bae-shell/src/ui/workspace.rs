@@ -77,6 +77,30 @@ fn notice_hover_id() -> egui::Id {
 
 /// The About window's version line: [`bae_platform::version_line`] with the
 /// build kind translated (the line itself stays English for logs).
+/// The program as its windows call it: a package to try says so, and of which day it is.
+pub fn program_name() -> String {
+    let name = bae_platform::product().name;
+    match bae_platform::trial() {
+        Some(day) => tr("{name} Trial {day}")
+            .replace("{name}", name)
+            .replace("{day}", day),
+        None => name.to_owned(),
+    }
+}
+
+/// What it is for, in a line.
+pub fn about() -> &'static str {
+    use bae_platform::{BAI, BPR, BPS};
+    let product = bae_platform::product();
+    let text = [
+        (&BAI, "GPU-first vector drawing."),
+        (&BPR, "GPU-first video editing."),
+        (&BPS, "GPU-first painting and photo editing."),
+    ];
+    let text = text.into_iter().find(|(of, _)| *of == product);
+    tr(text.map_or("GPU-first motion graphics and compositing.", |(_, t)| t))
+}
+
 fn about_version() -> String {
     let build = if cfg!(debug_assertions) {
         tr("debug")
@@ -1053,9 +1077,9 @@ impl Workspace {
                 .collapsible(false)
                 .resizable(false)
                 .show(ui.ctx(), |ui| {
-                    ui.heading(bae_platform::product().name);
+                    ui.heading(program_name());
                     ui.label(about_version());
-                    ui.label(tr("GPU-first motion graphics and compositing."));
+                    ui.label(about());
                     ui.label(tr("License: {license}").replace("{license}", "Apache-2.0"));
                 });
             self.show_about = open;

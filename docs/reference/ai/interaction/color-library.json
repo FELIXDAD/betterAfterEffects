@@ -44,21 +44,25 @@
       "controls": [
         {
           "label": "库",
+          "english": "Library",
           "value": "小网格与下拉箭头",
           "rect": [61.33, 84.0, 20.67, 12.0]
         },
         {
           "label": "当前值",
+          "english": "Current value",
           "value": "无",
           "rect": [90.67, 84.0, 15.33, 12.0]
         },
         {
           "label": "确定",
+          "english": "OK",
           "value": "粗框",
           "rect": [65.33, 124.0, 92.67, 26.0]
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "value": "可用",
           "rect": [162.0, 124.0, 92.67, 26.0]
         }
@@ -163,126 +167,151 @@
       "controls": [
         {
           "label": "原色",
+          "english": "Original colors",
           "value": "红色",
           "rect": [27.33, 52.0, 21.33, 21.33]
         },
         {
           "label": "颜色条",
+          "english": "Color bar",
           "value": "一枚红色色块，右端下拉",
           "rect": [58.0, 50.0, 380.67, 26.0]
         },
         {
           "label": "组名",
+          "english": "Group Name",
           "value": "图稿颜色",
           "rect": [448.0, 50.67, 98.0, 21.33]
         },
         {
           "label": "重置",
+          "english": "Reset",
           "value": "可用",
           "rect": [549.33, 50.67, 72.0, 21.33]
         },
         {
           "label": "组操作",
+          "english": "Group actions",
           "value": "三个图形按钮，中间亮",
           "rect": [631.33, 56.67, 61.33, 13.33]
         },
         {
           "label": "编辑 / 指定",
+          "english": "Edit / Assign",
           "value": "指定选中",
           "rect": [186.0, 86.0, 93.33, 21.33]
         },
         {
           "label": "预设",
+          "english": "Preset",
           "value": "自定",
           "rect": [101.33, 124.0, 121.33, 21.33]
         },
         {
           "label": "预设选项",
+          "english": "Preset options",
           "value": "列表按钮",
           "rect": [232.0, 126.67, 16.67, 16.67]
         },
         {
           "label": "颜色数",
+          "english": "Number of colors",
           "value": "自动",
           "rect": [335.33, 124.0, 88.0, 21.33]
         },
         {
           "label": "当前颜色 / 新建",
+          "english": "Current Colors / New",
           "value": "1 行，已选",
           "rect": [42.0, 184.0, 381.33, 188.0]
         },
         {
           "label": "列表菜单",
+          "english": "List menu",
           "value": "三横线",
           "rect": [405.33, 170.0, 12.0, 8.0]
         },
         {
           "label": "行操作",
+          "english": "Row actions",
           "value": "左四右三",
           "rect": [47.33, 383.33, 371.33, 16.0]
         },
         {
           "label": "色板组",
+          "english": "Swatch groups",
           "value": "两组均收起",
           "rect": [448.0, 104.0, 250.67, 414.0]
         },
         {
           "label": "侧栏箭头",
+          "english": "Sidebar arrow",
           "value": "向左",
           "rect": [707.33, 334.0, 8.0, 12.67]
         },
         {
           "label": "当前颜色",
+          "english": "Current color",
           "value": "红色",
           "rect": [27.33, 428.0, 30.0, 30.0]
         },
         {
           "label": "H",
+          "english": "H",
           "value": "6.49°",
           "rect": [202.0, 428.0, 50.0, 21.33]
         },
         {
           "label": "S",
+          "english": "S",
           "value": "84.09%",
           "rect": [202.0, 460.67, 50.0, 21.33]
         },
         {
           "label": "B",
+          "english": "B",
           "value": "86.27%",
           "rect": [202.0, 494.0, 50.0, 21.33]
         },
         {
           "label": "颜色模式菜单",
+          "english": "Color mode menu",
           "value": "三横线",
           "rect": [281.33, 434.67, 12.0, 8.0]
         },
         {
           "label": "限制色库",
+          "english": "Limit to color library",
           "value": "无",
           "rect": [412.0, 433.33, 21.33, 12.67]
         },
         {
           "label": "启动时打开高级对话框",
+          "english": "Open Advanced Dialog on Startup",
           "value": "未选",
           "rect": [28.0, 550.67, 12.0, 12.0]
         },
         {
           "label": "图稿重新着色",
+          "english": "Recolor Artwork",
           "value": "已选",
           "rect": [28.0, 570.67, 12.0, 12.0]
         },
         {
           "label": "生成式重新着色",
+          "english": "Generative Recolor",
           "value": "未点",
           "rect": [27.33, 604.67, 111.33, 26.67]
         },
         {
           "label": "确定",
+          "english": "OK",
           "value": "蓝底",
           "rect": [509.33, 604.67, 92.0, 26.67]
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "value": "可用",
           "rect": [606.0, 604.67, 92.67, 26.67]
         }
@@ -320,5 +349,6 @@
       "result": "回到文档，窗口关闭。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和控件读数来自简体中文版。"
 }

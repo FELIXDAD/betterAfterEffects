@@ -17,6 +17,8 @@ use crate::query::{self, ColorMode, Layer, LayerKind, PhotoInfo};
 use crate::stack::{self, Stroke};
 use crate::tiles::{self, SIDE};
 
+pub mod steps;
+
 const SIDE_: usize = SIDE as usize;
 const PIXELS: usize = SIDE_ * SIDE_;
 
@@ -153,6 +155,15 @@ impl Plan {
         self.layers.iter_mut().any(|n| n.put(of, &tiles))
     }
 
+    /// The values of a channel less one; 0: as many as one likes ([`blend::blend`]).
+    pub fn levels(&self) -> f32 {
+        match self.info.depth {
+            32 => 0.0,
+            16 => 65535.0,
+            _ => 255.0,
+        }
+    }
+
     pub fn lacks(&self) -> &[Lack] {
         &self.lacks
     }
@@ -177,11 +188,7 @@ impl Plan {
             blocks,
             lacks: Lacks::default(),
             info: &self.info,
-            levels: match self.info.depth {
-                32 => 0.0,
-                16 => 65535.0,
-                _ => 255.0,
-            },
+            levels: self.levels(),
         };
         let mut out = vec![[0.0; 4]; PIXELS];
         self.layers.iter().for_each(|n| draw.node(n, &mut out));
@@ -349,28 +356,26 @@ fn node(stage: &Stage, info: &PhotoInfo, layer: Layer, lacks: &mut Vec<Lack>) ->
     })
 }
 
-impl Placed {
-    /// The tiles of it that are in the picture's tile that begins at `from`, and where.
-    fn parts(&self, from: [i32; 2]) -> impl Iterator<Item = ([i32; 2], [i32; 2])> + use<> {
-        let side = i32::from(SIDE);
-        let at = self.at;
-        let first = [0, 1].map(|i| (from[i] - at[i]).div_euclid(side));
-        let more = [0, 1].map(|i| i32::from((from[i] - at[i]).rem_euclid(side) != 0));
-        (0..=more[1]).flat_map(move |y| {
-            (0..=more[0]).map(move |x| {
-                let tile = [first[0] + x, first[1] + y];
-                let corner = [0, 1].map(|i| tile[i] * side + at[i] - from[i]);
-                (tile, corner)
-            })
+/// The tiles of what begins at `at` that are in the picture's tile that begins at `from`, and
+/// where.
+fn parts(at: [i32; 2], from: [i32; 2]) -> impl Iterator<Item = ([i32; 2], [i32; 2])> {
+    let side = i32::from(SIDE);
+    let first = [0, 1].map(|i| (from[i] - at[i]).div_euclid(side));
+    let more = [0, 1].map(|i| i32::from((from[i] - at[i]).rem_euclid(side) != 0));
+    (0..=more[1]).flat_map(move |y| {
+        (0..=more[0]).map(move |x| {
+            let tile = [first[0] + x, first[1] + y];
+            let corner = [0, 1].map(|i| tile[i] * side + at[i] - from[i]);
+            (tile, corner)
         })
-    }
+    })
 }
 
 impl Placed {
     /// Whether anything is there.
     fn stamp(&self, from: [i32; 2], to: &mut rustc_hash::FxHasher) -> bool {
         let mut some = false;
-        for (tile, corner) in self.parts(from) {
+        for (tile, corner) in parts(self.at, from) {
             for part in self.tiles.stack(tile) {
                 (tile, corner).hash(to);
                 match part.content {
@@ -593,7 +598,7 @@ impl Draw<'_> {
         blends: &Blends,
         out: &mut [Pixel],
     ) {
-        for (tile, corner) in placed.parts(self.at) {
+        for (tile, corner) in parts(placed.at, self.at) {
             let Some(bytes) = laid(&placed.tiles, tile, true, self.blocks, &mut self.lacks) else {
                 continue;
             };
@@ -620,7 +625,7 @@ impl Draw<'_> {
 
     fn pixels(&mut self, placed: &Placed) -> Vec<Pixel> {
         let mut out = vec![[0.0; 4]; PIXELS];
-        for (tile, corner) in placed.parts(self.at) {
+        for (tile, corner) in parts(placed.at, self.at) {
             let Some(bytes) = laid(&placed.tiles, tile, true, self.blocks, &mut self.lacks) else {
                 continue;
             };
@@ -641,7 +646,7 @@ impl Draw<'_> {
     fn mask(&mut self, mask: &Mask) -> Vec<f32> {
         let mut out = vec![mask.outside; PIXELS];
         if let Some(placed) = &mask.pixels {
-            for (tile, corner) in placed.parts(self.at) {
+            for (tile, corner) in parts(placed.at, self.at) {
                 let Some(bytes) = laid(&placed.tiles, tile, false, self.blocks, &mut self.lacks)
                 else {
                     continue;

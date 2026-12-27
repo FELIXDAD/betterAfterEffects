@@ -12,7 +12,7 @@
   "panel": "倾斜",
   "english": "Shear",
   "method": "坐标和尺寸均为系统缩放 100% 的 px，由实测物理像素除以 1.5，保留至多两位小数。矩形为左、上、宽、高。以各截图左上角为原点。画布缩放不影响界面读数。",
-  "status": "已测打开、初始界面和 Esc 退出。尚未测试输入边界、快捷键焦点、确认后的结果和撤销。",
+  "status": "已测菜单打开、初始界面和 Esc 退出。另列工具双击进入同名窗口时的失焦读数。菜单入口未重复输入，尚未测确认和撤销。",
   "states": {
     "normal": {
       "label": "打开",
@@ -86,67 +86,104 @@
     {
       "label": "倾斜角度盘",
       "rect": [107.33, 52.0, 34.67, 34.67],
-      "value": "向右"
+      "value": "向右",
+      "english": "Shear angle dial"
     },
     {
       "label": "倾斜角度",
       "rect": [148.0, 60.0, 58.67, 20.0],
-      "value": "0°，全选"
+      "value": "0°，全选",
+      "english": "Shear Angle",
+      "doubleClickTest": {
+        "record": "transform-tool-options.md",
+        "cases": [
+          "AI-TRANSFORMFIELDS-019",
+          "AI-TRANSFORMFIELDS-020"
+        ],
+        "afterPositive": "360°",
+        "afterNegative": "-360°",
+        "covers": [
+          "ai:tool/Adobe Shear Tool"
+        ]
+      }
     },
     {
       "label": "水平轴",
       "rect": [33.33, 129.33, 12.67, 12.67],
-      "value": "已选"
+      "value": "已选",
+      "english": "Horizontal axis"
     },
     {
       "label": "垂直轴",
       "rect": [32.67, 154.0, 13.33, 13.33],
-      "value": "未选"
+      "value": "未选",
+      "english": "Vertical axis"
     },
     {
       "label": "角度轴",
       "rect": [32.67, 189.33, 13.33, 13.33],
-      "value": "未选"
+      "value": "未选",
+      "english": "Angled axis"
     },
     {
       "label": "轴角度盘",
       "rect": [109.33, 178.0, 34.67, 34.67],
-      "value": "向右"
+      "value": "向右",
+      "english": "Axis angle dial"
     },
     {
       "label": "轴角度",
       "rect": [150.0, 186.0, 58.67, 20.0],
-      "value": "0°"
+      "value": "0°",
+      "english": "Axis angle",
+      "doubleClickTest": {
+        "record": "transform-tool-options.md",
+        "cases": [
+          "AI-TRANSFORMFIELDS-021",
+          "AI-TRANSFORMFIELDS-022"
+        ],
+        "afterPositive": "360°",
+        "afterNegative": "-360°",
+        "covers": [
+          "ai:tool/Adobe Shear Tool"
+        ]
+      }
     },
     {
       "label": "变换对象",
       "rect": [33.33, 270.0, 12.0, 12.0],
-      "value": "已选，灰显"
+      "value": "已选，灰显",
+      "english": "Transform Objects"
     },
     {
       "label": "变换图案",
       "rect": [136.67, 270.0, 12.0, 12.0],
-      "value": "未选，灰显"
+      "value": "未选，灰显",
+      "english": "Transform Patterns"
     },
     {
       "label": "预览",
       "rect": [23.33, 315.33, 12.0, 12.0],
-      "value": "已选"
+      "value": "已选",
+      "english": "Preview"
     },
     {
       "label": "复制",
       "rect": [22.0, 351.33, 92.67, 26.0],
-      "value": "可用"
+      "value": "可用",
+      "english": "Copy"
     },
     {
       "label": "确定",
       "rect": [129.33, 351.33, 92.67, 26.0],
-      "value": "粗框"
+      "value": "粗框",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [226.0, 351.33, 92.67, 26.0],
-      "value": "可用"
+      "value": "可用",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -174,5 +211,6 @@
       "result": "对话框关闭，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

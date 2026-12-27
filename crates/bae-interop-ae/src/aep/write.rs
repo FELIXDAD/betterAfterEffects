@@ -1,5 +1,6 @@
 //! AE 26 RIFX encoding. All offsets are relative to the chunk payload.
 //! Layouts measured from our own AE 26 projects, not a project template.
+use super::versions::{self, FORMAT, VERSION};
 use super::{
     BLEND_MODES, LETTERS_ORIENT, LIGHT_TYPES, QUALITIES, TRACK_MATTES, TRANSFORM, footage_colors,
     format_error, settings, trackers,
@@ -99,7 +100,11 @@ impl Chunks {
         self.0.extend(b"LIST");
         self.0.extend(((body.0.len() + 4) as u32).to_be_bytes());
         self.0.extend(tag);
-        self.0.extend(body.0);
+        self.0.extend(&body.0);
+        // (A text's data can be of an odd length.)
+        if !body.0.len().is_multiple_of(2) {
+            self.0.push(0);
+        }
     }
     fn number(&mut self, tag: &[u8; 4], n: u32) {
         self.leaf(tag, &n.to_be_bytes());
@@ -2262,13 +2267,19 @@ pub fn encode(doc: &Interchange, defs: &dyn EffectDefs) -> Result<Vec<u8>> {
 
 /// `original`, which was opened as `before`, with the changes since: `after`.
 /// What the file has that BAE cannot write (an effect's own data) stays where
-/// it is not changed ([`MARK`]).
+/// it is not changed ([`MARK`]). The result is a file of AE 26, also of one an
+/// older AE saved ([`versions::current`]).
 pub fn encode_edits(
     original: &[u8],
     before: &Interchange,
     after: &Interchange,
     defs: &dyn EffectDefs,
 ) -> Result<Vec<u8>> {
+    let current = versions::current(original);
+    if let Some(version) = versions::older(original).filter(|_| current.is_none()) {
+        return Err(format_error(format!("a file of AE {version}, too old")));
+    }
+    let original = current.as_deref().unwrap_or(original);
     // Both, so that an expression nobody changed stays as the file has it.
     let (before, after) = (
         &*param_names::numbered(before, defs),
@@ -2326,10 +2337,9 @@ fn encode_index(doc: &Interchange, mut index: Index<'_>) -> Result<Vec<u8>> {
     }
     let mut out = Chunks::default();
     out.0.extend(b"RIFX\0\0\0\0Egg!");
-    const VERSION: u32 = 0x0f100643;
     out.number(b"svap", VERSION);
     let mut head = [0; 20];
-    word(&mut head, 0, 0x00610002);
+    word(&mut head, 0, FORMAT);
     word(&mut head, 4, VERSION);
     head[8] = 128;
     word(&mut head, 12, index.next);

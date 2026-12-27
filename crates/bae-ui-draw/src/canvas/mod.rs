@@ -1,12 +1,16 @@
 //! The canvas: artboards and artwork of the open drawing, that can be moved about and zoomed.
 
 mod boards;
+mod builder;
 mod direct;
 mod eyedropper;
+mod freehand;
+pub mod guides;
 #[cfg(test)]
 mod hand;
 pub mod letters;
 mod pen;
+pub mod ruled;
 pub mod select;
 pub mod shapes;
 pub mod sources;
@@ -51,6 +55,13 @@ pub mod ids {
     pub const FIT_ALL: &str = "draw.fit_all";
     pub const ACTUAL_SIZE: &str = "draw.actual_size";
     pub const RULERS: &str = "draw.rulers";
+    pub const SMART_GUIDES: &str = "draw.smart_guides";
+    pub const SNAP_TO_POINT: &str = "draw.point_snap";
+    pub const GUIDES_SHOW: &str = "draw.guides_show";
+    pub const GUIDES_LOCK: &str = "draw.guides_lock";
+    pub const GUIDES_MAKE: &str = "draw.guides_make";
+    pub const GUIDES_RELEASE: &str = "draw.guides_release";
+    pub const GUIDES_CLEAR: &str = "draw.guides_clear";
     pub const CLEAR: &str = "draw.clear";
 }
 
@@ -68,9 +79,14 @@ pub struct Canvas {
     pen: Pen,
     turns: Turns,
     boards: Boards,
+    builder: builder::Builder,
+    freehand: freehand::Freehand,
+    pulled: ruled::Pulled,
     letters: Letters,
     /// The tool of the last frame.
     used: Tool,
+    /// The pen changes what is selected, until its button is up.
+    edits: bool,
     /// Where the canvas was, for what menus and keys do.
     area: Rect,
 }
@@ -94,8 +110,12 @@ impl Canvas {
             pen: Pen::default(),
             turns: Turns::default(),
             boards: Boards::default(),
+            builder: builder::Builder::default(),
+            freehand: freehand::Freehand::default(),
+            pulled: ruled::Pulled::default(),
             letters: Letters::default(),
             used: Tool::default(),
+            edits: false,
             area: Rect::NOTHING,
         }
     }
@@ -204,6 +224,14 @@ impl Canvas {
             ids::ZOOM_IN => look.step(area, true, area.center(), view::DRAWING),
             ids::ZOOM_OUT => look.step(area, false, area.center(), view::DRAWING),
             ids::ACTUAL_SIZE => look.zoom_to(area, 1.0, area.center(), view::DRAWING),
+            ids::SMART_GUIDES => {
+                let on = &mut self.state.lock().guides.lines;
+                *on = !*on;
+            }
+            ids::SNAP_TO_POINT => {
+                let on = &mut self.state.lock().guides.points;
+                *on = !*on;
+            }
             ids::RULERS => {
                 let mut state = self.state.lock();
                 state.rulers = !state.rulers;
@@ -255,6 +283,8 @@ impl Canvas {
             self.turns.stop(cx, state);
             self.boards.stop(cx);
             self.shapes.stop();
+            self.builder.stop();
+            self.freehand.stop();
             self.pen.stop();
         }
         let types = matches!(tool, Tool::Type | Tool::VerticalType);
@@ -286,18 +316,56 @@ impl Canvas {
             state.tool = Tool::Type;
             return;
         }
+        // The pen is pressed on what is selected: that gets an anchor more or less.
+        if tool == Tool::Pen
+            && free
+            && !self.edits
+            && !self.pen.is_drawing()
+            && response.contains_pointer()
+            && ui.input(|i| i.pointer.primary_pressed())
+            && let Some(at) = ui.input(|i| i.pointer.interact_pos())
+            && let Some(mode) = {
+                let at = screen.point_at(at);
+                self.direct.pen(stage, units, state, at, screen.zoom)
+            }
+        {
+            (self.direct.mode, self.edits) = (mode, true);
+        }
         match tool {
             Tool::Type | Tool::VerticalType => {
                 (self.letters).frame(ui, cx, response, screen, units, state, free);
             }
-            Tool::DirectSelection if free || self.direct.is_busy() => {
+            Tool::DirectSelection
+            | Tool::AddAnchor
+            | Tool::DeleteAnchor
+            | Tool::AnchorPoint
+            | Tool::Scissors
+                if free || self.direct.is_busy() =>
+            {
+                self.direct.mode = match tool {
+                    Tool::AddAnchor => direct::Mode::Add,
+                    Tool::DeleteAnchor => direct::Mode::Delete,
+                    Tool::AnchorPoint => direct::Mode::Convert,
+                    Tool::Scissors => direct::Mode::Cut,
+                    _ => direct::Mode::Select,
+                };
                 (self.direct).pointer(ui, cx, response, screen, units, state);
+            }
+            Tool::Pen if self.edits => {
+                (self.direct).pointer(ui, cx, response, screen, units, state);
+                self.edits = ui.input(|i| i.pointer.primary_down());
             }
             Tool::Pen if free || self.pen.is_busy() => {
                 (self.pen).pointer(ui, cx, response, screen, units, state);
             }
             Tool::Selection | Tool::GroupSelection if free || self.select.is_busy() => {
                 (self.select).pointer(ui, cx, response, screen, units, state, inside);
+            }
+            Tool::ShapeBuilder if free || self.builder.is_busy() => {
+                (self.builder).pointer(ui, cx, response, screen, state);
+            }
+            Tool::Pencil | Tool::Paintbrush if free || self.freehand.is_busy() => {
+                (self.freehand).pointer(ui, cx, response, screen, tool, state);
             }
             Tool::Eyedropper if free => {
                 eyedropper::pointer(ui, cx, response, screen, units, state);
@@ -309,17 +377,24 @@ impl Canvas {
                 (self.turns).pointer(ui, cx, response, screen, units, state, tool);
             }
             tool if tool.draws() && (free || self.shapes.is_busy()) => {
-                (self.shapes).pointer(ui, cx, response, screen, tool, state);
+                (self.shapes).pointer(ui, cx, response, screen, units, tool, state);
             }
             _ => {}
         }
         let painter = ui.painter().with_clip_rect(self.area);
         let pointer = ui.input(|i| i.pointer.interact_pos());
         match tool {
-            Tool::DirectSelection => {
+            Tool::DirectSelection
+            | Tool::AddAnchor
+            | Tool::DeleteAnchor
+            | Tool::AnchorPoint
+            | Tool::Scissors => {
                 (self.direct).paint(&painter, stage, screen, state, pointer);
             }
             Tool::Pen => {
+                if !self.pen.is_drawing() {
+                    (self.direct).paint(&painter, stage, screen, state, pointer);
+                }
                 let over = pointer.filter(|_| response.contains_pointer());
                 self.pen.paint(&painter, stage, screen, over);
             }
@@ -465,6 +540,11 @@ impl Panel for Canvas {
         for action in asked {
             match action.as_str() {
                 ids::CLEAR => self.direct.delete(cx, &mut self.state.lock()),
+                ids::GUIDES_SHOW
+                | ids::GUIDES_LOCK
+                | ids::GUIDES_MAKE
+                | ids::GUIDES_RELEASE
+                | ids::GUIDES_CLEAR => ruled::act(cx, &mut self.state.lock(), &action),
                 action => self.act(action, cx.stage, &drawing),
             }
         }
@@ -484,6 +564,20 @@ impl Panel for Canvas {
             state.looks.clone_from(&self.looks);
             let pointer = response.hover_pos();
             state.pointer = pointer.zip(screen).map(|(p, screen)| screen.point_at(p));
+            match state.guide_lines.hidden {
+                true => state.lines = ruled::Lines::default(),
+                false => {
+                    let mut lines = std::mem::take(&mut state.lines);
+                    lines.look(cx.stage, &drawing);
+                    state.lines = lines;
+                }
+            }
+            if let Some(screen) = screen {
+                let selection = state.selection(cx.stage);
+                let p = ui.painter().with_clip_rect(self.area);
+                state.lines.paint(&p, screen, &selection);
+                (self.pulled).frame(ui, cx, self.area, screen, &mut state);
+            }
         }
         let (Some(screen), Some(tiles)) = (screen, &self.tiles) else {
             return;

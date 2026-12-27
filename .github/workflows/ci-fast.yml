@@ -8,12 +8,15 @@
 # effects' tests it is three jobs at once (one took about an hour); a PR that
 # touches no crate (docs) builds nothing and still reports success. Target: about five
 # minutes. The full tier (ci.yml) runs the rest once the PR carries `merge-ready`.
+#
+# A draft runs nothing: it takes no machine until it is ready for review.
 
 name: CI fast
 
 on:
-  # opened, synchronize, reopened; labeling a PR does not rerun the fast tier.
+  # Labeling a PR does not rerun the fast tier.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 concurrency:
@@ -31,6 +34,8 @@ env:
 jobs:
   changes:
     name: changes
+    # (Without it the other two are skipped as well.)
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:

@@ -12,7 +12,7 @@
   "panel": "比例缩放",
   "english": "Scale",
   "method": "坐标和尺寸均为系统缩放 100% 的 px，由实测物理像素除以 1.5，保留至多两位小数。矩形为左、上、宽、高。以各截图左上角为原点。画布缩放不影响界面读数。",
-  "status": "已测打开、初始界面和 Esc 退出。尚未测试输入边界、快捷键焦点、确认后的结果和撤销。",
+  "status": "已测菜单打开、初始界面和 Esc 退出。另列工具双击进入同名窗口时的失焦读数。菜单入口未重复输入，尚未测确认和撤销。",
   "states": {
     "normal": {
       "label": "打开",
@@ -92,67 +92,116 @@
     {
       "label": "等比",
       "rect": [33.33, 81.33, 12.67, 12.67],
-      "value": "已选"
+      "value": "已选",
+      "english": "Uniform"
     },
     {
       "label": "等比值",
       "rect": [109.33, 76.67, 65.33, 21.33],
-      "value": "100%，全选"
+      "value": "100%，全选",
+      "english": "Uniform scale",
+      "doubleClickTest": {
+        "record": "transform-tool-options.md",
+        "cases": [
+          "AI-TRANSFORMFIELDS-013",
+          "AI-TRANSFORMFIELDS-014"
+        ],
+        "afterPositive": "20000%",
+        "afterNegative": "-20000%",
+        "covers": [
+          "ai:tool/Adobe Scale Tool"
+        ]
+      }
     },
     {
       "label": "不等比",
       "rect": [32.67, 108.67, 13.33, 13.33],
-      "value": "未选"
+      "value": "未选",
+      "english": "Non-Uniform"
     },
     {
       "label": "水平",
       "rect": [109.33, 132.67, 65.33, 21.33],
-      "value": "100%"
+      "value": "100%",
+      "english": "Horizontal",
+      "doubleClickTest": {
+        "record": "transform-tool-options.md",
+        "cases": [
+          "AI-TRANSFORMFIELDS-015",
+          "AI-TRANSFORMFIELDS-016"
+        ],
+        "afterPositive": "20000%",
+        "afterNegative": "-20000%",
+        "covers": [
+          "ai:tool/Adobe Scale Tool"
+        ]
+      }
     },
     {
       "label": "垂直",
       "rect": [109.33, 164.0, 65.33, 21.33],
-      "value": "100%"
+      "value": "100%",
+      "english": "Vertical",
+      "doubleClickTest": {
+        "record": "transform-tool-options.md",
+        "cases": [
+          "AI-TRANSFORMFIELDS-017",
+          "AI-TRANSFORMFIELDS-018"
+        ],
+        "afterPositive": "20000%",
+        "afterNegative": "-20000%",
+        "covers": [
+          "ai:tool/Adobe Scale Tool"
+        ]
+      }
     },
     {
       "label": "缩放圆角",
       "rect": [33.33, 240.67, 12.0, 12.0],
-      "value": "未选"
+      "value": "未选",
+      "english": "Scale Corners"
     },
     {
       "label": "比例缩放描边和效果",
       "rect": [33.33, 266.0, 12.0, 12.0],
-      "value": "未选"
+      "value": "未选",
+      "english": "Scale Strokes & Effects"
     },
     {
       "label": "变换对象",
       "rect": [33.33, 290.67, 12.0, 12.0],
-      "value": "已选，灰显"
+      "value": "已选，灰显",
+      "english": "Transform Objects"
     },
     {
       "label": "变换图案",
       "rect": [136.67, 290.67, 12.0, 12.0],
-      "value": "未选，灰显"
+      "value": "未选，灰显",
+      "english": "Transform Patterns"
     },
     {
       "label": "预览",
       "rect": [23.33, 336.0, 12.0, 12.0],
-      "value": "已选"
+      "value": "已选",
+      "english": "Preview"
     },
     {
       "label": "复制",
       "rect": [22.0, 372.0, 92.67, 26.0],
-      "value": "可用"
+      "value": "可用",
+      "english": "Copy"
     },
     {
       "label": "确定",
       "rect": [129.33, 372.0, 92.67, 26.0],
-      "value": "粗框"
+      "value": "粗框",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [226.0, 372.0, 92.67, 26.0],
-      "value": "可用"
+      "value": "可用",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -180,5 +229,6 @@
       "result": "对话框关闭，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

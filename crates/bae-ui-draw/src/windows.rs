@@ -17,7 +17,7 @@ use bae_ui_panels::table::{
 use serde_json::{Map, Value as Json, json};
 
 use crate::selected::SelectedPanel;
-use crate::{WORKSPACE, appearance, documents, state, tools, type_panels};
+use crate::{WORKSPACE, appearance, artboards, documents, info, state, tools, type_panels};
 
 bae_ui_panels::tables!(tables);
 
@@ -266,6 +266,8 @@ pub fn register(app: &mut AppBuilder) {
             type_panels::CHARACTER | type_panels::PARAGRAPH => {
                 Box::new(type_panels::TypePanel::new(spawn, window))
             }
+            artboards::ARTBOARDS => Box::new(artboards::ArtboardsPanel::new(spawn, window)),
+            info::INFO | info::DOCUMENT_INFO => Box::new(info::InfoPanel::new(spawn, window)),
             appearance::APPEARANCE => Box::new(appearance::AppearancePanel::new(spawn, window)),
             _ => Box::new(TablePanel::new(window, NotYet)),
         });
@@ -276,6 +278,20 @@ pub fn register(app: &mut AppBuilder) {
         }
     }
     menus().register(app, &|id, item| {
+        use crate::canvas::ids;
+        // (Those that are on or off.)
+        let on: Option<fn(&state::DrawState) -> bool> = match id {
+            ids::RULERS => Some(|s| s.rulers),
+            ids::SMART_GUIDES => Some(|s| s.guides.lines),
+            ids::SNAP_TO_POINT => Some(|s| s.guides.points),
+            ids::GUIDES_LOCK => Some(|s| s.guide_lines.locked),
+            ids::GUIDES_SHOW => Some(|s| s.guide_lines.hidden),
+            _ => None,
+        };
+        let item = match on {
+            Some(on) => item.checked_when(move |cx| on(&state::of(cx.resources).lock())),
+            None => item,
+        };
         let needs = crate::objects::ITEMS.iter().any(|i| i.id == id && i.needs);
         match needs {
             true => item.and_when(|cx| crate::objects::has_selection(cx.stage, cx.resources)),

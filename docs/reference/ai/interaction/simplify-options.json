@@ -88,71 +88,85 @@
       "controls": [
         {
           "label": "减少锚点",
+          "english": "Reduce Anchor Points",
           "rect": [22.67, 59.33, 369.33, 174.67],
           "value": "两行"
         },
         {
           "label": "简化曲线",
+          "english": "Simplify Curve",
           "rect": [112.0, 106.67, 218.67, 12.67],
           "value": "最小值至最大值"
         },
         {
           "label": "曲线数值",
+          "english": "Curve value",
           "rect": [336.0, 102.67, 45.33, 20.67],
           "value": "75%，全选"
         },
         {
           "label": "角点角度阈值",
+          "english": "Corner Point Angle Threshold",
           "rect": [112.0, 192.67, 218.67, 12.67],
           "value": "平滑至尖锐"
         },
         {
           "label": "角度数值",
+          "english": "Angle value",
           "rect": [336.0, 188.67, 45.33, 20.67],
           "value": "150°"
         },
         {
           "label": "原始值 / 新值",
+          "english": "Original / New",
           "rect": [22.67, 256.0, 156.0, 12.0],
           "value": "21 点 / 11 点"
         },
         {
           "label": "自动简化",
+          "english": "Auto Simplify",
           "rect": [300.0, 248.67, 92.67, 26.67],
           "value": "可用"
         },
         {
           "label": "转换为直线",
+          "english": "Convert to Straight Lines",
           "rect": [23.33, 308.0, 12.0, 12.0],
           "value": "未选"
         },
         {
           "label": "显示原始路径",
+          "english": "Show Original Path",
           "rect": [23.33, 333.33, 12.0, 12.0],
           "value": "未选"
         },
         {
           "label": "保留设置并直接打开窗口",
+          "english": "Keep settings and open dialog directly",
           "rect": [23.33, 358.0, 12.0, 12.0],
           "value": "未选"
         },
         {
           "label": "了解详细信息",
+          "english": "Learn More",
           "rect": [314.67, 310.67, 77.33, 14.0],
           "value": "链接，未点"
         },
         {
           "label": "预览",
+          "english": "Preview",
           "rect": [23.33, 400.0, 12.0, 12.0],
           "value": "已选"
         },
         {
           "label": "确定",
+          "english": "OK",
           "rect": [203.33, 394.0, 92.67, 26.0],
           "value": "粗框"
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "rect": [300.0, 394.0, 92.67, 26.0],
           "value": "可用"
         }
@@ -349,5 +363,6 @@
       "result": "窗口消失，[浮动条](simplify.md)仍可见。编辑首项只显示还原，没有简化字样。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和控件读数来自简体中文版。"
 }

@@ -45,47 +45,56 @@
     {
       "label": "预览区",
       "rect": [22.67, 52.0, 304.0, 210.0],
-      "value": "白底，黑色边线"
+      "value": "白底，黑色边线",
+      "english": "Preview area"
     },
     {
       "label": "矩形轮廓",
       "rect": [104.0, 112.67, 141.33, 88.67],
-      "value": "黑色，无填色"
+      "value": "黑色，无填色",
+      "english": "Rectangle outline"
     },
     {
       "label": "左上",
       "rect": [102.67, 110.67, 4.0, 4.67],
-      "value": "黑色方点"
+      "value": "黑色方点",
+      "english": "Upper left"
     },
     {
       "label": "右上",
       "rect": [242.67, 110.67, 4.0, 4.67],
-      "value": "黑色方点"
+      "value": "黑色方点",
+      "english": "Upper right"
     },
     {
       "label": "左下",
       "rect": [102.67, 198.67, 4.0, 4.67],
-      "value": "黑色方点"
+      "value": "黑色方点",
+      "english": "Lower left"
     },
     {
       "label": "右下",
       "rect": [242.67, 198.67, 4.0, 4.67],
-      "value": "黑色方点"
+      "value": "黑色方点",
+      "english": "Lower right"
     },
     {
       "label": "重置",
       "rect": [22.0, 284.0, 92.67, 26.0],
-      "value": "左侧"
+      "value": "左侧",
+      "english": "Reset"
     },
     {
       "label": "确定",
       "rect": [137.33, 284.0, 92.0, 26.0],
-      "value": "蓝色实心"
+      "value": "蓝色实心",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [234.0, 284.0, 92.67, 26.0],
-      "value": "细描边"
+      "value": "细描边",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -116,5 +125,6 @@
       "result": "对话框关闭，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

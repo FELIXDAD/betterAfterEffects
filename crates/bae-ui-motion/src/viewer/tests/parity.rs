@@ -59,7 +59,8 @@ fn paint_tools_and_the_selection_tool_open_the_layer_panel() {
 
 /// AE 26.2 (measured): in the Composition panel a paint or Roto Brush click
 /// selects the layer under the pointer (or nothing); a drag paints nothing,
-/// opens no Layer panel and warns once a session, for all these tools.
+/// opens no Layer panel and warns once a session, for all these tools. AE
+/// ignores the later drags in silence; here they open the layer, and say so.
 #[test]
 fn paint_tools_select_on_click_and_warn_once_on_drag() {
     let mut h = H::new();
@@ -83,7 +84,7 @@ fn paint_tools_select_on_click_and_warn_once_on_drag() {
     h.apply(&r);
     assert!(matches!(
         open(&h),
-        Some(crate::dialogs::Dialog::LayerPanelTools { never: false })
+        Some(crate::dialogs::Dialog::LayerPanelTools { never: false, layer: Some(l) }) if l == solid
     ));
     assert!(h.session().lock().selected_layers.is_empty());
     assert_eq!(h.session().lock().layer_panel, None);
@@ -93,8 +94,19 @@ fn paint_tools_select_on_click_and_warn_once_on_drag() {
         idle(&mut h);
         h.tools().lock().set(tool);
         let r = h.drag((300.0, 170.0), (360.0, 200.0), Modifiers::NONE);
-        h.apply(&r);
         assert!(open(&h).is_none(), "{tool:?} warned again");
+        let said = |r: &bae_ui::PanelRequests| {
+            r.invocations
+                .iter()
+                .any(|i| i.id == bae_ui::action::ids::NOTICE)
+        };
+        assert!(said(&r), "{tool:?} says nothing");
+        assert_eq!(h.session().lock().layer_panel.take(), Some(solid.clone()));
+        // Beside every layer there is nothing to open, but it is said.
+        idle(&mut h);
+        let r = h.drag((20.0, 20.0), (40.0, 40.0), Modifiers::NONE);
+        assert!(said(&r), "{tool:?} says nothing beside the layers");
+        assert_eq!(h.session().lock().layer_panel, None);
     }
 }
 

@@ -62,22 +62,27 @@
   "controls": [
     {
       "label": "选择列表",
+      "english": "Selection list",
       "rect": [81.33, 52.0, 237.33, 100.0]
     },
     {
       "label": "名称",
+      "english": "Name",
       "rect": [81.33, 162.0, 237.33, 21.33]
     },
     {
       "label": "删除",
+      "english": "Delete",
       "rect": [22.0, 204.67, 92.67, 26.67]
     },
     {
       "label": "确定",
+      "english": "OK",
       "rect": [129.33, 204.67, 92.0, 26.67]
     },
     {
       "label": "取消",
+      "english": "Cancel",
       "rect": [226.0, 204.67, 92.67, 26.67]
     }
   ],
@@ -113,5 +118,6 @@
       "result": "回到文档，未执行删除。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和控件读数来自简体中文版。"
 }

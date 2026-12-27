@@ -135,151 +135,181 @@
       "controls": [
         {
           "label": "最近使用项",
+          "english": "Recent",
           "rect": [34.67, 46.0, 92.67, 14.0],
           "value": "当前，下划线"
         },
         {
           "label": "已保存",
+          "english": "Saved",
           "rect": [152.0, 46.0, 40.67, 14.0],
           "value": "可见"
         },
         {
           "label": "移动设备",
+          "english": "Mobile",
           "rect": [218.67, 46.0, 54.67, 14.0],
           "value": "可见"
         },
         {
           "label": "Web",
+          "english": "Web",
           "rect": [307.33, 46.0, 26.0, 14.0],
           "value": "可见"
         },
         {
           "label": "打印",
+          "english": "Print",
           "rect": [375.33, 46.0, 27.33, 14.0],
           "value": "可见"
         },
         {
           "label": "品牌",
+          "english": "Branding",
           "rect": [444.0, 46.0, 26.67, 14.0],
           "value": "可见"
         },
         {
           "label": "社交媒体",
+          "english": "Social Media",
           "rect": [503.33, 46.0, 56.0, 14.0],
           "value": "可见"
         },
         {
           "label": "图稿和插图",
+          "english": "Art & Illustration",
           "rect": [583.33, 46.0, 69.33, 14.0],
           "value": "可见"
         },
         {
           "label": "胶片和视频",
+          "english": "Film & Video",
           "rect": [677.33, 46.0, 68.67, 14.0],
           "value": "可见"
         },
         {
           "label": "所选卡片",
+          "english": "Selected card",
           "rect": [32.67, 125.33, 170.0, 170.0],
           "value": "自定，蓝边"
         },
         {
           "label": "模板搜索区",
+          "english": "Template search area",
           "rect": [33.33, 646.67, 719.33, 58.0],
           "value": "未使用"
         },
         {
           "label": "文档名称",
+          "english": "Document name",
           "rect": [798.0, 120.0, 240.67, 32.67],
           "value": "自动编号"
         },
         {
           "label": "保存预设",
+          "english": "Save preset",
           "rect": [1045.33, 123.33, 21.33, 21.33],
           "value": "未点"
         },
         {
           "label": "宽度",
+          "english": "Width",
           "rect": [798.0, 183.33, 87.33, 31.33],
           "value": "1200 pt"
         },
         {
           "label": "单位",
+          "english": "Units",
           "rect": [898.0, 183.33, 170.0, 31.33],
           "value": "点"
         },
         {
           "label": "高度",
+          "english": "Height",
           "rect": [798.0, 246.0, 87.33, 31.33],
           "value": "720 pt"
         },
         {
           "label": "纵向 / 横向",
+          "english": "Portrait / Landscape",
           "rect": [898.0, 248.67, 56.67, 26.67],
           "value": "横向蓝色"
         },
         {
           "label": "画板",
+          "english": "Artboards",
           "rect": [968.0, 246.0, 100.0, 31.33],
           "value": "1"
         },
         {
           "label": "上",
+          "english": "Top",
           "rect": [798.0, 331.33, 87.33, 32.0],
           "value": "0 pt"
         },
         {
           "label": "下",
+          "english": "Bottom",
           "rect": [898.0, 331.33, 87.33, 32.0],
           "value": "0 pt"
         },
         {
           "label": "左",
+          "english": "Left",
           "rect": [798.0, 388.0, 87.33, 32.0],
           "value": "0 pt"
         },
         {
           "label": "右",
+          "english": "Right",
           "rect": [898.0, 388.0, 87.33, 32.0],
           "value": "0 pt"
         },
         {
           "label": "出血链接",
+          "english": "Link bleed values",
           "rect": [1000.0, 360.0, 32.0, 32.0],
           "value": "链条连接"
         },
         {
           "label": "背景内容",
+          "english": "Background Contents",
           "rect": [798.0, 449.33, 225.33, 31.33],
           "value": "透明（默认）"
         },
         {
           "label": "背景色",
+          "english": "Background Color",
           "rect": [1035.33, 449.33, 32.0, 31.33],
           "value": "斜线"
         },
         {
           "label": "高级选项",
+          "english": "Advanced Options",
           "rect": [798.0, 492.67, 64.0, 13.33],
           "value": "展开"
         },
         {
           "label": "颜色模式",
+          "english": "Color Mode",
           "rect": [798.0, 533.33, 237.33, 31.33],
           "value": "RGB"
         },
         {
           "label": "光栅效果",
+          "english": "Raster Effects",
           "rect": [798.0, 594.0, 237.33, 31.33],
           "value": "高，300 ppi"
         },
         {
           "label": "创建",
+          "english": "Create",
           "rect": [907.33, 660.0, 72.67, 32.0],
           "value": "蓝底"
         },
         {
           "label": "关闭",
+          "english": "Close",
           "rect": [996.0, 660.0, 72.0, 32.0],
           "value": "描边"
         }
@@ -371,76 +401,91 @@
       "controls": [
         {
           "label": "所选卡片",
+          "english": "Selected card",
           "rect": [32.67, 125.33, 170.0, 170.0],
           "value": "自定"
         },
         {
           "label": "文档名称",
+          "english": "Document name",
           "rect": [618.0, 120.0, 240.67, 32.67],
           "value": "自动编号"
         },
         {
           "label": "保存预设",
+          "english": "Save preset",
           "rect": [865.33, 123.33, 21.33, 21.33],
           "value": "未点"
         },
         {
           "label": "宽度",
+          "english": "Width",
           "rect": [618.0, 183.33, 87.33, 31.33],
           "value": "1200 pt"
         },
         {
           "label": "单位",
+          "english": "Units",
           "rect": [718.0, 183.33, 170.0, 31.33],
           "value": "点"
         },
         {
           "label": "高度",
+          "english": "Height",
           "rect": [618.0, 246.0, 87.33, 31.33],
           "value": "720 pt"
         },
         {
           "label": "纵向 / 横向",
+          "english": "Portrait / Landscape",
           "rect": [718.0, 248.67, 56.67, 26.67],
           "value": "横向蓝色"
         },
         {
           "label": "画板",
+          "english": "Artboards",
           "rect": [788.0, 246.0, 100.0, 31.33],
           "value": "1"
         },
         {
           "label": "上",
+          "english": "Top",
           "rect": [618.0, 331.33, 87.33, 32.0],
           "value": "0 pt"
         },
         {
           "label": "下",
+          "english": "Bottom",
           "rect": [718.0, 331.33, 87.33, 32.0],
           "value": "0 pt"
         },
         {
           "label": "左",
+          "english": "Left",
           "rect": [618.0, 388.0, 87.33, 32.0],
           "value": "0 pt"
         },
         {
           "label": "右",
+          "english": "Right",
           "rect": [718.0, 388.0, 87.33, 32.0],
           "value": "0 pt"
         },
         {
           "label": "出血链接",
+          "english": "Link bleed values",
           "rect": [820.0, 360.0, 32.0, 32.0],
           "value": "链条连接"
         },
         {
           "label": "创建",
+          "english": "Create",
           "rect": [727.33, 470.0, 72.67, 32.0],
           "value": "蓝底"
         },
         {
           "label": "关闭",
+          "english": "Close",
           "rect": [816.0, 470.0, 72.0, 32.0],
           "value": "描边"
         }
@@ -579,111 +624,133 @@
       "controls": [
         {
           "label": "所选卡片",
+          "english": "Selected card",
           "rect": [32.67, 127.33, 230.0, 170.0],
           "value": "自定"
         },
         {
           "label": "文档名称",
+          "english": "Document name",
           "rect": [1078.0, 120.0, 240.67, 32.67],
           "value": "自动编号"
         },
         {
           "label": "保存预设",
+          "english": "Save preset",
           "rect": [1325.33, 123.33, 21.33, 21.33],
           "value": "未点"
         },
         {
           "label": "宽度",
+          "english": "Width",
           "rect": [1078.0, 183.33, 87.33, 31.33],
           "value": "1200 pt"
         },
         {
           "label": "单位",
+          "english": "Units",
           "rect": [1178.0, 183.33, 170.0, 31.33],
           "value": "点"
         },
         {
           "label": "高度",
+          "english": "Height",
           "rect": [1078.0, 246.0, 87.33, 31.33],
           "value": "720 pt"
         },
         {
           "label": "纵向 / 横向",
+          "english": "Portrait / Landscape",
           "rect": [1178.0, 248.67, 56.67, 26.67],
           "value": "横向蓝色"
         },
         {
           "label": "画板",
+          "english": "Artboards",
           "rect": [1248.0, 246.0, 100.0, 31.33],
           "value": "1"
         },
         {
           "label": "上",
+          "english": "Top",
           "rect": [1078.0, 331.33, 87.33, 32.0],
           "value": "0 pt"
         },
         {
           "label": "下",
+          "english": "Bottom",
           "rect": [1178.0, 331.33, 87.33, 32.0],
           "value": "0 pt"
         },
         {
           "label": "左",
+          "english": "Left",
           "rect": [1078.0, 388.0, 87.33, 32.0],
           "value": "0 pt"
         },
         {
           "label": "右",
+          "english": "Right",
           "rect": [1178.0, 388.0, 87.33, 32.0],
           "value": "0 pt"
         },
         {
           "label": "出血链接",
+          "english": "Link bleed values",
           "rect": [1280.0, 360.0, 32.0, 32.0],
           "value": "链条连接"
         },
         {
           "label": "背景内容",
+          "english": "Background Contents",
           "rect": [1078.0, 449.33, 225.33, 31.33],
           "value": "透明（默认）"
         },
         {
           "label": "背景色",
+          "english": "Background Color",
           "rect": [1315.33, 449.33, 32.0, 31.33],
           "value": "斜线"
         },
         {
           "label": "高级选项",
+          "english": "Advanced Options",
           "rect": [1078.0, 492.67, 64.0, 13.33],
           "value": "展开"
         },
         {
           "label": "颜色模式",
+          "english": "Color Mode",
           "rect": [1078.0, 533.33, 237.33, 31.33],
           "value": "RGB"
         },
         {
           "label": "光栅效果",
+          "english": "Raster Effects",
           "rect": [1078.0, 594.0, 237.33, 31.33],
           "value": "高，300 ppi"
         },
         {
           "label": "创建",
+          "english": "Create",
           "rect": [1187.33, 816.0, 72.67, 32.0],
           "value": "蓝底"
         },
         {
           "label": "关闭",
+          "english": "Close",
           "rect": [1276.0, 816.0, 72.0, 32.0],
           "value": "描边"
         },
         {
           "label": "预览模式",
+          "english": "Preview Mode",
           "rect": [1078.0, 654.67, 237.33, 31.33],
           "value": "默认值"
         },
         {
           "label": "更多设置",
+          "english": "More Settings",
           "rect": [1078.0, 702.67, 81.33, 31.33],
           "value": "描边"
         }
@@ -807,101 +874,121 @@
       "controls": [
         {
           "label": "选中卡片",
+          "english": "Selected card",
           "rect": [32.67, 125.33, 170.0, 170.0],
           "value": "iPhone X"
         },
         {
           "label": "文档名称",
+          "english": "Document name",
           "rect": [798.0, 120.0, 240.67, 32.67],
           "value": "自动编号"
         },
         {
           "label": "保存预设",
+          "english": "Save preset",
           "rect": [1045.33, 123.33, 21.33, 21.33],
           "value": "未点"
         },
         {
           "label": "宽度",
+          "english": "Width",
           "rect": [798.0, 183.33, 87.33, 31.33],
           "value": "1125 px"
         },
         {
           "label": "单位",
+          "english": "Units",
           "rect": [898.0, 183.33, 170.0, 31.33],
           "value": "像素"
         },
         {
           "label": "高度",
+          "english": "Height",
           "rect": [798.0, 246.0, 87.33, 31.33],
           "value": "2436 px"
         },
         {
           "label": "纵向 / 横向",
+          "english": "Portrait / Landscape",
           "rect": [898.0, 248.67, 56.67, 26.67],
           "value": "竖向蓝色"
         },
         {
           "label": "画板",
+          "english": "Artboards",
           "rect": [968.0, 246.0, 100.0, 31.33],
           "value": "1"
         },
         {
           "label": "上",
+          "english": "Top",
           "rect": [798.0, 331.33, 87.33, 32.0],
           "value": "0 px"
         },
         {
           "label": "下",
+          "english": "Bottom",
           "rect": [898.0, 331.33, 87.33, 32.0],
           "value": "0 px"
         },
         {
           "label": "左",
+          "english": "Left",
           "rect": [798.0, 388.0, 87.33, 32.0],
           "value": "0 px"
         },
         {
           "label": "右",
+          "english": "Right",
           "rect": [898.0, 388.0, 87.33, 32.0],
           "value": "0 px"
         },
         {
           "label": "出血链接",
+          "english": "Link bleed values",
           "rect": [1000.0, 360.0, 32.0, 32.0],
           "value": "链条连接"
         },
         {
           "label": "背景内容",
+          "english": "Background Contents",
           "rect": [798.0, 449.33, 225.33, 31.33],
           "value": "透明（默认）"
         },
         {
           "label": "背景色",
+          "english": "Background Color",
           "rect": [1035.33, 449.33, 32.0, 31.33],
           "value": "斜线"
         },
         {
           "label": "高级选项",
+          "english": "Advanced Options",
           "rect": [798.0, 492.67, 64.0, 13.33],
           "value": "展开"
         },
         {
           "label": "颜色模式",
+          "english": "Color Mode",
           "rect": [798.0, 533.33, 237.33, 31.33],
           "value": "RGB"
         },
         {
           "label": "光栅效果",
+          "english": "Raster Effects",
           "rect": [798.0, 594.0, 237.33, 31.33],
           "value": "屏幕，72 ppi"
         },
         {
           "label": "创建",
+          "english": "Create",
           "rect": [907.33, 660.0, 72.67, 32.0],
           "value": "蓝底"
         },
         {
           "label": "关闭",
+          "english": "Close",
           "rect": [996.0, 660.0, 72.0, 32.0],
           "value": "描边"
         }
@@ -1022,101 +1109,121 @@
       "controls": [
         {
           "label": "选中卡片",
+          "english": "Selected card",
           "rect": [32.67, 125.33, 170.0, 170.0],
           "value": "通用"
         },
         {
           "label": "文档名称",
+          "english": "Document name",
           "rect": [798.0, 120.0, 240.67, 32.67],
           "value": "自动编号"
         },
         {
           "label": "保存预设",
+          "english": "Save preset",
           "rect": [1045.33, 123.33, 21.33, 21.33],
           "value": "未点"
         },
         {
           "label": "宽度",
+          "english": "Width",
           "rect": [798.0, 183.33, 87.33, 31.33],
           "value": "1366 px"
         },
         {
           "label": "单位",
+          "english": "Units",
           "rect": [898.0, 183.33, 170.0, 31.33],
           "value": "像素"
         },
         {
           "label": "高度",
+          "english": "Height",
           "rect": [798.0, 246.0, 87.33, 31.33],
           "value": "768 px"
         },
         {
           "label": "纵向 / 横向",
+          "english": "Portrait / Landscape",
           "rect": [898.0, 248.67, 56.67, 26.67],
           "value": "横向蓝色"
         },
         {
           "label": "画板",
+          "english": "Artboards",
           "rect": [968.0, 246.0, 100.0, 31.33],
           "value": "1"
         },
         {
           "label": "上",
+          "english": "Top",
           "rect": [798.0, 331.33, 87.33, 32.0],
           "value": "0 px"
         },
         {
           "label": "下",
+          "english": "Bottom",
           "rect": [898.0, 331.33, 87.33, 32.0],
           "value": "0 px"
         },
         {
           "label": "左",
+          "english": "Left",
           "rect": [798.0, 388.0, 87.33, 32.0],
           "value": "0 px"
         },
         {
           "label": "右",
+          "english": "Right",
           "rect": [898.0, 388.0, 87.33, 32.0],
           "value": "0 px"
         },
         {
           "label": "出血链接",
+          "english": "Link bleed values",
           "rect": [1000.0, 360.0, 32.0, 32.0],
           "value": "链条连接"
         },
         {
           "label": "背景内容",
+          "english": "Background Contents",
           "rect": [798.0, 449.33, 225.33, 31.33],
           "value": "透明（默认）"
         },
         {
           "label": "背景色",
+          "english": "Background Color",
           "rect": [1035.33, 449.33, 32.0, 31.33],
           "value": "斜线"
         },
         {
           "label": "高级选项",
+          "english": "Advanced Options",
           "rect": [798.0, 492.67, 64.0, 13.33],
           "value": "展开"
         },
         {
           "label": "颜色模式",
+          "english": "Color Mode",
           "rect": [798.0, 533.33, 237.33, 31.33],
           "value": "RGB"
         },
         {
           "label": "光栅效果",
+          "english": "Raster Effects",
           "rect": [798.0, 594.0, 237.33, 31.33],
           "value": "屏幕，72 ppi"
         },
         {
           "label": "创建",
+          "english": "Create",
           "rect": [907.33, 660.0, 72.67, 32.0],
           "value": "蓝底"
         },
         {
           "label": "关闭",
+          "english": "Close",
           "rect": [996.0, 660.0, 72.0, 32.0],
           "value": "描边"
         }
@@ -1234,101 +1341,121 @@
       "controls": [
         {
           "label": "选中卡片",
+          "english": "Selected card",
           "rect": [32.67, 125.33, 170.0, 170.0],
           "value": "信纸"
         },
         {
           "label": "文档名称",
+          "english": "Document name",
           "rect": [798.0, 120.0, 240.67, 32.67],
           "value": "自动编号"
         },
         {
           "label": "保存预设",
+          "english": "Save preset",
           "rect": [1045.33, 123.33, 21.33, 21.33],
           "value": "未点"
         },
         {
           "label": "宽度",
+          "english": "Width",
           "rect": [798.0, 183.33, 87.33, 31.33],
           "value": "215.9 mm"
         },
         {
           "label": "单位",
+          "english": "Units",
           "rect": [898.0, 183.33, 170.0, 31.33],
           "value": "毫米"
         },
         {
           "label": "高度",
+          "english": "Height",
           "rect": [798.0, 246.0, 87.33, 31.33],
           "value": "279.4 mm"
         },
         {
           "label": "纵向 / 横向",
+          "english": "Portrait / Landscape",
           "rect": [898.0, 248.67, 56.67, 26.67],
           "value": "竖向蓝色"
         },
         {
           "label": "画板",
+          "english": "Artboards",
           "rect": [968.0, 246.0, 100.0, 31.33],
           "value": "1"
         },
         {
           "label": "上",
+          "english": "Top",
           "rect": [798.0, 331.33, 87.33, 32.0],
           "value": "0 mm"
         },
         {
           "label": "下",
+          "english": "Bottom",
           "rect": [898.0, 331.33, 87.33, 32.0],
           "value": "0 mm"
         },
         {
           "label": "左",
+          "english": "Left",
           "rect": [798.0, 388.0, 87.33, 32.0],
           "value": "0 mm"
         },
         {
           "label": "右",
+          "english": "Right",
           "rect": [898.0, 388.0, 87.33, 32.0],
           "value": "0 mm"
         },
         {
           "label": "出血链接",
+          "english": "Link bleed values",
           "rect": [1000.0, 360.0, 32.0, 32.0],
           "value": "链条连接"
         },
         {
           "label": "背景内容",
+          "english": "Background Contents",
           "rect": [798.0, 449.33, 225.33, 31.33],
           "value": "透明（默认）"
         },
         {
           "label": "背景色",
+          "english": "Background Color",
           "rect": [1035.33, 449.33, 32.0, 31.33],
           "value": "斜线"
         },
         {
           "label": "高级选项",
+          "english": "Advanced Options",
           "rect": [798.0, 492.67, 64.0, 13.33],
           "value": "展开"
         },
         {
           "label": "颜色模式",
+          "english": "Color Mode",
           "rect": [798.0, 533.33, 237.33, 31.33],
           "value": "CMYK"
         },
         {
           "label": "光栅效果",
+          "english": "Raster Effects",
           "rect": [798.0, 594.0, 237.33, 31.33],
           "value": "高，300 ppi"
         },
         {
           "label": "创建",
+          "english": "Create",
           "rect": [907.33, 660.0, 72.67, 32.0],
           "value": "蓝底"
         },
         {
           "label": "关闭",
+          "english": "Close",
           "rect": [996.0, 660.0, 72.0, 32.0],
           "value": "描边"
         }
@@ -1455,101 +1582,121 @@
       "controls": [
         {
           "label": "选中卡片",
+          "english": "Selected card",
           "rect": [32.67, 125.33, 170.0, 170.0],
           "value": "广告 - 半页"
         },
         {
           "label": "文档名称",
+          "english": "Document name",
           "rect": [798.0, 120.0, 240.67, 32.67],
           "value": "自动编号"
         },
         {
           "label": "保存预设",
+          "english": "Save preset",
           "rect": [1045.33, 123.33, 21.33, 21.33],
           "value": "未点"
         },
         {
           "label": "宽度",
+          "english": "Width",
           "rect": [798.0, 183.33, 87.33, 31.33],
           "value": "300 px"
         },
         {
           "label": "单位",
+          "english": "Units",
           "rect": [898.0, 183.33, 170.0, 31.33],
           "value": "像素"
         },
         {
           "label": "高度",
+          "english": "Height",
           "rect": [798.0, 246.0, 87.33, 31.33],
           "value": "600 px"
         },
         {
           "label": "纵向 / 横向",
+          "english": "Portrait / Landscape",
           "rect": [898.0, 248.67, 56.67, 26.67],
           "value": "竖向蓝色"
         },
         {
           "label": "画板",
+          "english": "Artboards",
           "rect": [968.0, 246.0, 100.0, 31.33],
           "value": "1"
         },
         {
           "label": "上",
+          "english": "Top",
           "rect": [798.0, 331.33, 87.33, 32.0],
           "value": "0 px"
         },
         {
           "label": "下",
+          "english": "Bottom",
           "rect": [898.0, 331.33, 87.33, 32.0],
           "value": "0 px"
         },
         {
           "label": "左",
+          "english": "Left",
           "rect": [798.0, 388.0, 87.33, 32.0],
           "value": "0 px"
         },
         {
           "label": "右",
+          "english": "Right",
           "rect": [898.0, 388.0, 87.33, 32.0],
           "value": "0 px"
         },
         {
           "label": "出血链接",
+          "english": "Link bleed values",
           "rect": [1000.0, 360.0, 32.0, 32.0],
           "value": "链条连接"
         },
         {
           "label": "背景内容",
+          "english": "Background Contents",
           "rect": [798.0, 449.33, 225.33, 31.33],
           "value": "透明（默认）"
         },
         {
           "label": "背景色",
+          "english": "Background Color",
           "rect": [1035.33, 449.33, 32.0, 31.33],
           "value": "斜线"
         },
         {
           "label": "高级选项",
+          "english": "Advanced Options",
           "rect": [798.0, 492.67, 64.0, 13.33],
           "value": "展开"
         },
         {
           "label": "颜色模式",
+          "english": "Color Mode",
           "rect": [798.0, 533.33, 237.33, 31.33],
           "value": "RGB"
         },
         {
           "label": "光栅效果",
+          "english": "Raster Effects",
           "rect": [798.0, 594.0, 237.33, 31.33],
           "value": "屏幕，72 ppi"
         },
         {
           "label": "创建",
+          "english": "Create",
           "rect": [907.33, 660.0, 72.67, 32.0],
           "value": "蓝底"
         },
         {
           "label": "关闭",
+          "english": "Close",
           "rect": [996.0, 660.0, 72.0, 32.0],
           "value": "描边"
         }
@@ -1669,101 +1816,121 @@
       "controls": [
         {
           "label": "选中卡片",
+          "english": "Selected card",
           "rect": [32.67, 125.33, 170.0, 170.0],
           "value": "Instagram 轮播帖"
         },
         {
           "label": "文档名称",
+          "english": "Document name",
           "rect": [798.0, 120.0, 240.67, 32.67],
           "value": "自动编号"
         },
         {
           "label": "保存预设",
+          "english": "Save preset",
           "rect": [1045.33, 123.33, 21.33, 21.33],
           "value": "未点"
         },
         {
           "label": "宽度",
+          "english": "Width",
           "rect": [798.0, 183.33, 87.33, 31.33],
           "value": "1080 px"
         },
         {
           "label": "单位",
+          "english": "Units",
           "rect": [898.0, 183.33, 170.0, 31.33],
           "value": "像素"
         },
         {
           "label": "高度",
+          "english": "Height",
           "rect": [798.0, 246.0, 87.33, 31.33],
           "value": "1080 px"
         },
         {
           "label": "纵向 / 横向",
+          "english": "Portrait / Landscape",
           "rect": [898.0, 248.67, 56.67, 26.67],
           "value": "竖向蓝色"
         },
         {
           "label": "画板",
+          "english": "Artboards",
           "rect": [968.0, 246.0, 100.0, 31.33],
           "value": "1"
         },
         {
           "label": "上",
+          "english": "Top",
           "rect": [798.0, 331.33, 87.33, 32.0],
           "value": "0 px"
         },
         {
           "label": "下",
+          "english": "Bottom",
           "rect": [898.0, 331.33, 87.33, 32.0],
           "value": "0 px"
         },
         {
           "label": "左",
+          "english": "Left",
           "rect": [798.0, 388.0, 87.33, 32.0],
           "value": "0 px"
         },
         {
           "label": "右",
+          "english": "Right",
           "rect": [898.0, 388.0, 87.33, 32.0],
           "value": "0 px"
         },
         {
           "label": "出血链接",
+          "english": "Link bleed values",
           "rect": [1000.0, 360.0, 32.0, 32.0],
           "value": "链条连接"
         },
         {
           "label": "背景内容",
+          "english": "Background Contents",
           "rect": [798.0, 449.33, 225.33, 31.33],
           "value": "透明（默认）"
         },
         {
           "label": "背景色",
+          "english": "Background Color",
           "rect": [1035.33, 449.33, 32.0, 31.33],
           "value": "斜线"
         },
         {
           "label": "高级选项",
+          "english": "Advanced Options",
           "rect": [798.0, 492.67, 64.0, 13.33],
           "value": "展开"
         },
         {
           "label": "颜色模式",
+          "english": "Color Mode",
           "rect": [798.0, 533.33, 237.33, 31.33],
           "value": "RGB"
         },
         {
           "label": "光栅效果",
+          "english": "Raster Effects",
           "rect": [798.0, 594.0, 237.33, 31.33],
           "value": "屏幕，72 ppi"
         },
         {
           "label": "创建",
+          "english": "Create",
           "rect": [907.33, 660.0, 72.67, 32.0],
           "value": "蓝底"
         },
         {
           "label": "关闭",
+          "english": "Close",
           "rect": [996.0, 660.0, 72.0, 32.0],
           "value": "描边"
         }
@@ -1882,101 +2049,121 @@
       "controls": [
         {
           "label": "选中卡片",
+          "english": "Selected card",
           "rect": [32.67, 125.33, 170.0, 170.0],
           "value": "明信片"
         },
         {
           "label": "文档名称",
+          "english": "Document name",
           "rect": [798.0, 120.0, 240.67, 32.67],
           "value": "自动编号"
         },
         {
           "label": "保存预设",
+          "english": "Save preset",
           "rect": [1045.33, 123.33, 21.33, 21.33],
           "value": "未点"
         },
         {
           "label": "宽度",
+          "english": "Width",
           "rect": [798.0, 183.33, 87.33, 31.33],
           "value": "101.6 mm"
         },
         {
           "label": "单位",
+          "english": "Units",
           "rect": [898.0, 183.33, 170.0, 31.33],
           "value": "毫米"
         },
         {
           "label": "高度",
+          "english": "Height",
           "rect": [798.0, 246.0, 87.33, 31.33],
           "value": "197.5556 mm"
         },
         {
           "label": "纵向 / 横向",
+          "english": "Portrait / Landscape",
           "rect": [898.0, 248.67, 56.67, 26.67],
           "value": "竖向蓝色"
         },
         {
           "label": "画板",
+          "english": "Artboards",
           "rect": [968.0, 246.0, 100.0, 31.33],
           "value": "1"
         },
         {
           "label": "上",
+          "english": "Top",
           "rect": [798.0, 331.33, 87.33, 32.0],
           "value": "0 mm"
         },
         {
           "label": "下",
+          "english": "Bottom",
           "rect": [898.0, 331.33, 87.33, 32.0],
           "value": "0 mm"
         },
         {
           "label": "左",
+          "english": "Left",
           "rect": [798.0, 388.0, 87.33, 32.0],
           "value": "0 mm"
         },
         {
           "label": "右",
+          "english": "Right",
           "rect": [898.0, 388.0, 87.33, 32.0],
           "value": "0 mm"
         },
         {
           "label": "出血链接",
+          "english": "Link bleed values",
           "rect": [1000.0, 360.0, 32.0, 32.0],
           "value": "链条连接"
         },
         {
           "label": "背景内容",
+          "english": "Background Contents",
           "rect": [798.0, 449.33, 225.33, 31.33],
           "value": "透明（默认）"
         },
         {
           "label": "背景色",
+          "english": "Background Color",
           "rect": [1035.33, 449.33, 32.0, 31.33],
           "value": "斜线"
         },
         {
           "label": "高级选项",
+          "english": "Advanced Options",
           "rect": [798.0, 492.67, 64.0, 13.33],
           "value": "展开"
         },
         {
           "label": "颜色模式",
+          "english": "Color Mode",
           "rect": [798.0, 533.33, 237.33, 31.33],
           "value": "RGB"
         },
         {
           "label": "光栅效果",
+          "english": "Raster Effects",
           "rect": [798.0, 594.0, 237.33, 31.33],
           "value": "屏幕，72 ppi"
         },
         {
           "label": "创建",
+          "english": "Create",
           "rect": [907.33, 660.0, 72.67, 32.0],
           "value": "蓝底"
         },
         {
           "label": "关闭",
+          "english": "Close",
           "rect": [996.0, 660.0, 72.0, 32.0],
           "value": "描边"
         }
@@ -2105,101 +2292,121 @@
       "controls": [
         {
           "label": "选中卡片",
+          "english": "Selected card",
           "rect": [32.67, 125.33, 170.0, 170.0],
           "value": "HDV 720"
         },
         {
           "label": "文档名称",
+          "english": "Document name",
           "rect": [798.0, 120.0, 240.67, 32.67],
           "value": "自动编号"
         },
         {
           "label": "保存预设",
+          "english": "Save preset",
           "rect": [1045.33, 123.33, 21.33, 21.33],
           "value": "未点"
         },
         {
           "label": "宽度",
+          "english": "Width",
           "rect": [798.0, 183.33, 87.33, 31.33],
           "value": "1280 px"
         },
         {
           "label": "单位",
+          "english": "Units",
           "rect": [898.0, 183.33, 170.0, 31.33],
           "value": "像素"
         },
         {
           "label": "高度",
+          "english": "Height",
           "rect": [798.0, 246.0, 87.33, 31.33],
           "value": "720 px"
         },
         {
           "label": "纵向 / 横向",
+          "english": "Portrait / Landscape",
           "rect": [898.0, 248.67, 56.67, 26.67],
           "value": "横向蓝色"
         },
         {
           "label": "画板",
+          "english": "Artboards",
           "rect": [968.0, 246.0, 100.0, 31.33],
           "value": "1"
         },
         {
           "label": "上",
+          "english": "Top",
           "rect": [798.0, 331.33, 87.33, 32.0],
           "value": "0 px"
         },
         {
           "label": "下",
+          "english": "Bottom",
           "rect": [898.0, 331.33, 87.33, 32.0],
           "value": "0 px"
         },
         {
           "label": "左",
+          "english": "Left",
           "rect": [798.0, 388.0, 87.33, 32.0],
           "value": "0 px"
         },
         {
           "label": "右",
+          "english": "Right",
           "rect": [898.0, 388.0, 87.33, 32.0],
           "value": "0 px"
         },
         {
           "label": "出血链接",
+          "english": "Link bleed values",
           "rect": [1000.0, 360.0, 32.0, 32.0],
           "value": "链条连接"
         },
         {
           "label": "背景内容",
+          "english": "Background Contents",
           "rect": [798.0, 449.33, 225.33, 31.33],
           "value": "透明（默认）"
         },
         {
           "label": "背景色",
+          "english": "Background Color",
           "rect": [1035.33, 449.33, 32.0, 31.33],
           "value": "斜线"
         },
         {
           "label": "高级选项",
+          "english": "Advanced Options",
           "rect": [798.0, 492.67, 64.0, 13.33],
           "value": "展开"
         },
         {
           "label": "颜色模式",
+          "english": "Color Mode",
           "rect": [798.0, 533.33, 237.33, 31.33],
           "value": "RGB"
         },
         {
           "label": "光栅效果",
+          "english": "Raster Effects",
           "rect": [798.0, 594.0, 237.33, 31.33],
           "value": "屏幕，72 ppi"
         },
         {
           "label": "创建",
+          "english": "Create",
           "rect": [907.33, 660.0, 72.67, 32.0],
           "value": "蓝底"
         },
         {
           "label": "关闭",
+          "english": "Close",
           "rect": [996.0, 660.0, 72.0, 32.0],
           "value": "描边"
         }
@@ -2327,101 +2534,121 @@
       "controls": [
         {
           "label": "选中卡片",
+          "english": "Selected card",
           "rect": [32.67, 125.33, 170.0, 170.0],
           "value": "自定"
         },
         {
           "label": "文档名称",
+          "english": "Document name",
           "rect": [798.0, 120.0, 240.67, 32.67],
           "value": "自动编号"
         },
         {
           "label": "保存预设",
+          "english": "Save preset",
           "rect": [1045.33, 123.33, 21.33, 21.33],
           "value": "未点"
         },
         {
           "label": "宽度",
+          "english": "Width",
           "rect": [798.0, 183.33, 87.33, 31.33],
           "value": "1200 pt"
         },
         {
           "label": "单位",
+          "english": "Units",
           "rect": [898.0, 183.33, 170.0, 31.33],
           "value": "点"
         },
         {
           "label": "高度",
+          "english": "Height",
           "rect": [798.0, 246.0, 87.33, 31.33],
           "value": "720 pt"
         },
         {
           "label": "纵向 / 横向",
+          "english": "Portrait / Landscape",
           "rect": [898.0, 248.67, 56.67, 26.67],
           "value": "横向蓝色"
         },
         {
           "label": "画板",
+          "english": "Artboards",
           "rect": [968.0, 246.0, 100.0, 31.33],
           "value": "1"
         },
         {
           "label": "上",
+          "english": "Top",
           "rect": [798.0, 331.33, 87.33, 32.0],
           "value": "0 pt"
         },
         {
           "label": "下",
+          "english": "Bottom",
           "rect": [898.0, 331.33, 87.33, 32.0],
           "value": "0 pt"
         },
         {
           "label": "左",
+          "english": "Left",
           "rect": [798.0, 388.0, 87.33, 32.0],
           "value": "0 pt"
         },
         {
           "label": "右",
+          "english": "Right",
           "rect": [898.0, 388.0, 87.33, 32.0],
           "value": "0 pt"
         },
         {
           "label": "出血链接",
+          "english": "Link bleed values",
           "rect": [1000.0, 360.0, 32.0, 32.0],
           "value": "链条连接"
         },
         {
           "label": "背景内容",
+          "english": "Background Contents",
           "rect": [798.0, 449.33, 225.33, 31.33],
           "value": "透明（默认）"
         },
         {
           "label": "背景色",
+          "english": "Background Color",
           "rect": [1035.33, 449.33, 32.0, 31.33],
           "value": "斜线"
         },
         {
           "label": "高级选项",
+          "english": "Advanced Options",
           "rect": [798.0, 492.67, 64.0, 13.33],
           "value": "展开"
         },
         {
           "label": "颜色模式",
+          "english": "Color Mode",
           "rect": [798.0, 533.33, 237.33, 31.33],
           "value": "RGB"
         },
         {
           "label": "光栅效果",
+          "english": "Raster Effects",
           "rect": [798.0, 594.0, 237.33, 31.33],
           "value": "高，300 ppi"
         },
         {
           "label": "创建",
+          "english": "Create",
           "rect": [907.33, 660.0, 72.67, 32.0],
           "value": "蓝底"
         },
         {
           "label": "关闭",
+          "english": "Close",
           "rect": [996.0, 660.0, 72.0, 32.0],
           "value": "描边"
         }
@@ -2543,16 +2770,19 @@
       "controls": [
         {
           "label": "高级选项",
+          "english": "Advanced Options",
           "rect": [798.0, 492.0, 64.0, 14.0],
           "value": "朝右"
         },
         {
           "label": "摘要",
+          "english": "Summary",
           "rect": [798.0, 520.67, 124.67, 14.0],
           "value": "RGB，300 ppi"
         },
         {
           "label": "更多设置",
+          "english": "More Settings",
           "rect": [798.0, 553.33, 81.33, 31.33],
           "value": "出现"
         }
@@ -2676,31 +2906,37 @@
       "controls": [
         {
           "label": "高度",
+          "english": "Height",
           "rect": [798.0, 150.0, 87.33, 31.33],
           "value": "720 pt"
         },
         {
           "label": "高级选项",
+          "english": "Advanced Options",
           "rect": [798.0, 396.0, 64.0, 14.0],
           "value": "朝下"
         },
         {
           "label": "颜色模式",
+          "english": "Color Mode",
           "rect": [798.0, 437.33, 237.33, 31.33],
           "value": "RGB"
         },
         {
           "label": "光栅效果",
+          "english": "Raster Effects",
           "rect": [798.0, 498.0, 237.33, 31.33],
           "value": "高，300 ppi"
         },
         {
           "label": "预览模式",
+          "english": "Preview Mode",
           "rect": [798.0, 558.67, 237.33, 31.33],
           "value": "默认值"
         },
         {
           "label": "更多设置",
+          "english": "More Settings",
           "rect": [798.0, 606.67, 81.33, 31.33],
           "value": "可见"
         }
@@ -2863,5 +3099,6 @@
       "result": "回到原文档，没有新增文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和控件读数来自简体中文版。"
 }
