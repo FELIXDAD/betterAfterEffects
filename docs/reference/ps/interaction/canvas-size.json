@@ -6,7 +6,7 @@
     "locale": "zh_CN",
     "date": "2026-12-27"
   },
-  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。英文为对照译名。初始读数对应本次截图。横线表示无独立读数或没看清。",
   "cases": [
     {
       "id": "PS-CANVASSIZE-001",
@@ -53,7 +53,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Width"
         },
         {
           "kind": "Static",
@@ -69,7 +70,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "1280 px"
         },
         {
           "kind": "Static",
@@ -85,7 +87,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Height"
         },
         {
           "kind": "Static",
@@ -101,7 +104,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "900 px"
         },
         {
           "kind": "Static",
@@ -117,7 +121,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Width"
         },
         {
           "kind": "Edit",
@@ -133,7 +138,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Width",
+          "display": "1280",
+          "unit": "px"
         },
         {
           "kind": "ComboBox",
@@ -144,7 +152,9 @@
             68.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Pixels",
+          "display": "像素"
         },
         {
           "kind": "Static",
@@ -160,7 +170,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Height"
         },
         {
           "kind": "Edit",
@@ -176,7 +187,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Height",
+          "display": "900",
+          "unit": "px"
         },
         {
           "kind": "ComboBox",
@@ -187,7 +201,9 @@
             68.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Pixels",
+          "display": "像素"
         },
         {
           "kind": "Button",
@@ -203,7 +219,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Relative",
+          "checked": false
         },
         {
           "kind": "Static",
@@ -219,7 +237,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Anchor"
         },
         {
           "kind": "Static",
@@ -235,7 +254,8 @@
             "face": "Tahoma",
             "lfHeight": -12,
             "px": 8.0
-          }
+          },
+          "en": "Canvas Extension Color"
         },
         {
           "kind": "ComboBox",
@@ -246,7 +266,9 @@
             95.33,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Background",
+          "display": "背景"
         },
         {
           "kind": "Button",
@@ -262,7 +284,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -278,7 +301,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         }
       ],
       "frequentColors": [
@@ -298,7 +322,8 @@
             42.0,
             254.67,
             64.67
-          ]
+          ],
+          "en": "Current Size"
         },
         {
           "label": "新建大小组",
@@ -307,7 +332,8 @@
             114.67,
             254.67,
             186.0
-          ]
+          ],
+          "en": "New Size"
         },
         {
           "label": "定位九宫格",
@@ -316,7 +342,9 @@
             223.33,
             70.0,
             70.0
-          ]
+          ],
+          "en": "Anchor Grid",
+          "display": "居中"
         },
         {
           "label": "扩展色样",
@@ -325,18 +353,23 @@
             320.0,
             16.0,
             16.0
-          ]
+          ],
+          "en": "Extension Color Swatch"
         }
       ],
       "screenshot": "canvas-size.png",
       "fields": [
         {
           "label": "宽度",
-          "display": "1280"
+          "display": "1280",
+          "en": "Width",
+          "unit": "px"
         },
         {
           "label": "高度",
-          "display": "900"
+          "display": "900",
+          "en": "Height",
+          "unit": "px"
         }
       ],
       "styleResizable": false,
