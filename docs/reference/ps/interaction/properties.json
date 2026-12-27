@@ -84,7 +84,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "ComboBox",
@@ -95,7 +96,11 @@
             118.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "field": "填色",
+          "en": "Fill",
+          "display": "白色",
+          "displayEn": "White"
         },
         {
           "kind": "Static",
@@ -111,7 +116,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Fill"
         },
         {
           "kind": "ComboBox",
@@ -122,7 +128,11 @@
             140.0,
             20.67
           ],
-          "enabled": true
+          "enabled": true,
+          "field": "位深",
+          "en": "Bit Depth",
+          "display": "8 位/通道",
+          "displayEn": "8 Bits/Channel"
         },
         {
           "kind": "ComboBox",
@@ -133,7 +143,11 @@
             140.0,
             20.67
           ],
-          "enabled": true
+          "enabled": true,
+          "field": "模式",
+          "en": "Color Mode",
+          "display": "RGB 颜色",
+          "displayEn": "RGB Color"
         },
         {
           "kind": "Static",
@@ -149,7 +163,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Mode"
         },
         {
           "kind": "Static",
@@ -165,7 +180,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Resolution 72 pixels/inch"
         },
         {
           "kind": "Edit",
@@ -181,7 +197,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "field": "Y",
+          "en": "Y Position",
+          "unit": "px"
         },
         {
           "kind": "Static",
@@ -197,7 +216,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Y"
         },
         {
           "kind": "Edit",
@@ -213,7 +233,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "field": "X",
+          "en": "X Position",
+          "unit": "px"
         },
         {
           "kind": "Static",
@@ -229,7 +252,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "X"
         },
         {
           "kind": "Edit",
@@ -245,7 +269,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "field": "H",
+          "en": "Height",
+          "unit": "px"
         },
         {
           "kind": "Static",
@@ -261,7 +288,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "H"
         },
         {
           "kind": "Edit",
@@ -277,7 +305,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "field": "W",
+          "en": "Width",
+          "unit": "px"
         },
         {
           "kind": "Static",
@@ -293,7 +324,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "W"
         },
         {
           "kind": "ScrollBar",
@@ -304,7 +336,8 @@
             16.0,
             277.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Static",
@@ -320,7 +353,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Document"
         }
       ],
       "frequentColors": [
@@ -349,6 +383,406 @@
         30.0,
         321.33,
         336.67
+      ],
+      "ink": [
+        {
+          "label": "属性标签",
+          "en": "Properties Tab",
+          "rect": [
+            10.0,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "调整标签",
+          "en": "Adjustments Tab",
+          "rect": [
+            48.67,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "库标签",
+          "en": "Libraries Tab",
+          "rect": [
+            88.67,
+            7.33,
+            12.0,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            306.67,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "填色下拉文字",
+          "en": "Fill Value",
+          "rect": [
+            104.0,
+            278.0,
+            22.0,
+            11.33
+          ],
+          "display": "白色",
+          "displayEn": "White"
+        },
+        {
+          "label": "填色下拉箭头",
+          "en": "Fill Arrow",
+          "rect": [
+            200.0,
+            283.33,
+            6.67,
+            4.0
+          ]
+        },
+        {
+          "label": "填色文字",
+          "en": "Fill Label",
+          "rect": [
+            38.67,
+            277.33,
+            23.33,
+            11.33
+          ]
+        },
+        {
+          "label": "位深下拉文字",
+          "en": "Bit Depth Value",
+          "rect": [
+            80.0,
+            248.0,
+            50.67,
+            12.0
+          ],
+          "display": "8 位/通道",
+          "displayEn": "8 Bits/Channel"
+        },
+        {
+          "label": "位深下拉箭头",
+          "en": "Bit Depth Arrow",
+          "rect": [
+            200.0,
+            254.0,
+            6.67,
+            3.33
+          ]
+        },
+        {
+          "label": "模式下拉文字",
+          "en": "Color Mode Value",
+          "rect": [
+            80.67,
+            222.0,
+            48.0,
+            11.33
+          ],
+          "display": "RGB 颜色",
+          "displayEn": "RGB Color"
+        },
+        {
+          "label": "模式下拉箭头",
+          "en": "Color Mode Arrow",
+          "rect": [
+            200.0,
+            228.0,
+            6.67,
+            3.33
+          ]
+        },
+        {
+          "label": "模式文字",
+          "en": "Mode Label",
+          "rect": [
+            38.0,
+            221.33,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "label": "分辨率: 72 像素/英寸文字",
+          "en": "Resolution 72 pixels/inch Label",
+          "rect": [
+            69.33,
+            195.33,
+            113.33,
+            12.0
+          ]
+        },
+        {
+          "label": "Y 数值",
+          "en": "Y Position Value",
+          "rect": [
+            157.33,
+            132.0,
+            30.0,
+            10.67
+          ],
+          "display": "0 像素",
+          "enabled": false
+        },
+        {
+          "label": "Y文字",
+          "en": "Y Label",
+          "rect": [
+            138.67,
+            134.0,
+            7.33,
+            8.0
+          ]
+        },
+        {
+          "label": "X 数值",
+          "en": "X Position Value",
+          "rect": [
+            157.33,
+            103.33,
+            30.0,
+            10.67
+          ],
+          "display": "0 像素",
+          "enabled": false
+        },
+        {
+          "label": "X文字",
+          "en": "X Label",
+          "rect": [
+            138.67,
+            104.67,
+            7.33,
+            8.0
+          ]
+        },
+        {
+          "label": "H 数值",
+          "en": "Height Value",
+          "rect": [
+            72.0,
+            132.0,
+            42.0,
+            10.67
+          ],
+          "display": "900 像素",
+          "enabled": true
+        },
+        {
+          "label": "H文字",
+          "en": "H Label",
+          "rect": [
+            55.33,
+            133.33,
+            6.67,
+            8.0
+          ]
+        },
+        {
+          "label": "W 数值",
+          "en": "Width Value",
+          "rect": [
+            72.67,
+            103.33,
+            47.33,
+            10.67
+          ],
+          "display": "1280 像素",
+          "enabled": true
+        },
+        {
+          "label": "W文字",
+          "en": "W Label",
+          "rect": [
+            53.33,
+            104.67,
+            10.0,
+            8.0
+          ]
+        },
+        {
+          "label": "文档文字",
+          "en": "Document Label",
+          "rect": [
+            40.67,
+            40.67,
+            22.67,
+            11.33
+          ]
+        },
+        {
+          "label": "文档图标",
+          "en": "Document Icon",
+          "rect": [
+            11.33,
+            34.67,
+            23.33,
+            23.33
+          ]
+        },
+        {
+          "label": "画布展开箭头",
+          "en": "Canvas Disclosure",
+          "rect": [
+            7.33,
+            76.0,
+            8.67,
+            4.67
+          ],
+          "expanded": true
+        },
+        {
+          "label": "画布标题",
+          "en": "Canvas Heading",
+          "rect": [
+            23.33,
+            72.67,
+            24.67,
+            11.33
+          ]
+        },
+        {
+          "label": "链接宽高",
+          "en": "Link Dimensions",
+          "rect": [
+            20.0,
+            115.33,
+            8.0,
+            15.33
+          ]
+        },
+        {
+          "label": "纵向",
+          "en": "Portrait",
+          "rect": [
+            73.33,
+            163.33,
+            14.0,
+            16.67
+          ]
+        },
+        {
+          "label": "横向",
+          "en": "Landscape",
+          "rect": [
+            94.0,
+            159.33,
+            25.33,
+            25.33
+          ],
+          "selected": true
+        },
+        {
+          "label": "填色色块",
+          "en": "Fill Swatch",
+          "rect": [
+            70.67,
+            274.67,
+            18.0,
+            18.0
+          ],
+          "display": "#FFFFFF"
+        },
+        {
+          "label": "标尺和网格箭头",
+          "en": "Rulers and Grids Disclosure",
+          "rect": [
+            7.33,
+            317.33,
+            8.67,
+            4.67
+          ]
+        },
+        {
+          "label": "标尺和网格标题",
+          "en": "Rulers and Grids Heading",
+          "rect": [
+            23.33,
+            314.0,
+            62.67,
+            11.33
+          ]
+        }
+      ],
+      "containers": [
+        {
+          "label": "Y 输入底色",
+          "en": "Y Position Interior",
+          "rect": [
+            155.33,
+            128.0,
+            54.67,
+            20.0
+          ],
+          "background": "#292929"
+        },
+        {
+          "label": "X 输入底色",
+          "en": "X Position Interior",
+          "rect": [
+            155.33,
+            99.33,
+            54.67,
+            20.0
+          ],
+          "background": "#292929"
+        },
+        {
+          "label": "H 输入底色",
+          "en": "Height Interior",
+          "rect": [
+            70.0,
+            128.0,
+            54.67,
+            20.0
+          ],
+          "background": "#292929"
+        },
+        {
+          "label": "W 输入底色",
+          "en": "Width Interior",
+          "rect": [
+            70.0,
+            99.33,
+            54.67,
+            20.0
+          ],
+          "background": "#292929"
+        },
+        {
+          "label": "画布顶部分隔线",
+          "en": "Canvas Top Rule",
+          "rect": [
+            0.67,
+            62.0,
+            321.33,
+            1.33
+          ],
+          "background": "#262626"
+        },
+        {
+          "label": "画布底部分隔线",
+          "en": "Canvas Bottom Rule",
+          "rect": [
+            0.67,
+            303.33,
+            305.33,
+            1.33
+          ],
+          "background": "#262626"
+        }
       ]
     },
     {
@@ -370,7 +804,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "Static",
@@ -386,7 +821,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Mode"
         },
         {
           "kind": "Static",
@@ -402,7 +838,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Resolution 72 pixels/inch"
         },
         {
           "kind": "Edit",
@@ -418,7 +855,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "field": "Y",
+          "en": "Y Position",
+          "unit": "px"
         },
         {
           "kind": "Static",
@@ -434,7 +874,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Y"
         },
         {
           "kind": "Edit",
@@ -450,7 +891,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "field": "X",
+          "en": "X Position",
+          "unit": "px"
         },
         {
           "kind": "Static",
@@ -466,7 +910,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "X"
         },
         {
           "kind": "Edit",
@@ -482,7 +927,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "field": "H",
+          "en": "Height",
+          "unit": "px"
         },
         {
           "kind": "Static",
@@ -498,7 +946,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "H"
         },
         {
           "kind": "Edit",
@@ -514,7 +963,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "field": "W",
+          "en": "Width",
+          "unit": "px"
         },
         {
           "kind": "Static",
@@ -530,7 +982,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "W"
         },
         {
           "kind": "ScrollBar",
@@ -541,7 +994,8 @@
             16.0,
             171.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Static",
@@ -557,7 +1011,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Document"
         }
       ],
       "frequentColors": [
@@ -586,6 +1041,288 @@
         30.0,
         261.33,
         230.67
+      ],
+      "ink": [
+        {
+          "label": "属性标签",
+          "en": "Properties Tab",
+          "rect": [
+            10.0,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "调整标签",
+          "en": "Adjustments Tab",
+          "rect": [
+            48.67,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "库标签",
+          "en": "Libraries Tab",
+          "rect": [
+            88.67,
+            7.33,
+            12.0,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            246.67,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "模式文字",
+          "en": "Mode Label",
+          "rect": [
+            38.0,
+            221.33,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "label": "分辨率: 72 像素/英寸文字",
+          "en": "Resolution 72 pixels/inch Label",
+          "rect": [
+            69.33,
+            195.33,
+            113.33,
+            12.0
+          ]
+        },
+        {
+          "label": "Y 数值",
+          "en": "Y Position Value",
+          "rect": [
+            157.33,
+            132.0,
+            30.0,
+            10.67
+          ],
+          "display": "0 像素",
+          "enabled": false
+        },
+        {
+          "label": "Y文字",
+          "en": "Y Label",
+          "rect": [
+            138.67,
+            134.0,
+            7.33,
+            8.0
+          ]
+        },
+        {
+          "label": "X 数值",
+          "en": "X Position Value",
+          "rect": [
+            157.33,
+            103.33,
+            30.0,
+            10.67
+          ],
+          "display": "0 像素",
+          "enabled": false
+        },
+        {
+          "label": "X文字",
+          "en": "X Label",
+          "rect": [
+            138.67,
+            104.67,
+            7.33,
+            8.0
+          ]
+        },
+        {
+          "label": "H 数值",
+          "en": "Height Value",
+          "rect": [
+            72.0,
+            132.0,
+            42.0,
+            10.67
+          ],
+          "display": "900 像素",
+          "enabled": true
+        },
+        {
+          "label": "H文字",
+          "en": "H Label",
+          "rect": [
+            55.33,
+            133.33,
+            6.67,
+            8.0
+          ]
+        },
+        {
+          "label": "W 数值",
+          "en": "Width Value",
+          "rect": [
+            72.67,
+            103.33,
+            47.33,
+            10.67
+          ],
+          "display": "1280 像素",
+          "enabled": true
+        },
+        {
+          "label": "W文字",
+          "en": "W Label",
+          "rect": [
+            53.33,
+            104.67,
+            10.0,
+            8.0
+          ]
+        },
+        {
+          "label": "文档文字",
+          "en": "Document Label",
+          "rect": [
+            40.67,
+            40.67,
+            22.67,
+            11.33
+          ]
+        },
+        {
+          "label": "文档图标",
+          "en": "Document Icon",
+          "rect": [
+            11.33,
+            34.67,
+            23.33,
+            23.33
+          ]
+        },
+        {
+          "label": "画布展开箭头",
+          "en": "Canvas Disclosure",
+          "rect": [
+            7.33,
+            76.0,
+            8.67,
+            4.67
+          ],
+          "expanded": true
+        },
+        {
+          "label": "画布标题",
+          "en": "Canvas Heading",
+          "rect": [
+            23.33,
+            72.67,
+            24.67,
+            11.33
+          ]
+        },
+        {
+          "label": "链接宽高",
+          "en": "Link Dimensions",
+          "rect": [
+            20.0,
+            115.33,
+            8.0,
+            15.33
+          ]
+        },
+        {
+          "label": "纵向",
+          "en": "Portrait",
+          "rect": [
+            73.33,
+            163.33,
+            14.0,
+            16.67
+          ]
+        },
+        {
+          "label": "横向",
+          "en": "Landscape",
+          "rect": [
+            94.0,
+            159.33,
+            25.33,
+            25.33
+          ],
+          "selected": true
+        }
+      ],
+      "containers": [
+        {
+          "label": "Y 输入底色",
+          "en": "Y Position Interior",
+          "rect": [
+            155.33,
+            128.0,
+            54.67,
+            20.0
+          ],
+          "background": "#292929"
+        },
+        {
+          "label": "X 输入底色",
+          "en": "X Position Interior",
+          "rect": [
+            155.33,
+            99.33,
+            54.67,
+            20.0
+          ],
+          "background": "#292929"
+        },
+        {
+          "label": "H 输入底色",
+          "en": "Height Interior",
+          "rect": [
+            70.0,
+            128.0,
+            54.67,
+            20.0
+          ],
+          "background": "#292929"
+        },
+        {
+          "label": "W 输入底色",
+          "en": "Width Interior",
+          "rect": [
+            70.0,
+            99.33,
+            54.67,
+            20.0
+          ],
+          "background": "#292929"
+        },
+        {
+          "label": "画布顶部分隔线",
+          "en": "Canvas Top Rule",
+          "rect": [
+            0.67,
+            62.0,
+            261.33,
+            1.33
+          ],
+          "background": "#262626"
+        }
       ]
     },
     {
@@ -607,7 +1344,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "ComboBox",
@@ -618,7 +1356,11 @@
             118.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "field": "填色",
+          "en": "Fill",
+          "display": "白色",
+          "displayEn": "White"
         },
         {
           "kind": "Static",
@@ -634,7 +1376,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Fill"
         },
         {
           "kind": "ComboBox",
@@ -645,7 +1388,11 @@
             140.0,
             20.67
           ],
-          "enabled": true
+          "enabled": true,
+          "field": "位深",
+          "en": "Bit Depth",
+          "display": "8 位/通道",
+          "displayEn": "8 Bits/Channel"
         },
         {
           "kind": "ComboBox",
@@ -656,7 +1403,11 @@
             140.0,
             20.67
           ],
-          "enabled": true
+          "enabled": true,
+          "field": "模式",
+          "en": "Color Mode",
+          "display": "RGB 颜色",
+          "displayEn": "RGB Color"
         },
         {
           "kind": "Static",
@@ -672,7 +1423,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Mode"
         },
         {
           "kind": "Static",
@@ -688,7 +1440,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Resolution 72 pixels/inch"
         },
         {
           "kind": "Edit",
@@ -704,7 +1457,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "field": "Y",
+          "en": "Y Position",
+          "unit": "px"
         },
         {
           "kind": "Static",
@@ -720,7 +1476,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Y"
         },
         {
           "kind": "Edit",
@@ -736,7 +1493,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "field": "X",
+          "en": "X Position",
+          "unit": "px"
         },
         {
           "kind": "Static",
@@ -752,7 +1512,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "X"
         },
         {
           "kind": "Edit",
@@ -768,7 +1529,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "field": "H",
+          "en": "Height",
+          "unit": "px"
         },
         {
           "kind": "Static",
@@ -784,7 +1548,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "H"
         },
         {
           "kind": "Edit",
@@ -800,7 +1565,10 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "field": "W",
+          "en": "Width",
+          "unit": "px"
         },
         {
           "kind": "Static",
@@ -816,7 +1584,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "W"
         },
         {
           "kind": "ScrollBar",
@@ -827,7 +1596,8 @@
             16.0,
             277.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Static",
@@ -843,7 +1613,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Document"
         }
       ],
       "frequentColors": [
@@ -877,6 +1648,406 @@
         30.0,
         563.33,
         336.67
+      ],
+      "ink": [
+        {
+          "label": "属性标签",
+          "en": "Properties Tab",
+          "rect": [
+            10.0,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "调整标签",
+          "en": "Adjustments Tab",
+          "rect": [
+            48.67,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "库标签",
+          "en": "Libraries Tab",
+          "rect": [
+            88.67,
+            7.33,
+            12.0,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            548.67,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "填色下拉文字",
+          "en": "Fill Value",
+          "rect": [
+            104.0,
+            278.0,
+            22.0,
+            11.33
+          ],
+          "display": "白色",
+          "displayEn": "White"
+        },
+        {
+          "label": "填色下拉箭头",
+          "en": "Fill Arrow",
+          "rect": [
+            200.0,
+            283.33,
+            6.67,
+            4.0
+          ]
+        },
+        {
+          "label": "填色文字",
+          "en": "Fill Label",
+          "rect": [
+            38.67,
+            277.33,
+            23.33,
+            11.33
+          ]
+        },
+        {
+          "label": "位深下拉文字",
+          "en": "Bit Depth Value",
+          "rect": [
+            80.0,
+            248.0,
+            50.67,
+            12.0
+          ],
+          "display": "8 位/通道",
+          "displayEn": "8 Bits/Channel"
+        },
+        {
+          "label": "位深下拉箭头",
+          "en": "Bit Depth Arrow",
+          "rect": [
+            200.0,
+            254.0,
+            6.67,
+            3.33
+          ]
+        },
+        {
+          "label": "模式下拉文字",
+          "en": "Color Mode Value",
+          "rect": [
+            80.67,
+            222.0,
+            48.0,
+            11.33
+          ],
+          "display": "RGB 颜色",
+          "displayEn": "RGB Color"
+        },
+        {
+          "label": "模式下拉箭头",
+          "en": "Color Mode Arrow",
+          "rect": [
+            200.0,
+            228.0,
+            6.67,
+            3.33
+          ]
+        },
+        {
+          "label": "模式文字",
+          "en": "Mode Label",
+          "rect": [
+            38.0,
+            221.33,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "label": "分辨率: 72 像素/英寸文字",
+          "en": "Resolution 72 pixels/inch Label",
+          "rect": [
+            69.33,
+            195.33,
+            113.33,
+            12.0
+          ]
+        },
+        {
+          "label": "Y 数值",
+          "en": "Y Position Value",
+          "rect": [
+            157.33,
+            132.0,
+            30.0,
+            10.67
+          ],
+          "display": "0 像素",
+          "enabled": false
+        },
+        {
+          "label": "Y文字",
+          "en": "Y Label",
+          "rect": [
+            138.67,
+            134.0,
+            7.33,
+            8.0
+          ]
+        },
+        {
+          "label": "X 数值",
+          "en": "X Position Value",
+          "rect": [
+            157.33,
+            103.33,
+            30.0,
+            10.67
+          ],
+          "display": "0 像素",
+          "enabled": false
+        },
+        {
+          "label": "X文字",
+          "en": "X Label",
+          "rect": [
+            138.67,
+            104.67,
+            7.33,
+            8.0
+          ]
+        },
+        {
+          "label": "H 数值",
+          "en": "Height Value",
+          "rect": [
+            72.0,
+            132.0,
+            42.0,
+            10.67
+          ],
+          "display": "900 像素",
+          "enabled": true
+        },
+        {
+          "label": "H文字",
+          "en": "H Label",
+          "rect": [
+            55.33,
+            133.33,
+            6.67,
+            8.0
+          ]
+        },
+        {
+          "label": "W 数值",
+          "en": "Width Value",
+          "rect": [
+            72.67,
+            103.33,
+            47.33,
+            10.67
+          ],
+          "display": "1280 像素",
+          "enabled": true
+        },
+        {
+          "label": "W文字",
+          "en": "W Label",
+          "rect": [
+            53.33,
+            104.67,
+            10.0,
+            8.0
+          ]
+        },
+        {
+          "label": "文档文字",
+          "en": "Document Label",
+          "rect": [
+            40.67,
+            40.67,
+            22.67,
+            11.33
+          ]
+        },
+        {
+          "label": "文档图标",
+          "en": "Document Icon",
+          "rect": [
+            11.33,
+            34.67,
+            23.33,
+            23.33
+          ]
+        },
+        {
+          "label": "画布展开箭头",
+          "en": "Canvas Disclosure",
+          "rect": [
+            7.33,
+            76.0,
+            8.67,
+            4.67
+          ],
+          "expanded": true
+        },
+        {
+          "label": "画布标题",
+          "en": "Canvas Heading",
+          "rect": [
+            23.33,
+            72.67,
+            24.67,
+            11.33
+          ]
+        },
+        {
+          "label": "链接宽高",
+          "en": "Link Dimensions",
+          "rect": [
+            20.0,
+            115.33,
+            8.0,
+            15.33
+          ]
+        },
+        {
+          "label": "纵向",
+          "en": "Portrait",
+          "rect": [
+            73.33,
+            163.33,
+            14.0,
+            16.67
+          ]
+        },
+        {
+          "label": "横向",
+          "en": "Landscape",
+          "rect": [
+            94.0,
+            159.33,
+            25.33,
+            25.33
+          ],
+          "selected": true
+        },
+        {
+          "label": "填色色块",
+          "en": "Fill Swatch",
+          "rect": [
+            70.67,
+            274.67,
+            18.0,
+            18.0
+          ],
+          "display": "#FFFFFF"
+        },
+        {
+          "label": "标尺和网格箭头",
+          "en": "Rulers and Grids Disclosure",
+          "rect": [
+            7.33,
+            317.33,
+            8.67,
+            4.67
+          ]
+        },
+        {
+          "label": "标尺和网格标题",
+          "en": "Rulers and Grids Heading",
+          "rect": [
+            23.33,
+            314.0,
+            62.67,
+            11.33
+          ]
+        }
+      ],
+      "containers": [
+        {
+          "label": "Y 输入底色",
+          "en": "Y Position Interior",
+          "rect": [
+            155.33,
+            128.0,
+            54.67,
+            20.0
+          ],
+          "background": "#292929"
+        },
+        {
+          "label": "X 输入底色",
+          "en": "X Position Interior",
+          "rect": [
+            155.33,
+            99.33,
+            54.67,
+            20.0
+          ],
+          "background": "#292929"
+        },
+        {
+          "label": "H 输入底色",
+          "en": "Height Interior",
+          "rect": [
+            70.0,
+            128.0,
+            54.67,
+            20.0
+          ],
+          "background": "#292929"
+        },
+        {
+          "label": "W 输入底色",
+          "en": "Width Interior",
+          "rect": [
+            70.0,
+            99.33,
+            54.67,
+            20.0
+          ],
+          "background": "#292929"
+        },
+        {
+          "label": "画布顶部分隔线",
+          "en": "Canvas Top Rule",
+          "rect": [
+            0.67,
+            62.0,
+            563.33,
+            1.33
+          ],
+          "background": "#262626"
+        },
+        {
+          "label": "画布底部分隔线",
+          "en": "Canvas Bottom Rule",
+          "rect": [
+            0.67,
+            303.33,
+            547.33,
+            1.33
+          ],
+          "background": "#262626"
+        }
       ]
     },
     {
