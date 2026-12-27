@@ -14,6 +14,8 @@ fn main() -> std::process::ExitCode {
             app.add_module(bae_ui_draw::DrawUiModule);
             #[cfg(feature = "bpr")]
             app.add_module(bae_ui_edit::EditUiModule);
+            #[cfg(feature = "bps")]
+            app.add_module(bae_ui_photo::PhotoUiModule);
         },
     })
 }
