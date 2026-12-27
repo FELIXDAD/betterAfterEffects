@@ -6,7 +6,7 @@
     "locale": "zh_CN",
     "date": "2026-12-27"
   },
-  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。英文为对照译名。初始读数对应本次截图。横线表示无独立读数或没看清。",
   "cases": [
     {
       "id": "PS-PREFERENCESPLUGINS-001",
@@ -53,7 +53,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Search"
         },
         {
           "kind": "Button",
@@ -70,7 +71,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Show All Filter Gallery Groups"
         },
         {
           "kind": "Button",
@@ -87,7 +89,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Enable Developer Mode"
         },
         {
           "kind": "Button",
@@ -104,7 +107,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Enable Generator"
         },
         {
           "kind": "Button",
@@ -121,7 +125,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Enable Remote Connections"
         },
         {
           "kind": "Static",
@@ -137,7 +142,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Service Name"
         },
         {
           "kind": "Edit",
@@ -153,7 +159,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Service Name"
         },
         {
           "kind": "Static",
@@ -169,7 +176,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Password"
         },
         {
           "kind": "Edit",
@@ -185,7 +193,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Password"
         },
         {
           "kind": "Static",
@@ -201,7 +210,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Hint"
         },
         {
           "kind": "Static",
@@ -217,7 +227,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Hint"
         },
         {
           "kind": "Static",
@@ -233,7 +244,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Host Name"
         },
         {
           "kind": "Static",
@@ -249,7 +261,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Omitted"
         },
         {
           "kind": "Static",
@@ -265,7 +278,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Address"
         },
         {
           "kind": "Static",
@@ -281,7 +295,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Omitted"
         },
         {
           "kind": "Button",
@@ -298,7 +313,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Extension Internet Access"
         },
         {
           "kind": "Button",
@@ -315,7 +331,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Load Extensions"
         },
         {
           "kind": "Static",
@@ -331,7 +348,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Restart Note"
         },
         {
           "kind": "Button",
@@ -347,7 +365,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -363,7 +382,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -379,7 +399,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Previous"
         },
         {
           "kind": "Button",
@@ -395,7 +416,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Next"
         }
       ],
       "frequentColors": [
@@ -412,15 +434,18 @@
       "fields": [
         {
           "label": "搜索",
-          "display": null
+          "display": null,
+          "en": "Search"
         },
         {
           "label": "服务名",
-          "display": null
+          "display": null,
+          "en": "Service Name"
         },
         {
           "label": "密码",
-          "display": null
+          "display": null,
+          "en": "Password"
         }
       ],
       "styleResizable": false,
