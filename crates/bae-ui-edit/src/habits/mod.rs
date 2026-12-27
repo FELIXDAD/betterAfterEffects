@@ -10,6 +10,7 @@ pub use premiere::PREMIERE;
 use bae_ui::dock::Node;
 use bae_ui::icons::Icon;
 use bae_ui::{Binding, Keymap, WorkspacePreset};
+use bae_ui_panels::columns::Column;
 use egui::{Color32, Key, Modifiers};
 use serde_json::Value;
 
@@ -41,6 +42,8 @@ pub struct Habits {
     pub under: (&'static [&'static str], &'static [&'static str]),
     /// How many columns and rows the Button Editor has for each; the last is the space.
     pub editor: ((usize, usize), (usize, usize)),
+    /// Of the Project panel.
+    pub columns: &'static [Column],
     pub colors: Colors,
     /// The colours of markers and what they are called, by their number.
     pub markers: [(Color32, &'static str); 8],

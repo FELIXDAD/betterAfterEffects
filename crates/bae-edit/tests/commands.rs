@@ -577,6 +577,35 @@ fn in_and_out() {
     assert!(try_run(&mut stage, "sequence.mark", mark(Some(2.0), Some(2.0))).is_err());
 }
 
+/// As large as the first picture and at its rate, all of them in it, in one step.
+#[test]
+fn a_sequence_from_items() {
+    let mut stage = project();
+    edit(&mut stage, |tx| {
+        let size = [("width", Value::Int(1280)), ("height", Value::Int(720))];
+        for (attr, value) in size {
+            set(tx, "/film", attr, value);
+        }
+    });
+    let part = |item: &str| json!({ "source": item });
+    let items = json!({"items": [part("/film"), {"source": "/film", "source_in": s(2.0), "source_out": s(5.0)}, part("/still")]});
+    let made = run(&mut stage, "sequence.from_items", items);
+    let t = Timeline::read(&stage, &p(made["sequence"].as_str().unwrap())).unwrap();
+    assert_eq!(
+        (t.sequence.name.as_str(), t.sequence.size),
+        ("film", [1280, 720])
+    );
+    assert_eq!(
+        picture(&t),
+        ["video: 0-10@0 10-13@2 13-18@0", "audio: 0-10@0 10-13@2"]
+    );
+    let author = AuthorId::new("user:test").unwrap();
+    assert!(stage.undo(&author).is_some());
+    assert!(!stage.has_prim(&t.sequence.path));
+    let none = json!({"items": [part("/nowhere")]});
+    assert!(try_run(&mut stage, "sequence.from_items", none).is_err());
+}
+
 /// Three points say where the fourth is.
 #[test]
 fn three_points_are_enough() {

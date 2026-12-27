@@ -2,6 +2,7 @@
 use bae_ui::{tr, widgets};
 use egui::Ui;
 
+#[derive(Debug)]
 pub struct Column {
     pub title: &'static str,
     pub width: f32,

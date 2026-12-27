@@ -251,6 +251,8 @@ pub struct EditSession {
     /// Markers that are selected, and all there are.
     pub marked: HashSet<PrimPath>,
     pub markers: Markers,
+    /// Items that are selected in the Project panel.
+    pub items: Vec<PrimPath>,
     /// Edit points that are selected, instead of clips.
     pub points: Option<Points>,
     pub tool: Tool,
@@ -284,6 +286,7 @@ impl Default for EditSession {
             selected: HashSet::new(),
             marked: HashSet::new(),
             markers: Markers::default(),
+            items: Vec::new(),
             points: None,
             tool: Tool::default(),
             snap: true,
@@ -316,6 +319,7 @@ impl EditSession {
         };
         self.open.retain(is);
         self.views.retain(|p, _| is(p));
+        self.items.retain(|p| stage.has_prim(p));
         self.timelines.retain(|p, _| is(p));
         if self.active.as_ref().is_some_and(|p| !is(p)) {
             self.active = self.open.last().cloned();

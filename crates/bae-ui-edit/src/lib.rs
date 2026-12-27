@@ -12,6 +12,7 @@ mod markers;
 mod meters;
 mod monitor;
 mod play;
+mod project;
 mod rail;
 mod session;
 #[cfg(test)]
@@ -26,6 +27,7 @@ pub use session::{Deck, EditSession, Marks, Points, SharedEdit, Tool, View};
 
 use bae_app::{AppBuilder, AppModule};
 use bae_ui::PanelKind;
+use bae_ui_panels::{ItemKind, ProjectPanel};
 
 /// Id of the workspace.
 pub const WORKSPACE: &str = "edit";
@@ -53,12 +55,19 @@ impl AppModule for EditUiModule {
             debug_assert!(false, "actions: {error}");
         }
         bae_ui::basics::register(app, habits.workspace.0, habits.workspace.1);
+        bae_ui::i18n::register(bae_ui_panels::project::ZH);
+        let sequences = std::sync::Arc::new(project::Sequences);
+        if let Err(error) = app.register_arc::<dyn ItemKind>("Sequence", sequences) {
+            debug_assert!(false, "sequences as items: {error}");
+        }
+        let kinds = app.registry::<dyn ItemKind>();
         let kit = monitor::Kit {
             sources: app.registry::<dyn bae_render::SourceProvider>(),
             effects: app.registry::<dyn bae_render::Effect>(),
         };
         for (id, title) in habits.panels {
             let (session, source, kit) = (session.clone(), source.clone(), kit.clone());
+            let kinds = kinds.clone();
             let kind = match *id {
                 // Covers in part: `pr:PR-TL-001`: no meters, no thumbnails, the mix only to be seen
                 // Covers in part: `pr:PR-TL-002`: one at a time from the menu of a head, no window, no submix
@@ -133,6 +142,21 @@ impl AppModule for EditUiModule {
                 "edit_meters" => PanelKind::new(*title, move |_| {
                     Box::new(meters::MetersPanel::new(session.clone()))
                 }),
+                // Covers in part: `pr:PR-PRJ-007`: opens in place only
+                // Covers in part: `pr:PR-PRJ-008`: no freeform view, no pictures in the icon view
+                // Covers in part: `pr:panel/project`: no freeform view, no pictures, no files imported
+                "edit_project" => PanelKind::new(*title, move |spawn| {
+                    let side = project::EditSide {
+                        program: session.clone(),
+                        source: source.clone(),
+                    };
+                    Box::new(ProjectPanel::new(
+                        std::sync::Arc::new(side),
+                        kinds.clone(),
+                        spawn.state,
+                    ))
+                })
+                .edits_project(),
                 _ => PanelKind::placeholder(*title),
             };
             if let Err(error) = app.register(*id, kind) {
