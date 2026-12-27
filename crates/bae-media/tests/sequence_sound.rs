@@ -373,16 +373,18 @@ fn a_fader_that_moves_does_not_crackle() {
         playing.render(start, RATE, &mut out).unwrap();
         heard.extend(out.iter().map(|s| s[0]));
     }
-    // The tone is one level all along: what changes is the fader's doing.
+    // (The ramp itself goes up by a tenth a second: what jumps is the fader's doing.)
     let most = heard
         .windows(2)
         .map(|w| (w[1] - w[0]).abs())
         .fold(0.0, f32::max);
     assert!(most < 0.003, "it jumps by {most}");
-    let end = |block: usize| heard[512 * (block + 1) - 1];
-    let half = 10_f32.powf(-6.0 / 20.0) * 0.5 + 0.3;
-    for (block, is) in [(0, 0.8), (1, half), (2, 0.3005), (4, 1.2976), (6, 0.8)] {
-        assert!((end(block) - is).abs() < 0.003, "{block}: {}", end(block));
+    for (block, level) in [(0, 0.0), (1, -6.0), (2, -60.0), (4, 6.0), (6, 0.0)] {
+        let last = 512 * (block + 1) - 1;
+        let more = last as f32 / RATE as f32 / 10.0;
+        let is = 10_f32.powf(level / 20.0) * (0.5 + more) + 0.3 + more;
+        let end = heard[last];
+        assert!((end - is).abs() < 0.003, "{block}: {end}, not {is}");
     }
     // A mix that is made while something is held begins with that.
     hold(Some(-60.0));
