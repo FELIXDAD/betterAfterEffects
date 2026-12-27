@@ -173,7 +173,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Copyright Info URL"
         },
         {
           "kind": "Edit",
@@ -189,7 +190,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Copyright Notice"
         },
         {
           "kind": "Edit",
@@ -205,7 +207,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Keywords"
         },
         {
           "kind": "Edit",
@@ -221,7 +224,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Description Writer"
         },
         {
           "kind": "Edit",
@@ -237,7 +241,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Description"
         },
         {
           "kind": "Edit",
@@ -253,7 +258,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Author Title"
         },
         {
           "kind": "Edit",
@@ -269,7 +275,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Author"
         },
         {
           "kind": "Edit",
@@ -285,7 +292,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Document Title"
         }
       ],
       "frequentColors": [
@@ -305,7 +313,8 @@
             660.0,
             80.0,
             24.0
-          ]
+          ],
+          "en": "Preferences"
         },
         {
           "label": "模板文件夹",
@@ -314,7 +323,8 @@
             660.0,
             160.0,
             24.0
-          ]
+          ],
+          "en": "Template Folder"
         },
         {
           "label": "确定",
@@ -323,7 +333,8 @@
             660.0,
             80.0,
             24.0
-          ]
+          ],
+          "en": "OK"
         },
         {
           "label": "取消",
@@ -332,7 +343,8 @@
             660.0,
             80.0,
             24.0
-          ]
+          ],
+          "en": "Cancel"
         },
         {
           "label": "五颗星",
@@ -341,7 +353,8 @@
             240.0,
             113.33,
             18.0
-          ]
+          ],
+          "en": "Five Rating Stars"
         },
         {
           "label": "版权状态",
@@ -350,6 +363,201 @@
             406.0,
             172.67,
             32.0
+          ],
+          "en": "Copyright Status"
+        },
+        {
+          "label": "基本",
+          "en": "Basic",
+          "rect": [
+            30.67,
+            54.0,
+            26.0,
+            12.0
+          ],
+          "selected": true
+        },
+        {
+          "label": "摄像机数据",
+          "en": "Camera Data",
+          "rect": [
+            30.67,
+            78.0,
+            66.0,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "原点",
+          "en": "Origin",
+          "rect": [
+            30.67,
+            102.0,
+            25.33,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "IPTC",
+          "en": "IPTC",
+          "rect": [
+            31.33,
+            128.0,
+            20.67,
+            8.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "IPTC 扩展",
+          "en": "IPTC Extension",
+          "rect": [
+            31.33,
+            150.0,
+            50.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "GPS 数据",
+          "en": "GPS Data",
+          "rect": [
+            30.67,
+            174.0,
+            48.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "音频数据",
+          "en": "Audio Data",
+          "rect": [
+            30.67,
+            198.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "视频数据",
+          "en": "Video Data",
+          "rect": [
+            30.67,
+            222.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "Photoshop",
+          "en": "Photoshop",
+          "rect": [
+            31.33,
+            247.33,
+            52.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "DICOM",
+          "en": "DICOM",
+          "rect": [
+            31.33,
+            272.0,
+            33.33,
+            8.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "AEM 属性",
+          "en": "AEM Properties",
+          "rect": [
+            30.0,
+            294.0,
+            53.33,
+            12.0
+          ],
+          "selected": false,
+          "scope": "excluded"
+        },
+        {
+          "label": "原始数据",
+          "en": "Raw Data",
+          "rect": [
+            30.67,
+            318.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "右侧滚动滑块",
+          "en": "Vertical Scroll Thumb",
+          "color": "#6A6A6A",
+          "rect": [
+            629.33,
+            46.0,
+            8.0,
+            568.67
+          ]
+        },
+        {
+          "label": "第 1 星",
+          "en": "Rating Star 1",
+          "rect": [
+            286.67,
+            240.67,
+            17.33,
+            17.33
+          ]
+        },
+        {
+          "label": "第 2 星",
+          "en": "Rating Star 2",
+          "rect": [
+            310.67,
+            240.67,
+            17.33,
+            17.33
+          ]
+        },
+        {
+          "label": "第 3 星",
+          "en": "Rating Star 3",
+          "rect": [
+            334.67,
+            240.67,
+            17.33,
+            17.33
+          ]
+        },
+        {
+          "label": "第 4 星",
+          "en": "Rating Star 4",
+          "rect": [
+            358.67,
+            240.67,
+            17.33,
+            17.33
+          ]
+        },
+        {
+          "label": "第 5 星",
+          "en": "Rating Star 5",
+          "rect": [
+            382.67,
+            240.67,
+            17.33,
+            17.33
           ]
         }
       ],
@@ -357,35 +565,43 @@
       "fields": [
         {
           "label": "文档标题",
-          "display": null
+          "display": null,
+          "en": "Document Title"
         },
         {
           "label": "作者",
-          "display": null
+          "display": null,
+          "en": "Author"
         },
         {
           "label": "作者头衔",
-          "display": null
+          "display": null,
+          "en": "Author Title"
         },
         {
           "label": "描述",
-          "display": null
+          "display": null,
+          "en": "Description"
         },
         {
           "label": "描述编写者",
-          "display": null
+          "display": null,
+          "en": "Description Writer"
         },
         {
           "label": "关键词",
-          "display": null
+          "display": null,
+          "en": "Keywords"
         },
         {
           "label": "版权声明",
-          "display": null
+          "display": null,
+          "en": "Copyright Notice"
         },
         {
           "label": "版权网址",
-          "display": null
+          "display": null,
+          "en": "Copyright Info URL"
         }
       ],
       "styleResizable": true,
@@ -427,7 +643,8 @@
         48.0,
         22.67
       ],
-      "page": "基本"
+      "page": "基本",
+      "pageEn": "Basic"
     },
     {
       "sizePx": [
@@ -453,7 +670,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Copyright Info URL"
         },
         {
           "kind": "Edit",
@@ -469,7 +687,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Copyright Notice"
         },
         {
           "kind": "Edit",
@@ -485,7 +704,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Keywords"
         },
         {
           "kind": "Edit",
@@ -501,7 +721,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Description Writer"
         },
         {
           "kind": "Edit",
@@ -517,7 +738,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Description"
         },
         {
           "kind": "Edit",
@@ -533,7 +755,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Author Title"
         },
         {
           "kind": "Edit",
@@ -549,7 +772,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Author"
         },
         {
           "kind": "Edit",
@@ -565,7 +789,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Document Title"
         }
       ],
       "frequentColors": [
@@ -585,7 +810,8 @@
             806.67,
             80.0,
             24.67
-          ]
+          ],
+          "en": "Preferences"
         },
         {
           "label": "模板文件夹",
@@ -594,7 +820,8 @@
             806.67,
             160.0,
             24.67
-          ]
+          ],
+          "en": "Template Folder"
         },
         {
           "label": "确定",
@@ -603,7 +830,8 @@
             806.67,
             80.0,
             24.67
-          ]
+          ],
+          "en": "OK"
         },
         {
           "label": "取消",
@@ -612,7 +840,8 @@
             806.67,
             80.0,
             24.67
-          ]
+          ],
+          "en": "Cancel"
         },
         {
           "label": "五颗星",
@@ -621,7 +850,8 @@
             240.0,
             113.33,
             18.0
-          ]
+          ],
+          "en": "Five Rating Stars"
         },
         {
           "label": "版权状态",
@@ -630,6 +860,190 @@
             406.0,
             172.67,
             32.0
+          ],
+          "en": "Copyright Status"
+        },
+        {
+          "label": "基本",
+          "en": "Basic",
+          "rect": [
+            30.67,
+            54.0,
+            26.0,
+            12.0
+          ],
+          "selected": true
+        },
+        {
+          "label": "摄像机数据",
+          "en": "Camera Data",
+          "rect": [
+            30.67,
+            78.0,
+            66.0,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "原点",
+          "en": "Origin",
+          "rect": [
+            30.67,
+            102.0,
+            25.33,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "IPTC",
+          "en": "IPTC",
+          "rect": [
+            31.33,
+            128.0,
+            20.67,
+            8.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "IPTC 扩展",
+          "en": "IPTC Extension",
+          "rect": [
+            31.33,
+            150.0,
+            50.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "GPS 数据",
+          "en": "GPS Data",
+          "rect": [
+            30.67,
+            174.0,
+            48.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "音频数据",
+          "en": "Audio Data",
+          "rect": [
+            30.67,
+            198.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "视频数据",
+          "en": "Video Data",
+          "rect": [
+            30.67,
+            222.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "Photoshop",
+          "en": "Photoshop",
+          "rect": [
+            31.33,
+            247.33,
+            52.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "DICOM",
+          "en": "DICOM",
+          "rect": [
+            31.33,
+            272.0,
+            33.33,
+            8.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "AEM 属性",
+          "en": "AEM Properties",
+          "rect": [
+            30.0,
+            294.0,
+            53.33,
+            12.0
+          ],
+          "selected": false,
+          "scope": "excluded"
+        },
+        {
+          "label": "原始数据",
+          "en": "Raw Data",
+          "rect": [
+            30.67,
+            318.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "第 1 星",
+          "en": "Rating Star 1",
+          "rect": [
+            286.67,
+            240.67,
+            17.33,
+            17.33
+          ]
+        },
+        {
+          "label": "第 2 星",
+          "en": "Rating Star 2",
+          "rect": [
+            310.67,
+            240.67,
+            17.33,
+            17.33
+          ]
+        },
+        {
+          "label": "第 3 星",
+          "en": "Rating Star 3",
+          "rect": [
+            334.67,
+            240.67,
+            17.33,
+            17.33
+          ]
+        },
+        {
+          "label": "第 4 星",
+          "en": "Rating Star 4",
+          "rect": [
+            358.67,
+            240.67,
+            17.33,
+            17.33
+          ]
+        },
+        {
+          "label": "第 5 星",
+          "en": "Rating Star 5",
+          "rect": [
+            382.67,
+            240.67,
+            17.33,
+            17.33
           ]
         }
       ],
@@ -637,35 +1051,43 @@
       "fields": [
         {
           "label": "文档标题",
-          "display": null
+          "display": null,
+          "en": "Document Title"
         },
         {
           "label": "作者",
-          "display": null
+          "display": null,
+          "en": "Author"
         },
         {
           "label": "作者头衔",
-          "display": null
+          "display": null,
+          "en": "Author Title"
         },
         {
           "label": "描述",
-          "display": null
+          "display": null,
+          "en": "Description"
         },
         {
           "label": "描述编写者",
-          "display": null
+          "display": null,
+          "en": "Description Writer"
         },
         {
           "label": "关键词",
-          "display": null
+          "display": null,
+          "en": "Keywords"
         },
         {
           "label": "版权声明",
-          "display": null
+          "display": null,
+          "en": "Copyright Notice"
         },
         {
           "label": "版权网址",
-          "display": null
+          "display": null,
+          "en": "Copyright Info URL"
         }
       ],
       "styleResizable": true,
@@ -707,7 +1129,8 @@
         48.0,
         22.67
       ],
-      "page": "基本"
+      "page": "基本",
+      "pageEn": "Basic"
     },
     {
       "sizePx": [
@@ -733,7 +1156,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Keywords"
         },
         {
           "kind": "Edit",
@@ -749,7 +1173,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Description Writer"
         },
         {
           "kind": "Edit",
@@ -765,7 +1190,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Description"
         },
         {
           "kind": "Edit",
@@ -781,7 +1207,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Author Title"
         },
         {
           "kind": "Edit",
@@ -797,7 +1224,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Author"
         },
         {
           "kind": "Edit",
@@ -813,7 +1241,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Document Title"
         }
       ],
       "frequentColors": [
@@ -833,7 +1262,8 @@
             474.67,
             80.0,
             24.67
-          ]
+          ],
+          "en": "Preferences"
         },
         {
           "label": "模板文件夹",
@@ -842,7 +1272,8 @@
             474.67,
             160.0,
             24.67
-          ]
+          ],
+          "en": "Template Folder"
         },
         {
           "label": "确定",
@@ -851,7 +1282,8 @@
             474.67,
             80.0,
             24.67
-          ]
+          ],
+          "en": "OK"
         },
         {
           "label": "取消",
@@ -860,7 +1292,8 @@
             474.67,
             80.0,
             24.67
-          ]
+          ],
+          "en": "Cancel"
         },
         {
           "label": "五颗星",
@@ -869,7 +1302,8 @@
             240.0,
             113.33,
             18.0
-          ]
+          ],
+          "en": "Five Rating Stars"
         },
         {
           "label": "版权状态",
@@ -878,6 +1312,201 @@
             406.0,
             172.67,
             32.0
+          ],
+          "en": "Copyright Status"
+        },
+        {
+          "label": "基本",
+          "en": "Basic",
+          "rect": [
+            30.67,
+            54.0,
+            26.0,
+            12.0
+          ],
+          "selected": true
+        },
+        {
+          "label": "摄像机数据",
+          "en": "Camera Data",
+          "rect": [
+            30.67,
+            78.0,
+            66.0,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "原点",
+          "en": "Origin",
+          "rect": [
+            30.67,
+            102.0,
+            25.33,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "IPTC",
+          "en": "IPTC",
+          "rect": [
+            31.33,
+            128.0,
+            20.67,
+            8.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "IPTC 扩展",
+          "en": "IPTC Extension",
+          "rect": [
+            31.33,
+            150.0,
+            50.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "GPS 数据",
+          "en": "GPS Data",
+          "rect": [
+            30.67,
+            174.0,
+            48.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "音频数据",
+          "en": "Audio Data",
+          "rect": [
+            30.67,
+            198.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "视频数据",
+          "en": "Video Data",
+          "rect": [
+            30.67,
+            222.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "Photoshop",
+          "en": "Photoshop",
+          "rect": [
+            31.33,
+            247.33,
+            52.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "DICOM",
+          "en": "DICOM",
+          "rect": [
+            31.33,
+            272.0,
+            33.33,
+            8.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "AEM 属性",
+          "en": "AEM Properties",
+          "rect": [
+            30.0,
+            294.0,
+            53.33,
+            12.0
+          ],
+          "selected": false,
+          "scope": "excluded"
+        },
+        {
+          "label": "原始数据",
+          "en": "Raw Data",
+          "rect": [
+            30.67,
+            318.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "右侧滚动滑块",
+          "en": "Vertical Scroll Thumb",
+          "color": "#6A6A6A",
+          "rect": [
+            629.33,
+            46.0,
+            8.0,
+            266.67
+          ]
+        },
+        {
+          "label": "第 1 星",
+          "en": "Rating Star 1",
+          "rect": [
+            286.67,
+            240.67,
+            17.33,
+            17.33
+          ]
+        },
+        {
+          "label": "第 2 星",
+          "en": "Rating Star 2",
+          "rect": [
+            310.67,
+            240.67,
+            17.33,
+            17.33
+          ]
+        },
+        {
+          "label": "第 3 星",
+          "en": "Rating Star 3",
+          "rect": [
+            334.67,
+            240.67,
+            17.33,
+            17.33
+          ]
+        },
+        {
+          "label": "第 4 星",
+          "en": "Rating Star 4",
+          "rect": [
+            358.67,
+            240.67,
+            17.33,
+            17.33
+          ]
+        },
+        {
+          "label": "第 5 星",
+          "en": "Rating Star 5",
+          "rect": [
+            382.67,
+            240.67,
+            17.33,
+            17.33
           ]
         }
       ],
@@ -885,27 +1514,33 @@
       "fields": [
         {
           "label": "文档标题",
-          "display": null
+          "display": null,
+          "en": "Document Title"
         },
         {
           "label": "作者",
-          "display": null
+          "display": null,
+          "en": "Author"
         },
         {
           "label": "作者头衔",
-          "display": null
+          "display": null,
+          "en": "Author Title"
         },
         {
           "label": "描述",
-          "display": null
+          "display": null,
+          "en": "Description"
         },
         {
           "label": "描述编写者",
-          "display": null
+          "display": null,
+          "en": "Description Writer"
         },
         {
           "label": "关键词",
-          "display": null
+          "display": null,
+          "en": "Keywords"
         }
       ],
       "styleResizable": true,
@@ -947,7 +1582,8 @@
         48.0,
         22.67
       ],
-      "page": "基本"
+      "page": "基本",
+      "pageEn": "Basic"
     },
     {
       "sizePx": [
@@ -976,7 +1612,8 @@
             660.0,
             80.0,
             24.0
-          ]
+          ],
+          "en": "Preferences"
         },
         {
           "label": "模板文件夹",
@@ -985,7 +1622,8 @@
             660.0,
             160.0,
             24.0
-          ]
+          ],
+          "en": "Template Folder"
         },
         {
           "label": "确定",
@@ -994,7 +1632,8 @@
             660.0,
             80.0,
             24.0
-          ]
+          ],
+          "en": "OK"
         },
         {
           "label": "取消",
@@ -1003,7 +1642,141 @@
             660.0,
             80.0,
             24.0
-          ]
+          ],
+          "en": "Cancel"
+        },
+        {
+          "label": "基本",
+          "en": "Basic",
+          "rect": [
+            30.67,
+            54.0,
+            26.0,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "摄像机数据",
+          "en": "Camera Data",
+          "rect": [
+            30.67,
+            78.0,
+            66.0,
+            12.0
+          ],
+          "selected": true
+        },
+        {
+          "label": "原点",
+          "en": "Origin",
+          "rect": [
+            30.67,
+            102.0,
+            25.33,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "IPTC",
+          "en": "IPTC",
+          "rect": [
+            31.33,
+            128.0,
+            20.67,
+            8.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "IPTC 扩展",
+          "en": "IPTC Extension",
+          "rect": [
+            31.33,
+            150.0,
+            50.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "GPS 数据",
+          "en": "GPS Data",
+          "rect": [
+            30.67,
+            174.0,
+            48.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "音频数据",
+          "en": "Audio Data",
+          "rect": [
+            30.67,
+            198.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "视频数据",
+          "en": "Video Data",
+          "rect": [
+            30.67,
+            222.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "Photoshop",
+          "en": "Photoshop",
+          "rect": [
+            31.33,
+            247.33,
+            52.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "DICOM",
+          "en": "DICOM",
+          "rect": [
+            31.33,
+            272.0,
+            33.33,
+            8.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "AEM 属性",
+          "en": "AEM Properties",
+          "rect": [
+            30.0,
+            294.0,
+            53.33,
+            12.0
+          ],
+          "selected": false,
+          "scope": "excluded"
+        },
+        {
+          "label": "原始数据",
+          "en": "Raw Data",
+          "rect": [
+            30.67,
+            318.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
         }
       ],
       "screenshot": "file-info-camera.png",
@@ -1047,7 +1820,8 @@
         71.33,
         23.33
       ],
-      "page": "摄像机数据"
+      "page": "摄像机数据",
+      "pageEn": "Camera Data"
     },
     {
       "sizePx": [
@@ -1073,7 +1847,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Transmission Reference"
         },
         {
           "kind": "Edit",
@@ -1089,7 +1864,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Instructions"
         },
         {
           "kind": "Edit",
@@ -1105,7 +1881,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Headline"
         },
         {
           "kind": "Edit",
@@ -1121,7 +1898,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Source"
         },
         {
           "kind": "Edit",
@@ -1137,7 +1915,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Credit Line"
         },
         {
           "kind": "Edit",
@@ -1153,7 +1932,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Country"
         },
         {
           "kind": "Edit",
@@ -1169,7 +1949,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "State or Province"
         },
         {
           "kind": "Edit",
@@ -1185,7 +1966,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "City"
         },
         {
           "kind": "Edit",
@@ -1201,7 +1983,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Date Created"
         }
       ],
       "frequentColors": [
@@ -1221,7 +2004,8 @@
             660.0,
             80.0,
             24.0
-          ]
+          ],
+          "en": "Preferences"
         },
         {
           "label": "模板文件夹",
@@ -1230,7 +2014,8 @@
             660.0,
             160.0,
             24.0
-          ]
+          ],
+          "en": "Template Folder"
         },
         {
           "label": "确定",
@@ -1239,7 +2024,8 @@
             660.0,
             80.0,
             24.0
-          ]
+          ],
+          "en": "OK"
         },
         {
           "label": "取消",
@@ -1248,46 +2034,189 @@
             660.0,
             80.0,
             24.0
-          ]
+          ],
+          "en": "Cancel"
+        },
+        {
+          "label": "基本",
+          "en": "Basic",
+          "rect": [
+            30.67,
+            54.0,
+            26.0,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "摄像机数据",
+          "en": "Camera Data",
+          "rect": [
+            30.67,
+            78.0,
+            66.0,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "原点",
+          "en": "Origin",
+          "rect": [
+            30.67,
+            102.0,
+            25.33,
+            12.0
+          ],
+          "selected": true
+        },
+        {
+          "label": "IPTC",
+          "en": "IPTC",
+          "rect": [
+            31.33,
+            128.0,
+            20.67,
+            8.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "IPTC 扩展",
+          "en": "IPTC Extension",
+          "rect": [
+            31.33,
+            150.0,
+            50.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "GPS 数据",
+          "en": "GPS Data",
+          "rect": [
+            30.67,
+            174.0,
+            48.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "音频数据",
+          "en": "Audio Data",
+          "rect": [
+            30.67,
+            198.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "视频数据",
+          "en": "Video Data",
+          "rect": [
+            30.67,
+            222.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "Photoshop",
+          "en": "Photoshop",
+          "rect": [
+            31.33,
+            247.33,
+            52.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "DICOM",
+          "en": "DICOM",
+          "rect": [
+            31.33,
+            272.0,
+            33.33,
+            8.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "AEM 属性",
+          "en": "AEM Properties",
+          "rect": [
+            30.0,
+            294.0,
+            53.33,
+            12.0
+          ],
+          "selected": false,
+          "scope": "excluded"
+        },
+        {
+          "label": "原始数据",
+          "en": "Raw Data",
+          "rect": [
+            30.67,
+            318.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
         }
       ],
       "screenshot": "file-info-origin.png",
       "fields": [
         {
           "label": "创建日期",
-          "display": null
+          "display": null,
+          "en": "Date Created"
         },
         {
           "label": "城市",
-          "display": null
+          "display": null,
+          "en": "City"
         },
         {
           "label": "省州",
-          "display": null
+          "display": null,
+          "en": "State or Province"
         },
         {
           "label": "国家",
-          "display": null
+          "display": null,
+          "en": "Country"
         },
         {
           "label": "署名",
-          "display": null
+          "display": null,
+          "en": "Credit Line"
         },
         {
           "label": "来源",
-          "display": null
+          "display": null,
+          "en": "Source"
         },
         {
           "label": "标题",
-          "display": null
+          "display": null,
+          "en": "Headline"
         },
         {
           "label": "说明",
-          "display": null
+          "display": null,
+          "en": "Instructions"
         },
         {
           "label": "传输参考",
-          "display": null
+          "display": null,
+          "en": "Transmission Reference"
         }
       ],
       "styleResizable": true,
@@ -1329,7 +2258,8 @@
         95.33,
         23.33
       ],
-      "page": "原点"
+      "page": "原点",
+      "pageEn": "Origin"
     },
     {
       "sizePx": [
@@ -1355,7 +2285,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Content Type"
         },
         {
           "kind": "Edit",
@@ -1371,7 +2302,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Date Created"
         },
         {
           "kind": "Edit",
@@ -1387,7 +2319,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Website"
         },
         {
           "kind": "Edit",
@@ -1403,7 +2336,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Email"
         },
         {
           "kind": "Edit",
@@ -1419,7 +2353,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Phone"
         },
         {
           "kind": "Edit",
@@ -1435,7 +2370,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Country"
         },
         {
           "kind": "Edit",
@@ -1451,7 +2387,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Postal Code"
         },
         {
           "kind": "Edit",
@@ -1467,7 +2404,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "State or Province"
         },
         {
           "kind": "Edit",
@@ -1483,7 +2421,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "City"
         },
         {
           "kind": "Edit",
@@ -1499,7 +2438,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Address"
         },
         {
           "kind": "Edit",
@@ -1515,7 +2455,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Creator Job Title"
         },
         {
           "kind": "Edit",
@@ -1531,7 +2472,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Creator"
         }
       ],
       "frequentColors": [
@@ -1551,7 +2493,8 @@
             660.0,
             80.0,
             24.0
-          ]
+          ],
+          "en": "Preferences"
         },
         {
           "label": "模板文件夹",
@@ -1560,7 +2503,8 @@
             660.0,
             160.0,
             24.0
-          ]
+          ],
+          "en": "Template Folder"
         },
         {
           "label": "确定",
@@ -1569,7 +2513,8 @@
             660.0,
             80.0,
             24.0
-          ]
+          ],
+          "en": "OK"
         },
         {
           "label": "取消",
@@ -1578,6 +2523,151 @@
             660.0,
             80.0,
             24.0
+          ],
+          "en": "Cancel"
+        },
+        {
+          "label": "基本",
+          "en": "Basic",
+          "rect": [
+            30.67,
+            54.0,
+            26.0,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "摄像机数据",
+          "en": "Camera Data",
+          "rect": [
+            30.67,
+            78.0,
+            66.0,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "原点",
+          "en": "Origin",
+          "rect": [
+            30.67,
+            102.0,
+            25.33,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "IPTC",
+          "en": "IPTC",
+          "rect": [
+            31.33,
+            128.0,
+            20.67,
+            8.0
+          ],
+          "selected": true
+        },
+        {
+          "label": "IPTC 扩展",
+          "en": "IPTC Extension",
+          "rect": [
+            31.33,
+            150.0,
+            50.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "GPS 数据",
+          "en": "GPS Data",
+          "rect": [
+            30.67,
+            174.0,
+            48.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "音频数据",
+          "en": "Audio Data",
+          "rect": [
+            30.67,
+            198.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "视频数据",
+          "en": "Video Data",
+          "rect": [
+            30.67,
+            222.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "Photoshop",
+          "en": "Photoshop",
+          "rect": [
+            31.33,
+            247.33,
+            52.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "DICOM",
+          "en": "DICOM",
+          "rect": [
+            31.33,
+            272.0,
+            33.33,
+            8.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "AEM 属性",
+          "en": "AEM Properties",
+          "rect": [
+            30.0,
+            294.0,
+            53.33,
+            12.0
+          ],
+          "selected": false,
+          "scope": "excluded"
+        },
+        {
+          "label": "原始数据",
+          "en": "Raw Data",
+          "rect": [
+            30.67,
+            318.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "右侧滚动滑块",
+          "en": "Vertical Scroll Thumb",
+          "color": "#6A6A6A",
+          "rect": [
+            629.33,
+            46.0,
+            8.0,
+            190.0
           ]
         }
       ],
@@ -1585,51 +2675,63 @@
       "fields": [
         {
           "label": "创建者",
-          "display": null
+          "display": null,
+          "en": "Creator"
         },
         {
           "label": "创建者职务",
-          "display": null
+          "display": null,
+          "en": "Creator Job Title"
         },
         {
           "label": "地址",
-          "display": null
+          "display": null,
+          "en": "Address"
         },
         {
           "label": "城市",
-          "display": null
+          "display": null,
+          "en": "City"
         },
         {
           "label": "省州",
-          "display": null
+          "display": null,
+          "en": "State or Province"
         },
         {
           "label": "邮编",
-          "display": null
+          "display": null,
+          "en": "Postal Code"
         },
         {
           "label": "国家",
-          "display": null
+          "display": null,
+          "en": "Country"
         },
         {
           "label": "电话",
-          "display": null
+          "display": null,
+          "en": "Phone"
         },
         {
           "label": "邮箱",
-          "display": null
+          "display": null,
+          "en": "Email"
         },
         {
           "label": "网站",
-          "display": null
+          "display": null,
+          "en": "Website"
         },
         {
           "label": "创建日期",
-          "display": null
+          "display": null,
+          "en": "Date Created"
         },
         {
           "label": "内容类型",
-          "display": null
+          "display": null,
+          "en": "Content Type"
         }
       ],
       "styleResizable": true,
@@ -1671,7 +2773,8 @@
         119.33,
         23.33
       ],
-      "page": "IPTC"
+      "page": "IPTC",
+      "pageEn": "IPTC"
     },
     {
       "sizePx": [
@@ -1697,7 +2800,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Event ID"
         },
         {
           "kind": "Edit",
@@ -1713,7 +2817,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Event"
         },
         {
           "kind": "Edit",
@@ -1729,7 +2834,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Organization Code"
         },
         {
           "kind": "Edit",
@@ -1745,7 +2851,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Organization Name"
         },
         {
           "kind": "Edit",
@@ -1761,7 +2868,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Person Shown"
         }
       ],
       "frequentColors": [
@@ -1781,7 +2889,8 @@
             660.0,
             80.0,
             24.0
-          ]
+          ],
+          "en": "Preferences"
         },
         {
           "label": "模板文件夹",
@@ -1790,7 +2899,8 @@
             660.0,
             160.0,
             24.0
-          ]
+          ],
+          "en": "Template Folder"
         },
         {
           "label": "确定",
@@ -1799,7 +2909,8 @@
             660.0,
             80.0,
             24.0
-          ]
+          ],
+          "en": "OK"
         },
         {
           "label": "取消",
@@ -1808,6 +2919,151 @@
             660.0,
             80.0,
             24.0
+          ],
+          "en": "Cancel"
+        },
+        {
+          "label": "基本",
+          "en": "Basic",
+          "rect": [
+            30.67,
+            54.0,
+            26.0,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "摄像机数据",
+          "en": "Camera Data",
+          "rect": [
+            30.67,
+            78.0,
+            66.0,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "原点",
+          "en": "Origin",
+          "rect": [
+            30.67,
+            102.0,
+            25.33,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "IPTC",
+          "en": "IPTC",
+          "rect": [
+            31.33,
+            128.0,
+            20.67,
+            8.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "IPTC 扩展",
+          "en": "IPTC Extension",
+          "rect": [
+            31.33,
+            150.0,
+            50.67,
+            12.0
+          ],
+          "selected": true
+        },
+        {
+          "label": "GPS 数据",
+          "en": "GPS Data",
+          "rect": [
+            30.67,
+            174.0,
+            48.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "音频数据",
+          "en": "Audio Data",
+          "rect": [
+            30.67,
+            198.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "视频数据",
+          "en": "Video Data",
+          "rect": [
+            30.67,
+            222.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "Photoshop",
+          "en": "Photoshop",
+          "rect": [
+            31.33,
+            247.33,
+            52.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "DICOM",
+          "en": "DICOM",
+          "rect": [
+            31.33,
+            272.0,
+            33.33,
+            8.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "AEM 属性",
+          "en": "AEM Properties",
+          "rect": [
+            30.0,
+            294.0,
+            53.33,
+            12.0
+          ],
+          "selected": false,
+          "scope": "excluded"
+        },
+        {
+          "label": "原始数据",
+          "en": "Raw Data",
+          "rect": [
+            30.67,
+            318.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "右侧滚动滑块",
+          "en": "Vertical Scroll Thumb",
+          "color": "#6A6A6A",
+          "rect": [
+            629.33,
+            46.0,
+            8.0,
+            234.0
           ]
         }
       ],
@@ -1815,23 +3071,28 @@
       "fields": [
         {
           "label": "图中人物",
-          "display": null
+          "display": null,
+          "en": "Person Shown"
         },
         {
           "label": "组织名称",
-          "display": null
+          "display": null,
+          "en": "Organization Name"
         },
         {
           "label": "组织代码",
-          "display": null
+          "display": null,
+          "en": "Organization Code"
         },
         {
           "label": "事件",
-          "display": null
+          "display": null,
+          "en": "Event"
         },
         {
           "label": "事件ID",
-          "display": null
+          "display": null,
+          "en": "Event ID"
         }
       ],
       "styleResizable": true,
@@ -1873,7 +3134,8 @@
         143.33,
         23.33
       ],
-      "page": "IPTC 扩展"
+      "page": "IPTC 扩展",
+      "pageEn": "IPTC Extension"
     },
     {
       "sizePx": [
@@ -1902,7 +3164,8 @@
             660.0,
             80.0,
             24.0
-          ]
+          ],
+          "en": "Preferences"
         },
         {
           "label": "模板文件夹",
@@ -1911,7 +3174,8 @@
             660.0,
             160.0,
             24.0
-          ]
+          ],
+          "en": "Template Folder"
         },
         {
           "label": "确定",
@@ -1920,7 +3184,8 @@
             660.0,
             80.0,
             24.0
-          ]
+          ],
+          "en": "OK"
         },
         {
           "label": "取消",
@@ -1929,7 +3194,141 @@
             660.0,
             80.0,
             24.0
-          ]
+          ],
+          "en": "Cancel"
+        },
+        {
+          "label": "基本",
+          "en": "Basic",
+          "rect": [
+            30.67,
+            54.0,
+            26.0,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "摄像机数据",
+          "en": "Camera Data",
+          "rect": [
+            30.67,
+            78.0,
+            66.0,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "原点",
+          "en": "Origin",
+          "rect": [
+            30.67,
+            102.0,
+            25.33,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "IPTC",
+          "en": "IPTC",
+          "rect": [
+            31.33,
+            128.0,
+            20.67,
+            8.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "IPTC 扩展",
+          "en": "IPTC Extension",
+          "rect": [
+            31.33,
+            150.0,
+            50.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "GPS 数据",
+          "en": "GPS Data",
+          "rect": [
+            30.67,
+            174.0,
+            48.67,
+            12.0
+          ],
+          "selected": true
+        },
+        {
+          "label": "音频数据",
+          "en": "Audio Data",
+          "rect": [
+            30.67,
+            198.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "视频数据",
+          "en": "Video Data",
+          "rect": [
+            30.67,
+            222.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "Photoshop",
+          "en": "Photoshop",
+          "rect": [
+            31.33,
+            247.33,
+            52.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "DICOM",
+          "en": "DICOM",
+          "rect": [
+            31.33,
+            272.0,
+            33.33,
+            8.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "AEM 属性",
+          "en": "AEM Properties",
+          "rect": [
+            30.0,
+            294.0,
+            53.33,
+            12.0
+          ],
+          "selected": false,
+          "scope": "excluded"
+        },
+        {
+          "label": "原始数据",
+          "en": "Raw Data",
+          "rect": [
+            30.67,
+            318.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
         }
       ],
       "screenshot": "file-info-gps.png",
@@ -1973,7 +3372,8 @@
         167.33,
         23.33
       ],
-      "page": "GPS 数据"
+      "page": "GPS 数据",
+      "pageEn": "GPS Data"
     },
     {
       "sizePx": [
@@ -1999,7 +3399,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Comments"
         },
         {
           "kind": "Edit",
@@ -2015,7 +3416,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Copyright Notice"
         },
         {
           "kind": "Edit",
@@ -2031,7 +3433,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Release Date"
         },
         {
           "kind": "Edit",
@@ -2047,7 +3450,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Engineer"
         },
         {
           "kind": "Edit",
@@ -2063,7 +3467,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Composer"
         },
         {
           "kind": "Edit",
@@ -2079,7 +3484,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Genre"
         },
         {
           "kind": "Edit",
@@ -2095,7 +3501,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Album"
         },
         {
           "kind": "Edit",
@@ -2111,7 +3518,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Artist"
         },
         {
           "kind": "Edit",
@@ -2127,7 +3535,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Headline"
         }
       ],
       "frequentColors": [
@@ -2147,7 +3556,8 @@
             660.0,
             80.0,
             24.0
-          ]
+          ],
+          "en": "Preferences"
         },
         {
           "label": "模板文件夹",
@@ -2156,7 +3566,8 @@
             660.0,
             160.0,
             24.0
-          ]
+          ],
+          "en": "Template Folder"
         },
         {
           "label": "确定",
@@ -2165,7 +3576,8 @@
             660.0,
             80.0,
             24.0
-          ]
+          ],
+          "en": "OK"
         },
         {
           "label": "取消",
@@ -2174,6 +3586,151 @@
             660.0,
             80.0,
             24.0
+          ],
+          "en": "Cancel"
+        },
+        {
+          "label": "基本",
+          "en": "Basic",
+          "rect": [
+            30.67,
+            54.0,
+            26.0,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "摄像机数据",
+          "en": "Camera Data",
+          "rect": [
+            30.67,
+            78.0,
+            66.0,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "原点",
+          "en": "Origin",
+          "rect": [
+            30.67,
+            102.0,
+            25.33,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "IPTC",
+          "en": "IPTC",
+          "rect": [
+            31.33,
+            128.0,
+            20.67,
+            8.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "IPTC 扩展",
+          "en": "IPTC Extension",
+          "rect": [
+            31.33,
+            150.0,
+            50.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "GPS 数据",
+          "en": "GPS Data",
+          "rect": [
+            30.67,
+            174.0,
+            48.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "音频数据",
+          "en": "Audio Data",
+          "rect": [
+            30.67,
+            198.0,
+            52.67,
+            12.0
+          ],
+          "selected": true
+        },
+        {
+          "label": "视频数据",
+          "en": "Video Data",
+          "rect": [
+            30.67,
+            222.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "Photoshop",
+          "en": "Photoshop",
+          "rect": [
+            31.33,
+            247.33,
+            52.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "DICOM",
+          "en": "DICOM",
+          "rect": [
+            31.33,
+            272.0,
+            33.33,
+            8.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "AEM 属性",
+          "en": "AEM Properties",
+          "rect": [
+            30.0,
+            294.0,
+            53.33,
+            12.0
+          ],
+          "selected": false,
+          "scope": "excluded"
+        },
+        {
+          "label": "原始数据",
+          "en": "Raw Data",
+          "rect": [
+            30.67,
+            318.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "右侧滚动滑块",
+          "en": "Vertical Scroll Thumb",
+          "color": "#6A6A6A",
+          "rect": [
+            629.33,
+            46.0,
+            8.0,
+            424.0
           ]
         }
       ],
@@ -2181,39 +3738,48 @@
       "fields": [
         {
           "label": "标题",
-          "display": null
+          "display": null,
+          "en": "Headline"
         },
         {
           "label": "艺术家",
-          "display": null
+          "display": null,
+          "en": "Artist"
         },
         {
           "label": "专辑",
-          "display": null
+          "display": null,
+          "en": "Album"
         },
         {
           "label": "流派",
-          "display": null
+          "display": null,
+          "en": "Genre"
         },
         {
           "label": "作曲",
-          "display": null
+          "display": null,
+          "en": "Composer"
         },
         {
           "label": "录音师",
-          "display": null
+          "display": null,
+          "en": "Engineer"
         },
         {
           "label": "发布日期",
-          "display": null
+          "display": null,
+          "en": "Release Date"
         },
         {
           "label": "版权声明",
-          "display": null
+          "display": null,
+          "en": "Copyright Notice"
         },
         {
           "label": "注释",
-          "display": null
+          "display": null,
+          "en": "Comments"
         }
       ],
       "styleResizable": true,
@@ -2255,7 +3821,8 @@
         191.33,
         23.33
       ],
-      "page": "音频数据"
+      "page": "音频数据",
+      "pageEn": "Audio Data"
     },
     {
       "sizePx": [
@@ -2281,7 +3848,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Alternative Timecode"
         },
         {
           "kind": "Edit",
@@ -2297,7 +3865,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Alternative Tape Name"
         },
         {
           "kind": "Edit",
@@ -2313,7 +3882,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Log Comment"
         },
         {
           "kind": "Edit",
@@ -2329,7 +3899,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Shot Date"
         },
         {
           "kind": "Edit",
@@ -2345,7 +3916,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Shot or Take"
         },
         {
           "kind": "Edit",
@@ -2361,7 +3933,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Scene"
         },
         {
           "kind": "Edit",
@@ -2377,7 +3950,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Tape Name"
         }
       ],
       "frequentColors": [
@@ -2397,7 +3971,8 @@
             660.0,
             80.0,
             24.0
-          ]
+          ],
+          "en": "Preferences"
         },
         {
           "label": "模板文件夹",
@@ -2406,7 +3981,8 @@
             660.0,
             160.0,
             24.0
-          ]
+          ],
+          "en": "Template Folder"
         },
         {
           "label": "确定",
@@ -2415,7 +3991,8 @@
             660.0,
             80.0,
             24.0
-          ]
+          ],
+          "en": "OK"
         },
         {
           "label": "取消",
@@ -2424,38 +4001,179 @@
             660.0,
             80.0,
             24.0
-          ]
+          ],
+          "en": "Cancel"
+        },
+        {
+          "label": "基本",
+          "en": "Basic",
+          "rect": [
+            30.67,
+            54.0,
+            26.0,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "摄像机数据",
+          "en": "Camera Data",
+          "rect": [
+            30.67,
+            78.0,
+            66.0,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "原点",
+          "en": "Origin",
+          "rect": [
+            30.67,
+            102.0,
+            25.33,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "IPTC",
+          "en": "IPTC",
+          "rect": [
+            31.33,
+            128.0,
+            20.67,
+            8.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "IPTC 扩展",
+          "en": "IPTC Extension",
+          "rect": [
+            31.33,
+            150.0,
+            50.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "GPS 数据",
+          "en": "GPS Data",
+          "rect": [
+            30.67,
+            174.0,
+            48.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "音频数据",
+          "en": "Audio Data",
+          "rect": [
+            30.67,
+            198.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "视频数据",
+          "en": "Video Data",
+          "rect": [
+            30.67,
+            222.0,
+            52.67,
+            12.0
+          ],
+          "selected": true
+        },
+        {
+          "label": "Photoshop",
+          "en": "Photoshop",
+          "rect": [
+            31.33,
+            247.33,
+            52.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "DICOM",
+          "en": "DICOM",
+          "rect": [
+            31.33,
+            272.0,
+            33.33,
+            8.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "AEM 属性",
+          "en": "AEM Properties",
+          "rect": [
+            30.0,
+            294.0,
+            53.33,
+            12.0
+          ],
+          "selected": false,
+          "scope": "excluded"
+        },
+        {
+          "label": "原始数据",
+          "en": "Raw Data",
+          "rect": [
+            30.67,
+            318.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
         }
       ],
       "screenshot": "file-info-video.png",
       "fields": [
         {
           "label": "磁带名称",
-          "display": null
+          "display": null,
+          "en": "Tape Name"
         },
         {
           "label": "场景",
-          "display": null
+          "display": null,
+          "en": "Scene"
         },
         {
           "label": "拍摄/拍照",
-          "display": null
+          "display": null,
+          "en": "Shot or Take"
         },
         {
           "label": "拍摄日期",
-          "display": null
+          "display": null,
+          "en": "Shot Date"
         },
         {
           "label": "日志注释",
-          "display": null
+          "display": null,
+          "en": "Log Comment"
         },
         {
           "label": "备用磁带名称",
-          "display": null
+          "display": null,
+          "en": "Alternative Tape Name"
         },
         {
           "label": "备用时间码",
-          "display": null
+          "display": null,
+          "en": "Alternative Timecode"
         }
       ],
       "styleResizable": true,
@@ -2497,7 +4215,8 @@
         215.33,
         23.33
       ],
-      "page": "视频数据"
+      "page": "视频数据",
+      "pageEn": "Video Data"
     },
     {
       "sizePx": [
@@ -2523,7 +4242,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "History"
         }
       ],
       "frequentColors": [
@@ -2543,7 +4263,8 @@
             660.0,
             80.0,
             24.0
-          ]
+          ],
+          "en": "Preferences"
         },
         {
           "label": "模板文件夹",
@@ -2552,7 +4273,8 @@
             660.0,
             160.0,
             24.0
-          ]
+          ],
+          "en": "Template Folder"
         },
         {
           "label": "确定",
@@ -2561,7 +4283,8 @@
             660.0,
             80.0,
             24.0
-          ]
+          ],
+          "en": "OK"
         },
         {
           "label": "取消",
@@ -2570,14 +4293,149 @@
             660.0,
             80.0,
             24.0
-          ]
+          ],
+          "en": "Cancel"
+        },
+        {
+          "label": "基本",
+          "en": "Basic",
+          "rect": [
+            30.67,
+            54.0,
+            26.0,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "摄像机数据",
+          "en": "Camera Data",
+          "rect": [
+            30.67,
+            78.0,
+            66.0,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "原点",
+          "en": "Origin",
+          "rect": [
+            30.67,
+            102.0,
+            25.33,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "IPTC",
+          "en": "IPTC",
+          "rect": [
+            31.33,
+            128.0,
+            20.67,
+            8.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "IPTC 扩展",
+          "en": "IPTC Extension",
+          "rect": [
+            31.33,
+            150.0,
+            50.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "GPS 数据",
+          "en": "GPS Data",
+          "rect": [
+            30.67,
+            174.0,
+            48.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "音频数据",
+          "en": "Audio Data",
+          "rect": [
+            30.67,
+            198.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "视频数据",
+          "en": "Video Data",
+          "rect": [
+            30.67,
+            222.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "Photoshop",
+          "en": "Photoshop",
+          "rect": [
+            31.33,
+            247.33,
+            52.67,
+            11.33
+          ],
+          "selected": true
+        },
+        {
+          "label": "DICOM",
+          "en": "DICOM",
+          "rect": [
+            31.33,
+            272.0,
+            33.33,
+            8.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "AEM 属性",
+          "en": "AEM Properties",
+          "rect": [
+            30.0,
+            294.0,
+            53.33,
+            12.0
+          ],
+          "selected": false,
+          "scope": "excluded"
+        },
+        {
+          "label": "原始数据",
+          "en": "Raw Data",
+          "rect": [
+            30.67,
+            318.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
         }
       ],
       "screenshot": "file-info-photoshop.png",
       "fields": [
         {
           "label": "历史记录",
-          "display": null
+          "display": null,
+          "en": "History"
         }
       ],
       "styleResizable": true,
@@ -2619,7 +4477,8 @@
         239.33,
         23.33
       ],
-      "page": "Photoshop"
+      "page": "Photoshop",
+      "pageEn": "Photoshop"
     },
     {
       "sizePx": [
@@ -2645,7 +4504,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Manufacturer"
         },
         {
           "kind": "Edit",
@@ -2661,7 +4521,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Institution"
         },
         {
           "kind": "Edit",
@@ -2677,7 +4538,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Series Description"
         },
         {
           "kind": "Edit",
@@ -2693,7 +4555,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Series Date"
         },
         {
           "kind": "Edit",
@@ -2709,7 +4572,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Modality"
         },
         {
           "kind": "Edit",
@@ -2725,7 +4589,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Series Number"
         },
         {
           "kind": "Edit",
@@ -2741,7 +4606,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Study Description"
         },
         {
           "kind": "Edit",
@@ -2757,7 +4623,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Study Date"
         },
         {
           "kind": "Edit",
@@ -2773,7 +4640,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Referring Physician"
         },
         {
           "kind": "Edit",
@@ -2789,7 +4657,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Study ID"
         },
         {
           "kind": "Edit",
@@ -2805,7 +4674,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Date of Birth"
         },
         {
           "kind": "Edit",
@@ -2821,7 +4691,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "ID"
         },
         {
           "kind": "Edit",
@@ -2837,7 +4708,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Name"
         }
       ],
       "frequentColors": [
@@ -2857,7 +4729,8 @@
             660.0,
             80.0,
             24.0
-          ]
+          ],
+          "en": "Preferences"
         },
         {
           "label": "模板文件夹",
@@ -2866,7 +4739,8 @@
             660.0,
             160.0,
             24.0
-          ]
+          ],
+          "en": "Template Folder"
         },
         {
           "label": "确定",
@@ -2875,7 +4749,8 @@
             660.0,
             80.0,
             24.0
-          ]
+          ],
+          "en": "OK"
         },
         {
           "label": "取消",
@@ -2884,6 +4759,151 @@
             660.0,
             80.0,
             24.0
+          ],
+          "en": "Cancel"
+        },
+        {
+          "label": "基本",
+          "en": "Basic",
+          "rect": [
+            30.67,
+            54.0,
+            26.0,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "摄像机数据",
+          "en": "Camera Data",
+          "rect": [
+            30.67,
+            78.0,
+            66.0,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "原点",
+          "en": "Origin",
+          "rect": [
+            30.67,
+            102.0,
+            25.33,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "IPTC",
+          "en": "IPTC",
+          "rect": [
+            31.33,
+            128.0,
+            20.67,
+            8.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "IPTC 扩展",
+          "en": "IPTC Extension",
+          "rect": [
+            31.33,
+            150.0,
+            50.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "GPS 数据",
+          "en": "GPS Data",
+          "rect": [
+            30.67,
+            174.0,
+            48.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "音频数据",
+          "en": "Audio Data",
+          "rect": [
+            30.67,
+            198.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "视频数据",
+          "en": "Video Data",
+          "rect": [
+            30.67,
+            222.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "Photoshop",
+          "en": "Photoshop",
+          "rect": [
+            31.33,
+            247.33,
+            52.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "DICOM",
+          "en": "DICOM",
+          "rect": [
+            31.33,
+            272.0,
+            33.33,
+            8.0
+          ],
+          "selected": true
+        },
+        {
+          "label": "AEM 属性",
+          "en": "AEM Properties",
+          "rect": [
+            30.0,
+            294.0,
+            53.33,
+            12.0
+          ],
+          "selected": false,
+          "scope": "excluded"
+        },
+        {
+          "label": "原始数据",
+          "en": "Raw Data",
+          "rect": [
+            30.67,
+            318.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "右侧滚动滑块",
+          "en": "Vertical Scroll Thumb",
+          "color": "#6A6A6A",
+          "rect": [
+            629.33,
+            46.0,
+            8.0,
+            566.67
           ]
         }
       ],
@@ -2891,55 +4911,68 @@
       "fields": [
         {
           "label": "姓名",
-          "display": null
+          "display": null,
+          "en": "Name"
         },
         {
           "label": "ID",
-          "display": null
+          "display": null,
+          "en": "ID"
         },
         {
           "label": "出生日期",
-          "display": null
+          "display": null,
+          "en": "Date of Birth"
         },
         {
           "label": "研究ID",
-          "display": null
+          "display": null,
+          "en": "Study ID"
         },
         {
           "label": "转诊医生",
-          "display": null
+          "display": null,
+          "en": "Referring Physician"
         },
         {
           "label": "研究日期",
-          "display": null
+          "display": null,
+          "en": "Study Date"
         },
         {
           "label": "研究说明",
-          "display": null
+          "display": null,
+          "en": "Study Description"
         },
         {
           "label": "序列号",
-          "display": null
+          "display": null,
+          "en": "Series Number"
         },
         {
           "label": "模式",
-          "display": null
+          "display": null,
+          "en": "Modality"
         },
         {
           "label": "序列日期",
-          "display": null
+          "display": null,
+          "en": "Series Date"
         },
         {
           "label": "序列说明",
-          "display": null
+          "display": null,
+          "en": "Series Description"
         },
         {
           "label": "设备机构",
-          "display": null
+          "display": null,
+          "en": "Institution"
         },
         {
           "label": "制造商",
-          "display": null
+          "display": null,
+          "en": "Manufacturer"
         }
       ],
       "styleResizable": true,
@@ -2981,7 +5014,8 @@
         263.33,
         23.33
       ],
-      "page": "DICOM"
+      "page": "DICOM",
+      "pageEn": "DICOM"
     },
     {
       "sizePx": [
@@ -3007,7 +5041,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Raw Data Area"
         },
         {
           "kind": "Edit",
@@ -3023,7 +5058,8 @@
             "face": "Adobe Clean",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Search"
         }
       ],
       "frequentColors": [
@@ -3043,7 +5079,8 @@
             660.0,
             80.0,
             24.0
-          ]
+          ],
+          "en": "Preferences"
         },
         {
           "label": "模板文件夹",
@@ -3052,7 +5089,8 @@
             660.0,
             160.0,
             24.0
-          ]
+          ],
+          "en": "Template Folder"
         },
         {
           "label": "确定",
@@ -3061,7 +5099,8 @@
             660.0,
             80.0,
             24.0
-          ]
+          ],
+          "en": "OK"
         },
         {
           "label": "取消",
@@ -3070,18 +5109,154 @@
             660.0,
             80.0,
             24.0
-          ]
+          ],
+          "en": "Cancel"
+        },
+        {
+          "label": "基本",
+          "en": "Basic",
+          "rect": [
+            30.67,
+            54.0,
+            26.0,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "摄像机数据",
+          "en": "Camera Data",
+          "rect": [
+            30.67,
+            78.0,
+            66.0,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "原点",
+          "en": "Origin",
+          "rect": [
+            30.67,
+            102.0,
+            25.33,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "IPTC",
+          "en": "IPTC",
+          "rect": [
+            31.33,
+            128.0,
+            20.67,
+            8.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "IPTC 扩展",
+          "en": "IPTC Extension",
+          "rect": [
+            31.33,
+            150.0,
+            50.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "GPS 数据",
+          "en": "GPS Data",
+          "rect": [
+            30.67,
+            174.0,
+            48.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "音频数据",
+          "en": "Audio Data",
+          "rect": [
+            30.67,
+            198.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "视频数据",
+          "en": "Video Data",
+          "rect": [
+            30.67,
+            222.0,
+            52.67,
+            12.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "Photoshop",
+          "en": "Photoshop",
+          "rect": [
+            31.33,
+            247.33,
+            52.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "DICOM",
+          "en": "DICOM",
+          "rect": [
+            31.33,
+            272.0,
+            33.33,
+            8.0
+          ],
+          "selected": false
+        },
+        {
+          "label": "AEM 属性",
+          "en": "AEM Properties",
+          "rect": [
+            30.0,
+            294.0,
+            53.33,
+            12.0
+          ],
+          "selected": false,
+          "scope": "excluded"
+        },
+        {
+          "label": "原始数据",
+          "en": "Raw Data",
+          "rect": [
+            30.67,
+            318.0,
+            52.67,
+            12.0
+          ],
+          "selected": true
         }
       ],
       "screenshot": "file-info-raw.png",
       "fields": [
         {
           "label": "搜索",
-          "display": null
+          "display": null,
+          "en": "Search"
         },
         {
           "label": "原始数据区",
-          "display": null
+          "display": null,
+          "en": "Raw Data Area"
         }
       ],
       "styleResizable": true,
@@ -3123,7 +5298,8 @@
         311.33,
         23.33
       ],
-      "page": "原始数据"
+      "page": "原始数据",
+      "pageEn": "Raw Data"
     }
   ]
 }
