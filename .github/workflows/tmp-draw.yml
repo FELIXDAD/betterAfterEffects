@@ -1,0 +1,30 @@
+name: tmp bai walk only
+on: { push: { branches: ['tmp/draw-walk*'] } }
+permissions: { contents: read, actions: read }
+env: { CARGO_TERM_COLOR: never, CARGO_INCREMENTAL: 0 }
+jobs:
+  walk:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: bai-exe, path: program, run-id: 52152001788, github-token: '${{ github.token }}' }
+      - shell: pwsh
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          pip install pillow comtypes --quiet
+          $env:PYTHONUTF8 = '1'
+          python -u tools/windows/walk_bai.py program/bai.exe out --lang zh-CN 2>&1 | Tee-Object out.txt
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: walk
+          path: |
+            out.txt
+            out/**/*.txt
+            out/**/*.png
+            out/**/*.log
+            out/walk.*
+          retention-days: 3
