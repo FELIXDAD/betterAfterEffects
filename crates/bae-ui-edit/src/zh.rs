@@ -104,4 +104,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Settings", "设置"),
     ("Button Editor", "按钮编辑器"),
     ("More", "更多"),
+    ("Name:", "名称:"),
+    ("In:", "入点:"),
+    ("Out:", "出点:"),
 ];

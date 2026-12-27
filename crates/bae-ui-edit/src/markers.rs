@@ -8,12 +8,15 @@ use bae_edit::{Timeline, nearest_frame};
 use bae_model::{PrimPath, Stage, Time};
 use bae_ui::theme::{self, color as colors};
 use bae_ui::{Invocation, Panel, PanelContext, tr};
-use egui::{Align2, Color32, Key, Painter, Rect, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{
+    Align2, Color32, Key, Painter, Rangef, Rect, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2,
+};
 use serde_json::json;
 
 use crate::actions;
 use crate::dialogs;
 use crate::habits::Habits;
+use crate::pictures::Pictures;
 use crate::session::{Deck, EditSession, SharedEdit};
 use crate::timecode::timecode;
 
@@ -321,6 +324,7 @@ pub(crate) struct MarkersPanel {
     ends: bool,
     /// The marker whose name (`true`) or comment is written, and the text.
     writes: Option<(PrimPath, bool, String, bool)>,
+    pictures: Pictures,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -330,9 +334,19 @@ enum Whose {
     Clips,
 }
 
-/// How high the line above the list is, and a marker in the list.
-const ABOVE: f32 = 40.0;
-const ROW: f32 = 46.0;
+/// How high the line above the list is, and a marker in the list; and from its left edge where
+/// its picture is, its fields begin and what is in them, and its comment: PR-MARKERS-106 and 107.
+const ABOVE: f32 = 50.0;
+const ROW: f32 = 88.0;
+const PICTURE: Rangef = Rangef {
+    min: 16.0,
+    max: 151.3,
+};
+const NAMES: f32 = 163.3;
+const VALUES: f32 = 198.7;
+const COMMENT: f32 = 301.3;
+/// Below the upper edge of a row the middle of its name, its in and its out point.
+const LINES: [f32; 3] = [17.0, 43.0, 69.0];
 
 impl MarkersPanel {
     pub fn new(session: SharedEdit) -> Self {
@@ -344,6 +358,7 @@ impl MarkersPanel {
             ignores: false,
             ends: true,
             writes: None,
+            pictures: Pictures::default(),
         }
     }
 
@@ -419,65 +434,70 @@ impl MarkersPanel {
     ) {
         let r = ui.interact(rect, ui.id().with((&m.marker.path, m.at)), Sense::click());
         let on = session.marked.contains(&m.marker.path);
-        let p = ui.painter().clone();
-        if on || r.hovered() {
-            p.rect_filled(
-                rect,
-                0.0,
-                if on { colors::BUTTON_ON } else { colors::HOVER },
-            );
+        let p = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+        let (row, line) = rect.split_top_bottom_at_y(rect.bottom() - 1.3);
+        p.rect_filled(line, 0.0, colors::SEPARATOR);
+        if on {
+            p.rect_filled(row, 0.0, Color32::from_rgb(0x2f, 0x2f, 0x2f));
         }
-        let chip = Rect::from_x_y_ranges(
-            rect.left() + 8.0..=rect.left() + 14.0,
-            rect.top() + 6.0..=rect.bottom() - 6.0,
-        );
-        p.rect_filled(chip, 1.0, color(session.habits, &m.marker));
-        let text = rect.with_min_x(chip.right() + 10.0).shrink2(vec2(6.0, 3.0));
-        let (upper, lower) = text.split_top_bottom_at_y(text.center().y);
-        let mut right = upper.right();
+        let x = |points: f32| rect.left() + points;
+        let high = row.y_range().shrink(4.7);
+        let chip = Rect::from_x_y_ranges(x(8.7)..=x(14.7), high);
+        p.rect_filled(chip, 0.0, color(session.habits, &m.marker));
+        let picture = Rect::from_x_y_ranges(x(PICTURE.min)..=x(PICTURE.max), high);
+        p.rect_filled(picture, 0.0, Color32::BLACK);
+        if let Some(shown) = self.picture(ui, cx, t, m.at) {
+            let size = shown.size_vec2();
+            let size = size * (picture.size() / size).min_elem();
+            let all = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+            let at = Rect::from_center_size(picture.center(), size);
+            p.image(shown.id(), at, all, Color32::WHITE);
+        }
+
+        // Its name, and from when to when it is.
+        let small = theme::font(11.0);
+        let name = |line: usize, text: &str| {
+            let at = pos2(x(NAMES), rect.top() + LINES[line]);
+            let ink = colors::TEXT_DIM;
+            p.text(at, Align2::LEFT_CENTER, text, small.clone(), ink);
+        };
+        name(0, tr("Name:"));
         if self.ends {
             let rate = t.sequence.frame_rate;
-            let zero = t.sequence.start_timecode;
-            let from = timecode(rate, m.at + zero);
-            let times = match m.marker.duration > Time::ZERO {
-                true => format!(
-                    "{from} – {}",
-                    timecode(rate, m.at + m.marker.duration + zero)
-                ),
-                false => from,
-            };
-            let at = upper.right_center();
-            let font = theme::font(12.0);
-            let drawn = p.text(at, Align2::RIGHT_CENTER, times, font, colors::ACCENT);
-            right = drawn.left() - 8.0;
+            let from = m.at + t.sequence.start_timecode;
+            for (line, title, time) in [(1, "In:", from), (2, "Out:", from + m.marker.duration)] {
+                name(line, tr(title));
+                let at = pos2(x(VALUES), rect.top() + LINES[line]);
+                let text = timecode(rate, time);
+                p.text(at, Align2::LEFT_CENTER, text, small.clone(), colors::ACCENT);
+            }
         }
-        for (name, place, own) in [
-            (true, upper.with_max_x(right), &m.marker.name),
-            (false, lower, &m.marker.comment),
-        ] {
+        let place = |line: usize, to: f32| {
+            let y = rect.top() + LINES[line];
+            Rect::from_x_y_ranges(x(VALUES)..=to.max(x(VALUES) + 40.0), y - 11.0..=y + 11.0)
+        };
+        let comment = Rect::from_x_y_ranges(
+            x(COMMENT)..=(rect.right() - 17.0).max(x(COMMENT)),
+            row.y_range().shrink(6.0),
+        );
+        let mut fields = vec![(true, place(0, x(COMMENT) - 8.0), &m.marker.name)];
+        if comment.width() > 40.0 {
+            p.rect_filled(comment, 2.0, Color32::from_rgb(0x0e, 0x0e, 0x0e));
+            fields.push((false, comment.shrink2(vec2(6.0, 4.0)), &m.marker.comment));
+        }
+        for (name, place, own) in fields {
             if self.write(ui, cx, &m.marker, (name, place)) {
                 continue;
             }
-            let line = p.with_clip_rect(place.intersect(ui.clip_rect()));
-            let (text, color) = match (own.is_empty(), name) {
-                (false, true) => (own.as_str(), colors::TEXT_STRONG),
-                (false, false) => (own.as_str(), colors::TEXT),
-                (true, true) => (tr("Marker"), colors::TEXT_DIM),
-                (true, false) => ("—", colors::TEXT_DISABLED),
+            let p = p.with_clip_rect(place.intersect(p.clip_rect()));
+            let (at, align) = match name {
+                true => (place.left_center(), Align2::LEFT_CENTER),
+                false => (place.left_top(), Align2::LEFT_TOP),
             };
-            let first = text.lines().next().unwrap_or_default();
-            line.text(
-                place.left_center(),
-                Align2::LEFT_CENTER,
-                first,
-                theme::body(),
-                color,
-            );
-            let r = ui.interact(
-                place,
-                ui.id().with((&m.marker.path, m.at, name)),
-                Sense::click(),
-            );
+            let text = p.layout(own.clone(), theme::body(), colors::TEXT, place.width());
+            p.galley(align.anchor_size(at, text.size()).min, text, colors::TEXT);
+            let id = ui.id().with((&m.marker.path, m.at, name));
+            let r = ui.interact(place, id, Sense::click());
             if bae_ui::clicks::double_clicked(&r) {
                 self.writes = Some((m.marker.path.clone(), name, own.clone(), true));
             } else if r.clicked() {
@@ -487,6 +507,23 @@ impl MarkersPanel {
         if r.clicked() {
             self.go(ui, session, m);
         }
+    }
+
+    /// What the highest picture there shows. (Of a file, without what is done to it.)
+    fn picture(
+        &mut self,
+        ui: &Ui,
+        cx: &PanelContext<'_>,
+        t: &Timeline,
+        at: Time,
+    ) -> Option<egui::TextureHandle> {
+        let frame = t.frame_at(at);
+        let all = frame.video.iter().rev();
+        let (source, own) = all
+            .filter_map(|i| Some((i.clip.source.as_ref()?, i.clip_time)))
+            .next()?;
+        let of = (cx.stage, cx.resources);
+        self.pictures.of(ui.ctx(), of, source, own)
     }
 
     fn go(&self, ui: &Ui, session: &mut EditSession, m: &Placed) {
@@ -509,7 +546,12 @@ impl MarkersPanel {
         if *of != m.path || *own != name {
             return false;
         }
-        let r = ui.put(place, egui::TextEdit::singleline(text));
+        // (In a comment Return begins a line.)
+        let field = match name {
+            true => egui::TextEdit::singleline(text),
+            false => egui::TextEdit::multiline(text),
+        };
+        let r = ui.put(place, field);
         if std::mem::take(fresh) {
             r.request_focus();
         } else if r.lost_focus() {
