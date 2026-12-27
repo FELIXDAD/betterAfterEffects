@@ -73,7 +73,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Size",
+          "display": "1x"
         },
         {
           "kind": "Edit",
@@ -89,7 +91,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Suffix",
+          "display": ""
         },
         {
           "kind": "Edit",
@@ -105,7 +109,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Image Width",
+          "display": "1280"
         },
         {
           "kind": "Edit",
@@ -121,7 +127,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Image Height",
+          "display": "900"
         },
         {
           "kind": "Edit",
@@ -137,7 +145,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Scale",
+          "display": "100%"
         },
         {
           "kind": "Edit",
@@ -153,7 +163,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Canvas Width",
+          "display": "1280"
         },
         {
           "kind": "Edit",
@@ -169,7 +181,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Canvas Height",
+          "display": "900"
         }
       ],
       "frequentColors": [
@@ -189,7 +203,8 @@
             104.67,
             80.0,
             32.0
-          ]
+          ],
+          "en": "Size Menu"
         },
         {
           "label": "后缀输入",
@@ -198,7 +213,8 @@
             104.67,
             126.0,
             32.0
-          ]
+          ],
+          "en": "Suffix Field"
         },
         {
           "label": "加号",
@@ -207,7 +223,8 @@
             74.67,
             12.67,
             12.67
-          ]
+          ],
+          "en": "Add"
         },
         {
           "label": "删除",
@@ -216,7 +233,8 @@
             112.0,
             15.33,
             17.33
-          ]
+          ],
+          "en": "Remove"
         },
         {
           "label": "全选",
@@ -225,7 +243,9 @@
             184.0,
             51.33,
             15.33
-          ]
+          ],
+          "en": "Select All",
+          "checked": true
         },
         {
           "label": "输出条目",
@@ -234,7 +254,9 @@
             214.67,
             300.67,
             64.67
-          ]
+          ],
+          "en": "Export Item",
+          "checked": true
         },
         {
           "label": "预览",
@@ -243,7 +265,9 @@
             46.67,
             38.67,
             22.67
-          ]
+          ],
+          "en": "Preview",
+          "selected": true
         },
         {
           "label": "双联",
@@ -252,7 +276,9 @@
             45.33,
             42.67,
             24.0
-          ]
+          ],
+          "en": "2-Up",
+          "selected": false
         },
         {
           "label": "格式",
@@ -261,7 +287,9 @@
             74.67,
             162.0,
             32.0
-          ]
+          ],
+          "en": "Format",
+          "display": "PNG"
         },
         {
           "label": "图像宽度",
@@ -270,7 +298,9 @@
             216.67,
             162.0,
             32.0
-          ]
+          ],
+          "en": "Image Width",
+          "display": "1280"
         },
         {
           "label": "图像高度",
@@ -279,7 +309,9 @@
             256.67,
             162.0,
             32.0
-          ]
+          ],
+          "en": "Image Height",
+          "display": "900"
         },
         {
           "label": "缩放",
@@ -288,7 +320,9 @@
             296.67,
             162.0,
             32.0
-          ]
+          ],
+          "en": "Scale",
+          "display": "100%"
         },
         {
           "label": "重新取样",
@@ -297,7 +331,9 @@
             336.67,
             162.0,
             32.0
-          ]
+          ],
+          "en": "Resample",
+          "display": "两次立方（自动）"
         },
         {
           "label": "画布宽度",
@@ -306,7 +342,9 @@
             422.67,
             162.0,
             32.0
-          ]
+          ],
+          "en": "Canvas Width",
+          "display": "1280"
         },
         {
           "label": "画布高度",
@@ -315,7 +353,9 @@
             462.67,
             162.0,
             32.0
-          ]
+          ],
+          "en": "Canvas Height",
+          "display": "900"
         },
         {
           "label": "透明度",
@@ -324,7 +364,9 @@
             120.0,
             65.33,
             15.33
-          ]
+          ],
+          "en": "Transparency",
+          "checked": true
         },
         {
           "label": "较小文件",
@@ -333,7 +375,9 @@
             148.0,
             123.33,
             14.67
-          ]
+          ],
+          "en": "Smaller File",
+          "checked": false
         },
         {
           "label": "复位",
@@ -342,7 +386,8 @@
             502.67,
             52.0,
             24.0
-          ]
+          ],
+          "en": "Reset"
         },
         {
           "label": "元数据无",
@@ -351,7 +396,9 @@
             574.0,
             37.33,
             14.0
-          ]
+          ],
+          "en": "No Metadata",
+          "selected": true
         },
         {
           "label": "版权和联系信息",
@@ -360,7 +407,9 @@
             606.0,
             121.33,
             14.67
-          ]
+          ],
+          "en": "Copyright and Contact Info",
+          "selected": false
         },
         {
           "label": "转换为sRGB",
@@ -369,7 +418,9 @@
             675.33,
             99.33,
             16.0
-          ]
+          ],
+          "en": "Convert to sRGB",
+          "checked": true
         },
         {
           "label": "嵌入颜色配置文件",
@@ -378,7 +429,9 @@
             704.0,
             135.33,
             15.33
-          ]
+          ],
+          "en": "Embed Color Profile",
+          "checked": true
         },
         {
           "label": "取消",
@@ -387,7 +440,8 @@
             846.0,
             72.0,
             32.0
-          ]
+          ],
+          "en": "Cancel"
         },
         {
           "label": "导出",
@@ -396,6 +450,39 @@
             846.0,
             72.0,
             32.0
+          ],
+          "en": "Export",
+          "fill": "#1473E6"
+        },
+        {
+          "label": "缩小",
+          "en": "Zoom Out",
+          "rect": [
+            552.0,
+            855.33,
+            16.0,
+            15.33
+          ]
+        },
+        {
+          "label": "预览倍率",
+          "en": "Zoom Level",
+          "rect": [
+            594.67,
+            858.67,
+            24.67,
+            10.0
+          ],
+          "display": "50%"
+        },
+        {
+          "label": "放大",
+          "en": "Zoom In",
+          "rect": [
+            644.0,
+            855.33,
+            16.0,
+            15.33
           ]
         }
       ],
@@ -403,31 +490,38 @@
       "fields": [
         {
           "label": "大小",
-          "display": null
+          "display": "1x",
+          "en": "Size"
         },
         {
           "label": "后缀",
-          "display": null
+          "display": "",
+          "en": "Suffix"
         },
         {
           "label": "图像宽度",
-          "display": null
+          "display": "1280",
+          "en": "Image Width"
         },
         {
           "label": "图像高度",
-          "display": null
+          "display": "900",
+          "en": "Image Height"
         },
         {
           "label": "缩放",
-          "display": null
+          "display": "100%",
+          "en": "Scale"
         },
         {
           "label": "画布宽度",
-          "display": null
+          "display": "1280",
+          "en": "Canvas Width"
         },
         {
           "label": "画布高度",
-          "display": null
+          "display": "900",
+          "en": "Canvas Height"
         }
       ],
       "styleResizable": true,
@@ -464,7 +558,36 @@
           "color": "#2E2E2E",
           "pixels": 9863
         }
-      ]
+      ],
+      "containers": [
+        {
+          "label": "预览底板",
+          "en": "Preview Background",
+          "rect": [
+            327.33,
+            70.0,
+            560.0,
+            812.0
+          ],
+          "color": "#191919"
+        }
+      ],
+      "comparison": {
+        "screenshot": "export-as.png",
+        "sameRGB": [
+          327.33,
+          31.33,
+          877.33,
+          850.67
+        ],
+        "otherRegion": [
+          14.0,
+          32.0,
+          305.33,
+          850.0
+        ],
+        "differentPixels": 1433
+      }
     },
     {
       "sizePx": [
@@ -490,7 +613,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Size",
+          "display": "1x"
         },
         {
           "kind": "Edit",
@@ -506,7 +631,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Suffix",
+          "display": ""
         },
         {
           "kind": "Edit",
@@ -522,7 +649,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Image Width",
+          "display": "1280"
         },
         {
           "kind": "Edit",
@@ -538,7 +667,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Image Height",
+          "display": "900"
         },
         {
           "kind": "Edit",
@@ -554,7 +685,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Scale",
+          "display": "100%"
         },
         {
           "kind": "Edit",
@@ -570,7 +703,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Canvas Width",
+          "display": "1280"
         },
         {
           "kind": "Edit",
@@ -586,7 +721,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Canvas Height",
+          "display": "900"
         }
       ],
       "frequentColors": [
@@ -606,7 +743,8 @@
             104.67,
             80.0,
             32.0
-          ]
+          ],
+          "en": "Size Menu"
         },
         {
           "label": "后缀输入",
@@ -615,7 +753,8 @@
             104.67,
             126.0,
             32.0
-          ]
+          ],
+          "en": "Suffix Field"
         },
         {
           "label": "加号",
@@ -624,7 +763,8 @@
             74.67,
             12.67,
             12.67
-          ]
+          ],
+          "en": "Add"
         },
         {
           "label": "删除",
@@ -633,7 +773,8 @@
             112.0,
             15.33,
             17.33
-          ]
+          ],
+          "en": "Remove"
         },
         {
           "label": "全选",
@@ -642,7 +783,9 @@
             184.0,
             51.33,
             15.33
-          ]
+          ],
+          "en": "Select All",
+          "checked": true
         },
         {
           "label": "输出条目",
@@ -651,7 +794,9 @@
             214.67,
             300.67,
             64.67
-          ]
+          ],
+          "en": "Export Item",
+          "checked": true
         },
         {
           "label": "预览",
@@ -660,7 +805,9 @@
             46.67,
             38.67,
             22.67
-          ]
+          ],
+          "en": "Preview",
+          "selected": true
         },
         {
           "label": "双联",
@@ -669,7 +816,9 @@
             45.33,
             42.67,
             24.0
-          ]
+          ],
+          "en": "2-Up",
+          "selected": false
         },
         {
           "label": "格式",
@@ -678,7 +827,9 @@
             74.67,
             162.0,
             32.0
-          ]
+          ],
+          "en": "Format",
+          "display": "PNG"
         },
         {
           "label": "图像宽度",
@@ -687,7 +838,9 @@
             216.67,
             162.0,
             32.0
-          ]
+          ],
+          "en": "Image Width",
+          "display": "1280"
         },
         {
           "label": "图像高度",
@@ -696,7 +849,9 @@
             256.67,
             162.0,
             32.0
-          ]
+          ],
+          "en": "Image Height",
+          "display": "900"
         },
         {
           "label": "缩放",
@@ -705,7 +860,9 @@
             296.67,
             162.0,
             32.0
-          ]
+          ],
+          "en": "Scale",
+          "display": "100%"
         },
         {
           "label": "重新取样",
@@ -714,7 +871,9 @@
             336.67,
             162.0,
             32.0
-          ]
+          ],
+          "en": "Resample",
+          "display": "两次立方（自动）"
         },
         {
           "label": "画布宽度",
@@ -723,7 +882,9 @@
             422.67,
             162.0,
             32.0
-          ]
+          ],
+          "en": "Canvas Width",
+          "display": "1280"
         },
         {
           "label": "画布高度",
@@ -732,7 +893,9 @@
             462.67,
             162.0,
             32.0
-          ]
+          ],
+          "en": "Canvas Height",
+          "display": "900"
         },
         {
           "label": "透明度",
@@ -741,7 +904,9 @@
             120.0,
             65.33,
             15.33
-          ]
+          ],
+          "en": "Transparency",
+          "checked": true
         },
         {
           "label": "较小文件",
@@ -750,7 +915,9 @@
             148.0,
             123.33,
             14.67
-          ]
+          ],
+          "en": "Smaller File",
+          "checked": false
         },
         {
           "label": "复位",
@@ -759,7 +926,8 @@
             502.67,
             52.0,
             24.0
-          ]
+          ],
+          "en": "Reset"
         },
         {
           "label": "元数据无",
@@ -768,7 +936,9 @@
             574.0,
             36.67,
             14.0
-          ]
+          ],
+          "en": "No Metadata",
+          "selected": true
         },
         {
           "label": "版权和联系信息",
@@ -777,7 +947,9 @@
             606.0,
             120.67,
             14.67
-          ]
+          ],
+          "en": "Copyright and Contact Info",
+          "selected": false
         },
         {
           "label": "转换为sRGB",
@@ -786,7 +958,9 @@
             675.33,
             99.33,
             16.0
-          ]
+          ],
+          "en": "Convert to sRGB",
+          "checked": true
         },
         {
           "label": "嵌入颜色配置文件",
@@ -795,7 +969,9 @@
             704.0,
             135.33,
             15.33
-          ]
+          ],
+          "en": "Embed Color Profile",
+          "checked": true
         },
         {
           "label": "取消",
@@ -804,7 +980,8 @@
             992.67,
             72.0,
             32.0
-          ]
+          ],
+          "en": "Cancel"
         },
         {
           "label": "导出",
@@ -813,6 +990,39 @@
             992.67,
             72.0,
             32.0
+          ],
+          "en": "Export",
+          "fill": "#1473E6"
+        },
+        {
+          "label": "缩小",
+          "en": "Zoom Out",
+          "rect": [
+            679.33,
+            1001.33,
+            16.0,
+            15.33
+          ]
+        },
+        {
+          "label": "预览倍率",
+          "en": "Zoom Level",
+          "rect": [
+            721.33,
+            1005.33,
+            24.67,
+            10.0
+          ],
+          "display": "50%"
+        },
+        {
+          "label": "放大",
+          "en": "Zoom In",
+          "rect": [
+            771.33,
+            1001.33,
+            16.0,
+            15.33
           ]
         }
       ],
@@ -820,31 +1030,38 @@
       "fields": [
         {
           "label": "大小",
-          "display": null
+          "display": "1x",
+          "en": "Size"
         },
         {
           "label": "后缀",
-          "display": null
+          "display": "",
+          "en": "Suffix"
         },
         {
           "label": "图像宽度",
-          "display": null
+          "display": "1280",
+          "en": "Image Width"
         },
         {
           "label": "图像高度",
-          "display": null
+          "display": "900",
+          "en": "Image Height"
         },
         {
           "label": "缩放",
-          "display": null
+          "display": "100%",
+          "en": "Scale"
         },
         {
           "label": "画布宽度",
-          "display": null
+          "display": "1280",
+          "en": "Canvas Width"
         },
         {
           "label": "画布高度",
-          "display": null
+          "display": "900",
+          "en": "Canvas Height"
         }
       ],
       "styleResizable": true,
@@ -881,7 +1098,36 @@
           "color": "#2E2E2E",
           "pixels": 10303
         }
-      ]
+      ],
+      "containers": [
+        {
+          "label": "预览底板",
+          "en": "Preview Background",
+          "rect": [
+            327.33,
+            70.0,
+            813.33,
+            958.67
+          ],
+          "color": "#191919"
+        }
+      ],
+      "comparison": {
+        "screenshot": "export-as-wide.png",
+        "sameRGB": [
+          327.33,
+          31.33,
+          1130.67,
+          997.33
+        ],
+        "otherRegion": [
+          14.0,
+          32.0,
+          305.33,
+          996.67
+        ],
+        "differentPixels": 1433
+      }
     },
     {
       "sizePx": [
@@ -895,14 +1141,21 @@
       "controls": [
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "预览水平滚动条",
           "rect": [
             327.33,
             448.67,
             160.0,
             16.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Horizontal Preview Scroll Bar",
+          "thumb": [
+            344.67,
+            450.67,
+            45.33,
+            12.0
+          ]
         },
         {
           "kind": "Edit",
@@ -918,7 +1171,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Size",
+          "display": "1x"
         },
         {
           "kind": "Edit",
@@ -934,7 +1189,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Suffix",
+          "display": ""
         },
         {
           "kind": "Edit",
@@ -950,7 +1207,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Image Width",
+          "display": "1280"
         },
         {
           "kind": "Edit",
@@ -966,7 +1225,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Image Height",
+          "display": "900"
         },
         {
           "kind": "Edit",
@@ -982,7 +1243,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Scale",
+          "display": "100%"
         },
         {
           "kind": "Edit",
@@ -998,18 +1261,27 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Canvas Width",
+          "display": "1280"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "设置垂直滚动条",
           "rect": [
             791.33,
             38.0,
             16.0,
             428.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Vertical Settings Scroll Bar",
+          "thumb": [
+            793.33,
+            55.33,
+            12.0,
+            226.67
+          ]
         }
       ],
       "frequentColors": [
@@ -1029,7 +1301,8 @@
             104.67,
             80.0,
             32.0
-          ]
+          ],
+          "en": "Size Menu"
         },
         {
           "label": "后缀输入",
@@ -1038,7 +1311,8 @@
             104.67,
             126.0,
             32.0
-          ]
+          ],
+          "en": "Suffix Field"
         },
         {
           "label": "加号",
@@ -1047,7 +1321,8 @@
             74.67,
             12.67,
             12.67
-          ]
+          ],
+          "en": "Add"
         },
         {
           "label": "删除",
@@ -1056,7 +1331,8 @@
             112.0,
             15.33,
             17.33
-          ]
+          ],
+          "en": "Remove"
         },
         {
           "label": "全选",
@@ -1065,7 +1341,9 @@
             184.0,
             51.33,
             15.33
-          ]
+          ],
+          "en": "Select All",
+          "checked": true
         },
         {
           "label": "输出条目",
@@ -1074,7 +1352,9 @@
             214.67,
             300.67,
             64.67
-          ]
+          ],
+          "en": "Export Item",
+          "checked": true
         },
         {
           "label": "预览",
@@ -1083,7 +1363,9 @@
             46.67,
             38.67,
             22.67
-          ]
+          ],
+          "en": "Preview",
+          "selected": true
         },
         {
           "label": "双联",
@@ -1092,7 +1374,9 @@
             45.33,
             42.67,
             24.0
-          ]
+          ],
+          "en": "2-Up",
+          "selected": false
         },
         {
           "label": "格式",
@@ -1101,7 +1385,9 @@
             74.67,
             146.0,
             32.0
-          ]
+          ],
+          "en": "Format",
+          "display": "PNG"
         },
         {
           "label": "图像宽度",
@@ -1110,7 +1396,9 @@
             216.67,
             146.0,
             32.0
-          ]
+          ],
+          "en": "Image Width",
+          "display": "1280"
         },
         {
           "label": "图像高度",
@@ -1119,7 +1407,9 @@
             256.67,
             146.0,
             32.0
-          ]
+          ],
+          "en": "Image Height",
+          "display": "900"
         },
         {
           "label": "缩放",
@@ -1128,7 +1418,9 @@
             296.67,
             146.0,
             32.0
-          ]
+          ],
+          "en": "Scale",
+          "display": "100%"
         },
         {
           "label": "重新取样",
@@ -1137,7 +1429,10 @@
             336.67,
             146.0,
             32.0
-          ]
+          ],
+          "en": "Resample",
+          "display": "两次立方（自…",
+          "truncated": true
         },
         {
           "label": "画布宽度",
@@ -1146,7 +1441,9 @@
             422.67,
             146.0,
             32.0
-          ]
+          ],
+          "en": "Canvas Width",
+          "display": "1280"
         },
         {
           "label": "透明度",
@@ -1155,7 +1452,9 @@
             120.0,
             65.33,
             15.33
-          ]
+          ],
+          "en": "Transparency",
+          "checked": true
         },
         {
           "label": "较小文件",
@@ -1164,24 +1463,60 @@
             148.0,
             123.33,
             14.67
-          ]
+          ],
+          "en": "Smaller File",
+          "checked": false
         },
         {
           "label": "取消",
           "rect": [
-            636.0,
-            462.67,
-            82.0,
-            35.33
-          ]
+            641.33,
+            466.0,
+            72.0,
+            32.0
+          ],
+          "en": "Cancel"
         },
         {
           "label": "导出",
           "rect": [
-            720.67,
-            459.33,
-            82.67,
-            38.67
+            725.33,
+            466.0,
+            72.0,
+            32.0
+          ],
+          "en": "Export",
+          "fill": "#1473E6"
+        },
+        {
+          "label": "缩小",
+          "en": "Zoom Out",
+          "rect": [
+            352.0,
+            476.0,
+            16.0,
+            15.33
+          ]
+        },
+        {
+          "label": "预览倍率",
+          "en": "Zoom Level",
+          "rect": [
+            394.67,
+            479.33,
+            24.67,
+            10.0
+          ],
+          "display": "50%"
+        },
+        {
+          "label": "放大",
+          "en": "Zoom In",
+          "rect": [
+            444.0,
+            476.0,
+            16.0,
+            15.33
           ]
         }
       ],
@@ -1189,27 +1524,33 @@
       "fields": [
         {
           "label": "大小",
-          "display": null
+          "display": "1x",
+          "en": "Size"
         },
         {
           "label": "后缀",
-          "display": null
+          "display": "",
+          "en": "Suffix"
         },
         {
           "label": "图像宽度",
-          "display": null
+          "display": "1280",
+          "en": "Image Width"
         },
         {
           "label": "图像高度",
-          "display": null
+          "display": "900",
+          "en": "Image Height"
         },
         {
           "label": "缩放",
-          "display": null
+          "display": "100%",
+          "en": "Scale"
         },
         {
           "label": "画布宽度",
-          "display": null
+          "display": "1280",
+          "en": "Canvas Width"
         }
       ],
       "styleResizable": true,
@@ -1246,7 +1587,36 @@
           "color": "#2E2E2E",
           "pixels": 5835
         }
-      ]
+      ],
+      "containers": [
+        {
+          "label": "预览底板",
+          "en": "Preview Background",
+          "rect": [
+            327.33,
+            70.0,
+            160.0,
+            432.0
+          ],
+          "color": "#191919"
+        }
+      ],
+      "comparison": {
+        "screenshot": "export-as-min.png",
+        "sameRGB": [
+          327.33,
+          31.33,
+          477.33,
+          470.67
+        ],
+        "otherRegion": [
+          14.0,
+          32.0,
+          305.33,
+          470.0
+        ],
+        "differentPixels": 2361
+      }
     }
   ]
 }
