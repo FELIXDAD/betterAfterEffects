@@ -1,0 +1,49 @@
+name: shell try
+on:
+  push:
+    branches: ['tmp/shell-*']
+concurrency:
+  group: shell-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  RUST_BACKTRACE: 1
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_PROFILE_DEV_OPT_LEVEL: '2'
+  BAE_GPU_VALIDATION: '0'
+jobs:
+  try:
+    name: windows
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: x86_64-pc-windows-msvc-build
+          save-if: false
+      - run: cargo build --locked -p bae
+      - shell: pwsh
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          pip install pillow comtypes --quiet
+          $bad = 0
+          foreach ($t in 'paste_keys','press_keys','use_mouse','saved_art') {
+            Write-Output "=== $t"
+            python tools/windows/run_all.py target/debug/bae.exe out/$t $t
+            if ($LASTEXITCODE -ne 0) { $bad = 1; Write-Output "=== $t ended with $LASTEXITCODE" }
+          }
+          exit $bad
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: window-tests
+          path: |
+            out/**/*.png
+            out/**/*.txt
+          if-no-files-found: warn
+          retention-days: 7
