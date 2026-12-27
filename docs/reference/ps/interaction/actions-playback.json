@@ -50,7 +50,7 @@
       ],
       "start": "暂停时间已启用，原值 1",
       "action": "单击输入框，用系统消息全选并核实，输入 99999 后按 Tab",
-      "result": "提示范围 1 至 60 秒。按 Enter后显示 60。重新输入原值后读回 1。",
+      "result": "提示范围 1 至 60 秒。按 Enter 后显示 60。重新输入原值后读回 1。",
       "screenshot": "limit-actions-playback-8.png",
       "post": {
         "screenshot": "limit-actions-playback-8-post.png"
@@ -379,6 +379,101 @@
       "styleResizable": false,
       "ink": [],
       "case": "PS-PLAYBACKOPTIONS-003"
+    },
+    {
+      "sizePx": [
+        502,
+        191
+      ],
+      "size": [
+        334.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            252.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            129.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#2D2D2D",
+        "#FEFEFE",
+        "#DADADA",
+        "#2B2B2B"
+      ],
+      "case": "PS-PLAYBACKOPTIONS-004",
+      "screenshot": "limit-actions-playback-8.png",
+      "ink": [
+        {
+          "label": "警告图标",
+          "rect": [
+            19.33,
+            39.33,
+            31.33,
+            32.0
+          ]
+        },
+        {
+          "label": "范围说明",
+          "rect": [
+            64.67,
+            34.67,
+            257.33,
+            46.67
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            128.67,
+            86.67,
+            81.33,
+            21.33
+          ]
+        }
+      ]
     }
   ]
 }
