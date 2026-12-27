@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::attributes::{ClearAttributes, PasteAttributes};
 use crate::draft::{Draft, Edge, Refused, refuse};
-use crate::edits::{Fit, Guest, Move, Put, Retime, STILL, Trim, Way, part_of, three_points};
+use crate::edits::{Fit, Guest, Move, Retime, STILL, Trim, Way, part_of, three_points};
 use crate::groups::{GroupClips, regroup};
 use crate::nest::{NestClips, Subsequence};
 use crate::paste::PasteClips;
