@@ -1878,3 +1878,182 @@ fn a_color_after_a_gradient_is_said_again() {
         }
     }
 }
+
+/// A library of brushes or swatches has no layer: it opens with an empty one, and is written as it
+/// was. A small picture can come before the packed data.
+#[test]
+fn a_file_without_layers_opens() {
+    let whole = file(&[layer("Art", USUAL, &rectangle([0.0; 4], "f", "a"))]);
+    let (from, upto) = (
+        whole.find("%AI5_BeginLayer").unwrap(),
+        whole.find("%%PageTrailer").unwrap(),
+    );
+    let none = [&whole[..from], &whole[upto..]].concat();
+    let mut shown = Shown::new(open_drawing(none.as_bytes()).unwrap());
+    let layers = query::layers(&shown.0, &shown.1);
+    assert_eq!(layers.len(), 1);
+    let saved = save_drawing(&shown.0, &shown.1, &NoSources, Some(none.as_bytes())).unwrap();
+    assert!(saved.data == none.as_bytes());
+    let new = json!({"kind": "shape", "shape": "ellipse", "at": [50, 50], "size": [20, 20], "name": "new"});
+    shown.run("art.create", json!({"within": layers[0], "objects": [new]}));
+    let (again, lost) = shown.again(&none);
+    assert!(lost.is_empty());
+    assert_eq!(again.names(&query::layers(&again.0, &again.1)[0]), "new");
+}
+
+/// What a real file has between a group and how it is seen: lines for what comes next. And a name
+/// is all that changes in what is said about an object that is called something else.
+#[test]
+fn what_is_said_of_an_object_stays() {
+    let art = format!(
+        "0 Ae\nu\n{}U\n{}0 0.9 0 2 0 Xy\n0 J 0 j 1 w []0 d\n0 XR\n0 0 Xd\n6 () XW\n{}",
+        rectangle([0.0, 0.0, 40.0, 30.0], "f", "in it"),
+        named("group"),
+        rectangle([60.0, 0.0, 40.0, 30.0], "f", "path")
+    );
+    // (Something nobody here knows, and where its gradient is on the canvas.)
+    let more = "%_(3) /String (Somebody's) ,\n%_/Dictionary : /NotRecorded ,\n\
+                %_1 0 0 0.4 0 4884.6 /RealMatrix\n%_ (CAIGradientTformMatrix) ,\n\
+                %_; (Adobe_AI9_ArtStyle_Dictionary) ,\n";
+    let art = ["group", "path"].iter().fold(art, |art, name| {
+        art.replace(
+            &format!("%_/XMLUID : ({name})"),
+            &format!("{more}%_/XMLUID : ({name})"),
+        )
+    });
+    let file = file(&[layer("Art", USUAL, &art)]);
+    let mut shown = Shown::new(open_drawing(file.as_bytes()).unwrap());
+    let opacity = shown.of("group", "transform:opacity");
+    assert_eq!(opacity, Some(Value::Float(90.0)));
+    for name in ["group", "path"] {
+        let params = json!({"objects": [shown.named(name)], "name": format!("{name} 2")});
+        shown.run("art.update", params);
+    }
+    let saved = save_drawing(&shown.0, &shown.1, &NoSources, Some(file.as_bytes())).unwrap();
+    let wanted = file
+        .replace("(group)", "(group_2)")
+        .replace("(path)", "(path_2)");
+    let lines = |text: &str| -> Vec<String> {
+        let all = text.split(['\r', '\n']).filter(|l| l.starts_with("%_"));
+        all.map(str::to_owned).collect()
+    };
+    assert_eq!(lines(&String::from_utf8_lossy(&saved.data)), lines(&wanted));
+    // Painted with something else, only where its gradient was is gone.
+    let blue = json!({"objects": [shown.named("path 2")], "set": {
+        "fill:kind": {"type": "enum", "value": "color"},
+        "fill:color": {"type": "color", "value": [0.0, 0.0, 1.0, 1.0]},
+    }});
+    shown.run("art.set_look", blue);
+    let saved = save_drawing(&shown.0, &shown.1, &NoSources, Some(file.as_bytes())).unwrap();
+    let text = String::from_utf8_lossy(&saved.data).into_owned();
+    assert_eq!(text.matches("(Somebody's)").count(), 2);
+    assert_eq!(text.matches("(CAIGradientTformMatrix)").count(), 1);
+}
+
+/// The first object of a new layer says how it is painted, also where that is black: Illustrator
+/// goes on with what the layer before ended with.
+#[test]
+fn a_new_layer_says_everything() {
+    let low = "0 0 0 0 0.9 0.9 0.9 Xa\n".to_owned() + &rectangle([0.0; 4], "f", "low");
+    let file = file(&[layer("Art", USUAL, &low)]);
+    let mut shown = Shown::new(open_drawing(file.as_bytes()).unwrap());
+    let made = shown.run(
+        "art.create_layer",
+        json!({"within": shown.1, "name": "Upper"}),
+    );
+    let black = json!({"kind": "shape", "shape": "rectangle", "at": [50, 50], "size": [20, 20],
+        "set": {"fill:kind": {"type": "enum", "value": "color"},
+            "fill:color": {"type": "color", "value": [0.0, 0.0, 0.0, 1.0]}}});
+    let params = json!({"within": made["path"], "objects": [black]});
+    shown.run("art.create", params);
+    let saved = save_drawing(&shown.0, &shown.1, &NoSources, Some(file.as_bytes())).unwrap();
+    let text = String::from_utf8_lossy(&saved.data).into_owned();
+    let upper = &text[text.find("(Upper) Ln").unwrap()..];
+    assert!(upper.contains("0 0 0 0 0 0 0 Xa\r"), "{upper}");
+}
+
+/// How a text or an outline that has a look of its own is painted stands after it in files of
+/// Illustrator CC, in no comment: the library of arrowheads has it so.
+#[test]
+fn an_object_with_a_look_is_painted_after_it() {
+    let own = "0 O\n0 0 0 0 0 0 1 Xa\n0 1 Xd\n";
+    let art = format!(
+        "0 Ae\nu\n{}{}U\n0 0 Xd\n6 () XW\n{}{own}1 (Glow) XW\n{}",
+        rectangle([0.0, 0.0, 50.0, 50.0], "f", ""),
+        rectangle([5.0, 5.0, 40.0, 40.0], "f", ""),
+        commented(&rectangle([5.0, 5.0, 40.0, 40.0], "n", "glowing")),
+        rectangle([90.0, 0.0, 40.0, 40.0], "f", "after"),
+    );
+    let file = file(&[layer("Art", USUAL, &art)]);
+    let mut shown = Shown::new(open_drawing(file.as_bytes()).unwrap());
+    let layer = query::layers(&shown.0, &shown.1)[0].clone();
+    assert_eq!(shown.names(&layer), "after glowing(? ?)");
+    let blue = Some(Value::Color([0.0, 0.0, 1.0, 1.0]));
+    assert_eq!(shown.of("after", "fill:color"), blue);
+    let saved = save_drawing(&shown.0, &shown.1, &NoSources, Some(file.as_bytes())).unwrap();
+    assert!(saved.data == file.as_bytes());
+    // Moved, both are what they were.
+    let all = json!([shown.named("after"), shown.named("glowing")]);
+    shown.run("art.transform", json!({"objects": all, "move": [10, 0]}));
+    let (again, lost) = shown.again(&file);
+    assert!(lost.is_empty());
+    let layer = query::layers(&again.0, &again.1)[0].clone();
+    assert_eq!(again.names(&layer), "after glowing(? ?)");
+    assert_eq!(again.of("after", "fill:color"), blue);
+}
+
+/// A text with a look: what that has drawn is a text, too, in a piece of the file of its own. Both
+/// go where the object goes.
+#[test]
+fn a_text_with_a_look_is_moved_with_what_is_drawn_of_it() {
+    use bae_interop_ai::{AiDocument, AiItem, AiLayer, AiText, Artboard, write_native};
+    let mut text = AiText::new("Title", "Helvetica", 24.0);
+    text.position = [40.0, 50.0];
+    text.name = Some("title".into());
+    let mut layer = AiLayer::new("Art");
+    layer.items = vec![AiItem::Text(text)];
+    let board = Artboard {
+        name: "Page".into(),
+        origin: [0.0; 2],
+        size: [300.0, 200.0],
+        layers: vec![layer],
+    };
+    let file = write_native(&AiDocument {
+        artboards: vec![board],
+        ..AiDocument::default()
+    });
+    let file = String::from_utf8(file).unwrap();
+    // The engine's texts once more, for those that are drawn.
+    let texts = |file: &str, of: &str| -> String {
+        let begins = file.find(of).unwrap() + of.len();
+        let ends = file[begins..].find("~>").unwrap();
+        file[begins..begins + ends].to_owned()
+    };
+    let (own, drawn) = (
+        "/AI11TextDocument : /ASCII85Decode ,\r",
+        "/AI11UndoFreeTextDocument : /ASCII85Decode ,\r",
+    );
+    let again = format!("{drawn}{}~>\r;\r%AI11_EndTextDocument", texts(&file, own));
+    let file = file.replacen("%AI11_EndTextDocument", &again, 1);
+    let block = file.find("/AI11Text :").unwrap();
+    let end = block + file[block..].find("XW\r").unwrap() + 3;
+    let object = file[block..end].to_owned();
+    let is_drawn = object.replacen("0 /FreeUndo", "1 /FreeUndo", 1);
+    assert_ne!(is_drawn, object);
+    let last = object.trim_end().rfind('\r').unwrap() + 1;
+    let glowing = format!(
+        "0 Ae\ru\r{is_drawn}U\r0 0 Xd\r6 () XW\r{}1 (Glow) XW\r",
+        commented(&object[..last].replace('\r', "\n")).replace('\n', "\r")
+    );
+    let file = file.replacen(&object, &glowing, 1);
+    let mut shown = Shown::new(open_drawing(file.as_bytes()).unwrap());
+    let kind = shown.of("title", "live:kind");
+    assert_eq!(kind, Some(Value::Enum("unknown".into())));
+    let params = json!({"objects": [shown.named("title")], "move": [10, 20]});
+    shown.run("art.transform", params);
+    let saved = save_drawing(&shown.0, &shown.1, &NoSources, Some(file.as_bytes())).unwrap();
+    assert!(saved.lost.is_empty(), "{:?}", saved.lost);
+    let saved = String::from_utf8(saved.data).unwrap();
+    assert_ne!(texts(&saved, own), texts(&file, own));
+    assert_eq!(texts(&saved, own), texts(&saved, drawn));
+}

@@ -513,14 +513,16 @@ impl<'s> Painter<'s> {
                     }
                     ink => ink,
                 };
-                let printed = ink.is_some();
-                let color = match kind {
+                // (Where nobody says how inks look it is the color that is beside them.)
+                let printed = self.printed(ink.as_ref());
+                let color = match (kind, printed) {
                     // (A pattern is grey until it is drawn.)
-                    "pattern" => Some([0.5; 3]),
-                    _ => self.color(color.as_ref(), ink.as_ref()),
+                    ("pattern", _) => Some([0.5; 3]),
+                    (_, Some(color)) => Some(color),
+                    _ => plain(color.as_ref()),
                 };
                 let [r, g, b] = color.unwrap_or([0.0; 3]);
-                let part = if printed { 1.0 } else { tint };
+                let part = if printed.is_some() { 1.0 } else { tint };
                 let [r, g, b] = [r, g, b].map(|v| (1.0 - (1.0 - v) * part) as f32);
                 let alpha = match of("color") {
                     Some(Value::Color([.., a])) => *a as f32,
@@ -531,16 +533,20 @@ impl<'s> Painter<'s> {
         }
     }
 
-    fn color(&self, color: Option<&Value>, ink: Option<&Value>) -> Option<[f64; 3]> {
-        let inks = match ink {
-            Some(Value::FloatList(inks)) => <[f64; 4]>::try_from(inks.as_slice()).ok(),
-            _ => None,
+    /// How inks look here.
+    fn printed(&self, ink: Option<&Value>) -> Option<[f64; 3]> {
+        let Some(Value::FloatList(inks)) = ink else {
+            return None;
         };
-        let printed = inks.and_then(|inks| self.sources.ink(&self.drawing, inks));
-        printed.or(match color {
-            Some(Value::Color([r, g, b, _])) => Some([*r, *g, *b]),
-            _ => None,
-        })
+        let inks = <[f64; 4]>::try_from(inks.as_slice()).ok()?;
+        self.sources.ink(&self.drawing, inks)
+    }
+}
+
+fn plain(color: Option<&Value>) -> Option<[f64; 3]> {
+    match color {
+        Some(Value::Color([r, g, b, _])) => Some([*r, *g, *b]),
+        _ => None,
     }
 }
 

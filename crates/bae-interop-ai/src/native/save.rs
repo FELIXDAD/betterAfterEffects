@@ -26,7 +26,7 @@ use super::drawing::{self, OpenedDrawing, Ranges};
 use super::engine::Engine;
 use super::image;
 use super::look::{BLENDS, Ink, Ramp, UP};
-use super::moved::Move;
+use super::moved::{Move, TextAt};
 use super::palette;
 use super::parts::{self, Part, PartKind};
 use super::ramps::{self, Ramps};
@@ -108,17 +108,29 @@ pub(crate) fn save(
         lost: document.into_iter().collect(),
         ruler: super::look::ruler(&String::from_utf8_lossy(&data[cut.head.clone()])),
         texts: None,
+        drawn_texts: None,
         first_texts: Vec::new(),
         page: None,
         ramps: Ramps::of(&mut drawing::setup_of(&head_text)),
         looks: Looks::of(&head_text),
     };
     out.page = out.ruler.or_else(|| super::setup::page(&out.out));
-    for layer in query::layers(stage, drawing).iter().rev() {
-        out.art(layer, Affine::IDENTITY);
+    let layers = query::layers(stage, drawing);
+    // (A file without layers has got an empty one: that is no change.)
+    let nothing = layers
+        .first()
+        .is_none_or(|l| query::artwork(stage, l).is_empty());
+    if !(cut.layers.is_empty() && layers.len() < 2 && nothing) {
+        for layer in layers.iter().rev() {
+            out.art(layer, Affine::IDENTITY);
+        }
     }
     out.out.extend_from_slice(&data[cut.tail]);
     if let Some(Some(texts)) = &out.texts {
+        // (Those come after the others.)
+        if let Some(Some(drawn)) = &out.drawn_texts {
+            drawn.write(&mut out.out);
+        }
         texts.write(&mut out.out);
     }
     if let (Some(page), false) = (out.page, out.first_texts.is_empty()) {
@@ -180,9 +192,22 @@ const USUAL: [&str; SLOTS] = [
 /// (Illustrator 30.4 fills what comes next with it.)
 const LAID: &str = "Bb";
 
+/// What holds is not known: whatever is wanted has to be said. (Illustrator goes on in a layer with
+/// what held at the end of the one before.)
+const UNKNOWN: &str = "?";
+
 /// The lines that hold now. `None`: as at the beginning of a layer.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Lines([Option<Arc<str>>; SLOTS]);
+
+/// What holds where nothing was said.
+fn usual(slot: usize, cmyk: bool) -> &'static str {
+    match slot {
+        FILL if cmyk => "0 0 0 1 k",
+        STROKE if cmyk => "0 0 0 1 K",
+        _ => USUAL[slot],
+    }
+}
 
 fn slot(operator: &str) -> Option<usize> {
     Some(match operator {
@@ -200,8 +225,15 @@ fn slot(operator: &str) -> Option<usize> {
 }
 
 impl Lines {
-    /// Follows a line that is not in a comment. Whether it says something of this kind.
+    fn unknown() -> Self {
+        Lines(std::array::from_fn(|_| Some(UNKNOWN.into())))
+    }
+
+    /// Follows a line, if it is not in a comment. Whether it says something of this kind.
     fn line(&mut self, line: &str) -> bool {
+        if line.starts_with("%_") {
+            return false;
+        }
         let operator = line.rsplit_once(' ').map_or(line, |(_, op)| op);
         if let Some(slot) = slot(operator) {
             self.0[slot] = Some(line.into());
@@ -237,17 +269,15 @@ impl Lines {
     }
 
     fn get(&self, slot: usize, cmyk: bool) -> &str {
-        let usual = match slot {
-            FILL if cmyk => "0 0 0 1 k",
-            STROKE if cmyk => "0 0 0 1 K",
-            _ => USUAL[slot],
-        };
-        self.0[slot].as_deref().unwrap_or(usual)
+        self.0[slot].as_deref().unwrap_or(usual(slot, cmyk))
     }
 
     /// How a look says a fill or a stroke that is painted so.
     fn of_look(&self, stroke: bool, cmyk: bool, coat: &Coat) -> Vec<String> {
-        let get = |slot: usize| self.get(slot, cmyk).to_owned();
+        let get = |slot: usize| match self.get(slot, cmyk) {
+            UNKNOWN => usual(slot, cmyk).to_owned(),
+            line => line.to_owned(),
+        };
         let mut out = match stroke {
             true => vec![get(3)],
             false => vec![get(2)],
@@ -441,6 +471,8 @@ struct Save<'s, 'p> {
     /// The texts, once one is moved or says something else. `None` in it: there are none, or they
     /// are not read.
     texts: Option<Option<Engine>>,
+    /// Those that looks and effects have drawn, once one is moved.
+    drawn_texts: Option<Option<Engine>>,
     /// The texts of a document that had none.
     first_texts: Vec<IllustratorText>,
     /// Where the text engine has the origin of the page.
@@ -686,19 +718,8 @@ impl<'p> Save<'_, 'p> {
         if is_kept && !self.said_anew(art, own, &mut before, &mut lines) {
             return false;
         }
-        if !texts.is_empty() {
-            let data = self.data;
-            let engine = self.texts.get_or_insert_with(|| Engine::read(data));
-            let Some(engine) = engine
-                .as_mut()
-                .filter(|e| texts.iter().all(|t| e.knows(*t)))
-            else {
-                return false;
-            };
-            for text in texts {
-                let placed = engine.place(text, how);
-                debug_assert!(placed.is_some(), "it knows them");
-            }
+        if !texts.is_empty() && !self.place_texts(&texts, how) {
+            return false;
         }
         // (Its pattern can be one that was said before it.)
         for slot in [FILL, STROKE] {
@@ -710,6 +731,34 @@ impl<'p> Save<'_, 'p> {
         let all: Vec<usize> = (0..SLOTS).collect();
         self.hold(&before, &all);
         self.say(&lines);
+        true
+    }
+
+    /// Does `how` to texts of the file. `false`: they cannot be all, and none is.
+    fn place_texts(&mut self, texts: &[TextAt], how: Affine) -> bool {
+        let data = self.data;
+        let engine = self.texts.get_or_insert_with(|| Engine::read(data));
+        let Some(engine) = engine else { return false };
+        if texts.iter().any(|t| t.drawn) {
+            let drawn = &mut self.drawn_texts;
+            drawn.get_or_insert_with(|| engine.read_drawn(data));
+        }
+        let mut drawn = self.drawn_texts.as_mut().and_then(Option::as_mut);
+        let knows = |t: &TextAt| match t.drawn {
+            true => drawn.as_ref().is_some_and(|e| e.knows(t.story)),
+            false => engine.knows(t.story),
+        };
+        if !texts.iter().all(knows) {
+            return false;
+        }
+        for text in texts {
+            let engine = match (text.drawn, &mut drawn) {
+                (true, Some(drawn)) => &mut **drawn,
+                _ => &mut *engine,
+            };
+            let placed = engine.place(text.story, how);
+            debug_assert!(placed.is_some(), "it knows them");
+        }
         true
     }
 
@@ -833,7 +882,16 @@ impl<'p> Save<'_, 'p> {
         };
         let data = self.data;
         let engine = self.texts.get_or_insert_with(|| Engine::read(data));
-        let ([story], Some(engine)) = (texts.as_slice(), engine) else {
+        let (
+            [
+                TextAt {
+                    story,
+                    drawn: false,
+                },
+            ],
+            Some(engine),
+        ) = (texts.as_slice(), engine)
+        else {
             return false;
         };
         let new = illustrator_text(now, Affine::IDENTITY);
@@ -868,9 +926,8 @@ impl<'p> Save<'_, 'p> {
             .copied()
             .collect();
         self.say(&lines);
-        if name(view) == name(was) && whole(view) == whole(was) {
-            self.copy(own.part.about.clone());
-            self.follow(own.part.about.clone());
+        if whole(view) == whole(was) {
+            self.about_again(own, name(was), name(view), &[]);
         } else {
             self.about_text(view, now);
         }
@@ -970,7 +1027,7 @@ impl<'p> Save<'_, 'p> {
             .as_ref()
             .filter(|(_, was)| same_self(view, was, &["transform:", "look", "fill", "stroke"]))
             .map(|(own, _)| own.part.all.start..own.part.inside.start);
-        self.now = Lines::default();
+        self.now = Lines::unknown();
         match begins {
             Some(range) => {
                 self.copy(range.clone());
@@ -1060,15 +1117,12 @@ impl<'p> Save<'_, 'p> {
             let kind = [PartKind::Group, PartKind::Clip].contains(&own.part.kind);
             let without = ["transform:position", "transform:anchor", "transform:scale"];
             let more = ["transform:rotation", "transform:skew", "visible", "locked"];
-            let without = [&without[..], &more[..]].concat();
+            let without = [&["name"], &without[..], &more[..]].concat();
             let moved = !close(to, place::in_drawing(&before.stage, &own.path));
             kind && same_self(view, was, &without) && (own.part.mask.is_none() || !moved)
         });
         match about {
-            Some((own, _)) => {
-                self.copy(own.part.about.clone());
-                self.follow(own.part.about.clone());
-            }
+            Some((own, was)) => self.about_again(own, name(&was), name(view), &[]),
             None => {
                 let mask = self.mask(art, to);
                 self.about(name(view), mask);
@@ -1191,7 +1245,7 @@ impl<'p> Save<'_, 'p> {
             let own_flags = |l: &&str| l.ends_with(" A") || l.ends_with(" Xw");
             let lines = text.split_terminator('\r').filter(|l| !own_flags(l));
             lines.for_each(|l| self.line(l));
-            return self.about_path(view, was);
+            return self.about_path(view, was, true);
         }
         let drawn = to * place::bez_path(&outline);
         let kept = own.and_then(|own| self.kept(own, before.stage.prim(&own.path)?));
@@ -1213,7 +1267,7 @@ impl<'p> Save<'_, 'p> {
         }
         self.hold(&want, &(2..SLOTS).collect::<Vec<_>>());
         self.outlines(&contours, to, &coat, guide, clips);
-        self.about_path(view, was);
+        self.about_path(view, was, false);
     }
 
     /// Draws them, painted as `coat` says and the lines before it.
@@ -1436,24 +1490,42 @@ impl<'p> Save<'_, 'p> {
         Some(kept)
     }
 
-    /// What is said about a path once it is drawn.
-    fn about_path(&mut self, view: &PrimView<'_>, was: Option<(&Own<'p>, PrimView<'_>)>) {
-        // (What a live shape says of its size is no longer so.)
-        let same = was.filter(|(own, was)| name(was) == name(view) && !self.is_live(own.part));
-        match same {
-            Some((own, _)) => self.copy(own.part.about.clone()),
-            None => {
-                if let Some(name) = name(view) {
-                    let name = name.to_owned();
-                    self.dictionary(&name);
-                }
+    /// What is said about a path once it is drawn. `same`: its outline and what it is painted with
+    /// are what they were.
+    fn about_path(
+        &mut self,
+        view: &PrimView<'_>,
+        was: Option<(&Own<'p>, PrimView<'_>)>,
+        same: bool,
+    ) {
+        let Some((own, was)) = was else {
+            if let Some(name) = name(view) {
+                let name = name.to_owned();
+                self.dictionary(&name);
             }
-        }
+            return;
+        };
+        // (What a live shape says of its size is no longer so, nor where its gradient was: that is
+        // said with the gradient.)
+        let gone: &[&[u8]] = match same {
+            true => &[],
+            false => &[b"ai::LiveShape", b"(CAIGradientTformMatrix)"],
+        };
+        self.about_again(own, name(&was), name(view), gone);
     }
 
-    fn is_live(&self, part: &Part) -> bool {
-        let text = &self.data[part.about.clone()];
-        text.windows(9).any(|w| w == b"LiveShape")
+    /// What is said about an object of the file, with another name if it has one now, and without
+    /// what says one of `gone`. All else stays, whatever it is.
+    fn about_again(&mut self, own: &Own<'p>, was: Option<&str>, now: Option<&str>, gone: &[&[u8]]) {
+        let mut lines = self.data[own.part.about.clone()].to_vec();
+        if !gone.is_empty() {
+            lines = without_entries(&lines, gone);
+        }
+        if was != now {
+            let id = now.map(|name| self.names.of(name));
+            lines = renamed(&lines, id.as_deref());
+        }
+        self.say(&lines);
     }
 
     /// Whether `item` is painted with what it was painted with: maybe with a color that has a name
@@ -1726,6 +1798,83 @@ fn with_flags(
                 depth = None;
             }
             _ => {}
+        }
+    }
+    out
+}
+
+/// The next line of `lines`, from `at` on: up to its end, what ends it, and the pixels that come
+/// after it.
+fn line_at(lines: &[u8], at: usize) -> [usize; 3] {
+    let rest = &lines[at..];
+    let end = rest.iter().position(|b| matches!(b, b'\r' | b'\n'));
+    let end = end.map_or(lines.len(), |end| at + end);
+    let ends = if lines[end..].starts_with(b"\r\n") {
+        2
+    } else {
+        1
+    };
+    let next = (end + ends).min(lines.len());
+    let line = lines[at..end]
+        .strip_prefix(b"%_")
+        .unwrap_or(&lines[at..end]);
+    let long = line.strip_prefix(b"%%BeginData: ").and_then(|long| {
+        let long = std::str::from_utf8(long).ok()?.trim().parse::<usize>();
+        // (The length counts a line end of two where there is one.)
+        let past = next.checked_add(long.ok()?.saturating_sub(2))?;
+        let close = parts::find(lines, past, b"%%EndData")?;
+        Some(
+            close
+                - if lines[..close].ends_with(b"%_") {
+                    2
+                } else {
+                    0
+                },
+        )
+    });
+    [end, next, long.unwrap_or(next)]
+}
+
+/// What is said about an object, with this name in its dictionary, or without any.
+fn renamed(lines: &[u8], id: Option<&str>) -> Vec<u8> {
+    let said = id.map(|id| format!("%_/XMLUID : ({id}) ; (AI10_ArtUID) ,\r").into_bytes());
+    let said = said.unwrap_or_default();
+    let was = xml_id(lines).map(|was| [b"%_/XMLUID : (", was, b") ;"].concat());
+    let at = was.and_then(|was| lines.windows(was.len()).rposition(|w| w == was.as_slice()));
+    if let Some(at) = at {
+        let [_, next, _] = line_at(lines, at);
+        return [&lines[..at], &said, &lines[next..]].concat();
+    }
+    let begin = b"%_/ArtDictionary :";
+    match lines.starts_with(begin) {
+        true => {
+            let [_, next, _] = line_at(lines, 0);
+            [&lines[..next], &said, &lines[next..]].concat()
+        }
+        false if said.is_empty() => lines.to_vec(),
+        false => [&begin[..], b"\r", &said, b"%_;\r%_\r", lines].concat(),
+    }
+}
+
+/// What is said about an object without the parts of its dictionary that have one of `marks`.
+fn without_entries(lines: &[u8], marks: &[&[u8]]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::with_capacity(lines.len());
+    let (mut at, mut deep) = (0, 0);
+    // Where the part that is being read begins.
+    let mut from = 0;
+    while at < lines.len() {
+        let [end, _, next] = line_at(lines, at);
+        let line = &lines[at..end];
+        let was = deep;
+        deep += parts::entered(line.strip_prefix(b"%_").unwrap_or(line));
+        if was < 2 {
+            from = out.len();
+        }
+        out.extend_from_slice(&lines[at..next]);
+        at = next;
+        let has = |mark: &&[u8]| out[from..].windows(mark.len()).any(|w| w == *mark);
+        if was > 0 && deep == 1 && marks.iter().any(has) {
+            out.truncate(from);
         }
     }
     out

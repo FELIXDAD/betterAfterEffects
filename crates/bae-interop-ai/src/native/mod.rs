@@ -222,7 +222,8 @@ const MAX_DEPTH: usize = 24;
 fn unpack(data: &[u8]) -> Option<Vec<u8>> {
     use std::io::Read;
     let after = |mark: &[u8]| {
-        let head = &data[..data.len().min(4096)];
+        // (A small picture of it can be before that.)
+        let head = &data[..data.len().min(1 << 20)];
         let at = head.windows(mark.len()).position(|w| w == mark)?;
         Some(&data[at + mark.len()..])
     };

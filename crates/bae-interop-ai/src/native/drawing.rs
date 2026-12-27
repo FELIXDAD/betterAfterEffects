@@ -188,7 +188,8 @@ impl OpenedDrawing {
             units: self.units.take(),
             bleed: self.bleed,
             resolution: self.resolution,
-            without_layer: true,
+            // (Then it gets an empty one.)
+            without_layer: !self.layers.is_empty(),
             ..Default::default()
         };
         let made = build::drawing(tx, new)?;
@@ -1006,6 +1007,10 @@ impl<'d> Reader<'d> {
         if part.kind == PartKind::Plugin && self.is_seen_as_a_whole(part) {
             self.follow(part.about.clone(), state);
             set.extend(seen(&state.look));
+        }
+        if part.kind == PartKind::Styled {
+            // (What is said there in no comment holds for those after it.)
+            self.follow(part.about.clone(), state);
         }
         let kind = match part.kind {
             PartKind::Styled => {
