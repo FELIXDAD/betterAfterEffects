@@ -80,9 +80,11 @@ pub(crate) fn set_to(params: &Value) -> bae_model::Value {
 pub(crate) fn register(app: &mut AppBuilder, habits: &Habits) {
     let owner = app.current_owner();
     app.registry::<ActionInfo>().batch(|tx| {
+        // (Cut, Copy, Select All … have the same names in BAE, where both are in one program.)
         for (id, title) in habits.actions {
-            let known = tx.register(owner.clone(), *id, ActionInfo::new(*title));
-            debug_assert!(known.is_ok(), "{id}");
+            if !tx.contains(id) {
+                let _ = tx.register(owner.clone(), *id, ActionInfo::new(*title));
+            }
         }
     });
     app.registry::<CommandVariant>().batch(|tx| {
