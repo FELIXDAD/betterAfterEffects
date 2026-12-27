@@ -295,7 +295,7 @@ const PUSH_BLUR: u32 = 6;
 const PUSH_SLIDES: u32 = 43;
 const ROLL_EASE: [u32; 2] = [30, 31];
 const ROLLS: u32 = 7;
-/// How wide the blur of a push and of a roll is at 100 %, in a frame 320 wide.
+/// How wide the blur of a push and of a roll is at 100 %, in a frame 180 high.
 const PUSH_WIDTH: f64 = 8.85;
 const ROLL_WIDTH: f64 = 4.9;
 
@@ -626,7 +626,7 @@ impl Transition {
         } else {
             of.f(BLUR[1]) / 25.0
         };
-        let size = f64::from(frame.width()) / 320.0;
+        let size = newer::by_height(f64::from(frame.height()));
         [p, 1.0 - p].map(|p| [along, up].map(|v| v * size * amount(p)))
     }
 }
