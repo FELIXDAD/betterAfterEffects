@@ -469,6 +469,7 @@ pub(super) fn params(
     inside: usize,
 ) {
     let effect = &of.prim;
+    side.above(ui, cx, of);
     if def.match_name == "ADBE Deflicker" && ui.button(tr("Set Frame")).clicked() {
         let local = side.key_time(cx.stage, effect, now);
         cx.invoke_with(
