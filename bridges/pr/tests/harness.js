@@ -14,7 +14,7 @@ const here = fs.mkdtempSync(path.join(os.tmpdir(), 'bae-pr-'));
 const file = (name) => { const f = path.join(here, name); fs.writeFileSync(f, name); return f; };
 const a = file("a '1' \u4e00.mov"), b = file('b \u4e8c.mov');
 const pr = premiere();
-pr.run(path.join(__dirname, '..', 'host.jsx'));
+pr.run(path.join(__dirname, '..', 'panel', 'host.jsx'));
 const raw = (name, arg) => pr.eval(`BAEPremiere.call(${JSON.stringify(name)}, ${JSON.stringify(arg || {})})`);
 const call = (name, arg) => { const r = raw(name, arg); return r.startsWith('BAE_ERROR:') ? r : JSON.parse(r); };
 
@@ -22,7 +22,7 @@ const call = (name, arg) => { const r = raw(name, arg); return r.startsWith('BAE
 // a name does not load. (node does not mind. Found out in a real Premiere.)
 const KEPT = ('abstract boolean byte char class const debugger double enum export extends final float goto implements import int ' +
     'interface long native package private protected public short static super synchronized throws transient volatile let yield').split(' ');
-for (const f of ['host.jsx', 'check/check.jsx', 'check/ae.jsx']) {
+for (const f of ['panel/host.jsx', 'check/check.jsx', 'check/ae.jsx']) {
     const text = fs.readFileSync(path.join(__dirname, '..', f), 'utf8')
         .replace(/\/\*[^]*?\*\/|\/\/.*|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, ' ');
     same(`${f}: names that ExtendScript keeps`, KEPT.filter((w) => new RegExp('(^|[^.\\w$])' + w + '(?![\\w$])').test(text)), []);
@@ -54,8 +54,95 @@ r = call('take', { file: path.join(here, 't.prproj') });
 same('taken', [r.sequence, r.clips], ['Main', [{ kind: 'video', track: 0, start: String(5 * TICKS), end: String(8 * TICKS) }]]);
 same('covered', [call('cover', { clips: r.clips }), s.video[0].all.map((c) => c.disabled)], [{ done: 1 }, [false, true]]);
 
+// The panel, with a BAE that says what the test wants.
+async function panel() {
+    const { BaeSync } = require('../panel/sync.js');
+    const { Bae, stateFile } = require('../panel/bae.js').BaeLink;
+    const said = [], asked = [];
+    const live = { comps: [], here: true };
+    const comp = (id, name, movie, old, state = 'ready') => ({ id, name, file: movie, old, state, width: 1920, height: 1080, rate: [25, 1], frames: 100 });
+    const bae = {
+        async ask(what, more) {
+            asked.push([what, more]);
+            if (!live.here) { return null; }
+            return { hello: { app: 'BAE', folder: here }, send: { id: 7 }, take: { id: 8 }, comps: { comps: live.comps }, shown: {} }[what];
+        },
+    };
+    const host = async (name, arg) => { const r = call(name, arg); if (typeof r === 'string') { throw new Error(r.slice(10)); } return r; };
+    pr.app.openDocument(file('Main.prproj'));
+    const s = pr.app.project.activeSequence;
+    const sync = new BaeSync(bae, host, (now) => said.push(now));
+    const last = () => said[said.length - 1];
+    const clips = () => s.video.flatMap((t, i) => t.all.map((c) => [i, c.start.seconds, path.basename(c.projectItem.media)])).filter((c) => c[2] !== 'clip_a.mov');
+    const movies = ['Title 1.mov', 'Title 2.mov', 'Title 3.mov'].map(file);
+
+    live.here = false;
+    await sync.look();
+    same('BAE is not open', last(), { state: 'no-bae' });
+    live.here = true;
+    s.setPlayerPosition(String(9 * TICKS));
+    live.comps = [comp(7, 'Title', null, [], 'waiting')];
+    await sync.place();
+    same('nothing until it is rendered', [clips(), last()], [[], { state: 'waiting' }]);
+    live.comps = [comp(7, 'Title', null, [], { rendering: { done: 3, total: 100 } })];
+    await sync.look();
+    same('how far it is', last(), { state: 'rendering', name: 'Title', done: 3, total: 100 });
+    // The playhead has moved on meanwhile: it goes where it was asked for.
+    s.setPlayerPosition(String(20 * TICKS));
+    live.comps = [comp(7, 'Title', movies[0], [])];
+    await sync.look();
+    same('on the timeline', clips(), [[0, 9, 'Title 1.mov']]);
+
+    // A newer movie: not while Premiere plays.
+    live.comps = [comp(7, 'Title', movies[1], [movies[0]])];
+    s.setPlayerPosition(String(20.7 * TICKS));
+    await sync.look();
+    same('playing', clips(), [[0, 9, 'Title 1.mov']]);
+    await sync.look();
+    same('changed', [clips(), said.filter((x) => x.what === 'changed').length], [[[0, 9, 'Title 2.mov']], 1]);
+    same('the old one can go', asked.filter((a) => a[0] === 'shown'), [['shown', { files: [] }]]);
+    await sync.look();
+    same('once', asked.filter((a) => a[0] === 'shown').length, 1);
+
+    // Not by itself: when the button is clicked. The first movie is still in the project: another clip.
+    sync.auto = false;
+    s.video[1].overwriteClip(call('place', { file: movies[0], at: String(30 * TICKS) }) && pr.app.project.rootItem.all[0].all.find((i) => i.media === movies[0]), String(40 * TICKS));
+    live.comps = [comp(7, 'Title', movies[2], movies.slice(0, 2))];
+    await sync.look();
+    same('left as it is', clips().map((c) => c[2]).sort(), ['Title 1.mov', 'Title 1.mov', 'Title 2.mov']);
+    await sync.look(true);
+    same('all of them', clips().map((c) => c[2]), ['Title 3.mov', 'Title 3.mov', 'Title 3.mov']);
+
+    // Selected clips: a comp, and its movie above them.
+    await sync.take();
+    same('nothing selected', last(), { state: 'failed', why: 'nothing is selected' });
+    s.video[0].all[1].chosen = true;
+    live.comps.push(comp(8, 'Cut', null, [], 'waiting'));
+    await sync.take();
+    live.comps[1] = comp(8, 'Cut', file('Cut 1.mov'), []);
+    await sync.look();
+    same('above them', [clips().filter((c) => c[2] === 'Cut 1.mov'), s.video[0].all[1].disabled], [[[1, 5, 'Cut 1.mov']], true]);
+    live.comps = [comp(9, 'Bad', null, [], { failed: 'disk full' })];
+    bae.ask = ((ask) => (what, more) => (what === 'send' ? Promise.resolve({ id: 9 }) : ask(what, more)))(bae.ask);
+    await sync.place();
+    same('a render that failed', said.filter((x) => x.state === 'failed').pop(), { state: 'failed', why: 'disk full' });
+
+    // How it finds BAE.
+    same('state on Windows', stateFile('D:\\data\\AppData\\Roaming'), 'D:/data/AppData/Local/BAE/State/premiere-link.json');
+    const sent = [];
+    let answers = true;
+    const one = new Bae((f) => (answers ? JSON.stringify({ port: 5, token: 't' }) : null), '/u', async (url, o) => {
+        sent.push([url, JSON.parse(o.body)]);
+        if (!answers) { throw new Error('refused'); }
+        return { ok: true, json: async () => ({ app: 'BAE' }) };
+    });
+    same('asked', [await one.ask('hello', { a: 1 }), sent[0]], [{ app: 'BAE' }, ['http://127.0.0.1:5/link', { token: 't', do: 'hello', a: 1 }]]);
+    answers = false;
+    same('closed', [await one.ask('hello'), await one.ask('hello'), sent.length], [null, null, 2]);
+}
+
 // The runner with everything there: every step works.
-require('./rehearse.js')({ root: path.join(here, 'check') }).then((out) => {
+panel().then(() => require('./rehearse.js')({ root: path.join(here, 'check') })).then((out) => {
     const steps = Object.values(out.steps);
     same('steps that failed', steps.filter((x) => x.error || x.skipped), []);
     same('steps', steps.length, out.count);
@@ -72,4 +159,4 @@ require('./rehearse.js')({ root: path.join(here, 'check') }).then((out) => {
     fs.rmSync(here, { recursive: true, force: true });
     console.log(`${checks} checks, ${failed} failed`);
     process.exit(failed ? 1 : 0);
-});
+}).catch((e) => { console.log(e.stack); process.exit(1); });

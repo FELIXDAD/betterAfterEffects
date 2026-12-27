@@ -27,6 +27,8 @@ mod from_comp;
 mod items;
 mod linked;
 pub mod otio;
+pub mod panel;
+mod part;
 pub mod prproj;
 pub mod timeline;
 mod to_comp;
@@ -40,6 +42,7 @@ pub use command::{
 };
 pub use from_comp::{Abilities, Exported, Render, from_comp};
 pub use items::AS_PREMIERE;
+pub use part::{ClipKind, ClipPlace};
 pub use timeline::Timeline;
 pub use to_comp::{Choice, Make, to_comps};
 pub use to_sequence::to_sequences;

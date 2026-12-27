@@ -4,14 +4,15 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
+use bae_app::Resources;
 use bae_interop_edit::Render;
-use bae_model::{AuthorId, Op, Stage, Time, Value};
+use bae_model::{AuthorId, Op, PrimPath, Stage, Time, Value};
 use bae_motion::query;
 use bae_render::export::{AudioOutput, ExportFormat, ExportJob, ExportSettings, export_frames};
 use bae_render::{AnimEvaluator, RenderPurpose, RenderRequest, Renderer};
-use bae_ui::{PanelContext, tr};
+use bae_ui::tr;
 
 /// What rendering needs of the application, gathered on the UI thread.
 pub(crate) struct LayerRenderer {
@@ -35,19 +36,32 @@ pub(crate) fn size_of(r: &Render, stage: &Stage) -> u64 {
     let Some(info) = query::comp_info(stage, &r.comp) else {
         return 0;
     };
-    let pixels = u64::from(info.width) * u64::from(info.height);
-    if r.still {
-        return pixels * 4;
-    }
-    let frames = info.frame_rate.time_to_frame(r.to - r.from).max(1) as u64;
-    // ProRes 4444 with alpha: about 330 Mbit/s for 1080p30. Animation packs
-    // flat pictures well and movies hardly at all.
-    let tenths = match movie_format() {
+    let frames = info.frame_rate.time_to_frame(r.to - r.from).max(1) as usize;
+    let format = if r.still {
+        ExportFormat::Png
+    } else {
+        movie_format()
+    };
+    bytes_of(format, [info.width, info.height], frames)
+}
+
+/// About how many bytes `frames` frames take.
+pub(crate) fn bytes_of(format: ExportFormat, size: [u32; 2], frames: usize) -> u64 {
+    let pixels = u64::from(size[0]) * u64::from(size[1]);
+    // ProRes 4444 with alpha: about 330 Mbit/s for 1080p30, 422 not half of
+    // that. Animation packs flat pictures well and movies hardly at all.
+    let tenths = match format {
+        ExportFormat::Png => return pixels * 4,
         ExportFormat::ProRes4444 => 7,
+        ExportFormat::ProRes422 => 3,
+        ExportFormat::QuickTimeH264 => H264_BITS / 8 + 1,
         _ => 20,
     };
-    pixels * frames * tenths / 10
+    pixels * frames as u64 * tenths / 10
 }
+
+/// Tenths of a bit for each pixel: enough that nobody sees it.
+const H264_BITS: u64 = 12;
 
 /// An error when the disk of `dir` has no room for `bytes`.
 pub(crate) fn room_for(dir: &Path, bytes: u64) -> Result<(), String> {
@@ -66,12 +80,22 @@ pub(crate) fn room_for(dir: &Path, bytes: u64) -> Result<(), String> {
 }
 
 impl LayerRenderer {
-    pub(crate) fn new(cx: &PanelContext<'_>) -> Result<Self, String> {
+    #[cfg(test)]
+    pub(crate) fn of(renderer: Arc<Mutex<Renderer>>) -> Self {
+        LayerRenderer {
+            renderer,
+            sources: None,
+            effects: None,
+            project: None,
+        }
+    }
+
+    pub(crate) fn new(resources: &Resources) -> Result<Self, String> {
         Ok(LayerRenderer {
-            renderer: crate::vision_bake::renderer(cx)?,
-            sources: cx.resources.get().cloned(),
-            effects: cx.resources.get().cloned(),
-            project: crate::common::project_place(cx.resources),
+            renderer: crate::vision_bake::renderer_of(resources)?,
+            sources: resources.get().cloned(),
+            effects: resources.get().cloned(),
+            project: crate::common::project_place(resources),
         })
     }
 
@@ -88,8 +112,7 @@ impl LayerRenderer {
     ) -> Result<bool, String> {
         let author = AuthorId::system();
         let hidden = only(stage, r).map_err(|e| e.to_string())?;
-        let depth = crate::project::render_depth(stage);
-        let result = self.write(stage, r, path, depth, stop, frame_done);
+        let result = self.write(stage, r, path, stop, frame_done);
         if hidden {
             let _ = stage.undo(&author);
         }
@@ -101,7 +124,6 @@ impl LayerRenderer {
         stage: &Stage,
         r: &Render,
         path: &Path,
-        depth: bae_render::BitDepth,
         stop: &Arc<AtomicBool>,
         frame_done: &mut dyn FnMut(),
     ) -> Result<bool, String> {
@@ -114,23 +136,41 @@ impl LayerRenderer {
         } else {
             (rate.time_to_frame(r.to) - 1).max(first)
         };
-        let frames = first..=last;
-        let times: Vec<(Option<i64>, Time)> =
-            frames.map(|f| (Some(f), rate.frame_to_time(f))).collect();
-        let request = RenderRequest {
-            purpose: RenderPurpose::Final,
-            depth,
-            ..RenderRequest::default()
-        };
+        let frames: Vec<i64> = (first..=last).collect();
         let format = if r.still {
             ExportFormat::Png
         } else {
             movie_format()
         };
-        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-        let part = path.with_file_name(format!(".{stem}.part.{}", format.extension()));
-        let mut settings = ExportSettings::new(format, &part);
-        settings.audio.output = AudioOutput::Off;
+        let mut renderer = self.ready()?;
+        self.frames(
+            &mut renderer,
+            stage,
+            &r.comp,
+            &frames,
+            format,
+            path,
+            stop,
+            frame_done,
+        )
+    }
+
+    /// What frames are rendered with.
+    pub(crate) fn request(stage: &Stage) -> RenderRequest {
+        RenderRequest {
+            purpose: RenderPurpose::Final,
+            depth: crate::project::render_depth(stage),
+            ..RenderRequest::default()
+        }
+    }
+
+    pub(crate) fn evaluator(&self) -> AnimEvaluator {
+        let assets = bae_render::AssetFiles::open(self.project.as_deref());
+        AnimEvaluator::new(None).with_assets(assets)
+    }
+
+    /// The renderer, with the footage and effects the application has now.
+    pub(crate) fn ready(&self) -> Result<MutexGuard<'_, Renderer>, String> {
         let mut renderer = self.renderer.lock().map_err(|e| e.to_string())?;
         for s in self.sources.iter() {
             for e in s.0.snapshot().iter() {
@@ -141,11 +181,42 @@ impl LayerRenderer {
             renderer.sync_effects(&effects.0);
         }
         renderer.yield_to_ui(true);
-        let assets = bae_render::AssetFiles::open(self.project.as_deref());
-        let mut evaluator = AnimEvaluator::new(None).with_assets(assets);
+        Ok(renderer)
+    }
+
+    /// Renders `frames` of `comp` one after the other to `path`; `Ok(false)`
+    /// when it was stopped. The file has another name until it is whole.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn frames(
+        &self,
+        renderer: &mut Renderer,
+        stage: &Stage,
+        comp: &PrimPath,
+        frames: &[i64],
+        format: ExportFormat,
+        path: &Path,
+        stop: &Arc<AtomicBool>,
+        frame_done: &mut dyn FnMut(),
+    ) -> Result<bool, String> {
+        let info = query::comp_info(stage, comp).ok_or_else(|| format!("{comp}: gone"))?;
+        let rate = info.frame_rate;
+        let times: Vec<(Option<i64>, Time)> = frames
+            .iter()
+            .map(|f| (Some(*f), rate.frame_to_time(*f)))
+            .collect();
+        let request = Self::request(stage);
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+        let part = path.with_file_name(format!(".{stem}.part.{}", format.extension()));
+        let mut settings = ExportSettings::new(format, &part);
+        settings.audio.output = AudioOutput::Off;
+        if format == ExportFormat::QuickTimeH264 {
+            let pixels = u64::from(info.width) * u64::from(info.height);
+            settings.bit_rate = Some((pixels * H264_BITS / 10) * rate.as_f64().ceil() as u64);
+        }
+        let mut evaluator = self.evaluator();
         let job = ExportJob {
             stage,
-            comp: &r.comp,
+            comp,
             times: &times,
             rate,
             request: &request,
@@ -153,7 +224,7 @@ impl LayerRenderer {
             encoders: None,
             preview: None,
         };
-        let written = export_frames(&mut renderer, &mut evaluator, &job, Some(stop), &mut |_| {
+        let written = export_frames(renderer, &mut evaluator, &job, Some(stop), &mut |_| {
             frame_done()
         });
         let whole = matches!(&written, Ok(report) if !report.stopped);
@@ -177,7 +248,7 @@ impl LayerRenderer {
 /// others say. Whether anything changed.
 fn only(stage: &mut Stage, r: &Render) -> bae_model::Result<bool> {
     let layers = stage.children(&r.comp.child("layers")?);
-    let set = |path: bae_model::PrimPath, attr: &str| Op::SetValue {
+    let set = |path: PrimPath, attr: &str| Op::SetValue {
         path,
         attr: attr.to_owned(),
         value: Some(Value::Bool(false)),
@@ -214,7 +285,7 @@ fn only(stage: &mut Stage, r: &Render) -> bae_model::Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bae_model::{FrameRate, PrimPath, Project};
+    use bae_model::{FrameRate, Project};
 
     /// Only the layers asked for are in the file, with what is not covered
     /// left transparent; a layer that is off stays off. The project copy is
@@ -260,12 +331,7 @@ mod tests {
             let v = stage.prim(p).and_then(|v| v.value("enabled")?.as_bool());
             v.unwrap_or(true)
         };
-        let layers = LayerRenderer {
-            renderer: Arc::new(Mutex::new(Renderer::new(gpu))),
-            sources: None,
-            effects: None,
-            project: None,
-        };
+        let layers = LayerRenderer::of(Arc::new(Mutex::new(Renderer::new(gpu))));
         let folder = tempfile::tempdir().unwrap();
         let stop = Arc::new(AtomicBool::new(false));
         let mut r = Render {

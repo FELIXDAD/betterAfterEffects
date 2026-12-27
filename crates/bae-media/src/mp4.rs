@@ -272,7 +272,7 @@ fn first_edit(trak: &[u8]) -> Option<(u64, u64, u64)> {
     None
 }
 
-fn is_video(trak: &[u8]) -> bool {
+pub(crate) fn is_video(trak: &[u8]) -> bool {
     find_path(trak, &[b"mdia", b"hdlr"]).is_some_and(|hdlr| hdlr.get(8..12) == Some(b"vide"))
 }
 
