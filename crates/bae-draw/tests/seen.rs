@@ -7,7 +7,7 @@ use bae_draw::scene::{NoSources, Painter, Sources};
 use bae_draw::units::{Changed, Units};
 use bae_draw::{NewArt, NewArtboard, NewKind, NewMask, build, query};
 use bae_model::outline::{Anchor, Contour, Outline};
-use bae_model::{AuthorId, CommandRegistry, PrimPath, Stage, TextDocument, Value};
+use bae_model::{AuthorId, CommandRegistry, PrimPath, PrimType, Stage, TextDocument, Value};
 use bae_vector::kurbo::{Affine, BezPath, Rect, Shape as _};
 use bae_vector::scene::{DrawItem, MaskBy, VectorScene};
 use bae_vector::{BlendMode, Brush, GradientKind, Picture};
@@ -344,6 +344,85 @@ fn a_layer_of_a_comp_sees_it_from_its_artboard_on() {
 }
 
 #[test]
+fn a_pattern_is_there_again_and_again_and_cut_to_the_outline() {
+    let mut me = Me::new(Vec::new());
+    let (drawing, layer) = (me.drawing.clone(), me.layer.clone());
+    let make = |tx: &mut bae_model::Transaction<'_>| {
+        // Its middle is at the corner of the piece: three quarters are not seen.
+        let dot = shape("dot", [0.0, 0.0], [4.0, 4.0]);
+        let dots = build::pattern(tx, &drawing, "Dots".into(), [10.0, 10.0], vec![dot])?;
+        let filled = |name: &str, size: [f64; 2]| {
+            let look = [
+                ("fill:kind", enumerated("pattern")),
+                ("fill:pattern", Value::PrimRef(dots.clone())),
+                (
+                    "fill:pattern_at",
+                    Value::FloatList(vec![1.0, 0.0, 0.0, 1.0, 5.0, 0.0]),
+                ),
+            ];
+            with(shape(name, [100.0, 100.0], size), &look)
+        };
+        let large = filled("large", [1e6, 1e6]);
+        build::artwork(tx, &layer, vec![filled("filled", [30.0, 20.0]), large])?;
+        Ok::<_, bae_model::CommandError>(())
+    };
+    me.stage.transact(&self::me(), "Fill", make).unwrap();
+    let items = me.items("filled");
+    let [DrawItem::Layer(all)] = items.as_slice() else {
+        panic!("{items:?}")
+    };
+    let clip = all.clip.as_ref().unwrap();
+    let is = (clip.transform * clip.path.clone()).bounding_box();
+    assert_eq!([is.x0, is.y0, is.x1, is.y1], [85.0, 90.0, 115.0, 110.0]);
+    // Pieces of ten points from 105 on, to both sides: three across, two down.
+    let corner = |item: &DrawItem| {
+        let [x, y, ..] = bounds(std::slice::from_ref(item));
+        [x, y]
+    };
+    let mut at: Vec<[f64; 2]> = all.items.iter().map(corner).collect();
+    at.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let across = [85.0, 95.0, 105.0];
+    let wanted: Vec<_> = across
+        .iter()
+        .flat_map(|x| [[*x, 90.0], [*x, 100.0]])
+        .collect();
+    assert_eq!(at, wanted);
+    // Too often to be drawn like this: it is grey.
+    let items = me.items("large");
+    assert!(matches!(items.as_slice(), [DrawItem::Fill(_)]), "{items:?}");
+}
+
+#[test]
+fn a_picture_that_is_missing_is_grey() {
+    let mut me = Me::new(Vec::new());
+    let layer = me.layer.clone();
+    let asset = PrimPath::new("/picture").unwrap();
+    let make = |tx: &mut bae_model::Transaction<'_>| {
+        bae_model::making::create(tx, &asset, PrimType::ASSET, None)?;
+        for (attr, value) in [("width", 40), ("height", 20)] {
+            bae_model::making::set(tx, &asset, attr, Value::Int(value))?;
+        }
+        let picture = NewArt {
+            kind: NewKind::Image {
+                source: asset.clone(),
+                at: [10.0, 10.0],
+            },
+            name: Some("picture".into()),
+            set: BTreeMap::new(),
+            mask: None,
+        };
+        build::artwork(tx, &layer, vec![picture])?;
+        Ok::<_, bae_model::CommandError>(())
+    };
+    me.stage.transact(&self::me(), "Place", make).unwrap();
+    let items = me.items("picture");
+    assert!(
+        matches!(items.as_slice(), [DrawItem::Fill(f)] if f.brush == Brush::Solid([0.5, 0.5, 0.5, 1.0])),
+        "{items:?}"
+    );
+}
+
+#[test]
 fn letters_and_pictures_come_from_outside() {
     struct Letters;
     impl Sources for Letters {
@@ -364,7 +443,7 @@ fn letters_and_pictures_come_from_outside() {
             })])
         }
 
-        fn picture(&self, _: &PrimPath) -> Option<Arc<Picture>> {
+        fn picture(&self, _: &Stage, _: &PrimPath) -> Option<Arc<Picture>> {
             None
         }
 

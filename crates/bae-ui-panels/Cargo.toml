@@ -28,6 +28,8 @@ bae-render = { workspace = true, features = ["media"] }
 # The text plug-ins draw in their controls.
 bae-text = { workspace = true, features = ["render"] }
 bae-ui.workspace = true
+# Points and ways only.
+bae-vector.workspace = true
 # Which rows of Roto Brush are gray (bae-effects links it already).
 bae-vision.workspace = true
 # Dates on this computer's clock.

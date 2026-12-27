@@ -67,9 +67,11 @@ pub use import::{
     ARTBOARDS_FOLDER, ATTR_ARTBOARD, COMPS_FOLDER, ImportOptions, ImportPlan, ImportReport,
     TextMode, ae_gradient_colors, blend_token, plan_import, write_vector_contents,
 };
-pub use native::drawing::{Kept, KeptKind, OpenedDrawing, OpenedSymbol};
+pub use native::drawing::{Kept, KeptKind, OpenedDrawing, OpenedPattern, OpenedSymbol};
+pub use native::save::{Lost, LostKind, SavedDrawing, count_lost};
 pub use native::{Board, write_native};
 pub use pdf::draw::{Lack, Page};
+use pdf::write_pdf_with;
 pub use pdf::{write_pdf, write_plain_pdf};
 
 pub use paste::{
@@ -150,6 +152,68 @@ pub fn open_drawing(bytes: &[u8]) -> Result<OpenedDrawing, Error> {
     let packed =
         packed.ok_or_else(|| Error::Unsupported("files without Illustrator's data".into()))?;
     native::drawing::open(&packed).map_err(|why| Error::Unsupported(why.into()))
+}
+
+/// A drawing that was opened from the .ai file `bytes` as Illustrator's own data again: what
+/// nobody changed is as it was there. What cannot be written yet is told.
+pub fn save_drawing(
+    stage: &bae_model::Stage,
+    drawing: &bae_model::PrimPath,
+    bytes: &[u8],
+) -> Result<SavedDrawing, Error> {
+    let packed = match sniff(bytes) {
+        FileKind::Pdf => pdf::own_data(bytes),
+        FileKind::LegacyAi => Some(bytes.to_vec()),
+        _ => None,
+    };
+    let packed =
+        packed.ok_or_else(|| Error::Unsupported("files without Illustrator's data".into()))?;
+    native::save::save(stage, drawing, &packed).map_err(|why| Error::Unsupported(why.into()))
+}
+
+/// [`save_drawing`] as a whole .ai file: beside Illustrator's own data every artboard as other
+/// programs show it. `sources`: letters and pictures for these.
+pub fn save_drawing_file(
+    stage: &bae_model::Stage,
+    drawing: &bae_model::PrimPath,
+    sources: &dyn bae_draw::scene::Sources,
+    bytes: &[u8],
+) -> Result<SavedDrawing, Error> {
+    use bae_draw::query;
+    let mut saved = save_drawing(stage, drawing, bytes)?;
+    let painter = bae_draw::scene::Painter::new(stage, drawing, sources);
+    let layers = query::layers(stage, drawing);
+    let boards = query::artboards(stage, drawing);
+    let board = |path: &bae_model::PrimPath| {
+        let info = query::artboard_info(stage, path)?;
+        let [x, y] = info.origin;
+        let to = bae_vector::kurbo::Affine::translate((-x, -y));
+        let layer = |path: &bae_model::PrimPath| {
+            let view = stage.prim(path)?;
+            let is = |attr: &str, on: bool| match view.value(attr) {
+                Some(bae_model::Value::Bool(is)) => *is,
+                _ => on,
+            };
+            let name = view.value("name").and_then(bae_model::Value::as_str);
+            let mut layer = AiLayer::new(name.unwrap_or_default());
+            (layer.visible, layer.locked) = (is("visible", true), is("locked", false));
+            layer.items = flat::objects(&painter.art(path, to), Default::default());
+            Some(layer)
+        };
+        Some(Artboard {
+            name: info.name,
+            origin: info.origin,
+            size: info.size,
+            layers: layers.iter().filter_map(layer).collect(),
+        })
+    };
+    let doc = AiDocument {
+        name: query::drawing_info(stage, drawing).map_or(String::new(), |d| d.name),
+        artboards: boards.iter().filter_map(board).collect(),
+        ..AiDocument::default()
+    };
+    saved.data = write_pdf_with(&doc, &saved.data);
+    Ok(saved)
 }
 
 /// Draws an Illustrator or PDF file as it looks: its first page (artboard), by the

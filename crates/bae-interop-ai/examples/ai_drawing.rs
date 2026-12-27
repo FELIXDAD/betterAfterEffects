@@ -1,19 +1,31 @@
 //! What of an .ai file a drawing of BAI has: `cargo run -p bae-interop-ai --example ai_drawing --
 //! file.ai…`. With `--quiet` it prints no names of what is in them, with `--save=<folder>` it writes
-//! a project of each there (without its pictures).
+//! a project of each there (without its pictures), with `--again=<folder>` an .ai file of each, and
+//! says what of it is not as it is in the drawing. `--do=<file.json>`: before that these commands,
+//! `[["art.transform", {"objects": ["@plain"], "move": [10, 0]}]]`; `@plain` is the object with
+//! that name.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::time::Instant;
 
-use bae_interop_ai::open_drawing;
+use bae_draw::scene::NoSources;
+use bae_interop_ai::{open_drawing, save_drawing_file};
 use bae_model::project::Project;
-use bae_model::{AuthorId, PrimPath, Stage};
+use bae_model::{AuthorId, CommandRegistry, PrimPath, Stage};
+use serde_json::Value as Json;
 
 fn main() {
     let (options, files): (Vec<String>, Vec<String>) =
         std::env::args().skip(1).partition(|a| a.starts_with("--"));
     let quiet = options.iter().any(|o| o == "--quiet");
-    let save = options.iter().find_map(|o| o.strip_prefix("--save="));
+    let option = |name: &str| options.iter().find_map(|o| o.strip_prefix(name));
+    let (save, again, does) = (option("--save="), option("--again="), option("--do="));
+    let does: Vec<(String, Json)> = does.map_or(Vec::new(), |file| {
+        let text = std::fs::read_to_string(file).unwrap_or_else(|e| panic!("{file}: {e}"));
+        serde_json::from_str(&text).unwrap_or_else(|e| panic!("{file}: {e}"))
+    });
+    let mut commands = CommandRegistry::new();
+    bae_draw::register_commands(&mut commands).unwrap();
     for (n, file) in files.iter().enumerate() {
         let bytes = std::fs::read(file).unwrap_or_else(|e| panic!("{file}: {e}"));
         let started = Instant::now();
@@ -54,13 +66,17 @@ fn main() {
         let made = made.unwrap_or_else(|e| panic!("{n}: {e}")).0;
         let took = started.elapsed();
         let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
-        let mut open = vec![made.path];
+        let mut named: HashMap<String, PrimPath> = HashMap::new();
+        let mut open = vec![made.path.clone()];
         while let Some(path) = open.pop() {
             let view = stage.prim(&path).unwrap();
             let kind = view.prim_type().map_or(String::new(), ToString::to_string);
             if !quiet && !view.attr_names().is_empty() {
                 let name = view.value("name").and_then(|v| v.as_str());
                 println!("  {} {kind} {}", path.as_str(), name.unwrap_or(""));
+            }
+            if let Some(name) = view.value("name").and_then(|v| v.as_str()) {
+                named.insert(name.to_owned(), path.clone());
             }
             *kinds.entry(kind).or_default() += 1;
             open.extend(stage.children(&path));
@@ -71,9 +87,47 @@ fn main() {
             bytes.len() / 1024,
             data / 1024,
         );
+        for (id, params) in &does {
+            let params = with_paths(params, &named);
+            let run = commands.execute(&mut stage, &me, id, params);
+            run.unwrap_or_else(|e| panic!("{id}: {e}"));
+        }
+        if let Some(folder) = again {
+            let started = Instant::now();
+            let saved = save_drawing_file(&stage, &made.path, &NoSources, &bytes);
+            let saved = saved.unwrap_or_else(|e| panic!("{file}: {e}"));
+            let mut lost: BTreeMap<String, usize> = BTreeMap::new();
+            for one in &saved.lost {
+                *lost.entry(format!("{:?}", one.what)).or_default() += 1;
+            }
+            let took = started.elapsed();
+            let size = saved.data.len() / 1024;
+            println!("  again: {size} KB in {took:.0?}; not as it is: {lost:?}");
+            let file = std::path::Path::new(folder).join(format!("{n}.ai"));
+            std::fs::write(file, &saved.data).unwrap();
+        }
         if let Some(folder) = save {
             let file = std::path::Path::new(folder).join(format!("{n}.bae"));
             Project::from_stage(stage).save_as(&file).unwrap();
         }
+    }
+}
+
+/// `params` with the paths of what has the names that are in it.
+fn with_paths(params: &Json, named: &HashMap<String, PrimPath>) -> Json {
+    match params {
+        Json::String(text) => match text.strip_prefix('@') {
+            Some(name) => {
+                let path = named.get(name).unwrap_or_else(|| panic!("no {name}"));
+                Json::String(path.as_str().to_owned())
+            }
+            None => params.clone(),
+        },
+        Json::Array(all) => all.iter().map(|one| with_paths(one, named)).collect(),
+        Json::Object(all) => {
+            let each = all.iter().map(|(k, v)| (k.clone(), with_paths(v, named)));
+            Json::Object(each.collect())
+        }
+        _ => params.clone(),
     }
 }

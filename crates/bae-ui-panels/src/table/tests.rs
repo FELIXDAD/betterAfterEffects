@@ -15,6 +15,7 @@ const EVERYTHING: &str = r##"
 panel test.all "All" "全部"
   menu
     item reset "Reset" "复位"
+    item solid "Solid" "实线" shown=!dashed
     item thumbs "Thumbnails" "缩览图"
     line
     menu more "More" "更多"
@@ -43,11 +44,16 @@ panel test.all "All" "全部"
   radio order "Order:" "次序："
     - over "Over" "上面"
     - under "Under" "下面"
+  radio place "Place:" "位置：" down is=low
+    - high "High" "高"
+    - low "Low" "低"
   check dashed "Dashed Line" "虚线" is=on
   line
   group "Colors" "颜色"
     color fill "Fill:" "填色："
+    color edge "Edge:" "描边：" is=#FF800080
     text name "Name:" "名称：" is=Untitled
+    text long_name "Long Name:" "长名称：" is="Untitled 01" wide=120
   fold "Even More" "还有"
     note "It is explained here." "这里有说明。"
     button apply "Apply" "应用"
@@ -73,6 +79,22 @@ panel test.columns "Columns" "分栏"
       check d "In Left" "左内"
     group "Right" "右"
       check e "In Right" "右内"
+
+panel test.pages "Pages" "分页"
+  tabs page wide=150
+    tab "Blending" "混合"
+      number much "Much:" "多少：" 0..100
+    tab "Shadow" "投影" check=shadow is=on
+      number far "Far:" "多远：" 0..100
+    tab "Glow" "发光" check=glow
+      number wide "Wide:" "多宽：" 0..100
+
+panel test.tools "Tools" "工具" cell=32
+  slot
+    tool pick "Pick" "选择" icon=Selection
+  slot
+    tool move "Move" "移动" icon=Hand
+    tool turn "Turn" "旋转" icon=Rotate
 
 dialog test.offset "Offset Path" "偏移路径" runs=art.offset_path preview wide=300
   number offset "Offset:" "位移：" -1000..1000 in=length decimals=4 is=10
@@ -106,6 +128,8 @@ fn a_table_is_read_as_it_is_written() {
         [
             ("test.all", Place::Panel),
             ("test.columns", Place::Panel),
+            ("test.pages", Place::Panel),
+            ("test.tools", Place::Panel),
             ("test.offset", Place::Dialog),
             ("test.bar", Place::Bar)
         ]
@@ -125,6 +149,14 @@ fn a_table_is_read_as_it_is_written() {
     let limit = all.part("limit").unwrap().when.unwrap();
     assert_eq!((limit.id, limit.is, limit.not), ("joins", "miter", false));
     assert_eq!(all.part("x").unwrap().name.zh, "X");
+    assert_eq!(is("place"), Value::Text("low".into()));
+    assert!(all.part("place").unwrap().down && !all.part("order").unwrap().down);
+    assert_eq!(is("long_name"), Value::Text("Untitled 01".into()));
+    assert_eq!(all.part("long_name").unwrap().wide, 120.0);
+    let eighth = |n: f64| n / 255.0;
+    let edge = [1.0, eighth(128.0), 0.0, eighth(128.0)];
+    assert_eq!(is("edge"), Value::Color(edge));
+    assert_eq!(tables.get("test.tools").unwrap().cell, 32.0);
     let offset = tables.get("test.offset").unwrap();
     assert_eq!(
         (offset.runs, offset.preview),
@@ -176,6 +208,30 @@ fn what_is_wrong_in_a_table_is_said_with_its_line() {
         (
             "panel a \"A\"\n  check x \"never ends",
             "a.txt:2: a quote does not end",
+        ),
+        (
+            "panel a \"A\"\n  text x is=\"never ends",
+            "a.txt:2: a quote does not end",
+        ),
+        (
+            "panel a \"A\"\n  color x is=#A0A0",
+            "a.txt:2: `#A0A0` is not a color, like #A0A0A0",
+        ),
+        (
+            "panel a \"A\"\n  color x is=red",
+            "a.txt:2: `red` is not a color, like #A0A0A0",
+        ),
+        (
+            "panel a \"A\"\n  choice x down\n    - b",
+            "a.txt:2: `choice` has no `down`",
+        ),
+        (
+            "panel a \"A\"\n  menu\n    item b \"B\" shown=c",
+            "a.txt:1: `b` waits for `c`, which is not there",
+        ),
+        (
+            "menubar a \"A\"\n  menu \"M\"\n    item c \"C\"\n    item b \"B\" shown=c",
+            "a.txt:1: `b` is always in the menu bar",
         ),
         (
             "panel a \"A\"\npanel a \"A\"",
@@ -261,6 +317,9 @@ impl Seen {
             ))
         });
         self.named = named.collect();
+        // (They come in no order.)
+        let place = |r: &Rect| (r.top(), r.left());
+        (self.named).sort_by(|a, b| place(&a.1).partial_cmp(&place(&b.1)).unwrap());
         requests.invocations
     }
 
@@ -271,8 +330,17 @@ impl Seen {
         (*rect, *on)
     }
 
+    /// The first of this name: a number, whose list has the same.
+    fn first(&self, name: &str) -> Pos2 {
+        let found = self.named.iter().find(|(n, ..)| n == name);
+        found.unwrap_or_else(|| panic!("no {name}")).1.center()
+    }
+
     fn click(&mut self, name: &str, draw: Drawn<'_>) -> Vec<Invocation> {
-        let at = self.of(name).0.center();
+        self.click_at(self.of(name).0.center(), draw)
+    }
+
+    fn click_at(&mut self, at: Pos2, draw: Drawn<'_>) -> Vec<Invocation> {
         let mut all = self.frame(vec![Event::PointerMoved(at), button(at, true)], draw);
         all.extend(self.frame(vec![button(at, false)], draw));
         all.extend(self.frame(vec![], draw));
@@ -310,7 +378,6 @@ fn key(key: Key) -> Event {
     }
 }
 
-/// What a panel's side was asked, with some controls that work.
 #[test]
 fn a_row_can_have_columns_and_groups() {
     let window = tables().get("test.columns").unwrap();
@@ -329,6 +396,46 @@ fn a_row_can_have_columns_and_groups() {
     assert!(at("In Left").top() > at("Below").bottom());
 }
 
+#[test]
+fn pages_can_be_a_list_at_the_left_with_checks() {
+    let window = tables().get("test.pages").unwrap();
+    let mut seen = Seen::new();
+    let mut side = Works::default();
+    let mut draw = |ui: &mut Ui, cx: &mut PanelContext<'_>| show(ui, cx, window, &mut side);
+    for _ in 0..3 {
+        seen.frame(vec![], &mut draw);
+    }
+    // Of the same name are the check and the page, which is wider.
+    let of = |seen: &Seen, name: &str| -> Vec<Rect> {
+        let those = seen.named.iter().filter(|(n, ..)| n == name);
+        let mut all: Vec<Rect> = those.map(|(_, rect, _)| *rect).collect();
+        all.sort_by(|a, b| a.width().total_cmp(&b.width()));
+        all
+    };
+    let pages = ["Blending", "Shadow", "Glow"].map(|n| of(&seen, n));
+    assert_eq!(pages.each_ref().map(Vec::len), [1, 2, 2]);
+    let names = pages.each_ref().map(|p| *p.last().unwrap());
+    assert!(names.windows(2).all(|n| n[1].top() >= n[0].bottom()));
+    assert!(names.iter().all(|n| n.left() == names[0].left()));
+    assert!(pages[1][0].right() < names[1].left());
+    assert!(seen.of("Much:").0.left() > names[0].right());
+    // The page changes with its name; the check only when somebody made it.
+    let press = |seen: &mut Seen, at: Pos2, draw: Drawn<'_>| {
+        seen.frame(vec![Event::PointerMoved(at), button(at, true)], draw);
+        seen.frame(vec![button(at, false)], draw);
+        seen.frame(vec![], draw);
+    };
+    press(&mut seen, names[2].center(), &mut draw);
+    let seen_now = |seen: &Seen| ["Wide:", "Much:"].map(|n| !of(seen, n).is_empty());
+    assert_eq!(seen_now(&seen), [true, false]);
+    for check in [pages[2][0], pages[1][0]] {
+        press(&mut seen, check.center(), &mut draw);
+    }
+    assert_eq!(seen_now(&seen), [true, false]);
+    assert_eq!(side.did, [("shadow", Value::On(false), Step::Done)]);
+}
+
+/// What a panel's side was asked, with some controls that work.
 #[derive(Default)]
 struct Works {
     did: Vec<(&'static str, Value, Step)>,
@@ -339,7 +446,7 @@ impl Side for Works {
     fn is(&self, _: &PanelContext<'_>, control: &Part) -> Is {
         match control.id {
             "size" => Is::Now(Value::Number(12.0)),
-            "dashed" => Is::Now(Value::On(true)),
+            "dashed" | "shadow" => Is::Now(Value::On(true)),
             "joins" => Is::Now(Value::Text("round".into())),
             "limit" => Is::Now(Value::Number(4.0)),
             "order" => Is::Mixed,
@@ -390,10 +497,10 @@ fn a_panel_shows_all_and_changes_what_works() {
     seen.click("Apply", &mut draw);
     seen.click("Under", &mut draw);
     seen.click("Linked", &mut draw);
-    seen.click("Size:", &mut draw);
+    seen.click_at(seen.first("Size:"), &mut draw);
     seen.typed("1 in", &mut draw);
     // Dragged: seen on the way, and stays at the end.
-    let at = seen.of("Size:").0.center();
+    let at = seen.first("Size:");
     let to = |x: f32| Pos2::new(at.x + x, at.y);
     seen.frame(vec![Event::PointerMoved(at), button(at, true)], &mut draw);
     for x in [10.0, 20.0, 40.0] {
@@ -689,4 +796,54 @@ fn a_tool_needs_a_slot() {
         wrong("panel a \"A\"\n  group\n    tool x \"X\""),
         "a.txt:2: tools are in a slot, and nothing else is"
     );
+}
+
+/// The choices of one that says so are under each other; a line of a menu is there only then.
+#[test]
+fn choices_go_down_and_lines_come_and_go() {
+    let window = tables().get("test.all").unwrap();
+    let mut seen = Seen::new();
+    let mut side = Works::default();
+    for _ in 0..3 {
+        seen.frame(vec![], &mut |ui, cx| show(ui, cx, window, &mut side));
+    }
+    let [over, under, high, low] = ["Over", "Under", "High", "Low"].map(|n| seen.of(n).0);
+    assert_eq!(over.top(), under.top());
+    assert_eq!(high.left(), low.left());
+    assert!(low.top() >= high.bottom());
+    let is_there = |seen: &Seen, name| seen.named.iter().any(|(n, ..)| n == name);
+    // (The line is for when there are no dashes.)
+    for _ in 0..2 {
+        seen.frame(vec![], &mut |ui, cx| menu(ui, cx, window, &mut side));
+    }
+    assert!(is_there(&seen, "Reset") && !is_there(&seen, "Solid"));
+    let mut without = Uses("");
+    for _ in 0..2 {
+        seen.frame(vec![], &mut |ui, cx| menu(ui, cx, window, &mut without));
+    }
+    assert!(is_there(&seen, "Solid"));
+}
+
+/// As far apart as the table says, and a single column of them is in the middle.
+#[test]
+fn tools_can_be_farther_apart() {
+    let window = tables().get("test.tools").unwrap();
+    let mut seen = Seen::new();
+    let mut side = Uses("pick");
+    for wide in [60.0, 200.0] {
+        for _ in 0..2 {
+            seen.frame(vec![], &mut |ui, cx| {
+                ui.set_max_width(wide);
+                show(ui, cx, window, &mut side);
+            });
+        }
+        let [pick, turn] = ["Pick", "Move"].map(|n| seen.of(n).0);
+        let apart = turn.center() - pick.center();
+        if wide < 100.0 {
+            assert_eq!(apart, egui::vec2(0.0, 32.0));
+            assert!((pick.center().x - wide / 2.0).abs() < 1.0, "{pick:?}");
+        } else {
+            assert_eq!(apart, egui::vec2(32.0, 0.0));
+        }
+    }
 }

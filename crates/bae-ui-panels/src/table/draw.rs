@@ -18,6 +18,8 @@ const NUMBER: f32 = 64.0;
 const WIDEST: f32 = 220.0;
 /// A step to the right.
 const DEEP: f32 = 20.0;
+/// The box of a check, and the space after it.
+const CHECK: f32 = 20.0;
 /// No name takes more of a narrow panel.
 const NAMES: f32 = 0.45;
 
@@ -72,7 +74,7 @@ pub fn menu(ui: &mut Ui, cx: &mut PanelContext<'_>, window: &Window, side: &mut 
 }
 
 pub(super) struct Draw<'d, 'c> {
-    window: &'d Window,
+    pub(super) window: &'d Window,
     pub cx: &'d mut PanelContext<'c>,
     pub side: &'d mut dyn Side,
     /// How wide a control may be that has others beside it.
@@ -123,14 +125,21 @@ impl Draw<'_, '_> {
     /// Beside each other; a group or tabs among them are a column of their own.
     fn columns(&mut self, ui: &mut Ui, columns: &[Part], can: bool) {
         let gap = 16.0;
-        let left = columns.iter().filter(|c| c.wide == 0.0).count();
-        let given: f32 = columns.iter().map(|c| c.wide).sum();
+        // (What is no column itself, as a button beside one, takes no more than it needs.)
+        let wide = |c: &Part| match c.kind {
+            _ if c.wide > 0.0 => c.wide,
+            Kind::Toggle | Kind::Button | Kind::Icons | Kind::Note | Kind::Check => wants(ui, c)[0],
+            _ => 0.0,
+        };
+        let wides: Vec<f32> = columns.iter().map(wide).collect();
+        let left = wides.iter().filter(|w| **w == 0.0).count();
+        let given: f32 = wides.iter().sum();
         let room = ui.available_width() - given - gap * (columns.len() - 1) as f32;
         let each = (room / left.max(1) as f32).max(80.0);
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
-            for (i, column) in columns.iter().enumerate() {
-                let wide = if column.wide > 0.0 { column.wide } else { each };
+            for (i, (column, wide)) in columns.iter().zip(wides).enumerate() {
+                let wide = if wide > 0.0 { wide } else { each };
                 let layout = egui::Layout::top_down(egui::Align::Min);
                 ui.allocate_ui_with_layout(vec2(wide, 0.0), layout, |ui| {
                     ui.spacing_mut().item_spacing.x = GAP;
@@ -180,6 +189,28 @@ impl Draw<'_, '_> {
                 if open {
                     self.parts(ui, &part.parts, can);
                 }
+            }
+            // (With a width they are a list at the left: Preferences.)
+            Kind::Tabs if part.wide > 0.0 => {
+                let key = ui.id().with("tab");
+                let mut at: usize = ui.data(|d| d.get_temp(key)).unwrap_or_default();
+                ui.horizontal_top(|ui| {
+                    let column = egui::Layout::top_down_justified(egui::Align::Min);
+                    ui.allocate_ui_with_layout(vec2(part.wide, 0.0), column, |ui| {
+                        ui.set_width(part.wide);
+                        let checks = part.parts.iter().any(|t| t.is.is_some());
+                        for (i, tab) in part.parts.iter().enumerate() {
+                            if self.tab(ui, tab, i == at, checks, can) {
+                                at = i;
+                                ui.data_mut(|d| d.insert_temp(key, at));
+                            }
+                        }
+                    });
+                    ui.add_space(2.0 * GAP);
+                    if let Some(tab) = part.parts.get(at) {
+                        ui.vertical(|ui| ui.push_id(at, |ui| self.parts(ui, &tab.parts, can)));
+                    }
+                });
             }
             Kind::Tabs => {
                 let key = ui.id().with("tab");
@@ -262,6 +293,26 @@ impl Draw<'_, '_> {
         self.room = None;
     }
 
+    /// One of the tabs at the left, with its check if it has one: whether it was chosen.
+    fn tab(&mut self, ui: &mut Ui, tab: &Part, on: bool, checks: bool, can: bool) -> bool {
+        let name = |ui: &mut Ui| ui.selectable_label(on, tab.name.get()).clicked();
+        if !checks {
+            return name(ui);
+        }
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let left = ui.cursor().left();
+            if tab.is.is_some() {
+                ui.push_id(tab.id, |ui| self.control(ui, tab, can));
+            }
+            // (The names are under each other.)
+            ui.add_space((left + CHECK - ui.cursor().left()).max(0.0));
+            let rest = egui::Layout::top_down_justified(egui::Align::Min);
+            ui.with_layout(rest, name).inner
+        })
+        .inner
+    }
+
     /// Whether what a control needs is so.
     fn is_so(&self, when: Option<When>) -> bool {
         let Some(when) = when else { return true };
@@ -321,11 +372,30 @@ impl Draw<'_, '_> {
                 let changed = widgets::checkbox(ui, &mut on, name).changed();
                 changed.then_some((Value::On(on), Step::Done))
             }
+            (Kind::Tab, Some(Value::On(mut on))) => {
+                let check = widgets::checkbox(ui, &mut on, "");
+                let changed = check.changed();
+                check.labeled_toggle(WidgetType::Checkbox, name, on);
+                changed.then_some((Value::On(on), Step::Done))
+            }
             (Kind::Toggle, Some(Value::On(on))) => {
                 let pressed = icon_button(ui, part, on).clicked();
                 pressed.then_some((Value::On(!on), Step::Done))
             }
             (Kind::Choice, Some(Value::Text(now))) => self.choice(ui, part, &now, mixed),
+            (Kind::Radio, Some(Value::Text(now))) if part.down => {
+                let mut picked = None;
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    for option in part.parts.iter().filter(|p| p.kind == Kind::Option) {
+                        let on = !mixed && option.id == now;
+                        if widgets::radio(ui, on, option.name.get()).clicked() && !on {
+                            picked = Some((Value::Text(option.id.to_owned()), Step::Done));
+                        }
+                    }
+                });
+                picked
+            }
             (Kind::Radio | Kind::Icons, Some(Value::Text(now))) => {
                 let mut picked = None;
                 if part.kind == Kind::Icons {
@@ -492,13 +562,13 @@ impl Draw<'_, '_> {
     }
 
     fn own(&mut self, ui: &mut Ui, part: &Part, high: f32, can: bool) {
-        let drawn = ui.scope(|ui| {
-            if !can {
-                ui.disable();
-            }
-            self.side.own(ui, self.cx, part)
-        });
-        if drawn.inner {
+        // (Where nobody draws it nothing may be left behind, as the space after it.)
+        let mut drawn = ui.new_child(egui::UiBuilder::new());
+        if !can {
+            drawn.disable();
+        }
+        if self.side.own(&mut drawn, self.cx, part) {
+            ui.advance_cursor_after_rect(drawn.min_rect());
             return;
         }
         let high = if high > 0.0 {
@@ -528,6 +598,9 @@ impl Draw<'_, '_> {
 
     fn menu(&mut self, ui: &mut Ui, parts: &[Part]) {
         for part in parts {
+            if !self.is_so(part.shown) {
+                continue;
+            }
             match part.kind {
                 Kind::Line => _ = ui.separator(),
                 Kind::Menu => _ = ui.menu_button(part.name.get(), |ui| self.menu(ui, &part.parts)),
@@ -594,6 +667,8 @@ fn wants(ui: &Ui, part: &Part) -> [f32; 2] {
             let options = part.parts.iter().map(|p| one(p.name.get()) + GAP);
             [if part.kind == Kind::Check {
                 one(name)
+            } else if part.down {
+                options.fold(0.0, f32::max)
             } else {
                 options.sum()
             }; 2]

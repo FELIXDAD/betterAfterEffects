@@ -15,13 +15,14 @@ use bae_model::{Change, PrimPath, PrimType, Stage, asset};
 use bae_ui::drag::{self, ItemDrag};
 use bae_ui::icons::{self, Icon};
 use bae_ui::theme::{self, color};
-use bae_ui::{Accessible as _, Invocation, Panel, PanelContext, tr, widgets};
+use bae_ui::{Accessible as _, Invocation, Panel, PanelContext, TabInfo, tr, widgets};
 use egui::{Rect, Sense, Ui, pos2, vec2};
 use serde_json::{Map, Value, json};
 
 pub use cells::{footage_type, format_bytes};
 pub use side::{
-    Asked, Chosen, Facts, Footer, Item, ItemKind, Kind, On, OpenFolder, ProjectSide, View, kind_of,
+    Asked, Chosen, Facts, Footer, Item, ItemKind, Kind, Look, On, OpenFolder, ProjectSide, View,
+    kind_of,
 };
 
 use crate::columns::{Column, Columns};
@@ -35,8 +36,6 @@ use side::Kinds;
 /// Missing Footage).
 pub const MISSING_FOOTAGE: &str = "Missing Footage";
 
-/// AE 26: 18 pt rows, each above a 1 pt line.
-const ROW_H: f32 = 19.0;
 /// A cell in the view of icons, its picture, and the bar with the way back.
 const CELL: egui::Vec2 = vec2(116.0, 92.0);
 const PICTURE: egui::Vec2 = vec2(106.0, 60.0);
@@ -680,7 +679,8 @@ impl ProjectPanel {
                 rect.left() + x + col.width / 2.0 + 1.0,
                 rect.center().y - 0.5,
             );
-            icons::swatch(p, at, 10.0, theme::label_color(label_of(stage, &row.path)));
+            let ink = self.side.label_color(label_of(stage, &row.path));
+            icons::swatch(p, at, 10.0, ink);
         }
         // Name with icon and twirl.
         let indent = row.depth as f32 * 14.0;
@@ -737,6 +737,11 @@ impl ProjectPanel {
             }
         }
         x += 14.0;
+        if self.side.look().labels_by_name {
+            let ink = self.side.label_color(label_of(stage, &row.path));
+            icons::swatch(ui.painter(), pos2(x + 6.5, rect.center().y), 12.5, ink);
+            x += 16.0;
+        }
         let icon_rect = Rect::from_center_size(pos2(x + 9.5, rect.center().y), vec2(15.0, 15.0));
         let unavailable = self.unavailable.get(&row.path).cloned();
         self.paint_icon(
@@ -1005,7 +1010,7 @@ impl ProjectPanel {
             ui.painter(),
             swatch,
             8.0,
-            theme::label_color(label_of(stage, &row.path)),
+            self.side.label_color(label_of(stage, &row.path)),
         );
         let text = Rect::from_min_max(
             pos2(picture.left() + 12.0, picture.bottom() + 2.0),
@@ -1136,6 +1141,11 @@ fn pressed_in(ui: &Ui, rect: Rect) -> bool {
 }
 
 impl Panel for ProjectPanel {
+    fn tab(&self, cx: &PanelContext<'_>) -> TabInfo {
+        let title = self.side.title(cx);
+        TabInfo::new(title.unwrap_or_else(|| tr(cx.kind_title).to_owned()))
+    }
+
     fn menu(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
         let side = self.side.clone();
         self.columns.menu(ui, side.columns());
@@ -1192,17 +1202,24 @@ impl Panel for ProjectPanel {
         let head = selected_first.as_ref().zip(first_kind.as_ref());
         side.head(ui, cx, &self.own, head.map(|(p, kind)| self.item(p, kind)));
 
-        ui.horizontal(|ui| {
+        let look = side.look();
+        // (Not in a panel with hardly room for the field.)
+        let beside = match ui.available_width() > look.beside + 90.0 {
+            true => look.beside,
+            false => 0.0,
+        };
+        let searched = ui.horizontal(|ui| {
             ui.add_space(6.0);
             let field = widgets::search_field(
                 ui,
                 &mut self.search,
-                (ui.available_width() - 12.0).max(60.0),
+                (ui.available_width() - 12.0 - beside).max(60.0),
             );
             if std::mem::take(&mut self.focus_search) {
                 field.request_focus();
             }
         });
+        let searched = searched.response.rect;
         ui.add_space(7.0);
         if self.inside.is_some() {
             self.way_back(ui, stage);
@@ -1211,6 +1228,13 @@ impl Panel for ProjectPanel {
         let width = ui.available_width();
         let kinds = Kinds::of(&self.kinds);
         let rows = self.rows(stage, &kinds, &|needle| side.find(cx, needle));
+        if beside > 0.0 {
+            let right = panel_rect.right() - 6.0;
+            let at = Rect::from_x_y_ranges(right - beside..=right, searched.y_range());
+            let layout = egui::Layout::left_to_right(egui::Align::Center);
+            let place = egui::UiBuilder::new().max_rect(at).layout(layout);
+            side.beside(&mut ui.new_child(place), cx, rows.len());
+        }
         let people = people::others(cx.resources);
         let footer_h = 25.0;
         let mut done = Done::default();
@@ -1269,7 +1293,7 @@ impl Panel for ProjectPanel {
                             // Rows touch: each is 18 pt plus its line (AE).
                             ui.spacing_mut().item_spacing.y = 0.0;
                             for row in &*rows {
-                                let (_, rect) = ui.allocate_space(vec2(width, ROW_H));
+                                let (_, rect) = ui.allocate_space(vec2(width, look.row));
                                 self.row(ui, cx, &list, row, rect, &mut selected, &mut done);
                             }
                             self.blank(ui, cx, &mut selected);

@@ -6,6 +6,18 @@ ai:menu/GenAIConsolidatedBleed	生成式 AI，靠 Adobe 的服务器
 ai:menu/GenAIConsolidatedRecolor	生成式 AI，靠 Adobe 的服务器
 ai:menu/GenAIConsolidatedPatterns	生成式 AI，靠 Adobe 的服务器
 ai:menu/GenAIConsolidatedVariations	生成式 AI，靠 Adobe 的服务器
+ai:menu/Adobe Bridge Browse	Bridge 是另一个程序，用我们自己的文件窗口
+ai:menu/Search Adobe Stock	Adobe Stock、Express，靠 Adobe 的服务器
+ai:menu/Invite People	Adobe 的云端审阅和邀请；我们用自己的多人协同
+ai:menu/Share For Review	Adobe 的云端审阅和邀请；我们用自己的多人协同
+ai:menu/Generative Recolor Art Dialog	生成式 AI，靠 Adobe 的服务器
+ai:menu/Gen Expand Object Make	生成式 AI，靠 Adobe 的服务器
+ai:menu/Gen Expand Object Combine	生成式 AI，靠 Adobe 的服务器
+ai:menu/Browse Typekit Fonts Menu IllustratorUI	Adobe Fonts
+ai:menu/Browse Add-Ons Menu	Adobe Exchange 商店
+ai:panel/Browse Add-Ons Menu	Adobe Exchange 商店
+ai:menu/Adobe CSXS Extension com.adobe.DesignLibraries.angularLibraries	Adobe 的库，靠它的服务器
+ai:panel/Adobe CSXS Extension com.adobe.DesignLibraries.angularLibraries	Adobe 的库，靠它的服务器
 ps:menu/help-15019	生成式 AI，靠 Adobe 的服务器
 ps:menu/help-15020	生成式 AI，靠 Adobe 的服务器
 ps:menu/help-d764	Adobe 帐户

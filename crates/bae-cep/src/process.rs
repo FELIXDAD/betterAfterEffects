@@ -16,6 +16,20 @@ pub enum Output {
     Quit(i32),
 }
 
+/// Starts `program` without the black window a program for the command line opens on Windows
+/// when an app with none starts it: pages run some every few seconds. What such a program
+/// writes goes to the page. Programs with windows of their own show them as ever.
+fn command(program: &str) -> Command {
+    #[allow(unused_mut)]
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        std::os::windows::process::CommandExt::creation_flags(&mut command, CREATE_NO_WINDOW);
+    }
+    command
+}
+
 struct Running {
     child: Arc<Mutex<Child>>,
     stdin: Option<ChildStdin>,
@@ -41,7 +55,7 @@ impl Processes {
         let (program, rest) = args
             .split_first()
             .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
-        let mut child = Command::new(program)
+        let mut child = command(program)
             .args(rest)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -158,9 +172,9 @@ impl Processes {
 /// Node's `execSync`. Exit code, standard output and error.
 pub fn run(command: &str) -> io::Result<(i32, String, String)> {
     let output = if cfg!(windows) {
-        Command::new("cmd").args(["/C", command]).output()?
+        self::command("cmd").args(["/C", command]).output()?
     } else {
-        Command::new("/bin/sh").args(["-c", command]).output()?
+        self::command("/bin/sh").args(["-c", command]).output()?
     };
     Ok((
         output.status.code().unwrap_or(-1),

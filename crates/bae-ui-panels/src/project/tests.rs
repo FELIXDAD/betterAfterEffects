@@ -24,6 +24,8 @@ struct Side {
     footer: Mutex<Footer>,
     /// Where the buttons are.
     buttons: Mutex<Option<Rect>>,
+    look: Mutex<Option<Look>>,
+    beside: Mutex<Option<(Rect, usize)>>,
 }
 
 impl ProjectSide for Side {
@@ -38,6 +40,18 @@ impl ProjectSide for Side {
     }
     fn columns(&self) -> &'static [Column] {
         COLUMNS
+    }
+    fn look(&self) -> Look {
+        self.look.lock().unwrap().unwrap_or_default()
+    }
+    fn title(&self, _: &PanelContext<'_>) -> Option<String> {
+        self.look
+            .lock()
+            .unwrap()
+            .map(|_| "Project: Rough cut".into())
+    }
+    fn beside(&self, ui: &mut Ui, _: &PanelContext<'_>, shown: usize) {
+        *self.beside.lock().unwrap() = Some((ui.max_rect(), shown));
     }
     fn sorts(&self) -> bool {
         true
@@ -115,6 +129,8 @@ struct Fx {
     panel: ProjectPanel,
     width: f32,
     time: f64,
+    /// What the last frame says, and where.
+    written: Vec<(String, Rect)>,
 }
 
 impl Fx {
@@ -141,6 +157,7 @@ impl Fx {
             side,
             width: 500.0,
             time: 0.0,
+            written: Vec::new(),
         }
     }
 
@@ -182,6 +199,13 @@ impl Fx {
             panel.ui(ui, &mut cx);
         });
         out.textures_delta.clear();
+        self.written.clear();
+        for s in out.shapes {
+            if let egui::Shape::Text(t) = s.shape {
+                let place = t.visual_bounding_rect();
+                self.written.push((t.galley.text().to_owned(), place));
+            }
+        }
         requests
     }
 
@@ -335,6 +359,49 @@ fn a_column_sorts() {
     assert_eq!(fx.panel.sorted, Some(("Name".to_owned(), false)));
     fx.click(name);
     assert_eq!(fx.panel.sorted, Some(("Name".to_owned(), true)));
+}
+
+/// Premiere's way: higher rows, the count right of the search field, the tab's own words. The
+/// count goes where the panel is too narrow for it.
+#[test]
+fn a_craft_says_how_the_list_looks() {
+    let mut fx = Fx::new(true);
+    for path in ["/S1", "/S2", "/S3"] {
+        fx.make(path, "Sequence", Some(&path[1..]), 0);
+    }
+    let pitch = |fx: &mut Fx| {
+        fx.frame(Vec::new());
+        fx.frame(Vec::new());
+        let of = |name: &str| fx.written.iter().find(|(t, _)| t == name).unwrap().1;
+        let [a, b, c] = ["S1", "S2", "S3"].map(|n| of(n).top());
+        assert!((c - b - (b - a)).abs() < 0.01);
+        b - a
+    };
+    assert_eq!(pitch(&mut fx), 19.0);
+    assert!(fx.side.beside.lock().unwrap().is_none());
+    *fx.side.look.lock().unwrap() = Some(Look {
+        row: 24.0,
+        labels_by_name: true,
+        beside: 120.0,
+    });
+    assert_eq!(pitch(&mut fx), 24.0);
+    let (at, shown) = fx.side.beside.lock().unwrap().take().unwrap();
+    assert_eq!((at.width(), shown), (120.0, 3));
+    assert!(at.right() <= 500.0);
+    fx.width = 190.0;
+    fx.frame(Vec::new());
+    assert!(fx.side.beside.lock().unwrap().is_none());
+    let mut requests = PanelRequests::default();
+    let id = PanelId::new("project");
+    let cx = PanelContext::new(
+        &id,
+        "Project",
+        &fx.stage,
+        &fx.author,
+        &fx.resources,
+        &mut requests,
+    );
+    assert_eq!(fx.panel.tab(&cx).title, "Project: Rough cut");
 }
 
 /// Columns wider than the panel scroll; the buttons below them do not, and stay in it.

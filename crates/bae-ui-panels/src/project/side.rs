@@ -8,7 +8,7 @@ use bae_app::Registry;
 use bae_model::{FrameRate, PrimPath, PrimType, Stage, Time};
 use bae_ui::icons::Icon;
 use bae_ui::{Invocation, PanelContext};
-use egui::{Rect, Ui};
+use egui::{Color32, Rect, Ui};
 use serde_json::{Map, Value, json};
 
 use super::ProjectPanel;
@@ -139,6 +139,27 @@ pub enum Chosen {
     Rename,
 }
 
+/// How the list looks. The default is After Effects' way.
+#[derive(Clone, Copy, Debug)]
+pub struct Look {
+    /// How high a row is, with the line under it (AE 26: 18 points, and 1).
+    pub row: f32,
+    /// The label's color is before the icon, not in a column of its own.
+    pub labels_by_name: bool,
+    /// Room right of the search field, for [`ProjectSide::beside`].
+    pub beside: f32,
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Look {
+            row: 19.0,
+            labels_by_name: false,
+            beside: 0.0,
+        }
+    }
+}
+
 /// What a craft answers its Project panel. All of it on the UI thread, much of it every frame.
 pub trait ProjectSide: Send + Sync {
     // ---- what is selected: the craft's, whose commands go by it --------------------------
@@ -158,6 +179,21 @@ pub trait ProjectSide: Send + Sync {
     }
 
     // ---- how it looks --------------------------------------------------------------------
+
+    fn look(&self) -> Look {
+        Look::default()
+    }
+
+    /// What the panel's tab says: “Project: Rough cut”. `None`: its title.
+    fn title(&self, cx: &PanelContext<'_>) -> Option<String> {
+        let _ = cx;
+        None
+    }
+
+    /// The color of label number `label` (0: none).
+    fn label_color(&self, label: usize) -> Color32 {
+        bae_ui::theme::label_color(label)
+    }
 
     /// All there are, in their order; the first is the name.
     fn columns(&self) -> &'static [Column];
@@ -181,6 +217,12 @@ pub trait ProjectSide: Send + Sync {
         of: Option<Item<'_>>,
     ) {
         let _ = (ui, cx, own, of);
+    }
+
+    /// Right of the search field, where [`Look::beside`] leaves room. `shown`: how many items
+    /// the list has.
+    fn beside(&self, ui: &mut Ui, cx: &PanelContext<'_>, shown: usize) {
+        let _ = (ui, cx, shown);
     }
 
     /// The buttons at the bottom, in `at`. Does itself what is the craft's.

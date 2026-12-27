@@ -169,6 +169,17 @@ pub(super) fn add(
     index: usize,
     new: NewArt,
 ) -> Result<PrimPath, CommandError> {
+    add_as(tx, within, index, new, None)
+}
+
+/// `prim`: the last segment of its path.
+pub(super) fn add_as(
+    tx: &mut Transaction<'_>,
+    within: &PrimPath,
+    index: usize,
+    new: NewArt,
+    prim: Option<String>,
+) -> Result<PrimPath, CommandError> {
     let (prefix, prim_type) = match &new.kind {
         NewKind::Path { .. } | NewKind::Shape { .. } => ("path", PrimType::ART_PATH),
         NewKind::Group { .. } => ("group", PrimType::ART_GROUP),
@@ -177,7 +188,16 @@ pub(super) fn add(
         NewKind::Instance { .. } => ("instance", PrimType::ART_INSTANCE),
         NewKind::Layer { .. } => ("layer", PrimType::ART_LAYER),
     };
-    let path = child(within, &new_name(prefix))?;
+    let path = match prim {
+        Some(prim) => {
+            let path = child(within, &prim)?;
+            if tx.stage().has_prim(&path) {
+                return Err(fail(format!("{path} is there already")));
+            }
+            path
+        }
+        None => child(within, &new_name(prefix))?,
+    };
     create(tx, &path, prim_type, Some(index))?;
     let position = match new.kind {
         NewKind::Path { mut outline } => {
@@ -186,12 +206,14 @@ pub(super) fn add(
                 .flat_map(|a| [a.at, a.into, a.out])
                 .flatten();
             finite("the outline", &all.collect::<Vec<_>>())?;
+            let first = outline.anchors().next().map(|a| a.at);
+            let first = first.ok_or_else(|| fail("a path has an anchor at least"))?;
+            // About its own middle. (A pen's first anchor is a path, too.)
             let shown = place::bez_path(&outline);
-            if shown.is_empty() {
-                return Err(fail("a path has an anchor at least"));
-            }
-            // About its own middle.
-            let middle = shown.bounding_box().center();
+            let middle = match shown.is_empty() {
+                true => place::point(first),
+                false => shown.bounding_box().center(),
+            };
             for a in outline.contours.iter_mut().flat_map(|c| &mut c.anchors) {
                 a.at = [a.at[0] - middle.x, a.at[1] - middle.y];
             }
@@ -289,6 +311,10 @@ pub struct CreateArtParams {
     /// Directly above this one (default on top).
     #[serde(default)]
     pub above: Option<PrimPath>,
+    /// Last segments of their paths, in this order (default random ones): whoever asks knows
+    /// where they will be.
+    #[serde(default)]
+    pub prims: Vec<String>,
 }
 
 impl Command for CreateArt {
@@ -306,8 +332,10 @@ impl Command for CreateArt {
         }
         let index = index_above(tx.stage(), &p.within, p.above.as_ref())?;
         let mut paths = Vec::with_capacity(p.objects.len());
+        let mut prims = p.prims.into_iter();
         for (i, object) in p.objects.into_iter().enumerate() {
-            paths.push(add(tx, &p.within, index + i, object)?);
+            let path = add_as(tx, &p.within, index + i, object, prims.next())?;
+            paths.push(path);
         }
         Ok(ArtOutput { paths })
     }
@@ -441,20 +469,6 @@ impl Command for DeleteArt {
             .try_for_each(|o| require_art(tx.stage(), o))?;
         objects.iter().try_for_each(|o| delete(tx, o))
     }
-}
-
-/// `objects` without those that are in others of them, and each once.
-pub(super) fn outermost(objects: &[PrimPath]) -> Vec<PrimPath> {
-    let all: std::collections::HashSet<&str> = objects.iter().map(PrimPath::as_str).collect();
-    let mut seen = std::collections::HashSet::new();
-    let inside = |p: &PrimPath| {
-        let mut above = p.self_and_ancestors().skip(1);
-        above.any(|a| all.contains(a))
-    };
-    let one = objects
-        .iter()
-        .filter(|p| !inside(p) && seen.insert(p.as_str()));
-    one.cloned().collect()
 }
 
 // ----------------------------------------------------------------

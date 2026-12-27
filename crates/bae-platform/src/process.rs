@@ -1,7 +1,19 @@
 //! Other processes this one started.
 
-use std::process::Child;
+use std::process::{Child, Command};
 use std::time::Duration;
+
+/// On Windows a program for the command line opens a black window of its own when BAE,
+/// which has none, starts it: over every other window, for as long as it runs. With this
+/// it has none. Programs with windows of their own show them as ever.
+pub fn without_console(command: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(
+        command,
+        windows_sys::Win32::System::Threading::CREATE_NO_WINDOW,
+    );
+    command
+}
 
 /// The CPU time `child` has used so far (user and system, all its
 /// threads), where the platform tells: whether a helper process is still

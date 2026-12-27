@@ -23,7 +23,7 @@ use crate::flat::{self, Look};
 const MIDDLE: f64 = 8191.0;
 
 /// The colours Illustrator marks its layers with, one after the other.
-const LAYER_COLORS: [[u8; 3]; 7] = [
+pub(super) const LAYER_COLORS: [[u8; 3]; 7] = [
     [79, 128, 255],
     [255, 79, 79],
     [79, 255, 79],
@@ -661,6 +661,11 @@ impl Art {
 pub(crate) struct Ids(HashSet<String>);
 
 impl Ids {
+    /// The document has an object with this one already.
+    pub fn taken(&mut self, id: &str) {
+        self.0.insert(id.to_owned());
+    }
+
     pub fn of(&mut self, name: &str) -> String {
         let id = written(name);
         if self.0.insert(id.clone()) {
@@ -747,7 +752,7 @@ fn written(name: &str) -> String {
 }
 
 /// What is between the brackets of a string.
-fn string(text: &str) -> String {
+pub(super) fn string(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {

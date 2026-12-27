@@ -308,6 +308,14 @@ impl Default for ParagraphStyle {
     }
 }
 
+/// One change while text was typed, in characters of the text as it was just before it
+/// ([`TextDocument::replace_range`]).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TextReplacement {
+    pub range: std::ops::Range<usize>,
+    pub text: String,
+}
+
 /// The first character and paragraph styles start at zero, including for empty
 /// text. Their flat encoding also reads single-style project documents.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]

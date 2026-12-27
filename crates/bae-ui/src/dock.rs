@@ -2756,11 +2756,24 @@ impl Dock {
             }
             let rect = ui.available_rect_before_wrap();
             ui.allocate_rect(rect, Sense::hover());
+            // (`with_clip_rect` would keep it within the window.)
+            let mut around = ui.painter().clone();
+            around.set_clip_rect(screen);
+            let shadow = egui::Shadow {
+                offset: [0, 6],
+                blur: metrics::FLOATING_SHADOW,
+                spread: 0,
+                color: color::FLOATING_SHADOW,
+            };
+            around.add(shadow.as_shape(rect, 0.0));
             let bar = Rect::from_min_size(rect.min, vec2(rect.width(), title_h));
             (close, moved) = window_title_bar(ui, bar, area_id, &title);
             let panels = Rect::from_min_max(pos2(rect.left(), bar.bottom()), rect.max);
             ui.painter().rect_filled(panels, 0.0, color::APP_BG);
             self.show_tree(ui, Tree::Floating(window), panels, host);
+            // Around the panels, not over them: a focused one has its own line there.
+            let edge = Stroke::new(1.0, color::FLOATING_EDGE);
+            around.rect_stroke(rect, 0.0, edge, egui::StrokeKind::Outside);
             panels
         });
         let Some(shown) = shown else {
@@ -3067,7 +3080,7 @@ fn window_title_bar(ui: &Ui, bar: Rect, id: Id, title: &str) -> (bool, Vec2) {
         .interact(bar, id.with("title"), Sense::click_and_drag())
         .labeled(egui::WidgetType::Other, title);
     let painter = ui.painter();
-    theme::bar_fill(painter, bar, color::TITLE_BAR);
+    theme::bar_fill(painter, bar, color::FLOATING_BAR);
     painter.rect_filled(
         Rect::from_min_max(pos2(bar.left(), bar.bottom() - 1.0), bar.max),
         0.0,
@@ -4287,7 +4300,7 @@ mod drag_tests {
             }
         }
 
-        fn pass(&mut self, events: Vec<Event>) {
+        fn pass(&mut self, events: Vec<Event>) -> Vec<egui::epaint::ClippedShape> {
             let input = RawInput {
                 screen_rect: Some(SCREEN),
                 events,
@@ -4299,6 +4312,7 @@ mod drag_tests {
                 dock.show(&mut child, &mut Host);
             });
             out.textures_delta.clear();
+            out.shapes
         }
 
         fn frame(&self, panel: &str) -> FrameId {
@@ -4390,6 +4404,47 @@ mod drag_tests {
             Some(DropZone::Right) => pos2(c.right() - 15.0, c.center().y),
             Some(DropZone::Top) => pos2(c.center().x, c.top() + 15.0),
             Some(DropZone::Bottom) => pos2(c.center().x, c.bottom() - 15.0),
+        }
+    }
+
+    /// (The panels of both are equally dark.)
+    #[test]
+    fn a_floating_window_stands_out_from_what_is_below() {
+        let mut rig = Rig::new();
+        rig.float("audio", pos2(600.0, 300.0));
+        let shapes = rig.pass(Vec::new());
+        let size = Vec2::from(rig.dock.layout.floating[0].size);
+        let window = Rect::from_min_size(
+            pos2(600.0, 300.0),
+            size + vec2(0.0, metrics::FLOATING_TITLE_H),
+        );
+        let find = |down: f32, what: &dyn Fn(&egui::epaint::RectShape) -> bool| {
+            let at = window.translate(vec2(0.0, down));
+            shapes.iter().position(|s| {
+                matches!(&s.shape, egui::Shape::Rect(r) if r.rect == at && what(r))
+                    && s.clip_rect.contains_rect(window.expand(1.0))
+            })
+        };
+        let shadow = find(6.0, &|r| {
+            r.fill == color::FLOATING_SHADOW && r.blur_width > 0.0
+        });
+        let edge = find(0.0, &|r| {
+            r.stroke == Stroke::new(1.0, color::FLOATING_EDGE)
+                && r.stroke_kind == egui::StrokeKind::Outside
+        });
+        assert!(shadow.is_some() && shadow < edge, "{shadow:?} {edge:?}");
+        let (shadow, panel) = (color::FLOATING_SHADOW, color::PANEL);
+        for a in [
+            theme::Appearance::Darkest,
+            theme::Appearance::Dark,
+            theme::Appearance::Light,
+        ] {
+            assert_eq!(theme::adjust(shadow, a), shadow, "dark in every theme");
+            let (edge, panel) = (
+                theme::adjust(color::FLOATING_EDGE, a),
+                theme::adjust(panel, a),
+            );
+            assert!(edge.r().abs_diff(panel.r()) > 50, "{edge:?} on {panel:?}");
         }
     }
 

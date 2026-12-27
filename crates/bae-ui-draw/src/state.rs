@@ -9,11 +9,16 @@ use bae_draw::query;
 use bae_model::{PrimPath, Stage};
 use parking_lot::Mutex;
 
+use crate::tools::Tool;
+
 /// An app resource.
 pub type SharedDraw = Arc<Mutex<DrawState>>;
 
 #[derive(Debug, Default)]
 pub struct DrawState {
+    /// What the pointer does on the canvas.
+    pub tool: Tool,
+    pub rulers: bool,
     drawing: Option<PrimPath>,
     /// Those whose tabs were closed.
     closed: Vec<PrimPath>,
@@ -45,9 +50,12 @@ impl DrawState {
         let open = self.open(stage);
         let there = |d: &PrimPath| open.contains(d);
         if !self.drawing.as_ref().is_some_and(there) {
+            // (Of the one that is gone. Without any, something may have been selected before.)
+            if self.drawing.take().is_some() {
+                self.layer = None;
+                self.selection.clear();
+            }
             self.drawing = open.first().cloned();
-            self.layer = None;
-            self.selection.clear();
         }
         self.drawing.clone()
     }
@@ -80,6 +88,12 @@ impl DrawState {
             self.layer = query::layers(stage, &drawing).first().cloned();
         }
         self.layer.clone()
+    }
+
+    /// The active artboard: the first, until there is a tool to choose one.
+    pub fn board(&mut self, stage: &Stage) -> Option<PrimPath> {
+        let drawing = self.drawing(stage)?;
+        query::artboards(stage, &drawing).into_iter().next()
     }
 
     /// What is selected and still there, wherever it went.

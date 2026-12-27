@@ -10,128 +10,49 @@ use serde_json::json;
 use crate::state;
 
 pub struct Item {
+    /// A line of the menus (`windows/menus.txt`), which has its name and key.
     pub id: &'static str,
-    /// The menu and a submenu.
-    pub menu: &'static [&'static str],
-    pub title: &'static str,
-    pub title_zh: &'static str,
-    /// Of Illustrator; empty: none.
-    pub key: &'static str,
     /// Without a selection it is grey.
     pub needs: bool,
 }
 
-const fn item(
-    id: &'static str,
-    menu: &'static [&'static str],
-    title: &'static str,
-    title_zh: &'static str,
-    key: &'static str,
-    needs: bool,
-) -> Item {
-    Item {
-        id,
-        menu,
-        title,
-        title_zh,
-        key,
-        needs,
-    }
+const fn item(id: &'static str, needs: bool) -> Item {
+    Item { id, needs }
 }
 
-const ARRANGE: &[&str] = &["Object", "Arrange"];
-const MASK: &[&str] = &["Object", "Clipping Mask"];
-const LOCK: &[&str] = &["Object", "Lock"];
-const HIDE: &[&str] = &["Object", "Hide"];
-
-/// In the order of the menus.
 pub const ITEMS: &[Item] = &[
-    item("draw.clear", &["Edit"], "Clear", "清除", "Delete", true),
-    item(
-        "draw.to_front",
-        ARRANGE,
-        "Bring to Front",
-        "置于顶层",
-        "Cmd+Shift+]",
-        true,
-    ),
-    item(
-        "draw.forward",
-        ARRANGE,
-        "Bring Forward",
-        "前移一层",
-        "Cmd+]",
-        true,
-    ),
-    item(
-        "draw.backward",
-        ARRANGE,
-        "Send Backward",
-        "后移一层",
-        "Cmd+[",
-        true,
-    ),
-    item(
-        "draw.to_back",
-        ARRANGE,
-        "Send to Back",
-        "置于底层",
-        "Cmd+Shift+[",
-        true,
-    ),
-    item("draw.group", &["Object"], "Group", "编组", "Cmd+G", true),
-    item(
-        "draw.ungroup",
-        &["Object"],
-        "Ungroup",
-        "取消编组",
-        "Cmd+Shift+G",
-        true,
-    ),
-    item("draw.lock", LOCK, "Selection", "所选对象", "Cmd+2", true),
-    item(
-        "draw.unlock_all",
-        &["Object"],
-        "Unlock All",
-        "全部解锁",
-        "Cmd+Alt+2",
-        false,
-    ),
-    item("draw.hide", HIDE, "Selection", "所选对象", "Cmd+3", true),
-    item(
-        "draw.show_all",
-        &["Object"],
-        "Show All",
-        "显示全部",
-        "Cmd+Alt+3",
-        false,
-    ),
-    item("draw.make_mask", MASK, "Make", "建立", "Cmd+7", true),
-    item(
-        "draw.release_mask",
-        MASK,
-        "Release",
-        "释放",
-        "Cmd+Alt+7",
-        true,
-    ),
-    item(
-        "draw.select_all",
-        &["Select"],
-        "All",
-        "全部",
-        "Cmd+A",
-        false,
-    ),
-    item(
-        "draw.deselect",
-        &["Select"],
-        "Deselect",
-        "取消选择",
-        "Cmd+Shift+A",
-        true,
-    ),
-    item("draw.inverse", &["Select"], "Inverse", "反向", "", false),
+    // Covers in part: `ai:menu/clear`: not compared in a window yet
+    item("draw.clear", true),
+    // Covers in part: `ai:menu/sendToFront`: undo has another name
+    item("draw.to_front", true),
+    // Covers in part: `ai:menu/sendForward`: undo has another name
+    item("draw.forward", true),
+    // Covers in part: `ai:menu/sendBackward`: undo has another name
+    item("draw.backward", true),
+    // Covers in part: `ai:menu/sendToBack`: undo has another name
+    item("draw.to_back", true),
+    // Covers in part: `ai:menu/group`: undo has another name
+    item("draw.group", true),
+    // Covers in part: `ai:menu/ungroup`: undo has another name
+    item("draw.ungroup", true),
+    // Covers in part: `ai:menu/lock`: not compared in a window yet
+    item("draw.lock", true),
+    // Covers in part: `ai:menu/unlockAll`: not compared in a window yet
+    item("draw.unlock_all", false),
+    // Covers in part: `ai:menu/hide`: not compared in a window yet
+    item("draw.hide", true),
+    // Covers in part: `ai:menu/showAll`: not compared in a window yet
+    item("draw.show_all", false),
+    // Covers in part: `ai:menu/makeMask`: undo has another name
+    item("draw.make_mask", true),
+    // Covers in part: `ai:menu/releaseMask`: undo has another name
+    item("draw.release_mask", true),
+    // Covers in part: `ai:menu/selectall`: not compared in a window yet
+    item("draw.select_all", false),
+    // Covers in part: `ai:menu/deselectall`: not compared in a window yet
+    item("draw.deselect", true),
+    // Covers in part: `ai:menu/Inverse menu item`: not compared in a window yet
+    item("draw.inverse", false),
 ];
 
 pub fn has_selection(stage: &Stage, resources: &Resources) -> bool {
@@ -278,12 +199,3 @@ fn clips(stage: &Stage, group: &PrimPath) -> bool {
         view.is_some_and(|v| v.value("clips") == Some(&Value::Bool(true)))
     })
 }
-
-pub const ZH: &[(&str, &str)] = &[
-    ("Object", "对象"),
-    ("Select", "选择"),
-    ("Arrange", "排列"),
-    ("Clipping Mask", "剪切蒙版"),
-    ("Lock", "锁定"),
-    ("Hide", "隐藏"),
-];

@@ -27,6 +27,8 @@ struct H {
     shapes: Vec<egui::epaint::ClippedShape>,
     /// The accessibility tree of the last frame (menus are found by label).
     access: Option<egui::accesskit::TreeUpdate>,
+    /// Where the input method's window goes in the last frame.
+    ime: Option<Rect>,
     /// Another panel drawn right of the viewer in the same frames (the
     /// viewer then gets the left 900 points).
     side: Option<Box<dyn Panel>>,
@@ -59,6 +61,7 @@ impl H {
             time: 0.0,
             mods: Modifiers::NONE,
             access: None,
+            ime: None,
             shapes: Vec::new(),
             side: None,
             side_first: false,
@@ -148,6 +151,7 @@ impl H {
         });
         out.textures_delta.clear();
         self.access = out.platform_output.accesskit_update.take();
+        self.ime = out.platform_output.ime.map(|i| i.cursor_rect);
         self.shapes = out.shapes;
         requests
     }

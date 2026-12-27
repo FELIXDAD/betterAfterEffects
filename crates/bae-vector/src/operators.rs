@@ -174,7 +174,7 @@ pub fn merge(paths: &[BezPath], mode: MergeMode) -> BezPath {
 }
 
 impl Offset {
-    pub(crate) fn apply(&self, path: &BezPath) -> BezPath {
+    pub fn apply(&self, path: &BezPath) -> BezPath {
         let mut out = BezPath::new();
         for copy in 0..self.copies.ceil() as usize {
             let d = self.amount * (copy as f64 + self.copy_offset);

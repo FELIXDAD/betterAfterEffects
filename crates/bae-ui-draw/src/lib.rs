@@ -5,19 +5,23 @@
 //! shortcuts as in `docs/spec/ui-shell.md`. Those that are still to come are placeholders.
 
 mod canvas;
+mod documents;
+mod i18n;
 mod layers;
 mod names;
 mod objects;
 mod open;
 mod state;
+mod tools;
+mod windows;
 
 use std::sync::Arc;
 
 use bae_app::{AppBuilder, AppModule};
 use bae_model::{CommandRegistry, DynCommand};
-use bae_ui::action::{ActionHandler, ActionInfo, ids};
+use bae_ui::action::{ActionHandler, ActionInfo};
 use bae_ui::dock::Node;
-use bae_ui::menu::{MenuItemSpec, MenuPos};
+use bae_ui::menu::MenuItemSpec;
 use bae_ui::{Binding, Invocation, Keymap, PanelContext, PanelKind, WorkspacePreset};
 
 /// Id of the workspace and of the craft ([`bae_ui::Craft`]) it belongs to.
@@ -36,88 +40,47 @@ impl AppModule for DrawUiModule {
 
     fn build(&self, app: &mut AppBuilder) {
         app.add_module(bae_draw::DrawModule);
+        i18n::register();
         register_opening(app);
-        bae_ui::i18n::register(ZH);
-        bae_ui::i18n::register(layers::ZH);
-        bae_ui::i18n::register(names::ZH);
-        bae_ui::i18n::register(objects::ZH);
-        bae_ui::i18n::register(open::ZH);
-        bae_ui::basics::register(app, WORKSPACE, TITLE);
         app.insert_resource(state::SharedDraw::default());
         if let Err(error) = app.register_arc::<dyn ActionHandler>(WORKSPACE, Arc::new(Views)) {
             debug_assert!(false, "actions: {error}");
         }
-        for (id, title) in PANELS {
-            let kind = match *id {
-                "canvas" => PanelKind::new(*title, |spawn| Box::new(canvas::Canvas::new(spawn))),
-                // Covers in part: `ai:panel/AdobeLayerPalette1`: no selecting, dragging, thumbnails, panel menu, layer options
-                "draw_layers" => {
-                    let new =
-                        |spawn: &bae_ui::PanelSpawn<'_>| Box::new(layers::Layers::new(spawn)) as _;
-                    PanelKind::new(*title, new).edits_project()
-                }
-                _ => PanelKind::placeholder(*title),
-            };
-            if let Err(error) = app.register(*id, kind) {
+        let canvas = PanelKind::new("Canvas", |spawn| Box::new(canvas::Canvas::new(spawn)));
+        // Covers in part: `ai:panel/AdobeLayerPalette1`: no dragging, thumbnails, panel menu, layer options
+        let layers = PanelKind::new("Layers", |spawn| Box::new(layers::Layers::new(spawn)) as _);
+        for (id, kind) in [("canvas", canvas), (LAYERS, layers.edits_project())] {
+            if let Err(error) = app.register(id, kind.hidden_from_window_menu()) {
                 debug_assert!(false, "panel {id}: {error}");
             }
         }
         // Covers in part: `ai:menu/zoomin`, `ai:menu/zoomout`: not compared with Illustrator in a window yet
-        // Covers in part: `ai:menu/fitin`, `ai:menu/fitall`: the first artboard, there is no active one yet
+        // Covers in part: `ai:menu/fitin`, `ai:menu/fitall`: not compared with Illustrator in a window yet
         // Covers in part: `ai:menu/actualsize`, `ai:menu/ruler`: not compared with Illustrator in a window yet
-        for (order, (id, title, key)) in VIEWS.iter().enumerate() {
-            let info = ActionInfo {
-                title: (*title).to_owned(),
-                panel: None,
-            };
-            let item = MenuItemSpec::new(&["View"], *title, *id)
-                .at(vec![MenuPos::new(order as i32 / 5, order as i32)])
-                .workspace(WORKSPACE);
-            let registered = app
-                .register(*id, info)
-                .and_then(|()| app.register(*id, item));
-            if let Err(error) = registered {
-                debug_assert!(false, "{id} ({key}): {error}");
+        // Covers in part: `ai:menu/open`: .ai files and projects, not the other formats Illustrator reads
+        windows::register(app);
+        // What the program itself has: its menu on macOS, the workspaces.
+        let owner = app.current_owner();
+        app.registry::<MenuItemSpec>().batch(|tx| {
+            for (id, item) in bae_ui::basics::menu_items(WORKSPACE, TITLE) {
+                let path: Vec<&str> = item.path.iter().map(String::as_str).collect();
+                if matches!(path[..], [bae_ui::menu::APP_MENU] | ["Window", "Workspace"]) {
+                    let _ = tx.register(owner.clone(), id, item);
+                }
             }
-        }
-        for (order, item) in objects::ITEMS.iter().enumerate() {
-            // (After Cut, Copy and Paste.)
-            let order = order as i32;
-            let own = match item.menu[0] {
-                "Edit" => MenuPos::new(1, 3 + order),
-                _ => MenuPos::new(order / 6, order),
-            };
-            let mut spec = MenuItemSpec::new(item.menu, item.title, item.id)
-                .at(vec![own; item.menu.len()])
-                .workspace(WORKSPACE);
-            spec.title_zh = Some(item.title_zh.to_owned());
-            if item.needs {
-                spec = spec.enabled_when(|cx| objects::has_selection(cx.stage, cx.resources));
+        });
+        // (Titles of actions, for the Keyboard Shortcuts window.)
+        for (id, item) in windows::menus().items() {
+            let known = item.action.starts_with("draw.") && !item.is_placeholder;
+            if known && handled(&item.action) {
+                let info = ActionInfo {
+                    title: item.title.trim_end_matches('.').to_owned(),
+                    panel: None,
+                };
+                if let Err(error) = app.register(id.clone(), info) {
+                    debug_assert!(false, "{id}: {error}");
+                }
             }
-            let info = ActionInfo {
-                title: item.title.to_owned(),
-                panel: None,
-            };
-            let registered = app
-                .register(item.id, info)
-                .and_then(|()| app.register(item.id, spec));
-            if let Err(error) = registered {
-                debug_assert!(false, "{}: {error}", item.id);
-            }
-        }
-        // Covers in part: `ai:menu/open`: .ai files only, from a menu item of its own
-        let open = MenuItemSpec::new(&["File"], "Open Illustrator File...", open::OPEN)
-            .at(vec![MenuPos::new(0, 1)])
-            .workspace(WORKSPACE);
-        let info = ActionInfo {
-            title: "Open Illustrator File...".to_owned(),
-            panel: None,
-        };
-        let registered = app
-            .register(open::OPEN, info)
-            .and_then(|()| app.register(open::OPEN, open));
-        if let Err(error) = registered {
-            debug_assert!(false, "open: {error}");
         }
         if let Err(error) = app.register(WORKSPACE, workspace()) {
             debug_assert!(false, "workspace: {error}");
@@ -147,23 +110,24 @@ fn register_opening(app: &mut AppBuilder) {
 /// Illustrator's name for the workspace it starts with.
 const TITLE: &str = "Essentials";
 
-/// The panels: those that are not there yet are placeholders in the Window menu.
-const PANELS: &[(&str, &str)] = &[
-    ("draw_tools", "Tools"),
-    ("canvas", "Canvas"),
-    ("draw_properties", "Properties"),
-    ("draw_layers", "Layers"),
+/// The panels with code of their own, by their names in the tables.
+const PROPERTIES: &str = "ai.properties";
+const LAYERS: &str = "ai.layers";
+
+/// What the canvas does itself.
+const VIEWS: &[&str] = &[
+    canvas::ids::ZOOM_IN,
+    canvas::ids::ZOOM_OUT,
+    canvas::ids::FIT_ARTBOARD,
+    canvas::ids::FIT_ALL,
+    canvas::ids::ACTUAL_SIZE,
+    canvas::ids::RULERS,
 ];
 
-/// What the View menu does with the canvas, and Illustrator's keys for it.
-const VIEWS: &[(&str, &str, &str)] = &[
-    (canvas::ids::ZOOM_IN, "Zoom In", "Cmd+="),
-    (canvas::ids::ZOOM_OUT, "Zoom Out", "Cmd+-"),
-    (canvas::ids::FIT_ARTBOARD, "Fit Artboard in Window", "Cmd+0"),
-    (canvas::ids::FIT_ALL, "Fit All in Window", "Cmd+Alt+0"),
-    (canvas::ids::ACTUAL_SIZE, "Actual Size", "Cmd+1"),
-    (canvas::ids::RULERS, "Show or Hide Rulers", "Cmd+R"),
-];
+/// Whether this module does it.
+fn handled(action: &str) -> bool {
+    VIEWS.contains(&action) || action == open::OPEN || objects::ITEMS.iter().any(|i| i.id == action)
+}
 
 /// [`VIEWS`], whatever has the focus.
 #[derive(Debug)]
@@ -171,9 +135,9 @@ struct Views;
 
 impl ActionHandler for Views {
     fn actions(&self) -> Vec<String> {
-        let views = VIEWS.iter().map(|(id, ..)| *id);
+        let views = VIEWS.iter().copied();
         let objects = objects::ITEMS.iter().map(|i| i.id);
-        let all = views.chain(objects).chain([open::OPEN]);
+        let all = views.chain(objects).chain([open::OPEN, tools::CHOOSE]);
         all.map(str::to_owned).collect()
     }
 
@@ -184,6 +148,9 @@ impl ActionHandler for Views {
     fn handle(&self, action: &Invocation, cx: &mut PanelContext<'_>) -> bool {
         if action.id == open::OPEN {
             open::ask(cx.resources);
+        } else if action.id == tools::CHOOSE {
+            let id = action.params.get("id").and_then(|id| id.as_str());
+            tools::choose(cx, id.unwrap_or_default());
         } else if !objects::act(&action.id, cx) {
             state::of(cx.resources).lock().ask(&action.id);
         }
@@ -191,15 +158,15 @@ impl ActionHandler for Views {
     }
 }
 
-/// Illustrator's Essentials workspace, with those of its panels that are there: the tools go on
-/// the left and the properties before the layers once they are more than a placeholder.
+/// Illustrator's Essentials workspace, with the tools in two columns.
 fn workspace() -> WorkspacePreset {
     WorkspacePreset::new(
         TITLE,
         KEYMAP,
         Node::row(vec![
-            (1442.0, Node::tabs(&["canvas"])),
-            (280.0, Node::tabs(&["draw_layers"])),
+            (86.0, Node::tabs(&[tools::TOOLS])),
+            (1356.0, Node::tabs(&["canvas"])),
+            (280.0, Node::tabs(&[PROPERTIES, LAYERS])),
         ]),
     )
     .order(0)
@@ -208,17 +175,13 @@ fn workspace() -> WorkspacePreset {
 
 fn keymap() -> Keymap {
     let mut keys = bae_ui::basics::bindings();
-    keys.extend([
-        Binding::new("Cmd+N", ids::NEW_PROJECT),
-        Binding::new("Cmd+Alt+S", ids::SAVE_A_COPY),
-        Binding::new("Cmd+K", bae_ui::settings::ACTION)
-            .params(serde_json::json!({ "page": "startup_repair" })),
-        Binding::new("Cmd+Alt+Shift+K", ids::KEYBOARD_SHORTCUTS),
-    ]);
-    keys.extend(VIEWS.iter().map(|(id, _, key)| Binding::new(key, id)));
-    let objects = objects::ITEMS.iter().filter(|i| !i.key.is_empty());
-    keys.extend(objects.map(|i| Binding::new(i.key, i.id)));
+    let own = windows::menus().bindings();
+    // (Close is the tab in front, here too.)
+    keys.retain(|k| !own.iter().any(|o| o.chord == k.chord));
+    keys.extend(own);
+    keys.extend(windows::tool_keys());
     keys.push(Binding::new("Backspace", "draw.clear").when("canvas"));
+    keys.push(Binding::new("Delete", "draw.clear").when("canvas"));
     Keymap::new("Illustrator", keys)
 }
 
@@ -236,6 +199,7 @@ const ZH: &[(&str, &str)] = &[
     ("Show or Hide Rulers", "显示或隐藏标尺"),
     // What a step to undo is called: the titles of the commands.
     ("New Document", "新建文档"),
+    ("Open Illustrator File", "打开 Illustrator 文件"),
     ("Document Setup", "文档设置"),
     ("New Artboard", "新建画板"),
     ("Artboard Options", "画板选项"),
@@ -246,9 +210,14 @@ const ZH: &[(&str, &str)] = &[
     ("Layer and Object Options", "图层和对象选项"),
     ("Delete Artwork", "删除图稿"),
     ("Transform Objects", "变换对象"),
+    ("Align Objects", "对齐对象"),
     ("Change Appearance", "更改外观"),
     ("Edit Outline", "编辑路径"),
+    ("Edit Text", "编辑文字"),
+    ("Text Style", "文字样式"),
     ("Arrange Objects", "排列对象"),
+    ("Pathfinder", "路径查找器"),
+    ("Offset Path", "偏移路径"),
     ("Group Objects", "编组"),
     ("Ungroup Objects", "取消编组"),
 ];

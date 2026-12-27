@@ -25,6 +25,11 @@ pub mod color {
     pub const TITLE_LINE: Color32 = rgb(0x23, 0x23, 0x23);
     /// A floating panel window's title bar (AE 26.2.1 on macOS).
     pub const FLOATING_BAR: Color32 = rgb(0x2c, 0x2a, 0x2b);
+    /// The line around a floating panel window drawn inside the app window, and
+    /// its shadow: what the system draws around a window of its own (the shadow
+    /// is blue enough to stay dark in the light theme).
+    pub const FLOATING_EDGE: Color32 = rgb(0x6a, 0x6a, 0x6b);
+    pub const FLOATING_SHADOW: Color32 = Color32::from_rgba_premultiplied(0, 0, 7, 0xa0);
     pub const TITLE_TEXT: Color32 = rgb(0x9e, 0xa4, 0xa7);
     /// 1px highlight along the top edge of the title bar.
     pub const TITLE_HIGHLIGHT: Color32 = rgb(0x4d, 0x54, 0x57);
@@ -568,6 +573,8 @@ pub mod metrics {
     /// Title bar of a floating panel window drawn inside the app window
     /// (AE 26.2.1 on macOS: 25 pt).
     pub const FLOATING_TITLE_H: f32 = 25.0;
+    /// How far the shadow of such a window reaches.
+    pub const FLOATING_SHADOW: u8 = 24;
     /// Width of the drop zones' lines.
     pub const DROP_ZONE_LINE: f32 = 1.0;
     /// Width of the marker showing where a dropped tab goes.

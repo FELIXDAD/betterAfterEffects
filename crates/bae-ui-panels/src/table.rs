@@ -86,6 +86,9 @@ pub struct Window {
     pub preview: bool,
     /// The width of its contents; 0: as the controls need.
     pub wide: f32,
+    /// How far from one tool to the next, and a single column of them is in the middle; 0: as
+    /// usual, from the left.
+    pub cell: f32,
     pub parts: Vec<Part>,
 }
 
@@ -98,6 +101,8 @@ pub struct Part {
     pub name: Names,
     /// Its name is not shown: it is for screen readers and for who points at it.
     pub bare: bool,
+    /// The choices are under each other, not side by side (a [`Kind::Radio`]).
+    pub down: bool,
     /// A button of a dialog that is an OK of its own: the command gets its id as `true` (Copy).
     pub ends: bool,
     /// The lines of this menu are by the alphabet of the language that is shown, between its

@@ -413,12 +413,7 @@ impl Command for ConvertTextKind {
 
 pub struct SetText;
 
-/// One replacement captured by the viewer in character coordinates.
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
-pub struct TextReplacement {
-    pub range: std::ops::Range<usize>,
-    pub text: String,
-}
+pub use bae_model::TextReplacement;
 
 #[derive(Deserialize, JsonSchema)]
 pub struct SetTextParams {

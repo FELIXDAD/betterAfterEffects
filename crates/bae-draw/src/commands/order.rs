@@ -43,7 +43,7 @@ impl Command for ReorderArt {
     const DESCRIPTION: &'static str = "Bring objects or layers of a drawing to the front or back, one step forward or backward, above or below another, or into a layer or group. They stay where they are seen. Returns where they are now, topmost first: what goes into something else has another path.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<ArtOutput, CommandError> {
-        let objects = art::outermost(&p.objects);
+        let objects = outermost(&p.objects);
         objects
             .iter()
             .try_for_each(|o| require_art(tx.stage(), o))?;
@@ -106,7 +106,7 @@ impl Command for ReorderArt {
 }
 
 /// What `path` is seen in, and what it is there: itself, or a group that was ungrouped.
-fn home(stage: &Stage, path: &PrimPath) -> (PrimPath, PrimPath) {
+pub(super) fn home(stage: &Stage, path: &PrimPath) -> (PrimPath, PrimPath) {
     let mut own = path.clone();
     loop {
         let within = own.parent().unwrap_or_else(PrimPath::root);
@@ -217,7 +217,7 @@ impl Order {
 }
 
 /// Topmost first, as they are drawn.
-fn in_order(stage: &Stage, objects: Vec<PrimPath>) -> Vec<PrimPath> {
+pub(super) fn in_order(stage: &Stage, objects: Vec<PrimPath>) -> Vec<PrimPath> {
     let mut within: HashMap<PrimPath, HashMap<PrimPath, usize>> = HashMap::new();
     let mut key = |path: &PrimPath| {
         let mut key = Vec::new();
@@ -364,7 +364,7 @@ impl Command for GroupArt {
     const DESCRIPTION: &'static str = "Group objects of a drawing, or make a clipping mask of them. The group is where the topmost of them was; their paths change.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<GroupOutput, CommandError> {
-        let objects = art::outermost(&p.objects);
+        let objects = outermost(&p.objects);
         for object in &objects {
             require_art(tx.stage(), object)?;
             if tx.stage().require_prim(object)?.is_a(&PrimType::ART_LAYER) {
@@ -443,7 +443,7 @@ impl Command for UngroupArt {
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<ArtOutput, CommandError> {
         let mut paths = Vec::new();
-        for group in &art::outermost(&p.groups) {
+        for group in &outermost(&p.groups) {
             require_art(tx.stage(), group)?;
             let view = tx.stage().require_prim(group)?;
             let live = view.value("live:kind").and_then(Value::as_str);

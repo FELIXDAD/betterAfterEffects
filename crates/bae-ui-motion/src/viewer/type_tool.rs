@@ -3,7 +3,9 @@
 //! Click: new point text at the click (the first baseline starts there); drag: a
 //! paragraph text box; click a text layer: edit its text. Typing goes into an
 //! egui `TextEdit` laid over the viewer, so input methods work (the candidate
-//! window follows the caret through the workbench, see 11's IME report).
+//! window follows the caret through the workbench, see 11's IME report). The
+//! field, its caret and selection are the workspaces' own in common:
+//! [`bae_ui_panels::typing`].
 //! Cmd/Ctrl+Return, the numpad Enter, switching tools, or clicking away
 //! commits: one `text.create` for new text or one `text.set_text` for an edit
 //! (one undo step); Esc cancels (AE). Empty new text creates nothing. Layer > New > Text (E) starts editing through
@@ -15,11 +17,10 @@ use bae_anim::glam::{DMat4, DVec2, DVec3};
 use bae_model::{LineOrientation, PrimPath, TextDocument};
 mod field;
 use bae_motion::query::{self, CompInfo};
-use bae_motion::text::{DEFAULT_SIZE, TextReplacement};
+use bae_motion::text::DEFAULT_SIZE;
 use bae_ui::PanelContext;
-use egui::{
-    Color32, FontId, Id, Key, Painter, PointerButton, Pos2, Rect, Response, Stroke, Ui, vec2,
-};
+use bae_ui_panels::typing::{End, Place, TextBox, Typing, handle_icon, resized};
+use egui::{Color32, Id, Painter, PointerButton, Pos2, Rect, Response, Stroke, Ui};
 use serde_json::json;
 
 use crate::render::View;
@@ -33,31 +34,14 @@ pub(crate) struct Editing {
     pub(crate) layer: Option<PrimPath>,
     /// Layer space → comp space (new text: the origin is the click / box corner).
     to_comp: DMat4,
-    /// Paragraph box in layer space (top-left, size).
-    text_box: Option<([f64; 2], [f64; 2])>,
-    pub(crate) buffer: String,
-    original: String,
-    edits: Vec<TextReplacement>,
-    selection: Option<std::ops::Range<usize>>,
-    /// Where the insertion point is, or where the selection starts.
-    caret: usize,
-    drag_end: Option<Pos2>,
-    source_cursors: Option<(usize, usize)>,
+    /// The text, its caret and selection; its box is in layer space.
+    typing: Typing,
     tool: Tool,
-    orientation: LineOrientation,
     /// The typed text laid out (and, for new text, rasterized).
     preview: Option<std::sync::Arc<Preview>>,
     /// What the preview was last built from: the template document, the
     /// text, the screen scale (rebuilt only when one changes).
     preview_key: Option<(Option<TextDocument>, String, f32)>,
-    font_size: f64,
-    align: egui::Align,
-    /// Focus was requested / the field had it (losing it commits).
-    focused_once: bool,
-    /// Where an existing text was clicked: the caret goes there (screen).
-    caret_at: Option<Pos2>,
-    /// The viewer was clicked outside the field: take the focus back.
-    refocus: bool,
 }
 
 /// Type tool state of the viewer.
@@ -74,76 +58,6 @@ pub(crate) struct TypeState {
     moving: Option<Move>,
     /// A drag of a paragraph box handle: which one, the box when it started.
     box_drag: Option<(usize, TextBox)>,
-}
-
-/// A paragraph box in layer pixels: top-left corner, size.
-type TextBox = ([f64; 2], [f64; 2]);
-
-/// The box's handles: corners and edge middles clockwise from the top left.
-fn box_handles((p, s): TextBox) -> [[f64; 2]; 8] {
-    let (x0, y0, x1, y1) = (p[0], p[1], p[0] + s[0], p[1] + s[1]);
-    let (xm, ym) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
-    [
-        [x0, y0],
-        [xm, y0],
-        [x1, y0],
-        [x1, ym],
-        [x1, y1],
-        [xm, y1],
-        [x0, y1],
-        [x0, ym],
-    ]
-}
-
-/// `start` with handle `h` dragged to `q` (layer pixels), AE's way: the
-/// opposite side stays (`center`: the middle stays, both sides move);
-/// `proportional` keeps the width to height ratio.
-fn resized(start: TextBox, h: usize, q: [f64; 2], proportional: bool, center: bool) -> TextBox {
-    let ([x0, y0], [w0, h0]) = start;
-    let c = [x0 + w0 / 2.0, y0 + h0 / 2.0];
-    // Per axis: whether the handle moves its low or high side.
-    let sides = [
-        (matches!(h, 0 | 6 | 7), matches!(h, 2..=4)),
-        (matches!(h, 0..=2), matches!(h, 4..=6)),
-    ];
-    let lo = [x0, y0];
-    let size0 = [w0, h0];
-    let mut size = size0;
-    for axis in 0..2 {
-        let (low, high) = sides[axis];
-        let m = q[axis];
-        size[axis] = if center && (low || high) {
-            2.0 * (m - c[axis]).abs()
-        } else if low {
-            lo[axis] + size0[axis] - m
-        } else if high {
-            m - lo[axis]
-        } else {
-            size0[axis]
-        }
-        .max(1.0);
-    }
-    if proportional {
-        let k = [size[0] / size0[0].max(1e-9), size[1] / size0[1].max(1e-9)];
-        let k = match (sides[0].0 || sides[0].1, sides[1].0 || sides[1].1) {
-            (true, true) => k[0].max(k[1]),
-            (true, false) => k[0],
-            _ => k[1],
-        };
-        size = [size0[0] * k, size0[1] * k];
-    }
-    let mut pos = lo;
-    for axis in 0..2 {
-        let (low, high) = sides[axis];
-        pos[axis] = if center || !(low || high) {
-            c[axis] - size[axis] / 2.0
-        } else if low {
-            lo[axis] + size0[axis] - size[axis]
-        } else {
-            lo[axis]
-        };
-    }
-    (pos, size)
 }
 
 struct Move {
@@ -170,14 +84,6 @@ fn text_id() -> Id {
     Id::new("bae.viewer.type_tool")
 }
 
-fn text_align(doc: &bae_model::TextDocument) -> egui::Align {
-    match doc.paragraph.justification.as_str() {
-        "center" | "justify_last_center" => egui::Align::Center,
-        "right" | "justify_last_right" => egui::Align::Max,
-        _ => egui::Align::Min,
-    }
-}
-
 /// Start editing an existing text layer.
 fn edit_layer(
     comp: &EvaluatedComp,
@@ -188,30 +94,18 @@ fn edit_layer(
 ) -> Option<Editing> {
     let l = comp.layer(layer)?;
     let doc = l.text.as_ref()?;
-    let text_box = doc
-        .box_size
-        .map(|s| (doc.box_position.unwrap_or([0.0, 0.0]), s));
+    let mut typing = Typing::of(doc);
+    if let Some(at) = caret_at {
+        typing.begin_at(at, None);
+    }
     Some(Editing {
         comp: info.path.clone(),
         layer: Some(layer.clone()),
         to_comp: l.world_matrix,
-        text_box,
-        buffer: doc.text.clone(),
-        original: doc.text.clone(),
-        edits: vec![],
-        selection: None,
-        caret: 0,
-        drag_end: None,
-        source_cursors: None,
+        typing,
         tool,
-        orientation: doc.line_orientation,
         preview: None,
         preview_key: None,
-        font_size: doc.style.font_size,
-        align: text_align(doc),
-        focused_once: false,
-        caret_at,
-        refocus: false,
     })
 }
 
@@ -222,133 +116,98 @@ fn new_text(
     defaults: Option<&bae_model::TextDocument>,
     tool: Tool,
 ) -> Editing {
+    let orientation = if tool == Tool::TypeVertical {
+        LineOrientation::Vertical
+    } else {
+        LineOrientation::Horizontal
+    };
     // The Character panel's settings for new text (AE), else the defaults.
-    let font_size = defaults.map_or(DEFAULT_SIZE, |d| d.style.font_size);
+    let like = || bae_motion::text::new_document("", DEFAULT_SIZE);
+    let mut typing = match defaults {
+        Some(doc) => Typing::new(doc, orientation),
+        None => Typing::new(&like(), orientation),
+    };
+    typing.text_box = text_box.map(|s| ([0.0, 0.0], s));
     Editing {
         comp: info.path.clone(),
         layer: None,
         to_comp: DMat4::from_translation(DVec3::new(origin.x, origin.y, 0.0)),
-        text_box: text_box.map(|s| ([0.0, 0.0], s)),
-        buffer: String::new(),
-        original: String::new(),
-        edits: vec![],
-        selection: None,
-        caret: 0,
-        drag_end: None,
-        source_cursors: None,
+        typing,
         tool,
-        orientation: if tool == Tool::TypeVertical {
-            LineOrientation::Vertical
-        } else {
-            LineOrientation::Horizontal
-        },
         preview: None,
         preview_key: None,
-        font_size,
-        align: defaults.map_or(egui::Align::Min, text_align),
-        focused_once: false,
-        caret_at: None,
-        refocus: false,
+    }
+}
+
+/// Where an edited text is on screen: its layer in the comp, that in the
+/// viewer.
+struct Placed<'v> {
+    to_comp: DMat4,
+    to_layer: DMat4,
+    view: &'v View,
+}
+
+impl Placed<'_> {
+    fn with<R>(&self, f: impl FnOnce(&Place<'_>) -> R) -> R {
+        let across = self.to_comp.transform_vector3(DVec3::X);
+        f(&Place {
+            screen: &|p| {
+                let w = self.to_comp.transform_point3(DVec3::new(p[0], p[1], 0.0));
+                self.view.to_screen(DVec2::new(w.x, w.y))
+            },
+            text: &|pos| self.text(pos),
+            // Points per layer pixel.
+            scale: (across.length() as f32) * self.view.scale,
+        })
+    }
+
+    /// A screen point in layer pixels.
+    fn text(&self, pos: Pos2) -> [f64; 2] {
+        let p = (self.to_layer).transform_point3(self.view.to_comp(pos).extend(0.0));
+        [p.x, p.y]
     }
 }
 
 impl Editing {
-    /// Points per layer pixel on screen.
-    fn scale(&self, view: &View) -> f32 {
-        let x = self.to_comp.transform_vector3(DVec3::X);
-        (x.length() as f32) * view.scale
+    fn placed<'v>(&self, view: &'v View) -> Placed<'v> {
+        Placed {
+            to_comp: self.to_comp,
+            to_layer: self.to_comp.inverse(),
+            view,
+        }
     }
 
-    fn screen(&self, view: &View, p: [f64; 2]) -> Pos2 {
-        let w = self.to_comp.transform_point3(DVec3::new(p[0], p[1], 0.0));
-        view.to_screen(DVec2::new(w.x, w.y))
-    }
-
-    /// The paragraph box handle under `pos`, if any.
-    fn handle_at(&self, view: &View, pos: Pos2) -> Option<(usize, TextBox)> {
-        let b = self.text_box?;
-        box_handles(b)
-            .iter()
-            .position(|h| self.screen(view, *h).distance(pos) <= 6.0)
-            .map(|i| (i, b))
-    }
-
-    /// A screen point in layer pixels.
-    fn to_layer(&self, view: &View, pos: Pos2) -> [f64; 2] {
-        let p = self
-            .to_comp
-            .inverse()
-            .transform_point3(view.to_comp(pos).extend(0.0));
-        [p.x, p.y]
+    fn layout(&self) -> Option<&bae_text::TextLayout> {
+        self.preview.as_deref().map(|p| &p.layout)
     }
 
     /// The text on screen: its box, else its laid out characters (with a
     /// little room); the Type tool moves the layer away from it (AE).
     fn bounds(&self, view: &View) -> Option<Rect> {
-        if let Some((pos, b)) = self.text_box {
-            return Some(Rect::from_two_pos(
-                self.screen(view, pos),
-                self.screen(view, [pos[0] + b[0], pos[1] + b[1]]),
-            ));
-        }
-        let layout = &self.preview.as_ref()?.layout;
-        let points = layout.chars.iter().flat_map(|c| {
-            let [a, b] = layout.caret_edge(c, false);
-            let [d, e] = layout.caret_edge(c, true);
-            [a, b, d, e]
-        });
-        let r = points
-            .map(|p| self.screen(view, [p.x, p.y]))
-            .fold(Rect::NOTHING, |r, p| r.union(Rect::from_pos(p)));
-        r.is_positive().then(|| r.expand(4.0))
+        let placed = self.placed(view);
+        placed.with(|p| self.typing.bounds(p, self.layout()))
     }
 
     /// Where the text field goes on screen.
     fn rect(&self, view: &View, area: Rect) -> Rect {
-        let s = self.scale(view);
-        let size = (self.font_size as f32 * s).max(4.0);
-        if self.orientation == LineOrientation::Vertical {
-            return self.vertical_field(view);
-        }
-        match self.text_box {
-            Some((pos, b)) => {
-                let a = self.screen(view, pos);
-                Rect::from_min_size(
-                    a,
-                    vec2((b[0] as f32 * s).max(8.0), (b[1] as f32 * s).max(size)),
-                )
-            }
-            None => {
-                // The first baseline starts at the layer origin.
-                let o = self.screen(view, [0.0, 0.0]);
-                let lines = self.buffer.lines().count().max(1) as f32 + 1.0;
-                let top = o.y - size * 0.8;
-                let (left, right) = match self.align {
-                    egui::Align::Min => (o.x, area.right().max(o.x + 40.)),
-                    egui::Align::Max => (area.left().min(o.x - 40.), o.x),
-                    egui::Align::Center => {
-                        let half = (o.x - area.left()).max(area.right() - o.x).max(40.);
-                        (o.x - half, o.x + half)
-                    }
-                };
-                Rect::from_min_max(
-                    egui::pos2(left, top),
-                    egui::pos2(right, top + size * 1.25 * lines),
-                )
-            }
-        }
+        let placed = self.placed(view);
+        placed.with(|p| self.typing.rect(p, self.layout(), area))
+    }
+
+    /// The paragraph box handle under `pos`, if any.
+    fn handle_at(&self, view: &View, pos: Pos2) -> Option<(usize, TextBox)> {
+        self.placed(view).with(|p| self.typing.handle_at(p, pos))
     }
 
     fn commit(self, cx: &mut PanelContext<'_>, session: &SharedSession) {
         let stage = cx.stage;
         match &self.layer {
             Some(layer) => {
-                if (!self.edits.is_empty() || self.buffer != self.original) && stage.has_prim(layer)
-                {
+                if self.typing.is_changed() && stage.has_prim(layer) {
                     let time = session.lock().time(&self.comp);
                     cx.invoke_with(
                         "text.set_text",
-                        json!({"layer": layer, "text": self.buffer, "edits":self.edits,
+                        json!({"layer": layer, "text": self.typing.text, "edits": self.typing.edits,
                                "time": query::to_key_time(stage, layer, time)}),
                     );
                     // The typed text stays on screen until the command ran.
@@ -358,14 +217,15 @@ impl Editing {
                 }
             }
             None => {
-                let corner = self.text_box.map_or([0.0; 2], |(p, _)| p);
+                let corner = self.typing.text_box.map_or([0.0; 2], |(p, _)| p);
                 let origin = self
                     .to_comp
                     .transform_point3(DVec3::new(corner[0], corner[1], 0.0));
                 let folder = query::layers_folder(&self.comp);
                 // AE names a text layer after its text.
                 let name = self
-                    .buffer
+                    .typing
+                    .text
                     .lines()
                     .next()
                     .unwrap_or_default()
@@ -387,10 +247,10 @@ impl Editing {
                         .unwrap_or(0)
                 };
                 let mut params = json!({
-                    "comp": self.comp, "text": self.buffer, "name": name,
-                    "position": [origin.x, origin.y], "index": index, "line_orientation": self.orientation,
+                    "comp": self.comp, "text": self.typing.text, "name": name,
+                    "position": [origin.x, origin.y], "index": index, "line_orientation": self.typing.orientation,
                 });
-                if let Some((_, b)) = self.text_box {
+                if let Some((_, b)) = self.typing.text_box {
                     params["box_size"] = json!(b);
                 }
                 if let Some(info) = query::comp_info(stage, &self.comp) {
@@ -410,7 +270,7 @@ impl Editing {
                 cx.invoke_with("text.create", params);
                 if let Ok(path) = folder.child(&query::unique_child_name(stage, &folder, &name)) {
                     let mut s = session.lock();
-                    if let Some(range) = self.selection {
+                    if let Some(range) = self.typing.selection {
                         s.text_selection = Some((path.clone(), s.time(&self.comp), range));
                     }
                     s.expect(Pending::Layer(path.clone()));
@@ -490,74 +350,6 @@ fn on_line(
             .contains(&p[1])
 }
 
-/// The editor reports exact replacements, including repeated identical letters.
-struct EditBuffer<'a> {
-    text: &'a mut String,
-    edits: &'a mut Vec<TextReplacement>,
-    deleted: bool,
-}
-
-impl egui::TextBuffer for EditBuffer<'_> {
-    fn is_mutable(&self) -> bool {
-        true
-    }
-    fn as_str(&self) -> &str {
-        self.text
-    }
-    fn type_id(&self) -> std::any::TypeId {
-        std::any::TypeId::of::<EditBuffer<'static>>()
-    }
-    fn insert_text(&mut self, text: &str, at: egui::text::CharIndex) -> usize {
-        let n = self.text.insert_text(text, at);
-        if self.deleted
-            && let Some(edit) = self.edits.last_mut()
-            && edit.range.start == at.0
-        {
-            edit.text.push_str(text);
-        } else {
-            self.edits.push(TextReplacement {
-                range: at.0..at.0,
-                text: text.into(),
-            });
-        }
-        self.deleted = false;
-        n
-    }
-    fn delete_char_range(&mut self, range: std::ops::Range<egui::text::CharIndex>) {
-        if !range.is_empty() {
-            self.edits.push(TextReplacement {
-                range: range.start.0..range.end.0,
-                text: String::new(),
-            });
-            self.text.delete_char_range(range);
-            self.deleted = true;
-        }
-    }
-    /// Undo and redo hand over the whole text: record only the part between
-    /// the common prefix and suffix (like `TextDocument::set_text`), so the
-    /// untouched characters keep their styles.
-    fn replace_with(&mut self, text: &str) {
-        let old: Vec<char> = self.text.chars().collect();
-        let new: Vec<char> = text.chars().collect();
-        let prefix = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
-        let suffix = old[prefix..]
-            .iter()
-            .rev()
-            .zip(new[prefix..].iter().rev())
-            .take_while(|(a, b)| a == b)
-            .count();
-        if prefix == old.len() && prefix == new.len() {
-            return;
-        }
-        self.edits.push(TextReplacement {
-            range: prefix..old.len() - suffix,
-            text: new[prefix..new.len() - suffix].iter().collect(),
-        });
-        text.clone_into(self.text);
-        self.deleted = false;
-    }
-}
-
 /// Type tool input and the text field for one viewer frame.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn frame(
@@ -598,7 +390,7 @@ pub(super) fn frame(
         };
         if let Some(mut e) = edit_layer(comp, info, &layer, None, requested_tool) {
             if select_all {
-                e.source_cursors = Some((0, e.buffer.chars().count()));
+                e.typing.select_all();
             }
             tools.lock().set(requested_tool);
             session.lock().selected_layers = vec![layer];
@@ -653,13 +445,13 @@ pub(super) fn frame(
         match state.editing.as_mut() {
             // AE: a paragraph box handle resizes the box.
             Some(e) if handle.is_some() => {
-                e.refocus = true;
+                e.typing.stay();
                 state.box_drag = handle;
             }
             // AE: away from the text, or with Cmd/Ctrl, the Type tool moves
             // the layer and editing goes on.
             Some(e) if !on_text || command => {
-                e.refocus = true;
+                e.typing.stay();
                 let start = view.to_comp(pos);
                 state.moving = Some(Move {
                     origin: pos,
@@ -711,14 +503,17 @@ pub(super) fn frame(
                 Some(layer) => {
                     session.lock().selected_layers = vec![layer.clone()];
                     edit_layer(comp, info, &layer, Some(origin), tool).map(|mut e| {
-                        e.drag_end = pointer.filter(|p| p.distance(origin) > 3.);
+                        let to = pointer.filter(|p| p.distance(origin) > 3.);
+                        e.typing.begin_at(origin, to);
                         if let Some(layout) = hit_layout {
-                            let inverse = e.to_comp.inverse();
+                            let placed = e.placed(view);
                             let at = |pos| {
-                                let p = inverse.transform_point3(view.to_comp(pos).extend(0.));
-                                layout.cursor_at(p.x, p.y)
+                                let [x, y] = placed.text(pos);
+                                layout.cursor_at(x, y)
                             };
-                            e.source_cursors = at(origin).zip(at(e.drag_end.unwrap_or(origin)));
+                            if let Some((a, b)) = at(origin).zip(at(to.unwrap_or(origin))) {
+                                e.typing.select(a, b);
+                            }
                         }
                         e
                     })
@@ -768,17 +563,17 @@ pub(super) fn frame(
             .interact_pointer_pos()
             .or_else(|| ui.input(|i| i.pointer.latest_pos()))
         {
-            let b = resized(start, h, e.to_layer(view, p), shift, command);
-            if e.text_box != Some(b) {
-                e.text_box = Some(b);
+            let b = resized(start, h, e.placed(view).text(p), shift, command);
+            if e.typing.text_box != Some(b) {
+                e.typing.text_box = Some(b);
                 // The text reflows.
                 e.preview_key = None;
             }
         }
         if !down {
             state.box_drag = None;
-            if let (Some(layer), Some((position, size))) = (&e.layer, e.text_box)
-                && e.text_box != Some(start)
+            if let (Some(layer), Some((position, size))) = (&e.layer, e.typing.text_box)
+                && e.typing.text_box != Some(start)
             {
                 cx.invoke_with(
                     "text.set_box",
@@ -811,28 +606,8 @@ pub(super) fn frame(
         }
     }
     let rect = e.rect(view, area);
-    if let Some((pos, b)) = e.text_box {
-        let corners = [
-            e.screen(view, pos),
-            e.screen(view, [pos[0] + b[0], pos[1]]),
-            e.screen(view, [pos[0] + b[0], pos[1] + b[1]]),
-            e.screen(view, [pos[0], pos[1] + b[1]]),
-        ];
-        painter.add(egui::Shape::closed_line(
-            corners.to_vec(),
-            Stroke::new(1.0, Color32::from_gray(160)),
-        ));
-        for h in box_handles((pos, b)) {
-            let r = Rect::from_center_size(e.screen(view, h), vec2(5.0, 5.0));
-            painter.rect_filled(r, 0.0, Color32::from_gray(30));
-            painter.rect_stroke(
-                r,
-                0.0,
-                Stroke::new(1.0, Color32::from_gray(160)),
-                egui::StrokeKind::Inside,
-            );
-        }
-    }
+    let placed = e.placed(view);
+    placed.with(|p| e.typing.paint_box(painter, p));
     // Edit ▸ Paste Text and Match Formatting: the clipboard's plain text typed
     // at the insertion point takes the formatting there (AE 25+).
     let paste = session.lock().text_paste.take();
@@ -842,44 +617,10 @@ pub(super) fn frame(
         ui.input_mut(|i| i.events.push(egui::Event::Paste(text)));
     }
     // Read before the field sees the keys (it would type the Enter).
-    // Cmd/Ctrl+Return or the numpad Enter commits (AE: TextCommit).
-    let (escape, commit_key) = ui.input_mut(|i| {
-        (
-            i.key_pressed(Key::Escape),
-            i.consume_key(egui::Modifiers::COMMAND, Key::Enter)
-                || bae_ui::keymap::consume_pad_enter(i, egui::Modifiers::NONE),
-        )
-    });
-    // AE: Shift+Return in paragraph text breaks the line without starting a
-    // paragraph (a soft return, U+0003 as in AE's text).
-    if e.text_box.is_some()
-        && ui.memory(|m| m.has_focus(text_id()))
-        && ui.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, Key::Enter))
-    {
-        ui.input_mut(|i| i.events.push(egui::Event::Text("\u{3}".into())));
-    }
-    // Character panel menu ▸ Use Smart Quotes (on by default, as in AE):
-    // typed straight quotes become curly ones.
-    if !session.lock().straight_quotes && ui.memory(|m| m.has_focus(text_id())) {
-        let caret = egui::text_edit::TextEditState::load(ui.ctx(), text_id())
-            .and_then(|s| s.cursor.char_range())
-            .map_or_else(
-                || e.buffer.chars().count(),
-                |r| usize::from(r.primary.index.min(r.secondary.index)),
-            );
-        let mut prior = caret.checked_sub(1).and_then(|i| e.buffer.chars().nth(i));
-        ui.input_mut(|i| {
-            for event in &mut i.events {
-                if let egui::Event::Text(txt) = event {
-                    if txt == "\"" || txt == "'" {
-                        *txt = smart_quote(txt == "\"", prior).into();
-                    }
-                    prior = txt.chars().last().or(prior);
-                }
-            }
-        });
-    }
-    let size = (e.font_size as f32 * e.scale(view)).max(4.0);
+    // Cmd/Ctrl+Return or the numpad Enter commits (AE: TextCommit). Character
+    // panel menu ▸ Use Smart Quotes is on by default, as in AE.
+    let quotes = !session.lock().straight_quotes;
+    let keys = e.typing.keys(ui, text_id(), quotes);
     // The layer's stored Source Text (what the viewer evaluates carries the
     // edit itself).
     let stored = e.layer.as_ref().and_then(|layer| {
@@ -892,7 +633,7 @@ pub(super) fn frame(
     let template = stored.as_ref();
     // Copying or cutting characters copies their formatting too (Edit ▸ Paste
     // Text Formatting Only).
-    if let (Some(range), Some(doc)) = (e.selection.clone(), template)
+    if let (Some(range), Some(doc)) = (e.typing.selection.clone(), template)
         && ui.input(|i| {
             i.events
                 .iter()
@@ -910,93 +651,28 @@ pub(super) fn frame(
     } else {
         None
     };
-    let screen_scale = e.scale(view) * ui.ctx().pixels_per_point();
+    let screen_scale = placed.with(|p| p.scale) * ui.ctx().pixels_per_point();
     e.update_preview(
         template.or(defaults.as_ref()),
         painter,
         session,
         screen_scale,
     );
-    e.navigation(ui);
-    // The field only takes the keys and the input method: it draws nothing.
-    let mut layouter = |ui: &Ui, buffer: &dyn egui::TextBuffer, _width: f32| {
-        let job = egui::text::LayoutJob::simple(
-            buffer.as_str().to_owned(),
-            FontId::proportional(size),
-            Color32::WHITE,
-            f32::INFINITY,
-        );
-        ui.painter().layout_job(job)
-    };
-    let mut buffer = EditBuffer {
-        text: &mut e.buffer,
-        edits: &mut e.edits,
-        deleted: false,
-    };
-    let before =
-        egui::TextEdit::load_state(ui.ctx(), text_id()).and_then(|s| s.cursor.char_range());
-    let edit = egui::TextEdit::multiline(&mut buffer)
-        .id(text_id())
-        .frame(egui::Frame::NONE)
-        .layouter(&mut layouter)
-        .desired_width(rect.width())
-        .desired_rows(1)
-        .margin(egui::Margin::ZERO)
-        .min_size(rect.size());
-    let shown = ui
-        .scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
-            ui.set_opacity(0.);
-            edit.show(ui)
-        })
-        .inner;
-    let out = shown.response.response.clone();
-    if !e.focused_once {
-        out.request_focus();
-        e.focused_once = true;
-    }
-    // AE puts the insertion point where the text was clicked (otherwise at
-    // the end).
-    let initial = e.initial_cursor(view);
-    let initial = e
-        .source_cursors
-        .take()
-        .map(|(a, b)| {
-            egui::text::CCursorRange::two(egui::text::CCursor::new(a), egui::text::CCursor::new(b))
-        })
-        .or(initial);
     // A move or a box resize keeps the selection.
-    let pointer_cursors = if state.moving.is_some() || state.box_drag.is_some() {
-        before
-    } else if e.focused_once {
-        e.pointer_drag(ui, view, rect, before)
-    } else {
-        None
-    };
-    let initial = pointer_cursors.or(initial);
-    let cursor = initial.or(shown.cursor_range);
-    if initial.is_some() || (cursor.is_none() && out.has_focus()) {
-        let mut state = shown.state;
-        state.cursor.set_char_range(cursor.or_else(|| {
-            Some(egui::text::CCursorRange::one(egui::text::CCursor::new(
-                e.buffer.chars().count(),
-            )))
-        }));
-        state.store(ui.ctx(), text_id());
-    }
-    if (out.has_focus() || initial.is_some())
-        && let Some(cursor) = cursor
+    let still = state.moving.is_some() || state.box_drag.is_some();
+    let layout = e.preview.as_deref().map(|p| &p.layout);
+    let typing = &mut e.typing;
+    let field = placed.with(|p| typing.field(ui, text_id(), rect, p, layout, still));
+    if field.active
+        && let Some(layer) = &e.layer
     {
-        let [a, b] = cursor.sorted_cursors();
-        e.selection = (a.index != b.index).then_some(a.index.0..b.index.0);
-        e.caret = a.index.0;
-        if let Some(layer) = &e.layer {
-            let mut s = session.lock();
-            let time = s.active_time();
-            s.text_selection = (e.selection.clone()).map(|range| (layer.clone(), time, range));
-            s.text_caret = (e.selection.is_none()).then(|| (layer.clone(), time, e.caret));
-        }
+        let mut s = session.lock();
+        let time = s.active_time();
+        let selection = e.typing.selection.clone();
+        s.text_caret = (selection.is_none()).then(|| (layer.clone(), time, e.typing.caret));
+        s.text_selection = selection.map(|range| (layer.clone(), time, range));
     }
-    if out.changed() {
+    if field.changed {
         e.update_preview(
             template.or(defaults.as_ref()),
             painter,
@@ -1008,39 +684,29 @@ pub(super) fn frame(
     let label = e.layer.as_ref().map_or(bae_ui::theme::label_color(1), |l| {
         super::layer_label_color(cx.stage, l)
     });
-    e.paint_field(ui, painter, view, cursor, label);
-    // A press in the viewer that keeps editing holds the keyboard until it is
-    // released, also when the text never lost it (a Cmd-click, a click beside
-    // the text). Held longer, the keyboard came back here from the next field
-    // it went to (an accessibility press on the font size, #1180).
-    let refocus = e.refocus;
-    if !ui.input(|i| i.pointer.any_down()) {
-        e.refocus = false;
+    if let Some(preview) = &e.preview {
+        placed.with(|p| painter.add(preview.shape(p.screen, 1.)));
     }
-    if refocus && !escape && !commit_key && !out.has_focus() {
-        // Clicked elsewhere in the viewer: keep typing.
-        out.request_focus();
-    } else if escape {
-        session.lock().no_text_selection();
-        // Esc cancels (AE): new text is not created, edits are dropped (#573).
-        state.editing = None;
-        field::end_preview(session, None);
-    } else if commit_key || (out.lost_focus() && !out.has_focus()) {
-        let mut e = state.editing.take().expect("editing");
-        if commit_key && e.buffer.ends_with('\n') {
-            // The Enter of Cmd/Ctrl+Enter is not part of the text.
-            let n = e.buffer.chars().count();
-            e.buffer.pop();
-            e.edits.push(TextReplacement {
-                range: n - 1..n,
-                text: String::new(),
-            });
-        }
-        if commit_key {
+    let caret = Stroke::new(1.5, Color32::WHITE);
+    placed.with(|p| {
+        let layout = e.layout();
+        (e.typing).paint(ui, painter, p, layout, field.cursor, label, caret);
+    });
+    match e.typing.ends(ui, &field, keys) {
+        None => {}
+        Some(End::Cancel) => {
             session.lock().no_text_selection();
-            e.selection = None;
+            // Esc cancels (AE): new text is not created, edits are dropped (#573).
+            state.editing = None;
+            field::end_preview(session, None);
         }
-        e.commit(cx, session);
+        Some(end) => {
+            if end == End::Commit {
+                session.lock().no_text_selection();
+            }
+            let e = state.editing.take().expect("editing");
+            e.commit(cx, session);
+        }
     }
     // Over a box handle: the resize pointer.
     let handle = state.box_drag.map(|(h, _)| h).or_else(|| {
@@ -1048,12 +714,7 @@ pub(super) fn frame(
         e.handle_at(view, resp.hover_pos()?).map(|(h, _)| h)
     });
     if let Some(h) = handle {
-        return Some(match h {
-            0 | 4 => egui::CursorIcon::ResizeNwSe,
-            2 | 6 => egui::CursorIcon::ResizeNeSw,
-            1 | 5 => egui::CursorIcon::ResizeVertical,
-            _ => egui::CursorIcon::ResizeHorizontal,
-        });
+        return Some(handle_icon(h));
     }
     // Away from the text (or with Cmd/Ctrl) the pointer moves the layer.
     let command = ui.input(|i| i.modifiers.command);
@@ -1062,56 +723,6 @@ pub(super) fn frame(
             .is_some_and(|p| command || !e.bounds(view).unwrap_or(e.rect(view, area)).contains(p))
     });
     (away || state.moving.is_some()).then_some(egui::CursorIcon::Move)
-}
-
-#[cfg(test)]
-mod replace_tests {
-    use super::*;
-    use egui::TextBuffer as _;
-
-    #[test]
-    fn undo_replacements_keep_the_unchanged_characters() {
-        let mut text = String::from("Hello brave world");
-        let mut edits = Vec::new();
-        let mut buffer = EditBuffer {
-            text: &mut text,
-            edits: &mut edits,
-            deleted: false,
-        };
-        // What egui's undo hands over: the whole earlier text.
-        buffer.replace_with("Hello world");
-        assert_eq!(text, "Hello world");
-        assert_eq!(edits.len(), 1);
-        assert_eq!(
-            (edits[0].range.clone(), edits[0].text.as_str()),
-            (6..12, "")
-        );
-    }
-}
-
-/// The curly quote for a typed straight one: opening after a space, an
-/// opening bracket or at the start, else closing.
-fn smart_quote(double: bool, prior: Option<char>) -> &'static str {
-    let opening = prior.is_none_or(|c| {
-        c.is_whitespace() || matches!(c, '(' | '[' | '{' | '\u{2014}' | '\u{201c}' | '\u{2018}')
-    });
-    match (double, opening) {
-        (true, true) => "\u{201c}",
-        (true, false) => "\u{201d}",
-        (false, true) => "\u{2018}",
-        (false, false) => "\u{2019}",
-    }
-}
-
-#[cfg(test)]
-mod smart_quote_tests {
-    #[test]
-    fn quotes_open_after_spaces_and_brackets_and_close_after_text() {
-        assert_eq!(super::smart_quote(true, None), "\u{201c}");
-        assert_eq!(super::smart_quote(true, Some('a')), "\u{201d}");
-        assert_eq!(super::smart_quote(false, Some('(')), "\u{2018}");
-        assert_eq!(super::smart_quote(false, Some('t')), "\u{2019}");
-    }
 }
 
 /// AE's text shortcuts while editing (`TextLayerUI`): the selected
@@ -1177,20 +788,20 @@ impl TypeState {
         let stage = cx.stage;
         let time = session.lock().time(&e.comp);
         let key_time = query::to_key_time(stage, &layer, time);
-        if (!e.edits.is_empty() || e.buffer != e.original) && stage.has_prim(&layer) {
+        if e.typing.is_changed() && stage.has_prim(&layer) {
             cx.invoke_with(
                 "text.set_text",
-                json!({"layer": layer, "text": e.buffer, "edits": e.edits, "time": key_time}),
+                json!({"layer": layer, "text": e.typing.text, "edits": e.typing.edits,
+                       "time": key_time}),
             );
-            e.original = e.buffer.clone();
-            e.edits.clear();
+            e.typing.is_written();
         }
         let Some(bae_model::Value::TextDocument(doc)) =
             query::sample_attr(stage, &layer, "text:source", key_time)
         else {
             return true;
         };
-        let caret = e.selection.clone();
+        let caret = e.typing.selection.clone();
         let selection = caret.clone().filter(|r| r.start < r.end);
         let at = selection.as_ref().map_or(0, |r| r.start);
         let style = doc.style_at(at);
@@ -1257,8 +868,8 @@ impl TypeState {
                     } else {
                         -1.0
                     };
-                let (now, _) = crate::ae_panels::kerning::between(&doc, e.caret);
-                let (change, range) = crate::ae_panels::kerning::at_caret(now + d, e.caret);
+                let (now, _) = crate::ae_panels::kerning::between(&doc, e.typing.caret);
+                let (change, range) = crate::ae_panels::kerning::at_caret(now + d, e.typing.caret);
                 cx.invoke_with(
                     "text.set_style",
                     json!({"layers": [layer], "time": time, "style": change, "range": range}),
@@ -1307,32 +918,5 @@ impl TypeState {
             json!({"layers": [layer], "time": time, "style": change, "range": range}),
         );
         true
-    }
-}
-
-#[cfg(test)]
-mod box_tests {
-    use super::resized;
-
-    /// A 200 × 100 box at (0, 0): the bottom-right corner dragged to
-    /// (300, 120) with Shift keeps 2:1 (the larger change wins); a top edge
-    /// dragged up with Shift grows the width about the middle.
-    #[test]
-    fn shift_keeps_the_box_proportions() {
-        let b = ([0.0, 0.0], [200.0, 100.0]);
-        assert_eq!(
-            resized(b, 4, [300.0, 120.0], true, false),
-            ([0.0, 0.0], [300.0, 150.0])
-        );
-        assert_eq!(
-            resized(b, 4, [300.0, 120.0], false, false),
-            ([0.0, 0.0], [300.0, 120.0])
-        );
-        assert_eq!(
-            resized(b, 1, [100.0, -50.0], true, false),
-            ([-50.0, -50.0], [300.0, 150.0])
-        );
-        // Past the opposite side: a 1 px box, not a flipped one.
-        assert_eq!(resized(b, 3, [-40.0, 50.0], false, false).1, [1.0, 100.0]);
     }
 }

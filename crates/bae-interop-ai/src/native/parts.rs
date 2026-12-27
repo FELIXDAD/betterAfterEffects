@@ -67,7 +67,6 @@ pub(crate) struct Parts {
     pub head: Range<usize>,
     /// The lowest first.
     pub layers: Vec<Part>,
-    #[cfg_attr(not(test), expect(dead_code, reason = "for writing them back"))]
     pub tail: Range<usize>,
 }
 
@@ -464,7 +463,7 @@ fn operator(line: &[u8]) -> &[u8] {
 }
 
 /// How many dictionaries and lists begin in this line of one, less those that end.
-fn entered(line: &[u8]) -> i32 {
+pub(super) fn entered(line: &[u8]) -> i32 {
     let has = |what: &[u8]| line.windows(what.len()).any(|w| w == what);
     // (`/Dictionary : /NotRecorded ,` begins one, `/XMLUID : (a) ; (AI10_ArtUID) ,` is whole.)
     let begins = line.starts_with(b"/") && (line.ends_with(b" :") || has(b" : ") && !has(b" ; "));
@@ -476,7 +475,7 @@ fn is_hexadecimal(line: &[u8]) -> bool {
     digits.is_some_and(|d| !d.is_empty() && d.iter().all(u8::is_ascii_hexdigit))
 }
 
-fn find(data: &[u8], from: usize, what: &[u8]) -> Option<usize> {
+pub(super) fn find(data: &[u8], from: usize, what: &[u8]) -> Option<usize> {
     let rest = data.get(from..)?;
     let mut at = 0;
     loop {
@@ -500,6 +499,25 @@ pub(crate) fn symbol(data: &[u8], name: &str) -> Option<Vec<Part>> {
         if super::quoted(&own).as_deref() == Some(name) {
             return lines.objects(b"%AI10_EndSymbol", 0);
         }
+    }
+}
+
+/// The objects of the pattern `name`, the lowest first, and the piece of its page that is repeated:
+/// left, bottom, right, top, y up.
+pub(crate) fn pattern(data: &[u8], name: &str) -> Option<([f64; 4], Vec<Part>)> {
+    let mut at = 0;
+    loop {
+        at = find(data, at, b"%AI3_BeginPattern: ")?;
+        let mut lines = Lines::new(data, at);
+        let own = String::from_utf8_lossy(&lines.next()?.text[19..]).into_owned();
+        at = lines.at;
+        if super::quoted(&own).as_deref() != Some(name) {
+            continue;
+        }
+        let area = String::from_utf8_lossy(lines.next()?.text).into_owned();
+        let area = super::look::list(area.rsplit_once(") ")?.1)?;
+        lines.commented = true;
+        return Some((area, lines.objects(b"", 0)?));
     }
 }
 

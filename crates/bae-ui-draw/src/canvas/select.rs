@@ -7,6 +7,7 @@ use bae_draw::{pick, place, query, shape};
 use bae_model::{PrimPath, PrimType, Stage};
 use bae_ui::PanelContext;
 use bae_ui::action::ids::REVERT_PREVIEW;
+use bae_ui_panels::view::Screen;
 use bae_vector::kurbo::{Affine, Point, Rect, Shape as _, Vec2};
 use egui::{Color32, CursorIcon, Modifiers, Pos2, Stroke, Ui, vec2};
 use serde_json::{Value as Json, json};
@@ -112,26 +113,6 @@ pub struct Select {
     names: Vec<String>,
     /// The outlines of the selection, at which revision, in the drawing.
     outlines: Option<(u64, Vec<PrimPath>, Vec<bae_vector::kurbo::BezPath>)>,
-}
-
-/// Between the screen and the drawing.
-#[derive(Clone, Copy, Debug)]
-pub struct Screen {
-    /// The point of the screen where the drawing's origin is.
-    pub origin: Pos2,
-    /// Points of the screen to one of the drawing.
-    pub zoom: f64,
-}
-
-impl Screen {
-    pub fn point_at(self, p: Pos2) -> Point {
-        let by = p - self.origin;
-        Point::new(f64::from(by.x) / self.zoom, f64::from(by.y) / self.zoom)
-    }
-
-    pub fn place_of(self, p: Point) -> Pos2 {
-        self.origin + vec2((p.x * self.zoom) as f32, (p.y * self.zoom) as f32)
-    }
 }
 
 impl Select {

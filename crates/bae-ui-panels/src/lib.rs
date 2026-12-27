@@ -25,6 +25,8 @@ pub mod presets;
 pub mod project;
 pub mod rail;
 pub mod table;
+pub mod typing;
 pub mod values;
+pub mod view;
 
 pub use project::{ItemKind, ProjectPanel, ProjectSide};

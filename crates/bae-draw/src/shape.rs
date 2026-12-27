@@ -6,40 +6,73 @@ use bae_model::{PrimView, Value};
 /// How far a handle is out for a quarter of a circle, of its radius.
 const ROUND: f64 = 0.552_284_749_830_793_4;
 
-/// The outline of an `ArtPath` in its own coordinates.
-pub fn outline(path: &PrimView<'_>) -> Option<Outline> {
-    let number = |attr: &str, or: f64| path.value(attr).and_then(Value::as_f64).unwrap_or(or);
-    let kind = path.value("shape:kind").and_then(Value::as_str);
-    let size = match path.value("shape:size") {
-        Some(Value::Vec2(size)) => *size,
-        _ => [100.0; 2],
-    };
-    let [w, h] = size.map(|v| v / 2.0);
+/// What a live shape is made of.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Numbers {
+    pub size: [f64; 2],
+    /// Radii, from the top left one on, clockwise.
+    pub corners: [f64; 4],
+    /// Of a polygon, or points of a star.
+    pub sides: u32,
+    /// Percent.
+    pub inner: f64,
+    /// Degrees, of an ellipse that is a pie.
+    pub pie: [f64; 2],
+}
+
+/// The outline of a live shape about its middle.
+pub fn of(shape: &str, numbers: &Numbers) -> Option<Outline> {
+    let corners = numbers.corners.map(|r| (r, "round".to_owned()));
+    made(shape, numbers, &corners)
+}
+
+fn made(shape: &str, n: &Numbers, corners: &[(f64, String); 4]) -> Option<Outline> {
+    let [w, h] = n.size.map(|v| v / 2.0);
     let contour = |closed, anchors| Some(Outline::new(vec![Contour { closed, anchors }]));
-    match kind.unwrap_or("none") {
-        "rectangle" => {
-            let corners = [1, 2, 3, 4].map(|n| {
-                let kind = path.value(&format!("shape:corner_kind_{n}"));
-                let kind = kind.and_then(Value::as_str).unwrap_or("round").to_owned();
-                (number(&format!("shape:corner_{n}"), 0.0), kind)
-            });
-            contour(true, rectangle([w, h], &corners))
-        }
-        "ellipse" => {
-            let (start, end) = (number("shape:pie_start", 0.0), number("shape:pie_end", 0.0));
-            contour(true, ellipse([w, h], start, end))
-        }
+    match shape {
+        "rectangle" => contour(true, rectangle([w, h], corners)),
+        "ellipse" => contour(true, ellipse([w, h], n.pie[0], n.pie[1])),
         "line" => contour(false, [[-w, -h], [w, h]].map(Anchor::corner).to_vec()),
-        kind @ ("polygon" | "star") => {
-            let sides = number("shape:sides", 6.0).clamp(3.0, 1000.0) as usize;
-            let inner = (kind == "star").then(|| number("shape:inner", 50.0) / 100.0);
+        "polygon" | "star" => {
+            let inner = (shape == "star").then_some(n.inner / 100.0);
+            let sides = n.sides.clamp(3, 1000) as usize;
             contour(true, spokes([w, h], sides, inner))
         }
-        _ => match path.value("path")? {
+        _ => None,
+    }
+}
+
+/// The outline of an `ArtPath` in its own coordinates.
+pub fn outline(path: &PrimView<'_>) -> Option<Outline> {
+    let kind = path.value("shape:kind").and_then(Value::as_str);
+    let kind = kind.unwrap_or("none");
+    if kind == "none" {
+        return match path.value("path")? {
             Value::Outline(outline) => Some((**outline).clone()),
             _ => None,
-        },
+        };
     }
+    let number = |attr: &str, or: f64| path.value(attr).and_then(Value::as_f64).unwrap_or(or);
+    let corner = |n: u32| {
+        let kind = path.value(&format!("shape:corner_kind_{n}"));
+        let kind = kind.and_then(Value::as_str).unwrap_or("round").to_owned();
+        (number(&format!("shape:corner_{n}"), 0.0), kind)
+    };
+    let corners = match kind {
+        "rectangle" => [1, 2, 3, 4].map(corner),
+        _ => <[(f64, String); 4]>::default(),
+    };
+    let numbers = Numbers {
+        size: match path.value("shape:size") {
+            Some(Value::Vec2(size)) => *size,
+            _ => [100.0; 2],
+        },
+        corners: [0.0; 4],
+        sides: number("shape:sides", 6.0).clamp(3.0, 1000.0) as u32,
+        inner: number("shape:inner", 50.0),
+        pie: ["shape:pie_start", "shape:pie_end"].map(|attr| number(attr, 0.0)),
+    };
+    made(kind, &numbers, &corners)
 }
 
 /// From the top left corner on, clockwise. Radii that do not fit are made smaller together.

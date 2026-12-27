@@ -479,15 +479,15 @@ def _(d):
 def _(d):
     left, top, right, bottom = d.rect("^Work Area$")
     y = (top + bottom) / 2
-    x = d.bar("Red")[0]
-    d.hand.drag((x - 3, y), (x + 120, y))
+    d.hand.drag((left - 4, y), (left - 4 + 120, y))
 
 
 def end_of_work_area(d, by):
-    """Drags the end, which begins where the bar of the work area ends, and looks at the start and the markers."""
+    """Drags the end, a handle of its own right of what is called the work area (in the middle of the bar a
+    drag moves the area, or the time where the area is the whole comp), and looks at the start and the markers."""
     left, top, right, bottom = d.rect("^Work Area$")
     y = (top + bottom) / 2
-    d.hand.drag((right - 2, y), (right - 2 - by, y))
+    d.hand.drag((right + 4, y), (right + 4 - by, y))
     d.settle()
     now = d.rect("^Work Area$")
     assert abs(now[0] - left) < 2, f"the start moved, too: {left} to {now[0]}"

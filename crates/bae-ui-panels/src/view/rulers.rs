@@ -1,5 +1,4 @@
-//! The rulers at the top and on the left, in the units of the drawing; zero is the top left corner
-//! of the first artboard.
+//! The rulers at the top and on the left of a canvas, in the units of the document.
 
 use bae_ui::theme::color;
 use egui::{Align2, Color32, FontId, Pos2, Rect, Stroke, Ui, pos2, vec2};
@@ -38,7 +37,12 @@ fn step(long: f64, steps: [f64; 3]) -> f64 {
     }
 }
 
-/// `at`: where a point of the first artboard is on the screen.
+/// Points in one of a unit, as the rulers count.
+pub fn points_in(units: &str) -> f64 {
+    unit(units).0
+}
+
+/// `at`: where a point is on the screen, from where the rulers begin.
 pub fn paint(ui: &Ui, area: Rect, units: &str, zoom: f64, at: impl Fn(f64, f64) -> Pos2) {
     let (points, steps) = unit(units);
     let every = step(points * zoom, steps);

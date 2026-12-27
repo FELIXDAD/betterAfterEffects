@@ -1,3 +1,8 @@
+<p align="center">
+  <b>BAE 交流 1 群（QQ）：<a href="https://qm.qq.com/q/wgpptdayJM">1141870662</a></b><br><br>
+  <a href="https://qm.qq.com/q/wgpptdayJM"><img src="docs/images/qq-group-1.png" alt="扫码加入 BAE 交流 1 群，群号 1141870662" width="160"></a>
+</p>
+
 <h1 align="center">
   <img src="assets/icons/app/bae.svg" alt="" width="56" valign="middle"> BAE
 </h1>

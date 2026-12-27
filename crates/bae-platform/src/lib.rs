@@ -107,10 +107,9 @@ pub fn open(path: &std::path::Path) {
         std::process::Command::new("open").arg(path).spawn()
     } else if cfg!(windows) {
         // `start` is a cmd built-in; the empty title keeps a quoted path a path.
-        std::process::Command::new("cmd")
-            .args(["/C", "start", ""])
-            .arg(path)
-            .spawn()
+        let mut command = std::process::Command::new("cmd");
+        command.args(["/C", "start", ""]).arg(path);
+        process::without_console(&mut command).spawn()
     } else {
         std::process::Command::new("xdg-open").arg(path).spawn()
     };

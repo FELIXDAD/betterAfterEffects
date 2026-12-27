@@ -1,0 +1,676 @@
+# Dialogs that panels and menus open, as measured in Illustrator 30.1 (docs/reference/ai/interaction,
+# the file with the English name of each).
+
+dialog ai.css_options "CSS Export Options" "CSS 导出选项" runs=css.set wide=456
+  row
+    column
+      group "CSS Units" "CSS 单位"
+        radio unit "Unit" "单位" bare
+          - px "Pixels" "像素"
+          - pt "Points" "点"
+  row
+    column wide=214
+      group "Object Appearance" "对象外观"
+        check fill "Include Fill" "包含填充" is=on
+        check stroke "Include Stroke" "包含描边" is=on
+        check opacity "Include Opacity" "包含不透明度" is=on
+    column
+      group "Position and Size" "位置和大小"
+        check position "Include Absolute Position" "包括绝对位置"
+        check size "Include Dimensions" "包含尺寸"
+  group "Options" "选项"
+    check unnamed "Generate CSS for Unnamed Objects" "为未命名的对象生成 CSS"
+    check rasterize "Rasterize Unsupported Art" "栅格化不支持的图稿" is=on
+    choice resolution "Resolution:" "分辨率：" wide=251 when=rasterize
+      - document "Use Document Raster Effects Resolution" "使用文档栅格效果分辨率"
+      - 72 "72 ppi"
+      - 150 "150 ppi"
+      - 300 "300 ppi"
+
+dialog ai.javascript_files "JavaScript Files" "JavaScript 文件" runs=svg.set_scripts wide=446
+  note "JavaScript files that the SVG and HTML files are linked with:" "与 SVG、HTML 文件关联的 JavaScript 文件："
+  own list "JavaScript Files" "JavaScript 文件" high=150
+  row
+    button add "Add..." "添加..." wide=95
+    button remove "Remove" "移去" wide=92
+    button clear "Clear" "清除" wide=92
+
+dialog ai.layers_options "Layers Panel Options" "图层面板选项" runs=panel.set wide=264
+  check layers_only "Show Layers Only" "仅显示图层"
+  group "Row Size" "行大小"
+    radio row_size "Row Size" "行大小" bare is=medium
+      - small "Small" "小"
+      - medium "Medium" "中"
+      - large "Large" "大"
+      - other "Other" "其它"
+    number row_height "Other:" "自定行高：" 12..100 in=px is=20 when=row_size:other
+  group "Thumbnails" "缩览图"
+    check thumb_layers "Layers" "图层" is=on
+    check thumb_top "Top Level Only" "仅限顶层图层" deep=1 when=thumb_layers
+    check thumb_groups "Groups" "组" is=on
+    check thumb_objects "Objects" "对象" is=on
+
+dialog ai.links_options "Links Panel Options" "链接面板选项" runs=panel.set wide=212
+  group "Thumbnail Size" "缩览图大小"
+    radio thumbnail "Thumbnail Size" "缩览图大小" bare is=small
+      - none "None" "无"
+      - small "Small" "小"
+      - medium "Medium" "中"
+      - large "Large" "大"
+  check dcs "Show DCS Transparency Interactions" "显示 DCS 的透明度效果"
+
+dialog ai.manage_toolbars "Manage Toolbars" "管理工具栏" runs=toolbar.manage wide=263
+  own list "Toolbars" "工具栏" high=100
+  row
+    text name "Name" "名称" bare wide=199
+    button add "Add" "添加" icon=Add
+    button delete "Delete" "删除" icon=Trash
+
+dialog ai.new_toolbar "New Toolbar" "新建工具栏" runs=toolbar.create wide=235
+  text name "Name:" "名称：" wide=195
+
+dialog ai.manage_workspaces "Manage Workspaces" "管理工作区" runs=workspace.manage wide=201
+  own list "Workspaces" "工作区" high=100
+  row
+    text name "Name" "名称" bare wide=137
+    button add "Add" "添加" icon=Add
+    button delete "Delete" "删除" icon=Trash
+
+dialog ai.new_workspace "New Workspace" "新建工作区" runs=workspace.create wide=255
+  text name "Name:" "名称：" wide=195
+
+dialog ai.new_brush "New Brush" "新建画笔" runs=brush.create wide=191
+  group "Select a new brush type:" "选择新画笔类型："
+    radio type "Type" "类型" bare
+      - calligraphic "Calligraphic Brush" "书法画笔"
+      - scatter "Scatter Brush" "散点画笔"
+      - pattern "Pattern Brush" "图案画笔"
+      - bristle "Bristle Brush" "毛刷画笔"
+      - art "Art Brush" "艺术画笔"
+
+dialog ai.new_swatch_group "New Color Group" "新建色板组" runs=swatch.create_group wide=259
+  text name "Name:" "名称：" wide=98
+  radio from "Create From:" "创建自：" is=artwork
+    - swatches "Selected Swatches" "选定的色板"
+    - artwork "Selected Artwork" "选定的图稿"
+  check global "Convert Process to Global" "将印刷色转换为全局色" deep=1 when=from:artwork
+  check tints "Include Swatches for Tints" "包括用于色调的色板" deep=1 is=on when=from:artwork
+
+dialog ai.spot_colors "Spot Color Options" "专色选项" runs=document.set_spot_colors wide=292
+  group "Spot Colors" "专色"
+    radio values "Values" "数值" bare
+      - lab "Use Lab values specified by the book manufacturer" "使用由厂商指定的 Lab 值"
+      - cmyk "Use CMYK values from the manufacturer's process books" "使用由厂商文档中的 CMYK 值"
+  group "Description" "说明"
+    note "Point at one of them to read what it does." "把指针放在上面可以看到说明。"
+
+dialog ai.swatch_info "Create Swatch Info" "创建色板信息" runs=swatch.create_info wide=447
+  group "Card Contents" "卡片内容"
+    row
+      number width "Width:" "宽度：" 1..16383 in=length decimals=4 is=100 wide=71
+      number height "Height:" "高度：" 1..16383 in=length decimals=4 is=100 wide=71
+      toggle link "Constrain Proportions" "约束比例" icon=Pickwhip is=on
+    row
+      number font_size "Font Size:" "字号：" 0.1..1296 in=pt decimals=2 is=12 wide=71
+      color text_color "Text Color:" "文本颜色："
+    row
+      column
+        check hex "Hex" "十六进制" is=on
+        check hsb "HSB" is=on
+      column
+        check rgb "RGB" is=on
+        check cmyk "CMYK" is=on
+      column
+        check names "Show Color Name" "显示颜色名称" is=on
+        check kinds "Show Ink Type" "显示油墨类型" is=on
+        check background "Show Card Background" "显示卡片背景" is=on
+  group "Layout" "版面"
+    row
+      number rows "Rows:" "行数：" 1..1000 is=1 wide=71
+      number columns "Columns:" "列数：" 1..1000 is=1 wide=71
+    row
+      number row_gap "Gutter Below Rows:" "行下方间距：" 0..16383 in=length decimals=4 is=10 wide=71
+      number column_gap "Gutter Beside Columns:" "列下方间距：" 0..16383 in=length decimals=4 is=10 wide=71
+  button reset "Reset" "重置"
+
+dialog ai.trap "Pathfinder Trap" "路径查找器陷印" runs=art.trap wide=301
+  group "Settings" "设置"
+    number thickness "Thickness:" "粗细：" 0.01..5000 in=pt decimals=2 is=0.25 wide=58
+    number ratio "Height/Width:" "高度/宽度：" 25..400 in=percent is=100 wide=58
+    number tint "Tint Reduction:" "色调减淡：" 0..100 in=percent is=40 wide=58
+  group "Options" "选项"
+    check process "Traps with Process Color" "印刷色陷印"
+    check reverse "Reverse Traps" "反向陷印"
+  button reset "Defaults" "默认值"
+
+dialog ai.flattener_presets "Transparency Flattener Presets" "透明度拼合器预设" runs=presets.set_flattener wide=369
+  own list "Presets" "预设" high=99
+  row
+    button new "New" "新建" icon=Add
+    button edit "Edit" "编辑" icon=Pencil
+    button delete "Delete" "删除" icon=Trash
+    space
+    button import "Import..." "导入..." wide=72
+    button export "Export..." "导出..." wide=72
+  own settings "Preset Settings" "预设设置" high=150
+
+dialog ai.save_flattener_preset "Save Transparency Flattener Preset" "存储透明度拼合器预设" runs=presets.save_flattener wide=235
+  text name "Name:" "名称：" wide=195
+
+dialog ai.perspective_presets "Perspective Grid Presets" "透视网格预设" runs=presets.set_perspective wide=369
+  own list "Presets" "预设" high=99
+  row
+    button new "New" "新建" icon=Add
+    button edit "Edit" "编辑" icon=Pencil
+    button delete "Delete" "删除" icon=Trash
+    space
+    button import "Import..." "导入..." wide=72
+    button export "Export..." "导出..." wide=72
+  own settings "Preset Settings" "预设设置" high=150
+
+dialog ai.placement_options "Placement Options" "置入选项" runs=image.set_placement wide=286
+  choice preserve "Preserve:" "保留：" wide=113
+    - transforms "Transforms" "变换"
+    - fit "Proportions (Fit)" "比例（适合）"
+    - fill "Proportions (Fill)" "比例（填充）"
+    - file "File Dimensions" "文件尺寸"
+    - bounds "Bounds" "边界"
+  row "Alignment:" "对齐方式："
+    own origin "Reference Point" "参考点" high=20 wide=20 when=!preserve:transforms
+  check clip "Clip to Bounding Box" "剪切到定界框" when=preserve:fill|file
+  own shown "How it is placed" "示意" high=95
+  note "What is placed again keeps how it is scaled and turned; its edges can change." "重新置入的文件保留原来的变换，边界可能不同。"
+
+dialog ai.rename_data_set "Rename Data Set" "重命名数据组" runs=variables.rename_set wide=255
+  text name "Name:" "名称：" wide=195
+
+dialog ai.variable_options "Variable Options" "变量选项" runs=variables.set wide=300
+  text name "Name:" "名称："
+  choice type "Type:" "类型："
+    - none "(No Type)" "（无类型）"
+    - visibility "Visibility" "可视性"
+    - text "Text String" "文本字符串"
+    - file "Linked File" "链接的文件"
+    - graph "Graph Data" "图表数据"
+  own about "Description" "说明" high=48
+
+dialog ai.style_options "Graphic Style Options" "图形样式选项" runs=style.set wide=255
+  text name "Style Name:" "样式名称："
+
+dialog ai.color_guide_options "Color Guide Options" "颜色参考选项" runs=panel.set wide=220
+  number steps "Steps:" "步骤：" 3..20 is=4
+  number variation "Variation:" "变量数：" 0..100 in=percent slider is=100
+
+dialog ai.brush.calligraphic "Calligraphic Brush Options" "书法画笔选项" runs=brush.set wide=474
+  text name "Name:" "名称：" wide=414
+  row
+    own shape "Brush Tip" "笔尖方向与形状" high=72 wide=72
+    own preview "Preview" "笔尖预览" high=73 wide=200
+  column
+    row "Angle:" "角度："
+      number angle "Angle" "角度" -180..180 in=angle slider bare wide=52
+      choice angle_by "Angle by" "方式" bare wide=77
+        - fixed "Fixed" "固定"
+        - random "Random" "随机"
+        - pressure "Pressure" "压力"
+        - wheel "Stylus Wheel" "光笔轮"
+        - tilt "Tilt" "倾斜"
+        - bearing "Bearing" "方位"
+        - rotation "Rotation" "旋转"
+      number angle_variation "Variation:" "变量：" 0..180 in=angle wide=77 when=!angle_by:fixed
+    row "Roundness:" "圆度："
+      number roundness "Roundness" "圆度" 0..100 in=percent slider bare wide=52 is=100
+      choice roundness_by "Roundness by" "方式" bare wide=77
+        - fixed "Fixed" "固定"
+        - random "Random" "随机"
+        - pressure "Pressure" "压力"
+        - wheel "Stylus Wheel" "光笔轮"
+        - tilt "Tilt" "倾斜"
+        - bearing "Bearing" "方位"
+        - rotation "Rotation" "旋转"
+      number roundness_variation "Variation:" "变量：" 0..100 in=percent wide=77 when=!roundness_by:fixed
+    row "Size:" "大小："
+      number size "Size" "大小" 0..1296 in=pt slider bare wide=52 is=9 decimals=2
+      choice size_by "Size by" "方式" bare wide=77
+        - fixed "Fixed" "固定"
+        - random "Random" "随机"
+        - pressure "Pressure" "压力"
+        - wheel "Stylus Wheel" "光笔轮"
+        - tilt "Tilt" "倾斜"
+        - bearing "Bearing" "方位"
+        - rotation "Rotation" "旋转"
+      number size_variation "Variation:" "变量：" 0..1296 in=pt wide=77 when=!size_by:fixed
+
+dialog ai.brush.selected "Stroke Options (Calligraphic Brush)" "描边选项（书法画笔）" runs=stroke.set_brush preview wide=474
+  row
+    own shape "Brush Tip" "笔尖方向与形状" high=72 wide=72
+    own preview "Preview" "笔尖预览" high=73 wide=200
+  column
+    row "Angle:" "角度："
+      number angle "Angle" "角度" -180..180 in=angle slider bare wide=52
+      choice angle_by "Angle by" "方式" bare wide=77
+        - fixed "Fixed" "固定"
+        - random "Random" "随机"
+        - pressure "Pressure" "压力"
+        - wheel "Stylus Wheel" "光笔轮"
+        - tilt "Tilt" "倾斜"
+        - bearing "Bearing" "方位"
+        - rotation "Rotation" "旋转"
+      number angle_variation "Variation:" "变量：" 0..180 in=angle wide=77 when=!angle_by:fixed
+    row "Roundness:" "圆度："
+      number roundness "Roundness" "圆度" 0..100 in=percent slider bare wide=52 is=100
+      choice roundness_by "Roundness by" "方式" bare wide=77
+        - fixed "Fixed" "固定"
+        - random "Random" "随机"
+        - pressure "Pressure" "压力"
+        - wheel "Stylus Wheel" "光笔轮"
+        - tilt "Tilt" "倾斜"
+        - bearing "Bearing" "方位"
+        - rotation "Rotation" "旋转"
+      number roundness_variation "Variation:" "变量：" 0..100 in=percent wide=77 when=!roundness_by:fixed
+    row "Size:" "大小："
+      number size "Size" "大小" 0..1296 in=pt slider bare wide=52 is=9 decimals=2
+      choice size_by "Size by" "方式" bare wide=77
+        - fixed "Fixed" "固定"
+        - random "Random" "随机"
+        - pressure "Pressure" "压力"
+        - wheel "Stylus Wheel" "光笔轮"
+        - tilt "Tilt" "倾斜"
+        - bearing "Bearing" "方位"
+        - rotation "Rotation" "旋转"
+      number size_variation "Variation:" "变量：" 0..1296 in=pt wide=77 when=!size_by:fixed
+
+dialog ai.brush.scatter "Scatter Brush Options" "散点画笔选项" runs=brush.set wide=520
+  text name "Name:" "名称：" wide=414
+  row "Size:" "大小："
+    number size "Size" "大小" 1..10000 in=percent slider bare wide=52 is=100
+    choice size_by "Size by" "方式" bare wide=77
+      - fixed "Fixed" "固定"
+      - random "Random" "随机"
+      - pressure "Pressure" "压力"
+    number size_most "Size, most" "大小（最大）" 1..10000 in=percent slider bare wide=52 is=100 when=!size_by:fixed
+  row "Spacing:" "间距："
+    number spacing "Spacing" "间距" 1..10000 in=percent slider bare wide=52 is=100
+    choice spacing_by "Spacing by" "方式" bare wide=77
+      - fixed "Fixed" "固定"
+      - random "Random" "随机"
+      - pressure "Pressure" "压力"
+    number spacing_most "Spacing, most" "间距（最大）" 1..10000 in=percent slider bare wide=52 is=100 when=!spacing_by:fixed
+  row "Scatter:" "分布："
+    number scatter "Scatter" "分布" -1000..1000 in=percent slider bare wide=52 is=0
+    choice scatter_by "Scatter by" "方式" bare wide=77
+      - fixed "Fixed" "固定"
+      - random "Random" "随机"
+      - pressure "Pressure" "压力"
+    number scatter_most "Scatter, most" "分布（最大）" -1000..1000 in=percent slider bare wide=52 is=0 when=!scatter_by:fixed
+  row "Rotation:" "旋转："
+    number rotation "Rotation" "旋转" -360..360 in=angle slider bare wide=52 is=0
+    choice rotation_by "Rotation by" "方式" bare wide=77
+      - fixed "Fixed" "固定"
+      - random "Random" "随机"
+      - pressure "Pressure" "压力"
+    number rotation_most "Rotation, most" "旋转（最大）" -360..360 in=angle slider bare wide=52 is=0 when=!rotation_by:fixed
+  choice relative "Rotation relative to:" "旋转相对于：" wide=103
+    - page "Page" "页面"
+    - path "Path" "路径"
+  row
+    column
+      own preview "Preview" "预览" high=90
+    column
+      group "Colorization" "着色"
+        choice colorize "Method:" "方法："
+          - none "None" "无"
+          - tints "Tints" "色调"
+          - shades "Tints and Shades" "淡色和暗色"
+          - hue "Hue Shift" "色相转换"
+        row "Key Color:" "主色："
+          button pick "Pick a color of the artwork" "从图稿里取色" icon=Eyedropper
+          color key "Key Color" "主色" bare wide=22
+
+dialog ai.brush.art "Art Brush Options" "艺术画笔选项" runs=brush.set wide=560
+  text name "Name:" "名称：" wide=414
+  row "Width:" "宽度："
+    number width "Width" "宽度" 1..10000 in=percent slider bare is=100 wide=52
+    choice width_by "Width by" "方式" bare wide=77
+      - fixed "Fixed" "固定"
+      - pressure "Pressure" "压力"
+      - profile "Width Points/Profile" "宽度点数/配置文件"
+  group "Brush Scale Options" "画笔缩放选项"
+    radio scale "Scale" "缩放" bare is=stretch
+      - proportional "Scale Proportionately" "按比例缩放"
+      - stretch "Stretch to Fit Stroke Length" "伸展以适合描边长度"
+      - guides "Stretch Between Guides" "在参考线之间伸展"
+    row
+      number guide_start "Start:" "起点：" 0..16383 in=length decimals=4 when=scale:guides
+      number guide_end "End:" "终点：" 0..16383 in=length decimals=4 when=scale:guides
+  row
+    column wide=250
+      own preview "Preview" "预览" high=170
+    column
+      icons direction "Direction:" "方向：" is=right
+        - left "Left" "向左" icon=right_to_left
+        - right "Right" "向右" icon=ChevronRight
+        - up "Up" "向上" icon=up
+        - down "Down" "向下" icon=down
+      group "Colorization" "着色"
+        choice colorize "Method:" "方法："
+          - none "None" "无"
+          - tints "Tints" "色调"
+          - shades "Tints and Shades" "淡色和暗色"
+          - hue "Hue Shift" "色相转换"
+        row "Key Color:" "主色："
+          button pick "Pick a color of the artwork" "从图稿里取色" icon=Eyedropper
+          color key "Key Color" "主色" bare wide=22
+      group "Options" "选项"
+        check flip_along "Flip Along" "横向翻转"
+        check flip_across "Flip Across" "纵向翻转"
+        radio overlap "Overlap:" "重叠：" is=adjust
+          - keep "Do not adjust corners and folds" "不调整边角和皱折"
+          - adjust "Adjust corners and folds to prevent overlap" "调整边角和皱折以防止重叠"
+
+dialog ai.brush.bristle "Bristle Brush Options" "毛刷画笔选项" runs=brush.set wide=420
+  text name "Name:" "名称：" wide=300
+  choice shape "Shape:" "形状：" is=round_fan
+    - round_point "Round Point" "圆点"
+    - round_blunt "Round Blunt" "圆钝形"
+    - round_curve "Round Curve" "圆曲线"
+    - round_angle "Round Angle" "圆角"
+    - round_fan "Round Fan" "圆扇形"
+    - flat_point "Flat Point" "平坦点"
+    - flat_blunt "Flat Blunt" "钝角"
+    - flat_curve "Flat Curve" "平曲线"
+    - flat_angle "Flat Angle" "平角"
+    - flat_fan "Flat Fan" "扇形"
+  group "Brush Options" "画笔选项"
+    number size "Size:" "大小：" 1..10 decimals=2 slider is=3
+    number length "Bristle Length:" "毛刷长度：" 25..300 in=percent slider is=100
+    number density "Bristle Density:" "毛刷密度：" 1..100 in=percent slider is=33
+    number thickness "Bristle Thickness:" "毛刷粗细：" 1..100 in=percent slider is=50
+    number opacity "Paint Opacity:" "上色不透明度：" 1..100 in=percent slider is=75
+    number stiffness "Stiffness:" "硬度：" 1..100 in=percent slider is=50
+
+dialog ai.brush.pattern "Pattern Brush Options" "图案画笔选项" runs=brush.set wide=620
+  text name "Name:" "名称：" wide=414
+  row "Scale:" "缩放："
+    number scale "Scale" "缩放" 1..10000 in=percent slider bare is=100 wide=52
+    choice scale_by "Scale by" "方式" bare wide=77
+      - fixed "Fixed" "固定"
+      - random "Random" "随机"
+      - pressure "Pressure" "压力"
+  number spacing "Spacing:" "间距：" 0..10000 in=percent slider wide=52
+  row
+    column wide=372
+      own tiles "Tiles" "图案拼贴" high=96
+      own preview "Preview" "预览" high=90
+    column
+      group "Flip" "翻转"
+        check flip_along "Flip Along" "横向翻转"
+        check flip_across "Flip Across" "纵向翻转"
+      group "Fit" "适合"
+        radio fit "Fit" "适合" bare
+          - stretch "Stretch to fit" "伸展以适合"
+          - space "Add space to fit" "添加间距以适合"
+          - approximate "Approximate path" "近似路径"
+      group "Colorization" "着色"
+        choice colorize "Method:" "方法："
+          - none "None" "无"
+          - tints "Tints" "色调"
+          - shades "Tints and Shades" "淡色和暗色"
+          - hue "Hue Shift" "色相转换"
+        row "Key Color:" "主色："
+          button pick "Pick a color of the artwork" "从图稿里取色" icon=Eyedropper
+          color key "Key Color" "主色" bare wide=22
+
+dialog ai.format_settings "Format Settings" "格式设置" runs=export.set_formats wide=560
+  tabs format
+    tab "PNG"
+      choice kind "Type" "类型" bare
+        - png "PNG"
+        - png8 "PNG 8"
+      choice antialias "Anti-aliasing:" "消除锯齿："
+        - art "Art Optimized (Supersampling)" "优化图稿（超像素取样）"
+        - type "Type Optimized (Hinted)" "优化文字（提示）"
+        - none "None" "无"
+      check interlaced "Interlaced" "交错"
+      choice background "Background:" "背景色："
+        - transparent "Transparent" "透明"
+        - black "Black" "黑色"
+        - white "White" "白色"
+      number colors "Colors:" "颜色：" 2..256 is=256 when=kind:png8
+    tab "JPG"
+      number quality "Quality:" "品质：" 0..100 slider is=100
+      check progressive "Progressive" "连续"
+      check icc "Embed ICC Profile" "嵌入 ICC 配置文件"
+    tab "SVG"
+      choice styling "Styling:" "样式：" is=internal
+        - internal "Internal CSS" "内部 CSS"
+        - inline "Inline Style" "内联样式"
+        - attributes "Presentation Attributes" "演示文稿属性"
+      choice font "Font:" "字体："
+        - svg "SVG" "SVG"
+        - outlines "Convert to Outlines" "转换为轮廓"
+      choice images "Images:" "图像："
+        - preserve "Preserve" "保留"
+        - embed "Embed" "嵌入"
+        - link "Link" "链接"
+      choice ids "Object IDs:" "对象 ID："
+        - layers "Layer Names" "图层名称"
+        - minimal "Minimal" "最小"
+        - unique "Unique" "唯一"
+      number svg_decimals "Decimal:" "小数位数：" 1..7 is=2
+      check minify "Minify" "缩小" is=on
+      check responsive "Responsive" "响应" is=on
+    tab "PDF"
+      choice pdf_preset "Preset:" "预设："
+        - default "[Illustrator Default]" "[Illustrator 默认值]"
+        - quality "[High Quality Print]" "[高质量打印]"
+        - press "[Press Quality]" "[印刷质量]"
+        - smallest "[Smallest File Size]" "[最小文件大小]"
+
+dialog ai.character_style "Character Style Options" "字符样式选项" runs=style.set_character wide=720
+  text name "Style Name:" "样式名称："
+  tabs page wide=150
+    tab "General" "常规"
+      own summary "Style Settings" "样式设置" high=180
+      check preview_style "Preview" "预览"
+    tab "Basic Character Formats" "基本字符格式"
+      choice font "Font Family:" "字体系列："
+      choice font_style "Font Style:" "字体样式："
+      row
+        number size "Size:" "大小：" 0.1..1296 in=pt decimals=2 is=12
+        number leading "Leading:" "行距：" 0.1..5000 in=pt decimals=2 is=14.4
+      row
+        choice kerning "Kerning:" "字偶间距："
+          - auto "Auto" "自动"
+          - optical "Optical" "视觉"
+          - metrics "Metrics - Roman Only" "原始设定 - 仅罗马字"
+          - none "0"
+        number tracking "Tracking:" "字距调整：" -1000..10000
+      row
+        choice case "Case:" "大小写："
+          - normal "Normal" "正常大小写"
+          - all "All Caps" "全部大写字母"
+          - small "Small Caps" "小型大写字母"
+        choice position "Position:" "位置："
+          - normal "Normal" "正常"
+          - super "Superscript" "上标"
+          - sub "Subscript" "下标"
+      check underline "Underline" "下划线"
+      check strike "Strikethrough" "删除线"
+      check vertical_roman "Standard Vertical Roman Alignment" "标准垂直罗马对齐方式" is=on
+    tab "Advanced Character Formats" "高级字符格式"
+      row
+        number scale_h "Horizontal Scale:" "水平缩放：" 1..10000 in=percent is=100
+        number scale_v "Vertical Scale:" "垂直缩放：" 1..10000 in=percent is=100
+      row
+        number baseline "Baseline Shift:" "基线偏移：" -1296..1296 in=pt decimals=2
+        number rotation "Character Rotation:" "字符旋转：" -360..360 in=angle decimals=2
+      number tsume "Tsume:" "比例间距：" 0..100 in=percent
+      choice language "Language:" "语言："
+    tab "Character Color" "字符颜色"
+      row
+        color fill "Fill:" "填色："
+        color stroke "Stroke:" "描边："
+      check overprint_fill "Overprint Fill" "叠印填色"
+      check overprint_stroke "Overprint Stroke" "叠印描边"
+      number stroke_weight "Stroke Weight:" "描边粗细：" 0..1000 in=pt decimals=2 is=1
+    tab "OpenType Features" "OpenType 功能"
+      check liga "Standard Ligatures" "标准连字" is=on
+      check calt "Contextual Alternates" "上下文替代字" is=on
+      check dlig "Discretionary Ligatures" "自由连字"
+      check swsh "Swash" "花饰字"
+      check salt "Stylistic Alternates" "文体替代字"
+      check titl "Titling Alternates" "标题替代字"
+      check ordn "Ordinals" "序数字"
+      check frac "Fractions" "分数字"
+      check metrics "Proportional Metrics" "等比公制字"
+      check kana "H or V Kana" "水平或垂直日文假名"
+      check italics "Roman Italics" "罗马斜体字"
+    tab "Tate-Chu-Yoko" "直排内横排"
+      check tcy "Tate-Chu-Yoko" "直排内横排"
+      number tcy_up "Up/Down:" "上/下：" -1296..1296 in=pt when=tcy
+      number tcy_left "Left/Right:" "左/右：" -1296..1296 in=pt when=tcy
+    tab "Warichu" "分行缩排"
+      check warichu "Warichu" "分行缩排"
+      number warichu_lines "Lines:" "行：" 2..5 is=2 when=warichu
+      number warichu_size "Scale:" "缩放：" 1..100 in=percent is=50 when=warichu
+      number warichu_before "Before Break:" "换行前最少字符：" 1..5 is=2 when=warichu
+      number warichu_after "After Break:" "换行后最少字符：" 1..5 is=2 when=warichu
+
+dialog ai.paragraph_style "Paragraph Style Options" "段落样式选项" runs=style.set_paragraph wide=720
+  text name "Style Name:" "样式名称："
+  tabs page wide=150
+    tab "General" "常规"
+      own summary "Style Settings" "样式设置" high=180
+      check preview_style "Preview" "预览"
+    tab "Basic Character Formats" "基本字符格式"
+      choice font "Font Family:" "字体系列："
+      choice font_style "Font Style:" "字体样式："
+      row
+        number size "Size:" "大小：" 0.1..1296 in=pt decimals=2 is=12
+        number leading "Leading:" "行距：" 0.1..5000 in=pt decimals=2 is=14.4
+      row
+        choice kerning "Kerning:" "字偶间距："
+          - auto "Auto" "自动"
+          - optical "Optical" "视觉"
+          - metrics "Metrics - Roman Only" "原始设定 - 仅罗马字"
+          - none "0"
+        number tracking "Tracking:" "字距调整：" -1000..10000
+      row
+        choice case "Case:" "大小写："
+          - normal "Normal" "正常大小写"
+          - all "All Caps" "全部大写字母"
+          - small "Small Caps" "小型大写字母"
+        choice position "Position:" "位置："
+          - normal "Normal" "正常"
+          - super "Superscript" "上标"
+          - sub "Subscript" "下标"
+      check underline "Underline" "下划线"
+      check strike "Strikethrough" "删除线"
+      check vertical_roman "Standard Vertical Roman Alignment" "标准垂直罗马对齐方式" is=on
+    tab "Advanced Character Formats" "高级字符格式"
+      row
+        number scale_h "Horizontal Scale:" "水平缩放：" 1..10000 in=percent is=100
+        number scale_v "Vertical Scale:" "垂直缩放：" 1..10000 in=percent is=100
+      row
+        number baseline "Baseline Shift:" "基线偏移：" -1296..1296 in=pt decimals=2
+        number rotation "Character Rotation:" "字符旋转：" -360..360 in=angle decimals=2
+      number tsume "Tsume:" "比例间距：" 0..100 in=percent
+      choice language "Language:" "语言："
+    tab "Indents and Spacing" "缩进和间距"
+      choice alignment "Alignment:" "对齐方式："
+        - left "Left" "左"
+        - center "Center" "居中"
+        - right "Right" "右"
+        - justify_left "Justify Last Left" "两端对齐，末行左对齐"
+        - justify_center "Justify Last Centered" "两端对齐，末行居中对齐"
+        - justify_right "Justify Last Right" "两端对齐，末行右对齐"
+        - justify_all "Full Justify" "全部两端对齐"
+      number indent_left "Left Indent:" "左缩进：" -1296..1296 in=length decimals=4
+      number indent_first "First Line Indent:" "首行缩进：" -1296..1296 in=length decimals=4
+      number indent_right "Right Indent:" "右缩进：" -1296..1296 in=length decimals=4
+      number space_before "Space Before:" "段前间距：" -1296..1296 in=length decimals=4
+      number space_after "Space After:" "段后间距：" -1296..1296 in=length decimals=4
+    tab "Tabs" "制表符"
+      own ruler "Tabs" "制表符" high=80
+      number tab_x "X:" "X：" 0..16383 in=length decimals=4
+      text leader "Leader:" "前导符："
+      button clear_tabs "Clear All" "全部清除"
+    tab "Composition" "书写"
+      choice composer "Composer:" "书写器："
+        - cn_single "Adobe Chinese Single-line Composer" "中文单行书写器"
+        - cn_every "Adobe Chinese Every-line Composer" "中文逐行书写器"
+        - single "Adobe Single-line Composer" "单行书写器"
+        - every "Adobe Every-line Composer" "逐行书写器"
+      check hanging "Roman Hanging Punctuation" "罗马式悬挂标点"
+    tab "Hyphenation" "连字"
+      check hyphenate "Hyphenate" "连字"
+      number longer_than "Words Longer Than:" "单词长度超过：" 2..25 is=6 when=hyphenate
+      number after_first "After First:" "断开前：" 1..15 is=2 when=hyphenate
+      number before_last "Before Last:" "断开后：" 1..15 is=2 when=hyphenate
+      number limit "Hyphen Limit:" "连字符限制：" 0..25 when=hyphenate
+      number zone "Hyphenation Zone:" "连字区：" 0..8640 in=length decimals=4 is=36 when=hyphenate
+      check capitalized "Hyphenate Capitalized Words" "连字大写的单词" when=hyphenate
+    tab "Justification" "字距调整"
+      row "Word Spacing:" "单词间距："
+        number word_min "Minimum" "最小值" 0..1000 in=percent is=80 bare
+        number word_is "Desired" "所需值" 0..1000 in=percent is=100 bare
+        number word_max "Maximum" "最大值" 0..1000 in=percent is=133 bare
+      row "Letter Spacing:" "字母间距："
+        number letter_min "Minimum" "最小值" -100..500 in=percent bare
+        number letter_is "Desired" "所需值" -100..500 in=percent bare
+        number letter_max "Maximum" "最大值" -100..500 in=percent bare
+      row "Glyph Scaling:" "字形缩放："
+        number glyph_min "Minimum" "最小值" 50..200 in=percent is=100 bare
+        number glyph_is "Desired" "所需值" 50..200 in=percent is=100 bare
+        number glyph_max "Maximum" "最大值" 50..200 in=percent is=100 bare
+      number auto_leading "Auto Leading:" "自动行距：" 0..500 in=percent is=120
+    tab "Bullets and Numbering" "项目符号和编号"
+      icons list "List Type:" "列表类型："
+        - none "None" "无" icon=no_list
+        - bullets "Bullets" "项目符号" icon=bullets
+        - numbers "Numbers" "编号" icon=numbers
+      own bullet_kinds "Bullets" "项目符号" high=80
+    tab "Character Color" "字符颜色"
+      row
+        color fill "Fill:" "填色："
+        color stroke "Stroke:" "描边："
+      check overprint_fill "Overprint Fill" "叠印填色"
+      check overprint_stroke "Overprint Stroke" "叠印描边"
+      number stroke_weight "Stroke Weight:" "描边粗细：" 0..1000 in=pt decimals=2 is=1
+    tab "OpenType Features" "OpenType 功能"
+      check liga "Standard Ligatures" "标准连字" is=on
+      check calt "Contextual Alternates" "上下文替代字" is=on
+      check dlig "Discretionary Ligatures" "自由连字"
+      check swsh "Swash" "花饰字"
+      check salt "Stylistic Alternates" "文体替代字"
+      check titl "Titling Alternates" "标题替代字"
+      check ordn "Ordinals" "序数字"
+      check frac "Fractions" "分数字"
+      check metrics "Proportional Metrics" "等比公制字"
+      check kana "H or V Kana" "水平或垂直日文假名"
+      check italics "Roman Italics" "罗马斜体字"
+    tab "Tate-Chu-Yoko" "直排内横排"
+      check tcy "Tate-Chu-Yoko" "直排内横排"
+      number tcy_up "Up/Down:" "上/下：" -1296..1296 in=pt when=tcy
+      number tcy_left "Left/Right:" "左/右：" -1296..1296 in=pt when=tcy
+    tab "Warichu" "分行缩排"
+      check warichu "Warichu" "分行缩排"
+      number warichu_lines "Lines:" "行：" 2..5 is=2 when=warichu
+      number warichu_size "Scale:" "缩放：" 1..100 in=percent is=50 when=warichu
+      number warichu_before "Before Break:" "换行前最少字符：" 1..5 is=2 when=warichu
+      number warichu_after "After Break:" "换行后最少字符：" 1..5 is=2 when=warichu
+    tab "Kinsoku" "中文排版"
+      choice kinsoku_set "Kinsoku Set:" "避头尾集："
+        - none "None" "无"
+        - hard "Hard" "严格"
+        - soft "Soft" "宽松"
+      choice kinsoku_type "Kinsoku Type:" "避头尾类型："
+        - in "Push In First" "先推入"
+        - out "Push Out First" "先推出"
+        - only_out "Push Out Only" "只推出"
+      choice mojikumi "Mojikumi:" "标点挤压集："
+        - none "None" "无"
+      choice leading_type "Leading Type:" "行距类型：" is=bottom
+        - top "Top-to-top Leading" "顶到顶行距"
+        - bottom "Bottom-to-bottom Leading" "底到底行距"

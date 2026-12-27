@@ -35,7 +35,7 @@ dialog ai.offset_path "Offset Path" "偏移路径" runs=art.offset_path preview 
 | `row "Position:" "位置："` | 并排 |
 | `column wide=` | 分栏，挨着写的几个并排 |
 | `group "标题"`、`fold "标题"` | 带框的一组；能收起来的一组（加 `closed`：一开始是收着的） |
-| `tabs 编号` 里面 `tab "名字"` | 分页 |
+| `tabs 编号` 里面 `tab "名字"` | 分页；写了 `wide=150` 就竖着排在左边（首选项）。竖着排时 `tab` 可以写 `check=编号`，名字前面多一个勾（图层样式里开关效果），`is=on` 是一开始开着 |
 | `menu` | 面板右上角的菜单，里面写 `item`、`line`、`menu`。`item` 写了 `opens=窗口` 就能打开那个窗口，不用等功能做好 |
 
 **控件**
@@ -44,12 +44,14 @@ dialog ai.offset_path "Offset Path" "偏移路径" runs=art.offset_path preview 
 |---|---|
 | `number` | 数。`0..100` 范围（可以只写一头）；`in=` 单位：`length`（按文档的单位显示，能打 `10 mm`）、`percent`、`angle`、`px`、`pt`、`ppi`、`seconds`；`decimals=` 最多几位小数；`by=` 拖一个点变多少；`slider` 左边带滑块；里面写 `- 12` 就多一个预设菜单 |
 | `check`、`toggle icon=` | 开关：带字的，带图标的 |
-| `choice`、`radio`、`icons` | 几个里面选一个：菜单、圆点、图标。里面一行一个：`- round "Round" "圆角" icon=`，`line` 是分隔线 |
+| `choice`、`radio`、`icons` | 几个里面选一个：菜单、圆点、图标。里面一行一个：`- round "Round" "圆角" icon=`，`line` 是分隔线。`radio` 加 `down`：一行一个往下排，不写就并排 |
 | `color`、`text`、`button` | 颜色、文字、按钮（可以带 `icon=`）。对话框里的按钮加 `ends`：等于另一个“确定”，命令多收到一个“编号 = true”，例如“复制”；编号写 `reset` 的那个是公用的：全部回到表里的初值 |
 | `note`、`line`、`space` | 一段说明、一条线、一段空 |
 | `own high=` | 表里写不了的（列表、预览、曲线），由各包自己画；没画之前是一块写着名字的灰 |
 
-谁都能加：`is=` 一开始的值；`wide=` 宽度；`deep=1` 往右缩一级（从属于上面那项）；`bare` 名字不画出来，只给读屏和悬停用；`when=joins:miter` 只在那时能用，否则变灰；几个值写成 `joins:miter|round`；`when=dashed` 那个开着时，`when=!dashed` 关着时。`shown=` 写法一样，不是那时就不画出来。
+谁都能加：`is=` 一开始的值；`wide=` 宽度；`deep=1` 往右缩一级（从属于上面那项）；`bare` 名字不画出来，只给读屏和悬停用；`when=joins:miter` 只在那时能用，否则变灰；几个值写成 `joins:miter|round`；`when=dashed` 那个开着时，`when=!dashed` 关着时。`shown=` 写法一样，不是那时就不画出来；菜单里的 `item` 也能写，菜单栏里的不能（那里的行一直都在，名字要变就在 `register` 里用 `label_when`）。
+
+颜色的初值写 `is=#A0A0A0`，八位的后两位是不透明度。哪个 `键=值` 里有空格，就把值放进引号：`is="Untitled 01"`。
 
 写错了，测试会报文件名和行号。
 
@@ -76,7 +78,7 @@ menubar ai.menus "Menu Bar" "菜单栏"
 - 没人处理的菜单项自动变灰（`MenuItemSpec::needs_handler`），所以原软件的菜单可以一次写全。
 - 代码里建一个 `Menus`：`register` 登记菜单，`bindings` 给快捷键表，`check` 在测试里查打不开的窗口和重复的键。
 
-**工具栏**：在一个 `panel` 里写 `slot`，每个 `slot` 是一格，里面的 `tool` 是藏在同一格后面的几个工具。面板多宽就排几列。
+**工具栏**：在一个 `panel` 里写 `slot`，每个 `slot` 是一格，里面的 `tool` 是藏在同一格后面的几个工具。面板多宽就排几列。`panel` 那行写 `cell=32`，每格就是 32 点见方，只够一列时居中；不写是 30 × 24，从左边起。
 
 ```
 panel ai.tools "Tools" "工具"

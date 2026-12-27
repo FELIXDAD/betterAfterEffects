@@ -10,11 +10,14 @@
 //! draw. How paths are painted: [`look`].
 
 pub(crate) mod drawing;
+mod engine;
 mod image;
 mod look;
 pub(crate) mod mesh;
+mod moved;
 mod parts;
 pub(crate) mod pattern;
+pub(crate) mod save;
 mod style;
 mod text;
 mod write;

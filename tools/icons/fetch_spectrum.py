@@ -67,6 +67,11 @@ WORKFLOW = [
     "InfoOutline", "Settings", "Add",
     # The Curves effect's curve and pencil tools.
     "GraphTrend", "Draw",
+    # Tools of the drawing and photo packs.
+    "AnchorSelect", "MagicWand", "Line", "Edit", "Cut", "FlipHorizontal", "Resize", "ColorFill",
+    "Perspective", "Gradient", "Measure", "Artboard", "Slice", "RotateCCW", "PageRule", "Light", "Shapes",
+    "GraphBarVertical", "GraphBarVerticalStacked", "GraphBarHorizontal", "GraphBarHorizontalStacked",
+    "GraphArea", "GraphScatter", "GraphPie",
 ]
 # Large art (the empty Composition panel's buttons, the Home screen's line art): the 24 px set (dist/24), whose
 # strokes are thinner for their size.

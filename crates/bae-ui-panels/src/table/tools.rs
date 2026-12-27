@@ -41,13 +41,24 @@ struct Slot {
 impl Draw<'_, '_> {
     /// As many beside each other as there is room for.
     pub(super) fn slots(&mut self, ui: &mut Ui, slots: &[Part]) {
-        let across = ((ui.available_width() / CELL.x) as usize).clamp(1, slots.len());
+        // (Around the plate of a tool there is more room where the table says how much.)
+        let (cell, around) = match self.window.cell {
+            0.0 => (CELL, 1.0),
+            side => (Vec2::splat(side), side * 0.115),
+        };
+        let room = ui.available_width();
+        let across = ((room / cell.x) as usize).clamp(1, slots.len());
         let down = slots.len().div_ceil(across);
-        let size = vec2(across as f32 * CELL.x, down as f32 * CELL.y);
+        let size = vec2(across as f32 * cell.x, down as f32 * cell.y);
         let (all, _) = ui.allocate_exact_size(size, Sense::hover());
+        let middle = match across {
+            1 if self.window.cell > 0.0 => ((room - cell.x) / 2.0).max(0.0),
+            _ => 0.0,
+        };
+        let all = all.translate(vec2(middle, 0.0));
         for (i, slot) in slots.iter().enumerate() {
-            let at = vec2((i % across) as f32, (i / across) as f32) * CELL;
-            let rect = Rect::from_min_size(all.min + at, CELL).shrink(1.0);
+            let at = vec2((i % across) as f32, (i / across) as f32) * cell;
+            let rect = Rect::from_min_size(all.min + at, cell).shrink(around);
             if !slot.parts.is_empty() {
                 self.slot(ui, rect, &slot.parts);
             }

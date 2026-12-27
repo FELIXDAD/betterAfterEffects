@@ -21,6 +21,7 @@ TESTS = [
     ("use_mouse", "eyes", 15, ["--often"]),
     ("fetch_ahead", "eyes", 5, []),
     ("saved_art", "eyes", 15, []),
+    ("quiet_scripts", "eyes", 10, []),
 ]
 
 

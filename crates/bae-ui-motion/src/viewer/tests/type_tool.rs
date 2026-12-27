@@ -1323,3 +1323,171 @@ fn the_font_size_takes_the_keyboard_from_text_being_edited() {
     }
     assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
+
+fn pressed(key: Key, modifiers: Modifiers) -> Event {
+    Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers,
+    }
+}
+
+/// The input method's window is at the caret: after the last character, on the
+/// line it is on, and beside a column of vertical text, whatever the zoom.
+#[test]
+fn the_input_method_is_at_the_caret() {
+    let mut h = H::new();
+    h.fonts();
+    h.tools().lock().set(Tool::TypeHorizontal);
+    let start = h.screen(100.0, 200.0);
+    h.click(100.0, 200.0, Modifiers::NONE);
+    let at = |h: &mut H, events: Vec<Event>| {
+        h.type_text(events);
+        h.frame(Vec::new(), Modifiers::NONE);
+        h.ime.expect("text is being typed")
+    };
+    let none = at(&mut h, Vec::new());
+    assert!(
+        (none.center().x - start.x).abs() < 3.0,
+        "{none:?} {start:?}"
+    );
+    assert!(none.contains(start), "{none:?} {start:?}");
+    let one = at(&mut h, vec![Event::Text("HHHH".into())]);
+    assert!(one.left() > none.left() + 20.0, "{one:?} {none:?}");
+    assert!((one.top() - none.top()).abs() < 12.0, "{one:?} {none:?}");
+    let two = at(&mut h, vec![pressed(Key::Enter, Modifiers::NONE)]);
+    assert!(two.top() > one.top() + 10.0, "{two:?} {one:?}");
+    assert!((two.center().x - start.x).abs() < 3.0, "{two:?} {start:?}");
+    let up = at(&mut h, vec![pressed(Key::ArrowUp, Modifiers::NONE)]);
+    assert!((up.top() - one.top()).abs() < 1.0, "{up:?} {one:?}");
+    h.escape();
+
+    // Vertical: the caret lies across the column, and the next one is to the left.
+    h.tools().lock().set(Tool::TypeVertical);
+    let start = h.screen(300.0, 60.0);
+    h.click(300.0, 60.0, Modifiers::NONE);
+    let one = at(&mut h, vec![Event::Text("HHHH".into())]);
+    assert!(one.width() > one.height(), "{one:?}");
+    assert!(one.top() > start.y + 20.0, "{one:?} {start:?}");
+    let two = at(&mut h, vec![Event::Text("\nHH".into())]);
+    assert!(two.right() < one.right() - 10.0, "{two:?} {one:?}");
+    let right = at(&mut h, vec![pressed(Key::ArrowRight, Modifiers::NONE)]);
+    assert!((right.left() - one.left()).abs() < 1.0, "{right:?} {one:?}");
+}
+
+/// What is on the screen while text is typed and selected in several ways, for
+/// comparing two versions.
+#[test]
+#[ignore = "prints"]
+fn what_is_seen_while_typing() {
+    let mut h = H::new();
+    h.fonts();
+    let say = |h: &H, what: &str| {
+        println!("SEEN {what}: {:?}", h.ime);
+        for shape in &h.shapes {
+            match &shape.shape {
+                egui::Shape::LineSegment { points, stroke } => {
+                    println!("SEEN   line {points:?} {stroke:?}");
+                }
+                egui::Shape::Path(p) if p.closed => {
+                    println!("SEEN   shape {:?} {:?}", p.points, p.fill);
+                }
+                _ => {}
+            }
+        }
+    };
+    let box_text =
+        "The quick brown fox jumps over the lazy dog, \"twice\".\nSecond (paragraph) here\n\nLast";
+    for (tool, boxed) in [
+        (Tool::TypeHorizontal, false),
+        (Tool::TypeHorizontal, true),
+        (Tool::TypeVertical, false),
+        (Tool::TypeVertical, true),
+    ] {
+        h.tools().lock().set(tool);
+        match boxed {
+            true => h.drag((60.0, 40.0), (420.0, 260.0), Modifiers::NONE),
+            false => h.click(200.0, 80.0, Modifiers::NONE),
+        };
+        say(&h, &format!("{tool:?} {boxed}"));
+        for part in box_text.split_inclusive(' ') {
+            h.type_text(vec![Event::Text(part.into())]);
+        }
+        let keys = |h: &mut H, key: Key, modifiers: Modifiers| {
+            h.frame(vec![pressed(key, modifiers)], modifiers);
+            h.frame(Vec::new(), Modifiers::NONE);
+            say(h, &format!("{key:?} {modifiers:?}"));
+        };
+        for key in [
+            Key::ArrowUp,
+            Key::ArrowUp,
+            Key::ArrowLeft,
+            Key::Home,
+            Key::ArrowDown,
+            Key::End,
+            Key::ArrowRight,
+            Key::ArrowUp,
+        ] {
+            keys(&mut h, key, Modifiers::NONE);
+            keys(&mut h, key, Modifiers::SHIFT);
+        }
+        keys(
+            &mut h,
+            Key::ArrowLeft,
+            Modifiers::MAC_CMD | Modifiers::COMMAND,
+        );
+        for (x, y) in [(210.0, 70.0), (230.0, 120.0), (100.0, 90.0)] {
+            for _ in 0..5 {
+                h.click(x, y, Modifiers::NONE);
+                say(&h, &format!("click {x} {y}"));
+            }
+            h.click(x + 60.0, y + 20.0, Modifiers::SHIFT);
+            say(&h, "shift click");
+            h.drag((x, y), (x + 90.0, y + 40.0), Modifiers::NONE);
+            say(&h, "drag");
+        }
+        h.type_text(vec![Event::Text("X".into())]);
+        say(&h, "over it");
+        let r = h.commit_text();
+        println!("SEEN {:?}", r.invocations);
+    }
+}
+
+/// A frame of the viewer while long text is typed: 5000 characters.
+#[test]
+#[ignore = "measures"]
+fn how_long_a_frame_of_long_text_takes() {
+    let mut h = H::new();
+    h.fonts();
+    h.tools().lock().set(Tool::TypeHorizontal);
+    h.click(20.0, 20.0, Modifiers::NONE);
+    let line = "The quick brown fox jumps over the lazy dog, 12345.\n";
+    h.type_text(vec![Event::Text(line.repeat(96))]);
+    for _ in 0..20 {
+        h.frame(Vec::new(), Modifiers::NONE);
+    }
+    for (what, event) in [
+        ("nothing is pressed", None),
+        ("a letter", Some(Event::Text("a".into()))),
+        ("an arrow up", Some(pressed(Key::ArrowUp, Modifiers::NONE))),
+        (
+            "Shift and an arrow up",
+            Some(pressed(Key::ArrowUp, Modifiers::SHIFT)),
+        ),
+    ] {
+        let mut times: Vec<_> = (0..60)
+            .map(|_| {
+                let begin = std::time::Instant::now();
+                h.frame(event.iter().cloned().collect(), Modifiers::NONE);
+                begin.elapsed()
+            })
+            .collect();
+        times.sort();
+        println!(
+            "TOOK {what}: {:.2?} in the middle, {:.2?} at most",
+            times[30], times[59]
+        );
+    }
+}

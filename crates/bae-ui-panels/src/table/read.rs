@@ -15,6 +15,8 @@ pub type Drawings = HashMap<&'static str, Arc<Drawing>>;
 enum Word {
     Name(&'static str),
     Plain(&'static str),
+    /// `key="with spaces"`.
+    Pair(&'static str, &'static str),
 }
 
 #[derive(Clone)]
@@ -111,6 +113,13 @@ fn words(line: &'static str) -> Result<Vec<Word>> {
             rest = quoted[end + 1..].trim_start();
         } else {
             let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+            if let Some((key, _)) = rest[..end].split_once("=\"") {
+                let quoted = &rest[key.len() + 2..];
+                let end = quoted.find('"').ok_or("a quote does not end")?;
+                out.push(Word::Pair(key, &quoted[..end]));
+                rest = quoted[end + 1..].trim_start();
+                continue;
+            }
             out.push(Word::Plain(&rest[..end]));
             rest = rest[end..].trim_start();
         }
@@ -131,6 +140,7 @@ fn read_line(at: usize, text: &'static str) -> Result<Line> {
     for word in words(text)? {
         match word {
             Word::Name(name) => line.names.push(name),
+            Word::Pair(key, value) => line.more.push((key, value)),
             Word::Plain(word) if line.kind.is_empty() => line.kind = word,
             Word::Plain(word) => match (word.split_once('='), word.split_once("..")) {
                 (Some(pair), _) => line.more.push(pair),
@@ -141,6 +151,21 @@ fn read_line(at: usize, text: &'static str) -> Result<Line> {
         }
     }
     Ok(line)
+}
+
+/// `#A0A0A0`, or with the opacity after it `#A0A0A080`.
+fn color(text: &str) -> Result<[f64; 4]> {
+    let no = || format!("`{text}` is not a color, like #A0A0A0");
+    let digits = text.strip_prefix('#').ok_or_else(no)?;
+    if !matches!(digits.len(), 6 | 8) || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(no());
+    }
+    let mut out = [1.0; 4];
+    for (i, v) in out.iter_mut().enumerate().take(digits.len() / 2) {
+        let one = u8::from_str_radix(&digits[2 * i..2 * i + 2], 16);
+        *v = f64::from(one.map_err(|_| no())?) / 255.0;
+    }
+    Ok(out)
 }
 
 /// An end of a range: nothing is no end.
@@ -205,6 +230,10 @@ fn window(line: &Line, inside: &[Line], drawn: &Drawings) -> At<Window> {
     let runs = line.take("runs");
     let preview = line.flag("preview");
     let wide = line.number("wide").map_err(at)?.unwrap_or(0.0) as f32;
+    let cell = match place {
+        Place::Panel => line.number("cell").map_err(at)?.unwrap_or(0.0) as f32,
+        _ => 0.0,
+    };
     let title = line.names().map_err(at)?;
     line.done().map_err(at)?;
     if line.id.is_empty() || title.is_empty() {
@@ -217,6 +246,7 @@ fn window(line: &Line, inside: &[Line], drawn: &Drawings) -> At<Window> {
         runs,
         preview,
         wide,
+        cell,
         parts: parts(inside, drawn)?,
     };
     let mut wrong = None;
@@ -228,6 +258,9 @@ fn window(line: &Line, inside: &[Line], drawn: &Drawings) -> At<Window> {
         }
         for when in part.when.into_iter().chain(part.shown) {
             wrong = wrong.take().or_else(|| never(&window, part, when));
+        }
+        if part.shown.is_some() && window.place == Place::Menus {
+            wrong = Some(format!("`{}` is always in the menu bar", part.id));
         }
     });
     wrong.map_or(Ok(window), |e| Err(at(e)))
@@ -274,6 +307,10 @@ fn part(line: &Line, inside: &[Line], drawn: &Drawings) -> At<Part> {
     let number = line.at;
     let at = |e: String| (number, e);
     let mut line = line.clone();
+    if line.kind == "tab" {
+        // (With a check before its name it is that check too.)
+        line.id = line.take("check").unwrap_or_default();
+    }
     let is = line.take("is");
     let kind = match line.kind {
         "row" => Kind::Row,
@@ -330,6 +367,7 @@ fn part(line: &Line, inside: &[Line], drawn: &Drawings) -> At<Part> {
         _ => Runs::default(),
     };
     let bare = line.flag("bare");
+    let down = kind == Kind::Radio && line.flag("down");
     let ends = kind == Kind::Button && line.flag("ends");
     let name = line.names().map_err(at)?;
     line.done().map_err(at)?;
@@ -337,7 +375,11 @@ fn part(line: &Line, inside: &[Line], drawn: &Drawings) -> At<Part> {
         return Err(at(format!("`{}` has no range", line.kind)));
     }
     let parts = parts(inside, drawn)?;
-    let is = value(kind, is, &parts).map_err(at)?;
+    let is = match kind {
+        Kind::Tab if !line.id.is_empty() => value(Kind::Check, is, &parts),
+        _ => value(kind, is, &parts),
+    };
+    let is = is.map_err(at)?;
     let needs_id = !matches!(
         kind,
         Kind::Row
@@ -370,6 +412,7 @@ fn part(line: &Line, inside: &[Line], drawn: &Drawings) -> At<Part> {
         id: line.id,
         name,
         bare,
+        down,
         ends,
         sorted,
         when,
@@ -411,7 +454,7 @@ fn value(kind: Kind, is: Option<&str>, options: &[Part]) -> Result<Option<Value>
             Value::Text(first.to_owned())
         }
         Kind::Text => Value::Text(is.unwrap_or_default().to_owned()),
-        Kind::Color => Value::Color([0.0, 0.0, 0.0, 1.0]),
+        Kind::Color => Value::Color(is.map_or(Ok([0.0, 0.0, 0.0, 1.0]), color)?),
         _ if is.is_some() => return Err("it has no value".into()),
         _ => return Ok(None),
     }))

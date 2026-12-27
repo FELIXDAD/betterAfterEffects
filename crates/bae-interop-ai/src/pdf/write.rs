@@ -22,18 +22,23 @@ const PIECE: usize = 65_536;
 
 /// `doc` as a PDF that Illustrator opens as its own.
 pub fn write_pdf(doc: &AiDocument) -> Vec<u8> {
-    write(doc, true)
+    write(doc, Some(&write_native(doc)))
+}
+
+/// The same with `own`, Illustrator's own data of what `doc` shows to everybody else.
+pub(crate) fn write_pdf_with(doc: &AiDocument, own: &[u8]) -> Vec<u8> {
+    write(doc, Some(own))
 }
 
 /// The same without what only Illustrator reads: beside its own data on the clipboard.
 pub fn write_plain_pdf(doc: &AiDocument) -> Vec<u8> {
-    write(doc, false)
+    write(doc, None)
 }
 
-fn write(doc: &AiDocument, own: bool) -> Vec<u8> {
+fn write(doc: &AiDocument, own: Option<&[u8]>) -> Vec<u8> {
     let mut file = File::default();
     let [catalog, pages, resources] = [file.next(), file.next(), file.next()];
-    let native = own.then(|| native_data(&mut file, doc)).flatten();
+    let native = own.and_then(|data| native_data(&mut file, data));
     let mut groups = Vec::new();
     let mut kids = Vec::new();
     let mut resources_of = Resources::default();
@@ -110,13 +115,12 @@ fn write(doc: &AiDocument, own: bool) -> Vec<u8> {
 const DATE: &str = "D:20000101000000Z";
 
 /// Illustrator's own data as it keeps them in a PDF.
-fn native_data(file: &mut File, doc: &AiDocument) -> Option<usize> {
-    let data = write_native(doc);
-    let mark = b"%%EndComments\r";
-    let head = data.windows(mark.len()).position(|w| w == mark)? + mark.len();
+fn native_data(file: &mut File, data: &[u8]) -> Option<usize> {
+    let mark = b"%%EndComments";
+    let head = data.windows(mark.len()).position(|w| w == mark)? + mark.len() + 1;
     let meta = file.stream("", &data[..head]);
     let mut packed = b"%AI12_CompressedData".to_vec();
-    packed.extend(deflated(&data));
+    packed.extend(deflated(data));
     let mut parts = String::new();
     let mut count = 0;
     for part in packed.chunks(PIECE) {
