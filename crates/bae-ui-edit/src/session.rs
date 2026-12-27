@@ -279,6 +279,8 @@ pub struct EditSession {
     pub(crate) scrub: Option<Scrub>,
     /// Clips that were cut or copied.
     pub(crate) copied: Vec<bae_edit::Copied>,
+    /// The clips there were before others were pasted, from when to when: those are selected.
+    pasted: Option<(HashSet<PrimPath>, Time, Time)>,
     /// The sequences there were before the user asked for a new one: that is shown.
     pub(crate) before: Option<HashSet<PrimPath>>,
     /// How the source goes into the sequence once the user has said how it fits (Fit Clip).
@@ -324,6 +326,7 @@ impl Default for EditSession {
             effects: Vec::new(),
             scrub: None,
             copied: Vec::new(),
+            pasted: None,
             before: None,
             fits: None,
             tool: Tool::default(),
@@ -389,6 +392,15 @@ impl EditSession {
                 }
             }
             if let Some(t) = self.timelines.get(&active) {
+                if let Some((before, from, to)) = self.pasted.take() {
+                    let new = t.clips().map(|(_, c)| c);
+                    let new = new.filter(|c| c.place.start() >= from && c.place.end() <= to);
+                    let new = new.map(|c| c.path.clone()).filter(|c| !before.contains(c));
+                    let new: HashSet<_> = new.collect();
+                    if !new.is_empty() {
+                        self.selected = new;
+                    }
+                }
                 self.selected.retain(|c| t.clip(c).is_some());
                 self.marked.retain(|m| stage.prim(m).is_some());
                 let there = |p: &Points| p.ends.iter().all(|(c, _)| t.clip(c).is_some());
@@ -399,6 +411,13 @@ impl EditSession {
     }
 
     /// Brings a sequence to the front.
+    /// Clips are being pasted there: they are what is selected afterwards.
+    pub(crate) fn pasted(&mut self, from: Time, to: Time) {
+        let all = self.timeline().into_iter().flat_map(|t| t.clips());
+        let all = all.map(|(_, c)| c.path.clone()).collect();
+        self.pasted = Some((all, from, to));
+    }
+
     /// A new sequence is asked for: it is shown when it is there.
     pub(crate) fn awaits(&mut self, stage: &Stage) {
         self.before = Some(
@@ -647,13 +666,14 @@ impl EditSession {
         }
     }
 
-    /// The clips on the targeted tracks; `every`: on all of them.
+    /// The clips on the targeted tracks; `every`, or where none is targeted: on all of them
+    /// (PR-TIMELINE-110 to 112).
     pub fn aimed(&self, every: bool) -> Option<impl Iterator<Item = (usize, &query::Clip)>> {
         let t = self.timeline()?;
         let view = self.views.get(self.active.as_ref()?);
-        let on = move |track: &TrackInfo| {
-            every || view.map_or_else(|| at_first(track), |v| v.targeted(track))
-        };
+        let own = move |t: &TrackInfo| view.map_or_else(|| at_first(t), |v| v.targeted(t));
+        let every = every || !t.tracks.iter().any(|t| own(&t.info));
+        let on = move |track: &TrackInfo| every || own(track);
         Some(t.clips().filter(move |(i, _)| on(&t.tracks[*i].info)))
     }
 

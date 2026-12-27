@@ -38,9 +38,11 @@ impl Scale {
 pub(crate) const ROW: f32 = 41.0;
 /// Between the picture and the sound.
 pub(crate) const MIDDLE: f32 = 5.0;
-/// No track is less or more.
-const LOW: f32 = 16.0;
-const HIGH: f32 = 600.0;
+/// No track is less or more, and how high all are when all are made larger (measured,
+/// PR-TIMELINE-042 to 044).
+pub(crate) const LOW: f32 = 17.0;
+pub(crate) const HIGH: f32 = 476.0;
+pub(crate) const LARGE: f32 = 65.0;
 
 /// A track on the screen.
 #[derive(Clone, Copy, Debug)]

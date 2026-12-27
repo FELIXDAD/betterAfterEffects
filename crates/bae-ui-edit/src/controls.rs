@@ -271,7 +271,12 @@ impl Side<'_> {
                 let at = all.clone().position(|b| is(&b)).unwrap_or(0);
                 Some(Value::Int(at as i64 + 1))
             }
-            (LEVEL, Some(Value::Float(db))) => Some(Value::Float(db.max(SILENT))),
+            (LEVEL, Some(Value::Float(db))) => {
+                // (Between keyframes it goes as it is heard.)
+                let view = stage.prim(prim);
+                let heard = view.and_then(|v| bae_media::mix::level_at(&v, attr, own));
+                Some(Value::Float(heard.unwrap_or(db).max(SILENT)))
+            }
             (_, value) => value,
         }
     }

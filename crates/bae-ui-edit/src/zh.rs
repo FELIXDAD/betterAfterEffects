@@ -49,6 +49,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Clip Settings", "剪辑设置"),
     ("Reveal in Project", "在项目中显示"),
     ("Not made yet", "还没做"),
+    (
+        "There is too little of the sources beyond the cut: frames of them are shown again.",
+        "切点以外的素材不够长，过渡里会重复已有的画面。",
+    ),
     ("Before First Track", "第一条轨道之前"),
     ("After {}", "{} 之后"),
     ("All Empty Tracks", "全部空轨道"),

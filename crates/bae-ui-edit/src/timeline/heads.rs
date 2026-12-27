@@ -12,7 +12,7 @@ use egui::{Align, Align2, Id, Key, Rect, Sense, Stroke, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 use super::TimelinePanel;
-use super::scale::{ROW, Row, Rows};
+use super::scale::{HIGH, LOW, ROW, Row, Rows};
 use crate::actions;
 use crate::face;
 use crate::habits::{Face, Habits};
@@ -483,7 +483,7 @@ fn border(ui: &Ui, view: &mut View, (row, rect): (&Row, Rect), path: &PrimPath) 
         let by = if row.half == 0 { -by } else { by };
         let zoom = view.zoom[row.half];
         let high = view.high.entry(path.clone()).or_insert(ROW);
-        *high = (*high + by / zoom).clamp(16.0 / zoom, 400.0 / zoom);
+        *high = (*high + by / zoom).clamp(LOW / zoom, HIGH / zoom);
     }
 }
 

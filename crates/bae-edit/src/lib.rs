@@ -14,6 +14,7 @@
 pub mod commands;
 mod draft;
 mod edits;
+pub mod level;
 mod paste;
 pub mod place;
 pub mod query;

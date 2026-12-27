@@ -17,7 +17,7 @@ use crate::habits::Habits;
 use crate::markers;
 use crate::project;
 use crate::session::{Deck, EditSession, SharedEdit, Tool};
-use crate::timeline::{fit, zoom};
+use crate::timeline::{HIGH, LARGE, LOW, ROW, fit, zoom};
 
 pub(crate) const TOOL: &str = "edit.tool";
 pub(crate) const GO: &str = "edit.go";
@@ -341,6 +341,7 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 "mode": if insert { "insert" } else { "overwrite" },
             });
             cx.invoke_with("clip.paste", params);
+            session.pasted(at, at + long);
             session.go_to(at + long);
         }
         ENABLE => {
@@ -356,19 +357,19 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             cx.invoke_with("attr.set_many", json!({ "edits": edits }));
         }
         ADD_EDIT => {
-            // Of what is selected, else on the tracks that are targeted.
+            // Of what is selected, else on the tracks that are targeted, and there alone; where
+            // none is, on all of them (PR-TIMELINE-036, 109 and 117).
             let at = session.playhead();
-            let mut params = json!({"sequence": sequence, "at": at, "linked": linked});
+            let mut params = json!({"sequence": sequence, "at": at, "linked": false});
             let every = action.params.get("all").and_then(Value::as_bool);
             if every != Some(true) {
                 let tracks: BTreeSet<_> = match chosen.is_empty() {
                     true => session.targets().into_iter().collect(),
                     false => chosen.iter().filter_map(|c| c.parent()).collect(),
                 };
-                if tracks.is_empty() {
-                    return true;
+                if !tracks.is_empty() {
+                    params["tracks"] = json!(tracks);
                 }
-                params["tracks"] = json!(tracks);
             }
             cx.invoke_with("clip.razor", params);
         }
@@ -443,14 +444,14 @@ fn tracks(session: &mut EditSession, what: &str, half: Option<usize>, by: i64) {
                 patch.off = !on;
             }
         }
+        // All of them, each as high as the others.
+        _ if half.is_none() => {
+            view.high.clear();
+            view.zoom = [if by > 0 { LARGE } else { LOW } / ROW; 2];
+        }
         _ => {
-            for (i, zoom) in view.zoom.iter_mut().enumerate() {
-                *zoom = match half {
-                    Some(half) if half != i => *zoom,
-                    Some(_) => (*zoom * 1.25_f32.powi(by as i32)).clamp(0.4, 12.0),
-                    None if by > 0 => 2.5,
-                    None => 0.6,
-                };
+            for zoom in half.and_then(|half| view.zoom.get_mut(half)) {
+                *zoom = (*zoom * 1.25_f32.powi(by as i32)).clamp(LOW / ROW, HIGH / ROW);
             }
         }
     }

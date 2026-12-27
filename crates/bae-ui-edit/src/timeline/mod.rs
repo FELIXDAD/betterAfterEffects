@@ -32,6 +32,7 @@ use crate::session::{EditSession, Points, SharedEdit, Tool, View};
 use crate::windows::{self, State};
 use drag::{Drag, Grip, Held};
 use heads::HEADS;
+pub(crate) use scale::{HIGH, LARGE, LOW, ROW};
 use scale::{Row, Rows, Scale};
 
 /// From the upper edge: the middle of the timecode and of the switches, where the ruler
