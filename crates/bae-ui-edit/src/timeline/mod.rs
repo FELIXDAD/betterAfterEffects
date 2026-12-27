@@ -14,18 +14,19 @@ use std::sync::Arc;
 
 use bae_edit::query::{Clip, TrackKind};
 use bae_edit::{Guest, Timeline, nearest_frame};
-use bae_model::{PrimPath, PrimType, Time};
+use bae_model::{PrimPath, PrimType, Stage, Time};
 use bae_ui::dock::{DocumentTab, DocumentTabAction};
 use bae_ui::drag::ItemDrag;
 use bae_ui::theme::color as colors;
 use bae_ui::{Panel, PanelContext, TabInfo, tr};
 use egui::{CursorIcon, Key, PointerButton, Pos2, Rect, Sense, Ui, pos2, vec2};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::actions;
 use crate::effects::Lists;
 use crate::habits::Hold;
 use crate::markers;
+use crate::menus::{self, State};
 use crate::monitor::PartDrag;
 use crate::rail::{Seen, rail};
 use crate::session::{EditSession, Points, SharedEdit, Tool, View};
@@ -58,6 +59,8 @@ pub(crate) struct TimelinePanel {
     /// A track whose name is written, that name, and whether it has not begun yet.
     naming: Option<(PrimPath, String, bool)>,
     marks: Option<markers::Dragged>,
+    /// The menu of what was clicked with the other button.
+    context: Option<&'static str>,
     /// What there is to be dragged onto clips.
     lists: Option<Lists>,
 }
@@ -81,6 +84,7 @@ impl TimelinePanel {
             guests: None,
             naming: None,
             marks: None,
+            context: None,
             lists: None,
         }
     }
@@ -292,7 +296,7 @@ impl TimelinePanel {
         }
         look.playhead(ui, ruler, tracks, playhead);
 
-        self.pointer(ui, session, &t, &scale, (ruler, tracks), &rows);
+        self.pointer(ui, (session, cx.stage), &t, &scale, (ruler, tracks), &rows);
         let own = markers::Ruler {
             area: ruler,
             bottom: ruler.bottom() - 10.0,
@@ -467,14 +471,15 @@ impl TimelinePanel {
     fn pointer(
         &mut self,
         ui: &Ui,
-        session: &mut EditSession,
+        (session, stage): (&mut EditSession, &Stage),
         t: &Timeline,
         scale: &Scale,
         (ruler, tracks): (Rect, Rect),
         rows: &Rows,
     ) {
-        let on_ruler = ui.interact(ruler, ui.id().with("ruler"), Sense::drag());
+        let on_ruler = ui.interact(ruler, ui.id().with("ruler"), Sense::click_and_drag());
         let on_tracks = ui.interact(tracks, ui.id().with("tracks"), Sense::click_and_drag());
+        self.menus(ui, (session, stage), t, (&on_ruler, &on_tracks));
         let pressed = ui.input(|i| i.pointer.button_pressed(PointerButton::Primary));
         let at = ui.input(|i| i.pointer.interact_pos());
         if on_ruler.is_pointer_button_down_on() && pressed {
@@ -526,6 +531,37 @@ impl TimelinePanel {
             (Some(h), _) if h.points.is_some() => CursorIcon::ResizeHorizontal,
             _ => CursorIcon::Default,
         });
+        if ui.input(|i| i.pointer.button_pressed(PointerButton::Secondary)) {
+            // What the menu is about is selected.
+            self.context = match (fade, hit) {
+                (Some(fade), _) => {
+                    session.pick_fade(Some(fade));
+                    Some("fade")
+                }
+                (
+                    _,
+                    Some(Hit {
+                        points: Some(points),
+                        ..
+                    }),
+                ) => {
+                    session.pick_fade(None);
+                    session.points = Some(match session.linked {
+                        true => ends::with_links(t, &points),
+                        false => points,
+                    });
+                    Some("point")
+                }
+                (_, Some(h)) => {
+                    if !session.selected.contains(&h.clip) {
+                        session.select(&h.clip, false, own.alone.on(keys));
+                    }
+                    Some("clip")
+                }
+                _ => None,
+            };
+            return;
+        }
         let half = usize::from(at.y > rows.halves[0].bottom());
         let pan = Drag::Pan {
             from: scale.from,
@@ -614,6 +650,68 @@ impl TimelinePanel {
             }
         };
         self.grip = drag.map(|d| Grip::new(d, at, t));
+    }
+
+    /// The menus of the ruler and of what is on the tracks.
+    fn menus(
+        &self,
+        ui: &Ui,
+        (session, stage): (&mut EditSession, &Stage),
+        t: &Timeline,
+        (ruler, tracks): (&egui::Response, &egui::Response),
+    ) {
+        let habits = session.habits;
+        let own: Vec<&Clip> = {
+            let all = session.selected.iter();
+            all.filter_map(|c| Some(t.clip(c)?.1)).collect()
+        };
+        let linked = own.iter().any(|c| t.linked(&c.path).len() > 1);
+        let state = |id: &str, what: &Value| match id {
+            "edit.enable" => State {
+                on: Some(own.iter().all(|c| c.enabled)),
+                ..State::default()
+            },
+            "edit.link" => State {
+                off: !linked && own.len() < 2,
+                title: (!linked).then_some("Link"),
+                ..State::default()
+            },
+            "edit.clip_set" => {
+                let attr = what["attr"].as_str().unwrap_or_default();
+                let is = |c: &&Clip| {
+                    let view = stage.prim(&c.path);
+                    let now = view.as_ref().and_then(|v| v.value(attr)?.as_str());
+                    // (Nobody said anything: it is the first of them.)
+                    now.unwrap_or("frame_sampling") == what["to"].as_str().unwrap_or_default()
+                };
+                State {
+                    on: Some(own.iter().all(|c| is(c))),
+                    ..State::default()
+                }
+            }
+            _ => State::default(),
+        };
+        let menu = |r: &egui::Response, name: &str| {
+            let shown =
+                egui::Popup::context_menu(r).show(|ui| menus::show(ui, habits, name, &state));
+            shown.and_then(|r| r.inner)
+        };
+        let done = menu(ruler, "ruler");
+        let done = done.or_else(|| self.context.and_then(|name| menu(tracks, name)));
+        let Some(done) = done else { return };
+        match done.id.as_str() {
+            "edit.reveal" => session.reveal = own.iter().find_map(|c| c.source.clone()),
+            "edit.clip_set" => {
+                let value = json!(bae_model::Value::Enum(
+                    done.params["to"].as_str().unwrap_or_default().to_owned()
+                ));
+                let attr = &done.params["attr"];
+                let one = |c: &&Clip| json!({"path": c.path, "attr": attr, "time": Time::ZERO, "value": value});
+                let edits: Vec<_> = own.iter().map(one).collect();
+                actions::later(ui.ctx(), "attr.set_many", json!({ "edits": edits }));
+            }
+            _ => actions::later(ui.ctx(), &done.id, done.params),
+        }
     }
 
     /// Cuts the clip under the pointer, with Shift every track.

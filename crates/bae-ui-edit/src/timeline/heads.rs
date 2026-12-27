@@ -9,12 +9,14 @@ use bae_ui::icons::Icon;
 use bae_ui::theme::{self, color as colors};
 use bae_ui::{PanelContext, tr};
 use egui::{Align, Align2, Id, Key, Rect, Sense, Stroke, Ui, pos2, vec2};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::TimelinePanel;
 use super::scale::{ROW, Row, Rows};
+use crate::actions;
 use crate::face;
-use crate::habits::Face;
+use crate::habits::{Face, Habits};
+use crate::menus::{self, State};
 use crate::session::{EditSession, Shows, View};
 use crate::timecode::field;
 
@@ -142,7 +144,23 @@ impl TimelinePanel {
         face::draw(&p, wrench.rect, Face::Icon(Icon::Settings), color);
         let title = tr("Timeline Display Settings");
         wrench.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, title));
-        egui::Popup::menu(&wrench).show(|ui| settings(ui, &mut session.shows));
+        let (habits, shows) = (session.habits, session.shows);
+        let state = |id: &str, what: &Value| {
+            let on = |what: &str| shown(&mut { shows }, what).copied();
+            State {
+                on: on(what["what"].as_str().unwrap_or_default()).filter(|_| id == "edit.show"),
+                ..State::default()
+            }
+        };
+        let done =
+            egui::Popup::menu(&wrench).show(|ui| menus::show(ui, habits, "settings", &state));
+        if let Some(done) = done.and_then(|r| r.inner) {
+            let what = done.params["what"].as_str().unwrap_or_default();
+            match shown(&mut session.shows, what) {
+                Some(on) => *on = !*on,
+                None => actions::later(ui.ctx(), &done.id, done.params),
+            }
+        }
         wrench.on_hover_text(title);
         let captions = Switch {
             id: ui.id().with("captions"),
@@ -178,7 +196,7 @@ impl TimelinePanel {
             let half = half.with_min_x(heads.left()).with_max_x(heads.right());
             ui.set_clip_rect(whole.intersect(half));
             let rect = row.rect.with_min_x(heads.left()).with_max_x(heads.right());
-            self.head(ui, cx, view, t, (row, rect), (has, &habits.colors));
+            self.head(ui, cx, view, t, (row, rect), (has, habits));
         }
         // (Over the heads on both sides of an edge.)
         for row in rows.seen() {
@@ -226,8 +244,9 @@ impl TimelinePanel {
         view: &mut View,
         t: &Timeline,
         (row, rect): (&Row, Rect),
-        (has, own): ([bool; 2], &crate::habits::Colors),
+        (has, habits): ([bool; 2], &Habits),
     ) {
+        let own = &habits.colors;
         let info = &t.tracks[row.track].info;
         let sound = info.kind == TrackKind::Audio;
         let letter = match info.kind {
@@ -241,7 +260,7 @@ impl TimelinePanel {
         let id = ui.id().with(&info.path);
         let y = rect.center().y;
         let back = ui.interact(rect, id, Sense::click());
-        self.menu(&back, cx, t, info);
+        self.menu(&back, cx, (habits, view), t, info);
         let edge = [rect.top() + 0.5, rect.bottom() - 0.5][row.half];
         ui.painter()
             .hline(rect.x_range(), edge, Stroke::new(1.0, colors::ROW));
@@ -276,7 +295,15 @@ impl TimelinePanel {
                 let font = theme::body();
                 p.text(cell.center(), Align2::CENTER_CENTER, name, font, color);
             }
-            r.on_hover_text(tr(title)).clicked()
+            r.on_hover_text(tr(title))
+        };
+        // (Of all of them, whichever was clicked.)
+        let all = |r: &egui::Response, name: &str| {
+            let menu = egui::Popup::context_menu(r)
+                .show(|ui| menus::show(ui, habits, name, &|_, _| State::default()));
+            if let Some(done) = menu.and_then(|m| m.inner) {
+                actions::later(ui.ctx(), &done.id, done.params);
+            }
         };
         let part = usize::from(sound);
         if matches!(info.kind, TrackKind::Video | TrackKind::Audio) && has[part] {
@@ -284,7 +311,9 @@ impl TimelinePanel {
             let here = view.patched(t, sound) == Some(row.track);
             let on = here && !view.patch[part].off;
             let name = if sound { "A1" } else { "V1" };
-            if block(ui, SOURCE, name, "Source Patching", on, here) {
+            let r = block(ui, SOURCE, name, "Source Patching", on, here);
+            all(&r, "patch");
+            if r.clicked() {
                 let patch = &mut view.patch[part];
                 patch.off = on;
                 patch.track = Some(info.path.clone());
@@ -292,7 +321,9 @@ impl TimelinePanel {
         }
         if info.kind != TrackKind::Submix {
             let on = view.targeted(info);
-            if block(ui, TARGET, &number, "Track Targeting", on, true) {
+            let r = block(ui, TARGET, &number, "Track Targeting", on, true);
+            all(&r, "target");
+            if r.clicked() {
                 view.turn(&info.path);
             }
         }
@@ -395,37 +426,45 @@ impl TimelinePanel {
         &mut self,
         back: &egui::Response,
         cx: &mut PanelContext<'_>,
+        (habits, view): (&Habits, &View),
         t: &Timeline,
         info: &TrackInfo,
     ) {
-        egui::Popup::context_menu(back).show(|ui| {
-            let later = |ui: &mut Ui, title: &str| {
-                let r = ui.add_enabled(false, egui::Button::new(tr(title)));
-                r.on_disabled_hover_text(tr("Not made yet"));
-            };
-            if ui.button(tr("Rename")).clicked() {
-                self.naming = Some((info.path.clone(), info.name.clone(), true));
-                ui.close();
-            }
-            ui.separator();
-            if ui.button(tr("Add Track")).clicked() {
+        let Some(done) = egui::Popup::context_menu(back)
+            .show(|ui| menus::show(ui, habits, "head", &|_, _| State::default()))
+            .and_then(|r| r.inner)
+        else {
+            return;
+        };
+        let what = done.params["what"].as_str().unwrap_or_default();
+        match what {
+            "rename" => self.naming = Some((info.path.clone(), info.name.clone(), true)),
+            "add" => {
                 let params = json!({
                     "sequence": t.sequence.path, "kind": info.kind.as_str(), "after": info.number,
                 });
                 cx.invoke_with("track.add", params);
-                ui.close();
             }
-            if ui.button(tr("Delete Track")).clicked() {
-                cx.invoke_with("track.remove", json!({"tracks": [info.path]}));
-                ui.close();
+            "delete" => cx.invoke_with("track.remove", json!({"tracks": [info.path]})),
+            // All that are targeted, of the kind that has it.
+            attr => {
+                let kind = match attr {
+                    "enabled" => TrackKind::Video,
+                    _ => TrackKind::Audio,
+                };
+                let all = t.tracks.iter().map(|t| &t.info);
+                let all: Vec<_> = all.filter(|i| i.kind == kind && view.targeted(i)).collect();
+                let is = |i: &TrackInfo| match attr {
+                    "enabled" => i.enabled,
+                    "muted" => i.muted,
+                    _ => i.solo,
+                };
+                let on = !all.iter().all(|i| is(i));
+                for i in all {
+                    cx.invoke_with("track.set", json!({"track": i.path, attr: on}));
+                }
             }
-            later(ui, "Add Audio Submix Track");
-            ui.separator();
-            later(ui, "Add Tracks...");
-            later(ui, "Delete Tracks...");
-            ui.separator();
-            later(ui, "Customize...");
-        });
+        }
     }
 }
 
@@ -446,32 +485,13 @@ fn border(ui: &Ui, view: &mut View, (row, rect): (&Row, Rect), path: &PrimPath) 
     }
 }
 
-/// The menu of the wrench.
-fn settings(ui: &mut Ui, shows: &mut Shows) {
-    let line = |ui: &mut Ui, title: &str, on: Option<&mut bool>| match on {
-        Some(on) => {
-            if bae_ui::widgets::checkbox(ui, on, tr(title)).clicked() {
-                ui.close();
-            }
-        }
-        None => {
-            let r = ui.add_enabled(false, egui::Button::new(tr(title)));
-            r.on_disabled_hover_text(tr("Not made yet"));
-        }
-    };
-    line(ui, "Show Video Thumbnails", None);
-    line(ui, "Show Video Keyframes", None);
-    line(ui, "Show Video Names", Some(&mut shows.video_names));
-    ui.separator();
-    line(ui, "Show Audio Waveform", Some(&mut shows.waves));
-    line(ui, "Show Audio Keyframes", None);
-    line(ui, "Show Audio Names", Some(&mut shows.audio_names));
-    ui.separator();
-    line(ui, "Show Clip Markers", Some(&mut shows.clip_markers));
-    line(ui, "Show Duplicate Frame Markers", None);
-    line(ui, "Show Through Edits", None);
-    line(ui, "Show Effect Badges", None);
-    ui.separator();
-    line(ui, "Customize Video Header...", None);
-    line(ui, "Customize Audio Header...", None);
+/// What the wrench's menu has turned on or off.
+fn shown<'a>(shows: &'a mut Shows, what: &str) -> Option<&'a mut bool> {
+    Some(match what {
+        "clip_markers" => &mut shows.clip_markers,
+        "video_names" => &mut shows.video_names,
+        "audio_names" => &mut shows.audio_names,
+        "waves" => &mut shows.waves,
+        _ => return None,
+    })
 }

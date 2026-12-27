@@ -35,6 +35,8 @@ pub struct Habits {
     pub variants: &'static [(Doing, &'static str)],
     pub keys: &'static [(&'static str, Doing)],
     pub zh: &'static [(&'static str, &'static str)],
+    /// The context menus ([`crate::menus`]).
+    pub menus: &'static str,
     /// The buttons under the monitors: all there are, in the order of the Button Editor.
     pub buttons: &'static [Button],
     /// Which of them are there, by their ids, from left to right (empty: a space); for the

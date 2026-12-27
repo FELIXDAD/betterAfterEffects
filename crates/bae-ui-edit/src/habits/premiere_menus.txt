@@ -1,0 +1,178 @@
+# Context menus as they were read in Premiere 26.0.2 (docs/reference/pr/interaction/timeline.md):
+# English|Chinese|what it does. Without that it is not made yet, and gray. `>` begins a menu inside,
+# lines after one more space are in it; `-` is a line between groups.
+
+[clip]
+Cut|剪切|edit.cut
+Copy|复制|edit.copy
+Paste Attributes...|粘贴属性...
+Remove Attributes...|删除属性...
+Clear|清除|edit.clear
+Ripple Delete|波纹删除|edit.ripple_delete
+-
+Edit Original|编辑原始
+Replace With After Effects Composition|使用 After Effects 合成替换
+Replace With Clip|使用剪辑替换|>
+ From Source Monitor|从源监视器
+ From Source Monitor, Match Frame|从源监视器，匹配帧
+ From Bin|从素材箱
+Render and Replace...|渲染和替换...
+Restore Unrendered|恢复未渲染的内容
+Restore Captions from Source Clip|从源剪辑恢复字幕
+-
+Enable|启用|edit.enable
+Unlink|取消链接|edit.link
+Group|编组
+Ungroup|取消编组
+Synchronize|同步
+Merge Clips...|合并剪辑...
+Nest...|嵌套...|edit.nest
+Make Subsequence|制作子序列
+Multi-Camera|多机位|>
+ Enable|启用
+ Flatten|拼合
+-
+Label|标签
+-
+Speed/Duration...|速度/持续时间...
+Scene Edit Detection...|场景编辑检测...
+-
+Audio Gain...|音频增益...
+Audio Channels...|音频声道...
+-
+Frame Hold Options...|帧定格选项...
+Add Frame Hold|添加帧定格
+Insert Frame Hold Segment|插入帧定格分段
+Field Options...|场选项...
+Time Interpolation|时间插值|>
+ Frame Sampling|帧采样|edit.clip_set {"attr":"frame_interp","to":"frame_sampling"}
+ Frame Blending|帧混合|edit.clip_set {"attr":"frame_interp","to":"frame_blend"}
+ Optical Flow|光流法|edit.clip_set {"attr":"frame_interp","to":"optical_flow"}
+Scale to Frame Size|缩放为帧大小
+Fit to Frame|贴合帧
+Fill Frame|填充帧
+Adjustment Layer|调整图层
+-
+Link Media...|链接媒体...
+Make Offline...|设为脱机...
+Rename...|重命名...
+Make Subclip...|制作子剪辑...
+Reveal in Project|在项目中显示|edit.reveal
+Reveal in Explorer...|在资源管理器中显示...
+-
+Show Clip Keyframes|显示剪辑关键帧
+
+[point]
+Ripple Trim In|波纹修剪入点
+Ripple Trim Out|波纹修剪出点
+Roll Edit|滚动编辑
+Trim In|修剪入点
+Trim Out|修剪出点
+-
+Apply Default Transitions|应用默认过渡|edit.transition
+Join Through Edits|通过编辑连接
+
+[fade]
+Set Transition Duration...|设置过渡持续时间...
+Clear|清除|edit.clear
+
+[ruler]
+Mark In|标记入点|edit.mark {"what":"in"}
+Mark Out|标记出点|edit.mark {"what":"out"}
+Mark Clip|标记剪辑
+Mark Selection|标记选择
+-
+Go to In|转到入点|edit.go {"to":"in"}
+Go to Out|转到出点|edit.go {"to":"out"}
+-
+Clear In|清除入点|edit.clear_marks {"what":"in"}
+Clear Out|清除出点|edit.clear_marks {"what":"out"}
+Clear In and Out|清除入点和出点|edit.clear_marks
+-
+Add Marker|添加标记|edit.marker {"what":"add"}
+Go to Next Marker|转到下一个标记|edit.marker {"what":"next"}
+Go to Previous Marker|转到上一个标记|edit.marker {"what":"previous"}
+-
+Clear Selected Markers|清除所选的标记|edit.marker {"what":"clear"}
+Clear Markers|清除标记|edit.marker {"what":"clear_all"}
+-
+Edit Marker...|编辑标记...
+-
+Add Chapter Marker...|添加章节标记...
+Add Flash Cue Marker...|添加 Flash 提示标记...
+-
+Show Audio Time Units|显示音频时间单位
+Time Ruler Numbers|时间标尺数字
+
+[head]
+Rename|重命名|edit.head {"what":"rename"}
+-
+Add Track|添加单个轨道|edit.head {"what":"add"}
+Add Audio Submix Track|添加音频子混合轨道
+Delete Track|删除单个轨道|edit.head {"what":"delete"}
+-
+Add Tracks...|添加轨道...
+Delete Tracks...|删除轨道...
+-
+Toggle Track Output for All Targeted Video Tracks|将所有目标视频轨道切换为轨道输出|edit.head {"what":"enabled"}
+Toggle Mute for All Targeted Audio Tracks|将所有目标音轨切换为静音|edit.head {"what":"muted"}
+Toggle Solo for All Targeted Audio Tracks|将所有目标音轨切换为独奏|edit.head {"what":"solo"}
+-
+Track Output Channel Assignments...|轨道输出通道分配...
+-
+Voice-Over Record Settings...|画外音录制设置...
+-
+Customize...|自定义...
+
+[patch]
+Toggle All Sources|切换所有源|edit.patch
+Set All Sources to Gap|将所有源设置为间隙
+Move All Sources Up|向上移动所有源
+Move All Sources Down|向下移动所有源
+-
+Add Tracks to Match Source|添加轨道以匹配源
+-
+Default Source Assignment|默认源分配
+Save Preset...|保存预设...
+Manage Presets...|管理预设...
+-
+Gap|间隙
+-
+Nest Source Sequence|嵌套源序列
+
+[target]
+Toggle All Targets|切换所有目标|edit.target
+Move All Targets Up|向上移动所有目标
+Move All Targets Down|向下移动所有目标
+-
+Targeting Follows Insert and Overwrite|目标跟随插入和覆盖
+
+[settings]
+Show Source Clip Name and Label|显示源剪辑名称和标签
+-
+Show Video Thumbnails|显示视频缩览图
+Show Video Keyframes|显示视频关键帧
+Show Video Names|显示视频名称|edit.show {"what":"video_names"}
+-
+Show Audio Clip Titles on Small Tracks|在小轨道上显示音频剪辑标题
+Show Audio Waveform|显示音频波形|edit.show {"what":"waves"}
+Show Audio Keyframes|显示音频关键帧
+Show Audio Names|显示音频名称|edit.show {"what":"audio_names"}
+Show Audio Type Badges|显示音频类型徽章
+-
+Show Clip Markers|显示剪辑标记|edit.show {"what":"clip_markers"}
+Show Duplicate Frame Markers|显示重复帧标记
+Show Through Edits|显示直通编辑点
+Show FX Badges|显示效果徽章
+Show Proxy Badges|显示代理徽章
+Show Sequence Label Color|显示序列标签颜色
+-
+Composite Preview During Trim|在修剪期间合成预览
+-
+Minimize All Tracks|最小化所有轨道|edit.track_height {"by":-1}
+Expand All Tracks|展开所有轨道|edit.track_height {"by":1}
+Save Preset...|保存预设...
+Manage Presets...|管理预设...
+-
+Customize Video Header...|自定义视频头...
+Customize Audio Header...|自定义音频头...

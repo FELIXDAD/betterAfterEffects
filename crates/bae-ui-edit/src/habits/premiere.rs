@@ -13,6 +13,7 @@ use crate::session::Tool;
 pub static PREMIERE: Habits = Habits {
     workspace: ("edit", "Editing"),
     keymap: ("pr", "Premiere"),
+    menus: include_str!("premiere_menus.txt"),
     panels: &[
         ("edit_source", "Source"),
         ("edit_effect_controls", "Effect Controls"),

@@ -386,7 +386,8 @@ fn tracks(session: &mut EditSession, what: &str, half: Option<usize>, by: i64) {
         TARGET => {
             // All of them; where all are, none.
             let own = t.tracks.iter().map(|t| &t.info);
-            let own: Vec<_> = own.filter(|t| Some(t.kind) == kind).collect();
+            let is = |t: &&TrackInfo| kind.is_none_or(|kind| t.kind == kind);
+            let own: Vec<_> = own.filter(is).collect();
             let on = own.iter().all(|t| view.targeted(t));
             let turned = own.into_iter().filter(|t| view.targeted(t) == on);
             for track in turned.collect::<Vec<_>>() {
@@ -394,8 +395,13 @@ fn tracks(session: &mut EditSession, what: &str, half: Option<usize>, by: i64) {
             }
         }
         PATCH => {
-            if let Some(half) = half {
-                view.patch[half].off = !view.patch[half].off;
+            let own = match half {
+                Some(half) => &mut view.patch[half..=half],
+                None => &mut view.patch[..],
+            };
+            let on = own.iter().all(|p| p.off);
+            for patch in own {
+                patch.off = !on;
             }
         }
         _ => {

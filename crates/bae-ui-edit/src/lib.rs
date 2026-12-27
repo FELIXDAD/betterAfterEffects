@@ -11,6 +11,7 @@ mod effects;
 mod face;
 pub mod habits;
 mod markers;
+mod menus;
 mod meters;
 mod monitor;
 mod play;
@@ -58,6 +59,7 @@ impl AppModule for EditUiModule {
         let habits = session.lock().habits;
         bae_ui::i18n::register(habits.zh);
         bae_ui::i18n::register(zh::ZH);
+        bae_ui::i18n::register(&menus::names(habits));
         let craft: Arc<dyn bae_ui::Craft> = Arc::new(craft::EditCraft::new(&session));
         let _ = app.register_arc::<dyn bae_ui::Craft>(WORKSPACE, craft);
         bae_ui_panels::import::register_text();

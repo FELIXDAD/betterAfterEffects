@@ -208,7 +208,7 @@ impl Default for Shows {
         Shows {
             clip_markers: true,
             video_names: true,
-            audio_names: true,
+            audio_names: false,
             waves: true,
         }
     }
@@ -266,6 +266,8 @@ pub struct EditSession {
     pub markers: Markers,
     /// Items that are selected in the Project panel.
     pub items: Vec<PrimPath>,
+    /// An item the Project panel is to bring into view.
+    pub(crate) reveal: Option<PrimPath>,
     /// Edit points that are selected, instead of clips.
     pub points: Option<Points>,
     /// A transition that is selected, while nothing else is ([`EditSession::fade`]).
@@ -307,6 +309,7 @@ impl Default for EditSession {
             marked: HashSet::new(),
             markers: Markers::default(),
             items: Vec::new(),
+            reveal: None,
             points: None,
             fade: None,
             copied: Vec::new(),
