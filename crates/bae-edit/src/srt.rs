@@ -55,7 +55,7 @@ fn number(line: &str) -> bool {
 /// `00:00:01,500 --> 00:00:04,000 X1:…`
 fn times(line: &str) -> Option<(Time, Time)> {
     let (from, to) = line.split_once("-->")?;
-    let to = to.trim().split_whitespace().next()?;
+    let to = to.split_whitespace().next()?;
     Some((time(from.trim())?, time(to)?))
 }
 
