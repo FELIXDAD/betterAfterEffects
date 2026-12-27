@@ -84,7 +84,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         }
       ],
       "frequentColors": [
@@ -107,6 +108,243 @@
         30.0,
         321.33,
         134.67
+      ],
+      "gap": 16.67,
+      "containers": [
+        {
+          "label": "前景色内部",
+          "en": "Foreground Color Interior",
+          "rect": [
+            12.67,
+            42.0,
+            15.33,
+            15.33
+          ],
+          "background": "#000000"
+        },
+        {
+          "label": "前景色含边框",
+          "en": "Foreground Color with Border",
+          "rect": [
+            9.33,
+            38.67,
+            21.33,
+            21.33
+          ]
+        },
+        {
+          "label": "背景色含遮住部分",
+          "en": "Background Color Including Overlap",
+          "rect": [
+            20.0,
+            49.33,
+            20.0,
+            20.0
+          ],
+          "background": "#FFFFFF"
+        },
+        {
+          "label": "饱和度和亮度",
+          "en": "Saturation and Brightness",
+          "rect": [
+            45.33,
+            36.0,
+            224.67,
+            108.0
+          ],
+          "samples": [
+            {
+              "pointPx": [
+                68,
+                54
+              ],
+              "rgb": "#FFFFFF"
+            },
+            {
+              "pointPx": [
+                236,
+                54
+              ],
+              "rgb": "#FF8080"
+            },
+            {
+              "pointPx": [
+                404,
+                54
+              ],
+              "rgb": "#FF0000"
+            },
+            {
+              "pointPx": [
+                68,
+                135
+              ],
+              "rgb": "#7F7F7F"
+            },
+            {
+              "pointPx": [
+                236,
+                135
+              ],
+              "rgb": "#7F4040"
+            },
+            {
+              "pointPx": [
+                404,
+                135
+              ],
+              "rgb": "#7F0000"
+            },
+            {
+              "pointPx": [
+                68,
+                215
+              ],
+              "rgb": "#000000"
+            },
+            {
+              "pointPx": [
+                236,
+                215
+              ],
+              "rgb": "#000000"
+            },
+            {
+              "pointPx": [
+                404,
+                215
+              ],
+              "rgb": "#000000"
+            }
+          ]
+        },
+        {
+          "label": "色相条",
+          "en": "Hue Strip",
+          "rect": [
+            286.67,
+            36.0,
+            19.33,
+            108.0
+          ],
+          "samples": [
+            {
+              "pointPx": [
+                444,
+                54
+              ],
+              "rgb": "#FF0000"
+            },
+            {
+              "pointPx": [
+                444,
+                81
+              ],
+              "rgb": "#FC00FF"
+            },
+            {
+              "pointPx": [
+                444,
+                108
+              ],
+              "rgb": "#0006FF"
+            },
+            {
+              "pointPx": [
+                444,
+                134
+              ],
+              "rgb": "#00FCFF"
+            },
+            {
+              "pointPx": [
+                444,
+                161
+              ],
+              "rgb": "#00FF06"
+            },
+            {
+              "pointPx": [
+                444,
+                188
+              ],
+              "rgb": "#FCFF00"
+            },
+            {
+              "pointPx": [
+                444,
+                215
+              ],
+              "rgb": "#FF0000"
+            }
+          ]
+        }
+      ],
+      "ink": [
+        {
+          "label": "颜色文字",
+          "en": "Color Label",
+          "rect": [
+            10.0,
+            6.67,
+            22.0,
+            11.33
+          ],
+          "selected": true
+        },
+        {
+          "label": "色板文字",
+          "en": "Swatches Label",
+          "rect": [
+            48.67,
+            6.67,
+            22.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "渐变文字",
+          "en": "Gradients Label",
+          "rect": [
+            88.67,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "图案文字",
+          "en": "Patterns Label",
+          "rect": [
+            129.33,
+            6.67,
+            22.0,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            306.67,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "色相指针",
+          "en": "Hue Marker",
+          "rect": [
+            278.0,
+            139.33,
+            7.33,
+            8.0
+          ]
+        }
       ]
     },
     {
@@ -128,7 +366,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         }
       ],
       "frequentColors": [
@@ -151,6 +390,243 @@
         30.0,
         261.33,
         240.67
+      ],
+      "gap": 17.33,
+      "containers": [
+        {
+          "label": "前景色内部",
+          "en": "Foreground Color Interior",
+          "rect": [
+            12.67,
+            42.0,
+            15.33,
+            15.33
+          ],
+          "background": "#000000"
+        },
+        {
+          "label": "前景色含边框",
+          "en": "Foreground Color with Border",
+          "rect": [
+            9.33,
+            38.67,
+            21.33,
+            21.33
+          ]
+        },
+        {
+          "label": "背景色含遮住部分",
+          "en": "Background Color Including Overlap",
+          "rect": [
+            20.0,
+            49.33,
+            20.0,
+            20.0
+          ],
+          "background": "#FFFFFF"
+        },
+        {
+          "label": "饱和度和亮度",
+          "en": "Saturation and Brightness",
+          "rect": [
+            45.33,
+            36.0,
+            164.0,
+            214.0
+          ],
+          "samples": [
+            {
+              "pointPx": [
+                68,
+                54
+              ],
+              "rgb": "#FFFFFF"
+            },
+            {
+              "pointPx": [
+                191,
+                54
+              ],
+              "rgb": "#FF7F7F"
+            },
+            {
+              "pointPx": [
+                313,
+                54
+              ],
+              "rgb": "#FF0000"
+            },
+            {
+              "pointPx": [
+                68,
+                214
+              ],
+              "rgb": "#808080"
+            },
+            {
+              "pointPx": [
+                191,
+                214
+              ],
+              "rgb": "#804040"
+            },
+            {
+              "pointPx": [
+                313,
+                214
+              ],
+              "rgb": "#800000"
+            },
+            {
+              "pointPx": [
+                68,
+                374
+              ],
+              "rgb": "#000000"
+            },
+            {
+              "pointPx": [
+                191,
+                374
+              ],
+              "rgb": "#000000"
+            },
+            {
+              "pointPx": [
+                313,
+                374
+              ],
+              "rgb": "#000000"
+            }
+          ]
+        },
+        {
+          "label": "色相条",
+          "en": "Hue Strip",
+          "rect": [
+            226.67,
+            36.0,
+            19.33,
+            214.0
+          ],
+          "samples": [
+            {
+              "pointPx": [
+                354,
+                54
+              ],
+              "rgb": "#FF0000"
+            },
+            {
+              "pointPx": [
+                354,
+                107
+              ],
+              "rgb": "#FF00FD"
+            },
+            {
+              "pointPx": [
+                354,
+                161
+              ],
+              "rgb": "#0000FF"
+            },
+            {
+              "pointPx": [
+                354,
+                214
+              ],
+              "rgb": "#00FCFF"
+            },
+            {
+              "pointPx": [
+                354,
+                267
+              ],
+              "rgb": "#00FF00"
+            },
+            {
+              "pointPx": [
+                354,
+                321
+              ],
+              "rgb": "#FFFC00"
+            },
+            {
+              "pointPx": [
+                354,
+                374
+              ],
+              "rgb": "#FF0000"
+            }
+          ]
+        }
+      ],
+      "ink": [
+        {
+          "label": "颜色文字",
+          "en": "Color Label",
+          "rect": [
+            10.0,
+            6.67,
+            22.0,
+            11.33
+          ],
+          "selected": true
+        },
+        {
+          "label": "色板文字",
+          "en": "Swatches Label",
+          "rect": [
+            48.67,
+            6.67,
+            22.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "渐变文字",
+          "en": "Gradients Label",
+          "rect": [
+            88.67,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "图案文字",
+          "en": "Patterns Label",
+          "rect": [
+            129.33,
+            6.67,
+            22.0,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            246.67,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "色相指针",
+          "en": "Hue Marker",
+          "rect": [
+            218.0,
+            245.33,
+            7.33,
+            8.0
+          ]
+        }
       ]
     },
     {
@@ -172,7 +648,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         }
       ],
       "frequentColors": [
@@ -195,6 +672,243 @@
         30.0,
         563.33,
         134.67
+      ],
+      "gap": 16.67,
+      "containers": [
+        {
+          "label": "前景色内部",
+          "en": "Foreground Color Interior",
+          "rect": [
+            12.67,
+            42.0,
+            15.33,
+            15.33
+          ],
+          "background": "#000000"
+        },
+        {
+          "label": "前景色含边框",
+          "en": "Foreground Color with Border",
+          "rect": [
+            9.33,
+            38.67,
+            21.33,
+            21.33
+          ]
+        },
+        {
+          "label": "背景色含遮住部分",
+          "en": "Background Color Including Overlap",
+          "rect": [
+            20.0,
+            49.33,
+            20.0,
+            20.0
+          ],
+          "background": "#FFFFFF"
+        },
+        {
+          "label": "饱和度和亮度",
+          "en": "Saturation and Brightness",
+          "rect": [
+            45.33,
+            36.0,
+            466.67,
+            108.0
+          ],
+          "samples": [
+            {
+              "pointPx": [
+                68,
+                54
+              ],
+              "rgb": "#FFFFFF"
+            },
+            {
+              "pointPx": [
+                418,
+                54
+              ],
+              "rgb": "#FF8080"
+            },
+            {
+              "pointPx": [
+                767,
+                54
+              ],
+              "rgb": "#FF0000"
+            },
+            {
+              "pointPx": [
+                68,
+                135
+              ],
+              "rgb": "#7F7F7F"
+            },
+            {
+              "pointPx": [
+                418,
+                135
+              ],
+              "rgb": "#7F4040"
+            },
+            {
+              "pointPx": [
+                767,
+                135
+              ],
+              "rgb": "#7F0000"
+            },
+            {
+              "pointPx": [
+                68,
+                215
+              ],
+              "rgb": "#000000"
+            },
+            {
+              "pointPx": [
+                418,
+                215
+              ],
+              "rgb": "#000000"
+            },
+            {
+              "pointPx": [
+                767,
+                215
+              ],
+              "rgb": "#000000"
+            }
+          ]
+        },
+        {
+          "label": "色相条",
+          "en": "Hue Strip",
+          "rect": [
+            528.67,
+            36.0,
+            19.33,
+            108.0
+          ],
+          "samples": [
+            {
+              "pointPx": [
+                807,
+                54
+              ],
+              "rgb": "#FF0000"
+            },
+            {
+              "pointPx": [
+                807,
+                81
+              ],
+              "rgb": "#FC00FF"
+            },
+            {
+              "pointPx": [
+                807,
+                108
+              ],
+              "rgb": "#0006FF"
+            },
+            {
+              "pointPx": [
+                807,
+                134
+              ],
+              "rgb": "#00FCFF"
+            },
+            {
+              "pointPx": [
+                807,
+                161
+              ],
+              "rgb": "#00FF06"
+            },
+            {
+              "pointPx": [
+                807,
+                188
+              ],
+              "rgb": "#FCFF00"
+            },
+            {
+              "pointPx": [
+                807,
+                215
+              ],
+              "rgb": "#FF0000"
+            }
+          ]
+        }
+      ],
+      "ink": [
+        {
+          "label": "颜色文字",
+          "en": "Color Label",
+          "rect": [
+            10.0,
+            6.67,
+            22.0,
+            11.33
+          ],
+          "selected": true
+        },
+        {
+          "label": "色板文字",
+          "en": "Swatches Label",
+          "rect": [
+            48.67,
+            6.67,
+            22.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "渐变文字",
+          "en": "Gradients Label",
+          "rect": [
+            88.67,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "图案文字",
+          "en": "Patterns Label",
+          "rect": [
+            129.33,
+            6.67,
+            22.0,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            548.67,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "色相指针",
+          "en": "Hue Marker",
+          "rect": [
+            520.0,
+            139.33,
+            7.33,
+            8.0
+          ]
+        }
       ]
     },
     {
