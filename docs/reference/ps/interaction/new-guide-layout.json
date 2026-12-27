@@ -6,7 +6,7 @@
     "locale": "zh_CN",
     "date": "2026-12-27"
   },
-  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。英文为对照译名。初始读数对应本次截图。横线表示无独立读数或没看清。",
   "cases": [
     {
       "id": "PS-NEWGUIDELAYOUT-001",
@@ -53,7 +53,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preset"
         },
         {
           "kind": "ComboBox",
@@ -64,7 +65,9 @@
             214.67,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Default",
+          "display": "默认值"
         },
         {
           "kind": "Static",
@@ -80,7 +83,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Target"
         },
         {
           "kind": "ComboBox",
@@ -91,7 +95,9 @@
             214.67,
             20.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Canvas",
+          "display": "画布"
         },
         {
           "kind": "Static",
@@ -107,7 +113,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Color"
         },
         {
           "kind": "ComboBox",
@@ -118,7 +125,9 @@
             149.33,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Cyan",
+          "display": "青色"
         },
         {
           "kind": "Button",
@@ -134,7 +143,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Columns",
+          "checked": true
         },
         {
           "kind": "Static",
@@ -150,7 +161,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Number"
         },
         {
           "kind": "Edit",
@@ -166,7 +178,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Column Count",
+          "display": "8"
         },
         {
           "kind": "Static",
@@ -182,7 +196,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Width"
         },
         {
           "kind": "Edit",
@@ -198,7 +213,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Column Width"
         },
         {
           "kind": "Static",
@@ -214,7 +230,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Gutter"
         },
         {
           "kind": "Edit",
@@ -230,7 +247,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Column Gutter",
+          "display": "20 像素",
+          "unit": "px"
         },
         {
           "kind": "Button",
@@ -246,7 +266,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Row Count",
+          "checked": false
         },
         {
           "kind": "Static",
@@ -262,7 +284,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Number"
         },
         {
           "kind": "Edit",
@@ -278,7 +301,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Row Count"
         },
         {
           "kind": "Static",
@@ -294,7 +318,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Height"
         },
         {
           "kind": "Edit",
@@ -310,7 +335,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Row Height"
         },
         {
           "kind": "Static",
@@ -326,7 +352,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Gutter"
         },
         {
           "kind": "Edit",
@@ -342,7 +369,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Row Gutter"
         },
         {
           "kind": "Button",
@@ -358,7 +386,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Margin",
+          "checked": false
         },
         {
           "kind": "Static",
@@ -374,7 +404,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Top"
         },
         {
           "kind": "Edit",
@@ -390,7 +421,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Top Margin"
         },
         {
           "kind": "Static",
@@ -406,7 +438,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Left"
         },
         {
           "kind": "Edit",
@@ -422,7 +455,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Left Margin"
         },
         {
           "kind": "Static",
@@ -438,7 +472,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Bottom"
         },
         {
           "kind": "Edit",
@@ -454,7 +489,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Bottom Margin"
         },
         {
           "kind": "Static",
@@ -470,7 +506,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Right"
         },
         {
           "kind": "Edit",
@@ -486,7 +523,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Right Margin"
         },
         {
           "kind": "Button",
@@ -502,7 +540,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Center Columns",
+          "checked": false
         },
         {
           "kind": "Button",
@@ -518,7 +558,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Clear Existing Guides",
+          "checked": false
         },
         {
           "kind": "Button",
@@ -534,7 +576,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -550,7 +593,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -566,7 +610,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preview",
+          "checked": true
         }
       ],
       "frequentColors": [
@@ -586,7 +632,8 @@
             128.67,
             50.67,
             32.0
-          ]
+          ],
+          "en": "Color Swatch"
         },
         {
           "label": "列",
@@ -595,7 +642,8 @@
             186.0,
             130.67,
             112.67
-          ]
+          ],
+          "en": "Columns"
         },
         {
           "label": "行",
@@ -604,7 +652,8 @@
             186.0,
             130.67,
             112.67
-          ]
+          ],
+          "en": "Rows"
         },
         {
           "label": "边距",
@@ -613,50 +662,62 @@
             311.33,
             272.67,
             72.67
-          ]
+          ],
+          "en": "Margin"
         }
       ],
       "screenshot": "new-guide-layout.png",
       "fields": [
         {
           "label": "列数",
-          "display": "8"
+          "display": "8",
+          "en": "Column Count"
         },
         {
           "label": "行数",
-          "display": null
+          "display": null,
+          "en": "Row Count"
         },
         {
           "label": "列宽",
-          "display": null
+          "display": null,
+          "en": "Column Width"
         },
         {
           "label": "行高",
-          "display": null
+          "display": null,
+          "en": "Row Height"
         },
         {
           "label": "列装订线",
-          "display": "20 像素"
+          "display": "20 像素",
+          "en": "Column Gutter",
+          "unit": "px"
         },
         {
           "label": "行装订线",
-          "display": null
+          "display": null,
+          "en": "Row Gutter"
         },
         {
           "label": "上边距",
-          "display": null
+          "display": null,
+          "en": "Top Margin"
         },
         {
           "label": "左边距",
-          "display": null
+          "display": null,
+          "en": "Left Margin"
         },
         {
           "label": "下边距",
-          "display": null
+          "display": null,
+          "en": "Bottom Margin"
         },
         {
           "label": "右边距",
-          "display": null
+          "display": null,
+          "en": "Right Margin"
         }
       ],
       "styleResizable": false,
