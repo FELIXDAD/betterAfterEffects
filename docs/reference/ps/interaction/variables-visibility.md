@@ -114,3 +114,71 @@ Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。�
 | 下一变量 | 400.67, 170.0, 9.33, 9.33 |
 | 列标题 | 66.67, 271.33, 300.67, 11.33 |
 | 变量列表 | 38.0, 289.33, 459.33, 183.33 |
+
+## 控件和状态对照
+
+以下文字与图形矩形取自本机截图，采用 100% 像素。英文为对照译名。下表的文字和三角形边界取 RGB 任一分量大于 100 的像素。ink 另保留以背景色差量得的外缘。
+
+| 截图 | 项目 | 左、上、宽、高 | 当前值或颜色 |
+| --- | --- | --- | --- |
+| variables-visibility.png | 前一层 | 377.33, 78.0, 8.67, 9.33 | 左三角 |
+| variables-visibility.png | 后一层 | 402.0, 78.0, 8.67, 9.33 | 右三角 |
+| variables-visibility.png | 对齐网格 | 331.33, 242.0, 18.67, 18.67 | 中心 #555555，外角边 #555555 |
+| variables-pixels.png | 前一层 | 377.33, 78.0, 8.67, 9.33 | 左三角 |
+| variables-pixels.png | 后一层 | 402.0, 78.0, 8.67, 9.33 | 右三角 |
+| variables-pixels.png | 对齐网格 | 331.33, 242.0, 18.67, 18.67 | 中心 #D6D6D6，外角边 #787878 |
+| data-sets-first.png | 名称 | 66.67, 271.33, 23.33, 11.33 | — |
+| data-sets-first.png | 排序标记 | 128.0, 278.67, 4.0, 3.33 | 向上 |
+| data-sets-first.png | 值 | 205.33, 271.33, 11.33, 11.33 | — |
+| data-sets-first.png | 图层 | 344.67, 271.33, 22.67, 11.33 | — |
+| data-sets-first.png | 选中行 | 39.33, 291.33, 442.0, 20.0 | #4A4A4A |
+| data-sets-first.png | 眼睛 | 45.33, 297.33, 12.67, 8.0 | 可见 |
+
+### 状态切换
+
+- 001 打开可见性，名称标签和输入框同时启用，紧邻输入框的下拉列表仍灰显。002 再开像素替换，第二组同样只启用名称标签和输入框。方法由灰显改为可用，仍显示限制 · Fit。对齐网格中心亮起，剪切到定界框仍禁用。
+- 003 只定义可见性变量。新建后可见单选按钮勾选，不可见未选。两个单选框顶边相距 26.67 px，预览仍关闭。列表首行高 20 px，三个 0.67 px 的竖分隔位于 x = 60、198.67、337.33，色值 #2B2B2B。右侧滚动条槽颜色 #292929。
+
+### 中英文控件
+
+| 中文 | 英文 |
+| --- | --- |
+| 页面 | Page |
+| 图层 | Layer |
+| 可见性 | Visibility |
+| 名称 | Name |
+| 可见性名称 | Visibility Name |
+| 可见性名称列表 | Visibility Variable |
+| 像素替换 | Pixel Replacement |
+| 像素替换名称 | Pixel Replacement Name |
+| 像素替换名称列表 | Pixel Replacement Variable |
+| 方法 | Method |
+| 对齐方式 | Alignment |
+| 剪切到定界框 | Clip to Bounding Box |
+| 说明 | Description |
+| 确定 | OK |
+| 取消 | Cancel |
+| 上一个 | Prev |
+| 下一个 | Next |
+| 前一层 | Previous Layer |
+| 后一层 | Next Layer |
+| 对齐网格 | Alignment Grid |
+| 数据组 | Data Set |
+| 数据组名 | Data Set Name |
+| 变量名称 | Variable Name |
+| 值 | Value |
+| 可见 | Visible |
+| 不可见 | Invisible |
+| 列表滚动条 | List Scroll Bar |
+| 导入... | Import… |
+| 应用 | Apply |
+| 预览 | Preview |
+| 排序标记 | Sort Indicator |
+| 上一数据组 | Previous Data Set |
+| 下一数据组 | Next Data Set |
+| 新建数据组 | New Data Set |
+| 删除数据组 | Delete Data Set |
+| 上一变量 | Previous Variable |
+| 下一变量 | Next Variable |
+| 列标题 | Column Headers |
+| 变量列表 | Variable List |
