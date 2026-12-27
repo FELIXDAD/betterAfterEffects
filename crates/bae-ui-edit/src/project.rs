@@ -576,7 +576,7 @@ mod tests {
         let mut cx = PanelContext::new(&id, "Project", &stage, &author, &resources, &mut requests);
         let picture = PathBuf::from("/films/beach.png");
         let habits = &crate::habits::PREMIERE;
-        import(&mut cx, habits, vec![file.clone(), picture], None);
+        import(&mut cx, (habits, None), vec![file.clone(), picture], None);
         let [one] = &requests.invocations[..] else {
             panic!("{:?}", requests.invocations);
         };
