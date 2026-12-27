@@ -16,7 +16,7 @@ use std::path::Path;
 use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
-use parking_lot::Mutex;
+use parking_lot::{Mutex, MutexGuard};
 
 use crate::frame::{FrameRequest, GpuFrame};
 
@@ -64,6 +64,8 @@ pub fn source_id_for(path: &Path) -> u64 {
 
 struct Entry {
     frame: GpuFrame,
+    /// As it is counted in [`Inner::bytes`]. The frame may have grown since ([`Inner::recount`]).
+    bytes: u64,
     tick: u64,
     /// One frame of a movie or a sequence: of no use once it was shown.
     passes: bool,
@@ -100,6 +102,9 @@ struct Inner {
     entries: HashMap<FrameKey, Entry>,
     /// Access tick → key, oldest first.
     order: BTreeMap<u64, FrameKey>,
+    /// Those of an EXR: its other channels are uploaded when an effect asks for them, and stay
+    /// with the frame.
+    growing: HashSet<FrameKey>,
     tick: u64,
     bytes: u64,
     /// Its own budget, and what it may hold now ([`FrameCache::needs`]).
@@ -130,7 +135,34 @@ impl Inner {
     fn remove(&mut self, key: &FrameKey) {
         if let Some(entry) = self.entries.remove(key) {
             self.order.remove(&entry.tick);
-            self.bytes -= entry.frame.byte_size();
+            self.growing.remove(key);
+            self.bytes -= entry.bytes;
+        }
+    }
+
+    /// Counts what frames have taken since they were counted last. Before anybody goes by the
+    /// bytes: the frames themselves tell nobody.
+    fn recount(&mut self) {
+        let mut grown = false;
+        for key in &self.growing {
+            let Some(entry) = self.entries.get_mut(key) else {
+                continue;
+            };
+            let bytes = entry.frame.byte_size();
+            if bytes == entry.bytes {
+                continue;
+            }
+            grown = true;
+            self.bytes = self.bytes - entry.bytes + bytes;
+            entry.bytes = bytes;
+            for need in &mut self.needs {
+                if let Some(needed) = need.keys.get_mut(key) {
+                    *needed = bytes;
+                }
+            }
+        }
+        if grown {
+            self.keep_needs(|_| true);
         }
     }
 
@@ -173,7 +205,7 @@ impl Inner {
     /// everything together `most`: movie frames that were shown first, then the
     /// least recently used.
     fn evict_to(&mut self, spare: u64, most: u64) {
-        let here = |key: &FrameKey| self.entries.get(key).map_or(0, |e| e.frame.byte_size());
+        let here = |key: &FrameKey| self.entries.get(key).map_or(0, |e| e.bytes);
         let keys: HashSet<&FrameKey> = (self.needs.iter())
             .flat_map(|need| need.keys.keys())
             .collect();
@@ -257,6 +289,13 @@ impl FrameCache {
         self
     }
 
+    /// For whoever goes by the bytes.
+    fn counted(&self) -> MutexGuard<'_, Inner> {
+        let mut inner = self.inner.lock();
+        inner.recount();
+        inner
+    }
+
     /// The frame for `key`, marking it most recently used.
     pub fn get(&self, key: &FrameKey) -> Option<GpuFrame> {
         let mut inner = self.inner.lock();
@@ -310,7 +349,7 @@ impl FrameCache {
         frames: impl IntoIterator<Item = (FrameKey, u64)>,
         most: Option<u64>,
     ) -> HashSet<FrameKey> {
-        let mut inner = self.inner.lock();
+        let mut inner = self.counted();
         let now = Instant::now();
         inner.keep_needs(|need| need.by != by && now - need.at < RESTED);
         let most = most.unwrap_or(4 * inner.own).min(self.most).max(inner.own);
@@ -325,7 +364,7 @@ impl FrameCache {
         for (key, bytes) in frames {
             // (One that is there may be smaller than its picture: `FrameRequest::compact`.)
             let there = inner.entries.get(&key);
-            let bytes = there.map_or(bytes, |entry| entry.frame.byte_size());
+            let bytes = there.map_or(bytes, |entry| entry.bytes);
             if before.contains_key(&key) || keys.contains_key(&key) {
                 // (Whoever has it, too, may let go of it first.)
             } else if bytes <= left {
@@ -353,7 +392,7 @@ impl FrameCache {
 
     /// Nothing comes after all ([`Self::needs_ahead`]).
     pub(crate) fn forget_ahead(&self) {
-        let mut inner = self.inner.lock();
+        let mut inner = self.counted();
         inner.keep_needs(|need| need.by != By::Ahead);
         inner.budget = (inner.needed + inner.own / AHEAD_SHARE).max(inner.own);
         inner.evict();
@@ -362,7 +401,7 @@ impl FrameCache {
     /// Lets go of what renderers read that drew nothing for `rested`: they have all
     /// their frames, and another program wants the card's memory.
     pub(crate) fn release(&self, rested: Duration) {
-        let mut inner = self.inner.lock();
+        let mut inner = self.counted();
         inner.keep_needs(|need| need.at.elapsed() < rested);
         inner.budget = (inner.needed + inner.own / AHEAD_SHARE).max(inner.own);
         inner.evict();
@@ -370,7 +409,7 @@ impl FrameCache {
 
     /// Whether [`Self::insert`] keeps a frame of so many bytes.
     pub fn takes(&self, key: &FrameKey, bytes: u64) -> bool {
-        let inner = self.inner.lock();
+        let inner = self.counted();
         inner.is_needed(key) || bytes <= inner.spare()
     }
 
@@ -379,7 +418,7 @@ impl FrameCache {
     /// (`passes`: a frame of a movie or a sequence, not a still picture). It is not
     /// kept where there is no room for it.
     pub fn insert(&self, key: FrameKey, frame: GpuFrame, passes: bool) {
-        let mut inner = self.inner.lock();
+        let mut inner = self.counted();
         inner.remove(&key);
         if key.index == 0 {
             let texture = [frame.width(), frame.height()];
@@ -399,9 +438,13 @@ impl FrameCache {
         inner.tick += 1;
         let tick = inner.tick;
         inner.order.insert(tick, key);
+        if frame.channels.is_some() {
+            inner.growing.insert(key);
+        }
         inner.entries.insert(
             key,
             Entry {
+                bytes: size,
                 frame,
                 tick,
                 passes,
@@ -431,13 +474,14 @@ impl FrameCache {
         let mut inner = self.inner.lock();
         inner.entries.clear();
         inner.order.clear();
+        inner.growing.clear();
         inner.bytes = 0;
     }
 
     /// Changes its own budget, evicting as needed. What is needed stays until the
     /// next frame says how much there is room for.
     pub fn set_budget(&self, budget_bytes: u64) {
-        let mut inner = self.inner.lock();
+        let mut inner = self.counted();
         inner.own = budget_bytes;
         inner.keep_needs(|need| need.at.elapsed() < RESTED);
         inner.budget = (inner.needed + budget_bytes / AHEAD_SHARE).max(budget_bytes);
@@ -446,7 +490,7 @@ impl FrameCache {
 
     /// Current statistics.
     pub fn stats(&self) -> CacheStats {
-        let inner = self.inner.lock();
+        let inner = self.counted();
         CacheStats {
             frames: inner.entries.len(),
             bytes: inner.bytes,

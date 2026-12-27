@@ -15,7 +15,7 @@ use windows::Win32::Graphics::Dxgi::{
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::LibraryLoader::*;
-use windows::core::{GUID, HRESULT, HSTRING, Interface, Owned, s, w};
+use windows::core::{GUID, HRESULT, HSTRING, Interface, Owned, PCWSTR, s, w};
 
 use crate::{FrameRate, MediaError};
 
@@ -32,6 +32,35 @@ pub(super) fn write_error(path: &std::path::Path, error: windows::core::Error) -
             source: std::io::Error::from_raw_os_error(code as i32),
         },
         None => error.into(),
+    }
+}
+
+/// Whether `path` is on a drive (or relative): not on a share, by its own name.
+fn is_plain(path: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    match path.components().next() {
+        Some(Component::Prefix(prefix)) => matches!(prefix.kind(), Prefix::Disk(_)),
+        _ => true,
+    }
+}
+
+/// A Media Foundation failure opening `path`: what is wrong with the file, where
+/// the system says that. (Not what it cannot decode: another decoder can't
+/// read a file either that is not found.)
+fn open_error(path: &Path, error: windows::core::Error) -> MediaError {
+    use windows::Win32::Foundation::{
+        ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED, ERROR_OUTOFMEMORY,
+    };
+    let of_no_file = [
+        ERROR_INVALID_PARAMETER,
+        ERROR_NOT_SUPPORTED,
+        ERROR_OUTOFMEMORY,
+    ];
+    match bae_platform::disk::win32_error(error.code().0) {
+        Some(code) if !of_no_file.iter().any(|e| e.0 == code) => {
+            MediaError::io(path, std::io::Error::from_raw_os_error(code as i32))
+        }
+        _ => error.into(),
     }
 }
 
@@ -60,6 +89,14 @@ type Enumerate = unsafe extern "system" fn(
     *mut u32,
 ) -> HRESULT;
 
+type CreateFile = unsafe extern "system" fn(
+    MF_FILE_ACCESSMODE,
+    MF_FILE_OPENMODE,
+    MF_FILE_FLAGS,
+    PCWSTR,
+    *mut Option<IMFByteStream>,
+) -> HRESULT;
+
 /// The MF reference must outlive the reader/writer and all of its samples.
 pub(super) struct Platform {
     factory: IMFReadWriteClassFactory,
@@ -72,6 +109,7 @@ pub(super) struct Platform {
     pub sample: Create<IMFSample>,
     pub buffer: Buffer,
     pub enumerate: Enumerate,
+    file: CreateFile,
 }
 
 impl Platform {
@@ -103,6 +141,7 @@ impl Platform {
             let sample = entry!("MFCreateSample", Create<IMFSample>);
             let buffer = entry!("MFCreateMemoryBuffer", Buffer);
             let enumerate = entry!("MFTEnumEx", Enumerate);
+            let file = entry!("MFCreateFile", CreateFile);
             let mta = Owned::new(CoIncrementMTAUsage()?);
             let factory =
                 CoCreateInstance(&CLSID_MFReadWriteClassFactory, None, CLSCTX_INPROC_SERVER)
@@ -123,6 +162,7 @@ impl Platform {
                 sample,
                 buffer,
                 enumerate,
+                file,
             })
         }
     }
@@ -257,6 +297,45 @@ impl Platform {
             .collect();
         names.push((key, found.clone()));
         found
+    }
+
+    /// A Source Reader of the movie at `path`.
+    pub fn open_reader(
+        &self,
+        path: &Path,
+        attrs: &IMFAttributes,
+    ) -> Result<IMFSourceReader, MediaError> {
+        let reader = match is_plain(path) {
+            true => self.open_url(&CLSID_MFSourceReader, path, attrs),
+            // Media Foundation takes the path for a URL, and finds nothing at
+            // a share's path (`\\server\share\a.mp4`) or a long one (`\\?\C:\a.mp4`).
+            false => self.stream(path).and_then(|file| {
+                // SAFETY: the process holds an MTA reference and the factory
+                // returns the interface asked for by IID.
+                unsafe {
+                    (self.factory).CreateInstanceFromObject(&CLSID_MFSourceReader, &file, attrs)
+                }
+            }),
+        };
+        reader.map_err(|error| open_error(path, error))
+    }
+
+    /// The file at `path`, opened like any other file.
+    fn stream(&self, path: &Path) -> windows::core::Result<IMFByteStream> {
+        let mut stream = None;
+        let path = HSTRING::from(path.as_os_str());
+        // SAFETY: a null-terminated path and a valid out parameter.
+        unsafe {
+            (self.file)(
+                MF_ACCESSMODE_READ,
+                MF_OPENMODE_FAIL_IF_NOT_EXIST,
+                MF_FILEFLAGS_NONE,
+                PCWSTR(path.as_ptr()),
+                &mut stream,
+            )
+            .ok()?;
+        }
+        Ok(stream.unwrap())
     }
 
     pub fn open_url<T: Interface>(

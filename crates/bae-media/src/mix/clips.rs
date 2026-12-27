@@ -14,11 +14,6 @@ use super::nested::Nested;
 use super::{AudioMix, Footage, Input, Place, Track, comp_item, duration_of};
 use crate::audio::{footage_with_sound, imported_from};
 
-/// How long before it is heard a clip's file is opened, and how long after
-/// that it is closed.
-pub(super) const BEFORE: Time = Time(2 * Time::FLICKS_PER_SECOND);
-pub(super) const AFTER: Time = Time(5 * Time::FLICKS_PER_SECOND);
-
 /// A clip as long as it is heard without a break.
 struct Heard<'t> {
     clip: &'t Clip,
@@ -159,6 +154,7 @@ impl AudioMix {
                     glides: None,
                     effects: crate::audio_fx::Rack::read(stage, &h.clip.path),
                     late: true,
+                    goes: Default::default(),
                     whose: Some(Whose {
                         clip: h.clip.path.clone(),
                         track: track.info.path.clone(),
