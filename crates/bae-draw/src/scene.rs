@@ -51,6 +51,23 @@ pub struct Along {
     pub flipped: bool,
 }
 
+impl Along {
+    /// Of the text `art`. `None`: it is at a point, or in a box.
+    pub fn of(stage: &Stage, art: &PrimPath) -> Option<Self> {
+        let view = stage.prim(art)?;
+        let line = query::artwork(stage, art).into_iter().next()?;
+        let shape = stage.prim(&line)?;
+        let path = place::bez_path(&shape::outline(&shape)?);
+        let number = |attr: &str| view.value(attr).and_then(Value::as_f64).unwrap_or(0.0);
+        Some(Along {
+            path: Placed::of(&shape).matrix() * path,
+            is_area: view.value("text:kind").and_then(Value::as_str) != Some("path"),
+            margins: [number("text:path_from"), number("text:path_to")],
+            flipped: view.value("text:path_flipped") == Some(&Value::Bool(true)),
+        })
+    }
+}
+
 /// Neither letters nor pictures; inks as their colors say.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct NoSources;
@@ -408,18 +425,7 @@ impl<'s> Painter<'s> {
         let Some(Value::TextDocument(text)) = view.value("text:source") else {
             return Vec::new();
         };
-        let line = query::artwork(self.stage, art).into_iter().next();
-        let number = |attr: &str| view.value(attr).and_then(Value::as_f64).unwrap_or(0.0);
-        let along = line.and_then(|line| {
-            let shape = self.stage.prim(&line)?;
-            let path = place::bez_path(&shape::outline(&shape)?);
-            Some(Along {
-                path: Placed::of(&shape).matrix() * path,
-                is_area: view.value("text:kind").and_then(Value::as_str) != Some("path"),
-                margins: [number("text:path_from"), number("text:path_to")],
-                flipped: view.value("text:path_flipped") == Some(&Value::Bool(true)),
-            })
-        });
+        let along = Along::of(self.stage, art);
         let mut items = self
             .sources
             .text(art, text, along.as_ref())

@@ -315,7 +315,7 @@ impl Canvas {
             self.gradients.stop(cx);
             self.pen.stop();
         }
-        let types = matches!(tool, Tool::Type | Tool::VerticalType);
+        let types = matches!(tool, Tool::Type | Tool::VerticalType | Tool::PathType);
         if (!types || !state.placing.is_empty()) && self.letters.is_open() {
             self.letters.finish(cx, state);
         }
@@ -366,7 +366,7 @@ impl Canvas {
             (self.direct.mode, self.edits) = (mode, true);
         }
         match tool {
-            Tool::Type | Tool::VerticalType => {
+            Tool::Type | Tool::VerticalType | Tool::PathType => {
                 (self.letters).frame(ui, cx, response, screen, units, state, free);
             }
             Tool::MagicWand if free => {
@@ -446,7 +446,7 @@ impl Canvas {
                 let over = pointer.filter(|_| response.contains_pointer());
                 self.pen.paint(&painter, stage, screen, over);
             }
-            Tool::Type | Tool::VerticalType if self.letters.is_open() => {}
+            Tool::Type | Tool::VerticalType | Tool::PathType if self.letters.is_open() => {}
             Tool::Artboard => (self.boards).paint(&painter, stage, screen, state, pointer),
             _ => {
                 let boxed = ![Tool::GroupSelection, Tool::Gradient].contains(&tool);

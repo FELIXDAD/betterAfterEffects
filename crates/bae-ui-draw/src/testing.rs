@@ -2,7 +2,7 @@
 
 use bae_draw::{NewArt, NewKind, build};
 use bae_model::{AuthorId, CommandRegistry, PrimPath, Stage, Transaction, Value};
-use bae_ui::action::ids::REVERT_PREVIEW;
+use bae_ui::action::ids::{NOTICE, REVERT_PREVIEW};
 use bae_ui::{PanelContext, PanelId, PanelRequests};
 
 use crate::state::SharedDraw;
@@ -73,7 +73,9 @@ impl Desk {
         cx.focused = true;
         let out = work(&mut cx);
         for mut does in requests.invocations {
-            if does.id == REVERT_PREVIEW {
+            if does.id == NOTICE {
+                // (The shell says it.)
+            } else if does.id == REVERT_PREVIEW {
                 self.stage.end_preview();
             } else if bae_model::take_preview(&mut does.params) {
                 let command = self.commands.get(&does.id).unwrap().clone();

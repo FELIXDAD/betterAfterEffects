@@ -116,12 +116,18 @@ fn along(on: &TextOnPath) -> AiTextPath {
     }
     let curves: Vec<PathSeg> = line.segments().collect();
     let length = |c: &PathSeg| c.arclen(1e-3);
-    let until = |t: f64| {
-        let whole = (t.max(0.0) as usize).min(curves.len());
-        let rest = curves.get(whole).map(|c| c.subsegment(0.0..t.fract()));
-        curves[..whole].iter().map(length).sum::<f64>() + rest.as_ref().map_or(0.0, length)
-    };
     let all: f64 = curves.iter().map(length).sum();
+    let until = |t: f64| {
+        // (On a closed one it may go on past where that begins.)
+        let (rounds, t) = match t > curves.len() as f64 {
+            true => (all, t - curves.len() as f64),
+            false => (0.0, t.max(0.0)),
+        };
+        let whole = (t as usize).min(curves.len());
+        let rest = curves.get(whole).map(|c| c.subsegment(0.0..t.fract()));
+        let before = curves[..whole].iter().map(length).sum::<f64>();
+        rounds + before + rest.as_ref().map_or(0.0, length)
+    };
     let [begin, end] = on.range.map(until);
     let last = on.curves[on.curves.len() - 1];
     if Point::new(last[6], last[7]).distance(first) < 1e-6 {
