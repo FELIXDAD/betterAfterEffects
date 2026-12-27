@@ -177,7 +177,7 @@ fn is_captions(file: &Path) -> bool {
 /// What is said, whichever Unicode it is in. `None`: it is none.
 fn decoded(bytes: Vec<u8>) -> Option<String> {
     let wide = |of: fn([u8; 2]) -> u16| {
-        let all = bytes[2..].chunks_exact(2).map(|b| of([b[0], b[1]]));
+        let all = bytes[2..].as_chunks::<2>().0.iter().map(|b| of(*b));
         String::from_utf16(&all.collect::<Vec<_>>()).ok()
     };
     match bytes.get(..2) {
