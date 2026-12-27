@@ -647,7 +647,8 @@ impl Draft<'_> {
 
     /// From `at` on the pictures of clips stand still: each is cut there, and its later part shows
     /// the frame there. With `insert` a piece so long goes in instead, and what follows moves on
-    /// as in an insert edit. What stands still now, and the time of its source it shows.
+    /// as in an insert edit, on all tracks in step. What stands still now, and the time of its
+    /// source it shows. (PR-TIMELINE-276 to 282.)
     pub fn hold_frame(
         &mut self,
         clips: &[PrimPath],
@@ -687,8 +688,13 @@ impl Draft<'_> {
                 }
                 None => {
                     let (track, i) = self.find(clip).expect("a clip that was there");
-                    let i = i + usize::from(self.split(track, at));
-                    (track, self.pieces(track)[i].clone())
+                    let cut = self.split(track, at);
+                    let piece = &mut self.pieces(track)[i + usize::from(cut)];
+                    if cut {
+                        // (It belongs to nothing; the sound stays with the first part.)
+                        piece.link = None;
+                    }
+                    (track, piece.clone())
                 }
             };
             held.push((self.path(track, &piece), shows));
