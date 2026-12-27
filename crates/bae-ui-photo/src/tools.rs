@@ -24,18 +24,27 @@ pub fn keys(window: &Window) -> Vec<Binding> {
     tool_keys(window, CHOOSE)
 }
 
-pub fn choose(cx: &PanelContext<'_>, id: &str) {
+fn tool(id: &str) -> Option<&'static Part> {
     let mut found = None;
     if let Some(window) = windows::tables().get(TOOLS) {
         window.each(&mut |part| {
             if part.id == id && part.kind == table::Kind::Tool {
-                found = Some(part.id);
+                found = Some(part);
             }
         });
     }
-    if let Some(id) = found {
-        state::of(cx.resources).lock().tool = id;
+    found
+}
+
+pub fn choose(cx: &PanelContext<'_>, id: &str) {
+    if let Some(tool) = tool(id) {
+        state::of(cx.resources).lock().tool = tool.id;
     }
+}
+
+/// What the tool is called, in the language of the interface.
+pub fn name_of(id: &str) -> &'static str {
+    tool(id).map_or("", |tool| tool.name.get())
 }
 
 pub struct Tools(SharedPhoto);

@@ -50,7 +50,7 @@ fn main() {
     bae_photo::register_commands(&mut commands, &open).unwrap();
     let me = AuthorId::new("user:me").unwrap();
     let mut stage = Stage::new();
-    let mut run = |stage: &mut Stage, id: &str, params: Json| {
+    let run = |stage: &mut Stage, id: &str, params: Json| {
         commands.execute(stage, &me, id, params).unwrap().output
     };
     let path = |v: &Json| PrimPath::new(v["path"].as_str().unwrap()).unwrap();
@@ -102,7 +102,10 @@ fn main() {
     };
     // (The store writes what it was given in the background: not while the clock runs.)
     blocks.flush();
-    for mode in ["normal", "multiply"] {
+    // (What stays in memory: the store's own half a gigabyte, less than these layers are, and what
+    // the program gives it on a computer with sixteen.)
+    for (memory, mode) in [(512, "normal"), (2048, "normal"), (2048, "multiply")] {
+        blocks.set_memory(memory << 20);
         for layer in bae_photo::query::layers(&stage, &photo) {
             if !layer.background && layer.path != small {
                 let set = json!({"layers": [layer.path], "blend_mode": mode, "opacity": 90});
@@ -137,7 +140,7 @@ fn main() {
             (stamps, count) = (now, changed.len());
         }
         println!(
-            "20 layers {mode}: all {} tiles {:.1} ms (slowest {:.1}); the small layer's opacity, {count} tiles {:.1} ms (slowest {:.1})",
+            "{memory} MB, 20 layers {mode}: all {} tiles {:.1} ms (slowest {:.1}); the small layer's opacity, {count} tiles {:.1} ms (slowest {:.1})",
             all.len(),
             paint::at(&mut whole, 0.5),
             paint::at(&mut whole, 1.0),

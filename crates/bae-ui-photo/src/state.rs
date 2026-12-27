@@ -31,6 +31,8 @@ pub struct PhotoState {
     pub background: [f64; 3],
     /// What is seen of each document.
     pub looks: BTreeMap<PrimPath, Look>,
+    /// Pixels of the screen to a point of it. (100 % is a pixel of the document on one of these.)
+    pub fine: f64,
     pub rulers: bool,
     /// Where the pointer is on the document in front.
     pub pointer: Option<[f64; 2]>,
@@ -49,6 +51,7 @@ impl Default for PhotoState {
             foreground: [0.0; 3],
             background: [1.0; 3],
             looks: BTreeMap::new(),
+            fine: 1.0,
             rulers: false,
             pointer: None,
             asked: Vec::new(),
@@ -152,6 +155,7 @@ impl PhotoState {
             tool,
             foreground: colors.0,
             background: colors.1,
+            fine: self.fine,
             rulers: self.rulers,
             ..PhotoState::default()
         };

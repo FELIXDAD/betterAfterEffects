@@ -5,11 +5,15 @@
 //! (docs/spec/table-windows.md); those that nobody made yet are there, and grey.
 
 mod canvas;
+#[cfg(test)]
+mod canvas_tests;
 mod craft;
 mod layers;
 mod names;
+mod pictures;
 mod properties;
 mod state;
+mod status;
 mod tools;
 mod windows;
 
@@ -39,9 +43,7 @@ impl AppModule for PhotoUiModule {
 
     fn build(&self, app: &mut AppBuilder) {
         app.add_module(bae_photo::PhotoModule::default());
-        for table in [ZH, layers::ZH, names::ZH, craft::ZH] {
-            bae_ui::i18n::register(table);
-        }
+        names_in_chinese();
         bae_ui::basics::register(app, WORKSPACE, TITLE);
         let state = state::SharedPhoto::default();
         let craft: Arc<dyn Craft> = Arc::new(craft::PhotoCraft(state.clone()));
@@ -86,6 +88,12 @@ impl AppModule for PhotoUiModule {
         if let Err(error) = app.register(KEYMAP, keymap()) {
             debug_assert!(false, "keymap: {error}");
         }
+    }
+}
+
+fn names_in_chinese() {
+    for table in [ZH, layers::ZH, names::ZH, craft::ZH, status::ZH] {
+        bae_ui::i18n::register(table);
     }
 }
 
