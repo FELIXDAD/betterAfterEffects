@@ -1,11 +1,12 @@
 //! A bar that says which part of something is seen: its ends zoom, its middle moves it. Under
-//! the ruler of a monitor, below and beside the tracks of the timeline.
+//! the ruler of a monitor, below and beside the tracks of a timeline. And how a ruler of time is
+//! divided.
 
 use bae_ui::theme::color as colors;
 use egui::{CursorIcon, Id, Rect, Sense, Stroke, Ui, pos2};
 
 /// The part that is seen, from 0 to 1.
-pub(crate) type Seen = (f32, f32);
+pub type Seen = (f32, f32);
 
 /// What is held, where it was taken hold of, and what was seen then.
 #[derive(Clone, Copy)]
@@ -24,7 +25,7 @@ enum Grab {
 
 /// Along the longer side of `row`. What is to be seen now, when that changed; never less than
 /// `least` of it. A double-click shows all of it.
-pub(crate) fn rail(ui: &Ui, id: Id, row: Rect, seen: Seen, least: f32) -> Option<Seen> {
+pub fn rail(ui: &Ui, id: Id, row: Rect, seen: Seen, least: f32) -> Option<Seen> {
     let down = row.height() > row.width();
     let axis = usize::from(down);
     let (start, long) = (row.min[axis], row.size()[axis].max(1.0));
@@ -90,4 +91,17 @@ pub(crate) fn rail(ui: &Ui, id: Id, row: Rect, seen: Seen, least: f32) -> Option
         p.circle_stroke(at, half - 1.5, Stroke::new(1.5, colors::TEXT_DIM));
     }
     new
+}
+
+/// A step of the ruler, in frames, that is at least `least` points wide, and how many
+/// smaller ones are in it.
+pub fn step(frame: f64, second: i64, least: f64) -> (i64, i64) {
+    let nice = [1, 2, 5, 10].map(|n| (n, 1));
+    let of_seconds = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600].map(|n| (n * second, 5));
+    let all = nice
+        .into_iter()
+        .filter(|(n, _)| *n < second)
+        .chain(of_seconds);
+    let mut all = all.filter(|(n, _)| *n as f64 * frame >= least);
+    all.next().unwrap_or((7200 * second, 4))
 }

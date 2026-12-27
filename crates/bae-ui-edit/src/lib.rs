@@ -15,7 +15,6 @@ mod meters;
 mod monitor;
 mod play;
 mod project;
-mod rail;
 mod session;
 #[cfg(test)]
 mod tests;

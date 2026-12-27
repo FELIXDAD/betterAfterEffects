@@ -17,10 +17,12 @@ pub mod fields;
 pub mod fonts;
 pub mod footage_status;
 pub mod import;
+pub mod key_lanes;
 pub mod media_library;
 pub mod people;
 pub mod presets;
 pub mod project;
+pub mod rail;
 pub mod values;
 
 pub use project::{ItemKind, ProjectPanel, ProjectSide};
