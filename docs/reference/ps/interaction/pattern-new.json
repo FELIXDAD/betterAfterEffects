@@ -1,0 +1,179 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "此处为会话初值。操作坐标用屏幕物理像素。菜单行见 [PS-PATTERNS-005](patterns.md)。界面为简体中文，英文为对照译名。没有可调整大小的系统边框，其他改宽方式没看清。",
+  "cases": [
+    {
+      "id": "PS-NEWPATTERN-001",
+      "covers": [
+        "ps:panel/static.patterns",
+        "ps:menu/window-7767"
+      ],
+      "start": "普通像素层 A 选中，无选区。图案面板在前",
+      "action": "单击面板菜单 (3822, 134)，再点“新建图案预设” (3732, 153)",
+      "result": "无选区。左侧为整张画布的预览，白底上可见蓝色矩形。名称取自自建文档，文字全选。系统输入框长度上限为 240。",
+      "screenshot": "pattern-new.png",
+      "nativeCommand": 3200,
+      "sourceCase": "PS-PATTERNS-005"
+    },
+    {
+      "id": "PS-NEWPATTERN-002",
+      "covers": [
+        "ps:panel/static.patterns",
+        "ps:menu/window-7767"
+      ],
+      "start": "新建图案预设（图案名称），初次打开",
+      "action": "单击取消 (2229, 723)",
+      "result": "关闭对话框，文档当前历史项和步数不变。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        773,
+        185
+      ],
+      "size": [
+        515.33,
+        123.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "名称",
+          "rect": [
+            91.33,
+            65.33,
+            62.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Name",
+          "accessKey": "N"
+        },
+        {
+          "kind": "Edit",
+          "label": "名称值",
+          "rect": [
+            160.67,
+            65.33,
+            274.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Name",
+          "display": "BAE-check",
+          "maxLength": 240,
+          "selectedAll": true
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            445.33,
+            42.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            445.33,
+            76.67,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Cancel"
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#FFFFFF",
+        "#3C3C3C",
+        "#0078D4",
+        "#4979AA"
+      ],
+      "screenshot": "pattern-new.png",
+      "originPx": [
+        1522,
+        589
+      ],
+      "styleResizable": false,
+      "ink": [
+        {
+          "label": "名称焦点框",
+          "rect": [
+            158.0,
+            61.33,
+            280.0,
+            22.67
+          ],
+          "color": "#0F64D2"
+        },
+        {
+          "label": "文字选区外接框",
+          "rect": [
+            162.0,
+            65.33,
+            55.33,
+            14.67
+          ],
+          "color": "#0078D4"
+        },
+        {
+          "label": "图案预览外框",
+          "rect": [
+            17.33,
+            40.0,
+            66.0,
+            66.0
+          ],
+          "color": "#4979AA"
+        },
+        {
+          "label": "白底中的矩形",
+          "rect": [
+            30.0,
+            59.33,
+            26.0,
+            18.0
+          ],
+          "color": "#4979AA"
+        }
+      ],
+      "case": "PS-NEWPATTERN-001"
+    }
+  ]
+}

@@ -2,7 +2,7 @@
 
 Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图像素除以 1.5 换算到 100%。
 
-共 351 对记录、2237 条用例。342 对包含 layout 数组，共 1471 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
+共 353 对记录、2241 条用例。344 对包含 layout 数组，共 1473 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
 
 顶层位置和取色见 [工作区](interaction/workspace.md)，此记录用 areas 存放矩形。
 
@@ -18,7 +18,7 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 | 渐变 | `static.gradients` | 可用 | [gradients](interaction/gradients.md) |
 | 样式 | `static.styles` | 可用 | [style-group-new](interaction/style-group-new.md)、[styles](interaction/styles.md) |
 | 色板 | `static.swatches` | 可用 | [swatches](interaction/swatches.md) |
-| 图案 | `static.patterns` | 可用 | [patterns](interaction/patterns.md) |
+| 图案 | `static.patterns` | 可用 | [pattern-group-new](interaction/pattern-group-new.md)、[pattern-new](interaction/pattern-new.md)、[patterns](interaction/patterns.md) |
 | 直方图 | `static.histogram` | 可用 | [histogram](interaction/histogram.md) |
 | 信息 | `static.info` | 可用 | [info](interaction/info.md)、[info-options](interaction/info-options.md) |
 | 路径 | `static.paths` | 可用 | [path-new](interaction/path-new.md)、[paths](interaction/paths.md)、[paths-options](interaction/paths-options.md) |
@@ -297,6 +297,8 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 | [路径面板选项](interaction/paths-options.md) | 2 | 1 | 0 | 0 | — |
 | [路径到 Illustrator](interaction/paths-to-illustrator.md) | 2 | 1 | 0 | 0 | — |
 | [路径](interaction/paths.md) | 5 | 4 | 1 | 1 | 13 |
+| [新建图案组（组名称）](interaction/pattern-group-new.md) | 2 | 1 | 0 | 0 | — |
+| [新建图案预设（图案名称）](interaction/pattern-new.md) | 2 | 1 | 0 | 0 | — |
 | [图案](interaction/patterns.md) | 5 | 4 | 1 | 1 | 17 |
 | [PDF 演示文稿](interaction/pdf-presentation.md) | 2 | 1 | 0 | 0 | — |
 | [Adobe PDF 预设](interaction/pdf-presets.md) | 2 | 1 | 0 | 0 | — |

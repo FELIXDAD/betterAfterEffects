@@ -207,6 +207,8 @@
       ],
       "visible": false,
       "observations": [
+        "pattern-group-new",
+        "pattern-new",
         "patterns"
       ],
       "en": "Patterns",

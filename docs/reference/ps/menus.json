@@ -20885,6 +20885,8 @@
         "on"
       ],
       "observations": [
+        "pattern-group-new",
+        "pattern-new",
         "patterns"
       ]
     },

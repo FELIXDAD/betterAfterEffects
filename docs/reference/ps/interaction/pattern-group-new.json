@@ -1,0 +1,158 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "此处为会话初值。操作坐标用屏幕物理像素。菜单行见 [PS-PATTERNS-005](patterns.md)。界面为简体中文，英文为对照译名。没有可调整大小的系统边框，其他改宽方式没看清。",
+  "cases": [
+    {
+      "id": "PS-NEWPATTERNGROUP-001",
+      "covers": [
+        "ps:panel/static.patterns",
+        "ps:menu/window-7767"
+      ],
+      "start": "普通像素层 A 选中，无选区。图案面板在前",
+      "action": "单击面板菜单 (3822, 134)，再点“新建图案组” (3732, 184)",
+      "result": "标题为“组名称”。名称预填“组 1”并全选。系统输入框返回长度上限 240，实际提交限制没看清。输入区底色 #292929，主体 #323232。焦点框右边到确定按钮左边相隔 10 px，确定和取消上下相隔 8.67 px，均折算至 100%。",
+      "screenshot": "pattern-group-new.png",
+      "nativeCommand": 1543,
+      "sourceCase": "PS-PATTERNS-005"
+    },
+    {
+      "id": "PS-NEWPATTERNGROUP-002",
+      "covers": [
+        "ps:panel/static.patterns",
+        "ps:menu/window-7767"
+      ],
+      "start": "新建图案组（组名称），初次打开",
+      "action": "单击取消 (2187, 726)",
+      "result": "关闭对话框，文档当前历史项和步数不变。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        749,
+        194
+      ],
+      "size": [
+        499.33,
+        129.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "名称",
+          "rect": [
+            22.0,
+            48.67,
+            36.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Name"
+        },
+        {
+          "kind": "Edit",
+          "label": "名称值",
+          "rect": [
+            65.33,
+            48.67,
+            316.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Name",
+          "display": "组 1",
+          "maxLength": 240,
+          "selectedAll": true
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            393.33,
+            44.67,
+            84.0,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            393.33,
+            80.0,
+            84.0,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Cancel"
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#3C3C3C",
+        "#0F64D2",
+        "#171717",
+        "#B9B9B9"
+      ],
+      "screenshot": "pattern-group-new.png",
+      "originPx": [
+        1534,
+        586
+      ],
+      "styleResizable": false,
+      "ink": [
+        {
+          "label": "名称焦点框",
+          "rect": [
+            63.33,
+            44.67,
+            320.0,
+            22.67
+          ],
+          "color": "#0F64D2"
+        },
+        {
+          "label": "文字选区外接框",
+          "rect": [
+            66.67,
+            48.67,
+            22.67,
+            14.67
+          ],
+          "color": "#0078D4"
+        }
+      ],
+      "case": "PS-NEWPATTERNGROUP-001"
+    }
+  ]
+}
