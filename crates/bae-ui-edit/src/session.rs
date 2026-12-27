@@ -322,6 +322,10 @@ pub struct EditSession {
     pasted: Option<(HashSet<PrimPath>, Time, Time)>,
     /// The sequences there were before the user asked for a new one: that is shown.
     pub(crate) before: Option<HashSet<PrimPath>>,
+    /// The comps there were before clips were asked to be one; and that, once it is there: it is
+    /// opened where comps are made.
+    comps: Option<HashSet<PrimPath>>,
+    pub(crate) made: Option<PrimPath>,
     /// How the source goes into the sequence once the user has said how it fits (Fit Clip).
     pub(crate) fits: Option<&'static str>,
     pub tool: Tool,
@@ -376,6 +380,8 @@ impl Default for EditSession {
             copied: Vec::new(),
             pasted: None,
             before: None,
+            comps: None,
+            made: None,
             fits: None,
             tool: Tool::default(),
             snap: true,
@@ -413,6 +419,10 @@ impl EditSession {
             if let Some(new) = all.iter().find(|p| !before.contains(*p)) {
                 self.show(new);
             }
+        }
+        if let Some(before) = self.comps.take() {
+            let all = stage.prims_of(&PrimType::COMP);
+            self.made = all.iter().find(|p| !before.contains(*p)).cloned();
         }
         let deck = self.deck;
         let is = |p: &PrimPath| match deck {
@@ -490,6 +500,12 @@ impl EditSession {
                 .cloned()
                 .collect(),
         );
+    }
+
+    /// Clips are asked to be a comp: that is opened when it is there.
+    pub(crate) fn awaits_comp(&mut self, stage: &Stage) {
+        let all = stage.prims_of(&PrimType::COMP);
+        self.comps = Some(all.iter().cloned().collect());
     }
 
     /// Brings a sequence to the front.

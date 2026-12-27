@@ -17,6 +17,11 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "没有打开序列。打开一个工程，或者新建序列。",
     ),
     ("No clip is selected.", "没有选中片段。"),
+    ("No picture is selected.", "没有选中画面。"),
+    (
+        "Only a BAE composition can be opened so far.",
+        "现在只能打开 BAE 合成。",
+    ),
     ("Several clips are selected.", "选中了几个片段。"),
     ("Video", "视频"),
     ("Audio", "音频"),

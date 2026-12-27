@@ -248,6 +248,9 @@ impl Panel for TimelinePanel {
         let mut session = shared.lock();
         session.tick(cx.stage, cx.resources, ui.ctx());
         self.files_came(cx, &session);
+        if let Some(comp) = session.made.take() {
+            cx.invoke_with(bae_ui::action::ids::SHOW, json!({ "path": comp }));
+        }
         let whole = ui.available_rect_before_wrap();
         ui.painter().rect_filled(whole, 0.0, colors::PANEL);
         let Some(t) = session.timeline().cloned() else {
@@ -1009,6 +1012,16 @@ impl TimelinePanel {
                     state.off = draft.close_gap(track, gap.start, true).is_err();
                 }
                 "edit.enable" => state.on = own.iter().all(|c| c.enabled),
+                actions::TO_COMP => {
+                    let is = |c: &&Clip| {
+                        let track = t.clip(&c.path).map(|(i, _)| t.tracks[i].info.kind);
+                        track == Some(TrackKind::Video)
+                    };
+                    state.off = !own.iter().any(is);
+                }
+                actions::OPEN_ORIGINAL => {
+                    state.off = !own.iter().any(|c| actions::shows_comp(stage, c));
+                }
                 actions::FIT_FRAME => {
                     let is = |c: &&&Clip| {
                         t.clip(&c.path)

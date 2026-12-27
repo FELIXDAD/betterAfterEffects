@@ -1489,3 +1489,36 @@ fn reverse_match_goes_to_the_next_use() {
         assert_eq!(b.now(), now);
     }
 }
+
+/// Replace With BAE Composition: the pictures become a comp that is shown in their place and
+/// opened; the sounds stay. Edit Original opens it again, at what is under the playhead. (How
+/// Premiere does it was not measured.)
+#[test]
+fn clips_become_a_comp() {
+    let mut b = four();
+    b.click(at("V1", 3.0));
+    b.with(Modifiers::SHIFT, |b| b.click(at("V1", 5.0)));
+    b.action("edit.to_comp", Value::Null);
+    let t = b.timeline();
+    let ends = |c: &query::Clip| (c.place.start(), c.place.end());
+    let [pictures, sounds] =
+        [0, 2].map(|i| t.tracks[i].clips().iter().map(ends).collect::<Vec<_>>());
+    assert_eq!(
+        pictures,
+        [(s(0.0), s(2.0)), (s(2.0), s(6.0)), (s(6.0), s(8.0))]
+    );
+    assert_eq!(sounds.len(), 4);
+    b.said.clear();
+    b.frame(Vec::new());
+    b.frame(Vec::new());
+    assert_eq!(b.said, [bae_ui::action::ids::SHOW]);
+    b.click(at("V1", 3.0));
+    b.said.clear();
+    b.action("edit.open_original", Value::Null);
+    assert_eq!(b.said, [bae_ui::action::ids::SHOW]);
+    // A film has nowhere to be opened yet.
+    b.click(at("V1", 1.0));
+    b.said.clear();
+    b.action("edit.open_original", Value::Null);
+    assert!(b.said.is_empty());
+}

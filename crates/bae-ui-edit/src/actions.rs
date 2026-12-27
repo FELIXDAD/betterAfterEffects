@@ -8,6 +8,7 @@ use bae_app::AppBuilder;
 use bae_edit::query::{self, Clip, TrackKind};
 use bae_edit::{Edge, Fit, Timeline, Trim, three_points, wants_fit};
 use bae_model::{PrimPath, Stage, Time};
+use bae_ui::action::ids;
 use bae_ui::{ActionHandler, ActionInfo, CommandVariant, Invocation, PanelContext};
 use serde_json::{Value, json};
 
@@ -74,6 +75,10 @@ const REVEAL: &str = "edit.reveal";
 const NUDGE: &str = "edit.nudge";
 const NEST: &str = "edit.nest";
 const HOLD: &str = "edit.hold_frame";
+/// The selected clips become a comp, shown in their place.
+pub(crate) const TO_COMP: &str = "edit.to_comp";
+/// What a clip shows is opened where such things are made.
+pub(crate) const OPEN_ORIGINAL: &str = "edit.open_original";
 /// How a picture that is not as large as the sequence is in it.
 pub(crate) const FIT_FRAME: &str = "edit.fit_frame";
 const REPLACE: &str = "edit.replace";
@@ -866,6 +871,32 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             }
             cx.invoke_with("sequence.from_clips", params);
         }
+        TO_COMP => {
+            let own = session.timeline().map(|t| pictures(t, &chosen));
+            let own: Vec<_> = own.iter().flatten().map(|c| c.path.clone()).collect();
+            if own.is_empty() {
+                cx.notice("No picture is selected.");
+                return true;
+            }
+            session.awaits_comp(cx.stage);
+            cx.invoke_with("comp.from_clips", json!({ "clips": own }));
+        }
+        OPEN_ORIGINAL => {
+            let now = session.playhead();
+            let own = session.timeline().map(|t| pictures(t, &chosen));
+            let own = own.iter().flatten().find(|c| shows_comp(cx.stage, c));
+            let Some((comp, clip)) = own.and_then(|c| Some((c.source.clone()?, *c))) else {
+                cx.notice("Only a BAE composition can be opened so far.");
+                return true;
+            };
+            // (At the picture under the playhead.)
+            let at = clip
+                .place
+                .contains(now)
+                .then(|| clip.shows(now, frame.unwrap_or_default()));
+            let at = at.unwrap_or_else(|| clip.place.clip_time(clip.place.start()));
+            cx.invoke_with(ids::SHOW, json!({"path": comp, "time": at}));
+        }
         NEST if chosen.is_empty() => cx.notice("No clip is selected."),
         NEST => {
             let known = cx.stage.prims_of(&bae_model::PrimType::SEQUENCE).len();
@@ -876,6 +907,12 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
         _ => {}
     }
     true
+}
+
+/// Whether a clip shows a comp.
+pub(crate) fn shows_comp(stage: &bae_model::Stage, clip: &Clip) -> bool {
+    let of = clip.source.as_ref().and_then(|s| stage.prim(s));
+    of.is_some_and(|v| v.is_a(&bae_model::PrimType::COMP))
 }
 
 /// Those of `clips` that are pictures.
