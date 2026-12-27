@@ -139,3 +139,121 @@ Camera Raw 18.1.1。Ctrl+Shift+A 被其他程序占用，没有真按过。由�
 | 光学 | [1566.67, 969.33, 221.33, 12.0] |
 | 镜头模糊 | [1566.67, 1009.33, 221.33, 12.0] |
 | 校准 | [1566.67, 1049.33, 221.33, 12.0] |
+
+## 工具列、适应倍率和滑轨端点
+
+以本机截图左上角为原点。首次窗口有 40 行物理像素高于屏幕顶边，要换成窗口坐标，纵向加 26.67 px。其他两张无需补偿。矩形按左、上、宽、高记录，折算到 100% px。
+
+适应倍率与旁边的 100% 同时显示。适应按钮有浅色下划线。最小窗口右侧的滚动条滑块为 #6A6A6A，颜色组只露出标题上部，展开状态没看清。
+
+| 样本 | 适应 | 倍率文字边界 | 顶部缺失物理行数 |
+| --- | --- | --- | ---: |
+| camera-raw-filter.png | 206.3% | 18.0, 1310.67, 78.67, 12.67 | 40 |
+| camera-raw-filter-min.png | 74% | 26.67, 543.33, 62.0, 12.67 | 0 |
+| camera-raw-filter-mid.png | 173.3% | 18.0, 1139.33, 78.67, 12.67 | 0 |
+
+### 右栏和底部控件
+
+工具列按从上到下的可见标记定位，按红通道大于 78 量可见边界。未逐一悬停或点击。英文为对照译名，几何标记的描述不表示已经核实功能。
+
+| 样本 | 标记 | 英文对照 | 可见边界 |
+| --- | --- | --- | --- |
+| camera-raw-filter.png | 编辑 | Edit | 2155.33, 54.67, 16.0, 15.33 |
+| camera-raw-filter.png | 四边形标记 | Quadrilateral | 2155.33, 90.67, 16.0, 12.67 |
+| camera-raw-filter.png | 橡皮标记 | Eraser | 2154.0, 122.67, 18.67, 16.0 |
+| camera-raw-filter.png | 蒙版标记 | Mask | 2154.67, 156.0, 18.0, 18.0 |
+| camera-raw-filter.png | 眼睛标记 | Eye | 2154.0, 189.33, 18.67, 17.33 |
+| camera-raw-filter.png | 重叠圆标记 | Overlapping Circles | 2154.67, 222.67, 17.33, 16.67 |
+| camera-raw-filter.png | 环形箭头 | Circular Arrows | 2155.33, 258.0, 16.67, 16.67 |
+| camera-raw-filter.png | 更多 | More | 2156.0, 294.0, 16.0, 4.0 |
+| camera-raw-filter.png | 缩放 | Zoom | 2154.67, 1197.33, 17.33, 17.33 |
+| camera-raw-filter.png | 抓手 | Hand | 2156.0, 1232.0, 14.67, 16.0 |
+| camera-raw-filter.png | 吸管标记 | Eyedropper | 2154.67, 1272.0, 18.0, 16.67 |
+| camera-raw-filter.png | 网格 | Grid | 2155.33, 1306.67, 16.0, 16.0 |
+| camera-raw-filter.png | 适应 | Fit | 18.0, 1310.67, 78.67, 12.67 |
+| camera-raw-filter.png | 实际像素倍率 | Actual Size | 122.0, 1312.0, 30.0, 8.67 |
+| camera-raw-filter.png | 倍率下拉 | Zoom Menu | 172.67, 1316.0, 6.67, 4.0 |
+| camera-raw-filter.png | 确定 | OK | 2008.0, 1352.0, 70.0, 25.33 |
+| camera-raw-filter.png | 取消 | Cancel | 2110.67, 1358.67, 23.33, 11.33 |
+| camera-raw-filter.png | 亮 | Light | 1894.0, 284.67, 32.0, 12.0 |
+| camera-raw-filter.png | 颜色 | Color | 1894.0, 533.33, 44.0, 12.0 |
+| camera-raw-filter-min.png | 编辑 | Edit | 994.67, 81.33, 16.0, 15.33 |
+| camera-raw-filter-min.png | 四边形标记 | Quadrilateral | 994.67, 117.33, 16.0, 12.67 |
+| camera-raw-filter-min.png | 橡皮标记 | Eraser | 993.33, 149.33, 18.67, 16.0 |
+| camera-raw-filter-min.png | 蒙版标记 | Mask | 994.0, 182.67, 18.0, 18.0 |
+| camera-raw-filter-min.png | 眼睛标记 | Eye | 993.33, 216.0, 18.67, 17.33 |
+| camera-raw-filter-min.png | 重叠圆标记 | Overlapping Circles | 994.0, 249.33, 17.33, 16.67 |
+| camera-raw-filter-min.png | 环形箭头 | Circular Arrows | 994.67, 284.67, 16.67, 16.67 |
+| camera-raw-filter-min.png | 更多 | More | 995.33, 320.67, 16.0, 4.0 |
+| camera-raw-filter-min.png | 缩放 | Zoom | 994.0, 430.0, 17.33, 17.33 |
+| camera-raw-filter-min.png | 抓手 | Hand | 995.33, 464.67, 14.67, 16.0 |
+| camera-raw-filter-min.png | 吸管标记 | Eyedropper | 994.0, 504.67, 18.0, 16.67 |
+| camera-raw-filter-min.png | 网格 | Grid | 994.67, 539.33, 16.0, 16.0 |
+| camera-raw-filter-min.png | 适应 | Fit | 26.67, 543.33, 62.0, 12.67 |
+| camera-raw-filter-min.png | 实际像素倍率 | Actual Size | 122.0, 544.67, 30.0, 8.67 |
+| camera-raw-filter-min.png | 倍率下拉 | Zoom Menu | 172.67, 548.67, 6.67, 4.0 |
+| camera-raw-filter-min.png | 确定 | OK | 847.33, 584.67, 70.0, 25.33 |
+| camera-raw-filter-min.png | 取消 | Cancel | 950.0, 591.33, 23.33, 11.33 |
+| camera-raw-filter-min.png | 亮 | Light | 733.33, 311.33, 32.0, 12.0 |
+| camera-raw-filter-min.png | 颜色 | Color | 733.33, 560.0, 42.67, 8.0 |
+| camera-raw-filter-min.png | 右栏滑块 | Panel Scroll Thumb | 967.33, 233.33, 14.67, 131.33 |
+| camera-raw-filter-mid.png | 编辑 | Edit | 1826.67, 81.33, 16.0, 15.33 |
+| camera-raw-filter-mid.png | 四边形标记 | Quadrilateral | 1826.67, 117.33, 16.0, 12.67 |
+| camera-raw-filter-mid.png | 橡皮标记 | Eraser | 1825.33, 149.33, 18.67, 16.0 |
+| camera-raw-filter-mid.png | 蒙版标记 | Mask | 1826.0, 182.67, 18.0, 18.0 |
+| camera-raw-filter-mid.png | 眼睛标记 | Eye | 1825.33, 216.0, 18.67, 17.33 |
+| camera-raw-filter-mid.png | 重叠圆标记 | Overlapping Circles | 1826.0, 249.33, 17.33, 16.67 |
+| camera-raw-filter-mid.png | 环形箭头 | Circular Arrows | 1826.67, 284.67, 16.67, 16.67 |
+| camera-raw-filter-mid.png | 更多 | More | 1827.33, 320.67, 16.0, 4.0 |
+| camera-raw-filter-mid.png | 缩放 | Zoom | 1826.0, 1026.0, 17.33, 17.33 |
+| camera-raw-filter-mid.png | 抓手 | Hand | 1827.33, 1060.67, 14.67, 16.0 |
+| camera-raw-filter-mid.png | 吸管标记 | Eyedropper | 1826.0, 1100.67, 18.0, 16.67 |
+| camera-raw-filter-mid.png | 网格 | Grid | 1826.67, 1135.33, 16.0, 16.0 |
+| camera-raw-filter-mid.png | 适应 | Fit | 18.0, 1139.33, 78.67, 12.67 |
+| camera-raw-filter-mid.png | 实际像素倍率 | Actual Size | 122.0, 1140.67, 30.0, 8.67 |
+| camera-raw-filter-mid.png | 倍率下拉 | Zoom Menu | 172.67, 1144.67, 6.67, 4.0 |
+| camera-raw-filter-mid.png | 确定 | OK | 1679.33, 1180.67, 70.0, 25.33 |
+| camera-raw-filter-mid.png | 取消 | Cancel | 1782.0, 1187.33, 23.33, 11.33 |
+| camera-raw-filter-mid.png | 亮 | Light | 1565.33, 311.33, 32.0, 12.0 |
+| camera-raw-filter-mid.png | 颜色 | Color | 1565.33, 560.0, 44.0, 12.0 |
+
+编辑与配置文件之间的分隔线为 #131313，厚 2 px。下表统计从这条分隔线开始，到编辑区末尾可见的同色整行分隔线。效果至校准的八个折叠组步距均为 40 px。
+
+| 样本 | 第一条 | 条数 |
+| --- | --- | ---: |
+| camera-raw-filter.png | 1873.33, 230.67, 254.67, 2.0 | 12 |
+| camera-raw-filter-min.png | 712.67, 257.33, 254.67, 2.0 | 3 |
+| camera-raw-filter-mid.png | 1544.67, 257.33, 254.67, 2.0 | 12 |
+
+### 亮与颜色
+
+内轨按左右端点有色的连续五个物理像素行量。左右端颜色取中间一行最左和最右像素。旧表中的滑轨矩形还包括指针。首屏曝光显示两位小数，另外九项为整数。这里只量到显示值和颜色，未测输入上下限。
+
+| 样本 | 字段 | 英文对照 | 当前 | 内轨 | 左端 | 右端 |
+| --- | --- | --- | --- | --- | --- | --- |
+| camera-raw-filter.png | 曝光 | Exposure | 0.00 | 1894.0, 334.67, 215.33, 3.33 | #5C5C5C | #E8E8E8 |
+| camera-raw-filter.png | 对比度 | Contrast | 0 | 1894.0, 366.0, 215.33, 3.33 | #5C5C5C | #E8E8E8 |
+| camera-raw-filter.png | 高光 | Highlights | 0 | 1894.0, 396.67, 215.33, 3.33 | #5C5C5C | #E8E8E8 |
+| camera-raw-filter.png | 阴影 | Shadows | 0 | 1894.0, 428.0, 215.33, 3.33 | #5C5C5C | #E8E8E8 |
+| camera-raw-filter.png | 白色 | Whites | 0 | 1894.0, 458.67, 215.33, 3.33 | #5C5C5C | #E8E8E8 |
+| camera-raw-filter.png | 黑色 | Blacks | 0 | 1894.0, 490.0, 215.33, 3.33 | #5C5C5C | #E8E8E8 |
+| camera-raw-filter.png | 色温 | Temperature | 0 | 1894.0, 616.67, 215.33, 3.33 | #2B2BA5 | #DDDD4B |
+| camera-raw-filter.png | 色调 | Tint | 0 | 1894.0, 648.0, 215.33, 3.33 | #34A030 | #903490 |
+| camera-raw-filter.png | 自然饱和度 | Vibrance | 0 | 1894.0, 678.0, 215.33, 3.33 | #8F8A91 | #C44545 |
+| camera-raw-filter.png | 饱和度 | Saturation | 0 | 1894.0, 708.67, 215.33, 3.33 | #8F8A91 | #C44545 |
+| camera-raw-filter-min.png | 曝光 | Exposure | 0.00 | 733.33, 361.33, 215.33, 3.33 | #5C5C5C | #E8E8E8 |
+| camera-raw-filter-min.png | 对比度 | Contrast | 0 | 733.33, 392.67, 215.33, 3.33 | #5C5C5C | #E8E8E8 |
+| camera-raw-filter-min.png | 高光 | Highlights | 0 | 733.33, 423.33, 215.33, 3.33 | #5C5C5C | #E8E8E8 |
+| camera-raw-filter-min.png | 阴影 | Shadows | 0 | 733.33, 454.67, 215.33, 3.33 | #5C5C5C | #E8E8E8 |
+| camera-raw-filter-min.png | 白色 | Whites | 0 | 733.33, 485.33, 215.33, 3.33 | #5C5C5C | #E8E8E8 |
+| camera-raw-filter-min.png | 黑色 | Blacks | 0 | 733.33, 516.67, 215.33, 3.33 | #5C5C5C | #E8E8E8 |
+| camera-raw-filter-mid.png | 曝光 | Exposure | 0.00 | 1565.33, 361.33, 215.33, 3.33 | #5C5C5C | #E8E8E8 |
+| camera-raw-filter-mid.png | 对比度 | Contrast | 0 | 1565.33, 392.67, 215.33, 3.33 | #5C5C5C | #E8E8E8 |
+| camera-raw-filter-mid.png | 高光 | Highlights | 0 | 1565.33, 423.33, 215.33, 3.33 | #5C5C5C | #E8E8E8 |
+| camera-raw-filter-mid.png | 阴影 | Shadows | 0 | 1565.33, 454.67, 215.33, 3.33 | #5C5C5C | #E8E8E8 |
+| camera-raw-filter-mid.png | 白色 | Whites | 0 | 1565.33, 485.33, 215.33, 3.33 | #5C5C5C | #E8E8E8 |
+| camera-raw-filter-mid.png | 黑色 | Blacks | 0 | 1565.33, 516.67, 215.33, 3.33 | #5C5C5C | #E8E8E8 |
+| camera-raw-filter-mid.png | 色温 | Temperature | 0 | 1565.33, 643.33, 215.33, 3.33 | #2B2BA5 | #DDDD4B |
+| camera-raw-filter-mid.png | 色调 | Tint | 0 | 1565.33, 674.67, 215.33, 3.33 | #34A030 | #903490 |
+| camera-raw-filter-mid.png | 自然饱和度 | Vibrance | 0 | 1565.33, 704.67, 215.33, 3.33 | #8F8A91 | #C44545 |
+| camera-raw-filter-mid.png | 饱和度 | Saturation | 0 | 1565.33, 735.33, 215.33, 3.33 | #8F8A91 | #C44545 |
