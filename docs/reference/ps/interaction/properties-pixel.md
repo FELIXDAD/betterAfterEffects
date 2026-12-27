@@ -146,3 +146,50 @@ Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。�
 | 对齐下边界 | 8.0, 307.33, 233.33, 1.33 |
 | 快速操作折叠 | 8.0, 321.33, 8.0, 4.67 |
 | 快速操作标题 | 23.33, 318.0, 50.0, 11.33 |
+
+## 控件对照和滚动条
+
+英文名为中文界面的对照译名。输入框显示值沿用本次样本，未恢复工具出厂值。下表合并重复名称，具体位置与启用状态按同名 JSON 的各宽度记录核对。
+
+| 控件或可见部分 | 英文对照 | 输入框或下拉框当前值 |
+| --- | --- | --- |
+| 调整大小手柄 | Resize Handle | — |
+| 对齐 | Align | — |
+| 旋转角度 | Rotation Angle | 0.00° |
+| Y | Y | 0 像素 |
+| X | X | 0 像素 |
+| 高度 | Height | 900 像素 |
+| H | H | — |
+| 宽度 | Width | 1280 像素 |
+| W | W | — |
+| 滚动条 | Scroll Bar | — |
+| 像素图层 | Pixel Layer | — |
+| 像素图层图标 | Pixel Layer Icon | — |
+| 变换折叠 | Transform Disclosure | — |
+| 变换标题 | Transform | — |
+| 宽高链接 | Link Width and Height | — |
+| 旋转 | Rotate | — |
+| 水平翻转 | Flip Horizontal | — |
+| 垂直翻转 | Flip Vertical | — |
+| 变换下边界 | Transform Divider | — |
+| 对齐并分布折叠 | Align and Distribute Disclosure | — |
+| 对齐并分布标题 | Align and Distribute | — |
+| 左对齐 | Align Left Edges | — |
+| 水平居中 | Align Horizontal Centers | — |
+| 右对齐 | Align Right Edges | — |
+| 顶对齐 | Align Top Edges | — |
+| 垂直居中 | Align Vertical Centers | — |
+| 底对齐 | Align Bottom Edges | — |
+| 更多 | More | — |
+| 对齐下边界 | Alignment Divider | — |
+| 快速操作折叠 | Quick Actions Disclosure | — |
+| 快速操作标题 | Quick Actions | — |
+
+滚动条槽宽 16 px，底色 #292929。从页签组左上角量可见部分，左、上、宽、高均折算为 100% px。箭头和滑块取槽内与底色不同的像素边界。
+滑块中心为 #474747。
+
+| 样本 | 向上箭头 | 滑块 | 向下箭头 |
+| --- | --- | --- | --- |
+| properties-pixel.png | 312.0, 72.0, 6.67, 4.0 | 308.0, 80.67, 12.0, 177.33 | 312.0, 328.67, 6.67, 4.0 |
+| properties-pixel-wide.png | 508.67, 72.0, 6.67, 4.0 | 504.67, 80.67, 12.0, 177.33 | 508.67, 328.67, 6.67, 4.0 |
+| properties-pixel-min.png | 252.0, 72.0, 6.67, 4.0 | 248.0, 80.67, 12.0, 177.33 | 252.0, 328.67, 6.67, 4.0 |
