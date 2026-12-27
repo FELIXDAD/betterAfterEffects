@@ -8,6 +8,7 @@
 mod actions;
 mod face;
 pub mod habits;
+mod markers;
 mod meters;
 mod monitor;
 mod play;
@@ -81,7 +82,7 @@ impl AppModule for EditUiModule {
                 // Covers in part: `pr:PR-MON-002`: clips are not dragged in the picture
                 // Covers in part: `pr:PR-MON-004`: to the end, in to out and in a loop only
                 // Covers in part: `pr:PR-MON-005`: no sound but at once
-                // Covers in part: `pr:PR-MON-006`: no ends of clips, no markers
+                // Covers in part: `pr:PR-MON-006`: no ends of clips
                 // Covers in part: `pr:PR-MON-020`: many of its buttons do nothing yet
                 // Covers in part: `pr:PR-MON-014`: one resolution, playing or not
                 // Covers in part: `pr:PR-MON-015`: no keys, a larger picture is not moved
@@ -110,6 +111,16 @@ impl AppModule for EditUiModule {
                         kit,
                         spawn.state,
                     ))
+                }),
+                // Covers in part: `pr:PR-MRK-001`: of what is selected those under the playhead, not measured
+                // Covers in part: `pr:PR-MRK-004`: shown, not chosen
+                // Covers in part: `pr:PR-MRK-005`: shown, not made
+                // Covers in part: `pr:PR-MRK-006`: not measured
+                // Covers in part: `pr:PR-MRK-007`: no pictures
+                // Covers in part: `pr:PR-MRK-008`: not moved on the clip
+                // Covers in part: `pr:panel/markers`: no pictures, its rows were not measured
+                "edit_markers" => PanelKind::new(*title, move |_| {
+                    Box::new(markers::MarkersPanel::new(session.clone()))
                 }),
                 // Covers in part: `pr:PR-AUD-010`: only stereo, no solo, no choices
                 // Covers in part: `pr:panel/audio-meters`: not laid out as measured, no menu

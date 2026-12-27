@@ -1333,6 +1333,7 @@ dependencies = [
  "bae-gpu",
  "bae-media",
  "bae-model",
+ "bae-motion",
  "bae-render",
  "bae-ui",
  "egui",

@@ -7,11 +7,12 @@ use bae_model::Time;
 use bae_ui::icons::{self, Icon};
 use bae_ui::theme::color as colors;
 use bae_ui::widgets::list_dropdown;
-use bae_ui::{Invocation, tr};
+use bae_ui::{Invocation, PanelContext, tr};
 use egui::{Align2, Color32, Rect, Sense, Stroke, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 use super::buttons::Buttons;
+use crate::markers;
 use crate::rail::{Seen, rail};
 use crate::session::{Deck, EditSession};
 use crate::timecode::timecode;
@@ -42,6 +43,7 @@ pub(super) struct Below {
     step: usize,
     /// The part of the time that the ruler shows.
     seen: Seen,
+    marks: Option<markers::Dragged>,
     buttons: Buttons,
 }
 
@@ -53,6 +55,7 @@ impl Below {
             zoom: 0,
             step: 0,
             seen: (0.0, 1.0),
+            marks: None,
             buttons: Buttons::new(session, buttons),
         }
     }
@@ -73,10 +76,10 @@ impl Below {
     pub fn ui(
         &mut self,
         ui: &mut Ui,
+        cx: &mut PanelContext<'_>,
         session: &mut EditSession,
         t: Option<&Timeline>,
-        area: Rect,
-        late: u32,
+        (area, late): (Rect, u32),
     ) -> Option<Invocation> {
         let row = |up: f32, high: f32| {
             let y = area.bottom() - up;
@@ -88,7 +91,7 @@ impl Below {
                 .with_max_x(area.right() - RIGHT)
         };
         if let Some(t) = t {
-            self.ruler(ui, session, t, along(row(RULER, 18.0)));
+            self.ruler(ui, cx, session, t, along(row(RULER, 18.0)));
             let id = ui.id().with("bar");
             if let Some(seen) = rail(ui, id, along(row(BAR, 13.0)), self.seen, 0.02) {
                 self.seen = seen;
@@ -179,7 +182,14 @@ impl Below {
     }
 
     /// The time: the marked part, and the playhead, which follows the pointer.
-    fn ruler(&self, ui: &Ui, session: &mut EditSession, t: &Timeline, row: Rect) {
+    fn ruler(
+        &mut self,
+        ui: &Ui,
+        cx: &mut PanelContext<'_>,
+        session: &mut EditSession,
+        t: &Timeline,
+        row: Rect,
+    ) {
         let long = t.duration().as_seconds().max(1e-9);
         let (from, to) = self.seen;
         let wide = (to - from).max(1e-6);
@@ -235,6 +245,15 @@ impl Below {
             let head = egui::Shape::convex_polygon(head, colors::PLAYHEAD, Stroke::NONE);
             p.add(head);
         }
+        let own = markers::Ruler {
+            area: row,
+            bottom: row.bottom() - 7.0,
+            x: &x,
+            long: &|points| {
+                Time::from_seconds(f64::from(points * wide / row.width().max(1.0)) * long)
+            },
+        };
+        markers::on_ruler(ui, cx, session, &own, &mut self.marks);
     }
 }
 
