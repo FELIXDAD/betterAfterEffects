@@ -253,7 +253,7 @@ impl Draw<'_, '_> {
                             let to = Value::Number(at as f64);
                             self.side.set(self.cx, part, to, Step::Done);
                         }
-                        None => ui.data_mut(|d| d.insert_temp(key, at)),
+                        None => _ = ui.data_mut(|d| d.insert_temp(key, at)),
                     }
                 }
                 ui.add_space(GAP);

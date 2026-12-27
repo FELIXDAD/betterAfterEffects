@@ -168,7 +168,7 @@ fn a_copy_has_its_own() {
     let clip = PrimPath::new(made["clip"].as_str().unwrap()).unwrap();
     let copied = {
         let t = Timeline::read(&cut.stage, &cut.sequence).unwrap();
-        bae_edit::copied(&cut.stage, &t, &[clip.clone()])
+        bae_edit::copied(&cut.stage, &t, std::slice::from_ref(&clip))
     };
     let paste = json!({"sequence": cut.sequence, "at": s(30.0), "clips": copied});
     let pasted = cut.run("clip.paste", paste)["clips"][0].clone();
