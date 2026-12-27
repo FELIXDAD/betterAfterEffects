@@ -130,9 +130,9 @@ pub static PREMIERE: Habits = Habits {
     // Covers in part: `pr:menu/edit.cut`, `pr:menu/edit.copy`, `pr:menu/edit.paste`: not tried beside Premiere yet
     // Covers in part: `pr:menu/edit.paste-insert`, `pr:menu/edit.clear`, `pr:menu/edit.ripple-delete`: not tried beside Premiere yet
     // Covers in part: `pr:menu/edit.select-all`, `pr:menu/edit.deselect-all`, `pr:menu/edit.keyboard-shortcuts`: not tried beside Premiere yet
-    // Covers in part: `pr:menu/edit.label.select-label-group`, `pr:menu/edit.label.violet`, `pr:menu/edit.label.iris`, `pr:menu/edit.label.caribbean`, `pr:menu/edit.label.lavender`, `pr:menu/edit.label.cerulean`: the colors are not measured
-    // Covers in part: `pr:menu/edit.label.forest`, `pr:menu/edit.label.rose`, `pr:menu/edit.label.mango`, `pr:menu/edit.label.purple`, `pr:menu/edit.label.blue`, `pr:menu/edit.label.teal`: the colors are not measured
-    // Covers in part: `pr:menu/edit.label.magenta`, `pr:menu/edit.label.tan`, `pr:menu/edit.label.green`, `pr:menu/edit.label.brown`, `pr:menu/edit.label.yellow`: the colors are not measured
+    // Covers in part: `pr:menu/edit.label.select-label-group`, `pr:menu/edit.label.violet`, `pr:menu/edit.label.iris`, `pr:menu/edit.label.caribbean`, `pr:menu/edit.label.lavender`, `pr:menu/edit.label.cerulean`: the colors are those of PR-PREFERENCES-119; not tried beside Premiere yet
+    // Covers in part: `pr:menu/edit.label.forest`, `pr:menu/edit.label.rose`, `pr:menu/edit.label.mango`, `pr:menu/edit.label.purple`, `pr:menu/edit.label.blue`, `pr:menu/edit.label.teal`: the colors are those of PR-PREFERENCES-119; not tried beside Premiere yet
+    // Covers in part: `pr:menu/edit.label.magenta`, `pr:menu/edit.label.tan`, `pr:menu/edit.label.green`, `pr:menu/edit.label.brown`, `pr:menu/edit.label.yellow`: the colors are those of PR-PREFERENCES-119; not tried beside Premiere yet
     // Covers in part: `pr:menu/clip.video-options.time-interpolation.frame-sampling`, `pr:menu/clip.video-options.time-interpolation.frame-blending`, `pr:menu/clip.video-options.time-interpolation.optical-flow`: not tried beside Premiere yet
     // Covers in part: `pr:menu/clip.insert`, `pr:menu/clip.overwrite`, `pr:menu/clip.enable`: not tried beside Premiere yet
     // Covers in part: `pr:menu/clip.link`, `pr:menu/clip.nest`, `pr:menu/sequence.add-edit`: not tried beside Premiere yet
