@@ -1,0 +1,26 @@
+name: tmp bpr-sound
+on: { push: { branches: ['tmp/bpr-sound'] } }
+permissions: { contents: read }
+concurrency: { group: 'bpr-sound', cancel-in-progress: true }
+env: { CARGO_TERM_COLOR: never, CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: '0', BAE_GPU_VALIDATION: '0' }
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - run: sudo apt-get update -q && sudo apt-get install -y -q libasound2-dev libfontconfig1-dev pkg-config fonts-noto-cjk fontconfig ffmpeg
+      - uses: Swatinem/rust-cache@v2.9.3
+        with: { shared-key: bpr-linux, cache-all-crates: true, save-if: 'false' }
+      - run: |
+          bad=0
+          say() { echo "RESULT $*" | tee -a sum; }
+          cargo clippy --locked --no-deps --keep-going -p bae-media -p bae-platform -p bae-render -p bae-ui-edit -p bae-ui-motion --all-targets -- -D warnings > log 2>&1 && say clippy ok || { bad=1; say clippy FAILED; grep -E '^error' -A12 log | head -120; }
+          for t in  '-p bae-media --lib' '-p bae-media --test sequence_sound --test low_rate_sound' '-p bae-ui-edit --lib -- --skip pictures_come --skip a_film_comes_out'; do
+            cargo test --locked --no-fail-fast $t > log 2>&1 && ok=ok || { ok=FAILED; bad=1; }
+            say "$t $ok $(grep '^test result' log | cut -c14-60 | tr '\n' '|')"
+            [ $ok = ok ] || grep -E '^error|FAILED|panicked' -A7 log | head -90
+          done
+          echo; cat sum; exit $bad
