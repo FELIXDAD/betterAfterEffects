@@ -1,0 +1,41 @@
+name: shell try
+on:
+  push:
+    branches: ['tmp/shell-*']
+concurrency:
+  group: shell-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  RUST_BACKTRACE: 1
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  BAE_GPU_VALIDATION: '0'
+jobs:
+  try:
+    name: windows
+    runs-on: windows-latest
+    timeout-minutes: 200
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: x86_64-pc-windows-msvc-build
+          save-if: false
+      - run: cargo build -p bae -p bai -p bpr
+      - if: always()
+        run: |
+          set -o pipefail
+          for app in bae bai bpr; do
+            echo "== $app"; time timeout 900 ./target/debug/$app.exe screens out/$app 2>&1 | tail -40 || echo "$app ended with $?"
+          done
+          find out -name '*.png' | wc -l; du -sh out
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: screens, path: out, retention-days: 3 }
