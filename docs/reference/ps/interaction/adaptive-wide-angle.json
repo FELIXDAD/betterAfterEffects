@@ -65,25 +65,27 @@
       "controls": [
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "水平滚动条",
           "rect": [
             289.33,
             1322.0,
             1939.33,
             16.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Horizontal Scroll Bar"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "垂直滚动条",
           "rect": [
             2228.67,
             67.33,
             16.0,
             1254.67
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Button",
@@ -99,7 +101,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": true,
+          "en": "Preview"
         },
         {
           "kind": "Button",
@@ -115,7 +119,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": true,
+          "en": "Show Constraints"
         },
         {
           "kind": "Button",
@@ -131,7 +137,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Show Grid"
         },
         {
           "kind": "Button",
@@ -147,7 +155,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -163,7 +172,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "ComboBox",
@@ -174,7 +184,10 @@
             100.0,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "field": "校正",
+          "en": "Correction",
+          "display": "鱼眼"
         },
         {
           "kind": "Edit",
@@ -190,7 +203,11 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "unit": "%",
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-001",
+          "en": "Scale",
+          "display": "100"
         },
         {
           "kind": "Edit",
@@ -206,7 +223,11 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "unit": "mm",
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-002",
+          "en": "Focal Length",
+          "display": "15.00"
         },
         {
           "kind": "Edit",
@@ -222,7 +243,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-003",
+          "en": "Crop Factor",
+          "display": "1.00"
         },
         {
           "kind": "Button",
@@ -238,7 +262,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "As Shot"
         }
       ],
       "frequentColors": [
@@ -250,25 +276,130 @@
         "#3669AD",
         "#262626"
       ],
-      "ink": [],
+      "ink": [
+        {
+          "label": "约束",
+          "en": "Constraint",
+          "rect": [
+            15.33,
+            39.33,
+            28.67,
+            23.33
+          ],
+          "selected": true,
+          "lightestGray": "#D2D2D2"
+        },
+        {
+          "label": "多边形约束",
+          "en": "Polygon Constraint",
+          "rect": [
+            18.67,
+            66.67,
+            22.0,
+            18.0
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "移动",
+          "en": "Move",
+          "rect": [
+            22.0,
+            94.0,
+            16.0,
+            15.33
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "抓手",
+          "en": "Hand",
+          "rect": [
+            23.33,
+            126.67,
+            14.67,
+            16.0
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "缩放工具",
+          "en": "Zoom",
+          "rect": [
+            22.0,
+            151.33,
+            17.33,
+            16.67
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "校正菜单",
+          "en": "Correction Menu",
+          "rect": [
+            2503.33,
+            125.33,
+            14.0,
+            6.67
+          ]
+        },
+        {
+          "label": "细节",
+          "en": "Detail",
+          "rect": [
+            2281.33,
+            330.0,
+            22.67,
+            11.33
+          ]
+        },
+        {
+          "label": "百分号",
+          "en": "Percent",
+          "rect": [
+            2502.67,
+            154.67,
+            6.0,
+            8.0
+          ]
+        },
+        {
+          "label": "毫米",
+          "en": "Millimeters",
+          "rect": [
+            2503.33,
+            196.67,
+            23.33,
+            11.33
+          ]
+        }
+      ],
       "screenshot": "adaptive-wide-angle.png",
       "fields": [
         {
           "label": "缩放",
-          "display": "100"
+          "display": "100",
+          "en": "Scale"
         },
         {
           "label": "焦距",
-          "display": "15.00"
+          "display": "15.00",
+          "en": "Focal Length"
         },
         {
           "label": "裁剪因子",
-          "display": "1.00"
+          "display": "1.00",
+          "en": "Crop Factor"
         },
         {
           "label": "校正",
-          "kind": "dropdown",
-          "display": "鱼眼"
+          "en": "Correction",
+          "display": "鱼眼",
+          "kind": "dropdown"
         }
       ],
       "styleResizable": true,
@@ -311,6 +442,56 @@
         67.33,
         2171.33,
         1254.67
+      ],
+      "tracks": [
+        {
+          "label": "缩放",
+          "en": "Scale",
+          "rect": [
+            2283.33,
+            177.33,
+            211.33,
+            8.0
+          ],
+          "thumb": [
+            2384.67,
+            178.0,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "焦距",
+          "en": "Focal Length",
+          "rect": [
+            2283.33,
+            221.33,
+            211.33,
+            8.0
+          ],
+          "thumb": [
+            2315.33,
+            222.0,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "裁剪因子",
+          "en": "Crop Factor",
+          "rect": [
+            2283.33,
+            265.33,
+            211.33,
+            8.0
+          ],
+          "thumb": [
+            2299.33,
+            266.0,
+            8.67,
+            7.33
+          ]
+        }
       ]
     },
     {
@@ -325,25 +506,27 @@
       "controls": [
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "水平滚动条",
           "rect": [
             289.33,
             536.67,
             338.0,
             16.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Horizontal Scroll Bar"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "垂直滚动条",
           "rect": [
             627.33,
             67.33,
             16.0,
             469.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Button",
@@ -359,7 +542,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": true,
+          "en": "Preview"
         },
         {
           "kind": "Button",
@@ -375,7 +560,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": true,
+          "en": "Show Constraints"
         },
         {
           "kind": "Button",
@@ -391,7 +578,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Show Grid"
         },
         {
           "kind": "Button",
@@ -407,7 +596,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -423,7 +613,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "ComboBox",
@@ -434,7 +625,10 @@
             100.0,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "field": "校正",
+          "en": "Correction",
+          "display": "鱼眼"
         },
         {
           "kind": "Edit",
@@ -450,7 +644,11 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "unit": "%",
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-001",
+          "en": "Scale",
+          "display": "100"
         },
         {
           "kind": "Edit",
@@ -466,7 +664,11 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "unit": "mm",
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-002",
+          "en": "Focal Length",
+          "display": "15.00"
         },
         {
           "kind": "Edit",
@@ -482,7 +684,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-003",
+          "en": "Crop Factor",
+          "display": "1.00"
         },
         {
           "kind": "Button",
@@ -498,7 +703,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "As Shot"
         }
       ],
       "frequentColors": [
@@ -510,20 +717,152 @@
         "#262626",
         "#292929"
       ],
-      "ink": [],
+      "ink": [
+        {
+          "label": "水平滚动条滑块",
+          "en": "Horizontal Scroll Bar Thumb",
+          "rect": [
+            306.0,
+            537.33,
+            204.0,
+            15.33
+          ],
+          "color": "#3E3E3E"
+        },
+        {
+          "label": "垂直滚动条滑块",
+          "en": "Vertical Scroll Bar Thumb",
+          "rect": [
+            628.0,
+            84.0,
+            15.33,
+            341.33
+          ],
+          "color": "#3E3E3E"
+        },
+        {
+          "label": "约束",
+          "en": "Constraint",
+          "rect": [
+            15.33,
+            39.33,
+            28.67,
+            23.33
+          ],
+          "selected": true,
+          "lightestGray": "#D2D2D2"
+        },
+        {
+          "label": "多边形约束",
+          "en": "Polygon Constraint",
+          "rect": [
+            18.67,
+            66.67,
+            22.0,
+            18.0
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "移动",
+          "en": "Move",
+          "rect": [
+            22.0,
+            94.0,
+            16.0,
+            15.33
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "抓手",
+          "en": "Hand",
+          "rect": [
+            23.33,
+            126.67,
+            14.67,
+            16.0
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "缩放工具",
+          "en": "Zoom",
+          "rect": [
+            22.0,
+            151.33,
+            17.33,
+            16.67
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "校正菜单",
+          "en": "Correction Menu",
+          "rect": [
+            902.0,
+            125.33,
+            14.0,
+            6.67
+          ]
+        },
+        {
+          "label": "细节",
+          "en": "Detail",
+          "rect": [
+            680.0,
+            330.0,
+            22.67,
+            11.33
+          ]
+        },
+        {
+          "label": "百分号",
+          "en": "Percent",
+          "rect": [
+            901.33,
+            154.67,
+            6.0,
+            8.0
+          ]
+        },
+        {
+          "label": "毫米",
+          "en": "Millimeters",
+          "rect": [
+            902.0,
+            196.67,
+            23.33,
+            11.33
+          ]
+        }
+      ],
       "screenshot": "adaptive-wide-angle-min.png",
       "fields": [
         {
           "label": "缩放",
-          "display": "100"
+          "display": "100",
+          "en": "Scale"
         },
         {
           "label": "焦距",
-          "display": "15.00"
+          "display": "15.00",
+          "en": "Focal Length"
         },
         {
           "label": "裁剪因子",
-          "display": "1.00"
+          "display": "1.00",
+          "en": "Crop Factor"
+        },
+        {
+          "label": "校正",
+          "en": "Correction",
+          "display": "鱼眼",
+          "kind": "dropdown"
         }
       ],
       "styleResizable": true,
@@ -566,6 +905,56 @@
         67.33,
         570.0,
         469.33
+      ],
+      "tracks": [
+        {
+          "label": "缩放",
+          "en": "Scale",
+          "rect": [
+            682.0,
+            177.33,
+            211.33,
+            8.0
+          ],
+          "thumb": [
+            783.33,
+            178.0,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "焦距",
+          "en": "Focal Length",
+          "rect": [
+            682.0,
+            221.33,
+            211.33,
+            8.0
+          ],
+          "thumb": [
+            714.0,
+            222.0,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "裁剪因子",
+          "en": "Crop Factor",
+          "rect": [
+            682.0,
+            265.33,
+            211.33,
+            8.0
+          ],
+          "thumb": [
+            698.0,
+            266.0,
+            8.67,
+            7.33
+          ]
+        }
       ]
     },
     {
@@ -580,25 +969,27 @@
       "controls": [
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "水平滚动条",
           "rect": [
             289.33,
             978.0,
             1007.33,
             16.0
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Horizontal Scroll Bar"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "垂直滚动条",
           "rect": [
             1296.67,
             67.33,
             16.0,
             910.67
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         },
         {
           "kind": "Button",
@@ -614,7 +1005,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": true,
+          "en": "Preview"
         },
         {
           "kind": "Button",
@@ -630,7 +1023,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": true,
+          "en": "Show Constraints"
         },
         {
           "kind": "Button",
@@ -646,7 +1041,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "Show Grid"
         },
         {
           "kind": "Button",
@@ -662,7 +1059,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -678,7 +1076,8 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "ComboBox",
@@ -689,7 +1088,10 @@
             100.0,
             20.0
           ],
-          "enabled": true
+          "enabled": true,
+          "field": "校正",
+          "en": "Correction",
+          "display": "鱼眼"
         },
         {
           "kind": "Edit",
@@ -705,7 +1107,11 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "unit": "%",
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-001",
+          "en": "Scale",
+          "display": "100"
         },
         {
           "kind": "Edit",
@@ -721,7 +1127,11 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "unit": "mm",
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-002",
+          "en": "Focal Length",
+          "display": "15.00"
         },
         {
           "kind": "Edit",
@@ -737,7 +1147,10 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "rangeCase": "PS-WORKSPACEFILTERRANGE-003",
+          "en": "Crop Factor",
+          "display": "1.00"
         },
         {
           "kind": "Button",
@@ -753,7 +1166,9 @@
             "face": "NSimSun-18030",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "checked": false,
+          "en": "As Shot"
         }
       ],
       "frequentColors": [
@@ -765,20 +1180,130 @@
         "#3669AD",
         "#292929"
       ],
-      "ink": [],
+      "ink": [
+        {
+          "label": "约束",
+          "en": "Constraint",
+          "rect": [
+            15.33,
+            39.33,
+            28.67,
+            23.33
+          ],
+          "selected": true,
+          "lightestGray": "#D2D2D2"
+        },
+        {
+          "label": "多边形约束",
+          "en": "Polygon Constraint",
+          "rect": [
+            18.67,
+            66.67,
+            22.0,
+            18.0
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "移动",
+          "en": "Move",
+          "rect": [
+            22.0,
+            94.0,
+            16.0,
+            15.33
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "抓手",
+          "en": "Hand",
+          "rect": [
+            23.33,
+            126.67,
+            14.67,
+            16.0
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "缩放工具",
+          "en": "Zoom",
+          "rect": [
+            22.0,
+            151.33,
+            17.33,
+            16.67
+          ],
+          "selected": false,
+          "lightestGray": "#D6D6D6"
+        },
+        {
+          "label": "校正菜单",
+          "en": "Correction Menu",
+          "rect": [
+            1571.33,
+            125.33,
+            14.0,
+            6.67
+          ]
+        },
+        {
+          "label": "细节",
+          "en": "Detail",
+          "rect": [
+            1349.33,
+            330.0,
+            22.67,
+            11.33
+          ]
+        },
+        {
+          "label": "百分号",
+          "en": "Percent",
+          "rect": [
+            1570.67,
+            154.67,
+            6.0,
+            8.0
+          ]
+        },
+        {
+          "label": "毫米",
+          "en": "Millimeters",
+          "rect": [
+            1571.33,
+            196.67,
+            23.33,
+            11.33
+          ]
+        }
+      ],
       "screenshot": "adaptive-wide-angle-mid.png",
       "fields": [
         {
           "label": "缩放",
-          "display": "100"
+          "display": "100",
+          "en": "Scale"
         },
         {
           "label": "焦距",
-          "display": "15.00"
+          "display": "15.00",
+          "en": "Focal Length"
         },
         {
           "label": "裁剪因子",
-          "display": "1.00"
+          "display": "1.00",
+          "en": "Crop Factor"
+        },
+        {
+          "label": "校正",
+          "en": "Correction",
+          "display": "鱼眼",
+          "kind": "dropdown"
         }
       ],
       "styleResizable": true,
@@ -821,6 +1346,56 @@
         67.33,
         1239.33,
         910.67
+      ],
+      "tracks": [
+        {
+          "label": "缩放",
+          "en": "Scale",
+          "rect": [
+            1351.33,
+            177.33,
+            211.33,
+            8.0
+          ],
+          "thumb": [
+            1452.67,
+            178.0,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "焦距",
+          "en": "Focal Length",
+          "rect": [
+            1351.33,
+            221.33,
+            211.33,
+            8.0
+          ],
+          "thumb": [
+            1383.33,
+            222.0,
+            8.67,
+            7.33
+          ]
+        },
+        {
+          "label": "裁剪因子",
+          "en": "Crop Factor",
+          "rect": [
+            1351.33,
+            265.33,
+            211.33,
+            8.0
+          ],
+          "thumb": [
+            1367.33,
+            266.0,
+            8.67,
+            7.33
+          ]
+        }
       ]
     }
   ]
