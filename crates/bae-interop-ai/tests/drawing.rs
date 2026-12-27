@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use bae_draw::effects::Soft;
-use bae_draw::scene::{NoSources, Sources};
+use bae_draw::scene::{Along, NoSources, Sources};
 use bae_draw::{look, place, query, shape};
 use bae_interop_ai::drawn::Drawn;
 use bae_interop_ai::{
@@ -11,7 +11,7 @@ use bae_interop_ai::{
 };
 use bae_model::{AuthorId, CommandRegistry, PrimPath, PrimType, Stage, TextDocument, Value};
 use bae_vector::Picture;
-use bae_vector::kurbo::{Affine, BezPath, Point};
+use bae_vector::kurbo::{Affine, Point};
 use bae_vector::scene::DrawItem;
 use serde_json::{Value as Json, json};
 
@@ -1397,7 +1397,7 @@ fn pictures_are_saved() {
             &self,
             _: &PrimPath,
             _: &TextDocument,
-            _: Option<&bae_vector::kurbo::BezPath>,
+            _: Option<&bae_draw::scene::Along>,
         ) -> Option<Vec<bae_vector::DrawItem>> {
             None
         }
@@ -1984,7 +1984,7 @@ fn effects_are_read_and_saved() {
 struct Pictures(Drawn);
 
 impl Sources for Pictures {
-    fn text(&self, _: &PrimPath, _: &TextDocument, _: Option<&BezPath>) -> Option<Vec<DrawItem>> {
+    fn text(&self, _: &PrimPath, _: &TextDocument, _: Option<&Along>) -> Option<Vec<DrawItem>> {
         None
     }
 

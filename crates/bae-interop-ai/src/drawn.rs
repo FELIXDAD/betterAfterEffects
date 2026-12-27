@@ -6,10 +6,10 @@ use std::sync::{Arc, Weak};
 use std::time::SystemTime;
 
 use bae_draw::effects::Soft;
-use bae_draw::scene::Sources;
+use bae_draw::scene::{Along, Sources};
 use bae_model::{PrimPath, Stage, TextDocument};
 use bae_text::{FontSystem, char_outlines, layout_text};
-use bae_vector::kurbo::{Affine, BezPath};
+use bae_vector::kurbo::Affine;
 use bae_vector::scene::{DrawItem, FillDraw, StrokeDraw};
 use bae_vector::{Brush, FillRule, Picture, StrokeStyle};
 use parking_lot::Mutex;
@@ -152,9 +152,9 @@ impl std::fmt::Debug for Drawn {
 
 impl Drawn {
     /// `text` about where its first line begins.
-    pub fn text(&self, text: &TextDocument) -> Vec<DrawItem> {
+    pub fn text(&self, text: &TextDocument, along: Option<&Along>) -> Vec<DrawItem> {
         let mut fonts = self.fonts.lock();
-        letters(fonts.get_or_insert_with(FontSystem::new), text)
+        letters(fonts.get_or_insert_with(FontSystem::new), text, along)
     }
 
     /// The picture of an effect ([`Sources::soft`]).
@@ -170,8 +170,22 @@ impl Drawn {
 }
 
 /// The outlines of its letters, in their colors.
-fn letters(fonts: &mut FontSystem, text: &TextDocument) -> Vec<DrawItem> {
-    let layout = layout_text(fonts, text);
+fn letters(fonts: &mut FontSystem, text: &TextDocument, along: Option<&Along>) -> Vec<DrawItem> {
+    let mut layout = layout_text(fonts, text);
+    if let Some(along) = along.filter(|a| !a.is_area)
+        && let Some(shape) = bae_vector::path::from_bez_path(&along.path).first()
+    {
+        let options = bae_anim::TextPathOptions {
+            mask: PrimPath::root(),
+            reverse: along.flipped,
+            perpendicular: true,
+            force_alignment: false,
+            first_margin: along.margins[0],
+            last_margin: along.margins[1],
+        };
+        let justification = &text.paragraph.justification;
+        bae_text::path::place_on_path(&mut layout, shape, &options, justification, [0.0; 2]);
+    }
     let mut out = Vec::new();
     for letter in char_outlines(&layout) {
         let paint = letter.paint;
@@ -242,14 +256,14 @@ pub(crate) struct OfLayer<'s> {
 }
 
 impl Sources for OfLayer<'_> {
-    /// Along a path it runs straight, so far.
+    /// In a shape that is no box it is as in the box around that, so far.
     fn text(
         &self,
         _: &PrimPath,
         text: &TextDocument,
-        _: Option<&BezPath>,
+        along: Option<&Along>,
     ) -> Option<Vec<DrawItem>> {
-        Some(self.drawn.text(text))
+        Some(self.drawn.text(text, along))
     }
 
     fn picture(&self, stage: &Stage, asset: &PrimPath) -> Option<Arc<Picture>> {
@@ -269,6 +283,7 @@ impl Sources for OfLayer<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bae_vector::kurbo::Shape as _;
 
     /// Those that nobody shows go when there is no room; what somebody still has is not read again.
     #[test]
@@ -317,5 +332,40 @@ mod tests {
 
     fn picture() -> Arc<Picture> {
         Arc::new(Picture::new([4, 4], vec![255; 64], true).unwrap())
+    }
+
+    /// Along a line that goes down the letters stand one below the other, from where the text begins.
+    #[test]
+    fn a_text_runs_along_its_path() {
+        let drawn = Drawn::default();
+        let text = TextDocument::new("mmmm", "Inter", 20.0);
+        let mut along = Along {
+            path: bae_vector::kurbo::Line::new((0.0, 0.0), (0.0, 400.0)).to_path(0.1),
+            is_area: false,
+            margins: [100.0, 0.0],
+            flipped: false,
+        };
+        let area = |along: Option<&Along>| {
+            let items = drawn.text(&text, along);
+            bae_draw::scene::bounds(&items).unwrap()
+        };
+        let straight = area(None);
+        let down = area(Some(&along));
+        assert!(
+            (down.height() - straight.width()).abs() < 0.5,
+            "{down:?} {straight:?}"
+        );
+        assert!(
+            (down.y0 - 100.0 - straight.x0).abs() < 0.5,
+            "{down:?} {straight:?}"
+        );
+        // The other way round it begins at the other end, on the other side.
+        along.flipped = true;
+        let up = area(Some(&along));
+        assert!((up.y1 - 300.0 + straight.x0).abs() < 0.5, "{up:?}");
+        assert!(down.x0 > -8.0 && up.x1 < 8.0 && down.x1 > 8.0 && up.x0 < -8.0);
+        // In a shape it is as in a box, so far.
+        along.is_area = true;
+        assert_eq!(area(Some(&along)), straight);
     }
 }

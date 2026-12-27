@@ -26,7 +26,7 @@ pub trait Sources {
         &self,
         art: &PrimPath,
         text: &TextDocument,
-        along: Option<&BezPath>,
+        along: Option<&Along>,
     ) -> Option<Vec<DrawItem>>;
     fn picture(&self, stage: &Stage, asset: &PrimPath) -> Option<Arc<Picture>>;
     /// Red, green and blue of cyan, magenta, yellow and black, by the drawing's profile.
@@ -38,12 +38,25 @@ pub trait Sources {
     }
 }
 
+/// What a text runs along, or is in.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Along {
+    /// In the text's own coordinates.
+    pub path: BezPath,
+    /// The text is in it.
+    pub is_area: bool,
+    /// How far from the beginning of the path it begins, and how far beyond its end it ends.
+    pub margins: [f64; 2],
+    /// It runs the other way round.
+    pub flipped: bool,
+}
+
 /// Neither letters nor pictures; inks as their colors say.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct NoSources;
 
 impl Sources for NoSources {
-    fn text(&self, _: &PrimPath, _: &TextDocument, _: Option<&BezPath>) -> Option<Vec<DrawItem>> {
+    fn text(&self, _: &PrimPath, _: &TextDocument, _: Option<&Along>) -> Option<Vec<DrawItem>> {
         None
     }
 
@@ -396,10 +409,16 @@ impl<'s> Painter<'s> {
             return Vec::new();
         };
         let line = query::artwork(self.stage, art).into_iter().next();
+        let number = |attr: &str| view.value(attr).and_then(Value::as_f64).unwrap_or(0.0);
         let along = line.and_then(|line| {
-            let view = self.stage.prim(&line)?;
-            let path = place::bez_path(&shape::outline(&view)?);
-            Some(Placed::of(&view).matrix() * path)
+            let shape = self.stage.prim(&line)?;
+            let path = place::bez_path(&shape::outline(&shape)?);
+            Some(Along {
+                path: Placed::of(&shape).matrix() * path,
+                is_area: view.value("text:kind").and_then(Value::as_str) != Some("path"),
+                margins: [number("text:path_from"), number("text:path_to")],
+                flipped: view.value("text:path_flipped") == Some(&Value::Bool(true)),
+            })
         });
         let mut items = self
             .sources
