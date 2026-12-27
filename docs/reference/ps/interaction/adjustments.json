@@ -84,7 +84,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "ScrollBar",
@@ -95,7 +96,8 @@
             16.0,
             164.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Vertical Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -118,6 +120,241 @@
         30.0,
         321.33,
         230.67
+      ],
+      "ink": [
+        {
+          "label": "属性标签",
+          "en": "Properties Tab",
+          "rect": [
+            10.0,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "调整标签",
+          "en": "Adjustments Tab",
+          "rect": [
+            50.0,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "库标签",
+          "en": "Libraries Tab",
+          "rect": [
+            88.67,
+            7.33,
+            12.0,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            306.67,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "加号",
+          "en": "Plus",
+          "rect": [
+            17.33,
+            36.0,
+            12.67,
+            12.67
+          ]
+        },
+        {
+          "label": "文件夹",
+          "en": "Folder",
+          "rect": [
+            43.33,
+            37.33,
+            12.67,
+            10.0
+          ]
+        },
+        {
+          "label": "删除",
+          "en": "Delete",
+          "rect": [
+            70.0,
+            36.0,
+            11.33,
+            12.67
+          ]
+        },
+        {
+          "label": "列表标记",
+          "en": "List",
+          "rect": [
+            292.67,
+            36.0,
+            12.67,
+            12.67
+          ]
+        },
+        {
+          "label": "预设",
+          "en": "Presets",
+          "rect": [
+            11.33,
+            68.67,
+            22.67,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "单一调整",
+          "en": "Single Adjustments",
+          "rect": [
+            55.33,
+            68.67,
+            47.33,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "人像箭头",
+          "en": "Portraits Disclosure",
+          "rect": [
+            12.67,
+            113.33,
+            10.0,
+            6.0
+          ],
+          "expanded": true
+        },
+        {
+          "label": "人像标题",
+          "en": "Portraits Heading",
+          "rect": [
+            31.33,
+            110.67,
+            23.33,
+            11.33
+          ]
+        },
+        {
+          "label": "人像预览 1",
+          "en": "Portrait Preview 1",
+          "rect": [
+            12.67,
+            136.67,
+            60.0,
+            59.33
+          ],
+          "row": 1,
+          "column": 1
+        },
+        {
+          "label": "人像预览 2",
+          "en": "Portrait Preview 2",
+          "rect": [
+            76.67,
+            136.67,
+            60.0,
+            59.33
+          ],
+          "row": 1,
+          "column": 2
+        },
+        {
+          "label": "人像预览 3",
+          "en": "Portrait Preview 3",
+          "rect": [
+            140.67,
+            136.67,
+            60.0,
+            59.33
+          ],
+          "row": 1,
+          "column": 3
+        },
+        {
+          "label": "人像预览 4",
+          "en": "Portrait Preview 4",
+          "rect": [
+            204.67,
+            136.67,
+            60.0,
+            59.33
+          ],
+          "row": 1,
+          "column": 4
+        },
+        {
+          "label": "人像预览 5",
+          "en": "Portrait Preview 5",
+          "rect": [
+            12.67,
+            200.0,
+            60.0,
+            60.0
+          ],
+          "row": 2,
+          "column": 1
+        },
+        {
+          "label": "人像预览 6",
+          "en": "Portrait Preview 6",
+          "rect": [
+            76.67,
+            200.0,
+            60.0,
+            60.0
+          ],
+          "row": 2,
+          "column": 2
+        }
+      ],
+      "containers": [
+        {
+          "label": "工具行分隔线1",
+          "en": "Toolbar Rule 1",
+          "rect": [
+            0.67,
+            54.67,
+            321.33,
+            0.67
+          ],
+          "background": "#353535"
+        },
+        {
+          "label": "工具行分隔线2",
+          "en": "Toolbar Rule 2",
+          "rect": [
+            0.67,
+            55.33,
+            321.33,
+            0.67
+          ],
+          "background": "#383838"
+        },
+        {
+          "label": "选中线",
+          "en": "Selected Underline",
+          "rect": [
+            10.67,
+            88.0,
+            24.0,
+            2.0
+          ],
+          "background": "#FFFFFF"
+        }
       ]
     },
     {
@@ -139,7 +376,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "ScrollBar",
@@ -150,7 +388,8 @@
             16.0,
             164.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Vertical Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -173,6 +412,241 @@
         30.0,
         261.33,
         230.67
+      ],
+      "ink": [
+        {
+          "label": "属性标签",
+          "en": "Properties Tab",
+          "rect": [
+            10.0,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "调整标签",
+          "en": "Adjustments Tab",
+          "rect": [
+            50.0,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "库标签",
+          "en": "Libraries Tab",
+          "rect": [
+            88.67,
+            7.33,
+            12.0,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            246.67,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "加号",
+          "en": "Plus",
+          "rect": [
+            17.33,
+            36.0,
+            12.67,
+            12.67
+          ]
+        },
+        {
+          "label": "文件夹",
+          "en": "Folder",
+          "rect": [
+            43.33,
+            37.33,
+            12.67,
+            10.0
+          ]
+        },
+        {
+          "label": "删除",
+          "en": "Delete",
+          "rect": [
+            70.0,
+            36.0,
+            11.33,
+            12.67
+          ]
+        },
+        {
+          "label": "列表标记",
+          "en": "List",
+          "rect": [
+            232.67,
+            36.0,
+            12.67,
+            12.67
+          ]
+        },
+        {
+          "label": "预设",
+          "en": "Presets",
+          "rect": [
+            11.33,
+            68.67,
+            22.67,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "单一调整",
+          "en": "Single Adjustments",
+          "rect": [
+            55.33,
+            68.67,
+            47.33,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "人像箭头",
+          "en": "Portraits Disclosure",
+          "rect": [
+            12.67,
+            113.33,
+            10.0,
+            6.0
+          ],
+          "expanded": true
+        },
+        {
+          "label": "人像标题",
+          "en": "Portraits Heading",
+          "rect": [
+            31.33,
+            110.67,
+            23.33,
+            11.33
+          ]
+        },
+        {
+          "label": "人像预览 1",
+          "en": "Portrait Preview 1",
+          "rect": [
+            12.67,
+            136.67,
+            60.0,
+            59.33
+          ],
+          "row": 1,
+          "column": 1
+        },
+        {
+          "label": "人像预览 2",
+          "en": "Portrait Preview 2",
+          "rect": [
+            76.67,
+            136.67,
+            60.0,
+            59.33
+          ],
+          "row": 1,
+          "column": 2
+        },
+        {
+          "label": "人像预览 3",
+          "en": "Portrait Preview 3",
+          "rect": [
+            140.67,
+            136.67,
+            60.0,
+            59.33
+          ],
+          "row": 1,
+          "column": 3
+        },
+        {
+          "label": "人像预览 4",
+          "en": "Portrait Preview 4",
+          "rect": [
+            12.67,
+            200.0,
+            60.0,
+            60.0
+          ],
+          "row": 2,
+          "column": 1
+        },
+        {
+          "label": "人像预览 5",
+          "en": "Portrait Preview 5",
+          "rect": [
+            76.67,
+            200.0,
+            60.0,
+            60.0
+          ],
+          "row": 2,
+          "column": 2
+        },
+        {
+          "label": "人像预览 6",
+          "en": "Portrait Preview 6",
+          "rect": [
+            140.67,
+            200.0,
+            60.0,
+            60.0
+          ],
+          "row": 2,
+          "column": 3
+        }
+      ],
+      "containers": [
+        {
+          "label": "工具行分隔线1",
+          "en": "Toolbar Rule 1",
+          "rect": [
+            0.67,
+            54.67,
+            261.33,
+            0.67
+          ],
+          "background": "#353535"
+        },
+        {
+          "label": "工具行分隔线2",
+          "en": "Toolbar Rule 2",
+          "rect": [
+            0.67,
+            55.33,
+            261.33,
+            0.67
+          ],
+          "background": "#383838"
+        },
+        {
+          "label": "选中线",
+          "en": "Selected Underline",
+          "rect": [
+            10.67,
+            88.0,
+            24.0,
+            2.0
+          ],
+          "background": "#FFFFFF"
+        }
       ]
     },
     {
@@ -194,7 +668,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "ScrollBar",
@@ -205,7 +680,8 @@
             16.0,
             164.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Vertical Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -228,6 +704,283 @@
         30.0,
         563.33,
         230.67
+      ],
+      "ink": [
+        {
+          "label": "属性标签",
+          "en": "Properties Tab",
+          "rect": [
+            10.0,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "调整标签",
+          "en": "Adjustments Tab",
+          "rect": [
+            50.0,
+            7.33,
+            22.67,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "库标签",
+          "en": "Libraries Tab",
+          "rect": [
+            88.67,
+            7.33,
+            12.0,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            548.67,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "加号",
+          "en": "Plus",
+          "rect": [
+            17.33,
+            36.0,
+            12.67,
+            12.67
+          ]
+        },
+        {
+          "label": "文件夹",
+          "en": "Folder",
+          "rect": [
+            43.33,
+            37.33,
+            12.67,
+            10.0
+          ]
+        },
+        {
+          "label": "删除",
+          "en": "Delete",
+          "rect": [
+            70.0,
+            36.0,
+            11.33,
+            12.67
+          ]
+        },
+        {
+          "label": "列表标记",
+          "en": "List",
+          "rect": [
+            534.67,
+            36.0,
+            12.67,
+            12.67
+          ]
+        },
+        {
+          "label": "预设",
+          "en": "Presets",
+          "rect": [
+            11.33,
+            68.67,
+            22.67,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "单一调整",
+          "en": "Single Adjustments",
+          "rect": [
+            55.33,
+            68.67,
+            47.33,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "人像箭头",
+          "en": "Portraits Disclosure",
+          "rect": [
+            12.67,
+            113.33,
+            10.0,
+            6.0
+          ],
+          "expanded": true
+        },
+        {
+          "label": "人像标题",
+          "en": "Portraits Heading",
+          "rect": [
+            31.33,
+            110.67,
+            23.33,
+            11.33
+          ]
+        },
+        {
+          "label": "风景箭头",
+          "en": "Landscape Disclosure",
+          "rect": [
+            14.67,
+            211.33,
+            6.0,
+            10.67
+          ],
+          "expanded": false
+        },
+        {
+          "label": "风景标题",
+          "en": "Landscape Heading",
+          "rect": [
+            31.33,
+            211.33,
+            22.67,
+            10.67
+          ]
+        },
+        {
+          "label": "照片修复箭头",
+          "en": "Photo Repair Disclosure",
+          "rect": [
+            14.67,
+            247.33,
+            6.0,
+            10.67
+          ],
+          "expanded": false
+        },
+        {
+          "label": "照片修复标题",
+          "en": "Photo Repair Heading",
+          "rect": [
+            31.33,
+            246.0,
+            46.0,
+            12.0
+          ]
+        },
+        {
+          "label": "人像预览 1",
+          "en": "Portrait Preview 1",
+          "rect": [
+            12.67,
+            136.0,
+            60.0,
+            60.0
+          ],
+          "row": 1,
+          "column": 1
+        },
+        {
+          "label": "人像预览 2",
+          "en": "Portrait Preview 2",
+          "rect": [
+            76.67,
+            136.0,
+            60.0,
+            60.0
+          ],
+          "row": 1,
+          "column": 2
+        },
+        {
+          "label": "人像预览 3",
+          "en": "Portrait Preview 3",
+          "rect": [
+            140.67,
+            136.0,
+            60.0,
+            60.0
+          ],
+          "row": 1,
+          "column": 3
+        },
+        {
+          "label": "人像预览 4",
+          "en": "Portrait Preview 4",
+          "rect": [
+            204.67,
+            136.0,
+            60.0,
+            60.0
+          ],
+          "row": 1,
+          "column": 4
+        },
+        {
+          "label": "人像预览 5",
+          "en": "Portrait Preview 5",
+          "rect": [
+            268.67,
+            136.0,
+            60.0,
+            60.0
+          ],
+          "row": 1,
+          "column": 5
+        },
+        {
+          "label": "人像预览 6",
+          "en": "Portrait Preview 6",
+          "rect": [
+            332.67,
+            136.0,
+            60.0,
+            60.0
+          ],
+          "row": 1,
+          "column": 6
+        }
+      ],
+      "containers": [
+        {
+          "label": "工具行分隔线1",
+          "en": "Toolbar Rule 1",
+          "rect": [
+            0.67,
+            54.67,
+            563.33,
+            0.67
+          ],
+          "background": "#353535"
+        },
+        {
+          "label": "工具行分隔线2",
+          "en": "Toolbar Rule 2",
+          "rect": [
+            0.67,
+            55.33,
+            563.33,
+            0.67
+          ],
+          "background": "#383838"
+        },
+        {
+          "label": "选中线",
+          "en": "Selected Underline",
+          "rect": [
+            10.67,
+            88.0,
+            24.0,
+            2.0
+          ],
+          "background": "#FFFFFF"
+        }
       ]
     },
     {
