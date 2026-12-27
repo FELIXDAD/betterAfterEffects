@@ -21,6 +21,7 @@ use bae_vector::{
     VectorScene,
 };
 
+use super::brushes;
 use super::look::{Look, Setup};
 use super::{Kind, MaskSettings, Node, quoted};
 use crate::doc::{AiEffect, AiLight, AiPath};
@@ -40,6 +41,8 @@ struct Filter {
     settings: HashMap<String, f64>,
     /// How a fill or stroke paints, the colour of a shadow.
     paint: Option<Painting>,
+    /// The name of the brush it draws with.
+    brush: Option<String>,
     within: Vec<Filter>,
 }
 
@@ -247,6 +250,8 @@ pub(super) struct Painted<'s> {
     pub even_odd: bool,
     pub opacity: f64,
     pub blend: BlendMode,
+    /// Its tool, its name, and what the stroke says of it.
+    pub brush: Option<(&'s str, &'s str, &'s HashMap<String, f64>)>,
 }
 
 /// What `part` of a stack is; `Some(None)`: nothing is painted with it.
@@ -266,7 +271,14 @@ fn painted(part: &Filter) -> Option<Option<Painted<'_>>> {
         "Stroke Style Filter" => (true, None),
         "Adobe Stroke Offset" => (true, Some(on("StrokeOffsetInside"))),
         "Fill Style Filter" => (false, None),
+        brushes::CALLIGRAPHIC | brushes::ART => (true, None),
         _ => return None,
+    };
+    let brush = match one.name.as_str() {
+        tool @ (brushes::CALLIGRAPHIC | brushes::ART) => {
+            Some((tool, one.brush.as_deref()?, &one.settings))
+        }
+        _ => None,
     };
     let paint = one.paint.as_ref()?;
     if !(if stroke { paint.stroke } else { paint.fill }) {
@@ -287,6 +299,7 @@ fn painted(part: &Filter) -> Option<Option<Painted<'_>>> {
         even_odd: on("UseEvenOdd"),
         opacity: look.opacity * more,
         blend,
+        brush,
     }))
 }
 
@@ -308,6 +321,10 @@ fn filter(lines: &mut dyn Iterator<Item = &str>, setup: &Setup, depth: usize) ->
                 let painting = ["/FillStyle :", "/StrokeStyle :", "/BlendStyle :"];
                 if let Some(first) = painting.iter().find_map(|p| line.strip_prefix(p)) {
                     out.paint = Some(painting_of(first, lines, setup)?);
+                } else if let Some(brush) = line.strip_prefix("/GObjRef : ") {
+                    // (`(name) (tool) /PluginObject ; (Brush) ,`)
+                    let end = brush.rfind(" (Adobe ").unwrap_or(0);
+                    out.brush = quoted(&brush[..end]);
                 } else if let Some(name) = line.strip_suffix(" /Filter ,") {
                     let end = name.rfind(')')?;
                     out.name = quoted(&name[..=end])?;

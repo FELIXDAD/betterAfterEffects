@@ -559,15 +559,30 @@ pub(super) fn find(data: &[u8], from: usize, what: &[u8]) -> Option<usize> {
 
 /// The objects of the symbol `name`, the lowest first.
 pub(crate) fn symbol(data: &[u8], name: &str) -> Option<Vec<Part>> {
+    named(data, b"%AI14_BeginSymbol", b"%AI10_EndSymbol", name)
+}
+
+/// The artwork `name` of a brush, the lowest first.
+pub(crate) fn brush(data: &[u8], name: &str) -> Option<Vec<Part>> {
+    named(
+        data,
+        b"%AI8_BeginBrushPattern",
+        b"%AI8_EndBrushPattern",
+        name,
+    )
+}
+
+/// The objects between two lines, after the one with their name.
+fn named(data: &[u8], begin: &[u8], end: &[u8], name: &str) -> Option<Vec<Part>> {
     let mut at = 0;
     loop {
-        at = find(data, at, b"%AI14_BeginSymbol")?;
+        at = find(data, at, begin)?;
         let mut lines = Lines::new(data, at);
         lines.next();
         at = lines.at;
         let own = String::from_utf8_lossy(lines.next()?.text);
         if super::quoted(&own).as_deref() == Some(name) {
-            return lines.objects(b"%AI10_EndSymbol", 0);
+            return lines.objects(end, 0);
         }
     }
 }

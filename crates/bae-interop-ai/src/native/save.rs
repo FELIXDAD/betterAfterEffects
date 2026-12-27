@@ -40,6 +40,7 @@ use super::setup::Setup;
 use super::write::{self, Ids, number, string};
 use crate::import::blend_token;
 
+mod brushes;
 pub(super) mod symbols;
 
 /// A drawing as data for an .ai file.
@@ -113,6 +114,8 @@ pub(crate) fn save(
     });
     let (head_text, _) = image::split(&data[cut.head.clone()]);
     let mut out = Save {
+        brushes: brushes::all(stage, drawing, &was),
+        painter: Painter::new(stage, drawing, sources),
         stage,
         sources,
         cmyk: was.cmyk,
@@ -143,6 +146,7 @@ pub(crate) fn save(
             out.art(layer, Affine::IDENTITY);
         }
     }
+    let head_long = out.write_brushes(head_long);
     out.symbols(drawing, head_long);
     out.out.extend_from_slice(&data[cut.tail]);
     if let Some(Some(texts)) = &out.texts {
@@ -533,6 +537,8 @@ struct Save<'s, 'p> {
     page: Option<Vec2>,
     ramps: Ramps,
     looks: Looks,
+    brushes: Vec<brushes::Now>,
+    painter: Painter<'s>,
     /// The next one is written as if nothing was done to the whole of it.
     bare: bool,
 }
@@ -672,6 +678,7 @@ impl<'p> Save<'_, 'p> {
         };
         same_self(&a, &b, without)
             && self.same_swatches(&a, &b)
+            && self.same_brushes(&a, &b)
             && (without.contains(&EFFECTS) || self.same_effects(now, was))
             && inside.len() == before.len()
             && inside.iter().zip(&before).all(|(a, b)| {
@@ -881,6 +888,10 @@ impl<'p> Save<'_, 'p> {
             return false;
         }
         let how = to * was.inverse();
+        if !brushes::is_rigid(how) && brushes::has_brush(self.stage, art) {
+            // (What a brush draws is as thick as before.)
+            return false;
+        }
         let by = Move::new(how, self.ruler);
         let lines = self.lines(own, own.part.all.clone());
         let Some((mut lines, texts)) = by.part(&lines, own.part) else {
@@ -1426,6 +1437,7 @@ impl<'p> Save<'_, 'p> {
             there
                 && same_self(view, was, &["name", "visible", "locked"])
                 && self.same_swatches(view, was)
+                && self.same_brushes(view, was)
                 && self.same_effects(art, &own.path)
         });
         if let Some((own, _)) = same_look {
@@ -1440,7 +1452,12 @@ impl<'p> Save<'_, 'p> {
         }
         let drawn = to * place::bez_path(&outline);
         let kept = own.and_then(|own| self.kept(own, before.stage.prim(&own.path)?));
-        let items = Item::all(view);
+        let mut items = Item::all(view);
+        for item in &mut items {
+            let brush = view.value(&look::attr(&item.name, "brush"));
+            let brush = brush.and_then(Value::as_prim_ref).filter(|_| item.stroke);
+            item.brush = brush.and_then(|path| self.brush(path)).cloned();
+        }
         let plain = match guide || clips {
             // (How it is painted is said, although it is not seen.)
             true => Some((
@@ -1565,6 +1582,22 @@ impl<'p> Save<'_, 'p> {
                 if !item.visible || pictures.alone {
                     continue;
                 }
+                if let Some(all) = self.brushed(view, item, outline) {
+                    // (What it covers, as one.)
+                    self.line("0 Ae");
+                    self.line("u");
+                    self.items(&all);
+                    self.line("U");
+                    if how == (1.0, 0) {
+                        self.line("9 () XW");
+                        continue;
+                    }
+                    let (opacity, blend) = how;
+                    self.line(&format!("{blend} {} 0 2 0 Xy", number(opacity)));
+                    self.line("0 0 Xd");
+                    self.line("6 () XW");
+                    continue;
+                }
                 let mut wide = stroke_style(view, &item.name).width * larger;
                 if item.stroke && (larger - 1.0).abs() > 1e-9 {
                     want.line(&format!("{} w", number(wide)));
@@ -1638,6 +1671,7 @@ impl<'p> Save<'_, 'p> {
             let own = own.is_some_and(|own| self.same_effects(art, &own.path));
             names.into_iter().filter(of_look).all(same)
                 && self.same_swatches(view, &kept.was)
+                && self.same_brushes(view, &kept.was)
                 && own
         });
         let own = own.filter(|own| own.part.kind == PartKind::Styled && was.is_some());
@@ -2046,6 +2080,7 @@ impl<'p> Save<'_, 'p> {
             stroke: found[1].is_some(),
             gradients: Vec::new(),
         };
+        let has_brush = found[1].is_some_and(|item| item.brush.is_some());
         let found = found.map(|item| item.map(|i| i.name.as_str()));
         for (which, item) in found.iter().enumerate() {
             let Some(item) = item else { continue };
@@ -2105,6 +2140,7 @@ impl<'p> Save<'_, 'p> {
         if let Some(item) = found[1] {
             let of = |what: &str| view.value(&look::attr(item, what));
             let says = |what: &&str| match of(what) {
+                Some(_) if **what == *"brush" && has_brush => false,
                 Some(Value::String(v)) => !v.is_empty(),
                 Some(Value::FloatList(v)) => !v.is_empty(),
                 Some(Value::Bool(v)) => *v,

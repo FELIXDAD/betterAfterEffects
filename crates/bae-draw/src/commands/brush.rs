@@ -290,6 +290,8 @@ impl Command for DuplicateBrushes {
             })?;
             tx.place_child(&path, Place::Last);
             set(tx, &path, "name", Value::String(name))?;
+            // (It is another one than that of the file.)
+            tx.clear_attr(&path, "ai:brush")?;
             brushes.push(path);
         }
         Ok(BrushesOutput { brushes })

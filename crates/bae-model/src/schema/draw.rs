@@ -418,6 +418,7 @@ pub(super) const BRUSH: PrimSchema = PrimSchema {
         )
         .doc("What the color of the stroke does with those of the artwork."),
         color("key_color", BLACK).doc("The one that becomes the stroke's with `hue_shift`."),
+        string("ai:brush").doc("How the .ai file calls it that the drawing was opened from."),
     ],
 };
 

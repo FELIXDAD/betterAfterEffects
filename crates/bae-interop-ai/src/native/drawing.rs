@@ -18,6 +18,7 @@ use bae_model::{CommandError, PrimPath, TextDocument, Transaction, Value};
 use bae_vector::kurbo::{Affine, BezPath, Point, Rect, Shape as _, Vec2};
 use bae_vector::{BlendMode, Gradient, GradientKind, LineCap, LineJoin};
 
+use super::brushes;
 use super::look::{self, Ink, Look, Ramp, Setup};
 use super::palette::{self, Palette, Swatches};
 use super::parts::{self, MaskPart, Part, PartKind, Parts};
@@ -46,6 +47,7 @@ pub struct OpenedDrawing {
     /// Their numbers in the order of the Symbols panel: those that others show come first there.
     pub symbol_order: Vec<usize>,
     pub patterns: Vec<OpenedPattern>,
+    pub brushes: Vec<OpenedBrush>,
     /// Those in no group first, then each color group.
     pub swatches: Vec<Swatches>,
     pub pictures: Vec<AiImage>,
@@ -68,6 +70,15 @@ pub struct OpenedPattern {
     /// Of the piece that is repeated.
     pub size: [f64; 2],
     /// From its top left corner on.
+    pub objects: Vec<NewArt>,
+}
+
+#[derive(Debug)]
+pub struct OpenedBrush {
+    pub name: String,
+    /// The attributes of a `Brush`.
+    pub set: BTreeMap<String, Value>,
+    /// From the top left corner of its box on.
     pub objects: Vec<NewArt>,
 }
 
@@ -133,6 +144,7 @@ pub(super) fn read(data: &[u8], cut: &Parts, pixels: bool) -> (OpenedDrawing, Ra
     (out.units, out.bleed, out.resolution) = (said.units(), said.bleed(), said.resolution());
     let mut state = State::default();
     reader.palette = Palette::read(palette::text(&reader.head), &reader.setup);
+    reader.read_brushes();
     let layers = cut
         .layers
         .iter()
@@ -171,6 +183,14 @@ pub(super) fn read(data: &[u8], cut: &Parts, pixels: bool) -> (OpenedDrawing, Ra
     out.fingerprint = std::mem::take(&mut reader.fingerprint);
     (out.pictures, out.symbols) = (reader.pictures, reader.symbols);
     out.patterns = reader.patterns;
+    let brushes = reader.brushes.into_iter();
+    out.brushes = brushes
+        .map(|(said, objects)| OpenedBrush {
+            name: said.name,
+            set: said.set,
+            objects,
+        })
+        .collect();
     out.notes = reader.notes;
     out.notes.sort_unstable();
     out.notes.dedup();
@@ -223,9 +243,18 @@ impl OpenedDrawing {
             }
             swatches.extend(build::swatches(tx, &made.path, group.group, group.all)?);
         }
+        self.settle(pictures, [&[], &[], &[], &swatches]);
+        let mut brushes = Vec::with_capacity(self.brushes.len());
+        for brush in std::mem::take(&mut self.brushes) {
+            let OpenedBrush { name, set, objects } = brush;
+            let of = Value::String(name.clone());
+            let made = build::brush(tx, &made.path, name, set, objects)?;
+            bae_model::making::set(tx, &made, brushes::CALLED, of)?;
+            brushes.push(made);
+        }
         let mut patterns = Vec::with_capacity(self.patterns.len());
         for i in 0..self.patterns.len() {
-            self.settle(pictures, &[], &patterns, &swatches);
+            self.settle(pictures, [&[], &patterns, &brushes, &swatches]);
             let pattern = &mut self.patterns[i];
             let (name, size) = (pattern.name.clone(), pattern.size);
             let objects = std::mem::take(&mut pattern.objects);
@@ -234,7 +263,7 @@ impl OpenedDrawing {
         // (Those that others show come first.)
         let mut symbols = Vec::with_capacity(self.symbols.len());
         for i in 0..self.symbols.len() {
-            self.settle(pictures, &symbols, &patterns, &swatches);
+            self.settle(pictures, [&symbols, &patterns, &brushes, &swatches]);
             let symbol = &mut self.symbols[i];
             let (name, objects) = (symbol.name.clone(), std::mem::take(&mut symbol.objects));
             let of = Value::String(name.clone());
@@ -253,7 +282,7 @@ impl OpenedDrawing {
                 bae_model::commands::move_everywhere(tx, path, path, last)?;
             }
         }
-        self.settle(pictures, &symbols, &patterns, &swatches);
+        self.settle(pictures, [&symbols, &patterns, &brushes, &swatches]);
         for (number, name, of) in refer {
             let known = [
                 places(&patterns, pattern_path),
@@ -268,22 +297,23 @@ impl OpenedDrawing {
         Ok(made)
     }
 
-    /// Puts the pictures and symbols where they are now.
+    /// Puts the pictures and symbols where they are now, and what is painted with.
     fn settle(
         &mut self,
         pictures: &[PrimPath],
-        symbols: &[PrimPath],
-        patterns: &[PrimPath],
-        swatches: &[PrimPath],
+        [symbols, patterns, brushes, swatches]: [&[PrimPath]; 4],
     ) {
         let mut all: HashMap<PrimPath, PrimPath> = HashMap::new();
         all.extend(places(pictures, picture_path));
         all.extend(places(symbols, symbol_path));
         all.extend(places(patterns, pattern_path));
+        all.extend(places(brushes, brushes::brush_path));
         all.extend(places(swatches, palette::swatch_path));
         let symbols = self.symbols.iter_mut().flat_map(|s| &mut s.objects);
         let patterns = self.patterns.iter_mut().flat_map(|p| &mut p.objects);
-        for art in self.layers.iter_mut().chain(symbols).chain(patterns) {
+        let brushes = self.brushes.iter_mut().flat_map(|b| &mut b.objects);
+        let resources = symbols.chain(patterns).chain(brushes);
+        for art in self.layers.iter_mut().chain(resources) {
             settle(art, &all);
         }
     }
@@ -353,6 +383,8 @@ struct Reader<'d> {
     /// Their numbers, and where the top left corner of the piece is on the page of each.
     known_patterns: HashMap<String, Option<(usize, Vec2)>>,
     palette: Palette,
+    /// With the artwork of those that have some.
+    brushes: Vec<(brushes::Said, Vec<NewArt>)>,
     /// A symbol or a pattern is being read: that is not in the drawing itself.
     apart: bool,
     /// Where the origin of the paths of a symbol is on the canvas, while one is read.
@@ -401,6 +433,7 @@ impl<'d> Reader<'d> {
             patterns: Vec::new(),
             known_patterns: HashMap::new(),
             palette: Palette::default(),
+            brushes: Vec::new(),
             apart: false,
             to: Affine::IDENTITY,
             notes: Vec::new(),
@@ -979,27 +1012,7 @@ impl<'d> Reader<'d> {
         // (One that shows itself shows nothing there.)
         self.known.insert(name.to_owned(), None);
         let parts = parts::symbol(self.data, name)?;
-        let before = std::mem::replace(&mut self.to, look::UP);
-        let apart = std::mem::replace(&mut self.apart, true);
-        let count = self.count;
-        let mut state = State {
-            look: self.look(),
-            ..State::default()
-        };
-        let mut objects = self.objects(&parts, &mut state);
-        (self.to, self.count, self.apart) = (before, count, apart);
-        // (All of it is one group.)
-        if let [
-            NewArt {
-                kind: NewKind::Group { objects: inside },
-                set,
-                ..
-            },
-        ] = objects.as_mut_slice()
-            && set.is_empty()
-        {
-            objects = std::mem::take(inside);
-        }
+        let objects = self.apart(&parts, look::UP);
         self.symbols.push(OpenedSymbol {
             name: name.to_owned(),
             dynamic: false,
@@ -1010,24 +1023,18 @@ impl<'d> Reader<'d> {
         Some(number)
     }
 
-    /// The number of the pattern `name`, and the corner of its piece.
-    fn pattern(&mut self, name: &str) -> Option<(usize, Vec2)> {
-        if let Some(known) = self.known_patterns.get(name) {
-            return *known;
-        }
-        self.known_patterns.insert(name.to_owned(), None);
-        let ([x0, y0, x1, y1], parts) = parts::pattern(self.data, name)?;
-        let corner = Vec2::new(x0, -y1);
-        let before = std::mem::replace(&mut self.to, Affine::translate(-corner));
+    /// What is kept beside the drawing: `to` is from its numbers (y down) to where it goes.
+    fn apart(&mut self, parts: &[Part], to: Affine) -> Vec<NewArt> {
+        let before = std::mem::replace(&mut self.to, to);
         let apart = std::mem::replace(&mut self.apart, true);
-        let (count, notes) = (self.count, self.notes.len());
+        let count = self.count;
         let mut state = State {
             look: self.look(),
             ..State::default()
         };
-        let mut objects = self.objects(&parts, &mut state);
+        let mut objects = self.objects(parts, &mut state);
         (self.to, self.count, self.apart) = (before, count, apart);
-        self.notes.truncate(notes);
+        // (All of it is one group.)
         if let [
             NewArt {
                 kind: NewKind::Group { objects: inside },
@@ -1040,6 +1047,46 @@ impl<'d> Reader<'d> {
         {
             objects = std::mem::take(inside);
         }
+        objects
+    }
+
+    /// The brushes, with their artwork from the corner of its box on. One whose artwork cannot be
+    /// read draws nothing.
+    fn read_brushes(&mut self) {
+        for mut said in brushes::read(&self.head) {
+            let mut objects = Vec::new();
+            if let Some(name) = said.artwork.as_deref().filter(|_| said.settings.is_some()) {
+                let notes = self.notes.len();
+                let parts = parts::brush(self.data, name);
+                objects = parts.map_or(Vec::new(), |parts| self.apart(&parts, look::UP));
+                self.notes.truncate(notes);
+                let area = frame(&objects).or_else(|| covered(&objects));
+                let area = area.filter(|a| a.width() > 0.0 && a.height() > 0.0);
+                match area {
+                    Some(area) => {
+                        let by = -area.origin().to_vec2();
+                        objects.iter_mut().for_each(|o| moved(o, by));
+                        let size = Value::Vec2([area.width(), area.height()]);
+                        said.set.insert("size".into(), size);
+                    }
+                    None => (said.settings, objects) = (None, Vec::new()),
+                }
+            }
+            self.brushes.push((said, objects));
+        }
+    }
+
+    /// The number of the pattern `name`, and the corner of its piece.
+    fn pattern(&mut self, name: &str) -> Option<(usize, Vec2)> {
+        if let Some(known) = self.known_patterns.get(name) {
+            return *known;
+        }
+        self.known_patterns.insert(name.to_owned(), None);
+        let ([x0, y0, x1, y1], parts) = parts::pattern(self.data, name)?;
+        let corner = Vec2::new(x0, -y1);
+        let notes = self.notes.len();
+        let objects = self.apart(&parts, Affine::translate(-corner));
+        self.notes.truncate(notes);
         self.patterns.push(OpenedPattern {
             name: name.to_owned(),
             size: [x1 - x0, y1 - y0],
@@ -1227,6 +1274,12 @@ impl<'d> Reader<'d> {
             Some(inside) => i.look.style.width * f64::from(u8::from(!inside)),
         });
         let strokes: Vec<f64> = strokes.collect();
+        // (With effects nothing here says how far a brush goes.)
+        let has_brush = items.iter().any(|i| i.brush.is_some());
+        let is_soft = |e: &NewEffect| bae_draw::effects::is_soft_name(&e.effect);
+        if has_brush && !effects.iter().all(is_soft) {
+            return None;
+        }
         if !effects.is_empty() && !covers_as(own, &effects, &strokes, drawn) {
             return None;
         }
@@ -1310,6 +1363,13 @@ impl<'d> Reader<'d> {
             if let Some(inside) = item.side {
                 let side = if inside { "inside" } else { "outside" };
                 put("align", Value::Enum(side.into()));
+            }
+            if let Some((tool, name, settings)) = item.brush {
+                let is = |said: &brushes::Said| {
+                    said.tool == tool && said.name == name && said.is_as(settings)
+                };
+                let number = self.brushes.iter().position(|(said, _)| is(said))?;
+                put("brush", Value::PrimRef(brushes::brush_path(number)));
             }
             for (attr, value) in set {
                 let what = &attr[base.len()..];
@@ -1423,6 +1483,37 @@ fn moved(art: &mut NewArt, by: Vec2) {
         | NewKind::Instance { at, .. } => at,
     };
     *at = [at[0] + by.x, at[1] + by.y];
+}
+
+/// The box of a brush: what is lowest in its artwork, if that is not painted.
+fn frame(objects: &[NewArt]) -> Option<Rect> {
+    let lowest = objects.last()?;
+    match &lowest.kind {
+        NewKind::Group { objects } => frame(objects),
+        NewKind::Path { outline } => {
+            let is_painted = ["fill:kind", "stroke:kind"]
+                .iter()
+                .any(|kind| lowest.set.contains_key(*kind));
+            (!is_painted).then(|| place::bez_path(outline).bounding_box())
+        }
+        _ => None,
+    }
+}
+
+/// What paths cover, with their strokes.
+fn covered(objects: &[NewArt]) -> Option<Rect> {
+    let one = |art: &NewArt| match &art.kind {
+        NewKind::Path { outline } => {
+            let own = place::bez_path(outline).bounding_box();
+            let width = art.set.get("stroke:width").and_then(Value::as_f64);
+            let has = art.set.contains_key("stroke:kind");
+            let wide = if has { width.unwrap_or(1.0) / 2.0 } else { 0.0 };
+            Some(own.inflate(wide, wide))
+        }
+        NewKind::Group { objects } => covered(objects),
+        _ => None,
+    };
+    objects.iter().filter_map(one).reduce(|a, b| a.union(b))
 }
 
 /// What an object with a look is made of.

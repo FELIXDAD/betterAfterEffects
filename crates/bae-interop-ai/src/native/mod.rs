@@ -10,6 +10,7 @@
 //! draw. How paths are painted: [`look`].
 
 mod appearance;
+mod brushes;
 pub(crate) mod drawing;
 mod engine;
 mod image;

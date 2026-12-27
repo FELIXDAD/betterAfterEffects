@@ -2601,3 +2601,170 @@ fn symbols_are_saved() {
     let (_, shown) = check(&shown, Some(&second), "symbols-4.ai");
     assert_eq!(names(&shown), ["Dish 1*", "名片"]);
 }
+
+/// Brushes: strokes with new ones, other names and sizes later, one that goes.
+#[test]
+fn brushes_are_saved() {
+    use bae_vector::scene::DrawItem;
+    /// Each brush: its name, what it is, and how much artwork it has.
+    fn brushes(shown: &Shown) -> Vec<String> {
+        let all = bae_draw::brush::all(&shown.0, &shown.1).into_iter();
+        all.map(|b| {
+            let of = |attr: &str| match shown.value(&b, attr) {
+                Some(Value::Float(v)) => format!("{attr} {v:.2} "),
+                Some(Value::Vec2([x, y])) => format!("{attr} {x:.2} {y:.2} "),
+                Some(Value::Enum(v) | Value::String(v)) => format!("{v} "),
+                _ => String::new(),
+            };
+            let attrs = [
+                "name",
+                "brush_kind",
+                "diameter",
+                "roundness",
+                "angle",
+                "size",
+                "scale",
+                "tint",
+            ];
+            // (Its box is there, too, once it was written.)
+            let painted = |p: &PrimPath| shown.value(p, "fill:kind").is_some();
+            let art = query::artwork(&shown.0, &b);
+            let count = art.iter().filter(|p| painted(p)).count();
+            format!("{}{count}", attrs.map(of).concat())
+        })
+        .collect()
+    }
+    /// What each stroke is drawn with, how wide it is, and what it covers.
+    fn strokes(shown: &Shown) -> Vec<String> {
+        let mut out = Vec::new();
+        for art in shown.all() {
+            let brush = shown.value(&art, "stroke:brush");
+            let Some(brush) = brush.as_ref().and_then(Value::as_prim_ref) else {
+                continue;
+            };
+            let [name, called] = [&art, brush].map(|p| shown.value(p, "name"));
+            let width = shown.value(&art, "stroke:width");
+            let within = place::in_drawing(&shown.0, &art.parent().unwrap());
+            let items =
+                bae_draw::scene::Painter::new(&shown.0, &shown.1, &NoSources).art(&art, within);
+            assert!(
+                items.iter().all(|i| matches!(i, DrawItem::Fill(_))),
+                "{name:?}"
+            );
+            let is = bae_draw::scene::bounds(&items).unwrap();
+            let is = [is.x0, is.y0, is.x1, is.y1].map(|v| (v * 10.0).round() as i64);
+            out.push(format!("{name:?} {called:?} {width:?} {is:?}"));
+        }
+        out.sort_unstable();
+        out
+    }
+    let brush = |shown: &Shown, name: &str| -> PrimPath {
+        let all = bae_draw::brush::all(&shown.0, &shown.1).into_iter();
+        let is = |b: &PrimPath| shown.value(b, "name") == Some(Value::String(name.into()));
+        all.into_iter().find(is).unwrap()
+    };
+    let check = |shown: &Shown, original: Option<&[u8]>, name: &str| {
+        let saved = save_drawing_file(&shown.0, &shown.1, &NoSources, original).unwrap();
+        assert_eq!(saved.lost, [], "{name}");
+        if let Some(folder) = std::env::var_os("BAE_AI_WRITE_OUT") {
+            std::fs::write(std::path::Path::new(&folder).join(name), &saved.data).unwrap();
+        }
+        let opened = open_drawing(&saved.data).unwrap();
+        assert!(opened.notes.is_empty(), "{name}: {:?}", opened.notes);
+        let again = Shown::new(opened);
+        assert_eq!(brushes(&again), brushes(shown), "{name}");
+        assert_eq!(strokes(&again), strokes(shown), "{name}");
+        (saved.data, again)
+    };
+
+    let mut stage = Stage::new();
+    let me = AuthorId::new("user:me").unwrap();
+    let mut commands = CommandRegistry::with_builtins();
+    bae_draw::register_commands(&mut commands).unwrap();
+    let new = json!({"name": "New", "artboards": [{"name": "One", "origin": [0, 0], "size": [400, 300]}]});
+    let made = commands.execute(&mut stage, &me, "drawing.create", new);
+    let made = made.unwrap().output;
+    let drawing = PrimPath::new(made["path"].as_str().unwrap()).unwrap();
+    let mut shown = Shown(stage, drawing.clone());
+    let number = |v: f64| json!({"type": "float", "value": v});
+    let kind = |v: &str| json!({"type": "enum", "value": v});
+    let color = |rgb: [f64; 3]| json!({"type": "color", "value": [rgb[0], rgb[1], rgb[2], 1.0]});
+    let stroke = |width: f64| {
+        json!({"stroke:kind": kind("color"), "stroke:color": color([0.0, 0.0, 1.0]),
+            "stroke:width": number(width)})
+    };
+    let path = |name: &str, anchors: Json, closed: bool| {
+        json!({"kind": "path", "name": name, "set": stroke(2.0),
+            "outline": [{"closed": closed, "anchors": anchors}]})
+    };
+    let dark = json!({"fill:kind": kind("color"), "fill:color": color([0.0, 0.0, 0.0])});
+    let red = json!({"fill:kind": kind("color"), "fill:color": color([1.0, 0.0, 0.0])});
+    let objects = json!([
+        path("straight", json!([[20.0, 40.0], [220.0, 40.0]]), false),
+        path("corner", json!([[20.0, 100.0], [220.0, 100.0], [220.0, 200.0]]), false),
+        path("ring", json!([[300.0, 100.0], [360.0, 100.0], [360.0, 160.0], [300.0, 160.0]]), true),
+        {"kind": "shape", "shape": "rectangle", "name": "bar", "at": [60, 260], "size": [80, 6], "set": dark},
+        {"kind": "shape", "shape": "ellipse", "name": "dot", "at": [90, 260], "size": [10, 10], "set": red},
+    ]);
+    let within = made["layer"].clone();
+    shown.run("art.create", json!({"within": within, "objects": objects}));
+    let art = json!([shown.named("bar"), shown.named("dot")]);
+    let set = json!({"brush_kind": kind("art"), "tint": kind("none")});
+    shown.run(
+        "brush.create",
+        json!({"drawing": drawing, "name": "Rope (1)", "objects": art, "set": set}),
+    );
+    let nib = json!({"diameter": number(5.0), "roundness": number(20.0), "angle": number(30.0)});
+    shown.run(
+        "brush.create",
+        json!({"drawing": drawing, "name": "扁平", "set": nib}),
+    );
+    let with = |shown: &mut Shown, art: &str, name: &str| {
+        let brush = json!({"type": "prim_ref", "value": brush(shown, name)});
+        let art = shown.named(art);
+        shown.run(
+            "art.set_look",
+            json!({"objects": [art], "set": {"stroke:brush": brush}}),
+        );
+    };
+    with(&mut shown, "straight", "扁平");
+    with(&mut shown, "corner", "Rope (1)");
+    with(&mut shown, "ring", "Rope (1)");
+    let (first, mut shown) = check(&shown, None, "brushes-1.ai");
+    assert_eq!(brushes(&shown).len(), 2);
+
+    // Without a change it is what it was; moved it is moved.
+    let same = save_drawing_file(&shown.0, &shown.1, &NoSources, Some(&first)).unwrap();
+    assert_eq!(same.lost, []);
+    assert!(same.data == first, "nothing was changed");
+    let corner = shown.named("corner");
+    shown.run(
+        "art.transform",
+        json!({"objects": [corner], "move": [10.0, 5.0]}),
+    );
+    // Larger: as thick as it was.
+    let ring = shown.named("ring");
+    shown.run(
+        "art.transform",
+        json!({"objects": [ring], "scale": [110.0, 110.0]}),
+    );
+    let rope = brush(&shown, "Rope (1)");
+    shown.run("brush.update", json!({"brush": rope, "name": "Seil"}));
+    let (second, mut shown) = check(&shown, Some(&first), "brushes-2.ai");
+
+    // Another size: all that is drawn with it is. A copy, another order, and one that goes.
+    let flat = brush(&shown, "扁平");
+    shown.run(
+        "brush.update",
+        json!({"brush": flat, "set": {"diameter": number(9.0)}}),
+    );
+    shown.run("brush.duplicate", json!({"brushes": [flat]}));
+    let copy = brush(&shown, "扁平 1");
+    shown.run("brush.move", json!({"brushes": [copy], "before": flat}));
+    let (third, mut shown) = check(&shown, Some(&second), "brushes-3.ai");
+    let rope = brush(&shown, "Seil");
+    shown.run("brush.delete", json!({"brushes": [rope]}));
+    let (_, shown) = check(&shown, Some(&third), "brushes-4.ai");
+    assert_eq!(strokes(&shown).len(), 1);
+    assert_eq!(shown.value(&shown.named("ring"), "stroke:brush"), None);
+}

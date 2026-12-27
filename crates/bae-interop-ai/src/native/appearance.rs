@@ -8,6 +8,7 @@ use bae_draw::effects::{self, Kind, Set};
 use bae_draw::look;
 use bae_model::{PrimView, Value};
 
+use super::brushes::{self, Said};
 use super::look::{BLENDS, Ink};
 use super::parts;
 use super::write::number;
@@ -23,6 +24,8 @@ pub(super) struct Item {
     pub side: Option<bool>,
     pub opacity: f64,
     pub blend: usize,
+    /// What the stroke is drawn with.
+    pub brush: Option<Said>,
 }
 
 /// A fill, a stroke, and the opacity and blending of all of it.
@@ -54,6 +57,7 @@ impl Item {
                 },
                 opacity: opacity / 100.0 * clear,
                 blend: blend.unwrap_or(0),
+                brush: None,
                 name,
             })
         };
@@ -63,7 +67,7 @@ impl Item {
     /// The fill and the stroke of an object that says these itself, and how it is seen as a whole;
     /// `None`: it needs a look.
     pub fn plain(all: &[Self], whole: (f64, usize)) -> Option<Plain<'_>> {
-        let is = |i: &Self| i.visible && i.side.is_none();
+        let is = |i: &Self| i.visible && i.side.is_none() && i.brush.is_none();
         let seen = |i: &Self| i.opacity >= 1.0 && i.blend == 0;
         if !all.iter().all(is) {
             return None;
@@ -216,6 +220,19 @@ pub(super) fn look_of(
         };
         let mut paint = format!("/{kind} : {}\r/Def ; \r ({kind}) ,\r", lines.join("\r"));
         let mut one = match (item.stroke, item.side) {
+            (true, _) if let Some(brush) = &item.brush => {
+                let (file, title) = match brush.tool == brushes::ART {
+                    true => ("ArtOnPathBrushTool.aip", "Art Brush"),
+                    false => ("CalligraphicBrushTool.aip", "Calligraphic Brush"),
+                };
+                format!(
+                    "/BasicFilter :\r({}) 1 0 /Filter ,\r1 /Visible ,\r({file}) /PluginFileName ,\r\
+                     ({title}) /Title ,\r2 /FillOrStroke ,\r/Dictionary : /NotRecorded ,\r\
+                     {}{paint}; /Dict ;\r /Part ,\r",
+                    brush.tool,
+                    brush.in_look()
+                )
+            }
             (true, Some(inside)) => {
                 let side = if inside { "Inside" } else { "Outside" };
                 let _ = write!(

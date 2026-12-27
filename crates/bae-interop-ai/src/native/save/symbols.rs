@@ -26,7 +26,7 @@ pub(crate) struct Block {
 }
 
 /// Where the line that begins at `at` ends, and where the next one begins.
-fn ends(data: &[u8], at: usize) -> (usize, usize) {
+pub(super) fn ends(data: &[u8], at: usize) -> (usize, usize) {
     let end = data[at..].iter().position(|b| matches!(b, b'\r' | b'\n'));
     let end = end.map_or(data.len(), |end| at + end);
     let two = data[end..].starts_with(b"\r\n");
@@ -245,13 +245,21 @@ impl Save<'_, '_> {
             && inside.iter().zip(&before).all(|(a, b)| self.same(a, b))
     }
 
-    /// The lines of a symbol. (They are made as if it were on the page; there everything is
-    /// written.)
-    fn symbol(&mut self, path: &PrimPath, name: &str) -> Vec<u8> {
+    /// The lines of what is in a symbol or a brush, below it `lowest`, which is not painted. (They
+    /// are made as if it were on the page; there everything is written.)
+    pub(super) fn resource(
+        &mut self,
+        path: &PrimPath,
+        name: &str,
+        lowest: Option<&Contour>,
+    ) -> Vec<u8> {
         let out = std::mem::take(&mut self.out);
         let now = std::mem::replace(&mut self.now, Lines::unknown());
         for line in ["0 A", "0 Xw", "0 Ae", "u"] {
             self.line(line);
+        }
+        if let Some(lowest) = lowest {
+            self.outlines(&[lowest], Affine::IDENTITY, &Coat::default(), false, false);
         }
         for art in query::artwork(self.stage, path).iter().rev() {
             self.art(art, Affine::IDENTITY);
@@ -280,8 +288,13 @@ impl Save<'_, '_> {
                 }
             }
         }
+        inside
+    }
+
+    /// The lines of a symbol.
+    fn symbol(&mut self, path: &PrimPath, name: &str) -> Vec<u8> {
         let mut out = format!("%AI14_BeginSymbol\r({})\r", string(name)).into_bytes();
-        out.extend(inside);
+        out.extend(self.resource(path, name, None));
         out.extend_from_slice(b"%_/ArtDictionary :\r%_5 /Int (AI13PatternRegistrationType) ,\r");
         let view = self.stage.prim(path);
         if view.is_some_and(|v| flag(&v, "dynamic", false)) {
@@ -369,14 +382,14 @@ fn shift(text: &mut IllustratorText, by: Vec2) {
 const NOW: &str = "\u{1}";
 
 /// Where the section begins that `what` is in.
-fn section(data: &[u8], what: &[u8]) -> Option<usize> {
+pub(super) fn section(data: &[u8], what: &[u8]) -> Option<usize> {
     let at = parts::find(data, 0, what)?;
     let begins = b"%AI5_Begin_NonPrinting";
     data[..at].windows(begins.len()).rposition(|w| w == begins)
 }
 
 /// Before what the document says of itself.
-fn after_resources(data: &[u8]) -> Option<usize> {
+pub(super) fn after_resources(data: &[u8]) -> Option<usize> {
     let marks = [b"%AI9_BeginDocumentData".as_slice(), b"%%EndSetup"];
     marks.iter().find_map(|mark| parts::find(data, 0, mark))
 }
