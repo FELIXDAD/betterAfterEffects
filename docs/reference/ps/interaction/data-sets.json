@@ -68,7 +68,9 @@
             120.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Page",
+          "display": "数据组"
         },
         {
           "kind": "Static",
@@ -84,7 +86,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Data Set"
         },
         {
           "kind": "Edit",
@@ -100,7 +103,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Data Set Name"
         },
         {
           "kind": "ComboBox",
@@ -111,7 +115,8 @@
             16.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Data Set"
         },
         {
           "kind": "Static",
@@ -127,7 +132,8 @@
             "face": "Tahoma",
             "lfHeight": -12,
             "px": 8.0
-          }
+          },
+          "en": "Name"
         },
         {
           "kind": "ComboBox",
@@ -138,7 +144,8 @@
             258.67,
             21.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Variable Name"
         },
         {
           "kind": "Static",
@@ -154,18 +161,20 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Value"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "列表滚动条",
           "rect": [
             481.33,
             291.33,
             16.0,
             181.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "List Scroll Bar"
         },
         {
           "kind": "Button",
@@ -181,7 +190,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -197,7 +207,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -213,7 +224,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Prev"
         },
         {
           "kind": "Button",
@@ -229,7 +241,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Next"
         },
         {
           "kind": "Button",
@@ -245,7 +258,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Import…"
         },
         {
           "kind": "Button",
@@ -261,7 +275,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Apply"
         },
         {
           "kind": "Button",
@@ -277,7 +292,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preview",
+          "checked": false
         }
       ],
       "frequentColors": [
@@ -297,7 +314,8 @@
             106.0,
             8.67,
             9.33
-          ]
+          ],
+          "en": "Previous Data Set"
         },
         {
           "label": "下一数据组",
@@ -306,7 +324,8 @@
             106.0,
             8.67,
             9.33
-          ]
+          ],
+          "en": "Next Data Set"
         },
         {
           "label": "新建数据组",
@@ -315,7 +334,8 @@
             102.67,
             18.0,
             17.33
-          ]
+          ],
+          "en": "New Data Set"
         },
         {
           "label": "删除数据组",
@@ -324,7 +344,8 @@
             104.0,
             12.0,
             13.33
-          ]
+          ],
+          "en": "Delete Data Set"
         },
         {
           "label": "上一变量",
@@ -333,7 +354,8 @@
             170.0,
             8.67,
             9.33
-          ]
+          ],
+          "en": "Previous Variable"
         },
         {
           "label": "下一变量",
@@ -342,7 +364,8 @@
             170.0,
             8.67,
             9.33
-          ]
+          ],
+          "en": "Next Variable"
         },
         {
           "label": "列标题",
@@ -351,7 +374,8 @@
             271.33,
             302.67,
             11.33
-          ]
+          ],
+          "en": "Column Headers"
         },
         {
           "label": "变量列表",
@@ -360,14 +384,16 @@
             289.33,
             459.33,
             184.0
-          ]
+          ],
+          "en": "Variable List"
         }
       ],
       "screenshot": "data-sets.png",
       "fields": [
         {
           "label": "数据组名",
-          "display": null
+          "display": null,
+          "en": "Data Set Name"
         }
       ],
       "styleResizable": true,
@@ -404,6 +430,48 @@
           "color": "#616161",
           "pixels": 837
         }
+      ],
+      "headers": [
+        {
+          "label": "名称",
+          "rect": [
+            66.67,
+            271.33,
+            23.33,
+            11.33
+          ],
+          "en": "Name"
+        },
+        {
+          "label": "排序标记",
+          "rect": [
+            128.67,
+            278.67,
+            4.0,
+            3.33
+          ],
+          "en": "Sort Indicator"
+        },
+        {
+          "label": "值",
+          "rect": [
+            206.0,
+            271.33,
+            11.33,
+            11.33
+          ],
+          "en": "Value"
+        },
+        {
+          "label": "图层",
+          "rect": [
+            346.67,
+            271.33,
+            22.67,
+            11.33
+          ],
+          "en": "Layer"
+        }
       ]
     },
     {
@@ -425,7 +493,9 @@
             120.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Page",
+          "display": "数据组"
         },
         {
           "kind": "Static",
@@ -441,7 +511,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Data Set"
         },
         {
           "kind": "Edit",
@@ -457,7 +528,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Data Set Name"
         },
         {
           "kind": "ComboBox",
@@ -468,7 +540,8 @@
             16.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Data Set"
         },
         {
           "kind": "Static",
@@ -484,7 +557,8 @@
             "face": "Tahoma",
             "lfHeight": -12,
             "px": 8.0
-          }
+          },
+          "en": "Name"
         },
         {
           "kind": "ComboBox",
@@ -495,7 +569,8 @@
             512.0,
             21.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Variable Name"
         },
         {
           "kind": "Static",
@@ -511,18 +586,20 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Value"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "列表滚动条",
           "rect": [
             734.67,
             291.33,
             16.0,
             327.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "List Scroll Bar"
         },
         {
           "kind": "Button",
@@ -538,7 +615,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -554,7 +632,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -570,7 +649,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Prev"
         },
         {
           "kind": "Button",
@@ -586,7 +666,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Next"
         },
         {
           "kind": "Button",
@@ -602,7 +683,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Import…"
         },
         {
           "kind": "Button",
@@ -618,7 +700,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Apply"
         },
         {
           "kind": "Button",
@@ -634,7 +717,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preview",
+          "checked": false
         }
       ],
       "frequentColors": [
@@ -654,7 +739,8 @@
             106.0,
             8.67,
             9.33
-          ]
+          ],
+          "en": "Previous Data Set"
         },
         {
           "label": "下一数据组",
@@ -663,7 +749,8 @@
             106.0,
             8.67,
             9.33
-          ]
+          ],
+          "en": "Next Data Set"
         },
         {
           "label": "新建数据组",
@@ -672,7 +759,8 @@
             102.67,
             18.0,
             17.33
-          ]
+          ],
+          "en": "New Data Set"
         },
         {
           "label": "删除数据组",
@@ -681,7 +769,8 @@
             104.0,
             12.0,
             13.33
-          ]
+          ],
+          "en": "Delete Data Set"
         },
         {
           "label": "上一变量",
@@ -690,7 +779,8 @@
             170.0,
             8.67,
             9.33
-          ]
+          ],
+          "en": "Previous Variable"
         },
         {
           "label": "下一变量",
@@ -699,7 +789,8 @@
             170.0,
             8.67,
             9.33
-          ]
+          ],
+          "en": "Next Variable"
         },
         {
           "label": "列标题",
@@ -708,7 +799,8 @@
             271.33,
             464.67,
             11.33
-          ]
+          ],
+          "en": "Column Headers"
         },
         {
           "label": "变量列表",
@@ -717,14 +809,16 @@
             289.33,
             712.67,
             330.0
-          ]
+          ],
+          "en": "Variable List"
         }
       ],
       "screenshot": "data-sets-wide.png",
       "fields": [
         {
           "label": "数据组名",
-          "display": null
+          "display": null,
+          "en": "Data Set Name"
         }
       ],
       "styleResizable": true,
@@ -761,6 +855,48 @@
           "color": "#616161",
           "pixels": 837
         }
+      ],
+      "headers": [
+        {
+          "label": "名称",
+          "rect": [
+            66.67,
+            271.33,
+            23.33,
+            11.33
+          ],
+          "en": "Name"
+        },
+        {
+          "label": "排序标记",
+          "rect": [
+            169.33,
+            278.67,
+            4.0,
+            3.33
+          ],
+          "en": "Sort Indicator"
+        },
+        {
+          "label": "值",
+          "rect": [
+            287.33,
+            271.33,
+            11.33,
+            11.33
+          ],
+          "en": "Value"
+        },
+        {
+          "label": "图层",
+          "rect": [
+            508.67,
+            271.33,
+            22.67,
+            11.33
+          ],
+          "en": "Layer"
+        }
       ]
     },
     {
@@ -782,7 +918,9 @@
             120.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Page",
+          "display": "数据组"
         },
         {
           "kind": "Static",
@@ -798,7 +936,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Data Set"
         },
         {
           "kind": "Edit",
@@ -814,7 +953,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Data Set Name"
         },
         {
           "kind": "ComboBox",
@@ -825,7 +965,8 @@
             16.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Data Set"
         },
         {
           "kind": "Static",
@@ -841,7 +982,8 @@
             "face": "Tahoma",
             "lfHeight": -12,
             "px": 8.0
-          }
+          },
+          "en": "Name"
         },
         {
           "kind": "ComboBox",
@@ -852,7 +994,8 @@
             258.67,
             21.33
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Variable Name"
         },
         {
           "kind": "Static",
@@ -868,18 +1011,20 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Value"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "列表滚动条",
           "rect": [
             481.33,
             291.33,
             16.0,
             180.67
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "List Scroll Bar"
         },
         {
           "kind": "Button",
@@ -895,7 +1040,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -911,7 +1057,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -927,7 +1074,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Prev"
         },
         {
           "kind": "Button",
@@ -943,7 +1091,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Next"
         },
         {
           "kind": "Button",
@@ -959,7 +1108,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Import…"
         },
         {
           "kind": "Button",
@@ -975,7 +1125,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Apply"
         },
         {
           "kind": "Button",
@@ -991,7 +1142,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Preview",
+          "checked": false
         }
       ],
       "frequentColors": [
@@ -1011,7 +1164,8 @@
             106.0,
             8.67,
             9.33
-          ]
+          ],
+          "en": "Previous Data Set"
         },
         {
           "label": "下一数据组",
@@ -1020,7 +1174,8 @@
             106.0,
             8.67,
             9.33
-          ]
+          ],
+          "en": "Next Data Set"
         },
         {
           "label": "新建数据组",
@@ -1029,7 +1184,8 @@
             102.67,
             18.0,
             17.33
-          ]
+          ],
+          "en": "New Data Set"
         },
         {
           "label": "删除数据组",
@@ -1038,7 +1194,8 @@
             104.0,
             12.0,
             13.33
-          ]
+          ],
+          "en": "Delete Data Set"
         },
         {
           "label": "上一变量",
@@ -1047,7 +1204,8 @@
             170.0,
             8.67,
             9.33
-          ]
+          ],
+          "en": "Previous Variable"
         },
         {
           "label": "下一变量",
@@ -1056,7 +1214,8 @@
             170.0,
             8.67,
             9.33
-          ]
+          ],
+          "en": "Next Variable"
         },
         {
           "label": "列标题",
@@ -1065,7 +1224,8 @@
             271.33,
             300.67,
             11.33
-          ]
+          ],
+          "en": "Column Headers"
         },
         {
           "label": "变量列表",
@@ -1074,14 +1234,16 @@
             289.33,
             459.33,
             183.33
-          ]
+          ],
+          "en": "Variable List"
         }
       ],
       "screenshot": "data-sets-min.png",
       "fields": [
         {
           "label": "数据组名",
-          "display": null
+          "display": null,
+          "en": "Data Set Name"
         }
       ],
       "styleResizable": true,
@@ -1117,6 +1279,48 @@
         {
           "color": "#616161",
           "pixels": 837
+        }
+      ],
+      "headers": [
+        {
+          "label": "名称",
+          "rect": [
+            66.67,
+            271.33,
+            23.33,
+            11.33
+          ],
+          "en": "Name"
+        },
+        {
+          "label": "排序标记",
+          "rect": [
+            128.0,
+            278.67,
+            4.0,
+            3.33
+          ],
+          "en": "Sort Indicator"
+        },
+        {
+          "label": "值",
+          "rect": [
+            205.33,
+            271.33,
+            11.33,
+            11.33
+          ],
+          "en": "Value"
+        },
+        {
+          "label": "图层",
+          "rect": [
+            344.67,
+            271.33,
+            22.67,
+            11.33
+          ],
+          "en": "Layer"
         }
       ]
     }
