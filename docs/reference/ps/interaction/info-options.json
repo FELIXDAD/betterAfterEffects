@@ -516,7 +516,14 @@
           ],
           "label": "实际颜色",
           "en": "Actual Color",
-          "selected": true
+          "selected": true,
+          "background": "#0078D4",
+          "highlightRect": [
+            0.67,
+            0.67,
+            184.0,
+            16.0
+          ]
         },
         {
           "kind": "ListItem",
@@ -528,7 +535,8 @@
           ],
           "label": "校样颜色",
           "en": "Proof Color",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "Separator",
@@ -537,7 +545,8 @@
             35.33,
             184.0,
             17.33
-          ]
+          ],
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -549,7 +558,8 @@
           ],
           "label": "灰度",
           "en": "Grayscale",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -561,7 +571,8 @@
           ],
           "label": "RGB 颜色",
           "en": "RGB Color",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -573,7 +584,8 @@
           ],
           "label": "Web 颜色",
           "en": "Web Color",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -585,7 +597,8 @@
           ],
           "label": "HSB 颜色",
           "en": "HSB Color",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -597,7 +610,8 @@
           ],
           "label": "HSL 颜色",
           "en": "HSL Color",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -609,7 +623,8 @@
           ],
           "label": "CMYK 颜色",
           "en": "CMYK Color",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -621,7 +636,8 @@
           ],
           "label": "Lab 颜色",
           "en": "Lab Color",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "Separator",
@@ -630,7 +646,8 @@
             174.0,
             184.0,
             17.33
-          ]
+          ],
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -642,7 +659,8 @@
           ],
           "label": "油墨总量",
           "en": "Total Ink",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -654,7 +672,8 @@
           ],
           "label": "不透明度",
           "en": "Opacity",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         }
       ],
       "ink": [
@@ -808,7 +827,8 @@
           ],
           "label": "实际颜色",
           "en": "Actual Color",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -820,7 +840,8 @@
           ],
           "label": "校样颜色",
           "en": "Proof Color",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "Separator",
@@ -829,7 +850,8 @@
             35.33,
             184.0,
             17.33
-          ]
+          ],
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -841,7 +863,8 @@
           ],
           "label": "灰度",
           "en": "Grayscale",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -853,7 +876,8 @@
           ],
           "label": "RGB 颜色",
           "en": "RGB Color",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -865,7 +889,8 @@
           ],
           "label": "Web 颜色",
           "en": "Web Color",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -877,7 +902,8 @@
           ],
           "label": "HSB 颜色",
           "en": "HSB Color",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -889,7 +915,8 @@
           ],
           "label": "HSL 颜色",
           "en": "HSL Color",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -901,7 +928,14 @@
           ],
           "label": "CMYK 颜色",
           "en": "CMYK Color",
-          "selected": true
+          "selected": true,
+          "background": "#0078D4",
+          "highlightRect": [
+            0.67,
+            138.67,
+            184.0,
+            17.33
+          ]
         },
         {
           "kind": "ListItem",
@@ -913,7 +947,8 @@
           ],
           "label": "Lab 颜色",
           "en": "Lab Color",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "Separator",
@@ -922,7 +957,8 @@
             174.0,
             184.0,
             17.33
-          ]
+          ],
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -934,7 +970,8 @@
           ],
           "label": "油墨总量",
           "en": "Total Ink",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -946,7 +983,8 @@
           ],
           "label": "不透明度",
           "en": "Opacity",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         }
       ],
       "ink": [
@@ -1100,7 +1138,14 @@
           ],
           "label": "像素",
           "en": "Pixels",
-          "selected": true
+          "selected": true,
+          "background": "#0078D4",
+          "highlightRect": [
+            0.67,
+            0.67,
+            184.0,
+            16.0
+          ]
         },
         {
           "kind": "ListItem",
@@ -1112,7 +1157,8 @@
           ],
           "label": "英寸",
           "en": "Inches",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -1124,7 +1170,8 @@
           ],
           "label": "厘米",
           "en": "Centimeters",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -1136,7 +1183,8 @@
           ],
           "label": "毫米",
           "en": "Millimeters",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -1148,7 +1196,8 @@
           ],
           "label": "点",
           "en": "Points",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -1160,7 +1209,8 @@
           ],
           "label": "派卡",
           "en": "Picas",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -1172,7 +1222,8 @@
           ],
           "label": "百分比",
           "en": "Percent",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         }
       ],
       "ink": [
