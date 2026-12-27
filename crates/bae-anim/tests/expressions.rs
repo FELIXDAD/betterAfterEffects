@@ -1206,6 +1206,47 @@ fn property_index_and_length_read_its_value() {
     assert_eq!(ec.layers[0].transform.rotation.z, 122.0);
 }
 
+/// A property of one number has one component (AE 26.2.1): `transform.rotation[0]`, a slider's, a
+/// key's. Its value is a plain number, which has none.
+#[test]
+fn a_number_property_has_one_component() {
+    let s = stage(|b| {
+        let l = b.layer(MAIN, "A", "solid");
+        b.set(&l, "transform:opacity", 80.0);
+        let mut keyed = AttrSpec::default();
+        for (t, x) in [(0.0, 3.0), (2.0, 7.0)] {
+            let at = Keyframe::linear(Value::Vec3([x, 9.0, 0.0]));
+            keyed.keyframes.insert(secs(t), at);
+        }
+        b.spec(&l, "transform:position", keyed);
+        for (name, source) in [
+            ("one", "thisComp.layer('A').transform.opacity[0] + 1"),
+            (
+                "keys",
+                "thisComp.layer('A').transform.position.key(2)[0] * 10 + thisComp.layer('A').transform.position.key(1)[1]",
+            ),
+            ("own", "[transform.rotation[0] + thisProperty[0]]"),
+            (
+                "value",
+                "thisComp.layer('A').transform.opacity.value[0] === undefined ? 1 : 2",
+            ),
+        ] {
+            let reader = b.layer(MAIN, name, "null");
+            b.expr(&reader, "transform:rotation", 5.0, source);
+        }
+    });
+    let ec = eval(&s, 1.0);
+    assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+    let z = |name: &str| {
+        let layer = ec.layers.iter().find(|l| &*l.name == name).unwrap();
+        layer.transform.rotation.z
+    };
+    assert_eq!(
+        [z("one"), z("keys"), z("own"), z("value")],
+        [81.0, 79.0, 10.0, 1.0]
+    );
+}
+
 fn doc(text: &str) -> Value {
     Value::TextDocument(Box::new(TextDocument::new(text, "ArialMT", 50.0)))
 }
@@ -4444,4 +4485,127 @@ fn layers_tell_whether_they_are_still() {
     );
     assert_eq!(paces(&s, within)["shows"], Pace::Unknown);
     assert_eq!(paces(&s, Vec::new())["shows"], Pace::Still);
+}
+
+/// One keyframe of another layer's property is found without going through all of them
+/// (#2542: sound turned into keyframes has one for every frame), and it is the one that
+/// counting through them finds, in the comp's order also where a layer runs backwards.
+#[test]
+fn a_keyframe_is_found_as_counting_finds_it() {
+    let times = [0.5, 1.0, 1.25, 2.0, 3.5, 3.75];
+    for stretch in [100.0, 50.0, -100.0] {
+        let s = stage(|b| {
+            let a = b.layer(MAIN, "Amplitude", "null");
+            b.set(&a, "stretch", stretch);
+            if stretch < 0.0 {
+                b.set(&a, "start_time", Value::Time(secs(4.0)));
+            }
+            let mut keyed = AttrSpec::default();
+            for (i, t) in times.iter().enumerate() {
+                let value = Value::Float(10.0 + i as f64);
+                keyed.keyframes.insert(secs(*t), Keyframe::linear(value));
+            }
+            b.spec(&a, "transform:opacity", keyed.clone());
+            let found = "[p.numKeys, near(time), near(time + 0.125), near(-9), near(99),
+                p.key(1).time, p.key(1).value, p.key(p.numKeys).value,
+                p.key(near(time)).time, p.nearestKey(time).value].join('|')";
+            for (name, near) in [
+                ("Found", "p.nearestKey(t).index"),
+                (
+                    "Counted",
+                    "(function () { var best = 0, d = 1e9;
+                    for (var i = 1; i <= p.numKeys; i++) {
+                        var e = Math.abs(p.key(i).time - t); if (e < d) { d = e; best = i; }
+                    } return best; })()",
+                ),
+            ] {
+                let text = b.layer(MAIN, name, "text");
+                let source = format!(
+                    "var p = thisComp.layer('Amplitude').transform.opacity;
+                    function near(t) {{ return {near}; }} {found}"
+                );
+                b.expr(&text, "text:source", doc(""), &source);
+            }
+            // The property's own keyframes, which BAE's own evaluator reads.
+            keyed.expression = Some(Expression::new(
+                "nearestKey(time).index + key(2).value * 10 + numKeys * 1000",
+            ));
+            let own = b.layer(MAIN, "Own", "null");
+            b.set(&own, "stretch", stretch);
+            b.spec(&own, "transform:rotation", keyed);
+        });
+        for i in 0..40 {
+            let comp = eval(&s, f64::from(i) * 0.125);
+            assert!(comp.errors.is_empty(), "{:?}", comp.errors);
+            let text = |i: usize| comp.layers[i].text.as_ref().unwrap().text.clone();
+            assert_eq!(text(1), text(2), "stretch {stretch}, {i}");
+            assert!(text(1).starts_with("6|"), "{}", text(1));
+            let own = comp.layers[3].transform.rotation.z;
+            assert!((6111.0..6147.0).contains(&own), "{own}");
+        }
+    }
+}
+
+/// Without any, `numKeys` is 0 and there is none to find.
+#[test]
+fn a_property_without_keyframes_has_none_to_find() {
+    let s = stage(|b| {
+        b.layer(MAIN, "Still", "null");
+        let text = b.layer(MAIN, "Info", "text");
+        b.expr(
+            &text,
+            "text:source",
+            doc(""),
+            "var p = thisComp.layer('Still').transform.opacity, s = p.numKeys;
+            try { p.nearestKey(1); s += ' found'; } catch (e) { s += ' none'; }
+            try { p.key(1); s += ' found'; } catch (e) { s += ' none'; } s",
+        );
+    });
+    let comp = eval(&s, 1.0);
+    assert!(comp.errors.is_empty(), "{:?}", comp.errors);
+    assert_eq!(comp.layers[1].text.as_ref().unwrap().text, "0 none none");
+}
+
+/// Three minutes at 60 fps, ten properties asking for the nearest one: 16 ms a frame when
+/// each made objects of them all.
+#[test]
+fn one_of_ten_thousand_keyframes_takes_no_longer() {
+    let scene = |keys: i64| {
+        stage(|b| {
+            let a = b.layer(MAIN, "Amplitude", "null");
+            let mut keyed = AttrSpec::default();
+            for i in 0..keys {
+                let at = Time(secs(1.0).0 / 60 * i);
+                let value = Value::Float((i % 100) as f64);
+                keyed.keyframes.insert(at, Keyframe::linear(value));
+            }
+            b.spec(&a, "transform:opacity", keyed);
+            for i in 0..10 {
+                let layer = b.layer(MAIN, &format!("L{i}"), "null");
+                b.expr(
+                    &layer,
+                    "transform:rotation",
+                    0.0,
+                    "var p = thisComp.layer('Amplitude').transform.opacity;
+                    var k = p.nearestKey(time); p.key(k.index).value + p.numKeys * 0",
+                );
+            }
+        })
+    };
+    let took = |s: &Stage| {
+        let mut evaluator = Evaluator::new();
+        let mut at = |t: f64| evaluator.evaluate_comp(s, &p(MAIN), secs(t)).unwrap();
+        at(1.0);
+        let start = std::time::Instant::now();
+        for i in 0..60 {
+            at(1.0 + f64::from(i) / 60.0);
+        }
+        start.elapsed()
+    };
+    let (few, many) = (took(&scene(100)), took(&scene(10_800)));
+    // (A thousand times as long before; the machine may be busy.)
+    assert!(
+        many < few * 20 + std::time::Duration::from_millis(50),
+        "{few:?}, {many:?}"
+    );
 }

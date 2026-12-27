@@ -17,7 +17,7 @@ use bae_aex_host::ipc::{LayerDetail, LayerFacts, SourceItem};
 
 use super::idle::{self, IdleLayer, give, layer_handle, quoted};
 use super::script::{item_id, source_handle, utf16_handle};
-use super::{STUB_SLOTS, Stub, bad, by_name, ok};
+use super::{STUB_SLOTS, Stub, bad, by_name, fresh, ok};
 use crate::host::{CompSlot, FrameCall, When, running, unsupported};
 
 /// What a frame's layer handle cannot answer (BAE sends a frame's layers'
@@ -119,7 +119,7 @@ fn frame_layer(id: u32) -> Option<ae::AEGP_LayerH> {
 /// `out` is null or the plug-in's out value.
 unsafe fn put<T>(out: *mut T, v: T) -> ae::A_Err {
     // SAFETY: as the caller accepts.
-    match unsafe { out.as_mut() } {
+    match unsafe { fresh(out) } {
         Some(out) => {
             *out = v;
             ok()
@@ -146,7 +146,7 @@ unsafe fn answer<T>(
     get: impl FnOnce(&str) -> Option<T>,
 ) -> ae::A_Err {
     // SAFETY: as the caller accepts.
-    let Some(out) = (unsafe { out.as_mut() }) else {
+    let Some(out) = (unsafe { fresh(out) }) else {
         return bad();
     };
     let text = match idle_layer(layer, what).and_then(|l| idle::ask_layer(l, body)) {
@@ -184,6 +184,8 @@ fn related(layer: ae::AEGP_LayerH, what: &str, of: &str) -> Result<ae::AEGP_Laye
 /// not depend on the selection (AE's answer with no single layer selected,
 /// as in aerender).
 unsafe extern "C" fn active_layer(out: *mut ae::AEGP_LayerH) -> ae::A_Err {
+    // SAFETY: the plug-in's out value.
+    let _ = unsafe { fresh(out) };
     // SAFETY: called in a command or idle hook.
     if let Some(call) = unsafe { running() } {
         // While the user works at an effect's controls they are at its layer (AE
@@ -242,16 +244,18 @@ unsafe extern "C" fn layer_name(
     name: *mut ae::AEGP_MemHandle,
     source: *mut ae::AEGP_MemHandle,
 ) -> ae::A_Err {
+    // SAFETY: the plug-in's out value.
+    let _ = unsafe { (fresh(name), fresh(source)) };
     let (n, s) = match names(layer) {
         Ok(both) => both,
         Err(e) => return e,
     };
     // SAFETY: the plug-in's optional out values.
     unsafe {
-        if let Some(out) = name.as_mut() {
+        if let Some(out) = fresh(name) {
             *out = utf16_handle(&n);
         }
-        if let Some(out) = source.as_mut() {
+        if let Some(out) = fresh(source) {
             *out = utf16_handle(&s);
         }
     }
@@ -267,13 +271,9 @@ unsafe fn copy_name(text: &str, out: *mut c_char, size: usize) {
     if out.is_null() {
         return;
     }
-    let bytes = crate::host::to_platform_text(text);
-    let n = bytes.len().min(size - 1);
-    // SAFETY: `n + 1 <= size` bytes, as the caller accepts.
-    unsafe {
-        std::ptr::copy_nonoverlapping(bytes.as_ptr().cast(), out, n);
-        *out.add(n) = 0;
-    }
+    let bytes = crate::host::platform_text_in(text, size);
+    // SAFETY: no more than `size` bytes, as the caller accepts.
+    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr().cast(), out, bytes.len()) };
 }
 
 /// AEGP_GetLayerName (AEGP_LayerSuite1 to 5): fixed-size buffers.
@@ -345,7 +345,7 @@ unsafe extern "C" fn current_time(
     time: *mut ae::A_Time,
 ) -> ae::A_Err {
     // SAFETY: layer handles are `When`s first; `time` is the plug-in's.
-    match unsafe { (layer.cast::<When>().as_ref(), time.as_mut()) } {
+    match unsafe { (layer.cast::<When>().as_ref(), fresh(time)) } {
         (Some(when), Some(out)) => {
             *out = when.time(super::layer_seconds(when, mode, when.comp_seconds()));
             ok()
@@ -472,6 +472,8 @@ unsafe extern "C" fn reorder(layer: ae::AEGP_LayerH, index: ae::A_long) -> ae::A
 
 /// AEGP_GetLayerParent: null without one.
 unsafe extern "C" fn parent(layer: ae::AEGP_LayerH, out: *mut ae::AEGP_LayerH) -> ae::A_Err {
+    // SAFETY: the plug-in's out value.
+    let _ = unsafe { fresh(out) };
     if let Some((_, f)) = sent(layer) {
         let to = f
             .parent
@@ -504,6 +506,8 @@ unsafe extern "C" fn delete(layer: ae::AEGP_LayerH) -> ae::A_Err {
 
 /// AEGP_DuplicateLayer: the copy above it, as in AE.
 unsafe extern "C" fn duplicate(layer: ae::AEGP_LayerH, out: *mut ae::AEGP_LayerH) -> ae::A_Err {
+    // SAFETY: the plug-in's out value.
+    let _ = unsafe { fresh(out) };
     // SAFETY: called in a command or idle hook.
     if unsafe { running() }.is_some() {
         return crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err);
@@ -519,9 +523,7 @@ unsafe extern "C" fn label(layer: ae::AEGP_LayerH, out: *mut ae::AEGP_LabelID) -
         return unsafe { put(out, f.label as ae::AEGP_LabelID) };
     }
     // SAFETY: the plug-in's out value.
-    match (idle_layer(layer, "a layer's label"), unsafe {
-        out.as_mut()
-    }) {
+    match (idle_layer(layer, "a layer's label"), unsafe { fresh(out) }) {
         (Ok(l), Some(out)) => {
             *out = l.label as ae::AEGP_LabelID;
             ok()
@@ -556,7 +558,7 @@ unsafe extern "C" fn can_add(
 ) -> ae::A_Err {
     // SAFETY: the plug-in's out value.
     let (Some(item), Some(comp), Some(out)) =
-        (item_id(item), comp_id(comp), unsafe { valid.as_mut() })
+        (item_id(item), comp_id(comp), unsafe { fresh(valid) })
     else {
         return bad();
     };
@@ -580,6 +582,8 @@ unsafe extern "C" fn add_layer(
     comp: ae::AEGP_CompH,
     out: *mut ae::AEGP_LayerH,
 ) -> ae::A_Err {
+    // SAFETY: the plug-in's out value.
+    let _ = unsafe { fresh(out) };
     // SAFETY: called in a command or idle hook.
     if unsafe { running() }.is_some() {
         return crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err);
@@ -726,6 +730,8 @@ unsafe extern "C" fn has_matte(layer: ae::AEGP_LayerH, has: *mut ae::A_Boolean) 
 
 /// AEGP_GetTrackMatteLayer: null without one.
 unsafe extern "C" fn matte_layer(layer: ae::AEGP_LayerH, out: *mut ae::AEGP_LayerH) -> ae::A_Err {
+    // SAFETY: the plug-in's out value.
+    let _ = unsafe { fresh(out) };
     if let Some((_, f)) = sent(layer) {
         if is_camera(layer) {
             return crate::gaps::refused(ae::A_Err_PARAMETER as ae::A_Err);
@@ -935,6 +941,8 @@ unsafe extern "C" fn sampling_quality(
 
 /// AEGP_GetLayerSourceItem: null for a layer without a source.
 unsafe extern "C" fn source_item(layer: ae::AEGP_LayerH, out: *mut ae::AEGP_ItemH) -> ae::A_Err {
+    // SAFETY: the plug-in's out value.
+    let _ = unsafe { fresh(out) };
     let source = match sent(layer) {
         Some((_, f)) => f.source,
         None => match idle_layer(layer, "a layer's source").and_then(idle::source_of) {
@@ -1503,6 +1511,16 @@ mod tests {
                 let (mut w, mut hgt) = (0, 0);
                 assert_eq!(size(item, &mut w, &mut hgt), ok());
                 assert_eq!((w, hgt), (100, 50));
+                // The comp the frame is of is the active item.
+                type Active = unsafe extern "C" fn(*mut ae::AEGP_ItemH) -> ae::A_Err;
+                let name = "AEGP_GetActiveItem";
+                let active = crate::aegp::function(ae::kAEGPItemSuite, version, name);
+                let active: Active = std::mem::transmute(active);
+                assert_eq!(active(&mut item), ok());
+                assert_eq!(kind(item, &mut ty), ok());
+                assert_eq!(ty, ae::AEGP_ItemType_COMP as ae::AEGP_ItemType);
+                assert_eq!(size(item, &mut w, &mut hgt), ok());
+                assert!(w > 0 && hgt > 0);
             }
         });
     }

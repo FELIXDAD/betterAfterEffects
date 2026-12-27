@@ -164,6 +164,21 @@ pub(super) fn shown_times(
     out
 }
 
+/// More keyframes than this in a row (sound turned into keyframes has one for
+/// every frame), and only those near the pointer answer to it: a widget each
+/// costs more than all the rest of the panel.
+const MANY_KEYS: usize = 500;
+
+/// Whether a mark at `x` shows, with others drawn at `last`: closer than a point
+/// to one that looks the same it only makes the panel slow.
+pub(super) fn apart(last: &mut Option<f32>, x: f32) -> bool {
+    let apart = last.is_none_or(|last| (x - last).abs() >= 1.0);
+    if apart {
+        *last = Some(x);
+    }
+    apart
+}
+
 impl TimelinePanel {
     /// The keyframes of one property row in layer-bar mode.
     #[allow(clippy::too_many_arguments)]
@@ -185,20 +200,53 @@ impl TimelinePanel {
         let cy = rect.center().y;
         let graph = Rect::from_min_max(pos2(axis.left, rect.top()), rect.max);
         let p = ui.painter().with_clip_rect(graph);
-        let selected_keys = session.lock().selected_keys.clone();
+        // The times of this property's keyframes among `keys`.
+        let own = |keys: &[KeyRef]| -> HashSet<Time> {
+            let own = keys.iter().filter(|k| k.path == *path && k.attr == attr);
+            own.map(|k| k.time).collect()
+        };
+        let selected_times = own(&session.lock().selected_keys);
+        let moving = self.key_plan.as_ref().map(|p| own(&p.keys));
         // Keyframes of a locked layer cannot be selected or moved (AE).
         let locked = query::locked_layer_of(stage, path).is_some();
+        let timing = query::key_timing(stage, path);
+        let many = spec.keyframes.len() > MANY_KEYS;
+        // A box selects all it covers, seen or not.
+        let boxed = matches!(self.drag, Some(Drag::Marquee { .. }));
+        let pointer = ui.input(|i| i.pointer.latest_pos());
+        let near = |c: Pos2| pointer.is_some_and(|p| (p - c).abs().max_elem() < 24.0);
+        let menus = many && egui::Popup::is_any_open(ui.ctx());
+        // Where the last one was drawn, not selected and selected.
+        let mut drawn = [None; 2];
+        let mut shown: Vec<(usize, KeyRef, &Keyframe, Time, Pos2)> = Vec::new();
         for (index, (t, k)) in spec.keyframes.iter().enumerate() {
-            let kr = KeyRef::new(path.clone(), attr, *t);
-            let selected = selected_keys.contains(&kr);
-            let mut ct = query::to_comp_time(stage, path, *t);
-            if let Some(plan) = self.key_plan.as_ref().filter(|p| p.keys.contains(&kr)) {
+            let selected = selected_times.contains(t);
+            let mut ct = timing.comp_time(*t);
+            if let (Some(plan), Some(moving)) = (&self.key_plan, &moving)
+                && moving.contains(t)
+            {
                 ct = plan.map(ct);
             }
             let c = pos2(axis.x(ct), cy);
             if !graph.expand(6.0).contains(c) {
                 continue;
             }
+            let shows = !many || apart(&mut drawn[usize::from(selected)], c.x);
+            if !shows && !boxed {
+                continue;
+            }
+            let kr = KeyRef::new(path.clone(), attr, *t);
+            if boxed {
+                let hit = Rect::from_center_size(c, vec2(11.0, 13.0));
+                key_rects.push((hit, kr.clone()));
+            }
+            if shows {
+                shown.push((index, kr, k, ct, c));
+            }
+        }
+        for (i, (index, kr, k, ct, c)) in shown.iter().enumerate() {
+            let (kr, ct, c, t) = (kr.clone(), *ct, *c, kr.time);
+            let selected = selected_times.contains(&t);
             if self.display.indices {
                 p.text(
                     c,
@@ -216,29 +264,41 @@ impl TimelinePanel {
             }
             #[cfg(test)]
             self.last_keys.push((kr.clone(), c));
-            let hit = Rect::from_center_size(c, vec2(11.0, 13.0));
-            key_rects.push((hit, kr.clone()));
+            // As close as they are, each answers for its own part of the row.
+            let mut hit = Rect::from_center_size(c, vec2(11.0, 13.0));
+            if many {
+                let half = |other: Option<usize>| {
+                    let other = other.and_then(|i| shown.get(i));
+                    other.map_or(5.5, |o| ((o.4.x - c.x).abs() / 2.0).min(5.5))
+                };
+                hit.min.x = c.x - half(i.checked_sub(1));
+                hit.max.x = c.x + half(Some(i + 1));
+            }
+            let id = ui.id().with(("key", path.as_str(), attr, t.0));
+            // (Or whose menu is open: the pointer is in that.)
+            let menu = || menus && egui::Popup::is_id_open(ui.ctx(), id.with("popup"));
+            if many && !near(c) && !menu() {
+                continue;
+            }
             let sense = if locked {
                 Sense::hover()
             } else {
                 Sense::click_and_drag()
             };
-            let resp = ui
-                .interact(hit, ui.id().with(("key", path.as_str(), attr, t.0)), sense)
-                .labeled_toggle(
-                    egui::WidgetType::Button,
-                    &bae_ui::a11y::context(&[
-                        prop_name,
-                        tr("Keyframe"),
-                        &common::timecode(info, query::to_comp_time(stage, path, *t)),
-                    ]),
-                    selected,
-                );
+            let resp = ui.interact(hit, id, sense).labeled_toggle(
+                egui::WidgetType::Button,
+                &bae_ui::a11y::context(&[
+                    prop_name,
+                    tr("Keyframe"),
+                    &common::timecode(info, timing.comp_time(t)),
+                ]),
+                selected,
+            );
             if resp.clicked() {
                 let mods = ui.input(|i| i.modifiers);
                 if mods.command {
                     // Cmd/Ctrl-click converts the interpolation (AE-ANI-049).
-                    let keys = clicked_set(&selected_keys, &kr);
+                    let keys = clicked_set(&session.lock().selected_keys, &kr);
                     let edits = click_conversion(k, &keys, mods.alt);
                     cx.invoke_with("key.edit", json!({ "edits": edits }));
                 } else if mods.alt && !mods.shift {

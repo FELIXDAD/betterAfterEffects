@@ -727,6 +727,9 @@ pub(crate) fn add_instance(
     let name = query::unique_child_name(tx.stage(), &folder, &def.name);
     let path = child(&folder, &name)?;
     let count = effects_of(tx.stage(), layer).len();
+    if let Some(index) = index {
+        tx.within(layer, "index", index as f64, [0.0, count as f64]);
+    }
     create(tx, &path, PrimType::EFFECT, index.map(|i| i.min(count)))?;
     set(
         tx,

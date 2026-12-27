@@ -1427,8 +1427,9 @@ pub(crate) fn encode(
             environments.get(i).and_then(Option::as_ref),
         ) {
             (Some(e), Some((key, image))) => {
+                let image = image.as_ref();
                 p.env
-                    .map(device, encoder, *key, image.as_ref(), e.width, node.linear)
+                    .map(device, encoder, owner, *key, image, e.width, node.linear)
             }
             _ => None,
         };
@@ -1587,6 +1588,7 @@ pub(crate) fn encode_sky(
     pipelines: &mut Option<MeshPipelines>,
     device: &wgpu::Device,
     encoder: &mut wgpu::CommandEncoder,
+    owner: u64,
     format: wgpu::TextureFormat,
     node: &SkyNode,
     key: u64,
@@ -1595,23 +1597,28 @@ pub(crate) fn encode_sky(
 ) {
     let p = pipelines.get_or_insert_with(|| MeshPipelines::new(device));
     let e = &node.environment;
-    let map = p.env.map(device, encoder, key, image, e.width, node.linear);
+    let map = (p.env).map(device, encoder, owner, key, image, e.width, node.linear);
     p.env
         .sky(device, encoder, format, node, map.as_ref(), target);
 }
 
 impl MeshPipelines {
-    /// Starts a frame for the environment maps.
-    pub(crate) fn begin_frame(&mut self) {
-        self.env.begin_frame();
+    /// Starts a frame of the renderer `owner` for the environment maps.
+    pub(crate) fn begin_frame(&mut self, owner: u64) {
+        self.env.begin_frame(owner);
         self.frame += 1;
         let frame = self.frame;
         self.poses.retain(|p| p.used + 2 > frame);
     }
 
+    /// The frame of `owner` is submitted.
+    pub(crate) fn end_frame(&mut self, owner: u64) {
+        self.env.end_frame(owner);
+    }
+
     /// Whether the maps of environment picture node `key` are built.
-    pub(crate) fn has_env(&mut self, key: u64, width: u32, linear: bool) -> bool {
-        self.env.has(key, width, linear)
+    pub(crate) fn has_env(&mut self, owner: u64, key: u64, width: u32, linear: bool) -> bool {
+        self.env.has(owner, key, width, linear)
     }
 }
 

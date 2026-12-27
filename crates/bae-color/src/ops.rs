@@ -260,23 +260,28 @@ pub struct LuminanceGammaOp {
     pub weights: [f64; 3],
     /// Every channel times luminance ^ (`gamma` - 1).
     pub gamma: f64,
+    /// Less luminance counts as this much; 0: with none, or less, it is black.
+    pub least: f64,
 }
 
 impl LuminanceGammaOp {
-    /// CPU evaluation. No luminance, or less: black.
+    /// CPU evaluation.
     pub fn apply(&self, rgb: [f64; 3]) -> [f64; 3] {
         let w = self.weights;
         let y = rgb[0] * w[0] + rgb[1] * w[1] + rgb[2] * w[2];
-        match y > 0.0 {
-            true => rgb.map(|v| v * y.powf(self.gamma - 1.0)),
+        match y > 0.0 || self.least > 0.0 {
+            true => rgb.map(|v| v * y.max(self.least).powf(self.gamma - 1.0)),
             false => [0.0; 3],
         }
     }
 
     /// The other direction.
     pub fn inverse(&self) -> LuminanceGammaOp {
-        let gamma = 1.0 / self.gamma;
-        LuminanceGammaOp { gamma, ..*self }
+        LuminanceGammaOp {
+            gamma: 1.0 / self.gamma,
+            least: self.least.powf(self.gamma),
+            ..*self
+        }
     }
 }
 

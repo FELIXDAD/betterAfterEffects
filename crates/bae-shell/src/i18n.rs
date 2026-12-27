@@ -353,7 +353,6 @@ const ZH: &[(&str, &str)] = &[
     ),
     (crate::files::STOP_RENDERING, "停止渲染"),
     ("copy", "副本"),
-    ("{name} (converted)", "{name}（已转换）"),
     // Status bar: the kind of GPU
     ("Discrete GPU", "独立显卡"),
     ("Integrated GPU", "集成显卡"),
@@ -408,6 +407,16 @@ const ZH: &[(&str, &str)] = &[
         "它没能启动。它要用 After Effects 的这些接口，BAE 还没有：{suites}。更新这个插件或更新 BAE 后会再试。",
     ),
     (crate::plugin_failures::MORE, "另外还有 {n} 个。"),
+    (
+        crate::plugin_waits::ASKS,
+        "插件 {plugin} 在等你回答：{says}",
+    ),
+    (
+        crate::plugin_waits::IS_OPEN,
+        "插件 {plugin} 开着一个窗口：{says}",
+    ),
+    (crate::plugin_waits::SILENT, "插件 {plugin} 开着一个窗口"),
+    (crate::plugin_waits::OPEN, "打开窗口"),
     // Artwork from Illustrator that is not as it is there: the line and the box behind it
     (
         bae_ui_artwork::unlike::LINE,
@@ -554,6 +563,9 @@ pub fn register_tables() {
     i18n::register(bae_render::ZH);
     bae_host::register_words();
     i18n::register(crate::collab::ZH);
+    i18n::register(crate::updates::ZH);
+    i18n::register(crate::ui::downloads::ZH);
+    bae_update::register_words();
     i18n::register(bae_ui_collab::ZH);
 }
 
@@ -709,6 +721,8 @@ mod tests {
                 p::MORE,
             ];
             strings.extend(texts.map(String::from));
+            use crate::plugin_waits as w;
+            strings.extend([w::ASKS, w::IS_OPEN, w::SILENT, w::OPEN].map(String::from));
         }
         {
             use bae_ui_artwork::unlike as u;

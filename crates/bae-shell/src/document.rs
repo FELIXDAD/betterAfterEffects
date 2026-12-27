@@ -814,6 +814,19 @@ impl Document {
         }
     }
 
+    /// The project's file, or the one it was opened from while it has none of its own
+    /// ([`Document::converted`]): its auto-saved copies are there, by that name.
+    pub fn kept_at(&self) -> Option<&Path> {
+        self.origin().or(self.location())
+    }
+
+    /// Tells the panels and scripts where the project is and what it is called.
+    pub fn tell(&self, file: &bae_ui::files::ProjectFile) {
+        file.set(self.location().map(Path::to_owned));
+        let name = self.converted().map(|_| self.save_name().0);
+        file.set_name(name.map(PathBuf::from));
+    }
+
     /// The older After Effects the open project's file is of ("18.4"). As in
     /// After Effects 26, the project is one of 26 from then on: it counts as
     /// changed, and is saved to another file (Save asks for one).
@@ -1049,9 +1062,8 @@ impl Document {
     /// saved), or "Untitled Project". One of an older After Effects says that it
     /// is converted, as there.
     pub fn display_name(&self) -> String {
-        if self.converted().is_some() {
-            let stem = self.origin().and_then(Path::file_stem).unwrap_or_default();
-            return tr("{name} (converted)").replace("{name}", &stem.to_string_lossy());
+        if let Some(source) = self.aep.as_ref().filter(|s| s.converted().is_some()) {
+            return source.converted_name();
         }
         self.location()
             .and_then(|p| p.file_name())
@@ -1066,10 +1078,7 @@ impl Document {
             let own = self.converted().map_or("bae", |_| "aep");
             name = format!("{name}.{own}");
         }
-        (
-            name,
-            self.origin().or(self.location()).and_then(Path::parent),
-        )
+        (name, self.kept_at().and_then(Path::parent))
     }
 
     /// The active AE project, if any.
@@ -2234,6 +2243,24 @@ impl Document {
         }
         self.leave_ae()?;
         self.begin_save(path, Kind::Copy)
+    }
+
+    /// Save a Copy As 25.x, 24.x, 23.x: an AE project the older After Effects `to`
+    /// opens; the open project stays what it is.
+    pub fn save_older_copy(
+        &mut self,
+        path: &Path,
+        to: bae_interop_ae::aep::Older,
+    ) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            !path.exists(),
+            "{}",
+            tr("“{file}” already exists. Choose another name.")
+                .replace("{file}", &path.display().to_string())
+        );
+        let notes = self.write_older_copy(path, to)?;
+        self.save_notes.extend(notes);
+        Ok(())
     }
 
     /// Save As over another existing `.bae` project folder (issue #126): the

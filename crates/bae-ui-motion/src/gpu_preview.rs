@@ -172,7 +172,9 @@ impl RenderEngine {
                     batch: false,
                 },
             ),
-            anim: AnimEvaluator::new(None).with_purpose(RenderPurpose::Preview),
+            anim: AnimEvaluator::new(None)
+                .with_purpose(RenderPurpose::Preview)
+                .only_seen(),
             layer_times: None,
             render_time: None,
             extended: false,

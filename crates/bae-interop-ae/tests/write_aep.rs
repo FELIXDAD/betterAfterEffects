@@ -125,6 +125,52 @@ fn example() -> Interchange {
     doc.prims = vec![group("assets", asset), group("comps", comp)];
     doc
 }
+/// Folders in folders as deep as projects have them that were imported into each other again and
+/// again (51 in one that a user sent): what is in the last one is there, and is written again.
+#[test]
+fn folders_inside_each_other() {
+    for deep in [60, 200] {
+        let mut doc = example();
+        let path = |n: usize| format!("/folders/F{n}");
+        let folders = (0..deep).map(|n| {
+            let mut attributes = vec![("name", Value::String(format!("folder {n}")))];
+            if n > 0 {
+                let within = PrimPath::new(&path(n - 1)).unwrap();
+                attributes.push(("ae:parentFolder", Value::PrimRef(within)));
+            }
+            node(&format!("F{n}"), PrimType::FOLDER, attributes)
+        });
+        let folders = folders.collect();
+        doc.prims.push(PrimTree {
+            children: folders,
+            ..group("folders", node("x", PrimType::FOLDER, vec![]))
+        });
+        let last = PrimPath::new(&path(deep - 1)).unwrap();
+        let comp = &mut doc.prims[1].children[0];
+        let within = AttrSpec::with_value(Value::PrimRef(last));
+        comp.spec.attrs.insert("ae:parentFolder".into(), within);
+        let mut bytes = aep::encode(&doc, &CONTROLS).unwrap();
+        for _ in 0..2 {
+            let back = aep::read_aep(&bytes, "deep.aep").unwrap();
+            let folders = back.root("folders").unwrap();
+            assert_eq!(folders.children.len(), deep);
+            let within = |tree: &PrimTree| {
+                let folder = tree.spec.attrs.get("ae:parentFolder")?.value.clone()?;
+                let name = folder.as_prim_ref()?.name().to_owned();
+                folders.children.iter().find(|f| f.name == name)
+            };
+            let comp = &back.root("comps").unwrap().children[0];
+            let mut at = within(comp);
+            let mut up = 0;
+            while let Some(folder) = at {
+                (at, up) = (within(folder), up + 1);
+            }
+            assert_eq!(up, deep);
+            bytes = aep::encode(&back, &CONTROLS).unwrap();
+        }
+    }
+}
+
 /// Compositions of up to 999 fps are written (AE 26 takes 1–999; the
 /// writer used to stop at AE CS6's 99) and read back at their rate.
 #[test]

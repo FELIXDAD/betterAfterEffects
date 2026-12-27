@@ -47,9 +47,9 @@ AE 互转由 15 `interop/ae` 实现：导回 AE 的主路径是生成一个 `.js
 {"tool": "interop_export_ae", "args": {"comps": ["/comps/SH010_title"], "format": "jsx", "collect_assets": true, "out": "handoff/SH010_title"}}
 ```
 
-- `interop_export_ae`（15，还没有提供，名字是推测的）：生成 `.jsx` 重建脚本和素材文件夹，并返回一份导出报告（哪些属性近似、哪些丢失）。没有这个工具时，告诉用户需要在桌面应用里导出，并把第 2 节的检查结果交给用户。
+- `interop_export_ae`（15，还没有提供，名字是推测的）：生成 `.jsx` 重建脚本和素材文件夹，并返回一份导出报告（哪些属性近似、哪些丢失）。在那之前直接存成 AE 项目：`script_run` 执行 `app.project.save(new File("…/SH010_title.aep"))`。AE 里放不下的内容写在返回的 `log` 里；开着的工程不变，之后的修改仍存在 `.bae`。
 - 需要连同素材整体归档时，用 21 的打包命令（`package_scan` 先检查缺失素材和用到的字体，再 `package_pack` 打成 `.baez`；`project` 参数省略即可，服务器自动填入当前工程，见 [tools.md](../tools.md) 第 9 节）。
-- 标记（`marker_add`）还没有提供；需要标记时在交接说明里写清楚关键时间点。
+- 关键时间点用 `marker_add` 加成合成标记，AE 里看得到。
 - 同时渲染一个参考视频（无界面渲染 `bae render`，或者让用户导出），对方在 AE 里重建后可以逐帧对比。
 
 ## 4. 读导出报告

@@ -177,6 +177,126 @@ fn collection_loops_ask_the_host_a_few_times_and_refresh_after_edits() {
     );
 }
 
+/// A script asks where the controls of its window are and how large (AE 26.2.1): there is no size
+/// before the first layout, one that is set holds, `notify` clicks as a user does.
+#[test]
+fn script_windows_have_sizes() {
+    let out = Fx::new().ok(r#"
+        var w = new Window("palette", "Sizes"), g = w.add("group"), ok = g.add("button", undefined, "OK"), check = g.add("checkbox", undefined, "Check me");
+        var p = w.add("panel", undefined, "Panel"), wide = p.add("button", undefined, "x");
+        wide.size = [200, 40];
+        var r = [ok.size === undefined, p.bounds === undefined, String(wide.size)];
+        w.layout.layout(true);
+        r.push(String(ok.size), String(wide.size), String(p.size), String(p.location), String(w.size), ok.bounds.right, wide.windowBounds.left);
+        p.size.height = Math.min(p.size.height, 30);
+        r.push(String(p.size), p.bounds.bottom - p.bounds.top);
+        w.layout.layout(true);
+        r.push(String(p.size));
+        ok.bounds = [1, 2, 51, 22];
+        ok.size.width = 77;
+        r.push(String(ok.bounds), ok.bounds[2], ok.size.length);
+        check.onClick = function () { r.push("click " + this.value); };
+        check.notify(); check.notify("onClick"); check.notify("onChange");
+        var fill = new Window("palette", "Fill");
+        fill.alignChildren = ["fill", "fill"];
+        var a = fill.add("button", undefined, "a"), row = fill.add("group"), b = row.add("button", undefined, "b");
+        b.alignment = ["fill", "bottom"];
+        fill.layout.layout(true);
+        fill.size = [400, 300];
+        fill.layout.resize();
+        r.push(String(a.size), String(b.location), String(b.size));
+        var help = new Window("palette", "Help"), long = "";
+        for (var i = 0; i < 30; i++) long += "The quick brown fox ";
+        var text = help.add("statictext", undefined, long, {multiline: true}), given = help.add("statictext", [15, 15, 315, 95], long, {multiline: true});
+        var two = help.add("statictext", undefined, "one\ntwo", {multiline: true}), one = help.add("statictext", undefined, "one\ntwo");
+        help.layout.layout(true);
+        r.push(text.size.width, text.size.height > 300, String(given.size), two.size.height, one.size.height);
+        r
+    "#);
+    assert_eq!(
+        out,
+        norm(json!([
+            true,
+            true,
+            "200,40",
+            "80,31",
+            "200,40",
+            "230,60",
+            "15,61",
+            "260,136",
+            80,
+            30,
+            "230,30",
+            30,
+            "230,60",
+            "1,2,78,22",
+            78,
+            2,
+            "click true",
+            "click false",
+            "370,128",
+            "0,97",
+            "370,31",
+            200,
+            true,
+            "300,80",
+            54,
+            19
+        ]))
+    );
+}
+
+/// `list.selection == 1`, `layers[list.selection.index]`, `"use " + list.selection.text`: how a
+/// script finds out what was chosen (AE 26.2.1).
+#[test]
+fn a_list_item_is_its_number_or_its_text() {
+    let out = Fx::new().ok(r#"
+        var w = new Window("palette", "Lists"), list = w.add("dropdownlist", undefined, ["zero", "one", "two"]);
+        list.selection = 1;
+        var s = list.selection, found = -1;
+        for (var i = 0; i < 3; i++) if (list.selection == i) found = i;
+        [found, Number(s), s.valueOf(), String(s), s == "one", s.index, list.find("two").index, list.items[1] === s]
+    "#);
+    assert_eq!(out, norm(json!([1, 1, 1, "one", false, 1, 2, true])));
+}
+
+/// A script that chooses in a list hears of it as when the user does, once and only when the
+/// choice is another one; it does not for any other control (AE 26.2.1).
+#[test]
+fn a_choice_the_script_makes_is_told_to_it() {
+    let out = Fx::new().ok(r#"
+        var w = new Window("palette", "Told"), told = [], r = [];
+        var list = w.add("dropdownlist", undefined, ["a", "b", "c"]), box = w.add("listbox", undefined, ["a", "b", "c"], {multiselect: true});
+        var tree = w.add("treeview"), node = tree.add("node", "n"), check = w.add("checkbox"), slider = w.add("slider");
+        list.onChange = function () { told.push("list " + (this.selection && this.selection.text)); };
+        box.onChange = function () { told.push("box " + (this.selection ? this.selection.length : 0)); };
+        tree.onChange = function () { told.push("tree"); };
+        tree.onExpand = function (item) { told.push("open " + item.text); };
+        check.onClick = check.onChange = slider.onChange = slider.onChanging = function () { told.push("not this"); };
+        list.selection = 1; list.selection = 1; list.selection = list.items[2]; list.remove(2); list.items[0].selected = true;
+        list.removeAll(); list.add("item", "z"); list.selection = 0;
+        box.selection = [0, 2]; box.selection = [0, 2]; box.selection = null;
+        tree.selection = node; node.expanded = true; node.expanded = true;
+        check.value = true; slider.value = 30;
+        told
+    "#);
+    assert_eq!(
+        out,
+        norm(json!([
+            "list b",
+            "list c",
+            "list null",
+            "list a",
+            "list null",
+            "list z",
+            "box 2",
+            "box 0",
+            "tree",
+            "open n"
+        ]))
+    );
+}
+
 #[test]
 fn creates_comps_and_layers_like_ae() {
     let mut fx = Fx::new();
@@ -221,6 +341,80 @@ fn creates_comps_and_layers_like_ae() {
     assert!(fx.stage.undo(&fx.author).is_some());
     assert!(fx.comps().is_empty(), "one undo removes everything");
     assert!(!fx.stage.can_undo(&fx.author));
+}
+
+/// A layer that has no layer styles yet has AE's values all the same, at any time and unchanged; its
+/// markers are changed when there are some (AE 26.2.1).
+#[test]
+fn unused_styles_and_markers_are_as_they_start() {
+    let out = Fx::new().ok(r#"
+        var c = app.project.items.addComp("C", 100, 100, 1, 2, 25), l = c.layers.addSolid([1, 1, 1], "S", 10, 10, 1);
+        var shadow = l.property("ADBE Layer Styles").property("dropShadow/enabled"), blur = shadow.property("dropShadow/blur");
+        var r = [blur.isModified, blur.valueAtTime(1, false), blur.value, l.marker.isModified, l("opacity").value];
+        blur.setValue(9);
+        l.marker.setValueAtTime(0, new MarkerValue("m"));
+        r.concat([blur.isModified, blur.valueAtTime(1, false), shadow.property("dropShadow/distance").isModified, l.marker.isModified])
+    "#);
+    assert_eq!(
+        out,
+        norm(json!([false, 5, 5, false, 100, true, 9, false, true]))
+    );
+}
+
+/// A layer that is not 3D has no depth (AE 26.2.1): an expression's third number is dropped, a
+/// script's too, and it is not there when the layer becomes 3D. A layer has its item's label.
+#[test]
+fn flat_layers_have_no_depth_and_layers_their_items_label() {
+    let out = Fx::new().ok(r#"
+        var c = app.project.items.addComp("C", 640, 360, 1, 4, 25), l = c.layers.addSolid([1, 1, 1], "S", 40, 40, 1);
+        var r = [];
+        l.position.expression = "[1, 2, 3]"; r.push(l.position.value, l.position.valueAtTime(1, false)); l.position.expression = "";
+        l.scale.expression = "[50, 60, 70]"; r.push(l.scale.value); l.scale.expression = "";
+        l.position.setValue([7, 8, 9]); l.threeDLayer = true; r.push(l.position.value);
+        l.position.expression = "[1, 2, 3]"; r.push(l.position.value);
+        r.push(l.label, l.source.label, c.layers.add(l.source).label, c.layers.addNull().source.label);
+        l.source.label = 9; r.push(c.layers.add(l.source).label);
+        r
+    "#);
+    assert_eq!(
+        out,
+        norm(json!([
+            [1, 2, 0],
+            [1, 2, 0],
+            [50, 60, 100],
+            [7, 8, 0],
+            [1, 2, 3],
+            1,
+            1,
+            1,
+            1,
+            9
+        ]))
+    );
+}
+
+/// The values and groups AE 26.2.1 has on a layer itself.
+#[test]
+fn layers_have_their_values_by_short_names() {
+    let out = Fx::new().ok(r#"
+        var c = app.project.items.addComp("C", 100, 100, 1, 2, 25), l = c.layers.addSolid([1, 1, 1], "S", 10, 10, 1);
+        var t = c.layers.addText("x"), s = c.layers.addShape(), cam = c.layers.addCamera("cam", [1, 1]);
+        l.threeDLayer = true;
+        l.zRotation.setValue(30);
+        function of(layer, names) { for (var i = 0, o = []; i < names.length; i++) o.push(layer[names[i]] === undefined ? "none" : layer[names[i]].matchName.replace("ADBE ", "")); return o.join(","); }
+        [l.rotation.value, of(l, ["zRotation", "xRotation", "orientation", "pointOfInterest", "Position", "Transform", "ambient", "castsShadows", "indexOfRefraction", "audioLevels", "Marker"]),
+            of(cam, ["anchorPoint", "zRotation", "ambient", "audioLevels"]), of(t, ["Text", "Contents"]), of(s, ["Text", "Contents"])]
+    "#);
+    assert_eq!(
+        out,
+        norm(json!([
+            30,
+            "Rotate Z,Rotate X,Orientation,Anchor Point,Position,Transform Group,Ambient Coefficient,Casts Shadows,Index of Refraction,Audio Levels,Marker",
+            "Anchor Point,Rotate Z,none,none",
+            "Text Properties,none",
+            "none,Root Vectors Group"
+        ]))
+    );
 }
 
 /// A script reads AE's small integer ids of what it just made, and they
@@ -1085,6 +1279,48 @@ fn held_layers_and_missing_members_read_as_before() {
     assert_eq!(out.to_string(), format!("[{}]", expected.trim()));
 }
 
+/// What is beyond AE's limits is an error in a script, in AE's words; the speed of a
+/// position below nothing is nothing (AE 26.2.1 says none of that).
+#[test]
+fn numbers_beyond_what_ae_takes() {
+    let mut fx = Fx::new();
+    let out = fx.ok(
+        r#"
+        var comp = app.project.items.addComp("Comp", 1000, 1000, 1, 4, 30);
+        var layer = comp.layers.addSolid([1, 0, 0], "s", 100, 100, 1);
+        function no(set) { try { set(); return "taken"; } catch (e) { return e.message.replace("After Effects error: Unable to set ", ""); } }
+        var place = layer.property("Position"), back = [new KeyframeEase(-300, 50)];
+        place.setValueAtTime(0, [100, 500]); place.setValueAtTime(2, [900, 500]);
+        place.setTemporalEaseAtKey(1, back, back);
+        [no(function () { comp.shutterAngle = 900; }), no(function () { comp.shutterPhase = -400; }),
+         no(function () { comp.motionBlurSamplesPerFrame = 100; }), no(function () { comp.motionBlurSamplesPerFrame = 3.5; }),
+         no(function () { comp.motionBlurAdaptiveSampleLimit = 1; }), no(function () { layer.stretch = 99999; }),
+         comp.shutterAngle, layer.stretch, place.keyOutTemporalEase(1)[0].speed];
+        "#,
+    );
+    let quoted = |name: &str, why: &str| json!(format!("\u{201c}{name}\u{201d}. {why}"));
+    assert_eq!(
+        out,
+        json!([
+            quoted("shutterAngle", "Value 900 out of range 0 to 720."),
+            quoted("shutterPhase", "Value -400 out of range -360 to 360."),
+            quoted(
+                "motionBlurSamplesPerFrame",
+                "Value 100 out of range 2 to 64."
+            ),
+            quoted("motionBlurSamplesPerFrame", "3.5 is not an integer."),
+            quoted(
+                "motionBlurAdaptiveSampleLimit",
+                "Value 1 out of range 16 to 256."
+            ),
+            quoted("stretch", "Value 99999 out of range -9900 to 9900."),
+            180.0,
+            100.0,
+            0.0
+        ])
+    );
+}
+
 /// Generic attribute commands cannot write an Asset's file reference: a
 /// script could otherwise point footage at any file outside the folder the
 /// user granted it.
@@ -1882,6 +2118,56 @@ fn solids_have_solid_sources() {
     assert_eq!(out, norm(json!([true, true, false, 1])));
 }
 
+/// The parameters of a pseudo effect, which the project brings and the app has not heard of yet: a
+/// script reads them by name at once, with their ranges.
+#[test]
+fn pseudo_effects_have_named_parameters() {
+    let own = EffectDef {
+        match_name: "Pseudo/Sway".into(),
+        name: "Sway".into(),
+        category: String::new(),
+        plugin: None,
+        params: vec![bae_model::EffectParamDef {
+            id: 1,
+            name: "Speed".into(),
+            match_name: Some("Pseudo/Sway-0001".into()),
+            kind: bae_model::ParamKind::Slider {
+                valid_min: -5.0,
+                valid_max: 5.0,
+                slider_min: 0.0,
+                slider_max: 1.0,
+                precision: 1,
+                integer: false,
+                display: "none".into(),
+            },
+            default: Some(Value::Float(2.0)),
+            flags: Default::default(),
+        }],
+        thread_safe: true,
+        gpu: false,
+    };
+    let own = serde_json::to_string(&own).unwrap();
+    // (Scripts have no JSON of their own.)
+    let own = json!(own);
+    let out = Fx::new().ok(&format!(
+        r#"
+        var l = app.project.items.addComp("C", 100, 100, 1, 2, 25).layers.addNull();
+        l.property("ADBE Effect Parade").addProperty("ADBE Gaussian Blur 2");
+        var path = l.primPath + "/effects/sway";
+        bae.commands.invoke("prim.create", {{ path: path, prim_type: "Effect" }});
+        function set(attr, value) {{ bae.commands.invoke("attr.set", {{ path: path, attr: attr, value: {{ type: "string", value: value }} }}); }}
+        set("match_name", "Pseudo/Sway"); set("name", "Sway"); set("definition", {own});
+        var p = l.effect("Sway")("Speed");
+        p.setValue(4);
+        [p.name, p.matchName, p.value, p.maxValue, l.effect("Sway")(1).name]
+    "#
+    ));
+    assert_eq!(
+        out,
+        norm(json!(["Speed", "Pseudo/Sway-0001", 4, 5, "Speed"]))
+    );
+}
+
 /// AE lists selected shape groups among a comp's and layer's
 /// `selectedProperties` (FMT clears the selection through them between
 /// Copy and Paste).
@@ -1946,6 +2232,143 @@ fn what_is_selected_in_a_layer_selects_the_layer() {
             "true true",
             "false false"
         ])
+    );
+}
+
+/// The Puppet effect as After Effects' scripts have it (26.2.1): the effect, `arap`, Mesh, a mesh,
+/// Deform or Overlap, a pin; what a script adds is on no mesh, so it moves nothing. What is
+/// selected in a layer comes in the order of its property tree, whatever was selected first.
+#[test]
+fn puppet_pins_are_properties() {
+    let mut fx = Fx::new();
+    let number = |id: u32, name: &str, start: f64| bae_model::EffectParamDef {
+        id,
+        name: name.into(),
+        match_name: Some(format!("ADBE FreePin3 {name}")),
+        kind: bae_model::ParamKind::Slider {
+            valid_min: 0.0,
+            valid_max: 20.0,
+            slider_min: 0.0,
+            slider_max: 20.0,
+            precision: 0,
+            integer: false,
+            display: "none".into(),
+        },
+        default: Some(Value::Float(start)),
+        flags: Default::default(),
+    };
+    let params = vec![
+        number(1, "Puppet Engine", 2.0),
+        number(2, "Auto Rotate Pins", 20.0),
+        number(3, "On Transparent", 0.0),
+        number(4, "Mesh Expansion", 3.0),
+        number(5, "Mesh Tri Density", 10.0),
+    ];
+    let puppet = EffectDef {
+        match_name: "ADBE FreePin3".into(),
+        name: "Puppet".into(),
+        category: "Distort".into(),
+        plugin: None,
+        params,
+        thread_safe: true,
+        gpu: true,
+    };
+    fx.defs
+        .register(Owner::Core, "ADBE%20FreePin3", puppet)
+        .unwrap();
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("C", 640, 360, 1, 4, 25), l = c.layers.addSolid([1, 1, 1], "S", 40, 240, 1);
+        var e = l.property("ADBE Effect Parade").addProperty("ADBE FreePin3"), r = [];
+        function short(p) { return p.matchName.replace("ADBE FreePin3 ", ""); }
+        function list(gr) { for (var o = [], i = 1; i <= gr.numProperties; i++) o.push(short(gr.property(i))); return o.join(","); }
+        r.push(list(e), list(e.property("arap")));
+        var meshes = e.property("ADBE FreePin3 ARAP Group").property("ADBE FreePin3 Mesh Group");
+        r.push(meshes.numProperties, meshes.canAddProperty("ADBE FreePin3 PosPin Atom"));
+        var m = meshes.addProperty("ADBE FreePin3 Mesh Atom");
+        r.push(meshes.numProperties, m.name, list(m));
+        r.push([m.property(2).value, m.property(3).value, m.property(4).value]);
+        var pins = m.property("ADBE FreePin3 PosPins"), over = m.property("ADBE FreePin3 HghtPins");
+        for (var i = 0; i < 3; i++) pins.addProperty("ADBE FreePin3 PosPin Atom").property("ADBE FreePin3 PosPin Position").setValue([20, 60 * i]);
+        over.addProperty("ADBE FreePin3 HghtPin Atom");
+        r.push(list(pins.property(1)), list(over.property(1)), over.property(1).property(2).value);
+        var at = pins.property(2).property("ADBE FreePin3 PosPin Position"), type = pins.property(2).property("ADBE FreePin3 PosPin Type");
+        r.push(at.value, at.numKeys, at.propertyDepth, pins.property(2).property(2).value);
+        r.push(at.parentProperty.name, at.propertyGroup(3).name, at.propertyGroup(6).name);
+        r.push(type.value, pins.property(2).property(5).canSetExpression);
+        type.setValue(3);
+        r.push(type.value, pins.property(2).property(5).canSetExpression);
+        pins.property(1).name = "tip";
+        r.push(pins.property("tip").propertyIndex, pins.property(1).duplicate().name, pins.numProperties);
+        pins.property(1).moveTo(3);
+        function names() { for (var o = [], i = 1; i <= pins.numProperties; i++) o.push(pins.property(i).name); return o.join(","); }
+        r.push(names());
+        pins.property(3).remove();
+        m.name = "net";
+        r.push(names(), meshes.property("net").property(5).numProperties, meshes.addProperty("ADBE FreePin3 Mesh Atom").name);
+        try { pins.addProperty("ADBE FreePin3 HghtPin Atom"); } catch (x) { r.push("refused"); }
+        r.push(e.arap.mesh("net").deform(2).position.value, e.arap.mesh(1).overlap(1).inFront.value, pins.property(1).pinType.value);
+        r
+    "#);
+    assert_eq!(
+        out,
+        norm(json!([
+            "Puppet Engine,Auto Rotate Pins,On Transparent,ARAP Group",
+            "Outlines,Mesh Group",
+            0,
+            false,
+            1,
+            "Mesh 1",
+            "Mesh,Mesh Tri Count,Mesh Tri Density,Mesh Expansion,PosPins,HghtPins,StarchPins",
+            [350, 10, 3],
+            "PosPin Vtx Offset,PosPin Vtx Index,PosPin Type,PosPin Position,PosPin Scale,PosPin Rotation",
+            "HghtPin Position,HghtPin InFront,HghtPin Extent",
+            50,
+            [20, 60],
+            0,
+            8,
+            -1,
+            "Puppet Pin 2",
+            "Mesh 1",
+            "Puppet",
+            1,
+            false,
+            3,
+            true,
+            1,
+            "tip 2",
+            4,
+            "tip 2,Puppet Pin 2,tip,Puppet Pin 3",
+            "tip 2,Puppet Pin 2,Puppet Pin 3",
+            3,
+            "Mesh 1",
+            "refused",
+            [20, 60],
+            50,
+            1
+        ]))
+    );
+    let out = fx.ok(r#"
+        var c = app.project.item(1), l = c.layer(1), t = l.property("ADBE Transform Group");
+        for (var i = 1; i <= app.project.numItems; i++) if (app.project.item(i) instanceof CompItem) { c = app.project.item(i); l = c.layer(1); }
+        t = l.property("ADBE Transform Group");
+        function pins() { return l.property("ADBE Effect Parade").property(1).property("arap").property("Mesh").property(1).property("Deform"); }
+        function show() { for (var o = [], s = c.selectedProperties, i = 0; i < s.length; i++) o.push(s[i].propertyType === PropertyType.PROPERTY ? s[i].parentProperty.name + "/" + s[i].name : s[i].name); return o.join(" "); }
+        function none() { l.selected = false; }
+        var r = [];
+        none(); pins().property(3).selected = true; pins().property(1).selected = true; r.push(show());
+        none(); pins().property(3).property("Position").selected = true; pins().property(1).property("Position").selected = true; r.push(show());
+        none(); t.property("ADBE Opacity").selected = true; t.property("ADBE Position").selected = true; r.push(show());
+        r.push(l.selected);
+        r
+    "#);
+    assert_eq!(
+        out,
+        norm(json!([
+            "Puppet tip 2 Puppet Pin 3",
+            "Puppet tip 2/Position Puppet Pin 3/Position",
+            "Transform/Position Transform/Opacity",
+            true
+        ]))
     );
 }
 
@@ -3971,6 +4394,38 @@ fn scripts_reach_the_geometry_options() {
             "ADBE Extrsn Options Group"
         ]))
     );
+}
+
+/// It reads the file of footage the project has, and names none: a script may.
+/// (AE's scripts do it with the menu command, which needs the window.)
+#[test]
+fn a_script_makes_shapes_of_an_illustrator_file() {
+    let mut fx = Fx::new();
+    let file = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../bae-interop-ai/tests/data/illustrator/structure.ai"
+    );
+    fx.ok(r#"app.project.items.addComp("Board", 300, 200, 1, 5, 30); 1"#);
+    let comp = query::comps(&fx.stage)[0].clone();
+    let text = |value: &str| json!({"type": "enum", "value": value});
+    let size = |value: i64| json!({"type": "int", "value": value});
+    let attrs = json!({"kind": text("vector"), "width": size(300), "height": size(200)});
+    let import = json!({"comp": comp, "files": [{"path": file, "attrs": attrs}]});
+    fx.reg
+        .execute(&mut fx.stage, &fx.author, "item.import", import)
+        .unwrap();
+    let made = fx.ok(
+        r#"
+        var comp, items = app.project.items;
+        for (var i = 1; i <= items.length; i++) if (items[i] instanceof CompItem) comp = items[i];
+        var art = comp.layer(1);
+        var made = bae.commands.invoke("layer.create_shapes_from_vector", { layers: [art.primPath] });
+        var shape = comp.layer(1);
+        [comp.numLayers, made.layers[0] == shape.primPath, art.enabled,
+         shape.property("ADBE Root Vectors Group").numProperties > 1];
+        "#,
+    );
+    assert_eq!(made, json!([2.0, true, false, true]));
 }
 
 /// The Tracker panel's trackers are in the layer's Motion Trackers group (#2246).

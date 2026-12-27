@@ -10,7 +10,7 @@ use bae_aex_host::ipc::ParamKeys;
 use bae_model::Interpolation;
 
 use super::streams::{self, StreamRef};
-use super::{STUB_SLOTS, Stub, bad, by_name, in_comp, ok};
+use super::{STUB_SLOTS, Stub, bad, by_name, fresh, in_comp, ok};
 use crate::host::{FrameCall, running, unsupported};
 
 type Stream = ae::AEGP_StreamRefH;
@@ -37,7 +37,7 @@ fn keys(frame: &FrameCall, index: usize) -> Option<&ParamKeys> {
 /// layers).
 unsafe extern "C" fn count(h: Stream, out: *mut ae::A_long) -> ae::A_Err {
     // SAFETY: the plug-in's out value.
-    let Some(out) = (unsafe { out.as_mut() }) else {
+    let Some(out) = (unsafe { fresh(out) }) else {
         return bad();
     };
     // SAFETY: the plug-in's stream, in a command.
@@ -121,7 +121,7 @@ unsafe extern "C" fn time(
     // SAFETY: the plug-in's stream, in a command.
     if let Some(found) = unsafe { layer_key(h, at) } {
         // SAFETY: the plug-in's out value.
-        return match (found, unsafe { out.as_mut() }) {
+        return match (found, unsafe { fresh(out) }) {
             (Ok((of, t, _)), Some(out)) => {
                 let Some(slot) = of.frame.slot(of.layer) else {
                     return bad();
@@ -136,7 +136,7 @@ unsafe extern "C" fn time(
         };
     }
     // SAFETY: the plug-in's stream and out value, in a command.
-    match unsafe { (key(h, at), out.as_mut()) } {
+    match unsafe { (key(h, at), fresh(out)) } {
         (Some((frame, .., t)), Some(out)) => {
             let layer = &frame.when.layer;
             let t = if in_comp(mode) { layer.to_comp(t) } else { t };
@@ -206,7 +206,7 @@ unsafe extern "C" fn dimensions<const TEMPORAL: bool>(
     out: *mut ae::A_short,
 ) -> ae::A_Err {
     // SAFETY: the plug-in's stream and out value, in a command.
-    let (kind, Some(out)) = (unsafe { (kind_of(h), out.as_mut()) }) else {
+    let (kind, Some(out)) = (unsafe { (kind_of(h), fresh(out)) }) else {
         return bad();
     };
     let Some(kind) = kind else {
@@ -263,10 +263,10 @@ unsafe extern "C" fn interpolation(
     };
     // SAFETY: the plug-in's out values, or null.
     unsafe {
-        if let Some(v) = into.as_mut() {
+        if let Some(v) = fresh(into) {
             *v = sides[0];
         }
-        if let Some(v) = out.as_mut() {
+        if let Some(v) = fresh(out) {
             *v = sides[1];
         }
     }

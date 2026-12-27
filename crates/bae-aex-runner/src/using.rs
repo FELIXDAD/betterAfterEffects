@@ -611,7 +611,7 @@ fn fixed(v: bae_aex_host::geometry::Fixed) -> f64 {
 }
 
 /// A new effect's value of `p`.
-fn default_of(p: &ParamDescriptor) -> ParamValue {
+pub fn default_of(p: &ParamDescriptor) -> ParamValue {
     let [w, h] = SIZE.map(f64::from);
     match &p.kind {
         ParamKind::Layer { default_self: true } => ParamValue::Layer(1),

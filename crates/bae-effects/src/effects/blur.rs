@@ -209,6 +209,10 @@ impl Effect for GaussianBlur {
         !self.legacy && checked(instance, 3, true)
     }
 
+    fn sees_only_what_it_draws(&self, instance: &bae_render::RenderEffect) -> bool {
+        self.repeats_edges(instance)
+    }
+
     /// Only its blur looks at the input's pixels ([`blur::Plan::encode`]);
     /// otherwise it hands the input back.
     fn premultiplies_input(&self, _params: &EffectParams<'_>, _input: &GpuImage) -> bool {

@@ -388,7 +388,7 @@ const LAYER: &[AttrDef] = &[
     TAKE,
     PHOTO_CORNER,
     PHOTO_SIZE,
-    int("label", 1),
+    int("label", 1).within(0.0, 16.0),
     string("comment"),
     time("start_time", 0).doc("Comp time of layer time 0."),
     time("in_point", 0).doc("Comp time."),
@@ -676,7 +676,7 @@ pub static SCHEMAS: &[PrimSchema] = &[
     PrimSchema {
         prim_type: PrimType::FOLDER,
         doc: "Project panel folder; also groups a comp's layers (`layers`).",
-        attrs: &[string("name"), int("label", 2)],
+        attrs: &[string("name"), int("label", 2).within(0.0, 16.0)],
     },
     PrimSchema {
         prim_type: PrimType::COMP,
@@ -715,15 +715,19 @@ pub static SCHEMAS: &[PrimSchema] = &[
                 ValueType::Float,
                 DefaultValue::Float(180.0),
                 false,
-            ),
+            )
+            .within(0.0, 720.0),
             AttrDef::new(
                 "shutter_phase",
                 ValueType::Float,
                 DefaultValue::Float(-90.0),
                 false,
-            ),
-            int("motion_blur_samples", 16),
-            int("motion_blur_adaptive_limit", 128).doc("16–256 (AE-ANI-104)."),
+            )
+            .within(-360.0, 360.0),
+            int("motion_blur_samples", 16).within(2.0, 64.0),
+            int("motion_blur_adaptive_limit", 128)
+                .within(16.0, 256.0)
+                .doc("16–256 (AE-ANI-104)."),
             choice(
                 "renderer",
                 "classic_3d",
@@ -736,7 +740,7 @@ pub static SCHEMAS: &[PrimSchema] = &[
             boolean("hide_shy_layers", false)
                 .doc("Timeline: hide layers whose Shy switch is on (AE Hide Shy Layers)."),
             boolean("draft_3d", false).doc("AE Draft 3D: fast 3D previews."),
-            int("label", 15),
+            int("label", 15).within(0.0, 16.0),
         ],
     },
     PrimSchema {
@@ -1153,13 +1157,13 @@ pub static SCHEMAS: &[PrimSchema] = &[
         attrs: &[
             string("name").doc("Sequences and sources; the others have a comment only."),
             time("time", 0),
-            time("duration", 0),
+            time("duration", 0).at_least(0.0),
             string("comment"),
             string("chapter"),
             string("url"),
             string("frame_target"),
             string("cue_point_name"),
-            int("label", 0),
+            int("label", 0).within(0.0, 16.0),
             boolean("protected_region", false),
             // Layer markers: Segmentation Marker instead of Comment Marker (AE 26).
             boolean("segment", false),
@@ -1352,7 +1356,7 @@ pub static SCHEMAS: &[PrimSchema] = &[
             boolean("sequence:part", false).doc(
                 "Only the frames from the first one on, as many as the item is long, were asked for: read again it stays that part.",
             ),
-            int("label", 4),
+            int("label", 4).within(0.0, 16.0),
             AttrDef::new("guides", ValueType::FloatList, DefaultValue::None, false).doc(
                 "Footage and Layer viewer guides: pairs of (0 horizontal / 1 vertical, item pixels).",
             ),

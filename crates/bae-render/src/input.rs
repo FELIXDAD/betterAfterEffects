@@ -402,6 +402,10 @@ pub struct RenderLayer {
     /// depends only on the switches that could make it show
     /// ([`Dependency::INACTIVE`]), not on its content.
     pub inert: bool,
+    /// A pre-comp that was left out, as nobody sees it: its comp is there without its layers
+    /// ([`bae_anim::EvaluatedComp::unseen`]). Who needs its picture after all asks for the comp
+    /// again ([`crate::graph::CompFrames::comp_beyond`]).
+    pub unseen: bool,
     /// Adjustment layer: not drawn itself; its effects apply to the layers
     /// below, mixed back by its own pixels' coverage (see `graph`).
     pub adjustment: bool,
@@ -412,6 +416,9 @@ pub struct RenderLayer {
     pub masks: Vec<RenderMask>,
     /// Effects in stack order (applied through the effect registry).
     pub effects: Vec<RenderEffect>,
+    /// It has effects, all switched off by its Effects switch: [`Self::effects`] is empty.
+    /// (A collapsed pre-comp with an effect is drawn on its own whether that is on or not.)
+    pub effects_off: bool,
     /// The masks effects are limited to (Compositing Options > Masks), by
     /// effect prim: an effect's result shows inside its mask, the layer as it
     /// was before the effect outside. In [`Self::masks`] these masks have
@@ -432,6 +439,9 @@ pub struct RenderLayer {
     /// sample times ([`RenderComp::motion_blur`]); empty when the layer is not
     /// blurred (its switch or the comp's is off).
     pub motion_samples: Arc<[LayerSample]>,
+    /// It is one character of a text layer, which is drawn at places of its own number between
+    /// those of `motion_samples` ([`crate::motion::character_samples`]).
+    pub character: bool,
     /// What a blurred shape or text layer draws at those times, when its
     /// contents or animators change it while the shutter is open; else empty.
     pub content_samples: Arc<[LayerContent]>,
@@ -613,14 +623,17 @@ impl RenderLayer {
             visible: true,
             active: true,
             inert: false,
+            unseen: false,
             adjustment: false,
             masks: Vec::new(),
             effects: Vec::new(),
+            effects_off: false,
             effect_masks: Vec::new(),
             layer_styles: None,
             matrix_3d: None,
             world_3d: None,
             motion_samples: Arc::new([]),
+            character: false,
             content_samples: Arc::new([]),
             material: Material::default(),
             continuous: false,

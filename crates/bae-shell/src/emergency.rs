@@ -102,16 +102,16 @@ impl Emergency {
     /// Keeps what the hook would save up to date (call once per frame; it
     /// does work only when the project changed).
     pub fn track(&mut self, doc: &Document, prefs: &Preferences) {
-        let key = (doc.stage().revision(), doc.location().map(Path::to_owned));
+        let key = (doc.stage().revision(), doc.kept_at().map(Path::to_owned));
         if self.seen.as_ref() == Some(&key) {
             return;
         }
-        let dir = crate::autosave::folder(doc.location(), prefs);
+        let dir = crate::autosave::folder(doc.kept_at(), prefs);
         let pending = Pending {
             snapshot: doc.crash_snapshot(),
             dir: dir.unwrap_or_else(|| self.untitled_dir.clone()),
-            name: crate::autosave::copy_name(doc.location(), &doc.display_name(), prefs),
-            local: (doc.location()).map(|at| (self.untitled_dir.clone(), at.to_owned())),
+            name: crate::autosave::copy_name(doc.kept_at(), &doc.display_name(), prefs),
+            local: (doc.kept_at()).map(|at| (self.untitled_dir.clone(), at.to_owned())),
         };
         if let Ok(mut slot) = self.slot.lock() {
             *slot = Some(pending);

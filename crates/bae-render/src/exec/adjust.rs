@@ -49,6 +49,7 @@ impl MixPipelines {
                 tex(1),
                 tex(2),
                 tex(3),
+                tex(4),
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -131,7 +132,8 @@ fn image_params(image: &GpuImage) -> [f32; 8] {
     ]
 }
 
-/// Records the mix of `base`, `over` and `cover` into `target`.
+/// Records the mix of `base`, `over` and `cover` into `target`; `alpha`: the image whose
+/// alpha `over` gets.
 pub(crate) fn encode(
     pipelines: &mut Option<MixPipelines>,
     device: &wgpu::Device,
@@ -139,7 +141,7 @@ pub(crate) fn encode(
     encoder: &mut wgpu::CommandEncoder,
     format: wgpu::TextureFormat,
     target: &GpuImage,
-    [base, over, cover]: [&GpuImage; 3],
+    ([base, over, cover], alpha): ([&GpuImage; 3], Option<&GpuImage>),
 ) {
     let pipelines = pipelines.get_or_insert_with(|| MixPipelines::new(device));
     let mut params = vec![
@@ -151,6 +153,9 @@ pub(crate) fn encode(
     for image in [base, over, cover] {
         params.extend(image_params(image));
     }
+    // (Without one its slot reads nothing.)
+    params.extend(alpha.map_or([0.0; 8], image_params));
+    let alpha = alpha.unwrap_or(over);
     let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("bae-render.adjust"),
         contents: bytemuck::cast_slice(&params),
@@ -175,6 +180,10 @@ pub(crate) fn encode(
             wgpu::BindGroupEntry {
                 binding: 3,
                 resource: wgpu::BindingResource::TextureView(&cover.view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::TextureView(&alpha.view),
             },
         ],
     });

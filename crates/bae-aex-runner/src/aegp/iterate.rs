@@ -2,12 +2,12 @@
 
 use after_effects_sys as ae;
 
-use super::{bad, ok};
+use super::{bad, fresh, ok};
 
 /// AEGP_GetNumThreads: how many AEGP_IterateGeneric uses.
 unsafe extern "C" fn threads(count: *mut ae::A_long) -> ae::A_Err {
     // SAFETY: the plug-in's out value.
-    match unsafe { count.as_mut() } {
+    match unsafe { fresh(count) } {
         Some(count) => {
             *count = crate::host::iteration_threads();
             ok()

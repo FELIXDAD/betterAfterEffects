@@ -80,7 +80,7 @@ pub(crate) fn content_keys(graph: &RenderGraph, salt: u64) -> Vec<Option<u64>> {
                                 MixCoverage::Alpha(_) => None,
                                 MixCoverage::Weight(w) => Some(w.to_bits()),
                             };
-                            ("mix", weight).hash(&mut h);
+                            ("mix", weight, m.alpha.is_some()).hash(&mut h);
                         }
                         _ => unreachable!(),
                     }

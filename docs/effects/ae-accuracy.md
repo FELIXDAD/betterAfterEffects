@@ -191,10 +191,10 @@ BAE 没有的 4 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Levels (Individual Controls) | `ADBE Pro Levels2` | 声明式（逐像素） | 有对照 1 组，最大差 2 / 平均差 0.50（一致） |
 | Lumetri Color | `ADBE Lumetri` | Rust | 有对照 47 组，最大差 121 / 平均差 1.33（有偏差；多数组合 3 以内） |
 | OCIO CDL Transform | `ADBE OCIO CDL Transform` | Rust | 有实现，没对照 |
-| OCIO Color Space Transform | `ADBE OCIO Color Space Transform` | Rust | 没有 OCIO 配置、没选过色彩空间时和 AE 一样不改画面；其余没对照 |
-| OCIO Display Transform | `ADBE OCIO Display Transform` | Rust | 在 BAE 里新加、没选过色彩空间时不改画面；从 .aep 打开时平均差 3.0（AE 默认存第 3 个色彩空间，但没有 OCIO 配置就不转换） |
+| OCIO Color Space Transform | `ADBE OCIO Color Space Transform` | Rust | 用 OCIO 的工程：菜单照工程的配置，次序和 AE 一样，没选过就是工作空间；换算用 AE 量过的素材和显示同一套，差 0.0002 以内。没有 OCIO 配置时和 AE 一样不改画面 |
+| OCIO Display Transform | `ADBE OCIO Display Transform` | Rust | 用 OCIO 的工程：三套配置的 56 种显示和 AE 差 0.00005 以内（一种颜色，32 位）。没有 OCIO 配置时不改画面 |
 | OCIO File Transform | `ADBE OCIO FILE Transform` | Rust | 有实现，没对照 |
-| OCIO Look Transform | `ADBE OCIO Look Transform` | Rust | 没有 OCIO 配置、没选过色彩空间时和 AE 一样不改画面；其余没对照 |
+| OCIO Look Transform | `ADBE OCIO Look Transform` | Rust | 用 OCIO 的工程：菜单照配置；“参考色域压缩”按公开的公式做，没和 AE 比过。没有 OCIO 配置时和 AE 一样不改画面 |
 | PS Arbitrary Map | `ADBE PS Arbitrary Map` | Rust | 有对照 29 组（相位、五张映射表、是否带上 Alpha），每组 256 个色阶都比：8 位逐像素一致；16 位工程里 AE 降到 8 位时加了杂色，千分之四的像素差 1 到 3。素材里本来全透明的像素被 Alpha 的表变得看得见时，AE 有它的颜色，BAE 是黑的 |
 | Photo Filter | `ADBE PhotoFilterPS` | 声明式（逐像素） | 有对照 3 组，最大差 8 / 平均差 0.85（有偏差） |
 | Selective Color | `ADBE SelectiveColor` | 声明式（逐像素） | 有对照 22 组，最大差 2 / 平均差 0.45（一致） |

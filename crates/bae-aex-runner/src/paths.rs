@@ -261,7 +261,8 @@ unsafe extern "C" fn num_segments(
 }
 
 /// PF_PathVertexInfo: points 0 to the segment count; a closed path's last
-/// is its first.
+/// is its first. AE says where the ends of the tangents are, not how far from
+/// the vertex as in the AEGP Mask Outline suite.
 unsafe extern "C" fn vertex_info(
     _: ae::PF_ProgPtr,
     path: ae::PF_PathOutlinePtr,
@@ -282,10 +283,10 @@ unsafe extern "C" fn vertex_info(
             *out = ae::PF_PathVertex {
                 x,
                 y,
-                tan_in_x: in_x,
-                tan_in_y: in_y,
-                tan_out_x: out_x,
-                tan_out_y: out_y,
+                tan_in_x: x + in_x,
+                tan_in_y: y + in_y,
+                tan_out_x: x + out_x,
+                tan_out_y: y + out_y,
             };
             ok()
         }
@@ -460,7 +461,7 @@ unsafe extern "C" fn mask_mode(
     }
 }
 
-/// PF_PathGetName: at most PF_MAX_PATH_NAME_LEN bytes and a NUL.
+/// PF_PathGetName: at most PF_MAX_PATH_NAME_LEN bytes of the system's text, and a NUL.
 unsafe extern "C" fn path_name(
     effect_ref: ae::PF_ProgPtr,
     id: ae::PF_PathID,
@@ -473,17 +474,10 @@ unsafe extern "C" fn path_name(
     if name.is_null() {
         return bad();
     }
-    let max = ae::PF_MAX_PATH_NAME_LEN as usize;
-    let mut end = m.name.len().min(max);
-    while !m.name.is_char_boundary(end) {
-        end -= 1;
-    }
-    let bytes = &m.name.as_bytes()[..end];
+    let room = ae::PF_MAX_PATH_NAME_LEN as usize + 1;
+    let bytes = crate::host::platform_text_in(&m.name, room);
     // SAFETY: the plug-in's buffer holds PF_MAX_PATH_NAME_LEN + 1 bytes.
-    unsafe {
-        std::ptr::copy_nonoverlapping(bytes.as_ptr(), name.cast::<u8>(), bytes.len());
-        *name.add(bytes.len()) = 0;
-    }
+    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), name.cast(), bytes.len()) };
     ok()
 }
 
@@ -602,6 +596,10 @@ mod tests {
             let mut v: ae::PF_PathVertex = std::mem::zeroed();
             assert_eq!(vertex_info(fx, path, 4, &mut v), ok());
             assert_eq!((v.x, v.y), (0.0, 0.0));
+            // Tangents end where they are in the layer.
+            assert_eq!(vertex_info(fx, path, 1, &mut v), ok());
+            assert_eq!((v.tan_in_x, v.tan_in_y), (10.0, 0.0));
+            assert_eq!((v.tan_out_x, v.tan_out_y), (15.0, 0.0));
             assert_eq!(vertex_info(fx, path, 5, &mut v), bad());
             let mut prep: ae::PF_PathSegPrepPtr = std::ptr::null_mut();
             assert_eq!(prepare_seg_length(fx, path, 0, 50, &mut prep), ok());

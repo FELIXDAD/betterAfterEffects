@@ -1,0 +1,27 @@
+[package]
+name = "bae-track"
+description = "BAE motion tracking: points, masks, stabilizing and cameras followed in the pictures of a layer, on the GPU and without an interface"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+bae-anim.workspace = true
+bae-app.workspace = true
+bae-gpu.workspace = true
+bae-model.workspace = true
+bae-motion.workspace = true
+bae-platform.workspace = true
+bae-render.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+[build-dependencies]
+# build.rs deflates the shaders.
+flate2.workspace = true
+
+[lints]
+workspace = true

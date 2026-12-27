@@ -461,6 +461,24 @@ static STUB_TABLES: [[Stub; STUB_SLOTS]; 37 + SPARE_TABLES] = [
     stub_table!(50; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63),
 ];
 
+/// The plug-in's out value `out`, emptied: a function that refuses gives no handle, nor
+/// whatever was in its place. Some plug-ins go on without a look at the error, and AE
+/// never refuses them what BAE only sends when it is asked for. (Not for values: AE
+/// leaves those as they were when it fails, and one may be the function's input too.)
+///
+/// # Safety
+/// `out` is null or the plug-in's out value, a plain C one.
+unsafe fn fresh<'a, T>(out: *mut T) -> Option<&'a mut T> {
+    if out.is_null() {
+        return None;
+    }
+    // SAFETY: as the caller accepts.
+    unsafe {
+        out.write_bytes(0, 1);
+        out.as_mut()
+    }
+}
+
 /// AEGP_GetEffectLayer: the effect's layer, a handle to the frame's
 /// timing (in a frame's commands and the sequence setup).
 unsafe extern "C" fn effect_layer(
@@ -469,7 +487,7 @@ unsafe extern "C" fn effect_layer(
 ) -> ae::A_Err {
     // SAFETY: `effect_ref` is this command's `Call`; `layer` the plug-in's
     // out handle.
-    let (call, out) = unsafe { (call(effect_ref), layer.as_mut()) };
+    let (call, out) = unsafe { (call(effect_ref), fresh(layer)) };
     let owner = match &mut call.frame {
         Some(frame) => Some(&mut frame.when),
         None => call.setup_layer.as_mut(),
@@ -504,7 +522,7 @@ unsafe extern "C" fn layer_in_point(
 ) -> ae::A_Err {
     // SAFETY: the layer handle is a `When` from `effect_layer`; `time` the
     // plug-in's out time.
-    match unsafe { (layer.cast::<When>().as_ref(), time.as_mut()) } {
+    match unsafe { (layer.cast::<When>().as_ref(), fresh(time)) } {
         (Some(when), Some(out)) => {
             let [begin, _] = when.layer.span();
             *out = when.time(if in_comp(mode) {
@@ -521,7 +539,7 @@ unsafe extern "C" fn layer_in_point(
 /// AEGP_GetLayerOffset: the comp time of the layer's time 0.
 unsafe extern "C" fn layer_offset(layer: ae::AEGP_LayerH, time: *mut ae::A_Time) -> ae::A_Err {
     // SAFETY: as in `layer_in_point`.
-    match unsafe { (layer.cast::<When>().as_ref(), time.as_mut()) } {
+    match unsafe { (layer.cast::<When>().as_ref(), fresh(time)) } {
         (Some(when), Some(out)) => {
             *out = when.time(when.layer.start);
             ok()
@@ -537,7 +555,7 @@ unsafe extern "C" fn layer_duration(
     time: *mut ae::A_Time,
 ) -> ae::A_Err {
     // SAFETY: as in `layer_in_point`.
-    match unsafe { (layer.cast::<When>().as_ref(), time.as_mut()) } {
+    match unsafe { (layer.cast::<When>().as_ref(), fresh(time)) } {
         (Some(when), Some(out)) => {
             // (In comp time one played backwards lasts less than nothing.)
             let [_, long] = when.layer.span();
@@ -592,7 +610,7 @@ unsafe extern "C" fn layer_parent_comp(
     comp: *mut ae::AEGP_CompH,
 ) -> ae::A_Err {
     // SAFETY: `comp` is the plug-in's out handle.
-    match (layer.is_null(), unsafe { comp.as_mut() }) {
+    match (layer.is_null(), unsafe { fresh(comp) }) {
         (false, Some(out)) => {
             *out = match idle::layer(layer) {
                 Some(l) => script::item_handle(l.comp).cast(),
@@ -629,15 +647,18 @@ unsafe extern "C" fn working_space_profile(
     comp: ae::AEGP_CompH,
     profile: *mut ae::AEGP_ColorProfileP,
 ) -> ae::A_Err {
+    // SAFETY: the plug-in's out value.
+    let _ = unsafe { fresh(profile) };
     if script::item_id(comp.cast()).is_some() {
         eprintln!("bae-aex-runner: BAE does not give the working space in idle time yet");
         return crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err);
     }
     // SAFETY: the comp handle is a `When` from `layer_parent_comp`;
     // `profile` is the plug-in's out handle.
-    match unsafe { (comp.cast::<When>().as_ref(), profile.as_mut()) } {
+    match unsafe { (comp.cast::<When>().as_ref(), fresh(profile)) } {
         (Some(when), Some(out)) => {
-            let gamma = if when.linear {
+            // (AE's profile of an OCIO project is that of Rec. 709, whatever it works in.)
+            let gamma = if when.linear && ocio().is_none() {
                 &LINEAR_GAMMA
             } else {
                 &ENCODED_GAMMA
@@ -660,7 +681,7 @@ unsafe extern "C" fn profile_gamma(
     gamma: *mut ae::A_FpShort,
 ) -> ae::A_Err {
     // SAFETY: profiles point to a gamma; `gamma` is the plug-in's out value.
-    match unsafe { (profile.cast::<f32>().as_ref(), gamma.as_mut()) } {
+    match unsafe { (profile.cast::<f32>().as_ref(), fresh(gamma)) } {
         (Some(g), Some(out)) => {
             *out = *g;
             ae::A_Err_NONE as ae::A_Err
@@ -669,16 +690,107 @@ unsafe extern "C" fn profile_gamma(
     }
 }
 
-/// AEGP_IsOCIOColorManagementUsed: BAE does not use OCIO.
-unsafe extern "C" fn ocio_used(_: ae::AEGP_PluginID, used: *mut ae::A_Boolean) -> ae::A_Err {
-    // SAFETY: `used` is the plug-in's out value.
-    match unsafe { used.as_mut() } {
+/// What OCIO does in the project the plug-in draws for. (As AE 26.2.1 answers, asked with a
+/// plug-in of our own: `docs/spec/aex-compat.md`.)
+fn ocio() -> Option<bae_aex_host::ipc::OcioNames> {
+    // SAFETY: called while the plug-in runs a command or an idle hook.
+    unsafe { running() }?.frame.as_ref()?.ocio.clone()
+}
+
+/// Puts `value` where the plug-in wants it.
+///
+/// # Safety
+/// `to` is null or the plug-in's out value.
+unsafe fn tell<T>(to: *mut T, value: T) -> ae::A_Err {
+    // SAFETY: as the caller says.
+    match unsafe { to.as_mut() } {
         Some(out) => {
-            *out = 0;
-            ae::A_Err_NONE as ae::A_Err
+            *out = value;
+            ok()
         }
         None => crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::A_Err),
     }
+}
+
+/// AEGP_IsOCIOColorManagementUsed.
+unsafe extern "C" fn ocio_used(_: ae::AEGP_PluginID, used: *mut ae::A_Boolean) -> ae::A_Err {
+    // SAFETY: the plug-in's out value.
+    unsafe { tell(used, ae::A_Boolean::from(ocio().is_some())) }
+}
+
+/// The configuration of a project that does not use OCIO, too: the one it would start with.
+fn configuration() -> bae_aex_host::ipc::OcioNames {
+    ocio().unwrap_or_else(|| bae_aex_host::ipc::OcioNames {
+        configuration: "ACES 1.2".into(),
+        ..Default::default()
+    })
+}
+
+/// AEGP_GetOCIOConfigurationFile: its name, or the path of one the user chose.
+unsafe extern "C" fn ocio_configuration(
+    _: ae::AEGP_PluginID,
+    name: *mut ae::AEGP_MemHandle,
+) -> ae::A_Err {
+    // SAFETY: the plug-in's out value.
+    unsafe { tell(name, script::utf16_handle(&configuration().configuration)) }
+}
+
+/// AEGP_GetOCIOConfigurationFilePath: its file. After Effects' own, where it is installed: it
+/// has the tables beside it.
+unsafe extern "C" fn ocio_file(_: ae::AEGP_PluginID, path: *mut ae::AEGP_MemHandle) -> ae::A_Err {
+    let configuration = configuration();
+    let file = ocio_file_of_ae(&configuration.configuration).or(configuration.file);
+    match file {
+        // SAFETY: the plug-in's out value.
+        Some(file) => unsafe { tell(path, script::utf16_handle(&file.to_string_lossy())) },
+        None => {
+            // SAFETY: as above.
+            unsafe { tell(path, std::ptr::null_mut()) };
+            bad()
+        }
+    }
+}
+
+fn ocio_file_of_ae(name: &str) -> Option<std::path::PathBuf> {
+    let app = bae_aex_host::scan::newest_ae()?;
+    let app = match cfg!(windows) {
+        true => app.join("Support Files"),
+        false => app.join("Contents/Resources"),
+    };
+    let folder = app.join("OpenColorIO-Configs").join(name);
+    let mut files = std::fs::read_dir(folder).ok()?.flatten().map(|f| f.path());
+    files.find(|f| f.extension().is_some_and(|e| e == "ocio"))
+}
+
+/// AEGPD_GetOCIOWorkingColorSpace: its name; null without one.
+unsafe extern "C" fn ocio_working(
+    _: ae::AEGP_PluginID,
+    space: *mut ae::AEGP_MemHandle,
+) -> ae::A_Err {
+    let working = ocio().map(|o| o.working).filter(|w| !w.is_empty());
+    let name = working.map_or(std::ptr::null_mut(), |w| script::utf16_handle(&w));
+    // SAFETY: the plug-in's out value.
+    unsafe { tell(space, name) }
+}
+
+/// AEGPD_GetOCIODisplayColorSpace: AE fails without one, and what the viewer shows is no
+/// matter of a frame BAE draws.
+unsafe extern "C" fn ocio_display(
+    _: ae::AEGP_PluginID,
+    display: *mut ae::AEGP_MemHandle,
+    view: *mut ae::AEGP_MemHandle,
+) -> ae::A_Err {
+    for out in [display, view] {
+        // SAFETY: the plug-in's out values.
+        unsafe { tell(out, std::ptr::null_mut()) };
+    }
+    ae::A_Err_GENERIC as ae::A_Err
+}
+
+/// AEGPD_IsColorSpaceAwareEffectsEnabled: AE 26.2.1 says no, whatever the project has.
+unsafe extern "C" fn ocio_aware(_: ae::AEGP_PluginID, aware: *mut ae::A_Boolean) -> ae::A_Err {
+    // SAFETY: the plug-in's out value.
+    unsafe { tell(aware, 0) }
 }
 
 /// The PF Color Settings suite: stubs, but for the functions given (their
@@ -696,12 +808,23 @@ static COLOR_SETTINGS_SUITE: std::sync::LazyLock<[Stub; STUB_SLOTS]> =
         type Gamma =
             unsafe extern "C" fn(ae::AEGP_ConstColorProfileP, *mut ae::A_FpShort) -> ae::A_Err;
         type Ocio = unsafe extern "C" fn(ae::AEGP_PluginID, *mut ae::A_Boolean) -> ae::A_Err;
+        type Name = unsafe extern "C" fn(ae::AEGP_PluginID, *mut ae::AEGP_MemHandle) -> ae::A_Err;
+        type Names = unsafe extern "C" fn(
+            ae::AEGP_PluginID,
+            *mut ae::AEGP_MemHandle,
+            *mut ae::AEGP_MemHandle,
+        ) -> ae::A_Err;
         // SAFETY: each slot gets a function of that slot's signature.
         unsafe {
             table[3] = std::mem::transmute::<Profile, Stub>(working_space_profile);
             table[7] = std::mem::transmute::<Dispose, Stub>(dispose_profile);
             table[8] = std::mem::transmute::<Gamma, Stub>(profile_gamma);
             table[11] = std::mem::transmute::<Ocio, Stub>(ocio_used);
+            table[12] = std::mem::transmute::<Name, Stub>(ocio_configuration);
+            table[13] = std::mem::transmute::<Name, Stub>(ocio_file);
+            table[14] = std::mem::transmute::<Name, Stub>(ocio_working);
+            table[15] = std::mem::transmute::<Names, Stub>(ocio_display);
+            table[16] = std::mem::transmute::<Ocio, Stub>(ocio_aware);
         }
         table
     });
@@ -749,6 +872,8 @@ unsafe extern "C" fn comp_layer_by_index(
     index: ae::A_long,
     layer: *mut ae::AEGP_LayerH,
 ) -> ae::A_Err {
+    // SAFETY: the plug-in's out value.
+    let _ = unsafe { fresh(layer) };
     // SAFETY: called while the plug-in runs a command or an idle hook.
     let frame = unsafe { running() }.and_then(|c| c.frame.as_mut());
     if let (None, Some(id)) = (&frame, script::item_id(comp.cast())) {
@@ -760,7 +885,7 @@ unsafe extern "C" fn comp_layer_by_index(
         };
     }
     // SAFETY: the plug-in's out value.
-    let out = unsafe { layer.as_mut() };
+    let out = unsafe { fresh(layer) };
     let (Some(frame), Some(out)) = (frame, out) else {
         return bad();
     };
@@ -787,7 +912,7 @@ unsafe extern "C" fn comp_layer_by_index(
 unsafe extern "C" fn layer_index(layer: ae::AEGP_LayerH, index: *mut ae::A_long) -> ae::A_Err {
     if let Some(l) = idle::layer(layer) {
         // SAFETY: the plug-in's out value.
-        return match unsafe { index.as_mut() } {
+        return match unsafe { fresh(index) } {
             Some(out) => {
                 *out = l.index;
                 ok()
@@ -798,7 +923,7 @@ unsafe extern "C" fn layer_index(layer: ae::AEGP_LayerH, index: *mut ae::A_long)
     // SAFETY: called while the plug-in runs a command.
     let frame = unsafe { running() }.and_then(|c| c.frame.as_ref());
     // SAFETY: layer handles are `When`s; `index` is the plug-in's out value.
-    let (when, out) = unsafe { (layer.cast::<When>().as_ref(), index.as_mut()) };
+    let (when, out) = unsafe { (layer.cast::<When>().as_ref(), fresh(index)) };
     match (frame, when, out) {
         (Some(frame), Some(when), Some(out)) => match frame.layer_index(when.layer.id) {
             Some(i) => {
@@ -829,6 +954,8 @@ unsafe extern "C" fn layer_from_id(
     id: ae::AEGP_LayerIDVal,
     layer: *mut ae::AEGP_LayerH,
 ) -> ae::A_Err {
+    // SAFETY: the plug-in's out value.
+    let _ = unsafe { fresh(layer) };
     // SAFETY: called while the plug-in runs a command or an idle hook.
     let frame = unsafe { running() }.and_then(|c| c.frame.as_mut());
     if let (None, Some(comp)) = (&frame, script::item_id(comp.cast())) {
@@ -843,7 +970,7 @@ unsafe extern "C" fn layer_from_id(
         };
     }
     // SAFETY: the plug-in's out value.
-    let out = unsafe { layer.as_mut() };
+    let out = unsafe { fresh(layer) };
     match (frame, out) {
         (Some(frame), Some(out)) => match frame.layer_handle(id as u32) {
             Some(h) => {
@@ -1077,7 +1204,7 @@ unsafe extern "C" fn layer_flags(
 ) -> ae::A_Err {
     // SAFETY: the layer handle is a `When` from `effect_layer`; `flags` is
     // the plug-in's out value.
-    match unsafe { (layer.cast::<When>().as_ref(), flags.as_mut()) } {
+    match unsafe { (layer.cast::<When>().as_ref(), fresh(flags)) } {
         (Some(when), Some(out)) => {
             if let Some(l) = idle::layer(layer) {
                 *out = l.flags;
@@ -1143,7 +1270,7 @@ unsafe extern "C" fn layer_masked_bounds(
 ) -> ae::A_Err {
     // SAFETY: the layer handle is a `When` from `effect_layer`; `bounds` is
     // the plug-in's out value.
-    match unsafe { (layer.cast::<When>().as_ref(), bounds.as_mut()) } {
+    match unsafe { (layer.cast::<When>().as_ref(), fresh(bounds)) } {
         (Some(when), Some(out)) if when.layer.bounds[0].is_nan() => {
             // Another layer without masks: its source.
             let source = layers::sent(layer).and_then(|(_, facts)| facts.source);
@@ -1220,7 +1347,7 @@ unsafe extern "C" fn layer_to_comp_time(
 unsafe extern "C" fn layer_stretch(layer: ae::AEGP_LayerH, stretch: *mut ae::A_Ratio) -> ae::A_Err {
     // SAFETY: the layer handle is a `When` from `effect_layer`; `stretch`
     // is the plug-in's out value.
-    match unsafe { (layer.cast::<When>().as_ref(), stretch.as_mut()) } {
+    match unsafe { (layer.cast::<When>().as_ref(), fresh(stretch)) } {
         (Some(when), Some(out)) => {
             let den: u32 = 10_000;
             let num = (when.layer.stretch * f64::from(den)).round() as i64;
@@ -1245,7 +1372,7 @@ unsafe extern "C" fn layer_object_type(
     ty: *mut ae::AEGP_ObjectType,
 ) -> ae::A_Err {
     // SAFETY: as in `layer_stretch`.
-    match unsafe { (layer.cast::<When>().as_ref(), ty.as_mut()) } {
+    match unsafe { (layer.cast::<When>().as_ref(), fresh(ty)) } {
         (Some(when), Some(out)) => {
             // SAFETY: called while the plug-in runs a command or an idle hook.
             let frame = unsafe { running() }.and_then(|c| c.frame.as_ref());
@@ -1273,7 +1400,7 @@ unsafe extern "C" fn layer_is_3d<const THREE_D: bool>(
     is: *mut ae::A_Boolean,
 ) -> ae::A_Err {
     // SAFETY: as in `layer_stretch`.
-    match unsafe { (layer.cast::<When>().as_ref(), is.as_mut()) } {
+    match unsafe { (layer.cast::<When>().as_ref(), fresh(is)) } {
         (Some(when), Some(out)) => {
             let camera = when.layer.kind == LayerKind::Camera;
             *out = ae::A_Boolean::from((when.layer.three_d || camera) == THREE_D);
@@ -1291,13 +1418,7 @@ unsafe extern "C" fn layer_video_active(
     active: *mut ae::A_Boolean,
 ) -> ae::A_Err {
     // SAFETY: as in `layer_stretch`; `time` is the plug-in's.
-    match unsafe {
-        (
-            layer.cast::<When>().as_ref(),
-            time.as_ref(),
-            active.as_mut(),
-        )
-    } {
+    match unsafe { (layer.cast::<When>().as_ref(), time.as_ref(), fresh(active)) } {
         (Some(when), Some(t), Some(out)) if t.scale > 0 => {
             let seconds = f64::from(t.value) / f64::from(t.scale);
             let comp = if mode == ae::AEGP_LTimeMode_LayerTime as ae::AEGP_LTimeMode {
@@ -1321,7 +1442,7 @@ unsafe extern "C" fn layer_video_active(
 /// AEGP_GetLayerID.
 unsafe extern "C" fn layer_id(layer: ae::AEGP_LayerH, id: *mut ae::AEGP_LayerIDVal) -> ae::A_Err {
     // SAFETY: as in `layer_stretch`.
-    match unsafe { (layer.cast::<When>().as_ref(), id.as_mut()) } {
+    match unsafe { (layer.cast::<When>().as_ref(), fresh(id)) } {
         (Some(when), Some(out)) => {
             *out = when.layer.id as ae::AEGP_LayerIDVal;
             ok()
@@ -1372,7 +1493,7 @@ unsafe extern "C" fn layer_to_world(
         (
             layer.cast::<When>().as_ref(),
             comp_time.as_ref(),
-            transform.as_mut(),
+            fresh(transform),
         )
     } {
         (Some(when), Some(t), Some(out)) => {
@@ -1477,6 +1598,8 @@ unsafe extern "C" fn installed_key(
     effect: ae::AEGP_EffectRefH,
     key: *mut ae::AEGP_InstalledEffectKey,
 ) -> ae::A_Err {
+    // SAFETY: the plug-in's out value.
+    let _ = unsafe { fresh(key) };
     // SAFETY: a handle the runner gave out, in a command.
     let names = match unsafe { own_effect(effect) } {
         Some(call) => call.frame.as_ref().and_then(|f| f.names()),
@@ -1494,7 +1617,7 @@ unsafe extern "C" fn installed_key(
         }
     };
     // SAFETY: the plug-in's out value.
-    let (Some(names), Some(out)) = (names, unsafe { key.as_mut() }) else {
+    let (Some(names), Some(out)) = (names, unsafe { fresh(key) }) else {
         return bad();
     };
     let mut all = INSTALLED.lock().unwrap_or_else(|e| e.into_inner());
@@ -1518,16 +1641,16 @@ unsafe extern "C" fn installed_name<const WHICH: usize>(
     let (Some(names), false) = (at.and_then(|i| all.get(i)), out.is_null()) else {
         return crate::gaps::refused(ae::A_Err_PARAMETER as ae::A_Err);
     };
-    let bytes = match WHICH {
-        // (A match name is UTF-8, the others the system's text.)
-        0 => names[0].clone().into_bytes(),
-        _ => crate::host::to_platform_text(&names[WHICH]),
-    };
     let most = [
         ae::AEGP_MAX_EFFECT_MATCH_NAME_SIZE,
         ae::AEGP_MAX_EFFECT_NAME_SIZE,
         ae::AEGP_MAX_EFFECT_CATEGORY_NAME_SIZE,
     ][WHICH] as usize;
+    let bytes = match WHICH {
+        // (A match name is UTF-8, the others the system's text.)
+        0 => names[0].clone().into_bytes(),
+        _ => crate::host::platform_text_in(&names[WHICH], most),
+    };
     let n = bytes.len().min(most - 1);
     // SAFETY: the plug-in's buffer of that size.
     unsafe {
@@ -1541,7 +1664,7 @@ unsafe extern "C" fn installed_name<const WHICH: usize>(
 unsafe extern "C" fn num_installed(count: *mut ae::A_long) -> ae::A_Err {
     let all = every_installed();
     // SAFETY: the plug-in's out value.
-    match unsafe { count.as_mut() } {
+    match unsafe { fresh(count) } {
         Some(out) => {
             *out = all.len() as ae::A_long;
             ok()
@@ -1558,7 +1681,7 @@ unsafe extern "C" fn next_installed(
     let all = every_installed();
     let there = usize::try_from(key).is_ok_and(|key| key <= all.len());
     // SAFETY: the plug-in's out value.
-    match unsafe { next.as_mut() } {
+    match unsafe { fresh(next) } {
         Some(out) if there => {
             *out = match key as usize == all.len() {
                 true => 0,
@@ -1601,7 +1724,7 @@ unsafe extern "C" fn effect_flags(
     flags: *mut ae::AEGP_EffectFlags,
 ) -> ae::A_Err {
     // SAFETY: the plug-in's out value.
-    match (effect.is_null(), unsafe { flags.as_mut() }) {
+    match (effect.is_null(), unsafe { fresh(flags) }) {
         (false, Some(out)) => {
             *out = ae::AEGP_EffectFlags_ACTIVE as ae::AEGP_EffectFlags;
             ok()
@@ -1629,7 +1752,7 @@ unsafe extern "C" fn layer_num_effects(
     let (Some(call), Some(when), Some(out)) = (
         unsafe { running() },
         unsafe { layer.cast::<When>().as_ref() },
-        unsafe { count.as_mut() },
+        unsafe { fresh(count) },
     ) else {
         return bad();
     };
@@ -1655,7 +1778,7 @@ unsafe extern "C" fn layer_effect_by_index(
     let (Some(call), Some(when), Some(out)) = (
         unsafe { running() },
         unsafe { layer.cast::<When>().as_ref() },
-        unsafe { effect.as_mut() },
+        unsafe { fresh(effect) },
     ) else {
         return bad();
     };
@@ -1683,7 +1806,7 @@ unsafe extern "C" fn new_effect_for_effect(
     effect: *mut ae::AEGP_EffectRefH,
 ) -> ae::A_Err {
     // SAFETY: `effect` is the plug-in's out handle.
-    match (effect_ref.is_null(), unsafe { effect.as_mut() }) {
+    match (effect_ref.is_null(), unsafe { fresh(effect) }) {
         (false, Some(out)) => {
             *out = effect_ref.cast();
             ok()
@@ -1753,10 +1876,10 @@ unsafe extern "C" fn effect_param(
     };
     // SAFETY: as above.
     unsafe {
-        if let Some(t) = ty.as_mut() {
+        if let Some(t) = fresh(ty) {
             *t = def.param_type;
         }
-        if let Some(v) = value.as_mut() {
+        if let Some(v) = fresh(value) {
             *v = def.u;
         }
     }
@@ -1992,8 +2115,7 @@ unsafe extern "C" fn cache_compute_and_checkout(
     receipt: *mut ae::AEGP_CCCheckoutReceiptP,
 ) -> ae::A_Err {
     // SAFETY: as in `cache_register`; `receipt` is the plug-in's out value.
-    let (Some(name), Some(out)) = (unsafe { class_name(class) }, unsafe { receipt.as_mut() })
-    else {
+    let (Some(name), Some(out)) = (unsafe { class_name(class) }, unsafe { fresh(receipt) }) else {
         return bad();
     };
     let callbacks = {
@@ -2087,8 +2209,7 @@ unsafe extern "C" fn cache_checkout_cached(
     receipt: *mut ae::AEGP_CCCheckoutReceiptP,
 ) -> ae::A_Err {
     // SAFETY: as in `cache_compute_and_checkout`.
-    let (Some(name), Some(out)) = (unsafe { class_name(class) }, unsafe { receipt.as_mut() })
-    else {
+    let (Some(name), Some(out)) = (unsafe { class_name(class) }, unsafe { fresh(receipt) }) else {
         return bad();
     };
     let callbacks = {
@@ -2125,7 +2246,7 @@ unsafe extern "C" fn cache_receipt_value(
 ) -> ae::A_Err {
     // SAFETY: receipts are `Receipt`s from `checkout`; `value` the
     // plug-in's out value.
-    match unsafe { (receipt.cast::<Receipt>().as_ref(), value.as_mut()) } {
+    match unsafe { (receipt.cast::<Receipt>().as_ref(), fresh(value)) } {
         (Some(r), Some(out)) => {
             *out = r.value as ae::AEGP_CCComputeValueRefconP;
             ok()
@@ -2234,7 +2355,7 @@ fn set(
 
 unsafe extern "C" fn application_blob3(blob: *mut ae::AEGP_PersistentBlobH) -> ae::A_Err {
     // SAFETY: `blob` is the plug-in's out handle.
-    match unsafe { blob.as_mut() } {
+    match unsafe { fresh(blob) } {
         Some(out) => {
             *out = std::ptr::from_ref(&BLOB).cast_mut().cast();
             ok()
@@ -2264,7 +2385,7 @@ unsafe extern "C" fn key_exists(
             .contains_key(&k)
     });
     // SAFETY: `exists` is the plug-in's out value.
-    match (found, unsafe { exists.as_mut() }) {
+    match (found, unsafe { fresh(exists) }) {
         (Some(f), Some(out)) => {
             *out = f as ae::A_Boolean;
             ok()
@@ -2325,7 +2446,7 @@ unsafe extern "C" fn get_string(
     // SAFETY: `actual` is null or the plug-in's out size; `buf` null or
     // `buf_size` bytes.
     unsafe {
-        if let Some(a) = actual.as_mut() {
+        if let Some(a) = fresh(actual) {
             *a = (v.len() + 1) as ae::A_u_long;
         }
         if !buf.is_null() && buf_size > 0 {
@@ -2541,7 +2662,7 @@ unsafe extern "C" fn num_keys(
     count: *mut ae::A_long,
 ) -> ae::A_Err {
     // SAFETY: `count` is the plug-in's out value.
-    match (keys(section), unsafe { count.as_mut() }) {
+    match (keys(section), unsafe { fresh(count) }) {
         (Some(keys), Some(out)) => {
             *out = keys.len() as ae::A_long;
             ok()
@@ -2716,8 +2837,7 @@ static PERSISTENT_DATA_SUITE3: std::sync::LazyLock<[Stub; STUB_SLOTS]> =
 /// AEGP_ReportInfo: what the plug-in would show the user.
 unsafe extern "C" fn report_info(_: ae::AEGP_PluginID, info: *const std::ffi::c_char) -> ae::A_Err {
     if !info.is_null() {
-        // SAFETY: plug-ins pass a C string.
-        let text = unsafe { std::ffi::CStr::from_ptr(info) }.to_string_lossy();
+        let text = crate::host::c_str(info);
         eprintln!("bae-aex-runner: the plug-in reports: {text}");
     }
     ok()
@@ -2751,7 +2871,7 @@ unsafe extern "C" fn register_with_aegp(
     id: *mut ae::AEGP_PluginID,
 ) -> ae::A_Err {
     // SAFETY: `id` is the plug-in's out value.
-    match unsafe { id.as_mut() } {
+    match unsafe { fresh(id) } {
         Some(out) => {
             *out = crate::general::number_effect(refcon as usize);
             ok()
@@ -3002,7 +3122,7 @@ unsafe extern "C" fn app_color(
     color: *mut ae::PF_App_Color,
 ) -> ae::PF_Err {
     // SAFETY: `color` is the plug-in's out value.
-    match unsafe { color.as_mut() } {
+    match unsafe { fresh(color) } {
         Some(out) => {
             *out = color_of(kind);
             ok()
@@ -3014,7 +3134,7 @@ unsafe extern "C" fn app_color(
 /// PF_GetPersonalInfo: no user name, organisation or serial number.
 unsafe extern "C" fn personal_info(info: *mut ae::PF_AppPersonalTextInfo) -> ae::PF_Err {
     // SAFETY: `info` is the plug-in's out value.
-    match unsafe { info.as_mut() } {
+    match unsafe { fresh(info) } {
         Some(out) => {
             // SAFETY: all-zero is empty text.
             *out = unsafe { std::mem::zeroed() };
@@ -3027,7 +3147,7 @@ unsafe extern "C" fn personal_info(info: *mut ae::PF_AppPersonalTextInfo) -> ae:
 /// PF_IsRenderEngine: BAE is the application, not a render engine.
 unsafe extern "C" fn is_render_engine(engine: *mut ae::PF_Boolean) -> ae::PF_Err {
     // SAFETY: `engine` is the plug-in's out value.
-    match unsafe { engine.as_mut() } {
+    match unsafe { fresh(engine) } {
         Some(out) => {
             *out = 0;
             ok()
@@ -3402,6 +3522,50 @@ mod tests {
         }
         assert_eq!(COMPUTED.load(Ordering::Relaxed), 1);
         assert_eq!(DELETED.load(Ordering::Relaxed), 1);
+    }
+
+    /// What a function refuses leaves no handle behind, whatever was there: a plug-in
+    /// that does not look at the error would go on with it.
+    #[test]
+    fn a_refused_call_gives_no_handle() {
+        const WAS: usize = 0x5555_5555_5555_5555;
+        // As large as a handle, and none.
+        let numbers = ["Time", "FpLong", "Shutter", "StreamProperties"];
+        let (stubs, mut left, mut asked) = (stubs(), Vec::new(), 0);
+        for suite in crate::suite_table::SUITES {
+            // (Its functions take the running command, never null.)
+            if suite.name == ae::kAEGPPFInterfaceSuite || !is_stubbed(suite.name) {
+                continue;
+            }
+            for &f in suite.fns {
+                let f = &crate::suite_table::FUNS[usize::from(f)];
+                let at = |o: &Out| usize::from(if cfg!(windows) { o.win } else { o.mac });
+                let handles = f.outs.iter().filter(|o| o.size == size_of::<usize>());
+                let outs: Vec<usize> = handles.map(at).filter(|at| *at < 8).collect();
+                let gives = f.name.starts_with("AEGP_Get") || f.name.starts_with("AEGP_New");
+                if !gives || outs.is_empty() || numbers.iter().any(|n| f.name.contains(n)) {
+                    continue;
+                }
+                let call = function(suite.name, suite.version, f.name);
+                if stubs.contains(&(call as *const () as usize)) {
+                    continue;
+                }
+                let (mut places, mut args) = ([WAS; 8], [0usize; 8]);
+                for at in &outs {
+                    args[*at] = &raw mut places[*at] as usize;
+                }
+                let [a, b, c, d, e, g, h, i] = args;
+                // SAFETY: a function of the suite with null for all it takes and
+                // room for what it gives.
+                let error = unsafe { call(a, b, c, d, e, g, h, i) };
+                asked += 1;
+                if error != 0 && outs.iter().any(|at| places[*at] == WAS) {
+                    left.push(format!("{} v{}", f.name, suite.version));
+                }
+            }
+        }
+        assert!(asked > 100, "{asked}");
+        assert!(left.is_empty(), "leave what was there: {left:#?}");
     }
 
     /// Discover mode: an unprovided function's output is zeroed and the
@@ -3795,6 +3959,117 @@ mod tests {
             assert_eq!(n, 2);
             assert_eq!(key_by_index(blob, section, 0, 32, name.as_mut_ptr()), ok());
             assert_eq!(std::ffi::CStr::from_ptr(name.as_ptr()), c"a number");
+        }
+    }
+
+    /// What a plug-in is told of OCIO: as After Effects 26.2.1 answers, asked with a plug-in of
+    /// our own in projects with and without it.
+    #[test]
+    fn plug_ins_are_told_what_ocio_does_in_the_project() {
+        use crate::host::World;
+        use bae_aex_host::ipc::{Depth, OcioNames};
+        type S = ae::AEGP_ColorSettingsSuite5;
+        for (slot, offset) in [
+            (11, std::mem::offset_of!(S, AEGP_IsOCIOColorManagementUsed)),
+            (12, std::mem::offset_of!(S, AEGP_GetOCIOConfigurationFile)),
+            (
+                13,
+                std::mem::offset_of!(S, AEGP_GetOCIOConfigurationFilePath),
+            ),
+            (14, std::mem::offset_of!(S, AEGPD_GetOCIOWorkingColorSpace)),
+            (15, std::mem::offset_of!(S, AEGPD_GetOCIODisplayColorSpace)),
+        ] {
+            assert_eq!(offset, slot * size_of::<usize>());
+        }
+        let file = std::env::temp_dir().join("show.ocio");
+        let own = |working: &str| OcioNames {
+            configuration: file.to_string_lossy().into_owned(),
+            file: Some(file.clone()),
+            working: working.into(),
+        };
+        let shipped = OcioNames {
+            configuration: "ACES 1.2".into(),
+            file: Some(file.clone()),
+            working: "ACES - ACEScg".into(),
+        };
+        let path = file.to_str().unwrap();
+        for (ocio, used, name, working) in [
+            (None, 0, "ACES 1.2", None),
+            (Some(shipped), 1, "ACES 1.2", Some("ACES - ACEScg")),
+            (Some(own("Scene Linear")), 1, path, Some("Scene Linear")),
+            (Some(own("")), 1, path, None),
+        ] {
+            let mut pixels = [0u8; 64];
+            let mut input = World {
+                width: 4,
+                height: 4,
+                depth: Depth::Eight,
+                origin: [0, 0],
+                pixels: &mut pixels,
+            };
+            Call::running_frame(when(), &mut input, &mut [], &[], true, |call| {
+                call.frame.as_mut().unwrap().ocio = ocio.clone();
+                let text = |handle: ae::AEGP_MemHandle| {
+                    (!handle.is_null()).then(|| {
+                        // SAFETY: a handle this got, once.
+                        let bytes = unsafe { script::taken_block(handle) };
+                        let units = bytes.chunks(2).map(|b| u16::from_ne_bytes([b[0], b[1]]));
+                        String::from_utf16(&units.collect::<Vec<_>>()).unwrap()
+                    })
+                };
+                let ended = |text: &str| Some(format!("{text}\0"));
+                let (mut on, mut handle) = (9, std::ptr::null_mut());
+                // SAFETY: out values that are there.
+                unsafe {
+                    assert_eq!(ocio_used(0, &mut on), ok());
+                    assert_eq!(on, used);
+                    assert_eq!(ocio_aware(0, &mut on), ok());
+                    assert_eq!(on, 0);
+                    assert_eq!(ocio_configuration(0, &mut handle), ok());
+                    assert_eq!(text(handle), ended(name));
+                    assert_eq!(ocio_working(0, &mut handle), ok());
+                    assert_eq!(text(handle), working.and_then(ended));
+                    // (Where After Effects is installed the shipped one is its own.)
+                    if name == path {
+                        assert_eq!(ocio_file(0, &mut handle), ok());
+                        assert_eq!(text(handle), ended(path));
+                    }
+                    let mut view = handle;
+                    assert_ne!(ocio_display(0, &mut handle, &mut view), ok());
+                    assert!(handle.is_null() && view.is_null());
+                    assert_ne!(ocio_used(0, std::ptr::null_mut()), ok());
+                }
+            });
+        }
+    }
+
+    fn when() -> When {
+        When {
+            at: FrameTime {
+                time: 0,
+                step: 1,
+                scale: 30,
+            },
+            scale: 1.0,
+            layer: LayerInfo {
+                start: 0.0,
+                in_point: 0.0,
+                out_point: 5.0,
+                stretch: 1.0,
+                draft: false,
+                pixel_aspect: 1.0,
+                duration: 5.0,
+                adjustment: false,
+                three_d: false,
+                solid: false,
+                bounds: [0.0, 0.0, 4.0, 4.0],
+                comp_background: [0.0, 0.0, 0.0],
+                to_world: Some(IDENTITY),
+                kind: LayerKind::Av,
+                id: 1,
+            },
+            linear: false,
+            asked: None,
         }
     }
 }

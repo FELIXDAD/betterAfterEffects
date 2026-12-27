@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run an ExtendScript in an After Effects of its own, without a window (macOS).
 
-    tools/ae/ae_script [--seconds 60] [--keys 36,76] <file.jsx>
+    tools/ae/ae_script [--seconds 60] [--keys 36,76] [--plug-ins <folder>] <file.jsx>
 
 It runs `aerendercore -noui` with a copy of the user's settings in a folder of its own, so the After Effects that may be
 open, its settings and its disk cache are left alone, no lock is needed, and several can run side by side. Takes 4 to 8
@@ -32,6 +32,7 @@ import time
 CORE = "/Applications/Adobe After Effects 2026/Adobe After Effects 2026.app/Contents/aerendercore.app/Contents/MacOS/aerendercore"
 SETTINGS = "Library/Preferences/Adobe/After Effects"
 KEPT = os.path.expanduser("~/Library/Caches/bae-ae-script")
+PLUG_INS = "Library/Application Support/Adobe/Common/Plug-ins/7.0/MediaCore"
 START = """(function () {
     var log = %s;
     function say(x) { var f = new File(log); f.encoding = "UTF-8"; f.open("a"); f.writeln(String(x)); f.close(); }
@@ -100,6 +101,7 @@ def main():
     options = argparse.ArgumentParser(usage=__doc__)
     options.add_argument("--seconds", type=float, default=60)
     options.add_argument("--keys", default="")
+    options.add_argument("--plug-ins", help="a folder of plug-ins this After Effects has besides the installed ones")
     options.add_argument("script")
     asked = options.parse_args()
     keys = [int(k) for k in asked.keys.split(",") if k]
@@ -115,6 +117,8 @@ def main():
             said = os.path.join(home, "said.txt")
             with open(start, "w") as f:
                 f.write(START % (json.dumps(said), json.dumps(os.path.abspath(asked.script))))
+        if asked.plug_ins:
+            shutil.copytree(asked.plug_ins, os.path.join(home, PLUG_INS), symlinks=True)
         with open(os.path.join(home, "core.log"), "w") as log:
             run = subprocess.Popen([CORE, "-noui"], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                                    start_new_session=True, env={**os.environ, "CFFIXED_USER_HOME": home})

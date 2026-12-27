@@ -10,30 +10,23 @@ use bae_model::AutoKern;
 use harfrust::{Buffer, Direction, Feature, Font, ShapeOptions, ShaperFont, Tag};
 use skrifa::raw::TableProvider;
 
-/// Whether the gap after a character of `style` is the font's. Optical kerning
-/// is AE's own: along a line the font's metrics are the nearest to it, in a
-/// column it leaves characters as wide as the em alone.
-pub(super) fn automatic(style: &TextStyle, vertical: bool) -> bool {
-    style.kerning == 0.
-        && match style.auto_kern {
-            AutoKern::Metrics => true,
-            AutoKern::Optical => !vertical,
-            AutoKern::None => false,
-        }
+/// Whether the gap after a character of `style` is the font's. (Optical kerning is AE's own:
+/// it goes by whole widths, [`super::optical`]; in a column it leaves them alone.)
+pub(super) fn automatic(style: &TextStyle) -> bool {
+    style.kerning == 0. && style.auto_kern == AutoKern::Metrics
 }
 
 /// Whether character `at`, kerned automatically itself, has its whole width
 /// for the gap before it.
-pub(super) fn is_whole(doc: &TextDocument, at: usize, vertical: bool) -> bool {
-    if !automatic(doc.style_at(at), vertical) {
+pub(super) fn is_whole(doc: &TextDocument, at: usize) -> bool {
+    if !automatic(doc.style_at(at)) {
         return false;
     }
     if at == 0 {
         return doc.first_kerning != 0.;
     }
     // A paragraph starts afresh.
-    !automatic(doc.style_at(at - 1), vertical)
-        && !matches!(doc.text.chars().nth(at - 1), Some('\n' | '\r'))
+    !automatic(doc.style_at(at - 1)) && !matches!(doc.text.chars().nth(at - 1), Some('\n' | '\r'))
 }
 
 /// What proportional metrics do to a character, in em.

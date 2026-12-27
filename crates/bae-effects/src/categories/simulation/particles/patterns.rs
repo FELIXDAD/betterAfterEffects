@@ -1,5 +1,5 @@
 //! The patterns Shatter breaks a layer by, and the pieces of a layer broken by one.
-use bae_render::model::extrude::{P, triangulate};
+use bae_render::model::area::{P, triangulate};
 use glam::{DMat2, DVec2};
 use std::collections::HashSet;
 use std::sync::OnceLock;

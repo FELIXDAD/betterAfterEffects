@@ -498,8 +498,10 @@ impl<'a> MockPass<'a> {
                 });
             if out.active {
                 out.content = self.content(layer, &kind, local, depth)?;
-                if boolean(layer, "effects_enabled", local).unwrap_or(true) {
-                    out.effects = self.effects(layer, local);
+                out.effects = self.effects(layer, local);
+                if !boolean(layer, "effects_enabled", local).unwrap_or(true) {
+                    out.effects_off = !out.effects.is_empty();
+                    out.effects.clear();
                 }
                 out.layer_styles =
                     bae_model::layer_styles::effective_styles(self.stage, layer.path())

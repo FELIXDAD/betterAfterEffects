@@ -63,6 +63,7 @@ pub(super) struct Context<'a> {
     pub comp: &'a CompInfo,
     pub start: i64,
     pub end: i64,
+    /// [`bae_ui::files::ProjectFile::named`].
     pub project: Option<&'a Path>,
 }
 
@@ -101,7 +102,12 @@ impl Context<'_> {
                         .unwrap_or(tr("Untitled Project")),
                 ),
                 "projectFolder" if i == 0 && result.is_empty() => {
-                    self.project?.parent()?.to_string_lossy().into_owned()
+                    let folder = self.project?.parent()?;
+                    // (A project without a file has a name alone.)
+                    if folder.as_os_str().is_empty() {
+                        return None;
+                    }
+                    folder.to_string_lossy().into_owned()
                 }
                 "outputModule" => sanitize(module.template.as_deref().unwrap_or_else(|| {
                     tr(om_template(module).unwrap_or_else(|| format_label(module.format)))
@@ -203,7 +209,7 @@ impl Editor {
         let project = cx
             .resources
             .get::<bae_ui::files::ProjectFile>()
-            .and_then(|p| p.get());
+            .and_then(|p| p.named());
         let context = Context {
             comp: &comp,
             start: item.start,
@@ -404,7 +410,7 @@ pub(crate) fn add(cx: &PanelContext<'_>, comp: &CompInfo, frame: Option<i64>) {
         let project = cx
             .resources
             .get::<bae_ui::files::ProjectFile>()
-            .and_then(|p| p.get());
+            .and_then(|p| p.named());
         Context {
             comp,
             start: item.start,

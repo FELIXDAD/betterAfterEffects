@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use after_effects_sys as ae;
 use bae_aex_host::ipc::{LayerRender, LayerTime};
 
-use super::{STUB_SLOTS, Stub, bad, ok, stubs_of, table};
+use super::{STUB_SLOTS, Stub, bad, fresh, ok, stubs_of, table};
 use crate::host::{
     ARGB32, ARGB64, ARGB128, OtherEffect, When, free_world, load_pixel, make_world, pixel_bytes,
     running, store_pixel, unsupported, world_format,
@@ -95,7 +95,7 @@ unsafe extern "C" fn new_from_layer(
     let (Some(call), Some(when), Some(out)) = (
         unsafe { running() },
         unsafe { layer.cast::<When>().as_ref() },
-        unsafe { out.as_mut() },
+        unsafe { fresh(out) },
     ) else {
         return bad();
     };
@@ -123,7 +123,7 @@ unsafe extern "C" fn new_from_effect<const DOWN: bool>(
 ) -> ae::A_Err {
     // SAFETY: called while the plug-in runs a command; `out` is the
     // plug-in's out value.
-    let (Some(call), Some(out)) = (unsafe { running() }, unsafe { out.as_mut() }) else {
+    let (Some(call), Some(out)) = (unsafe { running() }, unsafe { fresh(out) }) else {
         return bad();
     };
     if !DOWN
@@ -159,7 +159,7 @@ unsafe extern "C" fn duplicate(
     copy: *mut ae::AEGP_LayerRenderOptionsH,
 ) -> ae::A_Err {
     // SAFETY: an options handle; `copy` is the plug-in's out value.
-    match unsafe { (options_mut(options), copy.as_mut()) } {
+    match unsafe { (options_mut(options), fresh(copy)) } {
         (Some(o), Some(out)) => {
             new_options(*o, out);
             ok()
@@ -233,7 +233,7 @@ unsafe extern "C" fn get_downsample(
     y: *mut ae::A_short,
 ) -> ae::A_Err {
     // SAFETY: an options handle; `x` and `y` are the plug-in's out values.
-    match unsafe { (options_mut(options), x.as_mut(), y.as_mut()) } {
+    match unsafe { (options_mut(options), fresh(x), fresh(y)) } {
         (Some(o), Some(x), Some(y)) => {
             [*x, *y] = o.downsample;
             ok()
@@ -299,7 +299,7 @@ unsafe extern "C" fn render_layer(
     let (Some(call), Some(o), Some(out)) = (
         unsafe { running() },
         unsafe { options_mut(options) },
-        unsafe { receipt.as_mut() },
+        unsafe { fresh(receipt) },
     ) else {
         return bad();
     };
@@ -409,7 +409,7 @@ unsafe extern "C" fn receipt_world(
     world: *mut ae::AEGP_WorldH,
 ) -> ae::A_Err {
     // SAFETY: a receipt; `world` is the plug-in's out value.
-    match unsafe { (receipt.cast::<Receipt>().as_ref(), world.as_mut()) } {
+    match unsafe { (receipt.cast::<Receipt>().as_ref(), fresh(world)) } {
         (Some(r), Some(out)) => {
             *out = r.world;
             ok()
@@ -425,7 +425,7 @@ unsafe extern "C" fn receipt_guid(
     guid: *mut ae::AEGP_MemHandle,
 ) -> ae::A_Err {
     // SAFETY: a receipt; `guid` is the plug-in's out value.
-    let (Some(r), Some(out)) = (unsafe { (receipt.cast::<Receipt>().as_ref(), guid.as_mut()) })
+    let (Some(r), Some(out)) = (unsafe { (receipt.cast::<Receipt>().as_ref(), fresh(guid)) })
     else {
         return bad();
     };
@@ -473,7 +473,7 @@ unsafe extern "C" fn rendered_region(
     region: *mut ae::A_LRect,
 ) -> ae::A_Err {
     // SAFETY: a receipt; `region` is the plug-in's out value.
-    match unsafe { (receipt.cast::<Receipt>().as_ref(), region.as_mut()) } {
+    match unsafe { (receipt.cast::<Receipt>().as_ref(), fresh(region)) } {
         (Some(r), Some(out)) => {
             *out = r.region;
             ok()
@@ -500,7 +500,7 @@ unsafe extern "C" fn new_world(
     world: *mut ae::AEGP_WorldH,
 ) -> ae::A_Err {
     // SAFETY: `world` is the plug-in's out value.
-    let (Some(format), Some(out)) = (format_of(ty), unsafe { world.as_mut() }) else {
+    let (Some(format), Some(out)) = (format_of(ty), unsafe { fresh(world) }) else {
         return bad();
     };
     let mut w = Box::new(
@@ -529,7 +529,7 @@ unsafe extern "C" fn dispose_world(world: ae::AEGP_WorldH) -> ae::A_Err {
 /// AEGP_GetType.
 unsafe extern "C" fn get_type(world: ae::AEGP_WorldH, ty: *mut ae::AEGP_WorldType) -> ae::A_Err {
     // SAFETY: a world; `ty` is the plug-in's out value.
-    match unsafe { (world_ref(world), ty.as_mut()) } {
+    match unsafe { (world_ref(world), fresh(ty)) } {
         (Some(w), Some(out)) => {
             *out = world_type(world_format(w));
             ok()
@@ -545,7 +545,7 @@ unsafe extern "C" fn get_size(
     height: *mut ae::A_long,
 ) -> ae::A_Err {
     // SAFETY: a world; the sizes are the plug-in's out values.
-    match unsafe { (world_ref(world), width.as_mut(), height.as_mut()) } {
+    match unsafe { (world_ref(world), fresh(width), fresh(height)) } {
         (Some(w), Some(x), Some(y)) => {
             (*x, *y) = (w.width, w.height);
             ok()
@@ -560,7 +560,7 @@ unsafe extern "C" fn get_row_bytes(
     row_bytes: *mut ae::A_u_long,
 ) -> ae::A_Err {
     // SAFETY: a world; `row_bytes` is the plug-in's out value.
-    match unsafe { (world_ref(world), row_bytes.as_mut()) } {
+    match unsafe { (world_ref(world), fresh(row_bytes)) } {
         (Some(w), Some(out)) => {
             *out = w.rowbytes as ae::A_u_long;
             ok()
@@ -575,7 +575,7 @@ unsafe extern "C" fn base_addr<const FORMAT: u32>(
     base: *mut *mut std::ffi::c_void,
 ) -> ae::A_Err {
     // SAFETY: a world; `base` is the plug-in's out value.
-    match unsafe { (world_ref(world), base.as_mut()) } {
+    match unsafe { (world_ref(world), fresh(base)) } {
         (Some(w), Some(out)) if world_format(w) == FORMAT => {
             *out = w.data.cast();
             ok()
@@ -587,7 +587,7 @@ unsafe extern "C" fn base_addr<const FORMAT: u32>(
 /// AEGP_FillOutPFEffectWorld.
 unsafe extern "C" fn fill_out(world: ae::AEGP_WorldH, pf: *mut ae::PF_EffectWorld) -> ae::A_Err {
     // SAFETY: a world; `pf` is the plug-in's out value.
-    match unsafe { (world_ref(world), pf.as_mut()) } {
+    match unsafe { (world_ref(world), fresh(pf)) } {
         (Some(w), Some(out)) => {
             *out = *w;
             ok()

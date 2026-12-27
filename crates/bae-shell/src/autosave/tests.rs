@@ -496,3 +496,42 @@ fn changes_given_up_are_not_offered() {
     auto.settle(&doc);
     assert_eq!(auto.left_copy(&project), None);
 }
+
+/// A project of an older After Effects has no file of its own yet: its copies are by the
+/// old one, called after it, as they were before; so is what a crash leaves.
+#[test]
+fn a_converted_project_is_copied_beside_the_file_it_is_from() {
+    let dir = tempfile::tempdir().unwrap();
+    let film = dir.path().join("Film.aep");
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../crates/bae-interop-ae/tests/aep/ae18.aep.gz"
+    );
+    let mut bytes = Vec::new();
+    let mut packed = flate2::read::GzDecoder::new(fs::File::open(fixture).unwrap());
+    std::io::Read::read_to_end(&mut packed, &mut bytes).unwrap();
+    fs::write(&film, bytes).unwrap();
+    let mut doc = Document::new(None);
+    doc.open(&film).unwrap();
+    assert!(doc.converted().is_some() && doc.location().is_none());
+    let away = tempfile::tempdir().unwrap();
+    let mut auto = AutoSave::new(Some(away.path().to_owned()));
+    let prefs = Preferences::default();
+    let due = auto.deadline(&prefs).unwrap();
+    let copy = auto.tick(due, &prefs, &doc, None).unwrap().unwrap();
+    let folder = dir.path().join(FOLDER);
+    assert_eq!(copy, folder.join("Film.aep auto-save 1.bae"));
+    assert_eq!(fs::read_dir(away.path()).unwrap().count(), 0);
+    let mut again = Document::new(None);
+    again.open(&copy).unwrap();
+    let comps = |doc: &Document| bae_motion::query::comps(doc.stage()).len();
+    assert_eq!(comps(&again), comps(&doc));
+
+    let mut emergency = crate::emergency::Emergency::install(away.path().to_owned());
+    emergency.track(&doc, &prefs);
+    let left = bae_platform::crash::run_emergency_saves();
+    let left = left.iter().find(|o| o.name == "project").unwrap();
+    let left = left.result.clone().unwrap();
+    assert!(left.ends_with("Film.aep crash recovery.bae"), "{left}");
+    assert!(Path::new(&left).starts_with(&folder), "{left}");
+}

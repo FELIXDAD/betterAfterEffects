@@ -315,7 +315,24 @@ struct Target {
 /// (sRGB 0.5 is written as 0.2140; with no working space 0.5 to the working
 /// gamma, 0.1895). `None` when the buffers already hold the output's values.
 pub fn output_color(stage: &Stage, float: bool) -> Option<bae_color::ColorTransform> {
-    let context = bae_color::ColorContext::new(crate::input::project_working_space(stage));
+    output_color_in(stage, float, "")
+}
+
+/// [`output_color`] into the Output Color Space `chosen` of a project OCIO manages the colours
+/// of: a colour space of its configuration, or a display and view (`display/view`). Empty: the
+/// working space.
+pub fn output_color_in(
+    stage: &Stage,
+    float: bool,
+    chosen: &str,
+) -> Option<bae_color::ColorTransform> {
+    let working = crate::input::project_working_space(stage);
+    if let Some(config) = &working.ocio {
+        let config = bae_color::ocio::config(config).ok()?;
+        let to = config.into_output(&working.space.as_ref()?.name, chosen);
+        return to.filter(|t| !t.is_identity());
+    }
+    let context = bae_color::ColorContext::new(working);
     let transform = if float {
         context.linear_output_transform()
     } else {
@@ -1309,6 +1326,8 @@ pub struct ExportSettings {
     /// up from it; `None`: the comp frame number (AE's Use Comp Frame
     /// Number).
     pub start_number: Option<i64>,
+    /// Output Color Space ([`output_color_in`]); empty: the working space.
+    pub color_space: String,
     /// Encoder threads for image sequences; `None`: one per core.
     pub threads: Option<usize>,
     /// Maximum number of GPU frames awaiting readback.
@@ -1353,6 +1372,7 @@ impl ExportSettings {
             compression: None,
             bits: None,
             start_number: None,
+            color_space: String::new(),
             threads: None,
             frames_in_flight: READBACK_DEPTH,
             alpha: ExportAlpha::default(),
@@ -2737,7 +2757,8 @@ fn export_continuous(
     let mut readback = ExportReadback::new(renderer.gpu().clone(), depth);
     let float_output = job.settings.format == ExportFormat::Exr
         || (job.settings.format == ExportFormat::Tiff && job.settings.bits == Some(32));
-    readback.set_output_color(output_color(job.stage, float_output).as_ref());
+    let space = &job.settings.color_space;
+    readback.set_output_color(output_color_in(job.stage, float_output, space).as_ref());
     let mut run = Run {
         start_number: job.settings.start_number,
         readback,

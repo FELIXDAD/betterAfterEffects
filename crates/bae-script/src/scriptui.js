@@ -2,7 +2,8 @@
 // crosses the host boundary, so callbacks retain their original closures.
 (function (g) {
   "use strict";
-  var next = 0, palette = null;
+  // The palettes a script has shown, in that order, and the panel it is docked in.
+  var next = 0, windows = [], palettes = [], docked = null;
   var CONTROLS = /^(panel|tabbedpanel|tab|group|button|iconbutton|image|statictext|edittext|checkbox|radiobutton|dropdownlist|listbox|treeview|scrollbar|slider|progressbar)$/;
 
   // ---- images ----------------------------------------------------------------
@@ -111,11 +112,19 @@
       return root;
     }
   });
+  // As if the user did it: a click on a checkbox or radio button changes it first (AE 26.2.1).
   Control.prototype.notify = function (event) {
     if (!event) event = /^(button|iconbutton|checkbox|radiobutton)$/.test(this.type) ? "onClick" : "onChange";
+    if (event === "onClick" && this.type === "checkbox") this.value = !this.value;
+    else if (event === "onClick" && this.type === "radiobutton") pick(this);
+    else if (event === "onChange" && /^(button|iconbutton|checkbox|radiobutton)$/.test(this.type)) return;
     if (typeof this[event] === "function") this[event]();
     if (event === "onClick") listen(this, "click", g.ScriptUI.environment.keyboardState);
   };
+  // A radio button that is on turns the others of its group off.
+  function pick(button) {
+    button.parent.children.forEach(function (other) { if (other.type === button.type) other.value = other === button; });
+  }
   function listRoot(item) {
     while (item.type === "node") item = item.parent;
     return item;
@@ -155,6 +164,14 @@
       if (this.selection === removed) this.selection = entries[0] || null;
     }
   };
+  // Another choice in a list is told to the script, whoever made it: the user, the script itself,
+  // or the row that is gone (AE 26.2.1; no other control tells of a value the script has set).
+  var LISTS = /^(dropdownlist|listbox|treeview)$/;
+  function alike(a, b) {
+    a = [].concat(a || []);
+    b = [].concat(b || []);
+    return a.length === b.length && !a.some(function (item, i) { return item !== b[i]; });
+  }
   Object.defineProperty(Control.prototype, "selection", {
     get: function () { return this._selection; },
     set: function (v) {
@@ -163,13 +180,33 @@
       var selected = entries.filter(function (entry, i) {
         return entry.type !== "separator" && (values.indexOf(i) >= 0 || values.indexOf(entry) >= 0);
       });
+      var was = this._selection;
       this._selection = selected.length && this.properties.multiselect ? selected : selected[0] || null;
+      if (LISTS.test(this.type) && typeof this.onChange === "function" && !alike(was, this._selection)) this.onChange();
     }
   });
+  // An item of a list is its number in calculations, and its text in a sentence (AE 26.2.1).
+  function itemNumber() { return this.index; }
+  function itemText() { return this.text; }
   function addItem(owner, type, text, index) {
     var item = type === "node" ? new Control(type, owner, text) : { type: type, text: String(text), parent: owner };
-    if (type === "node") item.expanded = false;
+    if (type === "node") {
+      var expanded = false;
+      Object.defineProperty(item, "expanded", {
+        get: function () { return expanded; },
+        set: function (value) {
+          if (expanded === !!value) return;
+          expanded = !!value;
+          var tree = listRoot(owner), tell = expanded ? tree.onExpand : tree.onCollapse;
+          if (typeof tell === "function") tell.call(tree, item);
+        }
+      });
+    }
     item.subItems = [];
+    if (type !== "node") {
+      Object.defineProperty(item, "valueOf", { value: itemNumber });
+      Object.defineProperty(item, "toString", { value: itemText });
+    }
     for (var i = 1; i < owner.properties.numberOfColumns; i++) item.subItems.push({ text: "" });
     var root = listRoot(owner);
     Object.defineProperty(item, "selected", {
@@ -271,6 +308,8 @@
 
   Control.prototype.removeAll = function () {
     this.items.length = 0;
+    // (Only a dropdown tells of the choice that is gone with all its items.)
+    if (this.type !== "dropdownlist") this._selection = null;
     reindex(this);
   };
   Control.prototype.add = function (type, bounds, text, options, maximum) {
@@ -298,8 +337,184 @@
   function LayoutManager(container) { this._container = container; }
   LayoutManager.prototype.layout = function (recalculate) {
     this._container._layout = Math.max(this._container._layout || 0, recalculate ? 2 : 1);
+    arrange(this._container, recalculate ? 2 : 1);
   };
   LayoutManager.prototype.resize = function () { this.layout(false); };
+
+  // ---- sizes ----
+  // The window lays itself out when it is shown. A script that asks where something is, or how
+  // large, hears before that what AE makes of it (26.2.1 on a Mac, to a few pixels):
+  // `size`, `location`, `bounds` and `windowBounds` are undefined until the first layout.
+  function textWidth(text) {
+    var most = 0;
+    String(text).split("\n").forEach(function (line) {
+      for (var i = 0, w = 0; i < line.length; i++) {
+        var c = line.charAt(i);
+        w += c > "\u2e7f" ? 12 : /[ijl.,:;'|! ]/.test(c) ? 3 : /[ftrI()\[\]-]/.test(c) ? 4 : /[mMW%@]/.test(c) ? 11.4 : /[A-Zw]/.test(c) ? 8 : /[0-9]/.test(c) ? 7.1 : 6.4;
+      }
+      most = Math.max(most, w);
+    });
+    return Math.round(most);
+  }
+  function lines(text, width) {
+    var n = 0;
+    String(text).split("\n").forEach(function (line) {
+      var at = 0;
+      n++;
+      line.split(" ").forEach(function (word) {
+        var w = textWidth(word + " ");
+        if (at && at + w > width) { n++; at = 0; }
+        at += w;
+      });
+    });
+    return n;
+  }
+  // [width, height] of a control by itself.
+  function natural(c) {
+    var w = textWidth(c.text);
+    switch (c.type) {
+      case "button": return [Math.max(80, w + 28), 31];
+      case "iconbutton": return [37, 37];
+      case "image": return [0, 0];
+      case "checkbox": case "radiobutton": return [w + 28, 23];
+      case "edittext":
+        var chars = c.characters || c.properties.characters;
+        return c.properties.multiline ? [w + 32, 62] : [chars ? Math.round(chars * 6.4) + 22 : w ? w + 13 : 31, 27];
+      case "slider": case "progressbar": return [100, 17];
+      case "scrollbar": return [120, 16];
+      case "dropdownlist": return [Math.max(42, 33 + Math.max.apply(null, [0].concat(c.items.map(function (i) { return textWidth(i.text); })))), 27];
+      case "listbox": case "treeview":
+        return [Math.max(20, 14 + Math.max.apply(null, [0].concat(c.items.map(function (i) { return textWidth(i.text); })))), Math.max(35, 26 + 20 * c.items.length)];
+      default:
+        // Several lines are 200 wide at most, broken between words.
+        return c.properties.multiline ? [Math.min(200, w), 18 * (1 + lines(c.text, 200))] : [w, 19];
+    }
+  }
+  function edges(node) { return Array.isArray(node.margins) ? node.margins : [node.margins, node.margins, node.margins, node.margins]; }
+  function limited(node, size) {
+    return [0, 1].map(function (i) {
+      var side = i ? "height" : "width";
+      var of = function (d, or) { return d ? Number(d[i] !== undefined ? d[i] : d[side]) : or; };
+      return Math.min(Math.max(size[i], of(node.minimumSize, 0)), of(node.maximumSize, Infinity));
+    });
+  }
+  function given(node) {
+    var b = rect(node._bounds);
+    return node._size || (b ? [b[2], b[3]] : null);
+  }
+  // How large `node` wants to be. A size the script gave holds; a container's not when all are
+  // recalculated (`mode` 2).
+  function wanted(node, mode) {
+    var container = CONTAINERS.test(node.type), m = edges(node), size = [0, 0], main = node.orientation === "row" ? 0 : 1;
+    if (container) {
+      node.children.forEach(function (c, i) {
+        var s = wanted(c, mode);
+        size[1 - main] = Math.max(size[1 - main], s[1 - main]);
+        size[main] = stacked(node) ? Math.max(size[main], s[main]) : size[main] + s[main] + (i ? node.spacing : 0);
+      });
+      size = [size[0] + m[0] + m[2], size[1] + m[1] + m[3] + (node.type === "tabbedpanel" ? 34 : 0)];
+    } else size = natural(node);
+    if (container && mode === 2) node._size = null;
+    var asked = preferred(node), fixed = given(node);
+    if (asked) size = [asked[0] || size[0], asked[1] || size[1]];
+    return node._wanted = fixed && !(container && mode === 2) ? fixed.slice() : limited(node, size);
+  }
+  function stacked(node) { return node.orientation === "stack" || node.type === "tabbedpanel"; }
+  // Where a child goes on an axis (0: across, 1: down): "left", "center", "right", "fill" …
+  function side(node, child, axis) {
+    var a = child.alignment || node.alignChildren, word = Array.isArray(a) ? a[axis] : a;
+    return (axis ? /^(top|center|bottom|fill)$/ : /^(left|center|right|fill)$/).test(word) ? word : "";
+  }
+  function place(node, x, y, width, height, mode) {
+    node._box = [x, y, width, height];
+    if (!CONTAINERS.test(node.type) || mode === 1 && node.parent && node._bounds) return;
+    var m = edges(node), main = node.orientation === "row" ? 0 : 1, stack = stacked(node), at = m[main];
+    var inside = [width - m[0] - m[2], height - m[1] - m[3]], left = inside[main], filling = 0;
+    node.children.forEach(function (c, i) {
+      left -= c._wanted[main] + (i ? node.spacing : 0);
+      if (side(node, c, main) === "fill") filling++;
+    });
+    node.children.forEach(function (c) {
+      var size = c._wanted.slice(), from = [];
+      [0, 1].forEach(function (axis) {
+        var word = side(node, c, axis), row = axis === main && !stack;
+        if (word === "fill") size[axis] = Math.max(0, row ? Math.round(size[axis] + left / filling) : inside[axis]);
+        var room = inside[axis] - size[axis];
+        from[axis] = row ? at : m[axis] + (word === "center" ? Math.round(room / 2) : /right|bottom/.test(word) ? room : 0);
+      });
+      place(c, from[0], from[1], size[0], size[1], mode);
+      if (!stack) at += size[main] + node.spacing;
+    });
+  }
+  function arrange(node, mode) {
+    var size = wanted(node, mode), b = rect(node._bounds) || node._box || [0, 0];
+    if (mode === 1 && b.length === 4) size = [b[2], b[3]];
+    place(node, b[0], b[1], size[0], size[1], mode);
+  }
+  // `size`, `location` and `bounds`: numbers by name and by place, which change the control when
+  // they are set.
+  var NAMES = { size: ["width", "height"], location: ["x", "y"], bounds: ["left", "top", "right", "bottom", "x", "y", "width", "height"] };
+  function boxOf(c) { return c._box || rect(c._bounds) || (c._size ? [undefined, undefined].concat(c._size) : null); }
+  function move(c, name, v) {
+    var b = (boxOf(c) || [0, 0, 0, 0]).map(function (n) { return n || 0; });
+    v = Number(v);
+    if (name === "x" || name === "y") b[name === "x" ? 0 : 1] = v;
+    else if (name === "width" || name === "height") b[name === "width" ? 2 : 3] = v;
+    else if (name === "right" || name === "bottom") b[name === "right" ? 2 : 3] = v - b[name === "right" ? 0 : 1];
+    else {
+      var i = name === "left" ? 0 : 1;
+      b[i + 2] += b[i] - v;
+      b[i] = v;
+    }
+    if (c._box) c._box = b;
+    if (/x|y|left|top/.test(name) && !c._bounds) return;
+    if (c._bounds) c._bounds = [b[0], b[1], b[0] + b[2], b[1] + b[3]];
+    else c._size = [b[2], b[3]];
+  }
+  Object.keys(NAMES).forEach(function (what) {
+    var names = NAMES[what], count = what === "bounds" ? 4 : 2;
+    Object.defineProperty(Control.prototype, what, {
+      configurable: true,
+      get: function () {
+        var c = this, b = boxOf(c), o = {};
+        if (!b || b[what === "size" ? 2 : 0] === undefined) return undefined;
+        function read(name) {
+          var b = boxOf(c), i = { x: 0, y: 1, left: 0, top: 1, width: 2, height: 3 }[name];
+          return i !== undefined ? b[i] : name === "right" ? b[0] + b[2] : b[1] + b[3];
+        }
+        names.forEach(function (name, i) {
+          var d = { get: function () { return read(name); }, set: function (v) { move(c, name, v); } };
+          Object.defineProperty(o, name, d);
+          if (i < count) Object.defineProperty(o, i, d);
+        });
+        Object.defineProperty(o, "length", { value: count });
+        Object.defineProperty(o, "toString", { value: function () { return names.slice(0, count).map(read).join(","); } });
+        return o;
+      },
+      set: function (v) {
+        if (what === "bounds") {
+          this._bounds = v;
+          var b = rect(v);
+          if (this._box && b) this._box = b;
+          return;
+        }
+        for (var i = 0; v && i < 2; i++) move(this, names[i], v[i] !== undefined ? v[i] : v[names[i]]);
+      }
+    });
+  });
+  // In the window's own coordinates.
+  Object.defineProperty(Control.prototype, "windowBounds", {
+    configurable: true,
+    get: function () {
+      var b = boxOf(this) || [0, 0, 0, 0], x = 0, y = 0;
+      for (var c = this; c.parent; c = c.parent) {
+        var at = boxOf(c) || [0, 0];
+        x += at[0] || 0;
+        y += at[1] || 0;
+      }
+      return { left: x, top: y, right: x + b[2], bottom: y + b[3], x: x, y: y, width: b[2], height: b[3] };
+    }
+  });
   function Panel(text, parent, options) { Control.call(this, "panel", parent || null, text, options); }
   Panel.prototype = Object.create(Control.prototype);
   Panel.prototype.constructor = Panel;
@@ -308,6 +523,7 @@
     Control.call(this, type, null, title, options);
     if (bounds) this.bounds = bounds;
     if (!/^(dialog|palette|window)$/.test(this.type)) throw new Error("unknown ScriptUI window type");
+    windows.push(this);
   }
   Window.prototype = Object.create(Control.prototype);
   Window.prototype.constructor = Window;
@@ -338,7 +554,7 @@
   function snapshot(node, nodes, mode) {
     nodes[node.id] = node;
     mode = Math.max(mode, node._layout || 0);
-    var box = rect(node.bounds), container = CONTAINERS.test(node.type);
+    var box = rect(node._bounds), container = CONTAINERS.test(node.type);
     var flow = container && (mode === 2 || mode === 1 && (!box || !node.parent));
     var margins = Array.isArray(node.margins) ? node.margins : Array(4).fill(node.margins);
     var listeners = node._listeners || {}, gr = node._graphics;
@@ -363,14 +579,14 @@
       multiline: !!props.multiline, readonly: !!props.readonly, password: !!props.noecho,
       translate: !!node._translate,
       icon: imageStates(node.image), tip: String(node.helpTip || ""),
-      size: preferred(node) || (box && !(flow && mode === 2) ? [box[2], box[3]] : null),
+      size: node._size || preferred(node) || (box && !(flow && mode === 2) ? [box[2], box[3]] : null),
       at: box && [box[0], box[1]], flow: flow,
       border: node.type === "panel" && !!node.parent && props.borderStyle !== "none",
       justify: node.justify || props.justify || null, characters: node.characters || props.characters || null,
       flat: props.style === "toolbutton", toggle: !!props.toggle,
       background: gr ? solid(gr.backgroundColor) : null, foreground: gr ? solid(gr.foregroundColor) : null,
       hover: !!((listeners.mouseover && listeners.mouseover.length) || (listeners.mouseout && listeners.mouseout.length)),
-      children: node.children.filter(function (c) { return c.visible && (tabs ? c === node.selection : flow || rect(c.bounds)); })
+      children: node.children.filter(function (c) { return c.visible && (tabs ? c === node.selection : flow || rect(c._bounds)); })
         .map(function (c) { return snapshot(c, nodes, flow ? mode : 0); })
     };
   }
@@ -393,21 +609,30 @@
     var line = typeof e.line === "number" ? [null, e.line] : /script:(\d+)/.exec(e.stack || "");
     return (e.name || "Error") + (line ? " at line " + line[1] : "") + ": " + e.message;
   }
-  // `error`: one to tell with the window.
+  // Waits for what the user does with `root` and the other windows there are: until a dialog is
+  // closed, else until the last palette is. `error`: one to tell with the window.
   function interact(root, error) {
     if (typeof __uiWait !== "function") throw new Error("ScriptUI needs an interactive script host");
+    var dialog = root.type === "dialog";
+    function open() {
+      palettes = palettes.filter(function (w) { return w.visible; });
+      if (!root.visible && !dialog && palettes.length) root = palettes[0];
+      return root.visible;
+    }
     root.visible = true;
     if (error === undefined) error = null;
-    while (root.visible) {
+    while (open()) {
       var nodes = {}, tree = snapshot(root, nodes, 0);
+      var others = palettes.concat(docked && docked.visible ? [docked] : []).filter(function (w) { return w !== root; });
+      if (others.length) tree.others = others.map(function (w) { return snapshot(w, nodes, 0); });
       tree.images = newImages();
       // A callback error is reported for that event; the window stays usable, as in AE.
       if (error !== null) { tree.error = error; error = null; }
       var event = JSON.parse(__uiWait(JSON.stringify(tree)));
-      if (event.close) { root.close(2); continue; }
+      if (event.close) { (nodes[event.id] || root).close(2); continue; }
       if (event.task !== undefined) {
         try { (0, eval)(event.task); } catch (e) {
-          if (!root.visible) throw e;
+          if (!open()) throw e;
           error = describe(e);
         }
         continue;
@@ -419,7 +644,7 @@
       if (!c || !c.enabled) continue;
       if (event.kind === "mouseover" || event.kind === "mouseout") {
         try { listen(c, event.kind, g.ScriptUI.environment.keyboardState); } catch (e) {
-          if (!root.visible) throw e;
+          if (!open()) throw e;
           error = describe(e);
         }
         continue;
@@ -432,32 +657,30 @@
         else if (event.kind === "onChange" && !c._edited) continue;
         else c._edited = false;
       }
-      else if (c.type === "treeview" && (event.kind === "onExpand" || event.kind === "onCollapse")) {
-        var branch = rows(c, true)[event.value];
-        branch.expanded = event.kind === "onExpand";
-      }
-      else if (c.type === "listbox" || c.type === "treeview") choose(c, event.value, keys);
-      else if (c.type === "dropdownlist" || c.type === "tabbedpanel") c.selection = event.value;
+      else if (c.type === "tabbedpanel") c.selection = event.value;
       else if (c.type === "checkbox" || c.type === "radiobutton" || c.type === "slider" || c.type === "scrollbar") c.value = event.value;
-      if (c.type === "radiobutton" && c.value)
-        c.parent.children.forEach(function (other) { if (other !== c && other.type === c.type) other.value = false; });
+      if (c.type === "radiobutton" && c.value) pick(c);
       var fn = c[event.kind];
+      // (The choice, or the branch, itself tells the script.)
+      if (event.kind === "onExpand" || event.kind === "onCollapse") {
+        fn = function () { rows(c, true)[event.value].expanded = event.kind === "onExpand"; };
+      }
+      if (event.kind === "onChange" && LISTS.test(c.type)) {
+        fn = function () { if (c.type === "dropdownlist") c.selection = event.value; else choose(c, event.value, keys); };
+      }
       var clicks = event.kind === "onClick" && c._listeners && c._listeners.click && c._listeners.click.length;
       if (typeof fn === "function" || clicks) {
         try {
-          if (typeof fn === "function") {
-            if (event.kind === "onExpand" || event.kind === "onCollapse") fn.call(c, branch);
-            else fn.call(c);
-          }
+          if (typeof fn === "function") fn.call(c);
           if (clicks) listen(c, "click", g.ScriptUI.environment.keyboardState);
         } catch (e) {
-          if (!root.visible) throw e;
+          if (!open()) throw e;
           error = describe(e);
         }
       }
       else if (event.kind === "onClick" && c.type === "button") {
         var name = (c.name || c.text).toLowerCase();
-        if (name === "ok" || name === "cancel") root.close(name === "ok" ? 1 : 2);
+        if (name === "ok" || name === "cancel") c.window.close(name === "ok" ? 1 : 2);
       }
     }
     return root._result;
@@ -470,8 +693,14 @@
     this.layout.layout(false);
     if (typeof this.onShow === "function") this.onShow();
     if (this.type === "dialog") return interact(this);
-    palette = this;
+    if (palettes.indexOf(this) < 0) palettes.push(this);
     this.visible = true;
+  };
+  Control.prototype.show = function () { this.visible = true; };
+  Control.prototype.hide = function () { this.visible = false; };
+  // The window of that type and title the script has made, open or not (AE 26.2.1).
+  Window.find = function (type, title) {
+    return windows.filter(function (w) { return w.type === type && w.text === String(title); })[0] || null;
   };
   g.Window = Window;
   g.Panel = Panel;
@@ -498,7 +727,8 @@
   // The script has ended, with `error` (or null). False: there is no window and no
   // task, so nobody has told the error.
   g.__finishUI = function (panel, error) {
-    var root = panel && panel.children.length ? panel : palette && palette.visible ? palette : null;
+    docked = panel && panel.children.length ? panel : null;
+    var root = docked || palettes.filter(function (w) { return w.visible; })[0] || null;
     if (!root && !g.__tasksLeft()) return false;
     if (root) { interact(root, error); error = null; }
     runTasks(error);

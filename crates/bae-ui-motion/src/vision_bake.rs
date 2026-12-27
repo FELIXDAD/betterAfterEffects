@@ -474,6 +474,7 @@ pub(super) fn start(
     std::thread::Builder::new()
         .name("vision-bake".into())
         .spawn(move || {
+            let _working = bae_platform::background::Working::begin();
             // A freeze blocks the window behind its progress box, so it gets
             // the fast cores; a fill runs while the user works on.
             if !matches!(mode, Mode::Freeze(_)) {

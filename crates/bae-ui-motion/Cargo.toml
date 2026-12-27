@@ -28,6 +28,7 @@ bae-aex.workspace = true
 bae-model.workspace = true
 bae-anim.workspace = true
 bae-motion.workspace = true
+bae-track.workspace = true
 # File > Dependencies > Collect Files (scan and copy of the project's files).
 bae-package.workspace = true
 bae-script.workspace = true

@@ -104,17 +104,19 @@ impl Registering {
         let entries = entries
             .into_iter()
             .map(|(names, load)| (names, move |_| load()));
-        self.run_paced(entries, 1, |_| false);
+        self.run_paced(entries, 1, || 1, |_| false);
     }
 
-    /// [`Self::run`] on `workers` threads, this one among them. A job is told
+    /// [`Self::run`] on up to `most` threads, this one among them, as many of them as `workers`
+    /// says at a time (one at least): one that waits for the user is to hold up nobody. A job is told
     /// whether somebody waits for it (a project reader, or
     /// [`PendingRegistrations::first`]); others are not started while
     /// `held_back` says so of their place in `entries`.
     pub fn run_paced<F>(
         self,
         entries: impl IntoIterator<Item = (Vec<String>, F)>,
-        workers: usize,
+        most: usize,
+        workers: impl Fn() -> usize + Sync,
         held_back: impl Fn(usize) -> bool + Sync,
     ) where
         F: FnOnce(bool) + Send + 'static,
@@ -136,8 +138,15 @@ impl Registering {
         let index = Arc::new(index);
         let _ = self.pending.0.index.set(Arc::downgrade(&index));
         let next = AtomicUsize::new(0);
-        let work = || {
+        let work = |own: usize| {
             loop {
+                if own > 0 && own >= workers() {
+                    if next.load(Ordering::Relaxed) >= jobs.len() {
+                        return;
+                    }
+                    std::thread::sleep(LOOK_AGAIN);
+                    continue;
+                }
                 if let Some(job) = self.pending.next_wanted(&index) {
                     job.run(true);
                     continue;
@@ -157,16 +166,17 @@ impl Registering {
             }
         };
         std::thread::scope(|scope| {
-            for _ in 1..workers {
+            let work = &work;
+            for own in 1..most {
                 let spawned = std::thread::Builder::new()
                     .name("bae-register".into())
-                    .spawn_scoped(scope, work);
+                    .spawn_scoped(scope, move || work(own));
                 if spawned.is_err() {
                     // This thread does it all.
                     break;
                 }
             }
-            work();
+            work(0);
         });
     }
 }
@@ -267,7 +277,12 @@ mod tests {
                 })
             });
             // The first place is not worth holding back.
-            scanner.run_paced(entries, 2, move |at| at > 0 && held.load(Ordering::Relaxed));
+            scanner.run_paced(
+                entries,
+                2,
+                || 2,
+                move |at| at > 0 && held.load(Ordering::Relaxed),
+            );
         });
         let next = || runs.recv_timeout(Duration::from_secs(5)).unwrap();
         let mut early = [next(), next(), next()];
@@ -281,6 +296,36 @@ mod tests {
         assert_eq!(next(), ("a", false));
         worker.join().unwrap();
         assert!(runs.recv().is_err(), "each once");
+    }
+
+    /// One that waits for the user takes no place from the others: "asks" ends only once "next"
+    /// has run, which needs a second thread.
+    #[test]
+    fn more_threads_run_while_one_waits() {
+        let (_, scanner) = PendingRegistrations::start();
+        let (waiting, answered) = (AtomicUsize::new(0), std::sync::Barrier::new(2));
+        let state = Arc::new((waiting, answered));
+        let (asks, next, workers) = (state.clone(), state.clone(), state.clone());
+        type Job = Box<dyn FnOnce(bool) + Send>;
+        let entries: Vec<(Vec<String>, Job)> = vec![
+            (
+                vec!["asks".into()],
+                Box::new(move |_| {
+                    asks.0.store(1, Ordering::Relaxed);
+                    asks.1.wait();
+                    asks.0.store(0, Ordering::Relaxed);
+                }),
+            ),
+            (
+                vec!["next".into()],
+                Box::new(move |_| {
+                    assert_eq!(next.0.load(Ordering::Relaxed), 1, "one at a time before");
+                    next.1.wait();
+                }),
+            ),
+        ];
+        let workers = move || 1 + workers.0.load(Ordering::Relaxed);
+        scanner.run_paced(entries, 2, workers, |_| false);
     }
 
     #[test]

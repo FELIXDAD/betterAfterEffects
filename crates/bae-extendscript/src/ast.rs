@@ -26,6 +26,8 @@ pub struct Script {
     pub directives: Vec<Directive>,
     /// The `.jsx` text (its functions' `toString`); none for JSXBIN.
     pub source: Option<Arc<str>>,
+    /// The file it is in (`$.fileName`); none for eval code.
+    pub file: Option<Arc<str>>,
     /// BAE's own host code: its lookups also reach the host library.
     pub host: bool,
     /// Nested deeply, or with a long chain of operators: compiling, copying

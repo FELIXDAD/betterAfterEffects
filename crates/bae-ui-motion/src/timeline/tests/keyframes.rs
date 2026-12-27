@@ -862,3 +862,93 @@ fn alt_click_two_keyframes_reports_the_duration_between_them() {
     assert_eq!(layers, s.selected_layers);
     assert_eq!(note, "Duration between keyframes:\n0:00:02:00");
 }
+
+/// Sound turned into keyframes has one for every frame (#2542). Drawn each as a
+/// widget they took the panel 90 ms a frame; now those that would cover each
+/// other are drawn once, and only those near the pointer answer to it. Which
+/// ones a click, a box or a menu gets stays the same.
+#[test]
+fn a_keyframe_every_frame_stays_fast_and_selectable() {
+    let mut h = H::new();
+    // 3 minutes at 60 fps.
+    h.comp = path(
+        &h.run(
+            "comp.create",
+            json!({"width": 640, "height": 360, "fps": 60, "duration": Time::from_seconds(180.0)}),
+        )["path"],
+    );
+    let comp = h.comp.clone();
+    h.layer = path(&h.run("layer.create", json!({"comp": comp, "kind": "solid"}))["path"]);
+    h.session().lock().open_comp(&comp);
+    let layer = h.layer.clone();
+    let at = |i: i64| Time(Time::FLICKS_PER_SECOND / 60 * i);
+    let mut spec = bae_model::AttrSpec::default();
+    for i in 0..10_800 {
+        let value = Value::Float((i % 90) as f64);
+        spec.keyframes
+            .insert(at(i), bae_model::Keyframe::linear(value));
+    }
+    let author = h.author.clone();
+    h.stage
+        .transact(&author, "keys", |tx| {
+            tx.apply(bae_model::Op::SetAttr {
+                path: layer.clone(),
+                attr: ROT.into(),
+                spec: Some(spec),
+            })
+        })
+        .unwrap();
+    assert_eq!(h.spec(ROT).keyframes.len(), 10_800);
+    let mut tl = h.bars();
+    let drawn = tl.last_keys.clone();
+    assert!((300..2_000).contains(&drawn.len()), "{} drawn", drawn.len());
+    let gaps = drawn.windows(2).map(|k| k[1].1.x - k[0].1.x);
+    assert!(gaps.clone().fold(0.0, f32::max) < 2.0, "without a gap");
+    assert!(gaps.fold(9.0, f32::min) >= 1.0);
+
+    // A click selects the one under the pointer.
+    let (key, place) = drawn[drawn.len() / 2].clone();
+    h.click(&mut tl, place, Modifiers::NONE);
+    assert_eq!(h.session().lock().selected_keys, [key]);
+    // Its menu stays when the pointer is in it, away from the keyframe.
+    h.frame(&mut tl, vec![Event::PointerMoved(place)], Modifiers::NONE);
+    for pressed in [true, false] {
+        let event = Event::PointerButton {
+            pos: place,
+            button: PointerButton::Secondary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        h.frame(&mut tl, vec![event], Modifiers::NONE);
+    }
+    for _ in 0..3 {
+        let away = place + vec2(60.0, 80.0);
+        h.frame(&mut tl, vec![Event::PointerMoved(away)], Modifiers::NONE);
+        assert!(egui::Popup::is_any_open(&h.ctx), "the menu is open");
+    }
+    h.frame(&mut tl, vec![press(egui::Key::Escape)], Modifiers::NONE);
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+
+    // A box selects every keyframe it covers, also those drawn as one.
+    let (from, to) = (drawn[100].1, drawn[200].1);
+    let up = vec2(0.0, 40.0);
+    h.drag(&mut tl, from + up, to - vec2(0.0, 2.0), Modifiers::NONE);
+    let selected = h.session().lock().selected_keys.len() as f32;
+    let share = (to.x - from.x) / (drawn[drawn.len() - 1].1.x - drawn[0].1.x);
+    assert!(
+        (selected / (10_800.0 * share) - 1.0).abs() < 0.15,
+        "{selected} selected"
+    );
+    // All selected, the panel is as fast: each look for a keyframe among the
+    // selected ones went through them all.
+    let all: Vec<KeyRef> = (0..10_800)
+        .map(|i| KeyRef::new(layer.clone(), ROT, at(i)))
+        .collect();
+    h.session().lock().selected_keys = all;
+    let start = std::time::Instant::now();
+    for _ in 0..5 {
+        h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    }
+    let each = start.elapsed() / 5;
+    assert!(each.as_millis() < 250, "{each:?} a frame");
+}

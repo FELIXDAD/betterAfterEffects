@@ -609,6 +609,8 @@ function __key(k, index) {
   k.index = index;
   Object.defineProperty(k, "toString", { value: function () { return String(this.value); } });
   Object.defineProperty(k, "__isKey", { value: true });
+  // `key(1)[0]` is of its value, as the property's own (AE).
+  for (var i = 0; i < 4; i++) Object.defineProperty(k, i, { get: __component(i) });
   return k;
 }
 // A property that does not animate: its value at every time.
@@ -617,6 +619,8 @@ function __fixed(v) {
   Object.defineProperty(p, "value", { value: v });
   p.valueAtTime = function () { return v; };
   p.__keys = function () { return []; };
+  p.__count = function () { return 0; };
+  p.__nearest = function () { return -1; };
   return p;
 }
 function Property(c, l, p, a) { this.__c = c; this.__l = l; this.__p = p; this.__a = a; }
@@ -639,25 +643,25 @@ Property.prototype = {
   get velocity() { return this.velocityAtTime(__now); },
   speedAtTime: function (t) { return length(this.velocityAtTime(t)); },
   get speed() { return this.speedAtTime(__now); },
-  get numKeys() { return this.__keys().length; },
+  get numKeys() { return this.__count(); },
+  __count: function () { return __h.keyCount(this.__c, this.__l, this.__p, this.__a); },
+  __nearest: function (t) { return __h.nearestKey(this.__c, this.__l, this.__p, this.__a, t); },
+  __one: function (i) { return __key(__h.oneKey(this.__c, this.__l, this.__p, this.__a, i), i + 1); },
+  // All of them, for what goes through them.
   __keys: function () {
     return __h.keys(this.__c, this.__l, this.__p, this.__a);
   },
   key: function (i) {
     i = __val(i);
     if (typeof i !== "number") throw new Error("couldn\u2019t turn result into numeric value");
-    var ks = this.__keys();
-    if (!Number.isInteger(i) || i < 1 || i > ks.length) throw new Error("This property has no keyframe number " + i);
-    return __key(ks[i - 1], i);
+    if (!Number.isInteger(i) || i < 1 || i > this.__count()) throw new Error("This property has no keyframe number " + i);
+    return this.__one(i - 1);
   },
   nearestKey: function (t) {
-    var ks = this.__keys(), best = -1, bd = Infinity;
-    for (var i = 0; i < ks.length; i++) {
-      var d = Math.abs(ks[i].time - t);
-      if (d < bd) { bd = d; best = i; }
-    }
-    if (best < 0) throw new Error("This property has no keyframes");
-    return __key(ks[best], best + 1);
+    // (A property, `effect("A")("Slider")`, counts as its number.)
+    var i = this.__nearest(t - 0);
+    if (i < 0) throw new Error("This property has no keyframes");
+    return this.__one(i);
   },
   wiggle: function (freq, amp, octaves, ampMult, t) {
     if (octaves === undefined) octaves = 1;
@@ -1274,12 +1278,17 @@ TextStyle.prototype = {
 });
 
 // `transform.position[0]` and `.length` read the value, as in AE: getters on
-// the prototype (a Proxy would trap every method and field access).
+// the prototype (a Proxy would trap every method and field access). A number has one
+// component: `transform.rotation[0]`, `effect("Speed")("Slider")[0]` (AE 26.2.1).
+function __component(i) {
+  return function () {
+    var v = this.value;
+    if (__isArr(v) || typeof v === "string") return v[i];
+    return i === 0 && (typeof v === "number" || typeof v === "boolean") ? v : undefined;
+  };
+}
 (function () {
-  function index(i) {
-    return function () { var v = this.value; return __isArr(v) || typeof v === "string" ? v[i] : undefined; };
-  }
-  for (var i = 0; i < 16; i++) Object.defineProperty(Property.prototype, String(i), { get: index(i) });
+  for (var i = 0; i < 16; i++) Object.defineProperty(Property.prototype, String(i), { get: __component(i) });
   Object.defineProperty(Property.prototype, "length", {
     get: function () { var v = this.value; return __isArr(v) || typeof v === "string" ? v.length : 1; },
   });

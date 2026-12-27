@@ -35,7 +35,7 @@ pub fn param_id(attr: &str) -> Option<u32> {
 /// The id of the source menu (Source, Masks, Effects & Masks: 1, 2, 3) of
 /// layer parameter `layer_id`. AE keeps it with the layer, not as a parameter.
 pub const fn layer_stage_id(layer_id: u32) -> u32 {
-    0x10000 + layer_id
+    layer_id.wrapping_add(0x10000)
 }
 
 /// Attribute of an effect instance naming the mask of its layer it is

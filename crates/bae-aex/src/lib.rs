@@ -16,6 +16,8 @@ mod several;
 mod sound;
 mod tree;
 
+pub use bae_aex_host::windows;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -269,6 +271,7 @@ pub fn load_installed(app: &mut bae_app::App, wait: bool) {
         register();
         return;
     }
+    bae_aex_host::windows::watch(bae_gpu::warm_up::request_redraw);
     pending.publish();
     app.insert_resource(pending);
     if let Err(e) = std::thread::Builder::new()
@@ -288,7 +291,7 @@ impl bae_gpu::warm_up::WarmUp for FrameWarmUp {
     }
 
     fn run(&self, gpu: &Arc<bae_gpu::GpuContext>) -> Result<(), String> {
-        gpu_frame::FramePasses::get(gpu);
+        gpu_frame::FramePasses::get(gpu).warm_up(gpu);
         gpu_frame::direct_frames(gpu);
         Ok(())
     }

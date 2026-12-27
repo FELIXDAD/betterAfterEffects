@@ -19,7 +19,7 @@ use bae_aex_host::ipc::{LayerDetail, LayerKind, LayerStream, StreamKind};
 use super::dynamic;
 use super::masks::{free_outline, mask, new_outline};
 use super::script::utf16_handle;
-use super::{STUB_SLOTS, Stub, bad, by_name, is_now, layer_seconds, ok, own_effect};
+use super::{STUB_SLOTS, Stub, bad, by_name, fresh, is_now, layer_seconds, ok, own_effect};
 use crate::host::tree::TreeEntry;
 use crate::host::{FrameCall, When, running};
 
@@ -659,7 +659,7 @@ unsafe extern "C" fn is_legal(
     // SAFETY: called in a command or idle hook; the plug-in's handle and
     // out value.
     let (frame, Some(id), Some(out)) = (unsafe { frame() }, unsafe { layer_id(layer) }, unsafe {
-        legal.as_mut()
+        fresh(legal)
     }) else {
         return bad();
     };
@@ -677,7 +677,7 @@ unsafe extern "C" fn can_vary(h: ae::AEGP_StreamRefH, out: *mut ae::A_Boolean) -
     // SAFETY: called in a command or idle hook; the plug-in's handle and
     // out value.
     let (frame, Some(s), Some(out)) = (unsafe { frame() }, unsafe { stream(h) }, unsafe {
-        out.as_mut()
+        fresh(out)
     }) else {
         return bad();
     };
@@ -705,7 +705,7 @@ unsafe extern "C" fn interpolations(
     // SAFETY: called in a command or idle hook; the plug-in's handle and
     // out value.
     let (frame, Some(s), Some(out)) = (unsafe { frame() }, unsafe { stream(h) }, unsafe {
-        out.as_mut()
+        fresh(out)
     }) else {
         return bad();
     };
@@ -752,7 +752,7 @@ unsafe extern "C" fn new_layer_stream(
     // SAFETY: called in a command or idle hook; the plug-in's handle and
     // out value.
     let (frame, Some(id), Some(out)) = (unsafe { frame() }, unsafe { layer_id(layer) }, unsafe {
-        out.as_mut()
+        fresh(out)
     }) else {
         return bad();
     };
@@ -798,7 +798,7 @@ unsafe extern "C" fn effect_streams(
         let node = frame.and_then(|f| of_effect(f, layer, place));
         let n = node.map(dynamic::parameter_count);
         // SAFETY: the plug-in's out value.
-        return match (n, unsafe { count.as_mut() }) {
+        return match (n, unsafe { fresh(count) }) {
             (Some(n), Some(out)) => {
                 *out = n as ae::A_long;
                 ok()
@@ -810,7 +810,7 @@ unsafe extern "C" fn effect_streams(
     match unsafe {
         (
             own_effect(effect).and_then(|c| c.frame.as_ref()),
-            count.as_mut(),
+            fresh(count),
         )
     } {
         (Some(frame), Some(out)) => {
@@ -831,7 +831,7 @@ unsafe extern "C" fn effect_stream(
     // SAFETY: as in `effect_streams`.
     if let Some((layer, place)) = unsafe { super::another_effect(effect) } {
         // SAFETY: as above.
-        let (Some(frame), Some(out)) = (unsafe { frame() }, unsafe { out.as_mut() }) else {
+        let (Some(frame), Some(out)) = (unsafe { frame() }, unsafe { fresh(out) }) else {
             return bad();
         };
         if of_effect(frame, layer, place).is_none() {
@@ -851,7 +851,7 @@ unsafe extern "C" fn effect_stream(
     match unsafe {
         (
             own_effect(effect).and_then(|c| c.frame.as_ref()),
-            out.as_mut(),
+            fresh(out),
         )
     } {
         (Some(frame), Some(out)) if (1..frame.defs.len() as ae::PF_ParamIndex).contains(&index) => {
@@ -872,7 +872,7 @@ unsafe extern "C" fn new_mask_stream(
     out: *mut ae::AEGP_StreamRefH,
 ) -> ae::A_Err {
     // SAFETY: the plug-in's mask handle and out value, in a command.
-    match unsafe { (mask(m), out.as_mut()) } {
+    match unsafe { (mask(m), fresh(out)) } {
         (Some((index, _)), Some(out)) if (OUTLINE..=MASK_EXPANSION).contains(&(which as i32)) => {
             *out = new_stream(StreamRef::Mask {
                 index,
@@ -965,7 +965,7 @@ unsafe extern "C" fn stream_name(
     // SAFETY: called in a command or idle hook; the plug-in's handle and
     // out value.
     let (frame, Some(s), Some(out)) = (unsafe { frame() }, unsafe { stream(h) }, unsafe {
-        out.as_mut()
+        fresh(out)
     }) else {
         return bad();
     };
@@ -1021,12 +1021,10 @@ unsafe extern "C" fn units_text(
         } => "%",
         StreamRef::Mask { .. } => "",
     };
-    let bytes = text.as_bytes();
+    let room = ae::AEGP_MAX_STREAM_UNITS_SIZE as usize;
+    let bytes = crate::host::platform_text_in(text, room);
     // SAFETY: the plug-in's buffer holds AEGP_MAX_STREAM_UNITS_SIZE + 1 bytes.
-    unsafe {
-        std::ptr::copy_nonoverlapping(bytes.as_ptr(), units.cast::<u8>(), bytes.len());
-        *units.add(bytes.len()) = 0;
-    }
+    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), units.cast(), bytes.len()) };
     ok()
 }
 
@@ -1124,7 +1122,7 @@ unsafe extern "C" fn is_timevarying(h: ae::AEGP_StreamRefH, out: *mut ae::A_Bool
     // SAFETY: called in a command or idle hook; the plug-in's handle and
     // out value.
     let (frame, Some(s), Some(out)) = (unsafe { frame() }, unsafe { stream(h) }, unsafe {
-        out.as_mut()
+        fresh(out)
     }) else {
         return bad();
     };
@@ -1182,7 +1180,7 @@ unsafe extern "C" fn stream_type(
     // SAFETY: called in a command or idle hook; the plug-in's handle and
     // out value.
     let (frame, Some(s), Some(out)) = (unsafe { frame() }, unsafe { stream(h) }, unsafe {
-        out.as_mut()
+        fresh(out)
     }) else {
         return bad();
     };
@@ -1384,7 +1382,7 @@ unsafe extern "C" fn expression_state(
     // SAFETY: called in a command or idle hook; the plug-in's handle and
     // out value.
     let (frame, Some(s), Some(out)) = (unsafe { frame() }, unsafe { stream(h) }, unsafe {
-        enabled.as_mut()
+        fresh(enabled)
     }) else {
         return bad();
     };
@@ -1433,7 +1431,7 @@ unsafe extern "C" fn get_expression(
     // SAFETY: called in a command or idle hook; the plug-in's handle and
     // out value.
     let (frame, Some(s), Some(out)) = (unsafe { frame() }, unsafe { stream(h) }, unsafe {
-        out.as_mut()
+        fresh(out)
     }) else {
         return bad();
     };
@@ -1544,7 +1542,7 @@ unsafe extern "C" fn duplicate(
     out: *mut ae::AEGP_StreamRefH,
 ) -> ae::A_Err {
     // SAFETY: the plug-in's handle and out value.
-    match unsafe { (stream(h), out.as_mut()) } {
+    match unsafe { (stream(h), fresh(out)) } {
         (Some(s), Some(out)) => {
             *out = new_stream(s);
             ok()
@@ -1556,7 +1554,7 @@ unsafe extern "C" fn duplicate(
 /// AEGP_GetUniqueStreamID: the same for the same stream.
 unsafe extern "C" fn unique_id(h: ae::AEGP_StreamRefH, id: *mut i32) -> ae::A_Err {
     // SAFETY: the plug-in's handle and out value.
-    match unsafe { (stream(h), id.as_mut()) } {
+    match unsafe { (stream(h), fresh(id)) } {
         (Some(s), Some(out)) => {
             *out = match s {
                 StreamRef::Param(i) => i as i32,

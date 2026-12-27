@@ -781,7 +781,7 @@ impl Sublayer {
     /// what they are about, or both changed one layer; or one accepted a
     /// proposed layer that the other changed. Whoever's now goes by another
     /// name ([`child_path`]), where nothing looks, moves what is in it into the
-    /// other and removes it.
+    /// other and leaves it empty ([`Self::leave_empty`]).
     fn join_twins(&mut self, changes: &mut Vec<Change>) {
         let me = self.doc.peer_id();
         let mine: Vec<TreeID> = self.twins.extract_if(|id| id.peer == me).collect();
@@ -791,7 +791,16 @@ impl Sublayer {
     /// Some twins may be left whose makers did not join them: they closed the
     /// project before they saw the other's.
     pub(crate) fn has_twins(&self) -> bool {
-        !self.twins.is_empty()
+        self.twins.iter().any(|id| {
+            let path = self.node_path(*id);
+            path.is_some_and(|path| !self.is_spent(path))
+        })
+    }
+
+    /// There is nothing in it ([`Self::leave_empty`]), or only the like.
+    fn is_spent(&self, path: &PrimPath) -> bool {
+        self.spec(path).is_none_or(PrimSpec::says_nothing)
+            && self.children(path).iter().all(|c| self.is_spent(c))
     }
 
     /// [`Self::join_twins`] for anybody's.
@@ -809,7 +818,7 @@ impl Sublayer {
             let Some(from) = self.node_path(id).cloned() else {
                 continue;
             };
-            if !named_apart(from.name(), id) {
+            if !named_apart(from.name(), id) || self.is_spent(&from) {
                 continue;
             }
             let name = from.name().strip_suffix(&apart(id));
@@ -821,6 +830,15 @@ impl Sublayer {
                 continue;
             }
             self.pour(&from, &into, changes);
+            // It does not get the name when the other is deleted: a new folder
+            // could not be made there.
+            if self.is_spent(&from)
+                && let Ok(meta) = self.tree.get_meta(id)
+                && read_spec(&meta).0 != from.name()
+                && let Err(error) = meta.insert(K_NAME, from.name())
+            {
+                tracing::warn!("{from}: {error}");
+            }
             // Of the step that made the folder.
             let made = self.doc.get_change(id.id());
             if let Some(message) = made.and_then(|c| c.message) {
@@ -841,8 +859,8 @@ impl Sublayer {
     }
 
     /// Moves what is in `from` into `into`, the same one ([`Self::is_the_same`]),
-    /// and what is in what both have likewise, and removes `from`. An attribute
-    /// both have stays as it is.
+    /// and what is in what both have likewise, and leaves `from` empty. An
+    /// attribute both have stays as it is.
     fn pour(&mut self, from: &PrimPath, into: &PrimPath, changes: &mut Vec<Change>) {
         if let (Some(is), Some(says)) = (self.spec(from), self.spec(into))
             && only_says(says)
@@ -884,6 +902,9 @@ impl Sublayer {
             }
         }
         for child in self.children(from) {
+            if self.is_spent(&child) {
+                continue;
+            }
             let to = into.child_unchecked(child.name());
             if self.is_the_same(&child, &to) {
                 self.pour(&child, &to, changes);
@@ -898,10 +919,51 @@ impl Sublayer {
                 changes.extend(applied.changes);
             }
         }
-        if self.children(from).is_empty()
-            && let Ok(applied) = self.apply(&Op::DeletePrim { path: from.clone() })
-        {
-            changes.extend(applied.changes);
+        if self.children(from).iter().all(|c| self.is_spent(c)) {
+            self.leave_empty(from, changes);
+        }
+    }
+
+    /// Takes away what `path`, whose content is elsewhere now, says itself. It
+    /// stays, as an `over` that says nothing and nobody sees: a program that
+    /// has not seen the other yet (`bae mcp` sees it when it saves, hours
+    /// later perhaps) may put more into it, and that would be gone with it.
+    /// As it is, whoever gets that moves it over, too ([`Self::join`]).
+    fn leave_empty(&mut self, path: &PrimPath, changes: &mut Vec<Change>) {
+        let Some(spec) = self.spec(path) else {
+            return;
+        };
+        let mut ops: Vec<Op> = spec
+            .attrs
+            .keys()
+            .map(|attr| Op::SetAttr {
+                path: path.clone(),
+                attr: attr.to_string(),
+                spec: None,
+            })
+            .collect();
+        if !spec.references.is_empty() {
+            ops.push(Op::SetReferences {
+                path: path.clone(),
+                references: Vec::new(),
+            });
+        }
+        if spec.prim_type.is_some() {
+            ops.push(Op::SetPrimType {
+                path: path.clone(),
+                prim_type: None,
+            });
+        }
+        if spec.specifier != Specifier::Over {
+            ops.push(Op::SetSpecifier {
+                path: path.clone(),
+                specifier: Specifier::Over,
+            });
+        }
+        for op in ops {
+            if let Ok(applied) = self.apply(&op) {
+                changes.extend(applied.changes);
+            }
         }
     }
 

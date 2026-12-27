@@ -238,7 +238,7 @@ fn mend(raw: &[u8], out: &mut Vec<u8>, sliders: &[&[u8]], depth: usize, defines:
     let mut text = 0..0;
     // Where the last name (`tdmn`) is in `out`.
     let mut named = 0;
-    while depth < 64
+    while depth <= super::DEEPEST
         && let Some(len) = Fields(raw).u32(at + 4)
         && let start = at + 8
         && let end = start.saturating_add(len as usize)

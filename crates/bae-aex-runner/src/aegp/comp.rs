@@ -21,7 +21,7 @@ use bae_aex_host::ipc::{CompInfo, LayerDetail};
 use super::collections::{layer_item, layers, new_collection};
 use super::idle::{self, give, quoted};
 use super::script::{idle_comp, item_handle, item_id};
-use super::{STUB_SLOTS, Stub, bad, by_name, ok};
+use super::{STUB_SLOTS, Stub, bad, by_name, fresh, ok};
 use crate::host::{When, running, unsupported};
 
 /// What `comp` is, or `None` for no comp handle this call knows.
@@ -104,7 +104,7 @@ unsafe fn answer<T>(
     get: impl FnOnce(&CompInfo) -> T,
 ) -> ae::A_Err {
     // SAFETY: as the caller accepts.
-    match (unsafe { info(comp) }, unsafe { out.as_mut() }) {
+    match (unsafe { info(comp) }, unsafe { fresh(out) }) {
         (Some(c), Some(out)) => {
             *out = get(&c);
             ok()
@@ -116,7 +116,7 @@ unsafe fn answer<T>(
 /// AEGP_GetCompFromItem.
 unsafe extern "C" fn comp_from_item(item: ae::AEGP_ItemH, comp: *mut ae::AEGP_CompH) -> ae::A_Err {
     // SAFETY: the plug-in's out value; called in a command or idle hook.
-    let (Some(out), Some(id)) = (unsafe { comp.as_mut() }, item_id(item)) else {
+    let (Some(out), Some(id)) = (unsafe { fresh(comp) }, item_id(item)) else {
         return bad();
     };
     // SAFETY: as above.
@@ -347,7 +347,7 @@ unsafe extern "C" fn frame_duration(comp: ae::AEGP_CompH, t: *mut ae::A_Time) ->
 /// active comp in idle time.
 unsafe extern "C" fn recent_comp(comp: *mut ae::AEGP_CompH) -> ae::A_Err {
     // SAFETY: the plug-in's out value; called in a command or idle hook.
-    let Some(out) = (unsafe { comp.as_mut() }) else {
+    let Some(out) = (unsafe { fresh(comp) }) else {
         return bad();
     };
     // SAFETY: as above.
@@ -795,6 +795,8 @@ unsafe extern "C" fn selection(
     comp: ae::AEGP_CompH,
     out: *mut ae::AEGP_Collection2H,
 ) -> ae::A_Err {
+    // SAFETY: the plug-in's out value.
+    let _ = unsafe { fresh(out) };
     let Some(id) = item_id(comp.cast()) else {
         // SAFETY: called in a command or idle hook.
         return match unsafe { running() } {

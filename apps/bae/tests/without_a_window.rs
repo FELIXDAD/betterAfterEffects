@@ -103,8 +103,12 @@ struct Mcp {
 
 impl Mcp {
     fn start(args: &[&std::ffi::OsStr]) -> Mcp {
+        Mcp::start_as("tester", args)
+    }
+
+    fn start_as(name: &str, args: &[&std::ffi::OsStr]) -> Mcp {
         let mut child = bae()
-            .args(["mcp", "--name", "tester", "--permission", "any-layer"])
+            .args(["mcp", "--name", name, "--permission", "any-layer"])
             .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -170,6 +174,106 @@ impl Mcp {
         assert!(self.child.wait().unwrap().success());
         self.errors.join().unwrap()
     }
+}
+
+/// The names of the comps in the project, as `bae export-json` has them.
+fn comps(project: &Path) -> Vec<String> {
+    let out = bae().arg("export-json").arg(project).output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let json: Json = serde_json::from_slice(&out.stdout).unwrap();
+    let prims = json["prims"].as_array().unwrap();
+    // (Of the project nothing else: no second `/comps` under a name of its own.)
+    let [folder] = &prims[..] else {
+        panic!("{prims:?}")
+    };
+    assert_eq!(folder["name"], "comps");
+    let comps = folder["children"].as_array().unwrap().iter();
+    let mut names: Vec<String> = comps
+        .map(|c| {
+            c["attrs"]["name"]["value"]["value"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
+    names.sort();
+    names
+}
+
+/// Two sessions with one project, as when two people have Claude Code work in it: both are
+/// `claude-code` then. What each made is there whatever the other does, and also when they
+/// are ended without a word right after the answer.
+#[test]
+fn two_sessions_in_one_project_lose_nothing() {
+    let start = |name: &str, project: &Path| Mcp::start_as(name, &[project.as_os_str()]);
+    let made = |who: &mut Mcp, comp: &str| {
+        let made = who.call("comp_create", json!({"name": comp, "duration": "30f"}));
+        assert_eq!(made.unwrap()["saved"], true, "{comp}");
+    };
+    for (one, other) in [("claude-code", "claude-code"), ("SH010", "SH020")] {
+        for round in 0..10 {
+            let dir = tempfile::tempdir().unwrap();
+            let project = dir.path().join("Film.bae");
+            let create = ["--create".as_ref(), project.as_os_str()];
+            let mut first = Mcp::start_as("setup", &create);
+            made(&mut first, "base");
+            first.end();
+
+            let (mut a, mut b) = (start(one, &project), start(other, &project));
+            made(&mut a, "a1");
+            made(&mut b, "b1");
+            // It has not seen the other's yet, and goes on in its own.
+            made(&mut a, "a2");
+            if round % 2 == 0 {
+                a.end();
+                b.end();
+            } else {
+                for mut who in [a, b] {
+                    who.child.kill().unwrap();
+                    who.child.wait().unwrap();
+                }
+            }
+            let what = format!("{one} and {other}, round {round}");
+            assert_eq!(comps(&project), ["a1", "a2", "b1", "base"], "{what}");
+            // One that opens it again goes on.
+            let mut again = start(one, &project);
+            made(&mut again, "later");
+            again.end();
+            let all = ["a1", "a2", "b1", "base", "later"];
+            assert_eq!(comps(&project), all, "{what}, opened again");
+        }
+    }
+}
+
+/// Both start on a new project at the same moment, each to make it: one does.
+#[test]
+fn two_sessions_that_make_the_project_share_it() {
+    for round in 0..10 {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join(["Film.bae", "Film.baez"][round % 2]);
+        let sessions = ["a", "b"].map(|comp| {
+            let project = project.clone();
+            std::thread::spawn(move || {
+                let args = ["--create".as_ref(), project.as_os_str()];
+                let mut who = Mcp::start_as("claude-code", &args);
+                let made = who.call("comp_create", json!({"name": comp, "duration": "30f"}));
+                assert_eq!(made.unwrap()["saved"], true, "{comp}");
+                who.end();
+            })
+        });
+        for session in sessions {
+            session.join().unwrap();
+        }
+        assert_eq!(comps(&project), ["a", "b"], "round {round}");
+    }
+    // One that cannot be made leaves nothing there.
+    let dir = tempfile::tempdir().unwrap();
+    let (project, from) = (dir.path().join("New.bae"), dir.path().join("None.aep"));
+    let mut mcp = bae();
+    mcp.arg("mcp").arg(&project).arg("--create").arg("--from");
+    let out = mcp.arg(&from).stdin(Stdio::null()).output().unwrap();
+    assert!(!out.status.success(), "{out:?}");
+    assert!(!project.exists());
 }
 
 /// `path` as a script names it.
@@ -266,6 +370,56 @@ fn scripts_open_and_save_projects() {
     assert!(!said.contains(LOST), "{said}");
 }
 
+/// A number an effect does not take is brought to the nearest it does, and the reply
+/// says so; the effect's definition knows its limits, the project does not.
+#[test]
+fn numbers_beyond_an_effects_limits_are_said() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("limits.bae");
+    let mut mcp = Mcp::start(&[project.as_os_str(), "--create".as_ref()]);
+    let made = mcp.script(
+        "var c = app.project.items.addComp('C', 64, 64, 1, 1, 25);
+         c.layers.addSolid([1, 0, 0], 'S', 64, 64, 1)
+           .property('ADBE Effect Parade').addProperty('ADBE Gaussian Blur 2'); 1",
+    );
+    assert_eq!(made["result"], 1);
+    let stage = Project::open(&project).unwrap().stage;
+    let blur = stage.traverse().into_iter().find(|path| {
+        let name = stage
+            .prim(path)
+            .and_then(|p| p.value("match_name").cloned());
+        name.is_some_and(|name| name.as_str() == Some("ADBE Gaussian Blur 2"))
+    });
+    let blur = blur.unwrap().to_string();
+    let set = |value: f64| json!({"path": blur, "attr": "param:0001", "value": {"type": "float", "value": value}});
+    let reply = mcp.call("attr_set", set(-5.0)).unwrap();
+    let said = reply["adjusted"].to_string();
+    assert!(
+        said.contains("-5 is below the limit of 0: 0 was used"),
+        "{reply}"
+    );
+    assert!(said.contains(&blur), "{reply}");
+    let reply = mcp.call("attr_set", set(12.5)).unwrap();
+    assert!(reply["adjusted"].is_null(), "{reply}");
+    // In a batch, and at a time.
+    let key = json!({"path": blur, "attr": "param:0001", "time": 0,
+                     "keyframe": {"value": {"type": "float", "value": -7.0}}});
+    let batch = json!({"commands": [{"command": "attr_set", "params": set(3.0)},
+                                    {"command": "key_set", "params": key}]});
+    let reply = mcp.call("command_batch", batch).unwrap();
+    assert_eq!(
+        reply["adjusted"].as_array().map(Vec::len),
+        Some(1),
+        "{reply}"
+    );
+    let kept = mcp.script(
+        "app.project.item(1).layer(1).property('ADBE Effect Parade').property(1)
+           .property(1).keyValue(1)",
+    );
+    assert_eq!(kept["result"].as_f64(), Some(0.0), "{kept}");
+    mcp.end();
+}
+
 /// `--create --from` makes BAE's project of an After Effects one; `--no-autosave` leaves
 /// saving to scripts, and what they did not save is said at the end.
 #[test]
@@ -318,4 +472,61 @@ fn unsaved_work_is_said() {
         .unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("is there already"));
+}
+
+/// An agent names a file, and nothing else: it is footage of the size, length and
+/// rate the file has, as a script's `importFile` makes it. Without that it was one
+/// pixel wide.
+#[test]
+fn a_file_that_is_only_named_is_looked_into() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("Film.bae");
+    let movie = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../crates/bae-media/tests/fixtures/h264-192x128.mp4");
+    let mut mcp = Mcp::start(&["--create".as_ref(), project.as_os_str()]);
+    let size = |mcp: &mut Mcp, item: &Json| {
+        let item = mcp.call("prim_get", json!({"path": item})).unwrap();
+        let attrs = &item["attributes"];
+        [
+            "width",
+            "height",
+            "frame_rate",
+            "duration",
+            "has_audio",
+            "alpha_mode",
+        ]
+        .map(|attr| attrs[attr]["value"].clone())
+    };
+    let script = format!(
+        "app.project.importFile(new ImportOptions({})).primPath",
+        js(&movie)
+    );
+    let by_script = mcp.script(&script)["result"].clone();
+    let by_script = size(&mut mcp, &by_script);
+    assert_eq!(by_script[0]["value"], 192, "{by_script:?}");
+
+    let file = json!({"path": movie});
+    let one = mcp.call("item_import", json!({"files": [file]})).unwrap();
+    assert_eq!(size(&mut mcp, &one["output"]["items"][0]), by_script);
+
+    // In a batch, with a comp made for it.
+    let import = json!({"files": [file], "create_comp": true});
+    let batch = json!({"commands": [{"command": "item.import", "params": import}]});
+    let made = mcp.call("command_batch", batch).unwrap();
+    assert_eq!(size(&mut mcp, &made["output"]["items"][0]), by_script);
+
+    // One that is not there, or is no footage, is an error, and nothing is imported.
+    let count = |mcp: &mut Mcp| mcp.script("app.project.numItems")["result"].clone();
+    let before = count(&mut mcp);
+    let text = dir.path().join("notes.mp4");
+    std::fs::write(&text, "not a movie").unwrap();
+    for path in [dir.path().join("none.mp4"), text] {
+        let files = json!([file, {"path": path}]);
+        let error = mcp
+            .call("item_import", json!({"files": files}))
+            .unwrap_err();
+        assert!(error.contains("cannot import"), "{error}");
+    }
+    assert_eq!(count(&mut mcp), before);
+    mcp.end();
 }

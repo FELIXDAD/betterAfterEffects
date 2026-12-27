@@ -4,7 +4,7 @@ use crate::gpu::{self, Binding, Kernel, KernelKey, KernelSource, Resource, Unifo
 use crate::{EffectTarget, common};
 use bae_gpu::transfer::{PendingReadback, TextureReadback};
 use bae_gpu::wgpu;
-use bae_render::model::extrude::{P, bridge};
+use bae_render::model::area::{P, bridge};
 use bae_render::{GpuImage, RenderError};
 use glam::DVec2;
 use std::hash::BuildHasher;

@@ -136,6 +136,7 @@ impl Builder<'_, '_> {
                         layer: path.clone(),
                         base,
                         over,
+                        alpha: None,
                         coverage: MixCoverage::Weight(1. / (k + 1) as f32),
                     }),
                     rect: canvas,

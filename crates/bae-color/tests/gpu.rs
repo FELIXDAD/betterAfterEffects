@@ -495,6 +495,7 @@ fn snippets_match_cpu_reference() {
     let hlg = bae_color::LuminanceGammaOp {
         weights: [0.2627, 0.678, 0.0593],
         gamma: 1.2,
+        least: 0.0,
     };
     for (name, op) in [("system gamma", hlg), ("system gamma inv", hlg.inverse())] {
         let t = ColorTransform::from_ops([ColorOp::LuminanceGamma(op)]);
@@ -640,10 +641,6 @@ fn views_of_the_configurations_match_the_cpu() {
         let mut shown: Vec<(String, ColorTransform)> = Vec::new();
         for (display, view) in config.views() {
             let view = format!("{display}/{view}");
-            // (Output transforms of more than 100 nits are not in BAE yet.)
-            if !config.can_show(working, &view) {
-                continue;
-            }
             shown.push((
                 format!("{name}: {view}"),
                 config.seen(working, &view).unwrap(),
@@ -655,6 +652,10 @@ fn views_of_the_configurations_match_the_cpu() {
             let space = config.colorspaces.iter().find(is).unwrap();
             let to = config.processor(&space.name, working).unwrap();
             shown.push((format!("{name}: {file}"), to));
+        }
+        if let Some(look) = config.look_names().next() {
+            let to = config.look_transform(working, look, working).unwrap();
+            shown.push((format!("{name}: {look}"), to));
         }
         let mut input = samples(0.0, 1.0, 200);
         input.extend(samples(0.0, 16.0, 200));

@@ -67,7 +67,8 @@ impl EffectsInUse {
                 seen.table = now;
             }
         }
-        seen.table.generation()
+        // (And one was found to look at other layers.)
+        seen.table.generation() + (bae_render::effect::lookers_found() << 40)
     }
 }
 

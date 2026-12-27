@@ -62,6 +62,7 @@ bae --log <FILTER>          日志过滤，例如 "info,bae_gpu=debug"
 bae --version
 bae gpu-info [--json]       GPU、特性、限制、格式支持
 bae export-json <工程>       工程导出成可读 JSON
+bae export-aep <工程> -o <文件.aep> [--for 25.x|24.x|23.x]   存成 AE 项目，旧版的在测试
 bae pack <工程> [-o 输出.baez] [--overwrite] [--used-only] [--fail-on-missing] [--json]
                             打包成自带素材的 .baez（bae-package），保留保存的视图
 bae render | mcp …          其他工作流实现

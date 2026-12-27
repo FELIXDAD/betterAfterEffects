@@ -600,6 +600,18 @@ fn ocio_projects_are_after_effects() {
                 assert!(near, "{name}, colour {i}: {got}, AE {ae}");
             }
         }
+        // An output module that writes what the viewer shows, or a colour space (AE's numbers
+        // of 0.18, 0.5, 0.9), and one that does not say.
+        let to = |space| bae_render::export::output_color_in(scene.stage(), false, space);
+        for (space, ae) in [
+            ("ACES/Rec.709", [0.0, 0.683100, 0.813331]),
+            ("Output/Output - sRGB", [0.0, 0.665670, 0.803063]),
+        ] {
+            let got = to(space).unwrap().apply([0.18, 0.5, 0.9]);
+            let near = |(got, ae): (&f32, f32)| (got - ae).abs() < 0.0005;
+            assert!(got.iter().zip(ae).all(near), "{space}: {got:?}");
+        }
+        assert_eq!(to("Nowhere"), None);
         // Exports have the working space's own numbers.
         assert_eq!(bae_render::export::output_color(scene.stage(), true), None);
         assert_eq!(bae_render::export::output_color(scene.stage(), false), None);

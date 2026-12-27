@@ -181,6 +181,12 @@ pub fn extra_items() -> Vec<(&'static str, MenuItemSpec)> {
             .checked_when(move |cx| cx.panel_open(&open))
     };
     vec![
+        (
+            "shell.help.check_updates",
+            MenuItemSpec::new(&["Help"], "Check for Updates...", crate::updates::CHECK)
+                .group(10)
+                .order(1),
+        ),
         // File ▸ Collaborate: whoever opens a project folder edits it with
         // the others; what is left here is to look at who and what.
         (

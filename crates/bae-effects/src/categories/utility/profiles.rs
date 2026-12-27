@@ -191,6 +191,7 @@ pub(super) fn space(label: &str, linear: bool) -> Option<ColorSpace> {
         let display = ColorOp::LuminanceGamma(LuminanceGammaOp {
             weights: [0.2627, 0.678, 0.0593],
             gamma: 1.2,
+            least: 0.0,
         });
         let curve = vec![ColorOp::Decode(T::Hlg), display, scale(1000.0 / white)];
         return Some(steps(plain(Chromaticities::REC2020), Encoding::Hdr, curve));

@@ -26,6 +26,14 @@ use bae_import::{
     file_name, is_photoshop, is_vector, probe_file, probe_selected, settle_unlabeled,
 };
 pub(crate) use bae_import::{footage as script_footage, formats, guess_alpha};
+
+/// What is in the file at `path`, or in the image sequence it is of, for
+/// `item.import` and the like: for agents, who only name it. As
+/// `importFile` of a script reads it.
+pub fn read_footage(path: &Path, sequence: bool) -> Result<serde_json::Value, String> {
+    let file = script_footage(path, sequence, false, None)?;
+    serde_json::to_value(file).map_err(|e| e.to_string())
+}
 use bae_media::SequenceMode;
 use bae_model::PrimPath;
 use bae_motion::query;

@@ -72,6 +72,18 @@ pub struct Geometry {
 }
 
 impl Geometry {
+    /// As it can be drawn, for the layer or comp at `on`; the step says what is
+    /// not as it was given.
+    fn within_limits(mut self, tx: &mut bae_model::Transaction<'_>, on: &PrimPath) -> Self {
+        const NONE_BELOW_0: [f64; 2] = [0.0, f64::INFINITY];
+        let mut within = |what, given, limits| tx.within(on, what, given, limits);
+        self.roundness = within("roundness", self.roundness, NONE_BELOW_0);
+        self.points = (self.points).map(|n| within("points", n, [3.0, f64::INFINITY]));
+        self.outer_radius = (self.outer_radius).map(|r| within("outer_radius", r, NONE_BELOW_0));
+        self.inner_radius = (self.inner_radius).map(|r| within("inner_radius", r, NONE_BELOW_0));
+        self
+    }
+
     fn points(&self) -> f64 {
         self.points.unwrap_or(5.0).max(3.0)
     }
@@ -249,6 +261,11 @@ impl Command for AddShape {
         tx: &mut bae_model::Transaction<'_>,
         p: Self::Params,
     ) -> Result<AddShapeOutput, CommandError> {
+        let on = p.layer.as_ref().or(p.comp.as_ref()).cloned();
+        let geometry = p
+            .geometry
+            .within_limits(tx, &on.unwrap_or_else(PrimPath::root));
+        let p = AddShapeParams { geometry, ..p };
         // Check the geometry before creating anything.
         let outline = p.geometry.to_path([0.0, 0.0])?;
         let parametric = p.geometry.kind != ShapeKind::Path && !p.bezier;
@@ -695,7 +712,8 @@ impl Command for CreateMask {
             return Err(fail(format!("{kind} layers cannot have masks")));
         }
         ensure_unlocked(tx.stage(), [&p.layer])?;
-        let path = p.geometry.to_path(p.geometry.position)?;
+        let geometry = p.geometry.within_limits(tx, &p.layer);
+        let path = geometry.to_path(geometry.position)?;
         let masks = child(&p.layer, "masks")?;
         if !tx.stage().has_prim(&masks) {
             create(tx, &masks, PrimType::FOLDER, None)?;

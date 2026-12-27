@@ -1006,8 +1006,12 @@ pub(crate) trait Env {
     fn bounds(&self) -> (f64, f64);
     /// The pre-expression value at comp time `t` (seconds), as JS sees it.
     fn pre(&self, t: f64) -> Nums;
-    /// Keyframes: comp time (seconds) and value, in order.
-    fn keys(&self) -> Vec<(f64, Nums)>;
+    /// How many keyframes there are.
+    fn key_count(&self) -> usize;
+    /// One of them, from 0: comp time (seconds) and value.
+    fn key(&self, index: usize) -> Option<(f64, Nums)>;
+    /// The one nearest to comp time `t`, the first of two as near.
+    fn nearest_key(&self, t: f64) -> Option<usize>;
     /// Pre-expression velocity at `t` (AE's forward difference).
     fn pre_velocity(&self, t: f64) -> Nums;
     /// The property's random seed (`wiggle`).
@@ -3793,26 +3797,21 @@ impl Run<'_> {
                     return None;
                 };
                 // The first of equally near keys; none is AE's error.
-                let nearest = |times: &mut dyn Iterator<Item = f64>| {
-                    let mut best = None;
-                    let mut distance = f64::INFINITY;
-                    for (i, k) in times.enumerate() {
-                        if (k - t).abs() < distance {
-                            distance = (k - t).abs();
-                            best = Some(i);
-                        }
-                    }
-                    best
-                };
                 match obj {
                     V::Markers(m) => {
-                        let i = nearest(&mut (0..m.list.len()).map(|i| m.time(i)))?;
-                        V::Marker(m, i)
+                        let mut best = None;
+                        let mut distance = f64::INFINITY;
+                        for i in 0..m.list.len() {
+                            let d = (m.time(i) - t).abs();
+                            if d < distance {
+                                (best, distance) = (Some(i), d);
+                            }
+                        }
+                        V::Marker(m, best?)
                     }
                     _ => {
-                        let keys = env.keys();
-                        let i = nearest(&mut keys.iter().map(|k| k.0))?;
-                        let (time, value) = keys.into_iter().nth(i)?;
+                        let i = env.nearest_key(t)?;
+                        let (time, value) = env.key(i)?;
                         V::Key(time, value, i + 1)
                     }
                 }
@@ -3826,7 +3825,7 @@ impl Run<'_> {
                     return None;
                 }
                 let i = *n as usize;
-                let (t, value) = env.keys().into_iter().nth(i - 1)?;
+                let (t, value) = env.key(i - 1)?;
                 V::Key(t, value, i)
             }
             (Method::Content, V::Layer(c, l)) => {
@@ -4802,6 +4801,7 @@ impl Run<'_> {
                     }
                     return l.0.borrow().get(i as usize).cloned();
                 }
+                let property = matches!(&a, V::Prop(_));
                 let (a, V::N(i)) = (self.val(a)?, i) else {
                     return None;
                 };
@@ -4813,6 +4813,8 @@ impl Run<'_> {
                     V::A(a) => V::N(*a.get(i as usize)?),
                     V::Strings(a) => V::S(a.get(i as usize)?.clone()),
                     V::Args(a) => a.get(i as usize)?.clone(),
+                    // A property of one number has one component.
+                    V::N(n) if property && i == 0.0 => V::N(n),
                     _ => return None,
                 }
             }
@@ -5176,7 +5178,7 @@ impl Run<'_> {
                     _ => f.size?[1],
                 })
             }
-            (V::Own, Member::NumKeys) => V::N(env.keys().len() as f64),
+            (V::Own, Member::NumKeys) => V::N(env.key_count() as f64),
             (V::Key(t, _, _), Member::Time) => V::N(t),
             (V::Key(_, value, _), Member::Value) => unwrap(value),
             (V::Key(_, _, i), Member::Index) => V::N(i as f64),
@@ -6044,30 +6046,31 @@ fn looped(env: &dyn Env, t: f64, out: bool, by_duration: bool, args: &[V]) -> Op
     } else {
         (n, None)
     };
-    let ks = env.keys();
+    let keys = env.key_count();
+    let at = |i: usize| env.key(i).map(|(t, _)| t);
     let pre = |t: f64| unwrap(env.pre(t));
-    if ks.len() < 2 {
+    if keys < 2 {
         return Some(pre(t));
     }
-    let count = ks.len() as f64;
+    let count = keys as f64;
     let pick = |k: f64| (k > 0.0 && k < count).then_some(k as usize);
     let (first, last);
     if out {
-        last = ks[ks.len() - 1].0;
+        last = at(keys - 1)?;
         first = match duration {
             Some(0.0) => env.bounds().0,
             Some(d) if d > 0.0 => last - d,
-            _ => ks[pick(num_keys).map_or(0, |k| ks.len() - 1 - k)].0,
+            _ => at(pick(num_keys).map_or(0, |k| keys - 1 - k))?,
         };
         if t <= last {
             return Some(pre(t));
         }
     } else {
-        first = ks[0].0;
+        first = at(0)?;
         last = match duration {
             Some(0.0) => env.bounds().1,
             Some(d) if d > 0.0 => first + d,
-            _ => ks[pick(num_keys).unwrap_or(ks.len() - 1)].0,
+            _ => at(pick(num_keys).unwrap_or(keys - 1))?,
         };
         if t >= first {
             return Some(pre(t));

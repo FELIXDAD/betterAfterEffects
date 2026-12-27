@@ -18,7 +18,7 @@ BAE 可以运行 After Effects 风格的脚本：用 JavaScript 写，对象模�
 | 文件 ▸ 脚本 ▸ 安装脚本文件… | 把选中的脚本复制到脚本文件夹，立即出现在菜单里（AE 要重启，BAE 不用） |
 | MCP 工具 `script.run` | Agent 直接运行一段脚本，见下文 |
 | `bae.commands.invoke("script.run", …)` | 不允许：脚本不能再运行脚本 |
-| `bae.commands.invoke` 调用直接读写文件路径的命令，或用 `attr.set` 等通用命令改素材的 `file:` 属性 | 不允许：脚本通过 `File`、`Folder` 对象读写文件 |
+| `bae.commands.invoke` 调用直接读写文件路径的命令，或用 `attr.set` 等通用命令改素材的 `file:` 属性 | 不允许：脚本通过 `File`、`Folder` 对象读写文件。不带路径、只读工程里已有素材的可以，例如 `layer.create_shapes_from_vector` |
 
 脚本文件夹：
 
@@ -77,7 +77,7 @@ BAE 可以运行 After Effects 风格的脚本：用 JavaScript 写，对象模�
 | `items.addFolder(name)` | 新建文件夹（`folder.create`） |
 | `importFile(new ImportOptions(file))` | 导入素材，返回 `FootageItem`，支持 `sequence` |
 | `file`、`save([file])` | 读取当前工程路径，保存当前工程或另存为 `.bae` / `.baez` / `.aep`。存成 `.aep` 时不弹窗问：AE 工程里放不下的内容不写进去，照样保存，这些内容（“图层 › 参数”）写进脚本日志，状态栏也会说；会让 AE 打不开或缺图层的工程仍然不存，脚本得到带原因的错误。CEP 面板和 MCP 里在脚本结束后才保存 |
-| `app.newProject()`、`app.open([file])`、`app.openFast(file)`、`close(CloseOptions…)` | 换成新的空工程、打开的 `.bae` / `.baez` / `.aep`，或关掉当前工程；脚本接着在换上的工程里运行，和 AE 一样。当前工程有没保存的修改时先问用户，用户点取消就返回 `null`（`close` 返回 `false`），工程不变；`close` 用 `DO_NOT_SAVE_CHANGES`、`SAVE_CHANGES` 时不问。换之前拿到的合成、图层对象不能再用。只在从「文件 ▸ 脚本」运行的脚本和 ScriptUI 面板里能用；CEP 面板和 MCP 里 `close` 在脚本结束后才关，另外三个会报错 |
+| `app.newProject()`、`app.open([file])`、`app.openFast(file)`、`close(CloseOptions…)` | 换成新的空工程、打开的 `.bae` / `.baez` / `.aep`，或关掉当前工程；脚本接着在换上的工程里运行，和 AE 一样。当前工程有没保存的修改时先问用户，用户点取消就返回 `null`（`close` 返回 `false`），工程不变；`close` 用 `DO_NOT_SAVE_CHANGES`、`SAVE_CHANGES` 时不问。换之前拿到的合成、图层对象不能再用。在从「文件 ▸ 脚本」运行的脚本、ScriptUI 面板和 `bae mcp` 打开的工程里能用（`bae mcp` 不问：有没保存的修改时报错，先存或者用 `close` 丢掉）；CEP 面板和 `bae mcp --attach` 里 `close` 在脚本结束后才关，另外三个会报错 |
 | `renderQueue` | 用 `items.add(comp)` 把合成加入队列。`item(i).render` 控制勾选状态，`item(i).numOutputModules` 给出输出模块数。用 `outputModule(j).file` 设置第 j 个输出路径（从 1 开始）。`render()` 等待本批所有输出完成后返回。 |
 
 ### Item、FolderItem、FootageItem、CompItem

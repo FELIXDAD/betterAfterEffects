@@ -21,7 +21,7 @@
 //! sample per 1.3 px of travel below 32 px, one per 1.9 px from there on.
 
 use bae_model::Time;
-use glam::{DAffine2, DMat4};
+use glam::{DAffine2, DMat4, DVec2};
 
 use crate::camera::Camera;
 use crate::geom::Rect;
@@ -95,24 +95,9 @@ pub fn adaptive_samples(
     if n < 2 || scale <= 0.0 {
         return transforms.to_vec();
     }
-    let corners = rect.corners();
-    let travel: f64 = transforms
-        .windows(2)
-        .map(|w| {
-            corners
-                .iter()
-                .map(|c| (w[1].transform_point2(*c) - w[0].transform_point2(*c)).length())
-                .fold(0.0, f64::max)
-        })
-        .sum();
+    let travel: f64 = steps(transforms, rect).sum();
     // The samples cover (n − 1)/n of the shutter.
-    let d = travel * n as f64 / (n - 1) as f64 / scale;
-    let step = if d < LONG_TRAVEL {
-        STEP_SHORT
-    } else {
-        STEP_LONG
-    };
-    let wanted = (d / step).floor() + 1.0;
+    let wanted = wanted(travel * n as f64 / (n - 1) as f64 / scale);
     if !wanted.is_finite() || wanted <= n as f64 {
         return transforms.to_vec();
     }
@@ -120,6 +105,54 @@ pub fn adaptive_samples(
     if m <= n {
         return transforms.to_vec();
     }
+    at_places(transforms, m)
+}
+
+/// The same for a character that a text layer's animators move, as measured in AE 26.2.1
+/// (`tests/ae/moving_characters.jsx`): by itself, at the next power of two of as many places as
+/// a layer that goes all the time as fast as the character does at its fastest, up to `limit`.
+/// Samples Per Frame do not count: a slow one has fewer.
+pub fn character_samples(
+    transforms: &[DAffine2],
+    rect: &Rect,
+    limit: u32,
+    scale: f64,
+) -> Vec<DAffine2> {
+    let n = transforms.len();
+    if n < 2 || scale <= 0.0 {
+        return transforms.to_vec();
+    }
+    let fastest = steps(transforms, rect).fold(0.0, f64::max);
+    let wanted = wanted(fastest * n as f64 / scale);
+    if !wanted.is_finite() {
+        return transforms.to_vec();
+    }
+    let places = (wanted.min(4096.0) as usize).next_power_of_two();
+    at_places(transforms, places.min(limit.max(1) as usize))
+}
+
+/// How far the corner of `rect` that goes farthest goes from each of `transforms` to the next.
+fn steps(transforms: &[DAffine2], rect: &Rect) -> impl Iterator<Item = f64> {
+    let corners = rect.corners();
+    transforms.windows(2).map(move |w| {
+        let far = |c: &DVec2| (w[1].transform_point2(*c) - w[0].transform_point2(*c)).length();
+        corners.iter().map(far).fold(0.0, f64::max)
+    })
+}
+
+/// At how many places what goes `d` output pixels while the shutter is open is drawn.
+fn wanted(d: f64) -> f64 {
+    let step = if d < LONG_TRAVEL {
+        STEP_SHORT
+    } else {
+        STEP_LONG
+    };
+    (d / step).floor() + 1.0
+}
+
+/// `transforms` (two or more, evenly from the opening of the shutter on) at `m` times.
+fn at_places(transforms: &[DAffine2], m: usize) -> Vec<DAffine2> {
+    let n = transforms.len();
     (0..m)
         .map(|j| {
             let f = j as f64 * n as f64 / m as f64;
@@ -138,8 +171,6 @@ fn lerp(a: &DAffine2, b: &DAffine2, t: f64) -> DAffine2 {
 
 #[cfg(test)]
 mod tests {
-    use glam::DVec2;
-
     use super::*;
 
     fn at(x: f64) -> DAffine2 {
@@ -179,6 +210,47 @@ mod tests {
             let t = [at(0.0), at(d / 2.0)];
             let out = adaptive_samples(&t, &Rect::from_size(30.0, 30.0), 256, 1.0);
             assert_eq!(out.len(), n, "{d} px");
+        }
+    }
+
+    /// AE 26.2.1, a dash one pixel high that an animator moves (`tests/ae/moving_characters.jsx`):
+    /// with these counts its pictures come out to 0.0002.
+    #[test]
+    fn characters_are_at_as_many_places_as_in_after_effects() {
+        let rect = Rect::from_size(8.0, 1.0);
+        let count = |path: &dyn Fn(f64) -> f64, limit: u32| {
+            let t: Vec<DAffine2> = (0..16).map(|k| at(path(f64::from(k) / 16.0))).collect();
+            character_samples(&t, &rect, limit, 1.0).len()
+        };
+        for (d, n) in [
+            (0.0, 1),
+            (2.0, 2),
+            (6.0, 8),
+            (10.0, 8),
+            (12.0, 16),
+            (20.0, 16),
+            (22.0, 32),
+            (30.0, 32),
+            (50.0, 32),
+            (64.0, 64),
+            (90.0, 64),
+            (130.0, 128),
+            (300.0, 128),
+        ] {
+            assert_eq!(count(&|t| d * t, 128), n, "{d} px");
+        }
+        assert_eq!(count(&|t| 300.0 * t, 256), 256);
+        assert_eq!(count(&|t| 200.0 * t, 100), 100);
+        assert_eq!(count(&|t| 44.0 * t, 16), 16);
+        // Its fastest counts, not how far it comes.
+        assert_eq!(count(&|t| (t - 0.5).max(0.0) * 40.0, 128), 32);
+        assert_eq!(count(&|t| (t - 0.5).min(0.0) * 90.0, 128), 64);
+        assert_eq!(count(&|t| (t - 0.75).max(0.0) * 160.0, 128), 128);
+        assert_eq!(count(&|t| (t - 0.5).abs() * 40.0, 128), 32);
+        // Evenly from the opening of the shutter on.
+        let t: Vec<DAffine2> = (0..16).map(|k| at(f64::from(k) * 0.625)).collect();
+        for (k, place) in character_samples(&t, &rect, 128, 1.0).iter().enumerate() {
+            assert!((place.translation.x - 1.25 * k as f64).abs() < 1e-9);
         }
     }
 

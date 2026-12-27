@@ -2,7 +2,8 @@
 //! takes as much memory for a frame as its slider says, whatever the size of the picture, or
 //! ever more. Every process that draws writes a line into the file `BAE_TAKES_MEMORY_LOG`
 //! names; while there is a file `BAE_TAKES_MEMORY_CARD` names, one draws at a time, as if all
-//! needed the graphics card. No code of Adobe's.
+//! needed the graphics card. With `BAE_TAKES_MEMORY_IDLE` (`tests/idle.rs`) it asks for idle
+//! time, takes so many milliseconds of it, and then has a script run. No code of Adobe's.
 
 // (The bindings' constants are signed on Windows.)
 #![allow(clippy::unnecessary_cast)]
@@ -67,6 +68,9 @@ pub unsafe extern "C" fn EffectMain(
         if cmd as u32 == ae::PF_Cmd_GLOBAL_SETUP as u32 {
             o.my_version = 1 << 19;
             o.out_flags2 = ae::PF_OutFlag2_SUPPORTS_THREADED_RENDERING as _;
+            if idle::time().is_some() {
+                idle::ask(i.pica_basicP);
+            }
         } else if cmd as u32 == ae::PF_Cmd_PARAMS_SETUP as u32 {
             let mut slider: ae::PF_ParamDef = std::mem::zeroed();
             slider.uu.id = 1;
@@ -85,6 +89,67 @@ pub unsafe extern "C" fn EffectMain(
         }
     }
     0
+}
+
+mod idle {
+    use std::ffi::CStr;
+    use std::ptr::null_mut;
+    use std::sync::atomic::{AtomicI32, AtomicPtr, Ordering::Relaxed};
+    use std::time::Duration;
+
+    use super::*;
+
+    static BASIC: AtomicPtr<ae::SPBasicSuite> = AtomicPtr::new(null_mut());
+    static ID: AtomicI32 = AtomicI32::new(0);
+
+    pub fn time() -> Option<Duration> {
+        let set = std::env::var("BAE_TAKES_MEMORY_IDLE").ok()?;
+        set.parse().ok().map(Duration::from_millis)
+    }
+
+    /// # Safety
+    /// The host's suites, as they are documented.
+    unsafe fn suite<T>(name: &CStr, version: i32) -> &'static T {
+        let mut suite = std::ptr::null();
+        // SAFETY: as the caller says.
+        unsafe {
+            let acquire = (*BASIC.load(Relaxed)).AcquireSuite.expect("there");
+            assert_eq!(acquire(name.as_ptr(), version, &mut suite), 0, "{name:?}");
+            &*suite.cast()
+        }
+    }
+
+    /// # Safety
+    /// `basic` is the host's.
+    pub unsafe fn ask(basic: *mut ae::SPBasicSuite) {
+        BASIC.store(basic, Relaxed);
+        // SAFETY: as documented.
+        unsafe {
+            let utility: &ae::AEGP_UtilitySuite6 = suite(c"AEGP Utility Suite", 13);
+            let register = utility.AEGP_RegisterWithAEGP.expect("there");
+            let mut id = 0;
+            assert_eq!(register(null_mut(), c"Takes Memory".as_ptr(), &mut id), 0);
+            ID.store(id as i32, Relaxed);
+            let hooks: &ae::AEGP_RegisterSuite5 = suite(c"AEGP Register Suite", 6);
+            let hook = hooks.AEGP_RegisterIdleHook.expect("there");
+            assert_eq!(hook(id, Some(run), null_mut()), 0);
+        }
+    }
+
+    unsafe extern "C" fn run(
+        _: ae::AEGP_GlobalRefcon,
+        _: ae::AEGP_IdleRefcon,
+        _: *mut ae::A_long,
+    ) -> ae::A_Err {
+        std::thread::sleep(time().unwrap_or_default());
+        // SAFETY: as documented; what it gives is not asked for.
+        unsafe {
+            let utility: &ae::AEGP_UtilitySuite6 = suite(c"AEGP Utility Suite", 13);
+            let script = utility.AEGP_ExecuteScript.expect("there");
+            let source = c"app.version".as_ptr();
+            script(ID.load(Relaxed) as _, source, 0, null_mut(), null_mut())
+        }
+    }
 }
 
 /// # Safety

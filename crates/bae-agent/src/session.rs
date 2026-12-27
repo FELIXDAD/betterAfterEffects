@@ -78,6 +78,8 @@ pub struct AgentSession {
     /// In the desktop app: write as the user (their author and edit target, steps
     /// labelled "<agent>: …" on their undo stack) instead of into a proposal.
     as_user: bool,
+    /// The effects there are, for the limits of their parameters.
+    effects: Option<crate::EffectLookup>,
 }
 
 impl AgentSession {
@@ -87,7 +89,13 @@ impl AgentSession {
             permission,
             edit_target: None,
             as_user: false,
+            effects: None,
         }
+    }
+
+    pub fn with_effects(mut self, effects: Option<crate::EffectLookup>) -> Self {
+        self.effects = effects;
+        self
     }
 
     /// Write as the user of the desktop app (see [`AgentSession::acts_as_user`]);
@@ -271,7 +279,7 @@ impl AgentSession {
                 // Frame numbers / timecode -> flicks, against the stage as it is now
                 // (earlier commands of a batch may have created the comp).
                 let schema = &cmd.info().params_schema;
-                let params =
+                let mut params =
                     crate::timeargs::convert(tx.stage(), schema, params).map_err(|message| {
                         TxError {
                             step: i,
@@ -281,6 +289,14 @@ impl AgentSession {
                             },
                         }
                     })?;
+                let known = crate::unknown::check(schema, &params);
+                known.map_err(|message| TxError {
+                    step: i,
+                    error: CommandError::InvalidParams {
+                        command: cmd.info().id.clone(),
+                        message,
+                    },
+                })?;
                 crate::attrs::check(tx.stage(), &cmd.info().id, &params).map_err(|message| {
                     TxError {
                         step: i,
@@ -290,6 +306,11 @@ impl AgentSession {
                         },
                     }
                 })?;
+                if let Some(effects) = &self.effects {
+                    for note in crate::limits::bring(tx.stage(), &mut params, effects) {
+                        tx.note(note);
+                    }
+                }
                 let out = cmd
                     .run_json(tx, params)
                     .map_err(|error| TxError { step: i, error })?;

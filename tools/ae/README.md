@@ -20,6 +20,7 @@ tools/ae/aectl stop                       # 不保存关闭工程并结束 AE
 ```sh
 tools/ae/ae_script path/to/script.jsx               # 脚本里用 say(x) 输出一行
 tools/ae/ae_script --keys 36,76,36 script.jsx       # 脚本会弹出 AE 自己的窗口时，给它发几个按键
+tools/ae/ae_script --plug-ins <文件夹> script.jsx    # 这个 AE 另外带上文件夹里的插件（放进它自己的临时设置文件夹，不用管理员密码）
 ```
 
 它启动 `aerendercore -noui`，用复制到临时文件夹里的一份设置（环境变量 `CFFIXED_USER_HOME`），跑完就关、就删。一次 4 到 10 秒。能打开、导入、加效果、改参数、存工程、存一帧图片。和 `aectl` 比：不碰开着的 AE、它的设置和磁盘缓存，不用排队，几个可以同时跑，屏幕锁着也能用。

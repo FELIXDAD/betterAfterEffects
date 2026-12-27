@@ -2836,6 +2836,42 @@ fn auto_key_starts_a_track_and_preserves_existing_keys() {
     assert_eq!(spec.keyframes[&Time(2 * SEC)].value, Value::Float(65.0));
 }
 
+/// With OCIO a file is taken for a colour space of the project's configuration; the one the
+/// configuration gives it stays unsaid, and another engine forgets the choice.
+#[test]
+fn interpret_footage_chooses_a_color_space_with_ocio() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("wood.png");
+    std::fs::write(&file, b"png").unwrap();
+    let mut fx = Fx::new();
+    let out = fx.run("item.import", json!({"files": [{"path": file}]}));
+    let item = p(out["items"][0].as_str().unwrap());
+    let texture = "Utility/Utility - sRGB - Texture";
+    let choose = |space: &str| json!({"items": [item], "color_space": space});
+    let author = fx.author.clone();
+    let refused = |fx: &mut Fx, params| {
+        let out = fx
+            .reg
+            .execute(&mut fx.stage, &author, "footage.interpret", params);
+        assert!(out.is_err());
+    };
+    refused(&mut fx, choose(texture));
+    fx.run("project.set_settings", json!({"color_engine": "ocio"}));
+    fx.run("footage.interpret", choose(texture));
+    let chosen = Some(Value::String(texture.into()));
+    assert_eq!(fx.value(&item, "color_space"), chosen);
+    refused(&mut fx, choose("Nowhere"));
+    // (Its own, after its family as After Effects lists it.)
+    for own in ["ACES - ACES2065-1", ""] {
+        fx.run("footage.interpret", choose(texture));
+        fx.run("footage.interpret", choose(own));
+        assert_eq!(fx.value(&item, "color_space"), None, "{own}");
+    }
+    fx.run("footage.interpret", choose(texture));
+    fx.run("project.set_settings", json!({"color_engine": "adobe"}));
+    assert_eq!(fx.value(&item, "color_space"), None);
+}
+
 #[test]
 fn interpret_footage_sets_alpha_rate_aspect_and_loop() {
     let dir = std::env::temp_dir().join(format!("bae-interpret-{}", std::process::id()));

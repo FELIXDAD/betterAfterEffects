@@ -149,8 +149,19 @@ pub enum Interpolation {
 /// influence in percent (0.1 – 100).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Ease {
+    #[serde(deserialize_with = "number")]
     pub speed: f64,
+    #[serde(deserialize_with = "number")]
     pub influence: f64,
+}
+
+/// A number as JSON has it: it knows no NaN and writes null, which is 0 here. (Projects
+/// taken over from AE may have such a speed.)
+fn number<'de, D: serde::Deserializer<'de>>(from: D) -> Result<f64, D::Error> {
+    if from.is_human_readable() {
+        return Ok(Option::deserialize(from)?.unwrap_or_default());
+    }
+    f64::deserialize(from)
 }
 
 impl Ease {
@@ -286,6 +297,24 @@ impl Expression {
 mod tests {
     use super::*;
     use crate::time::TimeRange;
+
+    /// JSON has no NaN: a speed that is one arrives as 0, not as an error. (The runner
+    /// of AE plug-ins ended on a layer with such a keyframe.)
+    #[test]
+    fn a_speed_json_cannot_say_is_none() {
+        let mut key = Keyframe::linear(1.0);
+        key.ease_in = vec![Ease {
+            speed: f64::NAN,
+            influence: 25.0,
+        }];
+        let text = serde_json::to_string(&key).unwrap();
+        let back: Keyframe = serde_json::from_str(&text).unwrap();
+        let expected = Ease {
+            speed: 0.0,
+            influence: 25.0,
+        };
+        assert_eq!(back.ease_in, [expected]);
+    }
 
     #[test]
     fn influence_range() {

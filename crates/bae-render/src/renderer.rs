@@ -621,6 +621,14 @@ impl SourceResolver for Resolver<'_> {
         self.providers.get(&content.provider)?.planes(content)
     }
 
+    fn moving(&mut self, contents: &[CustomContent]) -> Option<Vec<crate::MovingContent>> {
+        let provider = &contents.first()?.provider;
+        if contents.iter().any(|c| c.provider != *provider) {
+            return None;
+        }
+        self.providers.get(provider)?.moving(contents)
+    }
+
     fn is_still(&mut self, layer: &PrimPath, content: u64, shown: crate::IRect) -> bool {
         (self.stills.as_mut()).is_some_and(|stills| stills.is_still(layer, content, shown))
     }

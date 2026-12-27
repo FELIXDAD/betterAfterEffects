@@ -964,6 +964,17 @@ pub(crate) fn live_evaluator<'a>(
     eval
 }
 
+/// The layers of `selected` whose own layers are framed and snapped to, whether they are
+/// hidden or not: collapsed pre-comps.
+fn framed_inside(stage: &bae_model::Stage, selected: &[PrimPath]) -> Vec<PrimPath> {
+    let collapsed = |layer: &&PrimPath| {
+        let on = stage.prim(layer);
+        let on = on.and_then(|l| l.value("collapse_transformation")?.as_bool());
+        on == Some(true)
+    };
+    selected.iter().filter(collapsed).cloned().collect()
+}
+
 /// Arrow-key nudges held down: the drag they add up to and its total offset
 /// (comp pixels).
 enum Nudge {
@@ -1954,6 +1965,8 @@ impl Panel for CompositionViewer {
         let with_edits = follow::merged(&live, &edits);
         let mut follow = self.followers.follow();
         let eval = self.eval.get(cx.stage);
+        eval.set_only_seen(Some(bae_render::effect::only_seen(true)));
+        eval.set_seen_too(framed_inside(cx.stage, &session.lock().selected_layers));
         eval.set_overrides(match follow {
             true => with_edits.clone(),
             false => live,

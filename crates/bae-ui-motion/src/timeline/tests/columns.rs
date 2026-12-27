@@ -242,3 +242,59 @@ fn clicking_the_current_time_lets_you_type_a_time() {
     h.frame(&mut tl, vec![press(egui::Key::Escape)], Modifiers::NONE);
     assert_eq!(now(&h), Time::from_seconds(3.0) - info.frame_duration());
 }
+
+/// AE: the values keep their place, a name that is too long for the room before them is cut
+/// off: also of groups in groups, and with the name column as narrow as it gets.
+#[test]
+fn names_never_reach_into_the_values() {
+    let mut h = H::new();
+    let comp = h.comp.clone();
+    let shape = path(&h.run("layer.create", json!({"comp": comp, "kind": "shape"}))["path"]);
+    let mut tl = TimelinePanel::default();
+    let mut open = |id: String| tl.expanded.insert(id);
+    open(shape.to_string());
+    open(format!("{shape}#contents"));
+    let mut target = shape;
+    for item in ["group"; 8].into_iter().chain(["gradient_fill"]) {
+        h.run("shape.add_item", json!({"targets": [target], "item": item}));
+        let made = h.stage.children(&target.child("contents").unwrap());
+        target = made[0].clone();
+        open(crate::session::group_id(&target).unwrap());
+    }
+    h.width = 1600.0;
+    h.painted_text = Some(Vec::new());
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let text = |h: &H, what: &str| {
+        let all = h.painted_text.as_ref().unwrap().iter();
+        let found = all.filter(|(s, _)| s == bae_ui::tr(what)).map(|(_, r)| *r);
+        found.collect::<Vec<Rect>>()
+    };
+    // (The values of the fill, eight groups deep.)
+    let end = text(&h, "Edit Gradient...")[0].left();
+    let check = |h: &H, end: f32, when: &str| {
+        let all = h.painted_text.as_ref().unwrap();
+        let fill = text(h, "Edit Gradient...")[0].center().y;
+        let footer = text(h, "Frame Render Time:")[0].top();
+        let rows = (all.iter()).filter(|(_, r)| (fill - 200.0..footer).contains(&r.center().y));
+        let names: Vec<_> = rows.filter(|(_, r)| r.left() < end - 4.0).collect();
+        assert!(names.len() > 12, "{when}: {names:?}");
+        for (name, r) in names {
+            assert!(r.right() <= end, "{when}: {name:?} to {}, {end}", r.right());
+        }
+    };
+    check(&h, end, "as wide as it comes");
+    // As narrow as it gets: the divider after the name column.
+    let header = text(&h, "Source Name")[0];
+    let divider = pos2(end - 2.0, header.center().y);
+    for x in [divider.x, divider.x - 1.0, divider.x + 1.0, divider.x + 2.0] {
+        let from = pos2(x, divider.y);
+        h.drag(&mut tl, from, from - vec2(300.0, 0.0), Modifiers::NONE);
+        h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+        let now = text(&h, "Edit Gradient...")[0].left();
+        if now < end - 50.0 {
+            return check(&h, now, "as narrow as it gets");
+        }
+    }
+    panic!("the name column did not get narrower");
+}

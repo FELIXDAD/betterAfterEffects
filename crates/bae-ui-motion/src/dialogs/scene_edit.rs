@@ -288,6 +288,7 @@ fn start(ui: &egui::Context, clips: Vec<Clip>, comp_rate: FrameRate) -> Job {
             let tx = tx.clone();
             let ui = ui.clone();
             move || {
+                let _working = bae_platform::background::Working::begin();
                 bae_gpu::warm_up::lower_priority();
                 let result = (|| {
                     for clip in &clips {

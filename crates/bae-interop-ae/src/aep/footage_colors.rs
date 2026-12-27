@@ -46,16 +46,9 @@ pub(super) fn written(
         code,
         b"ZPEG" | b"MOoV" | b"AVI " | b"MKV " | b"MXFF" | b"MPEG"
     );
-    let text = |icc: &[u8], name: &str| {
-        serde_json::json!({
-            "baseColorProfile": {"colorProfileData": base64(icc), "colorProfileName": name},
-            "baseProfileType": 2,
-        })
-        .to_string()
-    };
     // Of these the file's own space is sRGB when it says nothing, of others
     // AE assigns it.
-    let srgb = || Some(text(&made(SRGB)?, SRGB));
+    let srgb = || profile(SRGB);
     let (own, assigned) = match icc {
         _ if as_project || asks => (None, None),
         Some(icc) => (Some(text(icc, &name_of(icc))), None),
@@ -88,6 +81,31 @@ pub(super) fn written(
     out.leaf(b"hdrm", &[1]);
     out.text("{}");
     out
+}
+
+fn text(icc: &[u8], name: &str) -> String {
+    serde_json::json!({
+        "baseColorProfile": {"colorProfileData": base64(icc), "colorProfileName": name},
+        "baseProfileType": 2,
+    })
+    .to_string()
+}
+
+/// AE's profile `name` as a source has it, own or assigned (JSON).
+pub(super) fn profile(name: &str) -> Option<String> {
+    Some(text(&made(name)?, name))
+}
+
+/// The id (`apid`) After Effects has for its profile `name`.
+pub(super) fn id_of(name: &str) -> Option<[u8; 16]> {
+    Some(
+        match name {
+            SRGB => 0x1d3f_da2e_db4a_89ab_60a2_3c5f_7c7d_81dd_u128,
+            "Rec.709 Gamma 2.4" => 0x601e_9973_29e4_901f_2acc_5b49_7ba3_15f3,
+            _ => return None,
+        }
+        .to_be_bytes(),
+    )
 }
 
 /// The number of a source BAE writes (`pgui`), which AE keeps and gives a
@@ -139,7 +157,7 @@ pub(super) fn mended(pin: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// The file a source is (not a sequence, which has its folder there).
-fn file_of(alias: &Chunk<'_>) -> Option<String> {
+pub(super) fn file_of(alias: &Chunk<'_>) -> Option<String> {
     let json: serde_json::Value = bae_model::read_json(alias.child(b"alas")?.data).ok()?;
     let file = json["target_is_folder"] != true;
     json["fullpath"]

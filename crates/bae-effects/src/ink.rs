@@ -817,6 +817,10 @@ impl Effect for Told {
         self.effect.repeats_edges(instance)
     }
 
+    fn sees_only_what_it_draws(&self, instance: &RenderEffect) -> bool {
+        self.effect.sees_only_what_it_draws(instance)
+    }
+
     fn scene_lights(&self, p: &EffectParams<'_>) -> bool {
         self.effect.scene_lights(p)
     }

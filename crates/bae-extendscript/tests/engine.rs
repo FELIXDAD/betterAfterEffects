@@ -1315,3 +1315,53 @@ fn speed_against_ae() {
         );
     }
 }
+
+/// `$.fileName` is the file the code that runs was read from, whoever calls it; eval code is in its
+/// caller's (AE 26.2.1). An error says the same.
+#[test]
+fn a_function_is_in_its_file() {
+    let dir = std::env::temp_dir().join(format!("bae-jsx-files-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    let inner = dir.join("sub/inner.jsx");
+    std::fs::write(
+        &inner,
+        "top = $.fileName; function own() { return $.fileName; }\n\
+         function fails() { try { nothing.x(); } catch (e) { return e.fileName + ':' + e.line; } }\n\
+         eval('function made() { return $.fileName; }');",
+    )
+    .unwrap();
+    let mut e = Engine::new();
+    let path = inner.display().to_string();
+    let source = format!(
+        "$.evalFile({path:?}); function call(f) {{ return f(); }}\n\
+         return [top, own(), call(own), fails(), made(), $.fileName].join('|')"
+    );
+    let v = e.run(&source, "outer.jsx").unwrap();
+    let expected = [
+        &path,
+        &path,
+        &path,
+        &format!("{path}:2"),
+        "outer.jsx",
+        "outer.jsx",
+    ];
+    assert_eq!(e.display(&v), expected.join("|"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// An object of the embedder's that does something when it is called, as AE's layers do
+/// (`layer("opacity")`); it is an object all the same.
+#[test]
+fn objects_that_are_called() {
+    assert_eq!(
+        run(
+            "function L(n) { this.n = n; } L.prototype._called = function (w) { return this.n + w; };\n\
+             var l = new L('a'); return [l('b'), typeof l, l instanceof L].join()"
+        ),
+        "ab,object,true"
+    );
+    assert_eq!(
+        error("var o = {}; o('b')").message,
+        "ReferenceError: Function Object is undefined"
+    );
+}

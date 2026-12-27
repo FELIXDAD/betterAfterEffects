@@ -1,7 +1,8 @@
 use bae_anim::glam::{DQuat, DVec3};
 use bae_model::Time;
 use bae_motion::camera_track::{
-    ANGLE, Measurements, Pose, Sample, Settings, UNSTABLE, WIDE, solve, widest_angle,
+    ANGLE, FEW, Measurements, NO_CAMERA, Pose, Sample, Settings, UNSTABLE, WIDE, solve,
+    widest_angle,
 };
 #[test]
 fn reconstructs_perspective_and_zoom_from_image_measurements() {
@@ -111,7 +112,9 @@ fn a_solved_zoom_too_short_for_a_camera_is_a_failure() {
         ..camera(0., i * 0.01)
     };
     let solved = solve([1, 1], sequence(20, pan, scene), auto(), || false);
-    assert_eq!(solved.unwrap_err(), UNSTABLE);
+    let said = solved.unwrap_err();
+    assert!(said.starts_with(UNSTABLE), "{said}");
+    assert!(said.contains(NO_CAMERA), "{said}");
 }
 
 fn auto() -> Settings {
@@ -244,6 +247,32 @@ fn later_baseline_recovers_depth_and_rejects_a_moving_foreground() {
     assert!(!s.points.contains_key(&40));
     assert!(s.frames[0].camera.position().length() < 1e-8);
     assert!(s.frames.last().unwrap().camera.position().x > 0.5);
+}
+
+/// Spray or a crowd, gone again in the next frame, before a few things that stay: a
+/// camera so few of the points agree with is none.
+#[test]
+fn a_camera_most_track_points_disagree_with_is_refused() {
+    let among = |others: u32| {
+        let mut frames = sequence(60, |i| camera(i * 0.04, 0.), scene);
+        for (i, f) in (0..).zip(&mut frames) {
+            f.samples.extend((0..others).map(|n| {
+                let at = |by: u32, size: u32| (((i * 977 + n) * by) % (size * 8)) as f32 / 8.;
+                Sample {
+                    id: 1000 + i * others + n,
+                    pixel: [at(7919, 640) - 320., at(6067, 480) - 240.],
+                }
+            }));
+        }
+        let settings = Settings {
+            method: 3,
+            ..auto()
+        };
+        solve([640, 480], frames, settings, || false)
+    };
+    assert!(among(96).unwrap().error < 0.2);
+    let refused = among(250).unwrap_err();
+    assert!(refused.contains(FEW), "{refused}");
 }
 
 #[test]

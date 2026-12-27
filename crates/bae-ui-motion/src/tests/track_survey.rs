@@ -214,3 +214,65 @@ fn point_survey() {
     let file = out.join(format!("{name}.points.json"));
     std::fs::write(file, serde_json::to_vec(&rows).unwrap()).unwrap();
 }
+
+/// The mask tracker (Position, Scale & Rotation) on a real clip:
+/// `BAE_TRACK_CLIPS=/a.mov`, `BAE_TRACK_MASK=left,top,right,bottom`, from the
+/// frame `BAE_TRACK_FROM` on to both ends. Writes the corners per frame to
+/// `<BAE_TRACK_OUT>/<clip>.mask.json`.
+#[test]
+#[ignore = "needs clips and a hardware adapter"]
+fn mask_survey() {
+    let clip = PathBuf::from(std::env::var("BAE_TRACK_CLIPS").expect("BAE_TRACK_CLIPS"));
+    let out = PathBuf::from(std::env::var("BAE_TRACK_OUT").expect("BAE_TRACK_OUT"));
+    let corners = std::env::var("BAE_TRACK_MASK").expect("BAE_TRACK_MASK");
+    let c: Vec<f64> = corners.split(',').map(|v| v.parse().unwrap()).collect();
+    let from = std::env::var("BAE_TRACK_FROM").map_or(0, |v| v.parse::<i64>().unwrap());
+    let name = clip.file_stem().unwrap().to_string_lossy().into_owned();
+    let gpu = bench_gpu();
+    let cache = crate::tracker::warmed_for_test(&gpu);
+    let mut h = Harness::new();
+    let mut modules = AppBuilder::new();
+    modules.add_module(bae_effects::EffectsModule);
+    let mut app = modules.build();
+    h.resources.insert(PreviewEffects(app.registry()));
+    h.resources.insert(PreviewSources(app.registry()));
+    h.resources.insert(gpu);
+    cache(&mut h.resources);
+    let probed = crate::import::probe(&[clip], &crate::import::ImportDefaults::default());
+    let item = h.run("item.import", json!({"files": probed.files}))["items"][0].clone();
+    let made = h.run("comp.create_from_items", json!({"items": [item]}));
+    let comp = PrimPath::new(made["comps"][0].as_str().unwrap()).unwrap();
+    let info = bae_motion::query::comp_info(&h.stage, &comp).unwrap();
+    let layer = bae_motion::query::comp_layers(&h.stage, &comp)[0].clone();
+    let mask = h.run(
+        "mask.create",
+        json!({"layer": layer, "kind": "rect", "position": [(c[0] + c[2]) / 2., (c[1] + c[3]) / 2.],
+            "size": [c[2] - c[0], c[3] - c[1]]}),
+    );
+    let mask = PrimPath::new(mask["mask"].as_str().unwrap()).unwrap();
+    let time = bae_model::Time(info.frame_duration().0 * from);
+    let Some(Value::Bezier(path)) =
+        bae_motion::query::sample_attr(&h.stage, &mask, "path", bae_model::Time::ZERO)
+    else {
+        panic!("mask path");
+    };
+    let id = PanelId::new("tracker");
+    let mut requests = PanelRequests::default();
+    let cx = PanelContext::new(&id, "T", &h.stage, &h.author, &h.resources, &mut requests);
+    let started = Instant::now();
+    let last = info.duration.0 / info.frame_duration().0 - 1;
+    let ways = [(-1, from > 0), (1, from < last)]
+        .into_iter()
+        .filter(|w| w.1);
+    let found: Vec<_> = ways
+        .flat_map(|(step, _)| crate::tracker::mask_for_test(&cx, (&mask, &path), time, step))
+        .collect();
+    let took = started.elapsed().as_secs_f64();
+    println!("{name}: {} frames in {took:.2} s", found.len());
+    let rows: Vec<_> = found
+        .iter()
+        .map(|(t, paths)| json!([t.0 / info.frame_duration().0, paths[0].1.vertices]))
+        .collect();
+    let file = out.join(format!("{name}.mask.json"));
+    std::fs::write(file, serde_json::to_vec(&rows).unwrap()).unwrap();
+}

@@ -142,6 +142,8 @@ fn the_mode_is_picked_in_the_row() {
     m.click(at("Subtract").unwrap());
     let modes = [0, 1, 2].map(|i| masks::mode(&m.h.stage, &m.masks[i]));
     assert_eq!(modes, ["add", "add", "subtract"]);
+    // (AE's own words come with the menus: no test before this one has to add them.)
+    bae_ui::i18n::register(crate::catalog::menu_zh());
     let zh = names.map(|n| bae_ui::i18n::translation(n).unwrap());
     assert_eq!(zh, ["无", "相加", "相减", "交集", "变亮", "变暗", "差值"]);
     assert_eq!(bae_ui::i18n::translation("Inverted"), Some("反转"));

@@ -7,7 +7,7 @@
 
 use std::sync::{Arc, OnceLock, RwLock};
 
-use bae_app::{Registry, Resources};
+use bae_app::{Owner, Registry, Resources};
 use bae_model::{EffectDef, EffectParamDef, ParamKind};
 use bae_render::effect::registry_id;
 
@@ -75,6 +75,22 @@ pub(crate) fn publish_first(registries: EffectRegistries) {
     let mut global = GLOBAL.write().unwrap();
     if global.is_none() {
         put(&mut global, registries);
+    }
+}
+
+/// The owner of the definitions [`define_pseudo`] registers.
+const PSEUDO: &str = "project-pseudo-effects";
+
+/// Registers pseudo effect `match_name` by the `definition` an instance of it carries (AE's
+/// controls defined in XML, `Pseudo/…`, Dropdown Menu Controls among them), unless it is known.
+pub fn define_pseudo(defs: &Registry<EffectDef>, match_name: &str, definition: &str) {
+    let id = registry_id(match_name);
+    if !bae_model::effect::is_pseudo(match_name) || defs.contains(&id) {
+        return;
+    }
+    let def = serde_json::from_str::<EffectDef>(definition).ok();
+    if let Some(def) = def.filter(|def| def.match_name == match_name) {
+        let _ = defs.register(Owner::module(PSEUDO), id.into_owned(), def);
     }
 }
 
@@ -166,6 +182,10 @@ impl bae_anim::EffectParams for ParamNames {
 
     fn range(&self, match_name: &str, id: u32) -> Option<[f64; 2]> {
         self.0.def(match_name)?.param(id)?.kind.range()
+    }
+
+    fn define(&self, match_name: &str, definition: &str) {
+        define_pseudo(&self.0.defs, match_name, definition);
     }
 
     fn is_plugin(&self, match_name: &str) -> bool {

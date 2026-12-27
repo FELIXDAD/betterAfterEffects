@@ -296,7 +296,9 @@ impl Command for SetTextBox {
         let Some(mut spec) = query::attr_spec(tx.stage(), &p.layer, SOURCE).cloned() else {
             return Err(fail(format!("{} is not a text layer", p.layer)));
         };
-        let size = [p.size[0].max(1.0), p.size[1].max(1.0)];
+        let size = p
+            .size
+            .map(|side| tx.within(&p.layer, "size", side, [1.0, f64::INFINITY]));
         for value in spec
             .value
             .iter_mut()

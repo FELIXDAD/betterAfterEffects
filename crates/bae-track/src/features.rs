@@ -14,12 +14,12 @@ const AHEAD: usize = 4;
 const WIDE: u32 = 320;
 const REACH: u32 = 20;
 /// Longest side features are matched at, exact to a small part of a pixel.
-pub(super) const FINE: u32 = 2400; // (`pyramid.wgsl`)
+pub const FINE: u32 = 2400; // (`pyramid.wgsl`)
 /// Values of a feature's reference patches (3 levels of 17 x 17).
 const ANCHOR: u64 = 3 * 17 * 17;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
 
-pub(super) struct Features {
+pub struct Features {
     brightness: wgpu::RenderPipeline,
     smaller: wgpu::RenderPipeline,
     picture_layout: wgpu::BindGroupLayout,
@@ -317,7 +317,7 @@ struct Copies {
 type Mapped = mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>;
 
 /// The features of a shot under analysis.
-pub(super) struct Shot<'a> {
+pub struct Shot<'a> {
     features: &'a Features,
     gpu: &'a GpuContext,
     pub size: [u32; 2],
@@ -409,14 +409,14 @@ impl Shot<'_> {
         });
         self.waiting.push_back((staging, mapped));
         if self.waiting.len() > AHEAD {
-            self.next()
+            self.oldest()
         } else {
             Ok(None)
         }
     }
 
     /// The oldest frame's measurements still under way.
-    pub fn next(&mut self) -> Result<Option<Vec<Sample>>, String> {
+    pub fn oldest(&mut self) -> Result<Option<Vec<Sample>>, String> {
         let Some((staging, mapped)) = self.waiting.pop_front() else {
             return Ok(None);
         };

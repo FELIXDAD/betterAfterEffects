@@ -824,6 +824,9 @@ pub struct QueueOutput {
     pub compression: Option<String>,
     /// Starting # of an image sequence; `None`: Use Comp Frame Number.
     pub start_number: Option<i64>,
+    /// Output Color Space, in a project OCIO manages the colors of
+    /// ([`bae_render::export::ExportSettings::color_space`]); empty: the working space.
+    pub color_space: String,
     /// Resize and Crop.
     pub geometry: OutputGeometry,
     /// Output Audio, sample rate, bit depth and channels.
@@ -956,6 +959,7 @@ impl QueueOutput {
             straight: false,
             compression: None,
             start_number: None,
+            color_space: String::new(),
             geometry: OutputGeometry::default(),
             audio: QueueAudio::for_format(format),
             replace_agreed: None,
@@ -981,6 +985,7 @@ impl QueueOutput {
             && !self.straight
             && self.compression.is_none()
             && self.start_number.is_none()
+            && self.color_space.is_empty()
             && !self.geometry.resize
             && !self.geometry.crop
             && (self.format.is_image() || self.audio == QueueAudio::for_format(self.format))
@@ -1845,6 +1850,7 @@ fn export_settings(
     if job.format.is_image() {
         settings.start_number = job.start_number;
     }
+    settings.color_space.clone_from(&job.color_space);
     let g = &job.geometry;
     if g.resize
         && let Some(size) = g.size
@@ -2051,7 +2057,10 @@ pub(crate) fn render_job(
     let mut first = None;
     let mut done = 0;
     let mut files = 0;
-    let mut warnings: Vec<String> = Vec::new();
+    let mut warnings: Vec<String> = crate::fonts_used::missing_fonts(stage, &job.comp)
+        .iter()
+        .map(|font| missing_font(stage, font))
+        .collect();
     let gpu = renderer.gpu().clone();
     if !gpu_runs_work(&gpu) {
         return Err(gpu_stopped());
@@ -2219,6 +2228,19 @@ pub(crate) fn failed_footage(stage: &Stage, failed: &bae_render::FailedFootage) 
         .replace("{frames}", &bae_render::frame_spans(&failed.frames))
 }
 
+/// The warning for text drawn with another font.
+fn missing_font(stage: &Stage, font: &bae_package::FontUse) -> String {
+    let names = font.users.iter();
+    let layers: Vec<String> = names
+        .map(|layer| bae_motion::query::display_name_of(stage, layer))
+        .collect();
+    tr(FONT_MISSING)
+        .replace("{font}", &font.name)
+        .replace("{layers}", &layers.join(", "))
+}
+
+const FONT_MISSING: &str =
+    "The font “{font}” is not on this computer: another one was drawn (layer {layers})";
 const BARS_MISSING: &str =
     "The file of “{file}” is missing: colour bars were rendered (layer {layers}, frames {frames})";
 const BARS_UNREADABLE: &str = "“{file}” could not be read: colour bars were rendered (layer {layers}, frames {frames}): {why}";
@@ -2503,7 +2525,8 @@ pub fn start(
             // No text goes to a file in another font because the fonts are still looked for.
             bae_text::read_font_names();
             let evaluator = AnimEvaluator::new(None)
-                .with_assets(bae_render::AssetFiles::open(project.as_deref()));
+                .with_assets(bae_render::AssetFiles::open(project.as_deref()))
+                .only_seen();
             run_worker(
                 &worker_queue,
                 &snapshot,
@@ -3054,7 +3077,7 @@ impl RenderQueuePanel {
         let project = cx
             .resources
             .get::<bae_ui::files::ProjectFile>()
-            .and_then(|p| p.get());
+            .and_then(|p| p.named());
         if let Some((id, module, dialog)) = &mut self.naming
             && let Some(store) = store
             && dialog.show(ui, store)
@@ -3901,6 +3924,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         BARS_UNREADABLE,
         "“{file}”读不出来，渲染成了彩条（图层 {layers}，第 {frames} 帧）：{why}",
     ),
+    (
+        FONT_MISSING,
+        "这台电脑没有字体“{font}”，用别的字体画的（图层 {layers}）",
+    ),
     ("Duplicate (Render Item)", "复制"),
     ("Duplicate With File Name", "与文件名一起复制"),
     ("Remove Output Module", "移除输出模块"),
@@ -4232,6 +4259,16 @@ mod tests {
             project: None,
         };
         assert!(!ctx.apply(module, "[projectFolder]/[compName].[extension]"));
+        // One of an older After Effects has a name before it has a file.
+        ctx.project = Some(Path::new("Film (converted).aep"));
+        assert!(!ctx.apply(module, "[projectFolder]/[compName].[extension]"));
+        assert!(ctx.apply(module, "[projectName].[extension]"));
+        assert!(
+            module.output.contains("Film (converted)"),
+            "{}",
+            module.output
+        );
+        ctx.project = None;
         assert!(ctx.apply(module, "[compName]/[width]x[height].[extension]"));
         let named = module.output.clone();
         assert_eq!(

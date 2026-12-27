@@ -249,26 +249,22 @@ impl bae_ui::DialogHost for Host {
             }
             let root = shown(&window);
             let title = label(root);
-            let id = egui::Id::new(("scriptui", window.id));
+            let id = window_id(&window, root);
             match root["type"].as_str() {
                 Some("dialog") => {
-                    let result =
-                        bae_ui::dialog::window(ctx, id, title, |ui| draw_window(ui, cx, &window));
+                    let result = bae_ui::dialog::window(ctx, id, title, |ui| {
+                        draw_window(ui, cx, &window, root);
+                    });
                     if result.is_none() && bae_ui::dialog::closed_by_title_bar(ctx, id) && !waits {
                         send(cx, &window, json!({"close": true}));
                     }
                 }
-                Some("palette" | "window") => {
-                    let mut open = true;
-                    egui::Window::new(title)
-                        .id(id)
-                        .open(&mut open)
-                        .show(ctx, |ui| draw_window(ui, cx, &window));
-                    if !open && !waits {
-                        send(cx, &window, json!({"close": true}));
-                    }
-                }
+                Some("palette" | "window") => palette(ctx, cx, &window, root),
                 _ => {}
+            }
+            // The others the script has open: palettes, of which each answers for itself.
+            for other in others(root).filter(|w| w["type"] != "panel") {
+                palette(ctx, cx, &window, other);
             }
             if rendering || window.is_running() {
                 self.progress(ctx, cx, &window, rendering);
@@ -301,8 +297,13 @@ impl Panel for Dock {
             cx.invoke(super::scripts::REPORT);
         }
         for w in self.windows.windows() {
-            if w.panel.as_ref() == Some(&self.panel) && shown(&w)["type"] == "panel" {
-                draw_window(ui, cx, &w);
+            if w.panel.as_ref() == Some(&self.panel) {
+                // (Behind a dialog, it is one of the others.)
+                let root = shown(&w);
+                let mut all = std::iter::once(root).chain(others(root));
+                if let Some(panel) = all.find(|w| w["type"] == "panel") {
+                    draw_window(ui, cx, &w, panel);
+                }
             }
         }
     }
@@ -336,15 +337,41 @@ fn shown(w: &ScriptWindow) -> &Value {
     }
 }
 
-/// Draws what [`shown`] says. While the script is away it looks as before, but
-/// does not answer: nobody hears the events.
-fn draw_window(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, w: &ScriptWindow) {
+/// The windows a script has open besides `root`.
+fn others(root: &Value) -> impl Iterator<Item = &Value> {
+    root["others"].as_array().into_iter().flatten()
+}
+
+/// A palette of the script of `window`. (A script opens one after another, or several: each has
+/// a size of its own.)
+fn palette(ctx: &egui::Context, cx: &mut PanelContext<'_>, window: &ScriptWindow, root: &Value) {
+    let id = window_id(window, root);
+    let mut open = true;
+    let mut frame = egui::Window::new(label(root)).id(id).open(&mut open);
+    // As large as the script made it, as in AE.
+    let size = pair(&root["size"]).filter(|s| s.x > 0. && s.y > 0.);
+    if let Some(size) = size {
+        frame = frame.default_size(size);
+    }
+    frame.show(ctx, |ui| draw_window(ui, cx, window, root));
+    if !open && !is_away(window) {
+        send(cx, window, json!({"close": true, "id": root["id"]}));
+    }
+}
+
+fn window_id(window: &ScriptWindow, root: &Value) -> egui::Id {
+    egui::Id::new(("scriptui", window.id, root["id"].as_u64()))
+}
+
+/// Draws `root`, one of the windows [`shown`] has. While the script is away it looks as before,
+/// but does not answer: nobody hears the events.
+fn draw_window(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, w: &ScriptWindow, root: &Value) {
     ui.scope(|ui| {
         if is_away(w) {
             ui.visuals_mut().disabled_alpha = 1.0;
             ui.disable();
         }
-        draw(ui, cx, w, shown(w));
+        draw(ui, cx, w, root);
     });
 }
 
@@ -434,6 +461,55 @@ fn color(v: &Value) -> Option<egui::Color32> {
 fn pair(v: &Value) -> Option<egui::Vec2> {
     let v = v.as_array()?;
     Some(egui::vec2(v[0].as_f64()? as f32, v[1].as_f64()? as f32))
+}
+
+/// How far below its top edge a panel with a title has its frame, and where its controls are
+/// counted from in one that has a frame (AE 26.2.1 on a Mac).
+const TITLE: f32 = 10.;
+const INSIDE: f32 = 2.;
+
+/// A panel's frame over `rect`, its title in a gap of the top line.
+fn panel_frame(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    title: egui::WidgetText,
+    fill: egui::Color32,
+    stroke: egui::Stroke,
+) {
+    let around = |clip: egui::Rect| {
+        let clip = ui.clip_rect().intersect(clip);
+        ui.painter().with_clip_rect(clip).rect(
+            rect,
+            look::PANEL_RADIUS,
+            fill,
+            stroke,
+            egui::StrokeKind::Inside,
+        );
+    };
+    if title.is_empty() {
+        return around(rect);
+    }
+    let wide = f32::INFINITY;
+    let galley = title.into_galley(
+        ui,
+        Some(egui::TextWrapMode::Extend),
+        wide,
+        egui::TextStyle::Body,
+    );
+    let at = egui::pos2(rect.left() + 12., rect.top() - galley.size().y / 2.);
+    let gap = (at.x - 5.)..=(at.x + galley.size().x + 5.);
+    let line = rect.top() + stroke.width.max(1.) + 1.;
+    let (top, end) = (rect.top()..=line, rect.right());
+    around(egui::Rect::from_x_y_ranges(
+        rect.left()..=*gap.start(),
+        top.clone(),
+    ));
+    around(egui::Rect::from_x_y_ranges(gap.end().min(end)..=end, top));
+    around(egui::Rect::from_x_y_ranges(
+        rect.x_range(),
+        line..=rect.bottom(),
+    ));
+    ui.painter().galley(at, galley, ui.visuals().text_color());
 }
 
 /// An image at its own size, centered in `rect` and clipped to it, as ScriptUI
@@ -550,8 +626,15 @@ fn draw(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, window: &ScriptWindow, nod
                     if node["flow"] == false {
                         // No layout reached this container: children sit at their
                         // bounds, from its top-left corner, clipped to it.
+                        let titled = node["type"] == "panel" && !text.is_empty();
+                        let framed = node["border"] == true;
+                        let top = if titled { TITLE } else { 0. };
+                        let inside = match framed {
+                            true => egui::vec2(INSIDE, if titled { TITLE + 1. } else { INSIDE }),
+                            false => egui::vec2(0., top),
+                        };
                         let place = |c: &Value| {
-                            let at = pair(&c["at"])?.to_pos2();
+                            let at = pair(&c["at"])?.to_pos2() + inside;
                             Some(egui::Rect::from_min_size(at, pair(&c["size"])?))
                         };
                         let extent = children
@@ -560,24 +643,10 @@ fn draw(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, window: &ScriptWindow, nod
                             .fold(egui::Vec2::ZERO, |e, r| e.max(r.max.to_vec2()));
                         let (rect, _) =
                             ui.allocate_exact_size(size.unwrap_or(extent), egui::Sense::hover());
-                        ui.painter().rect(
-                            rect,
-                            look::PANEL_RADIUS,
-                            fill,
-                            stroke,
-                            egui::StrokeKind::Inside,
-                        );
-                        if node["type"] == "panel" && !text.is_empty() {
-                            let color =
-                                color(&node["foreground"]).unwrap_or(ui.visuals().text_color());
-                            ui.painter().text(
-                                rect.left_top() + egui::vec2(8., 0.),
-                                egui::Align2::LEFT_TOP,
-                                text,
-                                egui::FontId::default(),
-                                color,
-                            );
-                        }
+                        let mut frame = rect;
+                        frame.min.y = (rect.top() + top).min(rect.bottom());
+                        let title = if titled { rich(text) } else { rich("") };
+                        panel_frame(ui, frame, title.into(), fill, stroke);
                         let clip = ui.clip_rect().intersect(rect);
                         for child in children {
                             let Some(r) = place(child) else { continue };
@@ -741,7 +810,22 @@ fn draw(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, window: &ScriptWindow, nod
                     response = Some(r);
                 }
                 "statictext" => {
-                    response = Some(ui.label(rich(text)));
+                    // One line, unless the script asks for more: then as wide as it says, or 200
+                    // (AE 26).
+                    let label = egui::Label::new(rich(text));
+                    response = Some(if node["multiline"] == true {
+                        let size = size.unwrap_or_default();
+                        let width = if size.x > 0. { size.x } else { 200. };
+                        let lines = egui::Layout::top_down(egui::Align::Min);
+                        ui.allocate_ui_with_layout(egui::vec2(width, size.y), lines, |ui| {
+                            ui.set_max_width(width);
+                            ui.set_min_height(size.y);
+                            ui.add(label)
+                        })
+                        .inner
+                    } else {
+                        ui.add(label.extend())
+                    });
                 }
                 "edittext" => {
                     let mut value = text.to_owned();

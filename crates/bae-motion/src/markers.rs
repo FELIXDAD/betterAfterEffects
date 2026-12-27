@@ -131,7 +131,7 @@ impl MarkerFields {
         path: &PrimPath,
     ) -> Result<(), CommandError> {
         if let Some(d) = self.duration {
-            set(tx, path, "duration", Value::Time(d.max(Time::ZERO)))?;
+            set(tx, path, "duration", Value::Time(d))?;
         }
         if let Some(kind) = &self.kind {
             set(tx, path, "marker:type", Value::Enum(kind.clone()))?;
@@ -149,7 +149,7 @@ impl MarkerFields {
             }
         }
         if let Some(l) = self.label {
-            set(tx, path, "label", Value::Int(l.clamp(0, 16)))?;
+            set(tx, path, "label", Value::Int(l))?;
         }
         if let Some(p) = self.protected_region {
             set(tx, path, "protected_region", Value::Bool(p))?;

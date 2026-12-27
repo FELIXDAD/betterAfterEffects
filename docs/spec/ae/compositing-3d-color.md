@@ -879,7 +879,7 @@
   - With its eye, its fx switch or all of its effects off it changes nothing, whatever its opacity. A text or shape adjusts where its glyphs or shapes are, a pre-comp (collapsed or not) where its picture is; a null nowhere (AE 26.2.1).
   - Any AV layer can be switched to an adjustment layer (Adjustment Layer switch); its pixel colours are then ignored and only its alpha is used as `A`. Switching it off makes it a normal layer again.
   - Layer > New > Adjustment Layer (Ctrl+Alt+Y / Cmd+Option+Y) creates a white comp-size solid named "Adjustment Layer N" with the switch on (solid stored in the Solids folder).
-  - Blend modes on adjustment layers are honoured (classic "glow" trick: adjustment layer with a blur set to Screen/Add).
+  - Blend modes on adjustment layers are honoured (classic "glow" trick: adjustment layer with a blur set to Screen/Add). AE 26.2.1: `E` goes over `acc` in the layer's mode, with both alphas; the colour of that, with the alpha of `E`, takes the place of `E` in the lerp. So the alpha is the one Normal gives. Dissolve and Dancing Dissolve: `A` decides for each pixel, there or not. Stencils and silhouettes: the layer changes nothing.
 - **Priority:** P0
 - **Owner:** bae-render (+ bae-effects, bae-model)
 - **Notes:** Scripting `AVLayer.adjustmentLayer` (Boolean). Not representable in Lottie (BAE export: precompose the layers below and apply the effects to the precomp, or warn). Implementation hint: when `A` is a full-frame constant 1 (common case), skip the lerp and pass the effect output through; the ROI of `E` can be limited to the bounding box of `A`.
@@ -908,8 +908,9 @@
     # An adjustment layer of the nested comp changes nothing here (AE 26.2.1, unlike Adobe
     # help): it is a layer like the others, so it also adjusts acc, inside its own bounds
     # P's Preserve Underlying Transparency counts for nothing here (AE 26.2.1)
-    if P has (a closed mask with mode != None) or (an enabled effect) or (a layer style)
-            or (a track matte), or is another layer's matte:
+    if P has (a closed mask with mode != None) or (an effect, on or off, also with the Effects
+            switch off) or (a layer style, on or off, unless all Layer Styles are off)
+            or (a track matte):
         # forced rasterisation ("partial collapse"; Adobe help: nested layers "are first
         # rendered on their own, then masks and effects are applied")
         # (AE 26.2.1)
@@ -929,6 +930,7 @@
         nested 3D layers are depth-sorted/intersected with the outer 3D group and use the
         outer comp's active camera and lights (nested cameras/lights ignored; AE 26.2.1)
   ```
+  - Another layer's matte: P is seen as said above, and the matte is a picture of its own, with P's opacity counted twice when it is not rasterised anyway: once for each nested layer, once for the picture (50 % gives 25 %; AE 26.2.1).
   - What the nested layers do to acc goes for stencils and silhouettes too: they cut all of acc (AE 26.2.1). In a forced rasterisation blending modes, stencils and adjustment layers stay among the nested layers.
   - BAE keeps a collapsed precomp whose picture would be the same either way (2D layers in Normal mode, no fade over overlapping layers, no motion blur, no effects on P, not magnified) as one cached image and transforms that.
   - Nested comp background colour is never rendered (always transparent).
@@ -2180,7 +2182,9 @@
   - Files are converted to the working space; its numbers are what is composited. Solids and colours are numbers of the working space: 0.18, 0.5, 0.9 under 50 % of 1, 0, 0 is 0.59, 0.25, 0.45, in ACEScg as in ACEScct. No working space, or Raw on either side: numbers as they are.
   - A file called Output – sRGB goes through the inverse of the output transform (0.18 → 0.075, 1 → 16.29).
   - `.aep`: `pcms` has the engine and the configuration, `PwCs` the working space, `pdvc` the display, a source's `CLRS` its own space after `ocsp`: JSON with the name a user sees and what was picked in base64 (`ocio/named.rs`; the format is described at length by the py_aep project).
-  - Scripts can set the engine and the configuration, not the spaces.
+  - Scripts can set the engine and the configuration, not the spaces; another configuration leaves the working space's name as it was.
+  - The OCIO effects go by the project's configuration. Their menus of colour spaces are its roles, a line, then all its spaces in its order; one not chosen from is at the working space. Views are those of the chosen display. With Adobe's engine the menus have one item and the effects do nothing.
+  - Of the output transforms for more than 100 nits the colours are limited under the scene's white, before the adaptation to D65: a little red can go below 0. The tables of ACES 1.2 cut that off, the transforms of the 1.3 configurations do not.
 
 ### AE-CMP-460 · HDR working spaces and HDR display preview (HDR 工作空间与 HDR 预览)
 

@@ -191,22 +191,9 @@ pub fn is_raised() -> bool {
     RAISED.get()
 }
 
-/// Lowers the calling thread's priority (utility QoS on Apple platforms,
-/// below normal on Windows) so warm-up does not compete with the UI.
+/// Lowers the calling thread's priority so warm-up does not compete with the UI.
 pub fn lower_priority() {
-    #[cfg(target_vendor = "apple")]
-    // SAFETY: changes only the calling thread's QoS class.
-    unsafe {
-        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_UTILITY, 0);
-    }
-    #[cfg(windows)]
-    {
-        use windows::Win32::System::Threading::{
-            GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
-        };
-        // SAFETY: GetCurrentThread is the calling thread's pseudo handle.
-        let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) };
-    }
+    bae_platform::process::lower_this_thread();
 }
 
 #[cfg(test)]

@@ -124,6 +124,8 @@ pub struct Names {
     pub class: Atom,
     pub arity: Atom,
     pub reflect: Atom,
+    /// What an object of the embedder's does when it is called like a function.
+    pub called: Atom,
     /// The operator method names, as [`OPERATORS`].
     pub operators: [Atom; OPERATORS.len()],
 }
@@ -297,6 +299,7 @@ impl Vm {
             class: atoms.intern_str("__class__"),
             arity: atoms.intern_str("arity"),
             reflect: atoms.intern_str("reflect"),
+            called: atoms.intern_str("_called"),
             operators: OPERATORS.map(|o| atoms.intern_str(o)),
         };
         let mut heap = Heap::default();
@@ -452,7 +455,7 @@ impl Vm {
     pub fn stamp_error(&mut self, o: Obj) {
         let line = self.current_line();
         let (l, f) = (self.names.line, self.names.file_name);
-        let file = str_value(&self.file);
+        let file = str_value(self.current_file());
         let object = self.heap.get_mut(o);
         object
             .props
@@ -516,7 +519,8 @@ impl Vm {
         let mut out = String::new();
         for f in &self.frames {
             if f.code.is_script {
-                out.push_str(&format!("[{}]\n", self.file));
+                let file = f.code.file.as_deref().unwrap_or(&self.file);
+                out.push_str(&format!("[{file}]\n"));
             } else {
                 let name = f
                     .code
@@ -526,6 +530,15 @@ impl Vm {
             }
         }
         out
+    }
+
+    /// The file of the code that runs. A function is in the file it was read from, whoever calls
+    /// it; eval code has none and is in its caller's (AE 26.2.1).
+    pub fn current_file(&self) -> &str {
+        let own = self.frames.iter().rev().filter(|f| !f.code.host);
+        own.filter_map(|f| f.code.file.as_deref())
+            .next()
+            .unwrap_or(&self.file)
     }
 
     /// The line the innermost script frame is at. Frames of BAE's host
@@ -3094,6 +3107,17 @@ impl Vm {
                 self.reentry -= 1;
                 self.stack[dst] = r?;
                 Ok(None)
+            }
+            _ if !construct => {
+                let called = Key::Atom(self.names.called);
+                let called = self.get(o, called)?;
+                match called {
+                    Value::Object(_) => {
+                        let this = Value::Object(o);
+                        self.invoke(&called, this, args, false, dst, code, func_reg)
+                    }
+                    _ => fail(self, f),
+                }
             }
             _ => fail(self, f),
         }

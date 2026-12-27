@@ -22,6 +22,7 @@ use bae_model::{BaselineOption, FillAndStroke, TextDocument, TextJoin, TextStyle
 use bae_vector::paint::{LineJoin, Rgba, paint_color};
 use kurbo::{Affine, Point, Rect, Vec2};
 
+pub(crate) mod optical;
 mod proportional;
 mod vertical;
 use parley::{
@@ -680,32 +681,13 @@ impl TextLayout {
         if !flat.runs.is_empty() {
             out.push((bae_anim::glam::DMat4::IDENTITY, flat));
         }
-        for (index, c) in self.chars.iter().enumerate() {
+        for index in 0..self.chars.len() {
             let Some(matrix) = three_d(index) else {
                 continue;
             };
-            let runs: Vec<GlyphRun> = self
-                .runs
-                .iter()
-                .filter_map(|run| {
-                    let glyphs: Vec<PositionedGlyph> = run
-                        .glyphs
-                        .iter()
-                        .filter(|g| g.char_index == index)
-                        .map(|g| PositionedGlyph {
-                            char_index: 0,
-                            ..*g
-                        })
-                        .collect();
-                    (!glyphs.is_empty()).then(|| GlyphRun {
-                        glyphs,
-                        ..run.clone()
-                    })
-                })
-                .collect();
-            if runs.is_empty() {
+            let Some(alone) = self.characters(index..index + 1) else {
                 continue;
-            }
+            };
             let mut style = self.styles[index];
             style.transform = Affine::IDENTITY;
             style.matrix_3d = None;
@@ -714,15 +696,99 @@ impl TextLayout {
             out.push((
                 matrix,
                 TextLayout {
-                    runs,
-                    chars: vec![c.clone()],
                     styles: vec![style],
-                    ..TextLayout::empty(self.paint)
+                    ..alone
                 },
             ));
         }
         Some(out)
     }
+
+    /// `which` of the characters, where they are, without their styles; `None` when they draw
+    /// nothing.
+    fn characters(&self, which: Range<usize>) -> Option<TextLayout> {
+        let of_run = |run: &GlyphRun| {
+            let here = run.glyphs.iter().filter(|g| which.contains(&g.char_index));
+            let glyphs: Vec<_> = here
+                .map(|g| PositionedGlyph {
+                    char_index: g.char_index - which.start,
+                    ..*g
+                })
+                .collect();
+            (!glyphs.is_empty()).then(|| GlyphRun {
+                glyphs,
+                ..run.clone()
+            })
+        };
+        let runs: Vec<GlyphRun> = self.runs.iter().filter_map(of_run).collect();
+        (!runs.is_empty()).then(|| TextLayout {
+            runs,
+            chars: self.chars[which.clone()].to_vec(),
+            ..TextLayout::empty(self.paint)
+        })
+    }
+}
+
+/// Characters that move together.
+pub(crate) struct Moving {
+    pub layout: TextLayout,
+    pub opacity: f32,
+    /// Where they are in each of the layouts.
+    pub places: Vec<Affine>,
+}
+
+/// The characters of `layouts`, one text at several times, by how they move, in the order they
+/// are drawn, and otherwise as in the first: as AE 26.2.1 blurs text. `None` when more than
+/// their places changes that it can tell, or they are not drawn one over the other.
+pub(crate) fn moving(layouts: &[&TextLayout]) -> Option<Vec<Moving>> {
+    /// More are drawn as a whole.
+    const MOST: usize = 512;
+    let first = *layouts.first()?;
+    let count = first.chars.len();
+    let alike = |l: &&TextLayout| {
+        l.runs == first.runs
+            && l.styles.len() == count
+            && l.styles.iter().all(|s| s.matrix_3d.is_none())
+    };
+    if first.fill_and_stroke != FillAndStroke::PerCharacter
+        || first.blend != bae_vector::BlendMode::Normal
+        || !layouts.iter().all(alike)
+    {
+        return None;
+    }
+    let places = |i: usize| layouts.iter().map(move |l| l.styles[i].transform);
+    let mut out = Vec::new();
+    let mut from = 0;
+    while from < count {
+        let mut to = from + 1;
+        while to < count && places(to).eq(places(from)) {
+            to += 1;
+        }
+        if let Some(alone) = first.characters(from..to) {
+            if out.len() == MOST {
+                return None;
+            }
+            let mut styles = first.styles[from..to].to_vec();
+            for style in &mut styles {
+                let [a, b, c, d, ..] = style.transform.as_coeffs();
+                let size = [a.hypot(b), c.hypot(d)];
+                style.blur = [0, 1].map(|i| crate::animator::blur_before(style.blur[i], size[i]));
+                (style.transform, style.along) = (Affine::IDENTITY, 0.);
+            }
+            // (One that only fades is the same picture.)
+            let opacity = match styles.as_mut_slice() {
+                [one] => std::mem::replace(&mut one.opacity, 1.),
+                _ => 1.,
+            };
+            out.push(Moving {
+                layout: TextLayout { styles, ..alone },
+                opacity,
+                places: places(from).collect(),
+            });
+        }
+        from = to;
+    }
+    Some(out)
 }
 
 /// Per source character (`chars` of them): variation settings moving its
@@ -1294,6 +1360,38 @@ fn line_end<B: parley::Brush>(
     *kerned * f64::from(run.font_size())
 }
 
+/// How a justified line without spaces fills its box (AE).
+struct Filling {
+    /// How much farther each character is from the next.
+    each: f64,
+    gaps: usize,
+    /// Where the last one begins in the display text.
+    last: usize,
+}
+
+/// The [`Filling`] of `line` with `left` more room.
+fn filling<B: parley::Brush>(line: &parley::Line<'_, B>, text: &str, left: f64) -> Option<Filling> {
+    let bytes = line.text_range();
+    let end = bytes.start + text[bytes.clone()].trim_end().len();
+    if left <= 0. || text[bytes.start..end].contains(char::is_whitespace) {
+        return None;
+    }
+    let mut starts = Vec::new();
+    for run in line.runs() {
+        if run.is_rtl() {
+            return None;
+        }
+        starts.extend(run.clusters().map(|c| c.text_range().start));
+    }
+    starts.retain(|at| *at < end);
+    let gaps = starts.len().checked_sub(1).filter(|gaps| *gaps > 0)?;
+    Some(Filling {
+        each: left / gaps as f64,
+        gaps,
+        last: starts[gaps],
+    })
+}
+
 /// The box `b` without the room its text leaves at each edge; less than none
 /// lets the text out of it (AE).
 fn within(b: Rect, settings: &bae_model::TextBox) -> Rect {
@@ -1409,6 +1507,67 @@ struct Tight {
     /// metrics that are lost when characters are spaced one by one.
     spacing: f32,
     back: f64,
+    /// Optical kerning with the next character, part of its spacing.
+    optical: f64,
+}
+
+/// Whether what comes after a character of `style` is kerned by the outlines.
+fn is_optical(style: &TextStyle) -> bool {
+    style.auto_kern == bae_model::AutoKern::Optical && style.kerning == 0.
+}
+
+/// Optical kerning of the characters of a line, by where they begin in the display text.
+fn optically_kerned<B: parley::Brush>(
+    layout: &parley::Layout<B>,
+    doc: &TextDocument,
+    display: &DisplayText,
+    known: &mut optical::Optical,
+) -> FxHashMap<usize, f64> {
+    let mut kerned = FxHashMap::default();
+    let style = |at: usize| doc.style_at(display.source_at(at));
+    let mut styles = std::iter::once(&doc.style).chain(doc.runs.iter().map(|r| &r.style));
+    if !styles.any(is_optical) {
+        return kerned;
+    }
+    for line in layout.lines() {
+        // The character before, if the two are set side by side.
+        let mut before: Option<(usize, u32, char, f64, FontData, Vec<NormalizedCoord>)> = None;
+        for run in line.runs() {
+            let coords = run.normalized_coords().iter().map(|c| c.to_bits());
+            let coords: Vec<_> = coords.map(NormalizedCoord::from_bits).collect();
+            for cluster in run.clusters() {
+                let at = cluster.text_range().start;
+                let mut glyphs = cluster.glyphs();
+                let c = display.text[cluster.text_range()].chars().next();
+                let seen = c.filter(|c| !c.is_whitespace() && !run.is_rtl());
+                let (Some(c), Some(glyph), None) = (seen, glyphs.next(), glyphs.next()) else {
+                    before = None;
+                    continue;
+                };
+                // (Superscripts and subscripts count as large as the others.)
+                let em = style(at).font_size * h_scale(style(at)) * display.size_at(at);
+                let letter = |font, coords, glyph, c, em| optical::Letter {
+                    font,
+                    coords,
+                    glyph,
+                    c,
+                    em,
+                };
+                if let Some((first, id, c0, em0, font0, coords0)) = &before
+                    && is_optical(style(*first))
+                {
+                    let a = letter(font0, coords0, *id, *c0, *em0);
+                    let b = letter(run.font(), &coords, glyph.id, c, em);
+                    let kerning = known.kerning(&a, &b) * em0;
+                    if kerning != 0. {
+                        kerned.insert(*first, kerning);
+                    }
+                }
+                before = Some((at, glyph.id, c, em, run.font().clone(), coords.clone()));
+            }
+        }
+    }
+    kerned
 }
 
 fn tightened<B: parley::Brush>(
@@ -1416,8 +1575,13 @@ fn tightened<B: parley::Brush>(
     doc: &TextDocument,
     display: &DisplayText,
     vertical: bool,
+    optical: &mut optical::Optical,
 ) -> Vec<Tight> {
     let mut tight = Vec::new();
+    let kerned = match vertical {
+        true => FxHashMap::default(),
+        false => optically_kerned(layout, doc, display, optical),
+    };
     let runs = layout
         .lines()
         .flat_map(|line| line.runs().collect::<Vec<_>>());
@@ -1441,7 +1605,7 @@ fn tightened<B: parley::Brush>(
             let tsume = doc.style_at(source).tsume.max(0.) / 100.;
             // An upright character of a column loses what is above and below it.
             let upright = |c| vertical && vertical::vertical_forms(c);
-            let whole = !vertical && proportional::is_whole(doc, source, false);
+            let whole = !vertical && proportional::is_whole(doc, source);
             let whole = whole.then(|| {
                 let of = || proportional::Proportional::of(data, &coords, false);
                 let font = proportions.get_or_insert_with(of).as_ref()?;
@@ -1451,7 +1615,9 @@ fn tightened<B: parley::Brush>(
                 (less != 0.).then_some(less * f64::from(size))
             });
             let whole = whole.flatten();
-            if (tsume <= 0. && whole.is_none()) || display.text[at.clone()].chars().any(upright) {
+            let optical = kerned.get(&at.start).copied().unwrap_or(0.);
+            let as_it_is = tsume <= 0. && whole.is_none() && optical == 0.;
+            if as_it_is || display.text[at.clone()].chars().any(upright) {
                 continue;
             }
             let mut glyphs = cluster.glyphs();
@@ -1474,8 +1640,9 @@ fn tightened<B: parley::Brush>(
             tight.push(Tight {
                 at,
                 spacing: cluster.advance() - advance - tsume as f32 * (left + right)
-                    + whole.unwrap_or(0.) as f32,
+                    + (whole.unwrap_or(0.) + optical) as f32,
                 back: tsume * f64::from(left) + shift,
+                optical,
             });
         }
     }
@@ -1544,7 +1711,13 @@ fn shape_paragraph(
         })
         .collect();
     let locale = fonts.locale().to_owned();
-    let FontSystem { fcx, lcx, ends, .. } = fonts;
+    let FontSystem {
+        fcx,
+        lcx,
+        ends,
+        optical,
+        ..
+    } = fonts;
     let tags = |style: &TextStyle, proportional: bool| {
         let mut tags: Vec<&str> = Vec::new();
         if individual_chars || faces.len() > 1 || out.vertical() || !style.ligatures {
@@ -1554,8 +1727,9 @@ fn shape_paragraph(
         if style.small_caps {
             tags.push(r#""smcp" 1"#);
         }
-        // Kerning None (AE's NO_AUTO_KERN) or by hand: the font's pairs off.
-        if style.auto_kern == bae_model::AutoKern::None || style.kerning != 0. {
+        // Kerning None (AE's NO_AUTO_KERN), by hand or by the outlines: the font's pairs off.
+        let by_outlines = is_optical(style) && !out.vertical();
+        if style.auto_kern == bae_model::AutoKern::None || style.kerning != 0. || by_outlines {
             tags.push(r#""kern" 0"#);
         } else if proportional && !out.vertical() {
             tags.push(r#""palt" 1"#);
@@ -1726,12 +1900,12 @@ fn shape_paragraph(
     let mut layout = shape(&[]);
     let mut tight = Vec::new();
     let whole = |f: &(usize, &TextStyle, FontMatch)| {
-        !out.vertical() && proportional::is_whole(doc, f.0, false)
+        !out.vertical() && (proportional::is_whole(doc, f.0) || is_optical(f.1))
     };
     if faces.iter().any(|f| f.1.tsume > 0. || whole(f)) {
         // What goes beside a character shows once it is shaped.
         layout.break_all_lines(None);
-        tight = tightened(&layout, doc, display, out.vertical());
+        tight = tightened(&layout, doc, display, out.vertical(), optical);
         if !tight.is_empty() {
             layout = shape(&tight);
         }
@@ -1805,7 +1979,9 @@ fn shape_paragraph(
             .next_back()
             .map_or(0., |(i, _)| {
                 let at = bytes.start + i;
+                let next = tight.binary_search_by_key(&at, |t| t.at.start);
                 (tracking(line_style(at)) + kerning(line_style(at))) * display.size_at(at)
+                    + next.map_or(0., |i| tight[i].optical)
             });
         let m = line.metrics();
         // Metrics of fonts shaped at the horizontal scale, back to the
@@ -1910,6 +2086,22 @@ fn shape_paragraph(
             0.0
         };
         let justified_line = paragraph.is_some() && justification.is_justify();
+        // A line without spaces is filled by its characters.
+        let goes_on = matches!(
+            line.break_reason(),
+            parley::BreakReason::Regular | parley::BreakReason::Emergency
+        );
+        let filling = box_width
+            .filter(|_| justified_line && (goes_on || justification == Justification::JustifyAll))
+            .and_then(|room| {
+                let indent = if local_line == 0 {
+                    first_line_indent
+                } else {
+                    0.
+                };
+                filling(&line, &display.text, f64::from(room) - indent - width)
+            });
+        let width = width + filling.as_ref().map_or(0., |f| f.each * f.gaps as f64);
         let (indent, before) = match local_line {
             0 if paragraph.is_some() => (first_line_indent, 0.),
             0 => (p.first_line_indent, before),
@@ -2029,7 +2221,9 @@ fn shape_paragraph(
                         }
                         gx += f64::from(g.advance);
                     }
-                    pen += f64::from(cluster.advance());
+                    let more = filling.as_ref().filter(|f| start < f.last);
+                    let advance = f64::from(cluster.advance()) + more.map_or(0., |f| f.each);
+                    pen += advance;
                     if (bold || italic) && kind == CharKind::Glyph {
                         out.faux.push(Faux {
                             source: src.clone(),
@@ -2045,7 +2239,7 @@ fn shape_paragraph(
                         line: line_index,
                         word,
                         origin,
-                        advance: f64::from(cluster.advance()),
+                        advance,
                         tracking,
                         kern: 0.,
                         rise,

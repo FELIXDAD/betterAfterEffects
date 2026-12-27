@@ -71,6 +71,12 @@ impl GpuFrames {
         frames
     }
 
+    /// On `gpu`, for tests.
+    #[cfg(test)]
+    pub fn on(app: &bae_app::App, gpu: Arc<GpuContext>) -> Self {
+        Self::new(app, Gpu::App(Some(gpu)), None)
+    }
+
     /// `project` is the open one, or in another place.
     pub fn set_project(&self, project: &bae_model::Project) {
         let assets = bae_render::AssetFiles::for_project(project)
@@ -231,7 +237,11 @@ impl GpuFrames {
             // it, in the working space's own curve (a linearized project's
             // linear buffers encoded, as AE's render queue writes them).
             let [r, g, b, _] = rc.background;
-            renderer.set_display_transform(bae_render::export::output_color(stage, false).as_ref());
+            // With OCIO, whose working space is mostly light: through the display and view of the
+            // project, as the panel.
+            let view = bae_motion::project_settings::display_color_space(stage);
+            let shown = bae_render::export::output_color_in(stage, false, &view);
+            renderer.set_display_transform(shown.as_ref());
             renderer.read_rgba8(&frame, OutputAlpha::Over([r, g, b]))
         });
         evaluator.set_image_samples(None);

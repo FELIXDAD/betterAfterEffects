@@ -136,6 +136,7 @@ impl AppModule for RenderModule {
             let wording = Wording {
                 open_error: ctx.app.resource::<cli::ProjectOpenError>().cloned(),
                 opener: ctx.app.resource::<ProjectOpener>().cloned(),
+                fonts: ctx.app.resource::<FontCheck>().cloned(),
                 translate: ctx
                     .app
                     .resource::<cli::Translator>()
@@ -299,7 +300,8 @@ fn args(cmd: clap::Command) -> clap::Command {
                 "Print a machine-readable JSON report (with per-stage timings). The exit \
                  code is 2 when an effect could not render some frames (they show the layer \
                  without it; `failed_effects` lists them) or footage could not be read \
-                 (colour bars were drawn; `failed_footage` lists it)",
+                 (colour bars were drawn; `failed_footage` lists it). `missing_fonts` lists \
+                 fonts this computer does not have (text was drawn in others)",
             ),
     )
 }
@@ -320,7 +322,23 @@ fn project_depth(stage: &Stage) -> Option<String> {
 struct Wording {
     open_error: Option<cli::ProjectOpenError>,
     opener: Option<ProjectOpener>,
+    fonts: Option<FontCheck>,
     translate: cli::Translator,
+}
+
+/// Which fonts of a comp this computer does not have, installed by the app as a
+/// resource: it knows the fonts.
+#[derive(Clone)]
+pub struct FontCheck(pub FindMissingFonts);
+
+/// The fonts missing in a comp, with their layers: [`FontCheck`]'s function.
+pub type FindMissingFonts =
+    Arc<dyn Fn(&Stage, &PrimPath) -> Vec<bae_package::FontUse> + Send + Sync>;
+
+impl std::fmt::Debug for FontCheck {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("FontCheck")
+    }
 }
 
 /// How `bae render` opens its project, installed by the app as a resource:
@@ -665,7 +683,7 @@ fn run(
     }
     // Footage on disk or inside the .baez the project was opened from.
     let assets = AssetFiles::for_project(&project)?;
-    let mut evaluator = AnimEvaluator::new(None).with_assets(assets);
+    let mut evaluator = AnimEvaluator::new(None).with_assets(assets).only_seen();
 
     let setup = entered.elapsed();
     let ms = |d: Duration| d.as_secs_f64() * 1e3;
@@ -687,7 +705,11 @@ fn run(
         }
     };
     let _awake = bae_platform::KeepAwake::new("BAE renders a composition");
-    let report = export_frames(
+    let missing_fonts = match &wording.fonts {
+        Some(check) => (check.0)(stage, &comp),
+        None => Vec::new(),
+    };
+    let mut report = export_frames(
         &mut renderer,
         &mut evaluator,
         &ExportJob {
@@ -703,6 +725,15 @@ fn run(
         None,
         &mut print_frame,
     )?;
+    // (Not a failed render, as in AE: the text is there, in another font.)
+    report.warnings.extend(missing_fonts.iter().map(|font| {
+        let layers: Vec<&str> = font.users.iter().map(PrimPath::as_str).collect();
+        format!(
+            "the font \u{201c}{}\u{201d} (layer {}) is not on this computer: another one was drawn",
+            font.name,
+            layers.join(", ")
+        )
+    }));
     let s = report.stats;
     let fps = s.frames as f64 / s.wall.as_secs_f64().max(1e-9);
     let compression = settings
@@ -760,6 +791,13 @@ fn run(
                 },
                 "total_ms": ms(s.wall),
                 "warnings": report.warnings,
+                "missing_fonts": missing_fonts
+                    .iter()
+                    .map(|f| serde_json::json!({
+                        "font": f.name,
+                        "layers": f.users.iter().map(PrimPath::as_str).collect::<Vec<_>>(),
+                    }))
+                    .collect::<Vec<_>>(),
                 "failed_effects": report
                     .failed_effects
                     .iter()

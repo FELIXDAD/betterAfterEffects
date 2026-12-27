@@ -15,7 +15,7 @@ use std::sync::Mutex;
 use after_effects_sys as ae;
 use bae_aex_host::ipc::MaskPath;
 
-use super::{STUB_SLOTS, Stub, bad, by_name, ok};
+use super::{STUB_SLOTS, Stub, bad, by_name, fresh, ok};
 use crate::host::{FrameCall, When, running, unsupported};
 
 /// The running frame.
@@ -91,7 +91,7 @@ fn no_project_change() -> ae::A_Err {
 /// AEGP_GetLayerNumMasks.
 unsafe extern "C" fn num_masks(layer: ae::AEGP_LayerH, count: *mut ae::A_long) -> ae::A_Err {
     // SAFETY: called in a command; `count` the plug-in's out value.
-    let (Some(frame), Some(out)) = (unsafe { frame() }, unsafe { count.as_mut() }) else {
+    let (Some(frame), Some(out)) = (unsafe { frame() }, unsafe { fresh(count) }) else {
         return bad();
     };
     // SAFETY: the plug-in's layer handle.
@@ -130,7 +130,7 @@ unsafe extern "C" fn mask_by_index(
     out: *mut ae::AEGP_MaskRefH,
 ) -> ae::A_Err {
     // SAFETY: called in a command; the plug-in's handle and out value.
-    let (Some(frame), Some(out)) = (unsafe { frame() }, unsafe { out.as_mut() }) else {
+    let (Some(frame), Some(out)) = (unsafe { frame() }, unsafe { fresh(out) }) else {
         return bad();
     };
     // SAFETY: the plug-in's layer handle.
@@ -167,7 +167,7 @@ unsafe fn answer<T>(
     get: impl FnOnce(&MaskPath) -> T,
 ) -> ae::A_Err {
     // SAFETY: as the caller accepts.
-    match unsafe { (mask(handle), out.as_mut()) } {
+    match unsafe { (mask(handle), fresh(out)) } {
         (Some((_, m)), Some(out)) => {
             *out = get(m);
             ok()
@@ -264,7 +264,7 @@ fn segments(m: &MaskPath) -> usize {
 /// AEGP_IsMaskOutlineOpen.
 unsafe extern "C" fn is_open(o: ae::AEGP_MaskOutlineValH, open: *mut ae::A_Boolean) -> ae::A_Err {
     // SAFETY: the plug-in's outline and out value.
-    match unsafe { (outline(o), open.as_mut()) } {
+    match unsafe { (outline(o), fresh(open)) } {
         (Some(m), Some(out)) => {
             *out = ae::A_Boolean::from(!m.closed);
             ok()
@@ -291,7 +291,7 @@ unsafe extern "C" fn num_segments(
     count: *mut ae::A_long,
 ) -> ae::A_Err {
     // SAFETY: the plug-in's outline and out value.
-    match unsafe { (outline(o), count.as_mut()) } {
+    match unsafe { (outline(o), fresh(count)) } {
         (Some(m), Some(out)) => {
             *out = segments(m) as ae::A_long;
             ok()
@@ -308,7 +308,7 @@ unsafe extern "C" fn vertex_info(
     vertex: *mut ae::AEGP_MaskVertex,
 ) -> ae::A_Err {
     // SAFETY: the plug-in's outline and out value.
-    let (Some(m), Some(out)) = (unsafe { outline(o) }, unsafe { vertex.as_mut() }) else {
+    let (Some(m), Some(out)) = (unsafe { outline(o) }, unsafe { fresh(vertex) }) else {
         return bad();
     };
     let n = m.vertices.len();
@@ -401,7 +401,7 @@ unsafe extern "C" fn num_feathers(
     count: *mut ae::A_long,
 ) -> ae::A_Err {
     // SAFETY: the plug-in's outline and out value.
-    match unsafe { (outline(o), count.as_mut()) } {
+    match unsafe { (outline(o), fresh(count)) } {
         (Some(m), Some(out)) => {
             *out = m.feathers.len() as ae::A_long;
             ok()
@@ -453,7 +453,7 @@ unsafe extern "C" fn feather_info(
     out: *mut ae::AEGP_MaskFeather,
 ) -> ae::A_Err {
     // SAFETY: the plug-in's outline and out value.
-    let (Some(m), Some(out)) = (unsafe { outline(o) }, unsafe { out.as_mut() }) else {
+    let (Some(m), Some(out)) = (unsafe { outline(o) }, unsafe { fresh(out) }) else {
         return bad();
     };
     match usize::try_from(which).ok().and_then(|w| m.feathers.get(w)) {
@@ -495,7 +495,7 @@ unsafe extern "C" fn create_feather(
 ) -> ae::A_Err {
     // SAFETY: the plug-in's outline, value and out value.
     let (Some(m), Some(f), Some(out)) = (unsafe { outline(o) }, unsafe { f.as_ref() }, unsafe {
-        index.as_mut()
+        fresh(index)
     }) else {
         return bad();
     };

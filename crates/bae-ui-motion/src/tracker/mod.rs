@@ -1,8 +1,7 @@
 //! Motion source selection, tracker controls and non-blocking analysis progress.
 pub(crate) mod camera;
 mod dialogs;
-mod features;
-mod gpu;
+use bae_track::gpu;
 mod menu;
 pub(crate) use menu::{track_this_property, trackable_selection};
 pub(crate) mod overlay;
@@ -58,6 +57,27 @@ pub fn project_opened(resources: &Resources) {
     }
     camera::project_opened(resources);
 }
+/// A layer by itself as the analyses take it ([`bae_track::Alone`]).
+pub fn alone(
+    comp: &bae_anim::EvaluatedComp,
+    layer: &PrimPath,
+) -> Option<(bae_anim::EvaluatedComp, bae_anim::glam::DVec2)> {
+    crate::layer_panel::alone(comp, layer, 0)
+}
+/// What an analysis works with; `None` while its shaders compile.
+fn input(resources: &Resources) -> Option<bae_track::Input> {
+    use crate::gpu_preview::{PreviewEffects, PreviewSources};
+    let gpu = resources.get::<Arc<bae_gpu::GpuContext>>()?;
+    Some(bae_track::Input {
+        gpu: resources.get::<Arc<gpu::TrackingGpu>>()?.ready(gpu)?,
+        sources: resources.get::<PreviewSources>().map(|s| s.0.clone()),
+        effects: resources.get::<PreviewEffects>().map(|e| e.0.clone()),
+        project: common::project_place(resources),
+        alone,
+        // Tests on every core would leave it no time at all.
+        behind: !cfg!(test),
+    })
+}
 fn shared(resources: &Resources) -> Shared {
     resources
         .get::<Shared>()
@@ -84,10 +104,44 @@ pub(crate) fn track_for_test(
     let ui = egui::Context::default();
     let job = worker::start(cx, &ui, track, bae_model::Time::ZERO, 1, false).unwrap();
     let mut frames = Vec::new();
-    for update in &job.updates {
+    for update in &job.run.updates {
         match update {
             worker::Update::Frame(frame) => frames.push(frame),
             worker::Update::Mask(..) => unreachable!(),
+            worker::Update::End(result) => {
+                result.unwrap();
+                break;
+            }
+        }
+    }
+    frames
+}
+
+/// The paths of `mask`, which is `path` at `start`, from there on, `step` frames
+/// at a time.
+#[cfg(test)]
+pub(crate) fn mask_for_test(
+    cx: &bae_ui::PanelContext<'_>,
+    (mask, path): (&PrimPath, &bae_model::BezierPath),
+    start: bae_model::Time,
+    step: i32,
+) -> Masks {
+    let ui = egui::Context::default();
+    let mode = worker::Mode::Mask {
+        masks: vec![(mask.clone(), path.clone())],
+        method: worker::mask::MaskMethod::PositionScaleRotation,
+        start,
+        step,
+        single: false,
+    };
+    let job = worker::launch(cx, &ui, mask, mode).unwrap();
+    let mut frames = Vec::new();
+    for update in &job.run.updates {
+        match update {
+            worker::Update::Mask(time, paths, _) => {
+                worker::mask::keep(&mut frames, time, paths);
+            }
+            worker::Update::Frame(..) => unreachable!(),
             worker::Update::End(result) => {
                 result.unwrap();
                 break;
@@ -117,12 +171,14 @@ pub(crate) fn analyze_for_test(
 ) -> impl Fn(Frame) + use<> {
     let (found, updates) = std::sync::mpsc::channel();
     shared(resources).lock().unwrap().job = Some(worker::Job {
-        updates,
+        run: bae_track::worker::Job {
+            updates,
+            stop: Default::default(),
+        },
         end: None,
         watch: watch::Watch::new(stage, comp, layer),
         tracker: track.clone(),
         button: None,
-        stop: Default::default(),
     });
     move |frame| found.send(worker::Update::Frame(frame)).unwrap()
 }
@@ -334,22 +390,6 @@ fn start_mask_track(
     )
 }
 
-/// The `attr.set_many` edits that key the tracked mask paths.
-fn mask_keys(
-    stage: &Stage,
-    frames: &[(bae_model::Time, Vec<(PrimPath, bae_model::BezierPath)>)],
-) -> Vec<serde_json::Value> {
-    frames
-        .iter()
-        .flat_map(|(t, paths)| {
-            paths.iter().map(move |(m, path)| {
-                json!({"path": m, "attr": "path", "time": query::to_key_time(stage, m, *t),
-                       "value": Value::Bezier(path.clone().into())})
-            })
-        })
-        .collect()
-}
-
 pub(crate) fn create(cx: &mut PanelContext<'_>, layer: &PrimPath, stabilize: bool) {
     create_for(cx, layer, stabilize, None);
 }
@@ -429,7 +469,7 @@ fn analyze_row(
                 let (icon, name) = running.map_or((icon, name), |_| (Icon::Stop, "Stop"));
                 if form::icon_button(ui, icon, width, tr(name)).clicked() {
                     match running {
-                        Some(job) => job.stop.store(true, Ordering::Relaxed),
+                        Some(job) => job.run.stop.store(true, Ordering::Relaxed),
                         None if job.is_none() => clicked = Some((dir, single)),
                         None => {}
                     }
@@ -737,7 +777,7 @@ fn record(cx: &mut PanelContext<'_>, s: &mut State, tracker: &PrimPath) {
     for (_, paths) in &mut masks {
         paths.retain(|(mask, _)| cx.stage.has_prim(mask));
     }
-    let edits = mask_keys(cx.stage, &masks);
+    let edits = worker::mask::keys(cx.stage, &masks);
     if !edits.is_empty() {
         cx.invoke_with("attr.set_many", json!({"auto_key": true, "edits": edits}));
     }
@@ -746,9 +786,9 @@ fn record(cx: &mut PanelContext<'_>, s: &mut State, tracker: &PrimPath) {
 fn receive(job: &mut worker::Job, live: &mut Vec<Frame>, masks: &mut Masks) {
     use std::sync::mpsc::TryRecvError;
     while job.end.is_none() {
-        match job.updates.try_recv() {
+        match job.run.updates.try_recv() {
             Ok(worker::Update::Frame(f)) => live.push(f),
-            Ok(worker::Update::Mask(t, paths)) => masks.push((t, paths)),
+            Ok(worker::Update::Mask(t, paths, _)) => worker::mask::keep(masks, t, paths),
             Ok(worker::Update::End(r)) => job.end = Some(r),
             Err(TryRecvError::Empty) => break,
             Err(TryRecvError::Disconnected) => {

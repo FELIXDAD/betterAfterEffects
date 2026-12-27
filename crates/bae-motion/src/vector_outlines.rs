@@ -48,7 +48,6 @@ impl Command for CreateShapesFromVectorLayer {
     const ID: &'static str = "layer.create_shapes_from_vector";
     const TITLE: &'static str = "Create Shapes from Vector Layer";
     const DESCRIPTION: &'static str = "Layer > Create > Create Shapes from Vector Layer: a shape layer \"<name> Outlines\" above each layer showing an Illustrator or PDF file, with the file's first artboard as editable groups, paths, fills and strokes in the footage's coordinates, the layer's timing, parent, 3D switch, transform, masks and effects; the source layer's Video switch is turned off.";
-    const FILESYSTEM: bool = true;
 
     fn run(
         &self,

@@ -101,10 +101,11 @@ impl TimelinePanel {
                     let hit = r.intersect(graph_body);
                     // Keyframes of a locked layer cannot be selected (AE).
                     let mut keys: Vec<KeyRef> = Vec::new();
+                    let mut found: HashSet<&KeyRef> = HashSet::new();
                     for (kr, k) in key_rects {
                         if hit.intersects(*kr)
                             && query::locked_layer_of(stage, &k.path).is_none()
-                            && !keys.contains(k)
+                            && found.insert(k)
                         {
                             keys.push(k.clone());
                         }

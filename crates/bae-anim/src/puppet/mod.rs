@@ -257,7 +257,8 @@ fn along_edges(mesh: &Mesh, p: DVec2) -> Vec<f64> {
     }
 }
 
-/// The pins under a Puppet effect, in prim order.
+/// The pins under a Puppet effect, in prim order. One a script made holds nothing until it is
+/// placed on the mesh, as in AE: it has no `rest`.
 pub fn pins(children: &[EvaluatedPrim]) -> Vec<Pin> {
     let vec2 = |p: &EvaluatedPrim, attr: &str| match p.get(attr) {
         Some(Value::Vec2(v)) => DVec2::from_array(*v),
@@ -267,18 +268,21 @@ pub fn pins(children: &[EvaluatedPrim]) -> Vec<Pin> {
     children
         .iter()
         .filter(|c| c.prim_type.as_ref() == Some(&PrimType::PUPPET_PIN))
-        .map(|c| Pin {
-            kind: match c.get("pin_type") {
+        .filter_map(|c| {
+            let kind = match c.get("pin_type") {
                 Some(Value::Enum(s) | Value::String(s)) => PinKind::parse(s),
                 _ => PinKind::Position,
-            },
-            rest: vec2(c, "rest"),
-            position: vec2(c, "position"),
-            scale: c.f64("scale").unwrap_or(100.0),
-            rotation: c.f64("rotation").unwrap_or(0.0),
-            amount: c.f64("amount").unwrap_or(0.3),
-            extent: c.f64("extent").unwrap_or(15.0),
-            in_front: c.f64("in_front").unwrap_or(0.0),
+            };
+            (c.get("rest").is_some() || !kind.deforms()).then(|| Pin {
+                kind,
+                rest: vec2(c, "rest"),
+                position: vec2(c, "position"),
+                scale: c.f64("scale").unwrap_or(100.0),
+                rotation: c.f64("rotation").unwrap_or(0.0),
+                amount: c.f64("amount").unwrap_or(0.3),
+                extent: c.f64("extent").unwrap_or(15.0),
+                in_front: c.f64("in_front").unwrap_or(0.0),
+            })
         })
         .collect()
 }

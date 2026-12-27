@@ -1,0 +1,38 @@
+[package]
+name = "bae-update"
+description = "BAE brings itself up to date from its releases: looking, downloading, checking the signature, exchanging the files, going back"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bae-app.workspace = true
+bae-delta.workspace = true
+bae-i18n.workspace = true
+bae-model.workspace = true
+bae-platform.workspace = true
+clap.workspace = true
+# Only packages signed with BAE's key are installed. Pure Rust without anything of its own.
+ed25519-compact.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2 = { version = "0.11.1", default-features = false }
+tracing.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Threading"] }
+
+[dev-dependencies]
+bae-delta = { workspace = true, features = ["make"] }
+tempfile.workspace = true
+zip.workspace = true
+
+[lints]
+workspace = true

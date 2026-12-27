@@ -17,6 +17,8 @@ pub struct AepSource {
     model: Interchange,
     /// The After Effects before 26 the file is of ("18.4"), until it is saved.
     older: Option<String>,
+    /// Footage that was found beside the file, not where the file says.
+    found: aep::FoundFootage,
 }
 
 pub type AeRead = (AepSource, ImportReport);
@@ -32,6 +34,18 @@ impl AepSource {
     /// saved to one: the old one stays as it is.
     pub fn converted(&self) -> Option<&str> {
         self.older.as_deref()
+    }
+
+    /// What a converted project is called, as in After Effects: "Film (converted)".
+    pub fn converted_name(&self) -> String {
+        let stem = self.path.file_stem().unwrap_or_default();
+        tr("{name} (converted)").replace("{name}", &stem.to_string_lossy())
+    }
+
+    /// Whether `path` is in the folder of the project's file.
+    fn is_beside(&self, path: &Path) -> bool {
+        let folder = |p: &Path| p.parent().map(Path::to_owned).unwrap_or_default();
+        same_path(&folder(&self.path), &folder(path))
     }
 }
 
@@ -82,6 +96,7 @@ pub fn load_ae(path: &Path, effects: EffectLookup<'_>) -> anyhow::Result<(Opened
     let source = AepSource {
         path: path.to_owned(),
         older: aep::older(&bytes),
+        found: aep::FoundFootage::of(&input, &model),
         bytes,
         model,
     };
@@ -109,6 +124,7 @@ pub fn leave_ae(stage: &Stage) -> anyhow::Result<()> {
         text: format!("{head}\n{}", list.join("\n")),
         without: Some(lines),
         unread: true,
+        older: None,
     }
     .into())
 }
@@ -129,6 +145,151 @@ pub fn write_aep(
     write_aep_with(stage, base_dir, source, without, path, effects)
 }
 
+/// Writes a copy of the project for the older After Effects `to`, as `write_aep` does one
+/// for 26; what to tell the user of it besides. What `to` has no place for is said before
+/// ([`AeRefused`]), and left out with `without`. The open project stays what it is.
+pub fn write_older_copy(
+    stage: &Stage,
+    base_dir: Option<&Path>,
+    source: Option<&AepSource>,
+    without: bool,
+    path: &Path,
+    to: aep::Older,
+) -> anyhow::Result<Vec<String>> {
+    let effects = ae_effect_lookup(&bae_app::Resources::default());
+    write_older_with(stage, base_dir, source, without, path, to, effects)
+}
+
+fn write_older_with(
+    stage: &Stage,
+    base_dir: Option<&Path>,
+    source: Option<&AepSource>,
+    without: bool,
+    path: &Path,
+    to: aep::Older,
+    effects: impl Fn(&str) -> Option<bae_model::EffectDef> + Sync,
+) -> anyhow::Result<Vec<String>> {
+    let effects = AppEffects(effects);
+    let made = |without| made(stage, base_dir, source, without, path, &effects);
+    // What no AE file can have is asked about together with what this one cannot.
+    let (mut lines, whole) = match made(without) {
+        Ok(whole) => (Vec::new(), whole),
+        Err(error) => match error.downcast_ref::<AeRefused>().map(|r| &r.without) {
+            Some(Some(lines)) => (lines.clone(), made(true)?),
+            _ => return Err(error),
+        },
+    };
+    let (bytes, lost) = aep::for_older(&whole.bytes, to)?;
+    let mut notes = whole.notes.clone();
+    let kept = |one: &&aep::NotThere| one.what == aep::Newer::MeshKept;
+    if lost.iter().any(|one| kept(&one)) {
+        let places = lost
+            .iter()
+            .filter(kept)
+            .map(|one| (one.place.clone(), String::new()));
+        let places = grouped_lines(places, 1, REFUSED_PLACES).concat();
+        notes.push(
+            tr("The 3D meshes are in the copy as After Effects 2026 leaves them there; nobody has seen yet whether After Effects {version} opens it: {places}")
+                .replace("{version}", to.name())
+                .replace("{places}", places.trim_start_matches(": ")),
+        );
+    }
+    let lost = lost.iter().filter(|one| !kept(one));
+    lines.extend(lost.map(|one| (one.place.clone(), newer_text(one.what))));
+    if !without && !lines.is_empty() {
+        let head = tr("After Effects {version} has no place for these:");
+        let list = grouped_lines(lines.iter().cloned(), REFUSED_LINES, REFUSED_PLACES);
+        return Err(AeRefused {
+            text: format!(
+                "{}\n{}",
+                head.replace("{version}", to.name()),
+                list.join("\n")
+            ),
+            without: Some(lines),
+            unread: false,
+            older: Some(to),
+        }
+        .into());
+    }
+    // Nothing else is missing: read again as any other.
+    let back = aep::ReadBack::of(&bytes);
+    let missing = back.map_or_else(Some, |back| back.missing(&whole.written, false));
+    if let Some(missing) = missing {
+        return Err(not_whole(&missing).into());
+    }
+    whole.write_luts(path)?;
+    aep::save_aep(path, &bytes, None).with_context(|| path.display().to_string())?;
+    Ok(notes)
+}
+
+/// [`write_older_copy`] when nobody is asked: what an AE project of that version cannot
+/// have is what it returns.
+pub fn save_older_ae(
+    project: &Project,
+    source: Option<&AepSource>,
+    path: &Path,
+    to: aep::Older,
+) -> anyhow::Result<Vec<String>> {
+    let write = |without| {
+        write_older_copy(
+            &project.stage,
+            project.base_dir(),
+            source,
+            without,
+            path,
+            to,
+        )
+    };
+    let mut lacks = Vec::new();
+    let mut written = write(false);
+    let refused = written.as_ref().err();
+    let refused = refused.and_then(|e| e.downcast_ref::<AeRefused>());
+    if let Some(refused) = refused.filter(|r| r.without.is_some()) {
+        lacks.push(refused.left_out(true));
+        written = write(true);
+    }
+    lacks.extend(written?);
+    Ok(lacks)
+}
+
+/// What came with a later After Effects than a copy is for, in the UI's language.
+fn newer_text(what: aep::Newer) -> String {
+    use aep::Newer;
+    tr(match what {
+        Newer::Displacement => "the displacement of a mesh (After Effects 26 and later)",
+        Newer::InvertSlice => "Invert Slice of a mesh (After Effects 26 and later)",
+        Newer::Materials => "the materials of a mesh or a 3D model (After Effects 25 and later)",
+        Newer::MovieColors => {
+            "the colors the movie says it is in, taken for Rec.709 Gamma 2.4 (After Effects 25 and later)"
+        }
+        Newer::ShadowColor => "the color of its shadows (After Effects 24 and later)",
+        Newer::EnvironmentLight => {
+            "an environment light, an empty layer in its place (After Effects 24 and later)"
+        }
+        Newer::Model => "a 3D model, an empty layer in its place (After Effects 24 and later)",
+        Newer::Mesh | Newer::MeshKept => {
+            "a 3D mesh, an empty layer in its place (After Effects 26 and later)"
+        }
+        Newer::Advanced3d => {
+            "the Advanced 3D renderer, Classic 3D in its place (After Effects 24 and later)"
+        }
+    })
+    .to_owned()
+}
+
+/// Refused as something of the project would not be in the file.
+fn not_whole(missing: &aep::Missing) -> AeRefused {
+    tracing::error!("not all of it is in the AE file: {missing:?}");
+    let text = tr("Not all of the project would be in the AE file, so it was not saved ({what}). Save it as a .bae project.")
+        .replace("{what}", &missing_text(missing));
+    AeRefused {
+        text,
+        without: None,
+        unread: false,
+        older: None,
+    }
+}
+
 fn write_aep_with(
     stage: &Stage,
     base_dir: Option<&Path>,
@@ -137,7 +298,70 @@ fn write_aep_with(
     path: &Path,
     effects: impl Fn(&str) -> Option<bae_model::EffectDef> + Sync,
 ) -> anyhow::Result<(AepSource, Vec<String>)> {
-    let effects = AppEffects(effects);
+    let made = made(stage, base_dir, source, without, path, &AppEffects(effects))?;
+    made.write_luts(path)?;
+    let source = source.filter(|s| aep::is_aep(&s.bytes));
+    let expected = source
+        .filter(|s| same_path(&s.path, path))
+        .map(|s| s.bytes.as_slice());
+    let backup =
+        aep::save_aep(path, &made.bytes, expected).with_context(|| path.display().to_string())?;
+    let mut notes = made.notes;
+    if made.anew
+        && let Some(old) = backup.as_deref().or(source.map(|s| s.path.as_path()))
+    {
+        let old = old.file_name().unwrap_or(old.as_os_str());
+        notes.push(
+            tr("Saved. The AE project was written anew this time: what BAE does not know of the old file is only in “{file}”.")
+                .replace("{file}", &old.to_string_lossy()),
+        );
+    }
+    let saved = AepSource {
+        path: path.to_owned(),
+        bytes: made.bytes,
+        model: made.model,
+        older: None,
+        found: match source {
+            Some(source) if source.is_beside(path) => source.found.clone(),
+            _ => Default::default(),
+        },
+    };
+    Ok((saved, notes))
+}
+
+/// A project as an AE file, not written yet.
+struct Made {
+    bytes: Vec<u8>,
+    model: Interchange,
+    /// `model` without what is not in `bytes`.
+    written: Interchange,
+    notes: Vec<String>,
+    luts: Vec<(PathBuf, Vec<u8>)>,
+    /// It was not put into the file it is from.
+    anew: bool,
+}
+
+impl Made {
+    /// The files the project at `path` needs beside it.
+    fn write_luts(&self, path: &Path) -> anyhow::Result<()> {
+        for (at, lut) in &self.luts {
+            let folder = at.parent().unwrap_or(path);
+            std::fs::create_dir_all(folder)
+                .and_then(|()| std::fs::write(at, lut))
+                .with_context(|| at.display().to_string())?;
+        }
+        Ok(())
+    }
+}
+
+fn made(
+    stage: &Stage,
+    base_dir: Option<&Path>,
+    source: Option<&AepSource>,
+    without: bool,
+    path: &Path,
+    effects: &AppEffects<impl Fn(&str) -> Option<bae_model::EffectDef> + Sync>,
+) -> anyhow::Result<Made> {
     let options = export::ExportOptions {
         project_dir: base_dir.map(Path::to_owned),
         ..Default::default()
@@ -172,6 +396,7 @@ fn write_aep_with(
     }
     let documents = documents(stage);
     let mut anew = false;
+    let mut written = None;
     // The file as it is opened again, where it is another one.
     let mut back = None;
     let mut bytes = match source {
@@ -184,14 +409,14 @@ fn write_aep_with(
             prev.bytes.clone()
         }
         _ => {
-            ask_plug_ins(stage, &effects);
+            ask_plug_ins(stage, effects);
             // The changes, put into the file as AE wrote it (one of an older
             // AE: as AE 26 does). Where that cannot be done, or something of
             // the project is not there when it is read again, the whole
             // project anew: without what BAE does not know of the file, but
             // saved.
             let edited = source.and_then(|prev| {
-                let edited = aep::encode_edits(&prev.bytes, &prev.model, &model, &effects);
+                let edited = aep::encode_edits(&prev.bytes, &prev.model, &model, effects);
                 let whole = edited.map_err(|e| e.to_string()).and_then(|bytes| {
                     let read = aep::ReadBack::of(&bytes);
                     let read = read.and_then(|back| match back.missing(&model, true) {
@@ -212,7 +437,7 @@ fn write_aep_with(
                 let mut lines = not_exported(&model);
                 lines.extend(documents);
                 if edited.is_none() {
-                    lines.extend(not_writable(&aep::unwritable(&model, &effects)));
+                    lines.extend(not_writable(&aep::unwritable(&model, effects)));
                     lines.extend(not_writable(&aep::unread(&model)));
                 }
                 if !lines.is_empty() {
@@ -226,14 +451,11 @@ fn write_aep_with(
                 }
                 None => {
                     anew = source.is_some();
-                    let left;
-                    let model = if without {
-                        left = aep::without_unwritable(&model, &effects);
-                        &left
-                    } else {
-                        &model
-                    };
-                    let bytes = aep::encode(model, &effects)?;
+                    if without {
+                        written = Some(aep::without_unwritable(&model, effects));
+                    }
+                    let model = written.as_ref().unwrap_or(&model);
+                    let bytes = aep::encode(model, effects)?;
                     // Nothing is replaced by a file that lacks a comp, a
                     // layer, an effect, a mask or a shape.
                     let read = aep::ReadBack::of(&bytes);
@@ -242,15 +464,7 @@ fn write_aep_with(
                         None => Ok(back),
                     });
                     if let Err(missing) = &whole {
-                        tracing::error!("not all of it is in the AE file: {missing:?}");
-                        let text = tr("Not all of the project would be in the AE file, so it was not saved ({what}). Save it as a .bae project.")
-                            .replace("{what}", &missing_text(missing));
-                        return Err(AeRefused {
-                            text,
-                            without: None,
-                            unread: false,
-                        }
-                        .into());
+                        return Err(not_whole(missing).into());
                     }
                     back = whole.ok();
                     if let Some(missing) = back.as_ref().and_then(|b| b.missing(model, true)) {
@@ -282,31 +496,19 @@ fn write_aep_with(
     if let Some(back) = back {
         bytes = back.with_path_names(&model, bytes);
     }
-    for (at, lut) in luts {
-        let folder = at.parent().unwrap_or(path);
-        std::fs::create_dir_all(folder)
-            .and_then(|()| std::fs::write(&at, lut))
-            .with_context(|| at.display().to_string())?;
+    // In another folder it is not found by being beside the project any more.
+    let elsewhere = source.filter(|s| !s.is_beside(path));
+    if let Some(placed) = elsewhere.and_then(|s| s.found.placed(&bytes, path)) {
+        bytes = placed;
     }
-    let expected = source
-        .filter(|s| same_path(&s.path, path))
-        .map(|s| s.bytes.as_slice());
-    let backup =
-        aep::save_aep(path, &bytes, expected).with_context(|| path.display().to_string())?;
-    if anew && let Some(old) = backup.as_deref().or(source.map(|s| s.path.as_path())) {
-        let old = old.file_name().unwrap_or(old.as_os_str());
-        notes.push(
-            tr("Saved. The AE project was written anew this time: what BAE does not know of the old file is only in “{file}”.")
-                .replace("{file}", &old.to_string_lossy()),
-        );
-    }
-    let saved = AepSource {
-        path: path.to_owned(),
+    Ok(Made {
+        written: written.unwrap_or_else(|| model.clone()),
         bytes,
         model,
-        older: None,
-    };
-    Ok((saved, notes))
+        notes,
+        luts,
+        anew,
+    })
 }
 
 /// Every text of `model` as After Effects finds its fonts
@@ -493,6 +695,8 @@ pub struct AeRefused {
     pub without: Option<Vec<(String, String)>>,
     /// They were not read from the AE project, which is saved as another now.
     pub unread: bool,
+    /// They are for a copy for this older After Effects.
+    pub older: Option<aep::Older>,
 }
 
 /// What a file lacks, in the UI's language: `Comp › Layer: effects 2 / 3`.
@@ -535,13 +739,19 @@ impl AeRefused {
         };
         let lines = self.without.iter().flatten().cloned();
         let lines = grouped_lines(lines, kinds, places);
-        let head = match self.unread {
-            true => tr(
+        let head = match (self.older, self.unread) {
+            (Some(older), _) => tr(
+                "Saved. After Effects {version} has no place for these, they are only in the open project:",
+            )
+            .replace("{version}", older.name()),
+            (None, true) => tr(
                 "Saved. BAE did not read these from the AE project, they are only in the .aep file:",
-            ),
-            false => tr(
+            )
+            .to_owned(),
+            (None, false) => tr(
                 "Saved. An AE project has no place for these, they are only in the open project:",
-            ),
+            )
+            .to_owned(),
         };
         format!("{head}\n{}", lines.join("\n"))
     }
@@ -609,6 +819,7 @@ fn refused(lines: Vec<(String, String)>) -> AeRefused {
         text,
         without: Some(lines),
         unread: false,
+        older: None,
     }
 }
 
@@ -1077,6 +1288,7 @@ mod tests {
                 .unwrap();
             let source = AepSource {
                 older: None,
+                found: Default::default(),
                 path: file,
                 model: export::export(&project.stage, &Default::default()),
                 bytes,
@@ -1614,6 +1826,129 @@ mod tests {
         let source = view.value("source").and_then(|v| v.as_prim_ref()).unwrap();
         let kind = stage.prim(source).unwrap().value("kind").cloned();
         assert_eq!(kind, Some(bae_model::Value::Enum("placeholder".into())));
+    }
+
+    /// Footage that is not where the project says is found beside it. Saved in the same
+    /// folder it is found again; saved in another one, the file says where it is (it was
+    /// missing there). A copy for an older After Effects too.
+    #[test]
+    fn footage_found_beside_the_project_is_known_in_another_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let here = std::fs::canonicalize(dir.path()).unwrap().join("Here");
+        let there = here.with_file_name("There");
+        std::fs::create_dir_all(&there).unwrap();
+        std::fs::create_dir_all(&here).unwrap();
+        let fixture = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../crates/bae-interop-ae/tests/aep/ae18.aep.gz"
+        );
+        let mut bytes = Vec::new();
+        let mut packed = flate2::read::GzDecoder::new(std::fs::File::open(fixture).unwrap());
+        std::io::Read::read_to_end(&mut packed, &mut bytes).unwrap();
+        let film = here.join("Film.aep");
+        std::fs::write(&film, &bytes).unwrap();
+        let defs = |m: &str| bae_effects::get(m).map(|b| b.registered_def());
+        // The files' own paths in the project, by their items' names.
+        let files = |project: &Project| -> std::collections::BTreeMap<String, String> {
+            let stage = &project.stage;
+            let assets = stage.prims_of(&bae_model::PrimType::ASSET);
+            let assets = assets.iter();
+            assets
+                .filter_map(|path| {
+                    let prim = stage.prim(path)?;
+                    let file = prim.value("file:original")?.as_str()?.to_owned();
+                    Some((path.name().to_owned(), file))
+                })
+                .collect()
+        };
+        let (opened, _) = load_ae(&film, &defs).unwrap();
+        let recorded = files(&opened.project);
+        let (item, old) = recorded.iter().next().expect("footage");
+        // Its folder and it, beside the project.
+        let mut parts = old.rsplit(['/', '\\']);
+        let (name, folder) = (parts.next().unwrap(), parts.next().unwrap());
+        let moved = here.join(folder).join(name);
+        std::fs::create_dir_all(moved.parent().unwrap()).unwrap();
+        std::fs::write(&moved, b"a file").unwrap();
+        // (Windows' full path begins with `\\?\`.)
+        let shown = |p: &Path| {
+            let path = p.to_string_lossy().replace('\\', "/");
+            path.trim_start_matches("//?/").to_owned()
+        };
+
+        let (opened, (source, _)) = load_ae(&film, &defs).unwrap();
+        assert_eq!(files(&opened.project)[item], shown(&moved));
+        let project = opened.project;
+        let at = |path: &Path| {
+            let (opened, _) = load_ae(path, &defs).unwrap();
+            files(&opened.project)[item].clone()
+        };
+        let older = there.join("Older.aep");
+        save_older_ae(&project, Some(&source), &older, aep::Older::V24).unwrap();
+        assert_eq!(at(&older), shown(&moved));
+        let mut source = Some(source);
+        let beside = here.join("Beside.aep");
+        save_ae(&project, &mut source, &beside).unwrap();
+        assert_eq!(at(&beside), shown(&moved));
+        // From there on into another folder: it is still known.
+        let far = there.join("Far.aep");
+        save_ae(&project, &mut source, &far).unwrap();
+        assert_eq!(at(&far), shown(&moved));
+        // The other files are where they were said to be.
+        let (opened, _) = load_ae(&far, &defs).unwrap();
+        for (name, file) in files(&opened.project).iter().filter(|(n, _)| *n != item) {
+            assert_eq!(&recorded[name], file);
+        }
+    }
+
+    /// What an older After Effects has no place for is named with its layer before a copy
+    /// is saved for it, and the copy has the rest.
+    #[test]
+    fn a_copy_for_an_older_ae_says_what_is_not_in_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("Meshes.aep");
+        let fixture = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../crates/bae-interop-ae/tests/aep/meshes.aep.gz"
+        );
+        let mut bytes = Vec::new();
+        let mut packed = flate2::read::GzDecoder::new(std::fs::File::open(fixture).unwrap());
+        std::io::Read::read_to_end(&mut packed, &mut bytes).unwrap();
+        std::fs::write(&file, &bytes).unwrap();
+        let defs = |m: &str| bae_effects::get(m).map(|b| b.registered_def());
+        let (opened, (source, _)) = load_ae(&file, &defs).unwrap();
+        let said = [
+            (aep::Older::V25, "Invert Slice", "the materials"),
+            (aep::Older::V24, "the materials", "a 3D mesh"),
+            (aep::Older::V23, "a 3D mesh", "The 3D meshes are"),
+        ];
+        for (to, is_said, is_not) in said {
+            let copy = dir.path().join(format!("Copy {}.aep", to.name()));
+            let stage = &opened.project.stage;
+            let asked = write_older_copy(stage, None, Some(&source), false, &copy, to);
+            let asked = asked.expect_err("it is asked");
+            let asked = asked
+                .downcast_ref::<AeRefused>()
+                .expect("what is not in it");
+            assert!(asked.text.contains(&format!("After Effects {}", to.name())));
+            assert!(asked.text.contains(is_said), "{}", asked.text);
+            assert!(asked.text.contains("Cylinder"), "{}", asked.text);
+            assert!(!copy.exists());
+            let lacks = save_older_ae(&opened.project, Some(&source), &copy, to).unwrap();
+            let lacks = lacks.join("\n");
+            assert!(
+                lacks.contains(is_said) && !lacks.contains(is_not),
+                "{lacks}"
+            );
+            let (again, _) = load_ae(&copy, &defs).unwrap();
+            let layers = |stage: &Stage| {
+                let comps = bae_motion::query::comps(stage).into_iter();
+                comps
+                    .map(|c| bae_motion::query::comp_layers(stage, &c).len())
+                    .sum::<usize>()
+            };
+            assert_eq!(layers(&again.project.stage), layers(stage));
+        }
     }
 
     /// Changes that cannot be put into the AE file: the project is written

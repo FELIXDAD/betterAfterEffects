@@ -188,9 +188,18 @@ fn output_of(
     sdr: wgpu::TextureFormat,
 ) -> (wgpu::TextureFormat, wgpu::SurfaceColorSpace) {
     match (color, info.best_hdr) {
-        (SurfaceColorPreference::Hdr, Some(best)) => best,
+        (SurfaceColorPreference::Hdr, Some(best)) if extends(info, cfg!(windows)) => best,
         _ => (sdr, wgpu::SurfaceColorSpace::Auto),
     }
+}
+
+/// Whether the display shows more than SDR. Windows offers its extended range on every
+/// display. On one that is not in HDR it adds nothing, and does harm: a window that is
+/// drawn all the time goes to the display without the compositor, one that rests goes
+/// through it, and some drivers seem to show floats darker the one way than the other: windows
+/// that change whenever the pointer moves (#2554, #2560).
+fn extends(info: &SurfaceColorInfo, windows: bool) -> bool {
+    !windows || info.display_hdr == Some(true)
 }
 
 /// The other sRGB variant of `format`, as a view format.
@@ -606,6 +615,24 @@ mod tests {
         assert_eq!(PresentModePreference::Vsync.pick(&dx12), P::FifoRelaxed);
         assert_eq!(PresentModePreference::LowLatency.pick(&dx12), P::Mailbox);
         assert_eq!(PresentModePreference::Vsync.pick(&[]), P::Fifo);
+    }
+
+    #[test]
+    fn windows_has_an_extended_range_only_while_the_display_is_in_hdr() {
+        for (hdr, windows, extended) in [
+            (Some(true), true, true),
+            (Some(false), true, false),
+            (None, true, false),
+            // (A Mac's says it by its headroom, which changes all the time.)
+            (Some(false), false, true),
+            (None, false, true),
+        ] {
+            let info = SurfaceColorInfo {
+                display_hdr: hdr,
+                ..Default::default()
+            };
+            assert_eq!(extends(&info, windows), extended, "{hdr:?} {windows}");
+        }
     }
 
     #[test]

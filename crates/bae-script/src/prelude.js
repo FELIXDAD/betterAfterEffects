@@ -22,7 +22,8 @@
       snapshot = {
         items: new Map(), layers: new Map(), properties: new Map(),
         effectInfo: new Map(), parts: new Map(),
-        soloed: new Map(), cameras: new Map(), audio: new Map(), mattes: new Map()
+        soloed: new Map(), cameras: new Map(), audio: new Map(), mattes: new Map(),
+        puppets: new Map()
       };
     }
     return snapshot;
@@ -223,60 +224,68 @@
     var m = /^.*?\/layers\/[^\/]+/.exec(path);
     return m ? m[0] : null;
   }
-  // A selected property as the object its layer's property tree holds.
-  function propertyAt(layer, path, attr) {
-    var queue = [layer];
-    while (queue.length) {
-      var gr = queue.shift();
-      for (var i = 1; i <= gr.numProperties; i++) {
-        var c = gr.property(i);
-        if (c instanceof Property) {
-          if (c._p === path && c._a === attr) return c;
-        } else if (c) {
-          queue.push(c);
-        }
-      }
-    }
-    return new Property(path, attr, attr, attr, null);
-  }
-  // `comp.selectedProperties` / `layer.selectedProperties`: those of layers
-  // `keep` accepts, in selection order.
+  // `comp.selectedProperties` / `layer.selectedProperties`: those of the layers `keep` accepts,
+  // layer by layer as they were selected, in each as its property tree has them, a group before
+  // its members (AE 26.2.1: whatever was selected first).
   function selectedProperties(keep) {
-    var out = [];
-    var groups = H("context").selectedGroups;
-    var layers = [];
-    groups.forEach(function (g) {
-      var layer = layerOf(g);
-      if (layer && keep(layer) && layers.indexOf(layer) < 0) layers.push(layer);
+    var context = H("context"), layers = new Map();
+    function on(path) {
+      var layer = layerOf(path);
+      if (!layer || !keep(layer)) return null;
+      if (!layers.has(layer)) layers.set(layer, { groups: new Set(), props: new Map() });
+      return layers.get(layer);
+    }
+    context.selected.forEach(on);
+    context.selectedGroups.forEach(function (path) {
+      var of = on(path);
+      if (of) of.groups.add(path);
     });
-    layers.forEach(function (layer) { out = out.concat(groupsAt(mkLayer(layer), groups)); });
-    selectedProps().forEach(function (pa) {
-      var layer = layerOf(pa[0]);
-      if (layer && keep(layer)) out.push(propertyAt(mkLayer(layer), pa[0], pa[1]));
+    selectedProps().forEach(function (p) {
+      var of = on(p[0]);
+      if (of) of.props.set(p[0] + "\n" + p[1], p);
+    });
+    var out = [];
+    layers.forEach(function (of, layer) {
+      if (of.groups.size || of.props.size) selectedIn(mkLayer(layer), of.groups, of.props, out);
     });
     return out;
   }
-  // Groups of `layer`'s property tree that hold layer contents.
+  // Groups of a layer's property tree that hold layer contents and are at no path themselves.
   var CONTAINERS = ["ADBE Root Vectors Group", "ADBE Mask Parade", "ADBE Effect Parade",
-    "ADBE Text Properties", "ADBE Text Animators", "ADBE Text Selectors"];
-  // The selected layer contents (shape items, masks, effects, animators,
-  // selectors) of `layer` at `paths`, as its property tree holds them;
-  // only the groups on the way to them are opened.
-  function groupsAt(layer, paths) {
-    var out = [];
-    var toward = function (path) {
-      return paths.some(function (p) { return p === path || p.indexOf(path + "/") === 0; });
-    };
-    var visit = function (list) {
-      list.forEach(function (c) {
-        if (!(c instanceof PropertyGroup)) return;
-        if (c._path !== undefined && paths.indexOf(c._path) >= 0) out.push(c);
-        var open = c._path !== undefined ? toward(c._path) : CONTAINERS.indexOf(c._m) >= 0;
+    "ADBE Text Properties", "ADBE Text Animators", "ADBE Text Selectors",
+    "ADBE FreePin3 ARAP Group", "ADBE FreePin3 Mesh Group", "ADBE FreePin3 Mesh Atom",
+    "ADBE FreePin3 PosPins", "ADBE FreePin3 HghtPins", "ADBE FreePin3 StarchPins"];
+  // Adds the groups (shape items, masks, effects, animators, selectors, puppet pins) at the paths
+  // `groups` and the properties `props` of `layer` to `out`; only the groups on the way to them
+  // are opened.
+  function selectedIn(layer, groups, props, out) {
+    var wanted = Array.from(groups);
+    props.forEach(function (p) { wanted.push(p[0]); });
+    var left = wanted.length;
+    (function visit(list) {
+      for (var i = 0; i < list.length && left; i++) {
+        var c = list[i];
+        if (c instanceof Property) {
+          var key = c._p + "\n" + c._a;
+          if (!props.has(key)) continue;
+          props.delete(key);
+          out.push(c);
+          left--;
+          continue;
+        }
+        if (!(c instanceof PropertyGroup)) continue;
+        var at = c._path;
+        if (at !== undefined && groups.has(at)) {
+          out.push(c);
+          left--;
+        }
+        var open = at === undefined ? props.size || CONTAINERS.indexOf(c._m) >= 0
+          : wanted.some(function (p) { return p === at || p.indexOf(at + "/") === 0; });
         if (open) visit(c._children());
-      });
-    };
-    visit(layer._groups());
-    return out;
+      }
+    })(layer._groups());
+    // (What the tree does not show.)
+    props.forEach(function (p) { out.push(new Property(p[0], p[1], p[1], p[1], null)); });
   }
   var hide = function (obj, key, value) {
     Object.defineProperty(obj, key, { value: value, enumerable: false, writable: true });
@@ -941,6 +950,15 @@
   var compSetter = function (field) {
     return function (v) { H("setComp", { path: this._p, field: field, value: v }); };
   };
+  // Beyond what AE takes it says so, in the words it has for it.
+  var compNumber = function (field, min, max, whole) {
+    var set = compSetter(field);
+    return function (v) {
+      if (whole && v % 1 !== 0) badValue(field, v + " is not an integer.");
+      if (!(v >= min && v <= max)) badValue(field, "Value " + v + " out of range " + min + " to " + max + ".");
+      set.call(this, v);
+    };
+  };
   CompItem.prototype = derive(AVItem.prototype, {
     constructor: { value: CompItem },
     width: { get: function () { return this._i().width; }, set: compSetter("width") },
@@ -973,10 +991,10 @@
     workAreaDuration: { get: function () { return this._i().workAreaDuration; }, set: compSetter("workAreaDuration") },
     displayStartTime: { get: function () { return this._i().displayStartTime; }, set: compSetter("displayStartTime") },
     resolutionFactor: { get: function () { return this._i().resolutionFactor.slice(); }, set: compSetter("resolutionFactor") },
-    shutterAngle: { get: function () { return this._i().shutterAngle; }, set: compSetter("shutterAngle") },
-    shutterPhase: { get: function () { return this._i().shutterPhase; }, set: compSetter("shutterPhase") },
-    motionBlurSamplesPerFrame: { get: function () { return this._i().motionBlurSamplesPerFrame; }, set: compSetter("motionBlurSamplesPerFrame") },
-    motionBlurAdaptiveSampleLimit: { get: function () { return this._i().motionBlurAdaptiveSampleLimit; }, set: compSetter("motionBlurAdaptiveSampleLimit") },
+    shutterAngle: { get: function () { return this._i().shutterAngle; }, set: compNumber("shutterAngle", 0, 720) },
+    shutterPhase: { get: function () { return this._i().shutterPhase; }, set: compNumber("shutterPhase", -360, 360) },
+    motionBlurSamplesPerFrame: { get: function () { return this._i().motionBlurSamplesPerFrame; }, set: compNumber("motionBlurSamplesPerFrame", 2, 64, true) },
+    motionBlurAdaptiveSampleLimit: { get: function () { return this._i().motionBlurAdaptiveSampleLimit; }, set: compNumber("motionBlurAdaptiveSampleLimit", 16, 256, true) },
     motionBlur: { get: function () { return this._i().motionBlur; }, set: compSetter("motionBlur") },
     frameBlending: { get: function () { return this._i().frameBlending; }, set: compSetter("frameBlending") },
     draft3d: { get: function () { return this._i().draft3d; }, set: compSetter("draft3d") },
@@ -1152,8 +1170,8 @@
     valueAtTime: function (t, preExpression) { return fromHost(H("sample", { path: this._p, attr: this._a, time: t, preExpression: !!preExpression })); },
     setValue: function (v) { this._write(g.__within(this, "setValue", 1, v)); },
     _write: function (v) { H("set", { path: this._p, attr: this._a, value: toHost(v) }); },
-    _writeAt: function (t, v) {
-      H("set", { path: this._p, attr: this._a, value: toHost(v), time: t, key: true });
+    _writeAt: function (t, v, untold) {
+      H("set", { path: this._p, attr: this._a, value: toHost(v), time: t, key: true, untold: untold });
     },
     setValueAtTime: function (t, v) {
       try { v = g.__within(this, "setValueAtTime", 2, v); }
@@ -1165,12 +1183,14 @@
       }
       this._writeAt(t, v);
     },
-    // One after the other, up to one that is refused (AE).
+    // One after the other, up to one that is refused (AE). A plug-in that watches the
+    // parameter hears of the first, then of them all at the comp's time (AE).
     setValuesAtTimes: function (times, values) {
       if (times.length !== values.length)
         g.__refuse("setValuesAtTimes", 2, "Value array does not have " + times.length + " elements.");
       for (var i = 0; i < times.length; i++)
-        this._writeAt(times[i], g.__within(this, "setValuesAtTimes", 2, values[i]));
+        this._writeAt(times[i], g.__within(this, "setValuesAtTimes", 2, values[i]), i > 0);
+      if (times.length > 1) H("pluginHears", { path: this._p, attr: this._a });
     },
     setValueAtKey: function (i, v) {
       var count = this.numKeys;
@@ -1398,6 +1418,7 @@
       return row;
     }
     Object.defineProperty(p, "numKeys", {get: function () { return size(rows()); }});
+    Object.defineProperty(p, "isModified", {get: function () { return size(rows()) > 0; }});
     p.keyTime = function (i) { return at(i).time; };
     p.keyValue = function (i) {
       var row = Object.assign({}, at(i).value), v = new MarkerValue();
@@ -1723,25 +1744,30 @@
   function emptyGroup(layer, name, matchName) {
     return group(name, matchName, layer, function () { return []; });
   }
-  // The layer's source, as Essential Graphics publishes it: no value to read.
+  // `p` as AE has a property that says nothing: no value to read, none to set.
+  function valueless(p) {
+    var none = function () {
+      throw new Error("After Effects error: Can not get or set a value of this property (its matchname is \u201c" + p._m + "\u201d).");
+    };
+    return Object.defineProperties(p, {
+      value: { get: none }, valueAtTime: { value: none }, setValue: { value: none }, setValueAtTime: { value: none },
+      setValuesAtTimes: { value: none }, addKey: { value: none },
+      numKeys: { value: 0 }, isModified: { value: true }, propertyValueType: { value: 6412 },
+    });
+  }
+  // The layer's source, as Essential Graphics publishes it.
   function sourceOptionsGroup(layer) {
     var gr = group("Replace Source", "ADBE Source Options Group", layer, function () {
-      var p = new Property(layer._p, "source", "Item Cache Entry", "ADBE Layer Source Alternate", gr);
-      var none = function () {
-        throw new Error("After Effects error: Can not get or set a value of this property (its matchname is \u201cADBE Layer Source Alternate\u201d).");
-      };
-      return [Object.defineProperties(p, {
-        value: { get: none }, valueAtTime: { value: none }, setValue: { value: none }, setValueAtTime: { value: none },
-        setValuesAtTimes: { value: none }, addKey: { value: none },
-        numKeys: { value: 0 }, isModified: { value: true }, propertyValueType: { value: 6412 },
-      })];
+      return [valueless(new Property(layer._p, "source", "Item Cache Entry", "ADBE Layer Source Alternate", gr))];
     }, namedGroup);
     return gr;
   }
 
   var effectGroup = function (layer, e, parent) {
+    var puppet = e.matchName === "ADBE FreePin3";
     var eg = group(e.name, e.matchName, parent, function () {
-      return effectInfo(e.path).params.map(function (p) {
+      // (The rest of the Puppet effect's parameters are in its group.)
+      return effectInfo(e.path).params.filter(function (p) { return !puppet || p.attr < "param:0004"; }).map(function (p) {
         var made = new Property(e.path, p.attr, p.name, p.matchName, eg);
         hide(made, "_range", p.range);
         // A Dropdown Menu Control's own items count.
@@ -1749,7 +1775,7 @@
           Object.defineProperty(made, "_range", { get: function () { return Object.assign({}, p.range, { max: made.propertyParameters.length }); } });
         hide(made, "_menu", p.menu);
         return made;
-      });
+      }).concat(puppet ? [eg.arap] : []);
     }, {
       // BAE extension: point values are full-resolution pixels in this space.
       get pointSpace() { return effectInfo(e.path).pointSpace; },
@@ -1764,6 +1790,7 @@
       moveTo: mover("effect.reorder", "effects", e.path),
     });
     hide(eg, "_path", e.path);
+    if (puppet) __lib.puppetGroup(e.path, eg);
     return eg;
   };
 
@@ -2356,6 +2383,9 @@
     set startTime(v) { layerSetter("startTime").call(this, v); },
     get stretch() { return this._i().stretch; },
     set stretch(v) {
+      // (AE makes 1 of what is nearer to 0.)
+      if (!(v >= -9900 && v <= 9900)) badValue("stretch", "Value " + v + " out of range -9900 to 9900.");
+      if (v > -1 && v < 1) v = v < 0 ? -1 : 1;
       H("invoke", { id: "layer.time_stretch", params: { layers: [this._p], stretch: Number(v) } });
     },
     get enabled() { return this._i().enabled; },
@@ -2437,6 +2467,8 @@
       }
       return null;
     },
+    // `layer("opacity")` (AE 26.2.1; the native engine calls this).
+    _called: function (which) { return this.property(which); },
     get transform() { return transformGroup(this); },
     get audio() { return this._group("ADBE Audio Group"); },
     get geometryOption() { return this._group("ADBE Plane Options Group") || this._group("ADBE Extrsn Options Group"); },
@@ -2462,7 +2494,9 @@
   };
   // Transform properties directly on the layer (`layer.position`), as AE allows.
   TRANSFORM.concat([AIMED_TRANSFORM[0]]).forEach(function (d) {
+    // (Open: `shortcuts` has others for two of them. A plug-in's script is strict about that.)
     Object.defineProperty(Layer.prototype, d[3], {
+      configurable: true,
       get: function () { return this.transform[d[3]]; },
     });
   });
@@ -2646,6 +2680,28 @@
     if (d[3] !== "source") Object.defineProperty(LightLayer.prototype, d[3], {
       get: function () { return this.lightOption[d[3]]; },
     });
+  });
+  // The rest of what AE 26.2.1 has on a layer itself: `layer.zRotation`, `layer.ambient`,
+  // `layer.audioLevels`; and what has a name of one word by that (`layer.Position`).
+  function shortcuts(cls, names) {
+    Object.keys(names).forEach(function (name) {
+      Object.defineProperty(cls.prototype, name, { configurable: true, get: names[name] });
+    });
+  }
+  function aimedAt() { return this.transform.property("ADBE Anchor Point"); }
+  function also(name) { return function () { return this[name]; }; }
+  shortcuts(Layer, {
+    anchorPoint: aimedAt, pointOfInterest: aimedAt, zRotation: also("rotation"), Transform: also("transform"),
+    Position: also("position"), Scale: also("scale"), Rotation: also("rotation"), Orientation: also("orientation"),
+    Opacity: also("opacity"), Marker: also("marker"),
+  });
+  shortcuts(AVLayer, { audioLevels: function () { return this.audio.audioLevels; }, Audio: also("audio") });
+  shortcuts(TextLayer, { Text: also("text") });
+  shortcuts(ShapeLayer, { Contents: also("content") });
+  MATERIAL_OPTIONS.forEach(function (d) {
+    var material = {};
+    material[d[3]] = function () { return materialGroup(this)[d[3]]; };
+    if (d[3] !== "appearsInReflections") shortcuts(AVLayer, material);
   });
   // What AE 26.2.1 refuses on a locked layer; a script changes everything
   // else of it: properties, keyframes, effects, masks, text, shapes, markers,
@@ -3013,7 +3069,10 @@
       return g.$.evalFile(relative && name ? new g.File(name).parent.fsName + "/" + path : path);
     },
   };
-  Object.assign(__lib, { group: group, namedGroup: namedGroup, item: mkItem });
+  Object.assign(__lib, {
+    group: group, namedGroup: namedGroup, item: mkItem, hide: hide, cachedRead: cachedRead, rename: rename,
+    keyless: keyless, valueless: valueless,
+  });
   g.bae = {
     get version() { return H("context").version; },
     copyLayersToComp: function (layers, comp) {

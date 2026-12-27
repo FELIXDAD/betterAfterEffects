@@ -41,6 +41,7 @@ INCLUDE = [
     "recipes/data-chart.md",
     "recipes/ui-motion.md",
     "recipes/animatic.md",
+    "recipes/hang-on-footage.md",
     "recipes/handoff-ae.md",
 ]
 

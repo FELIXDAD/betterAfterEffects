@@ -6,7 +6,7 @@
 use after_effects_sys as ae;
 use bae_aex_host::ipc::{IDENTITY, LayerDetail, LayerKind, MaskPath};
 
-use super::{bad, is_now, ok};
+use super::{bad, fresh, is_now, ok};
 use crate::host::{When, running, unsupported};
 
 /// A text document value's handle: its text.
@@ -30,7 +30,7 @@ unsafe extern "C" fn new_text(
     out: *mut ae::AEGP_MemHandle,
 ) -> ae::A_Err {
     // SAFETY: a handle from `new_document`; the plug-in's out value.
-    match unsafe { (doc.cast::<String>().as_ref(), out.as_mut()) } {
+    match unsafe { (doc.cast::<String>().as_ref(), fresh(out)) } {
         (Some(text), Some(out)) => {
             *out = super::script::utf16_handle(text);
             ok()
@@ -80,7 +80,7 @@ unsafe extern "C" fn new_outlines(
             running(),
             layer.cast::<When>().as_ref(),
             time.as_ref(),
-            out.as_mut(),
+            fresh(out),
         )
     }) else {
         return bad();
@@ -98,7 +98,11 @@ unsafe extern "C" fn new_outlines(
             if !is_now(&s.when, layer_time, t) {
                 crate::gaps::as_now("a text's outlines");
             }
-            let place = s.when.layer.to_world.unwrap_or(IDENTITY);
+            let place = match s.when.layer.three_d {
+                true => super::places::flat(frame, when.layer.id),
+                false => None,
+            };
+            let place = place.or(s.when.layer.to_world).unwrap_or(IDENTITY);
             Found::Outlines(placed(&s.text_outlines, &place))
         }
     };
@@ -116,7 +120,8 @@ unsafe extern "C" fn new_outlines(
 }
 
 /// Contours in a layer's pixels where `place` puts them in the comp: AE has
-/// a text's outlines there.
+/// a text's outlines there, those of a 3D layer where it were in 2D (its X and Y
+/// rotation, its orientation and the camera do not count, nor its parents').
 fn placed(paths: &[MaskPath], place: &[[f64; 4]; 4]) -> Vec<MaskPath> {
     let turn = |[x, y]: [f64; 2]| [0, 1].map(|k| place[0][k] * x + place[1][k] * y);
     let mut paths = paths.to_vec();
@@ -156,7 +161,7 @@ unsafe extern "C" fn dispose_outlines(h: ae::AEGP_TextOutlinesH) -> ae::A_Err {
 /// AEGP_GetNumTextOutlines.
 unsafe extern "C" fn num_outlines(h: ae::AEGP_TextOutlinesH, out: *mut ae::A_long) -> ae::A_Err {
     // SAFETY: the plug-in's handle and out value.
-    match unsafe { (outlines(h), out.as_mut()) } {
+    match unsafe { (outlines(h), fresh(out)) } {
         (Some(paths), Some(out)) => {
             *out = paths.len() as ae::A_long;
             ok()
@@ -173,7 +178,7 @@ unsafe extern "C" fn indexed_outline(
     out: *mut ae::PF_PathOutlinePtr,
 ) -> ae::A_Err {
     // SAFETY: the plug-in's handle and out value.
-    match unsafe { (outlines(h), out.as_mut()) } {
+    match unsafe { (outlines(h), fresh(out)) } {
         (Some(paths), Some(out)) => match usize::try_from(index).ok().and_then(|i| paths.get(i)) {
             Some(path) => {
                 *out = (&raw const *path).cast_mut().cast();
@@ -323,8 +328,13 @@ mod tests {
                 let mut none = std::ptr::null_mut();
                 assert_ne!(indexed_outline(h, 1, &mut none), ok());
                 assert_eq!(dispose_outlines(h), ok());
-                let mut missing = std::ptr::null_mut();
+                // Nothing is left there for a plug-in that does not look at the error.
+                let mut missing = std::ptr::dangling_mut();
                 assert_ne!(new_outlines(two, &now, &mut missing), ok());
+                assert!(missing.is_null());
+                let mut none = 5;
+                assert_ne!(num_outlines(missing, &mut none), ok());
+                assert_eq!(none, 0);
             }
             let frame = call.frame.as_mut().unwrap();
             assert_eq!(frame.layers_wanted, Some(LayerDetail::Trees));

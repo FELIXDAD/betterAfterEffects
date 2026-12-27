@@ -531,10 +531,14 @@ pub fn footage(
         &mut HashSet::new(),
         &mut out,
     );
-    out.files
-        .into_iter()
-        .next()
-        .ok_or_else(|| format!("cannot import {} as footage", path.display()))
+    let failed = out.failed.into_iter().next();
+    out.files.into_iter().next().ok_or_else(|| {
+        let said = failed.and_then(|f| Some(f.split_once(" \u{2014} ")?.1.to_owned()));
+        let opened = || formats().open(path, &Default::default()).err();
+        let why = said.or_else(|| opened().map(|e| e.to_string()));
+        let why = why.map_or_else(String::new, |why| format!(": {why}"));
+        format!("cannot import {} as footage{why}", path.display())
+    })
 }
 
 /// Probe chosen or dropped paths: files (with their sequences) and folders.

@@ -2,7 +2,8 @@
 //! the Project panel's Interpret Footage button) for the selected footage.
 //! Main Options: Alpha, Frame Rate, Start Timecode, Fields and Pulldown, Other
 //! Options; Color. Alpha (Invert Alpha, Guess), frame rate, pixel aspect
-//! ratio, loop and Interpret As Linear Light are editable and go to
+//! ratio, loop, Interpret As Linear Light and, with OCIO, the color space of the
+//! file are editable and go to
 //! `footage.interpret` (one undo step); AE's other settings are shown at
 //! their defaults, greyed.
 
@@ -14,6 +15,7 @@ use egui::{Id, Ui};
 use serde_json::json;
 
 use super::fields::{self, PIXEL_ASPECTS};
+use super::project_settings;
 
 const ALPHA: [(&str, &str); 3] = [
     ("ignore", "Ignore"),
@@ -36,6 +38,8 @@ pub struct InterpretFootage {
     invert: bool,
     /// Interpret As Linear Light ([`LINEAR_LIGHT`]).
     linear: String,
+    /// In a project OCIO manages the colors of.
+    ocio: Option<Ocio>,
     /// The file's rate, and whether an assumed one is in use.
     file_fps: f64,
     assume: bool,
@@ -47,6 +51,43 @@ pub struct InterpretFootage {
     /// Guess: the first frame's answer, read off the UI thread (`Some(None)`:
     /// the pixels did not tell).
     guess: Option<Guess>,
+}
+
+/// The color space of a file in a project OCIO manages the colors of.
+#[derive(Clone, Debug)]
+struct Ocio {
+    configuration: String,
+    working: String,
+    /// The one the configuration gives it.
+    own: String,
+    /// The one it is taken for.
+    space: String,
+    /// Show All.
+    all: bool,
+}
+
+impl Ocio {
+    fn of(stage: &Stage, item: &bae_model::PrimView<'_>) -> Option<Self> {
+        let colors = bae_motion::project_settings::management(stage);
+        if !colors.is_ocio() {
+            return None;
+        }
+        let configuration = colors.configuration().to_owned();
+        let config = bae_color::ocio::config(&configuration).ok()?;
+        let file = bae_model::asset::AssetFile::from_prim(item);
+        let own = file.and_then(|f| config.label_of_file(&f.original));
+        let own = own.unwrap_or_default();
+        let chosen = item.value("color_space").and_then(Value::as_str);
+        let chosen = chosen.filter(|c| config.labelled(c).is_some());
+        let working = bae_render::project_working_space(stage).space;
+        Some(Ocio {
+            space: chosen.unwrap_or(&own).to_owned(),
+            working: working.map_or_else(String::new, |s| s.name.into_owned()),
+            configuration,
+            own,
+            all: false,
+        })
+    }
 }
 
 type Guess = std::sync::Arc<std::sync::Mutex<Option<Option<bae_media::AlphaMode>>>>;
@@ -93,6 +134,7 @@ impl InterpretFootage {
                 Some(Value::Enum(l) | Value::String(l)) => l,
                 _ => "on_32bpc".into(),
             },
+            ocio: Ocio::of(stage, &view),
             assume: file_fps.is_some_and(|f| (f - fps).abs() > 1e-6),
             file_fps: file_fps.unwrap_or(fps),
             fps,
@@ -114,6 +156,9 @@ impl InterpretFootage {
             "pixel_aspect": self.pixel_aspect,
             "loop_count": self.loops.round().max(1.0) as i64,
         });
+        if let Some(ocio) = &self.ocio {
+            params["color_space"] = json!(ocio.space);
+        }
         if self.assume {
             params["frame_rate"] = json!(self.fps);
         } else {
@@ -216,18 +261,51 @@ impl InterpretFootage {
                 tr("Preserve RGB (Disable Color Management Conversions for This Item)"),
             );
             let label = tr("Interpret As Linear Light:");
-            let column = dialog::widest(ui, &[label]);
-            dialog::row(ui, column, label, |ui| {
-                let items = LINEAR_LIGHT.map(|(_, name)| Some(tr(name)));
-                let current = LINEAR_LIGHT.iter().position(|(l, _)| *l == self.linear);
-                let shown = tr(LINEAR_LIGHT[current.unwrap_or(2)].1);
-                let menu = menu_dropdown(ui, id.with("linear"), shown, &items, 160.0, label);
-                if let Some(i) = menu {
-                    self.linear = LINEAR_LIGHT[i].0.to_owned();
-                }
+            let spaces = ["Media Color Space:", "Override Media Color Space:"];
+            let column = dialog::widest(ui, &[label, tr(spaces[0]), tr(spaces[1])]);
+            self.space(ui, column, spaces);
+            // (OCIO goes by the file's space alone.)
+            let adobe = self.ocio.is_none();
+            dialog::enabled_ui(ui, adobe, |ui| {
+                dialog::row(ui, column, label, |ui| {
+                    let items = LINEAR_LIGHT.map(|(_, name)| Some(tr(name)));
+                    let current = LINEAR_LIGHT.iter().position(|(l, _)| *l == self.linear);
+                    let shown = tr(LINEAR_LIGHT[current.unwrap_or(2)].1);
+                    let menu = menu_dropdown(ui, id.with("linear"), shown, &items, 160.0, label);
+                    if let Some(i) = menu {
+                        self.linear = LINEAR_LIGHT[i].0.to_owned();
+                    }
+                })
             });
         }
         fields::buttons(ui, true)
+    }
+
+    /// The file's color space and the one it is taken for.
+    fn space(&mut self, ui: &mut Ui, column: f32, [own, chosen]: [&str; 2]) {
+        let Some(ocio) = &mut self.ocio else {
+            dialog::row(ui, column, tr(own), |ui| ui.label(tr("None")));
+            dialog::row(ui, column, tr(chosen), |ui| {
+                let working = tr("Working Color Space");
+                dialog::fixed_dropdown(ui, chosen, working, 260.0);
+            });
+            return;
+        };
+        dialog::row(ui, column, tr(own), |ui| ui.label(&ocio.own));
+        let Ok(config) = bae_color::ocio::config(&ocio.configuration) else {
+            return;
+        };
+        let offers = project_settings::offered(&config, ocio.all, &ocio.working);
+        let picked = dialog::row(ui, column, tr(chosen), |ui| {
+            project_settings::menu(ui, chosen, &offers.files, &ocio.space, 260.0)
+        });
+        if let Some(space) = picked {
+            ocio.space = space;
+        }
+        dialog::line(ui, dialog::CONTROL_H, |ui| {
+            dialog::at_x(ui, column + dialog::LABEL_GAP);
+            bae_ui::widgets::checkbox(ui, &mut ocio.all, tr("Show All"));
+        });
     }
 
     /// AE's boxes: Alpha, Frame Rate, Start Timecode, Fields and Pulldown,
@@ -366,6 +444,11 @@ pub(crate) const STRINGS: &[&str] = &[
     "Loop",
     "Preserve RGB (Disable Color Management Conversions for This Item)",
     "Interpret As Linear Light:",
+    "Media Color Space:",
+    "Override Media Color Space:",
+    "Working Color Space",
+    "Show All",
+    "None",
     "On for 32 bpc",
     "On",
     "Off",

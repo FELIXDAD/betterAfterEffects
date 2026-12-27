@@ -465,36 +465,16 @@ impl Command for SetCompSettings {
             set(tx, &p.comp, "bg_color", Value::Color(c))?;
         }
         if let Some(a) = p.shutter_angle {
-            set(
-                tx,
-                &p.comp,
-                "shutter_angle",
-                Value::Float(a.clamp(0.0, 720.0)),
-            )?;
+            set(tx, &p.comp, "shutter_angle", Value::Float(a))?;
         }
         if let Some(a) = p.shutter_phase {
-            set(
-                tx,
-                &p.comp,
-                "shutter_phase",
-                Value::Float(a.clamp(-360.0, 360.0)),
-            )?;
+            set(tx, &p.comp, "shutter_phase", Value::Float(a))?;
         }
         if let Some(n) = p.samples_per_frame {
-            set(
-                tx,
-                &p.comp,
-                "motion_blur_samples",
-                Value::Int(n.clamp(2, 64)),
-            )?;
+            set(tx, &p.comp, "motion_blur_samples", Value::Int(n))?;
         }
         if let Some(n) = p.adaptive_sample_limit {
-            set(
-                tx,
-                &p.comp,
-                "motion_blur_adaptive_limit",
-                Value::Int(n.clamp(16, 256)),
-            )?;
+            set(tx, &p.comp, "motion_blur_adaptive_limit", Value::Int(n))?;
         }
         if let Some(b) = p.preserve_frame_rate {
             set(tx, &p.comp, "preserve_frame_rate", Value::Bool(b))?;
@@ -618,8 +598,16 @@ impl Command for SetWorkArea {
         let snap = |t: Time| rate.frame_to_time(rate.time_to_frame(t + Time(frame.0 / 2)));
         let mut start = p.start.map_or(info.work_area.start, snap);
         let mut end = p.end.map_or(info.work_area.end, snap);
-        start = start.clamp(Time::ZERO, info.duration);
-        end = end.clamp(Time::ZERO, info.duration);
+        let inside = [0.0, info.duration.as_seconds()];
+        for (given, what, time) in [
+            (p.start, "start (seconds)", &mut start),
+            (p.end, "end (seconds)", &mut end),
+        ] {
+            if given.is_some() {
+                tx.within(&p.comp, what, time.as_seconds(), inside);
+            }
+            *time = (*time).clamp(Time::ZERO, info.duration);
+        }
         // AE 26.2.1 (B, N): a start at the end or after it takes everything up to the
         // comp's end, an end at the start or before it everything from 0.
         if end <= start {

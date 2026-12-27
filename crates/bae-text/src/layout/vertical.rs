@@ -244,9 +244,7 @@ fn column_kern(
     let i = group[last].chars.start;
     let source = layout.chars[i].source.start;
     let style = doc.style_at(source);
-    if !group[last + 1..].iter().all(ends)
-        || !metrics[i].rotate
-        || !proportional::automatic(style, true)
+    if !group[last + 1..].iter().all(ends) || !metrics[i].rotate || !proportional::automatic(style)
     {
         return 0.;
     }
@@ -401,7 +399,7 @@ fn cluster_metrics(
         }
         // The upright characters one after another that are kerned automatically.
         let source = |i: usize| layout.chars[i].source.start;
-        let automatic = |i: usize| proportional::automatic(doc.style_at(source(i)), true);
+        let automatic = |i: usize| proportional::automatic(doc.style_at(source(i)));
         let upright = |i: usize| !metrics[i].rotate && !metrics[i].combine && automatic(i);
         let mut chars: Vec<_> = run.glyphs.iter().map(|g| g.char_index).collect();
         chars.dedup();
@@ -422,8 +420,7 @@ fn cluster_metrics(
                     .iter()
                     .map(|i| (first(&layout.chars[*i]), *i))
                     .collect();
-                changes
-                    .extend(font.changes(&text, |i| !proportional::is_whole(doc, source(i), true)));
+                changes.extend(font.changes(&text, |i| !proportional::is_whole(doc, source(i))));
             }
         }
         for (i, change) in changes {

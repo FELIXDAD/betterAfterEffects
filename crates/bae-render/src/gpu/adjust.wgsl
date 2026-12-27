@@ -1,7 +1,8 @@
 // Adjustment layer mix (graph::MixNode): out = base + (over - base) * coverage.a,
 // per output texel. The three inputs live in the same space but may have their
 // own rects and scales: each is read at the output texel's centre in space
-// pixels; outside its rect an input is transparent.
+// pixels; outside its rect an input is transparent. With an image `alpha`, `over`
+// keeps its colours and gets the alpha of that one.
 
 struct Img {
     // Covered region in space pixels (x0, y0, x1, y1).
@@ -18,12 +19,14 @@ struct Params {
     base: Img,
     over: Img,
     cover: Img,
+    alpha: Img, // (info.x = 0: there is none)
 }
 
 @group(0) @binding(0) var<uniform> u: Params;
 @group(0) @binding(1) var t_base: texture_2d<f32>;
 @group(0) @binding(2) var t_over: texture_2d<f32>;
 @group(0) @binding(3) var t_cover: texture_2d<f32>;
+@group(0) @binding(4) var t_alpha: texture_2d<f32>;
 
 @vertex
 fn vs_full(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
@@ -51,7 +54,11 @@ fn fs_mix(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     // pos.xy is the texel centre (x + 0.5).
     let q = u.origin + pos.xy * u.scale;
     let b = fetch(t_base, u.base, q);
-    let e = fetch(t_over, u.over, q);
+    var e = fetch(t_over, u.over, q);
+    if u.alpha.info.x > 0.0 {
+        let a = fetch(t_alpha, u.alpha, q).a;
+        e = select(vec4<f32>(0.0), vec4<f32>(e.rgb * (a / max(e.a, 1e-6)), a), e.a > 0.0);
+    }
     var k = u.weight;
     if k < 0.0 { k = clamp(fetch(t_cover, u.cover, q).a, 0.0, 1.0); }
     return mix(b, e, k);

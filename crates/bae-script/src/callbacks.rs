@@ -577,6 +577,56 @@ fn a_window_outlives_what_was_stopped() {
     assert_eq!(desk.control("statictext")["text"], "2");
 }
 
+/// A palette opens another, and both are there: each answers, a dialog shows over them, and the
+/// one that is closed first leaves the other (AE 26.2.1).
+#[test]
+fn a_script_has_several_windows() {
+    let source = r#"
+        var a = new Window("palette", "A"), told = a.add("statictext", undefined, "-"), b = new Window("palette", "B");
+        b.add("checkbox", undefined, "On").onClick = function () { told.text = "b " + this.value; };
+        a.add("button", undefined, "Go").onClick = function () { b.show(); told.text = String(Window.find("palette", "B") === b); };
+        b.add("slider", undefined, 0, 0, 10).onChange = function () { told.text = String(confirm("Sure?")); };
+        a.show();"#;
+    let mut desk = Desk::new(false);
+    let opened = desk.run(json!({"source": source, "interactive": true}));
+    assert_eq!(opened.error, None);
+    let tree = |desk: &Desk| desk.windows.windows().remove(0).tree;
+    let titles = |tree: &Json| {
+        let others = tree["others"].as_array().cloned().unwrap_or_default();
+        let all = std::iter::once(tree.clone()).chain(others);
+        all.map(|w| w["text"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let of = |tree: &Json, kind: &str| {
+        let children = tree["others"][0]["children"].as_array().unwrap();
+        children.iter().find(|c| c["type"] == kind).unwrap()["id"].clone()
+    };
+    assert_eq!(titles(&tree(&desk)), ["A"]);
+    let go = desk.control("button")["id"].clone();
+    desk.event(&go, "onClick", Json::Null);
+    let both = tree(&desk);
+    assert_eq!(titles(&both), ["A", "B"]);
+    assert_eq!(desk.control("statictext")["text"], "true");
+    desk.event(&of(&both, "checkbox"), "onClick", json!(true));
+    assert_eq!(desk.control("statictext")["text"], "b true");
+    // A question: over both.
+    desk.event(&of(&both, "slider"), "onChange", json!(3));
+    assert_eq!(titles(&tree(&desk)), ["Confirm", "A", "B"]);
+    let ok = desk.control("button")["id"].clone();
+    desk.event(&ok, "onClick", Json::Null);
+    assert_eq!(titles(&tree(&desk)), ["A", "B"]);
+    assert_eq!(desk.control("statictext")["text"], "true");
+    // The first is closed, the other goes on until it is, too.
+    let window = desk.windows.windows().remove(0).id;
+    let mut close = |of: &Json| {
+        let event = json!({"close": true, "id": of["id"]});
+        desk.run(json!({"window": window, "event": event}))
+    };
+    assert_eq!(close(&both).error, None);
+    assert_eq!(close(&both["others"][0]).error, None);
+    assert!(desk.windows.windows().is_empty());
+}
+
 /// After Effects lets scripts use hundreds of megabytes.
 #[test]
 fn a_script_may_use_much_memory() {

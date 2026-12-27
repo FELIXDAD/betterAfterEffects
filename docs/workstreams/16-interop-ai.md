@@ -42,6 +42,7 @@ Illustrator 的文件和剪贴板内容能变成 BAE 里可编辑的矢量，也
 - [x] PDF/.ai 解析（PR B #69）：`src/pdf/` 自写的 PDF 读取器（词法、xref 表 / xref 流 / 对象流 / 增量更新、Flate 等过滤器、损坏时扫描重建；颜色空间和函数；内容流解释器；字体解码），按 Illustrator 的写法组装成 `AiDocument`：画板、OCG 图层（顺序、可见性）、路径和复合路径、填充描边（虚线、端点、连接）、线性 / 径向渐变（剪切 + `sh`、图案）、透明组编组、剪切组、文字占位（多文字框拆分、路径文字、CID 文字）、专色 / CMYK。新依赖 flate2 与 bae-model 的 zip 是同一份 zlib-rs 构建。真机验证：Illustrator 30 导出的 5 个测试文件（Illustrator 一侧 `interop/ai-bridge` 提供，本分支不提交）逐项通过；CI 上用测试里生成的仿 Ai PDF。
 - **状态（2026-11-21，按协调人通知暂停）**：#69 代码已完成并推送，本地 fmt / clippy / 测试全过，真机数据本地通过；CI 刚开始跑、还没出结果，所以仍是 Draft。继续时：看 CI 结果（Windows 上若有问题先修），全绿后 `gh pr ready 69`；`interop/ai-bridge` 合并后 rebase，让真机数据测试正式启用。之后是剪贴板粘贴、导出 PDF / SVG / .jsx、SVG 导入。
 - [x] SVG 导出（导入还没做）
+- [ ] 按图层导入 `.ai`、一个文件多个画板。现在“文件 ▸ 导入”和脚本的 `importFile` 只把 `.ai` 当一张图，只认第一个画板，`ImportOptions.canImportAs(ImportAsType.COMP)` 是 `false`；“从矢量图层创建形状”不带图层名、文字和剪切蒙版。`ai.import` 命令（每个画板一个合成、每个 Ai 图层一个形状图层、点文字是文字图层）已经写好并有测试，但应用里没有注册，菜单和 agent 都用不到。要做的：注册它；脚本的 `ImportAsType.COMP` / `COMP_CROPPED_LAYERS` 走它；导入对话框里多一个“合成”的选项
 - [ ] 剪贴板粘贴
 - [ ] Ai 脚本：导出脚本已完成（见下方「本机：Illustrator 一侧」）；在 Ai 里重建 BAE 画板的导入脚本还没做
 - [x] BAE → Illustrator（0.3）：复制后直接在 Illustrator 里粘贴；导出当前帧为 PDF、SVG。不需要 .jsx 重建脚本了：原生数据里图层、名字、文字都在

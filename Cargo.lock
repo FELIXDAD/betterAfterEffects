@@ -575,6 +575,7 @@ version = "0.2.5"
 dependencies = [
  "bae-aex-host",
  "bae-app",
+ "bae-color",
  "bae-gpu",
  "bae-interop-ae",
  "bae-ipc",
@@ -619,6 +620,7 @@ dependencies = [
  "bae-gpu",
  "bae-ipc",
  "bae-model",
+ "bae-platform",
  "bae-plugin",
  "bae-render",
  "libc",
@@ -744,6 +746,18 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "bae-delta"
+version = "0.2.5"
+dependencies = [
+ "bsdiff",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tempfile",
+ "zip",
 ]
 
 [[package]]
@@ -1318,13 +1332,16 @@ dependencies = [
  "bae-script",
  "bae-sync",
  "bae-text",
+ "bae-track",
  "bae-ui",
  "bae-ui-artwork",
  "bae-ui-collab",
  "bae-ui-motion",
  "bae-ui-panels",
+ "bae-update",
  "bae-vector",
  "cc",
+ "chrono",
  "clap",
  "egui",
  "egui-wgpu",
@@ -1395,6 +1412,22 @@ dependencies = [
  "vello",
  "vello_cpu",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "bae-track"
+version = "0.2.5"
+dependencies = [
+ "bae-anim",
+ "bae-app",
+ "bae-gpu",
+ "bae-model",
+ "bae-motion",
+ "bae-platform",
+ "bae-render",
+ "flate2",
+ "serde_json",
+ "tracing",
 ]
 
 [[package]]
@@ -1527,6 +1560,7 @@ dependencies = [
  "bae-render",
  "bae-script",
  "bae-text",
+ "bae-track",
  "bae-ui",
  "bae-ui-artwork",
  "bae-ui-panels",
@@ -1607,6 +1641,28 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tracing",
+]
+
+[[package]]
+name = "bae-update"
+version = "0.2.5"
+dependencies = [
+ "anyhow",
+ "bae-app",
+ "bae-delta",
+ "bae-i18n",
+ "bae-model",
+ "bae-platform",
+ "clap",
+ "ed25519-compact",
+ "libc",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tempfile",
+ "tracing",
+ "windows-sys 0.61.2",
+ "zip",
 ]
 
 [[package]]
@@ -1807,6 +1863,12 @@ dependencies = [
  "bae-ui-photo",
  "tempfile",
 ]
+
+[[package]]
+name = "bsdiff"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b6709158fe6ca66c1f32eb27b4ae5997c67b0df350ae185831233af3e7a91213"
 
 [[package]]
 name = "bumpalo"
@@ -2564,6 +2626,12 @@ dependencies = [
  "bytemuck",
  "emath",
 ]
+
+[[package]]
+name = "ed25519-compact"
+version = "2.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "635a2c55660028df17abb43c09bcf7b7e04cad40f7cd4c6faf2f5edc8b0b7843"
 
 [[package]]
 name = "effectcraft-psd"
@@ -8062,9 +8130,12 @@ name = "xtask"
 version = "0.2.5"
 dependencies = [
  "anyhow",
+ "bae-delta",
+ "ed25519-compact",
  "png",
  "serde",
  "serde_json",
+ "sha2 0.11.1",
  "tempfile",
  "toml",
  "vello_cpu",

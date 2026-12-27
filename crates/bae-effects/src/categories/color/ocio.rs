@@ -1,7 +1,9 @@
-//! OCIO effect parameters select processors from the active config or BAE's built-in spaces.
+//! OCIO effect parameters select processors from the configuration of the project where OCIO
+//! manages its colours, else from the one `$OCIO` names or BAE's built-in spaces.
 use crate::effects::lut::ocio_effect;
 use crate::{Builtin, catalog::DefBuilder, params::Params, rust_builtin};
-use bae_color::{CdlOp, ColorError, ColorOp, ColorTransform, builtin, ocio::Config};
+use bae_color::ocio::{self, Config};
+use bae_color::{CdlOp, ColorError, ColorOp, ColorTransform, OcioProject, builtin};
 use bae_model::{EffectDef, ParamKind};
 use bae_render::{EffectParams, RenderError};
 use std::sync::OnceLock;
@@ -57,12 +59,56 @@ impl Operation {
         })
     }
 
+    /// What it does in a project OCIO manages the colours of. A menu not chosen from is at the
+    /// project's working space (After Effects 26.2.1).
+    fn in_project(self, s: [i64; 9], project: &OcioProject) -> Result<ColorTransform, ColorError> {
+        let config = ocio::config(&project.configuration)?;
+        let space = |n: i64| match chosen_space(&config, n) {
+            Chosen::Space(name) => Some(name),
+            Chosen::Line => None,
+            Chosen::Nothing => Some(project.working.as_str()).filter(|w| !w.is_empty()),
+        };
+        let to = match self {
+            Self::Display => {
+                let Some((display, view)) = chosen_view(&config, s[1], s[2]) else {
+                    return Ok(ColorTransform::identity());
+                };
+                return match space(s[0]) {
+                    Some(from) => config.display_view(from, display, view),
+                    None => Ok(ColorTransform::identity()),
+                };
+            }
+            Self::Look => space(s[2]),
+            _ => space(s[1]),
+        };
+        let (Some(from), Some(to)) = (space(s[0]), to) else {
+            return Ok(ColorTransform::identity());
+        };
+        match self {
+            Self::Look if s[1] > 1 => {
+                let look = config.look_names().nth((s[1] - 2) as usize);
+                let look =
+                    look.ok_or_else(|| ColorError::Unsupported("unknown OCIO look".into()))?;
+                config.look_transform(from, look, to)
+            }
+            _ => config.processor(from, to),
+        }
+    }
+
     pub(crate) fn transform(
         self,
         bytes: &[u8],
         s: [i64; 9],
+        project: Option<&OcioProject>,
     ) -> Result<ColorTransform, RenderError> {
+        let inverse = matches!(self, Self::Display | Self::Look) && s[3] != 0;
         let grade = (|| -> Result<ColorTransform, ColorError> {
+            if let Some(project) = project
+                && matches!(self, Self::Space | Self::Display | Self::Look)
+            {
+                let t = self.in_project(s, project)?;
+                return if inverse { t.inverse() } else { Ok(t) };
+            }
             if self == Self::Profile {
                 return crate::categories::utility::aliases::profile_processor(s);
             }
@@ -132,15 +178,122 @@ impl Operation {
                 };
                 space(s[0]).transform_to(dst)?
             };
-            if matches!(self, Self::Display | Self::Look) && s[3] != 0 {
-                t.inverse()
-            } else {
-                Ok(t)
-            }
+            if inverse { t.inverse() } else { Ok(t) }
         })();
         grade.map_err(|e| RenderError::Other(e.to_string()))
     }
 }
+/// What a menu of colour spaces has at `n` (from 1): the configuration's roles, a line, then its
+/// spaces, all in its order (After Effects 26.2.1).
+enum Chosen<'a> {
+    Space(&'a str),
+    Line,
+    Nothing,
+}
+
+fn chosen_space(config: &Config, n: i64) -> Chosen<'_> {
+    let roles = config.roles.len();
+    let Some(i) = usize::try_from(n - 1).ok() else {
+        return Chosen::Nothing;
+    };
+    match i {
+        i if i < roles => Chosen::Space(&config.roles[i].1),
+        i if i == roles => Chosen::Line,
+        i => match config.colorspaces.get(i - roles - 1) {
+            Some(space) => Chosen::Space(&space.name),
+            None => Chosen::Nothing,
+        },
+    }
+}
+
+/// The display at `display` and its view at `view` (from 1), of those the configuration offers.
+fn chosen_view(config: &Config, display: i64, view: i64) -> Option<(&str, &str)> {
+    let views = config.views();
+    let name = nth_or_first(&display_names(config), display)?;
+    let of_it: Vec<_> = views.into_iter().filter(|(d, _)| *d == name).collect();
+    nth_or_first(&of_it, view)
+}
+
+fn nth_or_first<T: Copy>(all: &[T], n: i64) -> Option<T> {
+    let i = usize::try_from(n - 1).ok();
+    i.and_then(|i| all.get(i)).or_else(|| all.first()).copied()
+}
+
+fn display_names(config: &Config) -> Vec<&str> {
+    let mut out: Vec<&str> = Vec::new();
+    for (display, _) in config.views() {
+        if !out.contains(&display) {
+            out.push(display);
+        }
+    }
+    out
+}
+
+/// The menu of parameter `param` of the OCIO effect `match_name` in a project of `project`, and
+/// the item it is at with the value `n`; `display`: the value of its display. `None`: it has no
+/// menu of the configuration's.
+pub fn ocio_menu(
+    match_name: &str,
+    param: u32,
+    project: &OcioProject,
+    (n, display): (i64, i64),
+) -> Option<(Vec<String>, i64)> {
+    let config = ocio::config(&project.configuration).ok()?;
+    let is = match_name.strip_prefix("ADBE OCIO ")?;
+    match (is, param) {
+        ("Color Space Transform", 1 | 2) | ("Display Transform", 1) | ("Look Transform", 1 | 3) => {
+            let roles = config
+                .roles
+                .iter()
+                .map(|(role, space)| format!("{role}: {space}"));
+            let spaces = config.colorspaces.iter().map(|s| config.label(&s.name));
+            let items: Vec<String> = roles.chain(["(-".to_owned()]).chain(spaces).collect();
+            let at = match chosen_space(&config, n) {
+                Chosen::Nothing => {
+                    let own = config
+                        .colorspaces
+                        .iter()
+                        .position(|s| s.name == project.working);
+                    own.map_or(0, |i| (config.roles.len() + 2 + i) as i64)
+                }
+                _ => n,
+            };
+            Some((items, at))
+        }
+        ("Display Transform", 2) => {
+            let names = display_names(&config);
+            let at = if (1..=names.len() as i64).contains(&n) {
+                n
+            } else {
+                1
+            };
+            Some((names.into_iter().map(str::to_owned).collect(), at))
+        }
+        ("Display Transform", 3) => {
+            let display = nth_or_first(&display_names(&config), display)?;
+            let views = config.views().into_iter().filter(|(d, _)| *d == display);
+            let views: Vec<String> = views.map(|(_, v)| v.to_owned()).collect();
+            let at = if (1..=views.len() as i64).contains(&n) {
+                n
+            } else {
+                1
+            };
+            Some((views, at))
+        }
+        ("Look Transform", 2) => {
+            let looks = config.look_names().map(str::to_owned);
+            let looks: Vec<String> = std::iter::once("None".to_owned()).chain(looks).collect();
+            let at = if (1..=looks.len() as i64).contains(&n) {
+                n
+            } else {
+                1
+            };
+            Some((looks, at))
+        }
+        _ => None,
+    }
+}
+
 fn view_names(config: &Config) -> Vec<&str> {
     let mut views = Vec::new();
     for v in config.displays.iter().flat_map(|d| &d.views) {
@@ -364,5 +517,88 @@ mod tests {
         let result = cdl(data, 2, false).unwrap().apply_f64(input);
         assert_eq!(result, [0.4, 0.3, 0.4]);
         assert_eq!(cdl(data, 2, true).unwrap().apply_f64(result), input);
+    }
+
+    fn aces_12() -> OcioProject {
+        OcioProject {
+            configuration: "ACES 1.2".into(),
+            working: "ACES - ACEScg".into(),
+            read: 0,
+        }
+    }
+
+    /// The menus in a project of ACES 1.2 that works in ACEScg, as After Effects 26.2.1 has them.
+    #[test]
+    fn menus_are_the_projects_configuration() {
+        let project = aces_12();
+        let menu = |effect: &str, param, n| {
+            let name = format!("ADBE OCIO {effect} Transform");
+            ocio_menu(&name, param, &project, (n, 1)).unwrap()
+        };
+        let (items, at) = menu("Color Space", 1, 0);
+        assert_eq!((items.len(), at), (365, 17));
+        assert_eq!(items[0], "color_picking: Output - sRGB");
+        assert_eq!(items[11], "(-");
+        assert_eq!(items[16], "ACES/ACES - ACEScg");
+        assert_eq!(menu("Color Space", 2, 13).1, 13);
+        let (displays, views) = (menu("Display", 2, 1).0, menu("Display", 3, 22));
+        assert_eq!(displays, ["ACES"]);
+        assert_eq!((views.0.len(), views.1), (26, 22));
+        assert_eq!(views.0[21], "Rec.709");
+        assert!(ocio_menu("ADBE OCIO CDL Transform", 2, &project, (1, 1)).is_none());
+    }
+
+    /// 0.18, 0.5, 0.9 through them, by the numbers in those menus, as After Effects 26.2.1 draws
+    /// it (`sampleImage`, 32 bits per channel).
+    #[test]
+    fn projects_of_ocio_are_after_effects() {
+        let project = aces_12();
+        let measured: [(Operation, [i64; 4], [f64; 3]); 9] = [
+            (
+                Operation::Space,
+                [1, 17, 0, 0],
+                [0.194178, 0.295198, 1.51362],
+            ),
+            (
+                Operation::Space,
+                [2, 17, 0, 0],
+                [0.0105516, 0.514061, 66.1648],
+            ),
+            (
+                Operation::Space,
+                [4, 17, 0, 0],
+                [0.0281644, 0.315378, 2.52013],
+            ),
+            (Operation::Space, [12, 17, 0, 0], [0.18, 0.5, 0.9]),
+            (Operation::Space, [0, 0, 0, 0], [0.18, 0.5, 0.9]),
+            (
+                Operation::Space,
+                [17, 13, 0, 0],
+                [0.343003, 0.523879, 0.902368],
+            ),
+            (
+                Operation::Space,
+                [17, 16, 0, 0],
+                [0.417412, 0.488889, 0.530744],
+            ),
+            (Operation::Display, [0, 1, 22, 0], [0.0, 0.683100, 0.813331]),
+            (Operation::Look, [0, 1, 0, 0], [0.18, 0.5, 0.9]),
+        ];
+        for (operation, chosen, ae) in measured {
+            let mut selection = [0; 9];
+            selection[..4].copy_from_slice(&chosen);
+            let to = operation.transform(&[], selection, Some(&project)).unwrap();
+            let got = to.apply_f64([0.18, 0.5, 0.9]);
+            // (ACESproxy, the 16th, is of 10-bit codes: AE's table of it has their steps.)
+            let close = if chosen[1] == 16 {
+                1.0 / 1023.0
+            } else {
+                0.0005
+            };
+            for (got, ae) in got.iter().zip(ae) {
+                let near = (got - ae).abs() < close * ae.abs().max(1.0);
+                assert!(near, "{operation:?} {chosen:?}: {got}, AE {ae}");
+            }
+        }
     }
 }

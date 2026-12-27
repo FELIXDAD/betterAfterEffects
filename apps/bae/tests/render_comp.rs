@@ -153,3 +153,51 @@ fn composition_errors_follow_the_ui_language() {
         "{none}"
     );
 }
+
+/// Text in a font this computer does not have is drawn in another: the render says so,
+/// in words and in the report, and is a render like any other.
+#[test]
+fn a_font_that_is_not_there_is_said() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("project.bae");
+    let mut project = Project::new();
+    let mut commands = CommandRegistry::with_builtins();
+    bae_motion::register_commands(&mut commands);
+    let author = AuthorId::new("user:render-test").unwrap();
+    let mut run = |id: &str, params: serde_json::Value| {
+        let out = commands.execute(&mut project.stage, &author, id, params);
+        out.unwrap().output["path"].clone()
+    };
+    let comp = run(
+        "comp.create",
+        json!({"name": "Title", "width": 64, "height": 36}),
+    );
+    let layer = run(
+        "text.create",
+        json!({"comp": comp, "text": "a", "font": "NobodyHasThis-Bold", "position": [9, 30]}),
+    );
+    project.save_as(&path).unwrap();
+    let render = |more: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_bae"))
+            .env("BAE_LOG", "warn")
+            .env("BAE_LANG", "en")
+            .arg("render")
+            .arg(&path)
+            .args(["--comp", "Title", "-o"])
+            .arg(dir.path().join("title.png"))
+            .args(more)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        out
+    };
+    let said = String::from_utf8(render(&[]).stderr).unwrap();
+    assert!(said.contains("NobodyHasThis-Bold"), "{said}");
+    let report: serde_json::Value = serde_json::from_slice(&render(&["--json"]).stdout).unwrap();
+    assert_eq!(
+        report["missing_fonts"],
+        json!([{"font": "NobodyHasThis-Bold", "layers": [layer]}])
+    );
+    let warnings = report["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+}

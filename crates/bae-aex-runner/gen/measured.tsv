@@ -201,6 +201,7 @@ suite	PF Iterate8 Suite	iterate_lut	20-aex-compat: samples and iterate origins
 suite	PF Iterate8 Suite	iterate_origin	20-aex-compat: samples and iterate origins
 suite	PF Iterate8 Suite	iterate_origin_non_clip_src	20-aex-compat: samples and iterate origins
 suite	PF Param Utils Suite	PF_GetCurrentState	20-aex-compat: what plug-ins got no answer to
+suite	PF Path Data Suite	PF_PathVertexInfo	20-aex-compat: layers rendered for plug-ins
 suite	PF Pixel Data Suite	get_pixel_data16	20-aex-compat: pixels of another depth
 suite	PF Pixel Data Suite	get_pixel_data8	20-aex-compat: pixels of another depth
 suite	PF Sampling16 Suite	area_sample16	20-aex-compat: samples and iterate origins

@@ -471,6 +471,7 @@ fn start(cx: &PanelContext<'_>, ui: &egui::Context, d: &AutoTraceDialog) -> Resu
     std::thread::Builder::new()
         .name("auto-trace".into())
         .spawn(move || {
+            let _working = bae_platform::background::Working::begin();
             bae_gpu::warm_up::lower_priority();
             let run = || -> Result<(), String> {
                 let stage = snapshot().map_err(|e| e.to_string())?;

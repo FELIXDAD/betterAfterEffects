@@ -59,6 +59,7 @@ pub fn read(source: &str) -> Result<ast::Script, String> {
             body: lower_root(&root),
             directives: Vec::new(),
             source: None,
+            file: None,
             host: false,
             deep: deepest > crate::parser::DEEP as usize,
         })

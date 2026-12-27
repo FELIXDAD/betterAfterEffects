@@ -1807,7 +1807,8 @@ Conventions used in this file (apply to every item unless an item says otherwise
   | Adaptive Sample Limit (自适应采样限制) | int | 128 | 16 – 256 | maximum for 2D layer motion |
 
   - 2D AV layers: N adapts per layer per frame to the layer's motion: `N = clamp(floor(d / step) + 1, samplesPerFrame, adaptiveSampleLimit)` where `d` is the largest screen-space movement of the layer's corners over the whole shutter interval, `step = 1.3 px` when `d < 32 px` and `1.9 px` otherwise. Measured in AE 26.2.1 by 04 (30 solids translating 3–300 px with Samples Per Frame 2 and limit 256, each fitted exactly; independent of layer size and direction; the limit applies). UNVERIFIED: how rotation/scale travel is measured (corner arc length is consistent with a rotation case within 5/255).
-  - 3D layers (Classic 3D), shape layers, text layers? (UNVERIFIED) and effects that use the comp shutter: fixed N = Samples Per Frame.
+  - Text layers: their own motion as 2D AV layers. What their animators move: each character by itself, `N = min(nextPowerOfTwo(floor(d / step) + 1), adaptiveSampleLimit)`, `d` its fastest speed while the shutter is open times how long that is, `step` as above; Samples Per Frame do not count, not as a minimum either. Drawn once, placed at `t_open + dur·k/N` with bilinear interpolation. Measured in AE 26.2.1 (`crates/bae-render/tests/ae/moving_characters.jsx`: a dash 1 px high at 0–300 px, limits 16–256, eight uneven motions; every picture to 0.0002). BAE: Per-character 3D text still takes Samples Per Frame.
+  - 3D layers (Classic 3D), what moves in shape layers, animated masks (both AE 26.2.1: 16 copies) and effects that use the comp shutter: fixed N = Samples Per Frame.
   - When AE cannot determine an adaptive rate (non-affine motion), it uses Samples Per Frame.
 - **Priority:** P0
 - **Owner:** bae-anim (+ bae-render)
@@ -1819,7 +1820,7 @@ Conventions used in this file (apply to every item unless an item says otherwise
 - **Exact semantics:**
   - Per sample time t_k: evaluate the layer's world transform (own transform, auto-orient, all parents, expressions on them) and, for 3D layers, the camera view/projection; 2D layers ignore camera motion.
   - 2D AV layers: AE renders the layer's source + masks + effects once at the frame time and accumulates N copies transformed by the per-sample matrices (transform-only blur) (UNVERIFIED but consistent with "adaptive 2D layer motion" and with effects needing their own blur); animated masks blur per AE-ANI-107; effects that support motion blur (shutter-aware) blur their own animation.
-  - Shape layers: the whole layer (paths, shape transforms, Repeaters, Trim Paths) is re-evaluated and rendered at each sample. Text layers: animators evaluated per sample (UNVERIFIED).
+  - Shape layers: the whole layer (paths, shape transforms, Repeaters, Trim Paths) is re-evaluated and rendered at each sample. Text layers: the animators' position, scale, rotation … per sample; opacity (and so, it seems, colours) as when the shutter opens (AE 26.2.1).
   - Combination: equal-weight average (box filter) of the N premultiplied samples, in the working colour space (linear if the project linearizes) (UNVERIFIED weighting; no tent filter documented).
   - Opacity changes over the shutter are included only as far as the layer is re-rendered per sample (UNVERIFIED for 2D layers: opacity is taken at the frame time).
 - **Priority:** P0

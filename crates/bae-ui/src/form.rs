@@ -203,8 +203,14 @@ impl Form {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             let left = ui.max_rect().left();
+            let count = checks.len();
             for (i, (text, on)) in checks.iter_mut().enumerate() {
-                ui.add_space((left + i as f32 * pitch - ui.cursor().left()).max(0.0));
+                // (What is left of the whole steps goes before the last one: it ends at the edge.)
+                let from = match i > 0 && i + 1 == count {
+                    true => self.width() - last,
+                    false => i as f32 * pitch,
+                };
+                ui.add_space((left + from - ui.cursor().left()).max(0.0));
                 if widgets::checkbox(ui, on, text).changed() {
                     clicked = Some(i);
                 }
@@ -431,6 +437,13 @@ mod tests {
     /// Both rows of buttons and the checkboxes end where the controls end.
     #[test]
     fn buttons_and_checks_share_the_forms_edges() {
+        // (How wide the last one is goes by the font of the computer.)
+        for last in ["c", "ci", "cm", "cim", "cmm"] {
+            edges_with(last);
+        }
+    }
+
+    fn edges_with(last: &str) {
         let ctx = crate::testing::ctx_with_fonts();
         ctx.enable_accesskit();
         let mut width = 0.0;
@@ -438,7 +451,7 @@ mod tests {
             Form::show(ui, Spec::default(), |ui, form| {
                 width = form.width();
                 form.buttons(ui, &[("One", true), ("Two", false)]);
-                form.checks(ui, &mut [("a", true), ("b", false), ("c", false)]);
+                form.checks(ui, &mut [("a", true), ("b", false), (last, false)]);
             });
         });
         out.textures_delta.clear();
@@ -456,6 +469,9 @@ mod tests {
         let right = one.x0 + f64::from(width);
         assert!((two.x1 - right).abs() < 0.01, "{two:?} {right}");
         assert!((bounds("a").x0 - one.x0).abs() < 0.01);
-        assert!((bounds("c").x1 - right).abs() < 1.0, "{:?}", bounds("c"));
+        let (middle, last) = (bounds("b"), bounds(last));
+        assert!((last.x1 - right).abs() < 0.1, "{last:?} {right}");
+        let step = middle.x0 - one.x0;
+        assert!((step - step.round()).abs() < 0.01, "{middle:?}");
     }
 }

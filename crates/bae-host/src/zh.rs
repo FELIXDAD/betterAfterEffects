@@ -3,6 +3,7 @@
 
 /// See [`crate::register_words`].
 pub(crate) const ZH: &[(&str, &str)] = &[
+    ("{name} (converted)", "{name}（已转换）"),
     (
         "The file changed on disk. Save as a different file to keep both versions.",
         "磁盘上的文件已被修改。请另存为其他文件以保留两个版本。",
@@ -153,6 +154,54 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     (
         "Saved. An AE project has no place for these, they are only in the open project:",
         "已保存。AE 项目里没有地方放以下内容，它们只在打开的项目里：",
+    ),
+    (
+        "Saved. After Effects {version} has no place for these, they are only in the open project:",
+        "已保存。After Effects {version} 里没有地方放以下内容，它们只在打开的项目里：",
+    ),
+    (
+        "After Effects {version} has no place for these:",
+        "After Effects {version} 里没有地方放以下内容：",
+    ),
+    (
+        "The 3D meshes are in the copy as After Effects 2026 leaves them there; nobody has seen yet whether After Effects {version} opens it: {places}",
+        "副本里的 3D 网格图层照 After Effects 2026 的做法留着，After Effects {version} 能不能打开还没有核对过：{places}",
+    ),
+    (
+        "the displacement of a mesh (After Effects 26 and later)",
+        "3D 网格的置换（After Effects 26 起才有）",
+    ),
+    (
+        "Invert Slice of a mesh (After Effects 26 and later)",
+        "3D 网格的反转切片（After Effects 26 起才有）",
+    ),
+    (
+        "the materials of a mesh or a 3D model (After Effects 25 and later)",
+        "3D 网格和 3D 模型的材质（After Effects 25 起才有）",
+    ),
+    (
+        "the colors the movie says it is in, taken for Rec.709 Gamma 2.4 (After Effects 25 and later)",
+        "视频自己标明的色彩，改按 Rec.709 Gamma 2.4 算（After Effects 25 起才有）",
+    ),
+    (
+        "the color of its shadows (After Effects 24 and later)",
+        "阴影颜色（After Effects 24 起才有）",
+    ),
+    (
+        "an environment light, an empty layer in its place (After Effects 24 and later)",
+        "环境光，换成同名的空图层（After Effects 24 起才有）",
+    ),
+    (
+        "a 3D model, an empty layer in its place (After Effects 24 and later)",
+        "3D 模型，换成同名的空图层（After Effects 24 起才有）",
+    ),
+    (
+        "a 3D mesh, an empty layer in its place (After Effects 26 and later)",
+        "3D 网格，换成同名的空图层（After Effects 26 起才有）",
+    ),
+    (
+        "the Advanced 3D renderer, Classic 3D in its place (After Effects 24 and later)",
+        "高级 3D 渲染器，改用经典 3D（After Effects 24 起才有）",
     ),
     ("a layer of kind {kind}", "{kind} 类型的图层"),
     (

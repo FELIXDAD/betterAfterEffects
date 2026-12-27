@@ -129,8 +129,6 @@ fn aces_studio_config_matches_ocio() {
             what.contains("ACES-OUTPUT")
                 || what.contains("CLOG2")
                 || what.contains("APPLE_LOG")
-                || what.contains("ADX")
-                || what.contains("HLG-1000nit")
                 || what.contains("ACES-LMT")
                 || what.contains("NamedTransform"),
             "unexpected unsupported item: {what}"
@@ -311,8 +309,7 @@ fn files_reach_the_working_space_as_in_after_effects() {
     eprintln!("most {worst:?}, not drawn {not_drawn:?}");
     // (AE's PNG reader has 16 bits: 0.0005.)
     assert!(worst.0 < 0.0015, "{worst:?}");
-    not_drawn.dedup();
-    assert_eq!(not_drawn, ["Output - sRGB"]);
+    assert!(not_drawn.is_empty(), "{not_drawn:?}");
 }
 
 /// 0.18, 0.5, 0.9 in ACEScg through the views BAE can draw, as After Effects 26.2.1 makes it
@@ -320,12 +317,31 @@ fn files_reach_the_working_space_as_in_after_effects() {
 #[test]
 fn views_are_after_effects() {
     type View = (&'static str, [f64; 3]);
-    const ACES12: [View; 10] = [
+    // All 26 it has.
+    const ACES12: [View; 26] = [
         ("ACES/sRGB", [0.0, 0.665670, 0.803063]),
-        ("ACES/sRGB D60 sim.", [0.0, 0.651265, 0.758223]),
+        ("ACES/DCDM", [0.532494, 0.615037, 0.787152]),
+        ("ACES/DCDM P3D60 Limited", [0.538109, 0.617035, 0.787152]),
+        ("ACES/DCDM P3D65 Limited", [0.543504, 0.618958, 0.810831]),
+        ("ACES/P3-D60", [0.177030, 0.691000, 0.816153]),
+        (
+            "ACES/P3-D65 ST2084 1000 nits",
+            [0.114558, 0.448370, 0.505376],
+        ),
+        (
+            "ACES/P3-D65 ST2084 2000 nits",
+            [0.116442, 0.452728, 0.513878],
+        ),
+        (
+            "ACES/P3-D65 ST2084 4000 nits",
+            [0.0702077, 0.455764, 0.520393],
+        ),
+        ("ACES/P3-DCI D60 simulation", [0.183371, 0.668329, 0.821162]),
+        ("ACES/P3-DCI D65 simulation", [0.151061, 0.668229, 0.845581]),
         ("ACES/P3D65", [0.147743, 0.690597, 0.815980]),
         ("ACES/P3D65 D60 simulation", [0.177058, 0.680351, 0.780402]),
         ("ACES/P3D65 Rec.709 Limited", [0.360921, 0.692639, 0.816796]),
+        ("ACES/P3D65 ST2084 108 nits", [0.113914, 0.376988, 0.418695]),
         ("ACES/Rec.2020", [0.409727, 0.661589, 0.796792]),
         (
             "ACES/Rec.2020 P3D65 Limited",
@@ -335,15 +351,38 @@ fn views_are_after_effects() {
             "ACES/Rec.2020 Rec.709 Limited",
             [0.463980, 0.664781, 0.797385],
         ),
+        (
+            "ACES/Rec.2020 HLG 1000 nits",
+            [0.273009, 0.512993, 0.650421],
+        ),
+        (
+            "ACES/Rec.2020 ST2084 1000 nits",
+            [0.330205, 0.444855, 0.504722],
+        ),
+        (
+            "ACES/Rec.2020 ST2084 2000 nits",
+            [0.329748, 0.449176, 0.513178],
+        ),
+        (
+            "ACES/Rec.2020 ST2084 4000 nits",
+            [0.329962, 0.452193, 0.519667],
+        ),
         ("ACES/Rec.709", [0.0, 0.683100, 0.813331]),
         ("ACES/Rec.709 D60 sim.", [0.0, 0.669446, 0.770827]),
+        ("ACES/sRGB D60 sim.", [0.0, 0.651265, 0.758223]),
+        ("ACES/Raw", [0.18, 0.5, 0.9]),
+        ("ACES/Log", [0.393753, 0.570589, 0.684434]),
     ];
     const SRGB: &str = "sRGB - Display";
     const REC709: &str = "Rec.1886 Rec.709 - Display";
     const REC2020: &str = "Rec.1886 Rec.2020 - Display";
     const P3: &str = "P3-D65 - Display";
+    const HLG: &str = "Rec.2100-HLG - Display";
+    const PQ: &str = "Rec.2100-PQ - Display";
+    const P3PQ: &str = "ST2084-P3-D65 - Display";
+    const DCI: &str = "P3-DCI - Display";
     // (All of the smaller configuration are in the larger one.)
-    const ACES13: [(&str, &str, [f64; 3]); 16] = [
+    const ACES13: [(&str, &str, [f64; 3]); 30] = [
         (
             SRGB,
             "ACES 1.0 - SDR Video",
@@ -355,6 +394,7 @@ fn views_are_after_effects() {
             [-0.661306, 0.651832, 0.758346],
         ),
         (SRGB, "Un-tone-mapped", [-1.01990, 0.759512, 0.986189]),
+        (SRGB, "Raw", [0.18, 0.5, 0.9]),
         (REC709, "ACES 1.0 - SDR Video", [0.0, 0.683648, 0.813451]),
         (
             REC709,
@@ -379,14 +419,56 @@ fn views_are_after_effects() {
         ),
         (REC2020, "Un-tone-mapped", [0.477247, 0.749013, 0.963104]),
         (
-            "Rec.2100-PQ - Display",
-            "Un-tone-mapped",
-            [0.342822, 0.440239, 0.499051],
+            HLG,
+            "ACES 1.1 - HDR Video (1000 nits & Rec.2020 lim)",
+            [0.274270, 0.513481, 0.650483],
+        ),
+        (HLG, "Un-tone-mapped", [0.292618, 0.502557, 0.639716]),
+        (
+            PQ,
+            "ACES 1.1 - HDR Video (1000 nits & Rec.2020 lim)",
+            [0.332427, 0.445002, 0.504739],
+        ),
+        (
+            PQ,
+            "ACES 1.1 - HDR Video (2000 nits & Rec.2020 lim)",
+            [0.332036, 0.449200, 0.513186],
+        ),
+        (
+            PQ,
+            "ACES 1.1 - HDR Video (4000 nits & Rec.2020 lim)",
+            [0.331709, 0.452451, 0.519750],
+        ),
+        (PQ, "Un-tone-mapped", [0.342822, 0.440239, 0.499051]),
+        (
+            P3PQ,
+            "ACES 1.1 - HDR Video (1000 nits & P3 lim)",
+            [-0.129113, 0.448557, 0.505395],
+        ),
+        (
+            P3PQ,
+            "ACES 1.1 - HDR Video (2000 nits & P3 lim)",
+            [-0.167778, 0.452777, 0.513884],
+        ),
+        (
+            P3PQ,
+            "ACES 1.1 - HDR Video (4000 nits & P3 lim)",
+            [-0.170191, 0.456041, 0.520480],
+        ),
+        (
+            P3PQ,
+            "ACES 1.1 - HDR Cinema (108 nits & P3 lim)",
+            [0.117566, 0.377209, 0.418729],
         ),
         (
             "P3-D60 - Display",
             "ACES 1.0 - SDR Cinema",
             [0.121393, 0.691496, 0.816267],
+        ),
+        (
+            "P3-D60 - Display",
+            "Un-tone-mapped",
+            [0.295868, 0.776460, 0.968557],
         ),
         (P3, "ACES 1.0 - SDR Cinema", [0.0, 0.691095, 0.816094]),
         (
@@ -400,6 +482,17 @@ fn views_are_after_effects() {
             [0.361216, 0.693206, 0.816928],
         ),
         (P3, "Un-tone-mapped", [0.261277, 0.775898, 0.968333]),
+        (
+            DCI,
+            "ACES 1.0 - SDR Cinema (D60 sim on DCI)",
+            [0.126962, 0.668808, 0.821296],
+        ),
+        (
+            DCI,
+            "ACES 1.1 - SDR Cinema (D65 sim on DCI)",
+            [0.0, 0.668710, 0.845721],
+        ),
+        (DCI, "Un-tone-mapped", [0.109287, 0.776328, 0.968702]),
     ];
     let mut worst = (0.0, String::new());
     let mut check = |config: &str, space: &str, view: &str, ae: [f64; 3]| {
@@ -428,4 +521,23 @@ fn views_are_after_effects() {
     }
     eprintln!("most {worst:?}");
     assert!(worst.0 < 0.0005, "{worst:?}");
+}
+
+/// The Reference Gamut Compression of ACES 1.3, a look of the newer configurations: what lies as
+/// far out as it reaches comes to the edge of ACEScg, what is well inside stays.
+#[test]
+fn far_colours_come_into_the_gamut() {
+    let config = bae_color::ocio::config("ACES 1.3 CG v1.0").unwrap();
+    let look = "ACES 1.3 Reference Gamut Compression";
+    let to = config.look_transform("ACEScg", look, "ACEScg").unwrap();
+    for (from, wanted) in [
+        ([1.0, -0.264, -0.312], [1.0, 0.0, 0.0]),
+        ([-0.147, 1.0, 1.0], [0.0, 1.0, 1.0]),
+        ([0.18, 0.5, 0.9], [0.18, 0.5, 0.9]),
+        ([0.0, 0.0, 0.0], [0.0, 0.0, 0.0]),
+    ] {
+        let got = to.apply_f64(from);
+        let near = got.iter().zip(wanted).all(|(a, b)| (a - b).abs() < 1e-6);
+        assert!(near, "{from:?}: {got:?}");
+    }
 }

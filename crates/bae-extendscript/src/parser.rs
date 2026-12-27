@@ -53,6 +53,7 @@ fn parse_here(src: &str, host: bool) -> R<Script> {
         body,
         directives: std::mem::take(&mut p.lx.directives),
         source: Some(Arc::from(src)),
+        file: None,
         host,
         deep: p.deepest > DEEP,
     })

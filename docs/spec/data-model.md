@@ -187,9 +187,14 @@ Op（JSON 里 `"op"` 字段区分）：`create_prim`、`delete_prim`、`restore_
 `Stage::subscribe` 的回调在修改所在线程同步执行，要保持轻量。事件是保守的：弱层被强层遮住的修改也会报告。
 
 `StageEvent::notes`：本地事务要告诉作者的事（不是修改本身）：
+- `Adjusted`：给的数不能照样写，写了最接近的那个（见下）；
 - `taken_over`：用户接手了 Agent 提案里的一个属性；
 - `hidden`：用户的修改被不是提案的更强层盖住；
 - `kept`：接受提案时保留了提议之后被改过的值。
+
+**给的数超过范围**（`crates/bae-model/src/limits.rs`）：命令的每次修改都经过 `Transaction::apply_edit_to`，在那里统一夹到 `AttrDef::range`（AE 允许的范围）、关键帧的影响 0.1–100（正好是 0 表示这一侧没有自己的缓动，照存）、标签 0–16、文字面板各项的范围；位置、锚点这类沿路径走的属性，速度小于 0 按 0（AE 26.2.1 也是这样，不报错）。改了的记一条 `EditNote::Adjusted`，`bae mcp` 的返回里写成 `adjusted`，窗口里不提示。所以命令里不要自己 `clamp` 属性的值；不写进属性的参数（层的次序、滑动的距离）用 `Transaction::within`，说法一样。打开、导入、协作合并进来的内容不经过这里。
+
+效果参数的范围不在工程里，在效果的定义里（`ParamKind::range`，插件的就是它自己报的；没报的不查）。agent 的工具在执行命令之前查（`crates/bae-agent/src/limits.rs`），找定义的办法和脚本一样，说法也一样；脚本设到范围外时报错，和 AE 一样。
 
 见第 5 节“用户接手”和“提案的指纹”。序列化时为空就不写，旧的读取方忽略它。
 

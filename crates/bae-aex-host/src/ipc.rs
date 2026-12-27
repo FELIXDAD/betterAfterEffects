@@ -10,19 +10,21 @@
 //!   crash report, the plug-in's own messages) goes to BAE's log, line by
 //!   line ([`log_runner_output`]).
 
+#[cfg(windows)]
+use std::fs::File as RunnerInput;
 use std::io;
 #[cfg(unix)]
 use std::os::unix::net::UnixStream as RunnerInput;
 use std::path::{Path, PathBuf};
-#[cfg(windows)]
-use std::process::ChildStdin as RunnerInput;
-use std::process::{Child, Command, Stdio};
+#[cfg(unix)]
+use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use bae_ipc::shm::{Shm, ShmSpec};
 use bae_ipc::{read_message, write_message};
+use bae_platform::process::Helper;
 use serde::{Deserialize, Serialize};
 
 use crate::answers::{Answers, Question};
@@ -43,7 +45,7 @@ pub const RENDER_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The CPU time a runner process has used so far, where the platform tells
 /// (`bae_platform::process::cpu_time`): whether it still works on a frame.
-pub type CpuTime = fn(&Child) -> Option<Duration>;
+pub type CpuTime = fn(&Helper) -> Option<Duration>;
 
 /// How long a frame's reply is waited for. A slow frame is not cut short
 /// while the plug-in works on it; a runner that waits for something that
@@ -390,6 +392,20 @@ pub struct FrameContext {
     /// ([`LayerDetail::Effects`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub beside: Vec<BesideEffect>,
+    /// OCIO manages the project's colours.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ocio: Option<OcioNames>,
+}
+
+/// What a plug-in is told of a project OCIO manages the colours of.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OcioNames {
+    /// The configuration, as After Effects names it, or its file.
+    pub configuration: String,
+    /// Where that can be read.
+    pub file: Option<PathBuf>,
+    /// The working colour space; empty: none.
+    pub working: String,
 }
 
 /// An effect on the layer of the one that renders, which may call it.
@@ -421,6 +437,7 @@ impl FrameContext {
             ahead: self.ahead,
             place: self.place,
             beside: self.beside.clone(),
+            ocio: self.ocio.clone(),
         }
     }
 }
@@ -1155,7 +1172,7 @@ impl DialogAction {
 
 impl DialogAction {
     /// The user may do something in a window of the plug-in's until it answers.
-    fn may_take_long(self) -> bool {
+    pub fn may_take_long(self) -> bool {
         match self {
             DialogAction::Update | DialogAction::New => false,
             DialogAction::Event(event) => event.kind == UiEventKind::Click,
@@ -1185,7 +1202,7 @@ pub struct ParamUi {
 pub type ParamControls = std::collections::BTreeMap<u32, ParamUi>;
 
 /// A user interaction on one effect, at full resolution.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Dialog {
     /// Action at the current layer time.
     pub action: DialogAction,
@@ -1423,6 +1440,9 @@ pub enum RunnerError {
     /// from now on ([`Runner::start_for`]), and it renders on the processor. Try
     /// again.
     CudaCrashed,
+    /// The plug-in has a window open where the user does not see it, but is to
+    /// ([`crate::windows`]): the runner was stopped. The next one is where they see it.
+    Unseen,
     /// The frame was no longer wanted past [`Patience::min`]
     /// ([`Runner::set_wanted`]): the runner was stopped. Not the plug-in's
     /// fault.
@@ -1474,6 +1494,9 @@ impl std::fmt::Display for RunnerError {
                     f,
                     "CUDA crashed under the plug-in, which starts again without it"
                 )
+            }
+            RunnerError::Unseen => {
+                write!(f, "the plug-in opened a window; it starts again to show it")
             }
             RunnerError::Abandoned => write!(
                 f,
@@ -1654,9 +1677,17 @@ const CRASH_WAIT: Duration = Duration::from_secs(1);
 /// How long a runner waits for others to start ([`Runner::starts_alone`]).
 const LONGEST_TURN: Duration = Duration::from_secs(10);
 
+/// Environment variable with which every window a plug-in opens is seen, to find out whether
+/// one does something else where nobody sees it ([`crate::windows`]).
+pub const SEEN_ENV: &str = "BAE_AEX_SEEN";
+
+/// Environment variable with the number of the process a runner nobody sees ends with
+/// (Windows): one that waits for an answer does not read that its input has ended.
+pub const ENDS_WITH_ENV: &str = "BAE_AEX_ENDS_WITH";
+
 /// A running `bae-aex-runner`.
 pub struct Runner {
-    child: Child,
+    child: Helper,
     /// Open until the runner is let go.
     stdin: Option<RunnerInput>,
     replies: Receiver<io::Result<Vec<u8>>>,
@@ -1701,6 +1732,15 @@ pub struct Runner {
     cuda_crashed: Option<(PathBuf, Receiver<bool>)>,
     /// The general plug-in it starts for its own ([`crate::general`]).
     starting: Option<PathBuf>,
+    /// The plug-in file it was started for, if BAE looks for windows of its.
+    plugin: Option<PathBuf>,
+    /// Nobody sees its windows.
+    unseen: bool,
+    /// [`Self::is_for_user`].
+    for_user: bool,
+    /// When the user is to see a window it opens.
+    shows: crate::windows::Shows,
+    windows: crate::windows::Open,
 }
 
 /// [`Runner::serves`].
@@ -1711,45 +1751,66 @@ fn serves(plugin: &Path, effect: u32) -> String {
 impl Runner {
     /// Starts `program` (the runner executable).
     pub fn start(program: &Path) -> Result<Runner, RunnerError> {
-        Self::started(program, None)
+        Self::started(program, None, false)
     }
 
     /// [`Runner::start`] for the plug-in file `plugin`: without CUDA when that
-    /// crashed under it before.
+    /// crashed under it before. On Windows nobody sees what windows it opens, unless the
+    /// user wants to ([`crate::windows`]).
     pub fn start_for(program: &Path, plugin: &Path) -> Result<Runner, RunnerError> {
-        Self::started(program, Some(plugin))
+        let unseen = !crate::windows::take_shown(plugin) && std::env::var_os(SEEN_ENV).is_none();
+        let mut runner = Self::started(program, Some(plugin), unseen)?;
+        runner.plugin = Some(plugin.to_owned());
+        Ok(runner)
     }
 
-    fn started(program: &Path, plugin: Option<&Path>) -> Result<Runner, RunnerError> {
-        let mut cmd = Command::new(program);
-        cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    /// [`Runner::start_for`] for something of the plug-in's that the user clicked on: its
+    /// windows are for them.
+    pub fn start_for_user(program: &Path, plugin: &Path) -> Result<Runner, RunnerError> {
+        let mut runner = Self::started(program, Some(plugin), false)?;
+        runner.for_user = true;
+        Ok(runner)
+    }
+
+    fn started(program: &Path, plugin: Option<&Path>, unseen: bool) -> Result<Runner, RunnerError> {
         let without = WITHOUT_CUDA.lock().unwrap_or_else(PoisonError::into_inner);
         let cuda = plugin.filter(|p| !without.iter().any(|w| w == p));
         drop(without);
+        let mut set: Vec<(&str, &str)> = Vec::new();
         if plugin.is_some() && cuda.is_none() {
-            cmd.env("CUDA_VISIBLE_DEVICES", "-1");
+            set.push(("CUDA_VISIBLE_DEVICES", "-1"));
+        }
+        // Where it asks something nobody sees, nobody would ever end it.
+        let bae = std::process::id().to_string();
+        if cfg!(windows) && unseen {
+            set.push((ENDS_WITH_ENV, &bae));
         }
         #[cfg(unix)]
-        let stdin = {
+        let (mut child, stdin, mut stdout, stderr, unseen) = {
             use std::os::fd::OwnedFd;
-            let (host, child) =
+            let _ = unseen;
+            let (stdin, its) =
                 RunnerInput::pair().map_err(|e| RunnerError::Start(e.to_string()))?;
-            cmd.stdin(Stdio::from(OwnedFd::from(child)));
-            host
+            let mut child = Command::new(program)
+                .stdin(Stdio::from(OwnedFd::from(its)))
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .envs(set.iter().copied())
+                .spawn()
+                .map_err(|e| RunnerError::Start(format!("{}: {e}", program.display())))?;
+            let stdout = child.stdout.take().expect("piped stdout");
+            let stderr = child.stderr.take().expect("piped stderr");
+            (child, stdin, stdout, stderr, false)
         };
         #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            cmd.stdin(Stdio::piped()).creation_flags(CREATE_NO_WINDOW);
-        }
-        let mut child = cmd
-            .spawn()
+        let bae_platform::unseen::Started {
+            process: mut child,
+            stdin,
+            mut stdout,
+            stderr,
+            unseen,
+        } = bae_platform::unseen::start(program, &set, unseen)
             .map_err(|e| RunnerError::Start(format!("{}: {e}", program.display())))?;
-        #[cfg(windows)]
-        let stdin = child.stdin.take().expect("piped stdin");
-        let mut stdout = child.stdout.take().expect("piped stdout");
-        let stderr = child.stderr.take().expect("piped stderr");
         let pid = child.id();
         // Read until the runner ends, or it would block once the pipe is
         // full.
@@ -1799,6 +1860,11 @@ impl Runner {
             answers: Answers::default(),
             cuda_crashed: cuda.map(|plugin| (plugin.to_owned(), cuda_crashed)),
             starting: None,
+            plugin: None,
+            unseen,
+            for_user: false,
+            shows: Default::default(),
+            windows: Default::default(),
         })
     }
 
@@ -1826,7 +1892,7 @@ impl Runner {
     /// For work nobody waits for: `lower` lowers the process's priority, and a
     /// plug-in gets twice the time to load, as others may keep the processor
     /// from it.
-    pub fn stay_in_background(&mut self, lower: impl FnOnce(&Child)) {
+    pub fn stay_in_background(&mut self, lower: impl FnOnce(&Helper)) {
         lower(&self.child);
         self.load_timeout = 2 * LOAD_TIMEOUT;
     }
@@ -1837,6 +1903,25 @@ impl Runner {
     /// export).
     pub fn set_wanted(&mut self, wanted: Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync>>) {
         self.wanted = wanted;
+    }
+
+    /// It was started for something the user clicked on ([`Runner::start_for_user`]).
+    pub fn is_for_user(&self) -> bool {
+        self.for_user
+    }
+
+    /// Whether nobody sees its windows.
+    pub fn is_unseen(&self) -> bool {
+        self.unseen
+    }
+
+    /// The user `clicked` on something of the plug-in's, which is what it is asked about
+    /// from now on: with a window nobody sees it is stopped ([`RunnerError::Unseen`]).
+    pub fn set_clicked(&mut self, clicked: bool) {
+        self.shows = match clicked {
+            true => crate::windows::Shows::AtOnce,
+            false => crate::windows::Shows::Asked,
+        };
     }
 
     /// The first thing the plug-in does in this runner, a frame or an answer to a
@@ -1857,7 +1942,7 @@ impl Runner {
     }
 
     /// What `measure` finds of its process.
-    pub fn measure<T>(&self, measure: fn(&Child) -> Option<T>) -> Option<T> {
+    pub fn measure<T>(&self, measure: fn(&Helper) -> Option<T>) -> Option<T> {
         measure(&self.child).filter(|_| self.alive)
     }
 
@@ -1900,7 +1985,7 @@ impl Runner {
         })?;
         loop {
             let reply = match within {
-                Some(within) => self.receive(within)?,
+                Some(within) => self.receive_while(within, crate::windows::Open::any)?,
                 None => {
                     let mut watch = Watch::default();
                     loop {
@@ -1995,6 +2080,7 @@ impl Runner {
 
     fn stop(&mut self, why: String) -> RunnerError {
         self.alive = false;
+        self.windows = Default::default();
         let _ = self.child.kill();
         let _ = self.child.wait();
         if let Some(plugin) = self.starting.take()
@@ -2057,13 +2143,29 @@ impl Runner {
 
     /// The runner's next message.
     fn receive(&mut self, timeout: Duration) -> Result<Reply, RunnerError> {
-        let until = std::time::Instant::now() + timeout;
-        match self.message(until, &mut Watch::default())? {
-            Some(message) => self.reply(message),
-            None => Err(self.stop(format!(
-                "the plug-in did not answer within {} s and was stopped",
-                timeout.as_secs()
-            ))),
+        self.receive_while(timeout, |_| false)
+    }
+
+    /// [`Self::receive`], but a plug-in with a window open that `waits` for the user is not
+    /// stuck: it has all the time they need.
+    fn receive_while(
+        &mut self,
+        timeout: Duration,
+        waits: fn(&crate::windows::Open) -> bool,
+    ) -> Result<Reply, RunnerError> {
+        let mut watch = Watch::default();
+        loop {
+            let until = std::time::Instant::now() + timeout;
+            match self.message(until, &mut watch)? {
+                Some(message) => return self.reply(message),
+                None if waits(&self.windows) => {}
+                None => {
+                    return Err(self.stop(format!(
+                        "the plug-in did not answer within {} s and was stopped",
+                        timeout.as_secs()
+                    )));
+                }
+            }
         }
     }
 
@@ -2088,6 +2190,14 @@ impl Runner {
                 (self.restores, self.starting) = (None, None);
                 self.stop("it took too much memory".into());
                 return Err(RunnerError::TooMuchMemory(bytes));
+            }
+            #[cfg(windows)]
+            if let Some(plugin) = &self.plugin
+                && (self.windows).look(self.child.id(), plugin, self.unseen, self.shows)
+            {
+                (self.restores, self.starting) = (None, None);
+                self.stop("it opened a window".into());
+                return Err(RunnerError::Unseen);
             }
             if left <= memory::EVERY {
                 return Ok(None);
@@ -2168,6 +2278,8 @@ impl Runner {
             Err(_) => return Err(self.crashed()),
         };
         (self.restores, self.starting) = (None, None);
+        #[cfg(windows)]
+        self.windows.answered();
         match reply {
             Reply::Failed(m) => Err(RunnerError::Failed(m)),
             Reply::Cancelled => Err(RunnerError::Cancelled),
@@ -2184,6 +2296,12 @@ impl Runner {
         self.receive_frame()
     }
 
+    /// [`Self::exchange`] for what loads the plug-in, which may wait for the user.
+    fn loads(&mut self, request: &Request) -> Result<Reply, RunnerError> {
+        self.send(request)?;
+        self.receive_while(self.load_timeout, crate::windows::Open::any)
+    }
+
     /// Every effect of a plug-in file.
     pub fn describe(
         &mut self,
@@ -2192,7 +2310,7 @@ impl Runner {
         let request = Request::Describe {
             plugin: plugin.to_owned(),
         };
-        match self.exchange(&request, self.load_timeout)? {
+        match self.loads(&request)? {
             Reply::Described(e) => Ok(e),
             other => Err(RunnerError::Failed(format!("unexpected reply {other:?}"))),
         }
@@ -2205,7 +2323,7 @@ impl Runner {
             plugin: plugin.to_owned(),
             effect,
         };
-        match self.exchange(&request, self.load_timeout)? {
+        match self.loads(&request)? {
             Reply::Loaded(e) => Ok(e),
             other => Err(RunnerError::Failed(format!("unexpected reply {other:?}"))),
         }
@@ -2392,15 +2510,17 @@ impl Runner {
             active_comp: active_comp.cloned(),
             stamp,
         };
-        let mut reply = self.exchange(&request, RENDER_TIMEOUT)?;
+        let waits = crate::windows::Open::any;
+        self.send(&request)?;
+        let mut reply = self.receive_while(RENDER_TIMEOUT, waits)?;
         loop {
             match reply {
                 Reply::Done => return Ok(stamp),
                 Reply::Script { source } => {
                     let result;
                     (result, stamp) = script(&source);
-                    reply =
-                        self.exchange(&Request::ScriptDone { result, stamp }, RENDER_TIMEOUT)?;
+                    self.send(&Request::ScriptDone { result, stamp })?;
+                    reply = self.receive_while(RENDER_TIMEOUT, waits)?;
                 }
                 other => {
                     return Err(RunnerError::Failed(format!("unexpected reply {other:?}")));

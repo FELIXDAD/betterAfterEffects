@@ -561,10 +561,10 @@ impl Command for EaseKeys {
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
         ensure_unlocked(tx.stage(), p.keys.iter().map(|k| &k.path))?;
-        let influence = p
-            .influence
-            .unwrap_or(Ease::DEFAULT_INFLUENCE)
-            .clamp(0.1, 100.0);
+        let influence = match (p.influence, p.keys.first()) {
+            (Some(given), Some(key)) => tx.within(&key.path, "influence", given, [0.1, 100.0]),
+            _ => Ease::DEFAULT_INFLUENCE,
+        };
         for ((path, attr), times) in group(&p.keys) {
             let mut spec = animated_spec(tx, &path, &attr, &times)?;
             let probe = spec.clone();
@@ -1137,7 +1137,7 @@ impl KeyEdit {
             e.iter()
                 .map(|e| Ease {
                     speed: if e.speed.is_finite() { e.speed } else { 0.0 },
-                    influence: e.influence.clamp(0.1, 100.0),
+                    influence: e.influence,
                 })
                 .collect()
         };
@@ -1196,7 +1196,7 @@ impl KeyEdit {
             k.flags.roving = r;
         }
         if let Some(l) = self.label {
-            k.label = l.min(16);
+            k.label = l;
         }
     }
 }

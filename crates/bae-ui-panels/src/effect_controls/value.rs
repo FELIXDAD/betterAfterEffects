@@ -117,35 +117,14 @@ pub(super) fn popup_well(
     let mut chosen = None;
     let popup = id.with("popup");
     let below = rect.left_bottom();
+    let selected = usize::try_from(current - 1).unwrap_or(usize::MAX);
     egui::Popup::menu(&resp).id(popup).width(width).show(|ui| {
-        // Too long for a small floating window: a system menu.
-        let lines = || {
-            let lines: Vec<Option<&str>> = options
-                .iter()
-                .map(|o| (!o.starts_with("(-")).then_some(o.as_str()))
-                .collect();
-            let selected = usize::try_from(current - 1).ok();
-            bae_ui::native_menu::list(&lines, selected, |_| true)
-        };
-        match bae_ui::native_menu::instead_of_popup(ui, popup, below, lines) {
-            bae_ui::native_menu::Outcome::Draw => {}
-            outcome => {
-                chosen = widgets::list_choice(ui, outcome).map(|i| i as i64 + 1);
-                return;
-            }
-        }
-        for (i, o) in options.iter().enumerate() {
-            let n = i as i64 + 1;
-            if o.starts_with("(-") {
-                ui.separator();
-                continue;
-            }
-            if ui.selectable_label(n == current, o).clicked() {
-                chosen = Some(n);
-            }
-        }
+        let lines = options.iter();
+        let lines = lines.map(|o| (!o.starts_with("(-")).then_some(o.as_str()));
+        let lines: Vec<Option<&str>> = lines.collect();
+        chosen = widgets::list_menu(ui, popup, below, &lines, Some(selected), |_| true);
     });
-    chosen
+    chosen.map(|i| i as i64 + 1)
 }
 
 /// The value column of one parameter (red when an expression drives it).
@@ -254,16 +233,15 @@ pub(super) fn value_control(
                 raw = slot.choice(prim.value(&first), prim.value(&second), asset);
                 filename = bae_effects::LumetriLut::filename(asset).map(str::to_owned);
             }
-            let current = if def.match_name.starts_with("ADBE OCIO ") && raw > options.len() as i64
-            {
-                1
-            } else {
-                raw.clamp(1, options.len().max(1) as i64)
+            let ocio = crate::effects::ocio_menu(cx.stage, effect, def, param, raw);
+            let current = match ocio {
+                Some((_, at)) => at,
+                None if def.match_name.starts_with("ADBE OCIO ") && raw > options.len() as i64 => 1,
+                None => raw.clamp(1, options.len().max(1) as i64),
             };
-            let shown = options
-                .get(current as usize - 1)
-                .cloned()
-                .unwrap_or_default();
+            let shown = usize::try_from(current - 1).ok();
+            let shown = shown.and_then(|i| options.get(i)).cloned();
+            let shown = shown.unwrap_or_default();
             let text = if current == 2 {
                 filename.as_deref().unwrap_or(&shown)
             } else {

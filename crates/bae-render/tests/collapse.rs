@@ -947,3 +947,80 @@ fn vectors_in_a_magnified_pre_comp_stay_sharp() {
         .expect("one picture");
     assert!(matches!(l.content, LayerContent::Comp(_)));
 }
+
+/// What keeps a layer's blending mode in the pre-comp: an effect, on or off, a mask that
+/// masks, not one that is open or of mode None, nor that another layer has the pre-comp for
+/// a matte. That one gets the layers' opacity and the picture's (all as AE 26.2.1 draws a
+/// blue that multiplies, over orange and over white).
+#[test]
+fn what_keeps_blending_modes_in_a_collapsed_pre_comp() {
+    let Some(mut r) = renderer() else { return };
+    let through = [[51, 61, 26], [51, 102, 255]];
+    let kept = [[51, 102, 255], [51, 102, 255]];
+    let half = ("transform:opacity", Value::Float(50.0));
+    let off = |attr| (attr, Value::Bool(false));
+    for (name, attrs, ae) in [
+        ("nothing", vec![], through),
+        ("an effect", vec![], kept),
+        ("an effect that is off", vec![], kept),
+        ("effects switched off", vec![off("effects_enabled")], kept),
+        ("a mask", vec![], kept),
+        ("a mask of mode none", vec![], through),
+        ("an open mask", vec![], through),
+        ("a matte that is seen", vec![], through),
+        (
+            "a faded matte that is seen",
+            vec![half.clone()],
+            [[115, 144, 19], [115, 197, 191]],
+        ),
+        (
+            "a faded matte",
+            vec![half, off("enabled")],
+            [[191, 179, 19], [191, 255, 191]],
+        ),
+    ] {
+        let mut s = Scene::new();
+        let (main, inner) = (s.main.clone(), s.comp("inner"));
+        let multiply = ("blend_mode", Value::Enum("multiply".into()));
+        let (blue, centre) = ([0.2, 0.4, 1.0, 1.0], [100.0, 80.0, 0.0]);
+        s.solid(&inner, "b", blue, [160, 120], centre, &[multiply]);
+        if name.contains("faded") {
+            let green = [0.0, 1.0, 0.0, 1.0];
+            s.solid(&main, "g", green, [300, 60], [200.0, 120.0, 0.0], &[]);
+        } else if name.contains("matte") {
+            // Beside it.
+            s.solid(&main, "g", WHITE, [20, 20], [400.0, 20.0, 0.0], &[]);
+        }
+        let pre = s.collapsed(&main, &inner, &attrs);
+        if name.contains("effect") {
+            s.effect(&pre, COPY);
+            if name.ends_with("is off") {
+                let fx = PrimPath::new(&format!("{pre}/effects/fx")).unwrap();
+                s.set(&fx, &[off("enabled")]);
+            }
+        } else if name.contains("mask") {
+            let mut shape = rect_path(0.0, 0.0, 200.0, 160.0);
+            shape.closed = !name.contains("open");
+            let mode = if name.ends_with("none") {
+                "none"
+            } else {
+                "add"
+            };
+            s.b.mask(&pre, "m", shape, mode).unwrap();
+        } else if name.contains("matte") {
+            let g = PrimPath::new(&format!("{main}/layers/main_g")).unwrap();
+            let matted = [
+                ("track_matte", Value::Enum("alpha".into())),
+                ("track_matte_layer", Value::PrimRef(pre.clone())),
+            ];
+            s.set(&g, &matted);
+        }
+        let orange = [1.0, 0.6, 0.1, 1.0];
+        s.solid(&main, "o", orange, [200, 270], [100.0, 135.0, 0.0], &[]);
+        s.solid(&main, "w", WHITE, [480, 270], [240.0, 135.0, 0.0], &[]);
+        let picture = s.draw(&mut r);
+        for (x, ae) in [160, 240].into_iter().zip(ae) {
+            color(picture.px(x, 120), ae, &format!("{name}, at {x}"));
+        }
+    }
+}

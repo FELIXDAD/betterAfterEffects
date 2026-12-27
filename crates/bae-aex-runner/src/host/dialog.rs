@@ -233,8 +233,8 @@ fn restore(def: &mut ae::PF_ParamDef, u: &ParamUi, strings: &mut Vec<CString>) {
     }
     let name = &mut def.name_do_not_use_directly;
     name.fill(0);
-    let n = name.len() - 1;
-    for (dst, b) in name[..n].iter_mut().zip(to_platform_text(&u.name)) {
+    let said = platform_text_in(&u.name, name.len());
+    for (dst, b) in name.iter_mut().zip(said) {
         *dst = b as c_char;
     }
     let mut keep = |s: &str| {
@@ -271,6 +271,9 @@ impl Module {
 
     /// Runs a UI command of the effect.
     pub fn answer(&self, dialog: Dialog, asks: Asks) -> Result<DialogResult, Error> {
+        // What it opens belongs to BAE's window, which has the keys again when that closes.
+        #[cfg(windows)]
+        OWNER.store(dialog.owner, Ordering::Relaxed);
         if dialog.action == DialogAction::About {
             let out = self.command(ae::PF_Cmd_ABOUT as u32, "ABOUT", &mut Call::default())?;
             return Ok(DialogResult {

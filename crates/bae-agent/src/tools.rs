@@ -20,6 +20,7 @@ use serde_json::Value as Json;
 
 use crate::describe::{DescribeParams, FindParams, PrimGetParams};
 use crate::identity::Permission;
+use crate::track::{TrackCancelParams, TrackStartParams, TrackStatusParams};
 
 pub const STAGE_DESCRIBE: &str = "stage.describe";
 pub const PRIM_GET: &str = "prim.get";
@@ -42,6 +43,13 @@ pub const BRANCH_LIST: &str = "branch.list";
 pub const BRANCH_CREATE: &str = "branch.create";
 pub const BRANCH_SWITCH: &str = "branch.switch";
 pub const BRANCH_MERGE: &str = "branch.merge";
+
+pub const TRACK_START: &str = "track.start";
+pub const TRACK_STATUS: &str = "track.status";
+pub const TRACK_CANCEL: &str = "track.cancel";
+
+/// The tracking tools: only where something runs the analyses.
+pub const TRACK_TOOLS: [&str; 3] = [TRACK_START, TRACK_STATUS, TRACK_CANCEL];
 
 /// The branch tools: only in the BAE app, which keeps the project's lines.
 pub const BRANCH_TOOLS: [&str; 4] = [BRANCH_LIST, BRANCH_CREATE, BRANCH_SWITCH, BRANCH_MERGE];
@@ -423,6 +431,27 @@ pub fn builtin_tools() -> Vec<ToolEntry> {
             "Name the project's current state (a checkpoint everyone can see and go back to). Does not change the project. saved: true, or why the version is only in memory (tell the user).",
             false,
             schema_of::<CheckpointParams>(),
+        ),
+        builtin(
+            TRACK_START,
+            "Track Motion",
+            "Follow something through the footage: the points of a tracker, masks, the camera (3D Camera Tracker) or the whole picture (Warp Stabilizer). Runs on by itself; ask track_status until its state is done. To hang a picture or a title on a filmed thing: tracker_create on the footage layer with center exactly where it is to hang, track_start, track_status, tracker_apply. Put the point on the very place, not on a pattern nearby: when a thing turns (a bottle in a hand), the print on it wanders off to the side while its outline stays, and what hangs by the print slides away with it. One point gives position; two give scale and rotation as well.",
+            false,
+            schema_of::<TrackStartParams>(),
+        ),
+        builtin(
+            TRACK_STATUS,
+            "Tracking Status",
+            "How far a track_start job is: state running (done of frames; step for the camera), found (ended, ask once more and it is put into the project), done (it is in the project now, one undo step), failed or cancelled. done comes with confidence, one number from 0 to 100 for every frame from first_frame on (how much the place still looks as it did at the start, the lowest of several points or masks; 0: a mask was not seen there, something is in front of it, and it goes on as it went), and weak_frames, those under 80: look at these frames (render_frame) before you trust them; a slow fall means that the point slides or what it is on turns away. A high confidence does not show that the point was put on the right thing.",
+            false,
+            schema_of::<TrackStatusParams>(),
+        ),
+        builtin(
+            TRACK_CANCEL,
+            "Stop Tracking",
+            "Stop a track_start job. keep: the frames found so far (trackers and masks) are kept by the next track_status.",
+            false,
+            schema_of::<TrackCancelParams>(),
         ),
         builtin(
             BRANCH_LIST,

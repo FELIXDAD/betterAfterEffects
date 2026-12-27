@@ -163,7 +163,31 @@ pub fn popup_items(
     {
         return items;
     }
+    if let Some((items, _)) = ocio_menu(stage, effect, def, param, 0) {
+        return items;
+    }
     option_labels(&def.match_name, param)
+}
+
+/// A menu of an OCIO effect in a project OCIO manages the colors of, and the item it is at with
+/// the value `n`: they are the project's configuration's.
+pub(crate) fn ocio_menu(
+    stage: &Stage,
+    effect: &PrimPath,
+    def: &EffectDef,
+    param: &EffectParamDef,
+    n: i64,
+) -> Option<(Vec<String>, i64)> {
+    if !def.match_name.starts_with("ADBE OCIO ") {
+        return None;
+    }
+    let project = bae_render::project_working_space(stage).ocio_project()?;
+    let prim = stage.prim(effect);
+    let display = prim
+        .as_ref()
+        .and_then(|p| p.value(&bae_model::effect::param_attr(2))?.as_f64());
+    let at = (n, display.map_or(1, |v| v as i64));
+    bae_effects::ocio_menu(&def.match_name, param.id, project, at)
 }
 
 /// Large plug-ins can rename over a thousand controls in one operation.

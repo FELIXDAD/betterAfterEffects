@@ -52,6 +52,18 @@ impl Document {
         let (base_dir, source) = (self.project.base_dir(), self.aep.as_ref());
         bae_host::aep::write_aep(self.stage(), base_dir, source, self.ae_without, path)
     }
+
+    /// Writes a copy for the older After Effects `to` at `path`; what to tell the
+    /// user of it besides.
+    pub(super) fn write_older_copy(
+        &self,
+        path: &Path,
+        to: bae_interop_ae::aep::Older,
+    ) -> anyhow::Result<Vec<String>> {
+        let (base_dir, source) = (self.project.base_dir(), self.aep.as_ref());
+        let without = self.ae_without;
+        bae_host::aep::write_older_copy(self.stage(), base_dir, source, without, path, to)
+    }
 }
 
 #[cfg(test)]

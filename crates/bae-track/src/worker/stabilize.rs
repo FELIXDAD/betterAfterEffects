@@ -5,7 +5,7 @@ use bae_model::effect::stabilizer::CELLS;
 /// grid is reseeded each frame so features that leave the frame cannot drag
 /// the whole solution out of view.
 impl Analysis<'_> {
-    pub(super) fn stabilize(
+    pub fn stabilize(
         &self,
         quality: i64,
         picture: &mut impl FnMut(Time) -> Result<Image, String>,
@@ -78,7 +78,7 @@ impl Analysis<'_> {
                             &self.gpu.gpu,
                             image.texture(),
                             chunk,
-                            super::super::gpu::Options {
+                            crate::gpu::Options {
                                 channel: 1,
                                 subpixel: true,
                                 enhance: 0,

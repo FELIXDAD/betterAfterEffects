@@ -271,6 +271,7 @@ impl ColorSpace {
                 ColorOp::LuminanceGamma(LuminanceGammaOp {
                     weights: [0.2627, 0.678, 0.0593],
                     gamma: 1.2,
+                    least: 0.0,
                 }),
                 // 1000 cd/m² is 10.
                 ColorOp::Matrix(Affine::scale([10.0; 3])),

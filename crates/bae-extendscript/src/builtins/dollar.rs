@@ -99,7 +99,7 @@ pub fn install(vm: &mut Vm) {
 pub fn dollar_property(vm: &mut Vm, name: Atom) -> Option<Value> {
     let name = vm.atoms.name(name).to_rust();
     Some(match name.as_str() {
-        "fileName" => str_value(&vm.file),
+        "fileName" => str_value(vm.current_file()),
         "line" => Value::Number(f64::from(vm.current_line())),
         "hiresTimer" => {
             let now = Instant::now();
@@ -152,10 +152,11 @@ pub fn run_file(vm: &mut Vm, path: &Path) -> R {
     } else {
         crate::parser::parse(&text).map_err(|e| e.message)
     };
-    let script = match script {
+    let mut script = match script {
         Ok(s) => s,
         Err(message) => return vm.throw(ErrorKind::Syntax, &message),
     };
+    script.file = Some(path.to_string_lossy().into());
     let file = std::mem::replace(&mut vm.file, path.to_string_lossy().into());
     let r = vm.run_global(&script);
     vm.file = file;

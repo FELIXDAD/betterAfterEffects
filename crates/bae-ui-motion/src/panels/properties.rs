@@ -92,7 +92,14 @@ impl PropertiesPanel {
         // As tall as its contents: the dock scrolls the panel when they do
         // not fit (a scroll view of its own would hide that from the dock).
         ui.spacing_mut().item_spacing.y = 0.0;
-        self.layer_transform(ui, cx, &session, &layers, now);
+        // Sound alone has no Transform.
+        let picture = |l: &PrimPath| query::layer_kind(cx.stage, l).as_deref() != Some("audio");
+        let placed: Vec<PrimPath> = layers.iter().filter(|l| picture(l)).cloned().collect();
+        if placed.is_empty() {
+            ui.add_space(19.0);
+            return;
+        }
+        self.layer_transform(ui, cx, &session, &placed, now);
         let kind = self
             .mixed
             .section(cx.stage, &layers, now)

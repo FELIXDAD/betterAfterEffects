@@ -414,12 +414,20 @@ fn describer(runner_exe: &Path, background: bool) -> Describe {
     let runner = runner_exe.to_owned();
     Box::new(move |path, wanted| {
         let start = std::time::Instant::now();
-        let result = Runner::start_for(&runner, path).and_then(|mut r| {
+        let read = || {
+            let mut r = Runner::start_for(&runner, path)?;
             if background && !wanted {
                 r.stay_in_background(bae_platform::process::lower_priority);
             }
             r.describe(path)
-        });
+        };
+        let result = loop {
+            match read() {
+                // (Now where the user sees it.)
+                Err(RunnerError::Unseen) => {}
+                result => break result,
+            }
+        };
         tracing::debug!(file = ?path.file_name(), elapsed = ?start.elapsed(), "AE plug-in describe");
         result
     })
@@ -434,6 +442,8 @@ type Describe = Box<dyn Fn(&Path, bool) -> Described + Send + Sync>;
 
 /// Plug-in files described at a time.
 const AT_ONCE: usize = 2;
+/// More while that many of them wait for the user.
+const WAIT_AT_ONCE: usize = 4;
 
 /// [`register_installed`], reading files with `describe`; and how many effects are gone.
 #[allow(clippy::too_many_arguments)]
@@ -571,7 +581,9 @@ fn register_known(
             }
         })
     });
-    registering.run_paced(entries, AT_ONCE, |at| {
+    // One that waits for the user in a window of its own holds up no other.
+    let workers = || AT_ONCE + bae_aex_host::windows::waiting().len();
+    registering.run_paced(entries, AT_ONCE + WAIT_AT_ONCE, workers, |at| {
         at >= read && (left.load(Ordering::Acquire) > 0 || bae_gpu::warm_up::user_is_busy())
     });
     cache_file.save();

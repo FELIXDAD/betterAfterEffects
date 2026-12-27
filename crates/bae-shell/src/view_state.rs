@@ -197,7 +197,7 @@ fn file_command(
         ),
     };
     if let Some(location) = app.resource::<bae_ui::files::ProjectFile>() {
-        location.set(doc.location().map(std::path::Path::to_owned));
+        doc.tell(location);
     }
     if outcome == Some(FileOutcome::Replaced) {
         project_opened(app, doc, workspace);
@@ -252,7 +252,7 @@ pub fn open_read_project(
     workspace.remember_project_workspace(doc);
     doc.replace_read(opened, from_ae);
     if let Some(location) = app.resource::<bae_ui::files::ProjectFile>() {
-        location.set(doc.location().map(std::path::Path::to_owned));
+        doc.tell(location);
     }
     project_opened(app, doc, workspace);
     if let Some(requests) = app.resource::<bae_ui_motion::script_services::Requests>() {
@@ -300,7 +300,7 @@ pub fn confirm_quit(
 }
 
 /// The name of the composition the render queue renders.
-fn rendering(app: &App) -> Option<String> {
+pub fn rendering(app: &App) -> Option<String> {
     app.resource::<bae_ui_motion::SharedRenderQueue>()?
         .lock()
         .rendering()
@@ -396,7 +396,7 @@ mod tests {
                     read.send((name, wanted)).unwrap();
                 })
             });
-            scanner.run_paced(entries, 1, move |_| !wait.load(told));
+            scanner.run_paced(entries, 1, || 1, move |_| !wait.load(told));
         });
         let next = || reads.recv_timeout(std::time::Duration::from_secs(5));
         assert_eq!(next(), Ok(("Vendor Fuse", true)));

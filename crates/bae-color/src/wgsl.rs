@@ -42,7 +42,6 @@ use std::sync::Arc;
 
 use rustc_hash::FxHasher;
 
-use crate::aces::AcesOp;
 use crate::lut::{Interpolation, Lut1d, Lut3d};
 use crate::ops::{FLT_MIN, NegativeStyle};
 use crate::transfer::{MOST_LINEAR, TransferFunction, k};
@@ -397,19 +396,16 @@ impl Gen<'_> {
                 let _ = writeln!(self.body, "    c = {f}(c, {});", args.join(", "));
             }
             ColorOp::LuminanceGamma(l) => {
-                let i = self.slots(&[v4(l.weights, l.gamma - 1.0)]);
+                let end = v4([l.least; 3], 0.0);
+                let i = self.slots(&[v4(l.weights, l.gamma - 1.0), end]);
                 let f = self.helper("luminance_gamma", |n| {
-                    let body = "    let y = dot(v, q.rgb);\n    return select(vec3<f32>(0.0), v * pow(max(y, 1e-30), q.a), y > 0.0);\n";
-                    format!("fn {n}(v: vec3<f32>, q: vec4<f32>) -> vec3<f32> {{\n{body}}}\n")
+                    let body = "    let y = dot(v, q.rgb);\n    return select(vec3<f32>(0.0), v * pow(max(y, max(least, 1e-30)), q.a), max(y, least) > 0.0);\n";
+                    format!("fn {n}(v: vec3<f32>, q: vec4<f32>, least: f32) -> vec3<f32> {{\n{body}}}\n")
                 });
-                let _ = writeln!(self.body, "    c = {f}(c, p.v[{i}]);");
+                let _ = writeln!(self.body, "    c = {f}(c, p.v[{i}], p.v[{}].x);", i + 1);
             }
             ColorOp::Aces(a) => {
-                let name = match a {
-                    AcesOp::Look => "aces_look",
-                    AcesOp::Tone48 => "aces_tone48",
-                };
-                let f = self.helper(name, |n| a.wgsl(n));
+                let f = self.helper(&a.name(), |n| a.wgsl(n));
                 let _ = writeln!(self.body, "    c = {f}(c);");
             }
             ColorOp::Cdl(cdl) => {

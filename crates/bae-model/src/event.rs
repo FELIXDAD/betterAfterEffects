@@ -92,6 +92,20 @@ pub enum EditNote {
         attr: String,
         by: SublayerId,
     },
+    /// The step was given a number that cannot be, and the nearest one that
+    /// can was written ([`crate::limits`]).
+    Adjusted {
+        path: PrimPath,
+        /// The attribute or the parameter.
+        what: String,
+        given: f64,
+        used: f64,
+        /// The least and the most it can be, where there is a limit.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        least: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        most: Option<f64>,
+    },
     /// Accepting a proposal kept someone's value of an attribute they changed
     /// after the agent proposed it; the proposed value is set aside in the
     /// proposal (`proposal.use_proposed`).

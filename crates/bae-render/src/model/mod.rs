@@ -8,6 +8,7 @@
 //! Files load on a background thread ([`get`]); a viewer frame waits for
 //! nothing (it is incomplete until the model is there).
 
+pub mod area;
 pub mod extrude;
 pub(crate) mod fbx;
 mod gltf;

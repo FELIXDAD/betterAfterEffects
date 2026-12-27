@@ -115,6 +115,12 @@ impl bae_model::Command for SetSolidSettings {
     const DESCRIPTION: &'static str = "Change a solid's name, size, pixel aspect ratio and color (AE Solid Settings, Cmd/Ctrl+Shift+Y). Target a solid or adjustment layer, or a solid item. For a layer whose solid other layers use too, affect_all=false gives the layer its own copy; true changes the shared solid. Anchor points scale with the size, so the solid stays in place.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<SolidOutput, CommandError> {
+        let color = p.color.map(|color| {
+            color.map(|c| match c.is_finite() {
+                true => tx.within(&p.target, "color", c, [0.0, 1.0]),
+                false => c,
+            })
+        });
         let stage = tx.stage();
         let (item, layer) = if let Some(info) = solid_info(stage, &p.target) {
             (info.path, None)
@@ -141,11 +147,10 @@ impl bae_model::Command for SetSolidSettings {
         if !(pixel_aspect.is_finite() && (0.01..=100.0).contains(&pixel_aspect)) {
             return Err(fail("pixel aspect ratio must be between 0.01 and 100"));
         }
-        let color = p.color.unwrap_or(old.color);
+        let color = color.unwrap_or(old.color);
         if color.iter().any(|c| !c.is_finite()) {
             return Err(fail("color channels must be numbers"));
         }
-        let color = color.map(|c| c.clamp(0.0, 1.0));
 
         let users = solid_users(stage, &item);
         let fork = matches!(&layer, Some(l) if !p.affect_all && users.iter().any(|u| u != l));

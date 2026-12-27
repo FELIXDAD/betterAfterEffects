@@ -11,7 +11,7 @@ use std::sync::Mutex;
 use after_effects_sys as ae;
 use bae_aex_host::ipc::{CompInfo, LayerDetail, LayerFacts, LayerInfo, LayerKind, LayerStream};
 
-use super::{STUB_SLOTS, Stub, bad, by_name, call, ok};
+use super::{STUB_SLOTS, Stub, bad, by_name, call, fresh, ok};
 use crate::host::{CompSlot, FrameCall, When, unsupported};
 
 /// The aperture of AE's default camera, in pixels whatever the comp's size.
@@ -148,7 +148,7 @@ pub(super) unsafe extern "C" fn effect_camera(
 ) -> ae::A_Err {
     // SAFETY: `effect_ref` is this command's `Call`; the time and out value
     // are the plug-in's.
-    let (call, t, out) = unsafe { (call(effect_ref), comp_time.as_ref(), camera.as_mut()) };
+    let (call, t, out) = unsafe { (call(effect_ref), comp_time.as_ref(), fresh(camera)) };
     let (Some(t), Some(out)) = (t, out) else {
         return bad();
     };
@@ -189,12 +189,7 @@ pub(super) unsafe extern "C" fn effect_camera_matrix(
         (
             call(effect_ref),
             comp_time.as_ref(),
-            (
-                matrix.as_mut(),
-                distance.as_mut(),
-                width.as_mut(),
-                height.as_mut(),
-            ),
+            (fresh(matrix), fresh(distance), fresh(width), fresh(height)),
         )
     };
     let (Some(t), (Some(m), Some(d), Some(w), Some(h))) = (t, outs) else {
@@ -251,7 +246,7 @@ unsafe extern "C" fn camera_type(
     ty: *mut ae::AEGP_CameraType,
 ) -> ae::A_Err {
     // SAFETY: layer handles are `When`s first; `ty` is the plug-in's.
-    match unsafe { (layer.cast::<When>().as_ref(), ty.as_mut()) } {
+    match unsafe { (layer.cast::<When>().as_ref(), fresh(ty)) } {
         (Some(when), Some(out)) => {
             *out = if when.layer.kind == LayerKind::Camera {
                 ae::AEGP_CameraType_PERSPECTIVE
@@ -271,8 +266,7 @@ unsafe extern "C" fn film_size(
     size: *mut ae::A_FpLong,
 ) -> ae::A_Err {
     // SAFETY: layer handles are `When`s first; the out values are the plug-in's.
-    let (when, units, size) =
-        unsafe { (layer.cast::<When>().as_ref(), units.as_mut(), size.as_mut()) };
+    let (when, units, size) = unsafe { (layer.cast::<When>().as_ref(), fresh(units), fresh(size)) };
     match (when, units, size) {
         (Some(when), Some(units), Some(size)) if when.layer.kind == LayerKind::Camera => {
             *units = ae::AEGP_FilmSizeUnits_HORIZONTAL as ae::AEGP_FilmSizeUnits;
@@ -289,7 +283,7 @@ unsafe extern "C" fn default_distance(
     distance: *mut ae::A_FpLong,
 ) -> ae::A_Err {
     // SAFETY: the plug-in's comp handle and out value.
-    match unsafe { (super::comp::info(comp), distance.as_mut()) } {
+    match unsafe { (super::comp::info(comp), fresh(distance)) } {
         (Some(c), Some(out)) => {
             *out = default_zoom(&c);
             ok()

@@ -12,7 +12,7 @@ use after_effects_sys as ae;
 use bae_aex_host::ipc::{CompInfo, SourceItem};
 
 use super::script::{idle_comp, item_handle, item_of, utf16_handle};
-use super::{STUB_SLOTS, Stub, bad, by_name, idle, ok};
+use super::{STUB_SLOTS, Stub, bad, by_name, fresh, idle, ok};
 use crate::host::running;
 
 /// What an item is, as the suite reports it.
@@ -119,7 +119,7 @@ fn facts(item: ae::AEGP_ItemH) -> Option<Facts> {
 /// `out` is null or the plug-in's out value.
 unsafe fn answer<T>(item: ae::AEGP_ItemH, out: *mut T, get: impl FnOnce(&Facts) -> T) -> ae::A_Err {
     // SAFETY: as the caller accepts.
-    match (facts(item), unsafe { out.as_mut() }) {
+    match (facts(item), unsafe { fresh(out) }) {
         (Some(f), Some(out)) => {
             *out = get(&f);
             ok()
@@ -128,13 +128,21 @@ unsafe fn answer<T>(item: ae::AEGP_ItemH, out: *mut T, get: impl FnOnce(&Facts) 
     }
 }
 
-/// AEGP_GetActiveItem: the active comp BAE said, in idle time.
+/// AEGP_GetActiveItem: the active comp BAE said, in idle time. AE 26.2.1 says the comp that is
+/// open while it draws and sets up effects, too: there it is the comp the frame is of.
 unsafe extern "C" fn active_item(item: *mut ae::AEGP_ItemH) -> ae::A_Err {
     // SAFETY: the plug-in's out value.
-    let Some(out) = (unsafe { item.as_mut() }) else {
+    let Some(out) = (unsafe { fresh(item) }) else {
         return bad();
     };
-    *out = idle_comp().map_or(std::ptr::null_mut(), |c| item_handle(c.id));
+    // SAFETY: called while the plug-in runs a command or an idle hook.
+    let frame = unsafe { running() }.and_then(|c| c.frame.as_ref());
+    let drawn = |f: &crate::host::FrameCall| match &f.comp_info {
+        Some(comp) => comp.id,
+        None => super::comp::alone(&f.when).id,
+    };
+    let comp = idle_comp().map(|c| c.id).or_else(|| frame.map(drawn));
+    *out = comp.map_or(std::ptr::null_mut(), item_handle);
     ok()
 }
 
@@ -221,13 +229,9 @@ unsafe extern "C" fn item_name_old(item: ae::AEGP_ItemH, name: *mut c_char) -> a
     let (Some(f), false) = (facts(item), name.is_null()) else {
         return bad();
     };
-    let bytes = crate::host::to_platform_text(&f.name);
-    let n = bytes.len().min(ae::AEGP_MAX_ITEM_NAME_SIZE as usize - 1);
+    let bytes = crate::host::platform_text_in(&f.name, ae::AEGP_MAX_ITEM_NAME_SIZE as usize);
     // SAFETY: the plug-in's buffer of AEGP_MAX_ITEM_NAME_SIZE bytes.
-    unsafe {
-        std::ptr::copy_nonoverlapping(bytes.as_ptr().cast(), name, n);
-        *name.add(n) = 0;
-    }
+    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr().cast(), name, bytes.len()) };
     ok()
 }
 
@@ -238,7 +242,7 @@ unsafe extern "C" fn item_dimensions(
     height: *mut ae::A_long,
 ) -> ae::A_Err {
     // SAFETY: the plug-in's out values.
-    match (facts(item), unsafe { (width.as_mut(), height.as_mut()) }) {
+    match (facts(item), unsafe { (fresh(width), fresh(height)) }) {
         (Some(f), (Some(w), Some(h))) => {
             (*w, *h) = (f.size[0] as ae::A_long, f.size[1] as ae::A_long);
             ok()

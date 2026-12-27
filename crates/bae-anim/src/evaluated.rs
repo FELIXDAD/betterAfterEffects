@@ -66,6 +66,10 @@ pub struct EvaluatedComp {
     /// further in than theirs a value. Motion blur's samples have it too.
     #[serde(skip)]
     pub outer: Vec<OuterLayer>,
+    /// It was left out, as nobody sees it and nothing uses it ([`crate::OnlySeen`]): it has
+    /// its settings and no layers.
+    #[serde(skip)]
+    pub unseen: bool,
 }
 
 /// A pre-comp layer some comps further out, with values for properties its comp

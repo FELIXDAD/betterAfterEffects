@@ -76,6 +76,7 @@ pub trait FilePicker: Send + Sync {
 pub struct ProjectFile(
     Arc<std::sync::Mutex<Option<PathBuf>>>,
     Arc<std::sync::atomic::AtomicBool>,
+    Arc<std::sync::Mutex<Option<PathBuf>>>,
 );
 
 impl ProjectFile {
@@ -94,6 +95,18 @@ impl ProjectFile {
 
     pub fn set(&self, path: Option<PathBuf>) {
         *self.0.lock().unwrap() = path;
+        *self.2.lock().unwrap() = None;
+    }
+
+    /// What the project is called: its file, or the name alone of one that has
+    /// none and yet a name (one of an older After Effects, "Film (converted).aep").
+    pub fn named(&self) -> Option<PathBuf> {
+        self.get().or_else(|| self.2.lock().unwrap().clone())
+    }
+
+    /// The name of a project without a file ([`Self::named`]), after [`Self::set`].
+    pub fn set_name(&self, name: Option<PathBuf>) {
+        *self.2.lock().unwrap() = name;
     }
 }
 

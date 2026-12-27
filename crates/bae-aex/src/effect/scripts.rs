@@ -32,6 +32,13 @@ pub fn run_here(wake: impl Fn() + Send + Sync + 'static) {
     let _ = RUNS.set((std::thread::current().id(), Box::new(wake)));
 }
 
+/// Has that thread come by.
+pub(super) fn wake() {
+    if let Some((_, wake)) = RUNS.get() {
+        wake();
+    }
+}
+
 /// Runs `source` for `plugin` and waits for what it gives.
 pub(super) fn run(plugin: &str, source: &str) -> ScriptOutcome {
     static NUMBER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);

@@ -635,6 +635,9 @@ impl RunState<'_, '_, '_> {
     /// of its comp and turns around the middle of its source.
     fn starting_value(&self, path: &PrimPath, attr: &str) -> Option<Value> {
         let stage = self.stage();
+        if let Some(style) = style_value(path, attr) {
+            return Some(style.initial());
+        }
         let middle = |[w, h]: [f64; 2]| Some(Value::Vec3([w / 2.0, h / 2.0, 0.0]));
         match attr {
             "transform:position" => {
@@ -719,9 +722,17 @@ impl RunState<'_, '_, '_> {
     ) -> Option<T> {
         let id = bae_model::effect::param_id(attr)?;
         let v = self.stage().prim(path)?;
-        let match_name = v.value("match_name")?.as_str()?.to_owned();
-        let def = (self.env.effects)(&match_name)?;
-        def.param(id).map(f)
+        self.definition(&v)?.param(id).map(f)
+    }
+
+    /// The app's definition of the effect `v`, else the one a pseudo effect brings along: a
+    /// script reads the parameters of a preset it has just applied.
+    fn definition(&self, v: &PrimView<'_>) -> Option<Arc<bae_model::EffectDef>> {
+        let word = |attr: &str| v.value(attr).and_then(Value::as_str);
+        (self.env.effects)(word("match_name")?).or_else(|| {
+            let own = word(bae_model::effect::DEFINITION_ATTR)?;
+            serde_json::from_str(own).ok().map(Arc::new)
+        })
     }
 
     /// Edit ▸ Copy, Cut, Paste or Duplicate on the run's selection (layer
@@ -1082,7 +1093,12 @@ impl RunState<'_, '_, '_> {
                     conv.import(&Value::Float(n))
                         .ok_or_else(|| format!("{n} is not a value of this property"))?
                 }
-                None => from_js(template.as_ref(), value)?,
+                None => without_depth(
+                    self.stage(),
+                    &path,
+                    &attr,
+                    from_js(template.as_ref(), value)?,
+                ),
             };
             self.invoke(
                 "attr.set_at",
@@ -1096,7 +1112,33 @@ impl RunState<'_, '_, '_> {
                 json!({ "path": path, "attr": attr, "animated": true, "time": kt }),
             )?;
         }
+        if !args.get("untold").and_then(Json::as_bool).unwrap_or(false) {
+            self.plugin_hears(&path, &attr, t)?;
+        }
         Ok(Json::Null)
+    }
+
+    /// A plug-in effect whose parameter `attr` the script set at comp second
+    /// `t` hears of it ([`crate::ScriptApplication::parameter_set`]); what it
+    /// changes is there for the script's next line.
+    fn plugin_hears(&mut self, path: &PrimPath, attr: &str, t: f64) -> Result<(), String> {
+        let Some(application) = self.application else {
+            return Ok(());
+        };
+        if bae_model::effect::param_id(attr).is_none() {
+            return Ok(());
+        }
+        let edits = match application.parameter_set(self.stage(), path, attr, flicks(t)) {
+            Ok(edits) => edits,
+            Err(e) => {
+                tracing::warn!("an AE plug-in did not hear of a parameter a script set: {e}");
+                return Ok(());
+            }
+        };
+        if !edits.is_empty() {
+            self.invoke("attr.set_many", json!({ "edits": edits }))?;
+        }
+        Ok(())
     }
 
     fn add_key(&mut self, args: &Json) -> R {
@@ -1129,6 +1171,7 @@ impl RunState<'_, '_, '_> {
                 json!({ "path": path, "attr": attr, "animated": true, "time": kt }),
             )?;
         }
+        self.plugin_hears(&path, &attr, t)?;
         let index = self.keys(&path, &attr).iter().position(|k| *k == kt);
         Ok(json!(index.map_or(0, |i| i + 1)))
     }
@@ -1247,19 +1290,22 @@ impl RunState<'_, '_, '_> {
     }
 
     /// AE 26.2.1: with what is selected in it a layer is selected, too, and with a
-    /// value of an effect that effect.
+    /// value or a puppet pin of an effect that effect.
     fn select_around(&mut self, path: &PrimPath, value: bool) {
         let stage = self.tx.stage();
-        let effect = stage
-            .prim(path)
-            .is_some_and(|v| v.is_a(&PrimType::EFFECT) && value);
+        let is = |p: &PrimPath, ty: &PrimType| stage.prim(p).is_some_and(|v| v.is_a(ty));
+        let effect = match path.parent() {
+            _ if value && is(path, &PrimType::EFFECT) => Some(path.clone()),
+            parent if is(path, &PrimType::PUPPET_PIN) => parent,
+            _ => None,
+        };
         if let Some(layer) = query::owning_layer(stage, path)
             && !self.selected.contains(&layer)
         {
             self.selected.push(layer);
         }
-        if effect && !self.selected_groups.contains(path) {
-            self.selected_groups.push(path.clone());
+        if let Some(effect) = effect.filter(|e| !self.selected_groups.contains(e)) {
+            self.selected_groups.push(effect);
         }
     }
 
@@ -1460,7 +1506,7 @@ impl RunState<'_, '_, '_> {
             .and_then(|m| m.as_str())
             .unwrap_or_default()
             .to_owned();
-        let params: Vec<Json> = match (self.env.effects)(&match_name) {
+        let params: Vec<Json> = match self.definition(&v) {
             // As AE numbers them (and expressions do): without BAE's own
             // helpers, the Input Stage menu beside a layer parameter.
             Some(def) => def
@@ -1647,6 +1693,37 @@ fn style_field(attr: &str) -> Result<&'static layer_styles::Field, String> {
     bae_model::effect::param_id(attr)
         .and_then(layer_styles::field_by_id)
         .ok_or_else(|| format!("{attr} is not a layer style value"))
+}
+
+/// `v` of a layer as AE has it (26.2.1): the Position and the Anchor Point of a layer that is not
+/// 3D have no depth, whatever an expression or a script gives them, and its Scale's is 100.
+fn without_depth(stage: &Stage, path: &PrimPath, attr: &str, v: Value) -> Value {
+    let depth = match attr {
+        "transform:position" | "transform:anchor_point" => 0.0,
+        "transform:scale" => 100.0,
+        _ => return v,
+    };
+    let flat = || {
+        let aimed = matches!(
+            query::layer_kind(stage, path).as_deref(),
+            Some("camera" | "light")
+        );
+        let three_d = stage
+            .prim(path)
+            .is_some_and(|l| bool_attr(&l, "three_d", false));
+        query::is_layer(stage, path) && !aimed && !three_d
+    };
+    match v {
+        Value::Vec3([x, y, _]) if flat() => Value::Vec3([x, y, depth]),
+        v => v,
+    }
+}
+
+/// The style value `attr` of a layer's styles, at `path` whether the layer has them yet or not.
+fn style_value(path: &PrimPath, attr: &str) -> Option<&'static layer_styles::Field> {
+    (path.name() == layer_styles::PRIM)
+        .then(|| style_field(attr).ok())
+        .flatten()
 }
 
 /// A style value as AE scripts read it: switches 0/1, menus numbers.
@@ -2046,6 +2123,8 @@ fn answer(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R {
             }
             let start = s.starting_value(&prim, &attr);
             let now = s.sample(&prim, &attr, s.now(&prim));
+            // A layer that has no styles yet has AE's, as they start.
+            let now = now.or_else(|| style_value(&prim, &attr).map(layer_styles::Field::initial));
             Ok(json!(start.is_none() || now != start))
         }
         // `AVItem.proxySource`: the proxy's own footage.
@@ -2208,10 +2287,12 @@ fn answer(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R {
             Ok(Json::Null)
         }
         "sample" => {
-            let p = path(args, "path")?;
+            let (p, attr) = (path(args, "path")?, string(args, "attr")?);
+            if let Some(style) = style_value(&p, &attr).filter(|_| !s.stage().has_prim(&p)) {
+                return Ok(style_to_script(style, &style.initial()));
+            }
             view(s.stage(), &p)?;
             let t = seconds(args, "time").unwrap_or_else(|| s.now(&p));
-            let attr = string(args, "attr")?;
             let value = if args["preExpression"].as_bool() == Some(true) {
                 s.sample(&p, &attr, t)
             } else {
@@ -2220,6 +2301,7 @@ fn answer(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R {
             if let Some(on) = s.reference(&p, &attr, value.as_ref()) {
                 return Ok(on);
             }
+            let value = value.map(|v| without_depth(s.stage(), &p, &attr, v));
             Ok(match value {
                 Some(v) => to_script(s.stage(), &p, &attr, &v),
                 // No layer chosen (a light's).
@@ -2259,7 +2341,37 @@ fn answer(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R {
             }))
         }
         "effect" => s.effect(&path(args, "path")?),
+        // A Puppet effect's engine and pins (`puppet.js`).
+        "puppet" => {
+            let (stage, effect) = (s.stage(), path(args, "path")?);
+            let pins = bae_motion::puppet::pins_of(stage, &effect);
+            let pins = pins.iter().filter_map(|p| {
+                let v = stage.prim(p)?;
+                let word = |attr: &str, unset: &str| {
+                    let word = query::static_value(&v, attr);
+                    let word = word.as_ref().and_then(Value::as_str);
+                    word.filter(|w| !w.is_empty()).unwrap_or(unset).to_owned()
+                };
+                Some(json!({
+                    "path": p,
+                    "name": query::display_name(&v),
+                    "kind": word("pin_type", "position"),
+                    "mesh": word("mesh", "Mesh 1"),
+                    "placed": v.value("rest").is_some(),
+                }))
+            });
+            Ok(json!({
+                "legacy": bae_motion::puppet::is_legacy(stage, &effect),
+                "pins": pins.collect::<Vec<_>>(),
+            }))
+        }
         "set" => s.set(args),
+        // After several values at once (`setValuesAtTimes`), at the comp's time.
+        "pluginHears" => {
+            let (path, attr) = (path(args, "path")?, string(args, "attr")?);
+            s.plugin_hears(&path, &attr, s.now(&path))?;
+            Ok(Json::Null)
+        }
         "aeItems" => {
             let (stage, folder) = (s.stage(), path(args, "path")?);
             let mut all = stage.children(&folder);

@@ -11,7 +11,7 @@ use std::sync::Mutex;
 use after_effects_sys as ae;
 use bae_aex_host::ipc::CompInfo;
 
-use super::{STUB_SLOTS, Stub, bad, ok, stubs_of, table};
+use super::{STUB_SLOTS, Stub, bad, fresh, ok, stubs_of, table};
 use crate::host::{running, unsupported};
 
 /// Runs a script in BAE: its result as text, or its error.
@@ -213,7 +213,7 @@ unsafe extern "C" fn new_mem(
     out: *mut ae::AEGP_MemHandle,
 ) -> ae::A_Err {
     // SAFETY: the plug-in's out value.
-    match unsafe { out.as_mut() } {
+    match unsafe { fresh(out) } {
         Some(out) => {
             *out = new_block(vec![0; size as usize]);
             ok()
@@ -236,7 +236,7 @@ unsafe extern "C" fn free_mem(handle: ae::AEGP_MemHandle) -> ae::A_Err {
 /// resized).
 unsafe extern "C" fn lock_mem(handle: ae::AEGP_MemHandle, at: *mut *mut c_void) -> ae::A_Err {
     // SAFETY: a block; `at` is the plug-in's out value.
-    match unsafe { (block(handle), at.as_mut()) } {
+    match unsafe { (block(handle), fresh(at)) } {
         (Some(b), Some(out)) => {
             *out = b.bytes.as_mut_ptr().cast();
             ok()
@@ -256,7 +256,7 @@ unsafe extern "C" fn mem_size(
     size: *mut ae::AEGP_MemSize,
 ) -> ae::A_Err {
     // SAFETY: a block; `size` is the plug-in's out value.
-    match unsafe { (block(handle), size.as_mut()) } {
+    match unsafe { (block(handle), fresh(size)) } {
         (Some(b), Some(out)) => {
             *out = b.bytes.len() as ae::AEGP_MemSize;
             ok()
@@ -293,7 +293,7 @@ unsafe extern "C" fn mem_stats(
     size: *mut ae::A_long,
 ) -> ae::A_Err {
     // SAFETY: the plug-in's out values.
-    match unsafe { (count.as_mut(), size.as_mut()) } {
+    match unsafe { (fresh(count), fresh(size)) } {
         (Some(c), Some(s)) => {
             (*c, *s) = (0, 0);
             ok()
@@ -358,6 +358,8 @@ pub(super) unsafe extern "C" fn execute_script(
     result: *mut ae::AEGP_MemHandle,
     error: *mut ae::AEGP_MemHandle,
 ) -> ae::A_Err {
+    // SAFETY: the plug-in's out value.
+    let _ = unsafe { (fresh(result), fresh(error)) };
     if source.is_null() {
         return bad();
     }
@@ -383,10 +385,10 @@ pub(super) unsafe extern "C" fn execute_script(
     };
     // SAFETY: the plug-in's optional out values.
     unsafe {
-        if let Some(out) = result.as_mut() {
+        if let Some(out) = fresh(result) {
             *out = text_handle(text, platform != 0);
         }
-        if let Some(out) = error.as_mut() {
+        if let Some(out) = fresh(error) {
             *out = text_handle(failed, platform != 0);
         }
     }
@@ -477,7 +479,7 @@ pub(super) fn run_script(source: &str) -> Option<Result<String, String>> {
 /// project the frame is of).
 pub(super) unsafe extern "C" fn current_timestamp(stamp: *mut ae::AEGP_TimeStamp) -> ae::A_Err {
     // SAFETY: the plug-in's out value.
-    let Some(out) = (unsafe { stamp.as_mut() }) else {
+    let Some(out) = (unsafe { fresh(stamp) }) else {
         return bad();
     };
     let s = IDLE

@@ -2,7 +2,10 @@
 use crate::wgpu;
 use std::{
     collections::BTreeMap,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{
+        Arc, Mutex, OnceLock,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 /// How a channel's samples are stored.
@@ -109,6 +112,8 @@ type Loader = Box<dyn Fn(&[usize]) -> Option<ChannelPlanes> + Send + Sync>;
 pub struct FootageChannels {
     pub info: Arc<ChannelInfo>,
     planes: Mutex<Option<Arc<ChannelPlanes>>>,
+    /// Theirs. (`planes` is locked as long as a file is read: who only counts does not wait.)
+    plane_bytes: AtomicU64,
     load: Loader,
 }
 
@@ -129,6 +134,7 @@ impl FootageChannels {
         Self {
             info,
             planes: Mutex::new(None),
+            plane_bytes: AtomicU64::new(0),
             load: Box::new(load),
         }
     }
@@ -148,10 +154,12 @@ impl FootageChannels {
         }
         let planes = Arc::new((self.load)(&required)?);
         *cached = Some(planes.clone());
+        self.plane_bytes.store(planes.bytes, Ordering::Relaxed);
         Some(planes)
     }
 
+    /// What they take now: more once an effect asked for them. Never waits.
     pub fn byte_size(&self) -> u64 {
-        self.info.pick_bytes() + self.planes.lock().unwrap().as_ref().map_or(0, |p| p.bytes)
+        self.info.pick_bytes() + self.plane_bytes.load(Ordering::Relaxed)
     }
 }

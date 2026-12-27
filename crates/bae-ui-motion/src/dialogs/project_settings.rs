@@ -65,7 +65,7 @@ pub struct ProjectSettings {
 }
 
 /// What a menu offers.
-struct Entry {
+pub(super) struct Entry {
     /// `None`: as [`Self::name`].
     shown: Option<String>,
     /// What a project calls it; empty: None.
@@ -84,11 +84,22 @@ impl Entry {
     }
 }
 
-/// The working spaces and the displays with their views.
-type Offered = Arc<[Vec<Entry>; 2]>;
+/// What the menus of a configuration's spaces offer.
+pub(super) struct Offers {
+    /// Working spaces.
+    spaces: Vec<Entry>,
+    /// Displays with their views.
+    views: Vec<Entry>,
+    /// Spaces of files.
+    pub(super) files: Vec<Entry>,
+    /// What an output module writes: the working space, displays with their views, spaces.
+    pub(super) outputs: Vec<Entry>,
+}
+
+type Offered = Arc<Offers>;
 
 /// What `config` offers a project that works in `working`; `all`: Show All.
-fn offered(config: &Config, all: bool, working: &str) -> Offered {
+pub(super) fn offered(config: &Config, all: bool, working: &str) -> Offered {
     type Asked = (String, u64, bool, String);
     static LAST: Mutex<Vec<(Asked, Offered)>> = Mutex::new(Vec::new());
     let asked = (
@@ -103,7 +114,12 @@ fn offered(config: &Config, all: bool, working: &str) -> Offered {
     }
     // (The dialog's and the viewer's.)
     last.truncate(1);
-    let offered = Arc::new([spaces(config, all), views(config, working)]);
+    let offered = Arc::new(Offers {
+        spaces: spaces(config, all, |s| config.can_work_in(s)),
+        views: views(config, working),
+        files: spaces(config, all, |s| config.can_read(s)).split_off(1),
+        outputs: outputs(config, all, working),
+    });
     last.insert(0, (asked, offered.clone()));
     offered
 }
@@ -318,8 +334,8 @@ impl ProjectSettings {
         let config = self.config();
         let offered = config.map(|c| offered(&c, self.show_all, &self.space));
         let none: &[Entry] = &[];
-        let list = |i: usize| offered.as_ref().map_or(none, |o| &o[i]);
-        let (spaces, views) = (list(0), list(1));
+        let spaces = offered.as_ref().map_or(none, |o| &o.spaces);
+        let views = offered.as_ref().map_or(none, |o| &o.views);
         if ocio {
             pick(ui, column, "Working Color Space:", spaces, &mut self.space);
         } else {
@@ -442,7 +458,7 @@ const NO_FILE: &str = " ";
 
 /// The working spaces After Effects lists: the configuration's roles and its family ACES, or
 /// (`all`) every space.
-fn spaces(config: &Config, all: bool) -> Vec<Entry> {
+fn spaces(config: &Config, all: bool, can: impl Fn(&str) -> bool) -> Vec<Entry> {
     let mut out = vec![Entry {
         shown: None,
         name: String::new(),
@@ -451,15 +467,25 @@ fn spaces(config: &Config, all: bool) -> Vec<Entry> {
     out.extend(config.roles.iter().map(|(role, space)| Entry {
         shown: Some(format!("{role}: {space}")),
         name: space.clone(),
-        can: config.can_work_in(space),
+        can: can(space),
     }));
     let listed = config.colorspaces.iter();
     let listed = listed.filter(|space| all || space.family == "ACES");
     out.extend(listed.map(|space| Entry {
         shown: None,
         name: config.label(&space.name),
-        can: config.can_work_in(&space.name),
+        can: can(&space.name),
     }));
+    out
+}
+
+/// What an output module can write of `working`.
+fn outputs(config: &Config, all: bool, working: &str) -> Vec<Entry> {
+    let mut out = views(config, working);
+    let from = config.labelled(working).map(|s| s.name.as_str());
+    let can = |to: &str| from.is_some_and(|from| config.can_output(from, to));
+    out.extend(spaces(config, all, can).split_off(1));
+    out[0].shown = Some(format!("{} - {working}", tr("Working Color Space")));
     out
 }
 
@@ -480,7 +506,13 @@ fn views(config: &Config, working: &str) -> Vec<Entry> {
 }
 
 /// A menu of `entries`; what was chosen. One the menu does not have is shown all the same.
-fn menu(ui: &mut Ui, label: &str, entries: &[Entry], chosen: &str, width: f32) -> Option<String> {
+pub(super) fn menu(
+    ui: &mut Ui,
+    label: &str,
+    entries: &[Entry],
+    chosen: &str,
+    width: f32,
+) -> Option<String> {
     let current = entries.iter().position(|e| e.name == chosen);
     let shown = current.map_or(chosen, |i| entries[i].shown());
     let items: Vec<Option<&str>> = entries.iter().map(|e| Some(e.shown())).collect();
@@ -518,7 +550,7 @@ pub(crate) fn display_menu(ui: &mut Ui, cx: &mut PanelContext<'_>, width: f32) {
     let picked = menu(
         ui,
         "Display Color Space:",
-        &offered[1],
+        &offered.views,
         &settings.view,
         width,
     );
@@ -621,6 +653,7 @@ pub(crate) const STRINGS: &[&str] = &[
     "Display Color Space:",
     "Color management is on, by OCIO.",
     "Color management is on.",
+    "Working Color Space",
     "Color management is off.",
     "Change of Color Engine",
     "Another color engine changes the look of the whole project: its working color space is set to the engine's own, and color spaces chosen for footage are no longer used.",
@@ -664,7 +697,8 @@ mod tests {
         let shown = |entries: &[Entry]| -> Vec<String> {
             entries.iter().map(|e| e.shown().to_owned()).collect()
         };
-        assert_eq!(shown(&spaces(&config, false)), working);
+        let spaces = |all| spaces(&config, all, |s| config.can_work_in(s));
+        assert_eq!(shown(&spaces(false)), working);
         let seen = [
             "None",
             "ACES/sRGB",
@@ -696,10 +730,10 @@ mod tests {
         ];
         assert_eq!(shown(&views(&config, "ACES - ACEScg")), seen);
         // Show All: every space of the configuration besides.
-        assert_eq!(spaces(&config, true).len(), 12 + config.colorspaces.len());
+        assert_eq!(spaces(true).len(), 12 + config.colorspaces.len());
         // What a new project has is in the menus, and BAE can do it.
         for (entries, name) in [
-            (spaces(&config, false), "ACES - ACEScg"),
+            (spaces(false), "ACES - ACEScg"),
             (views(&config, "ACES - ACEScg"), "ACES/sRGB"),
         ] {
             assert!(entries.iter().any(|e| e.name == name && e.can), "{name}");

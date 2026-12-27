@@ -337,6 +337,8 @@ impl Command for CreateLayer {
             &query::unique_child_name(tx.stage(), &folder, &name),
         )?;
         let index = p.index.unwrap_or(0);
+        let count = query::comp_layers(tx.stage(), &p.comp).len();
+        tx.within(&p.comp, "index", index as f64, [0.0, count as f64]);
         let siblings = tx
             .stage()
             .sublayer(tx.target())
@@ -350,9 +352,13 @@ impl Command for CreateLayer {
             set(tx, &path, "solo", Value::Bool(true))?;
         }
         set(tx, &path, "name", Value::String(name.clone()))?;
-        let label = p
-            .defaults
-            .label
+        // A layer has its item's color (AE 26.2.1), where the item was given one.
+        let items = || {
+            let label = tx.stage().prim(p.source.as_ref()?)?.value("label").cloned();
+            label?.as_f64().map(|l| l as i64)
+        };
+        let label = items()
+            .or(p.defaults.label)
             .filter(|l| (0..=16).contains(l))
             .unwrap_or(default_label(kind));
         set(tx, &path, "label", Value::Int(label))?;
@@ -403,6 +409,7 @@ impl Command for CreateLayer {
                 }
                 let folder = (p.solids_folder_name.as_deref(), p.solids_folder_label);
                 let asset = add_solid(tx, folder, &name, [sw, sh], color, par)?;
+                set(tx, &asset, "label", Value::Int(label))?;
                 set(tx, &path, "source", Value::PrimRef(asset))?;
                 anchor = [f64::from(sw) / 2.0, f64::from(sh) / 2.0];
                 if kind == LayerKind::Adjustment {
@@ -490,6 +497,7 @@ impl Command for CreateLayer {
                     p.color.unwrap_or([1.0; 4]),
                     info.pixel_aspect,
                 )?;
+                set(tx, &asset, "label", Value::Int(label))?;
                 set(tx, &path, "source", Value::PrimRef(asset))?;
             }
             LayerKind::Text => {
@@ -1540,6 +1548,10 @@ impl Command for SequenceLayers {
         ensure_unlocked(tx.stage(), &p.layers)?;
         same_comp(tx.stage(), &p.layers)?;
         let overlap = p.overlap.max(Time::ZERO);
+        if let Some(first) = p.layers.first() {
+            let given = p.overlap.as_seconds();
+            tx.within(first, "overlap (seconds)", given, [0.0, f64::INFINITY]);
+        }
         let stack = p
             .layers
             .first()
@@ -1663,6 +1675,16 @@ impl Command for SlipLayers {
         }
         for l in &p.layers {
             let d = slip_limit(tx.stage(), l, p.delta);
+            if d != p.delta {
+                // (It reaches an end of its source.)
+                let d = d.as_seconds();
+                tx.within(
+                    l,
+                    "delta (seconds)",
+                    p.delta.as_seconds(),
+                    [d.min(0.0), d.max(0.0)],
+                );
+            }
             if d == Time::ZERO {
                 continue;
             }

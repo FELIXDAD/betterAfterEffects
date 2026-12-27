@@ -214,6 +214,11 @@ impl Curve {
         self.keys.iter().map(|k| (k.time, &k.value))
     }
 
+    /// The keyframe `index`, from 0.
+    pub fn key(&self, index: usize) -> Option<(Time, &Value)> {
+        self.keys.get(index).map(|k| (k.time, &k.value))
+    }
+
     /// Number of keyframes.
     pub fn len(&self) -> usize {
         self.keys.len()

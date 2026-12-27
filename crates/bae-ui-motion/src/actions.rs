@@ -5861,7 +5861,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Time-Reverse Layer", "时间反向图层"),
     ("Freeze Frame", "冻结帧"),
     ("Freeze On Last Frame", "在最后一帧上冻结"),
-    ("Guide Layer", "参考图层"),
+    ("Guide Layer", "参考线图层"),
     ("Time Stretch...", "时间伸缩..."),
     ("Auto-Orient...", "自动定向..."),
     ("Go to Time...", "转到时间..."),

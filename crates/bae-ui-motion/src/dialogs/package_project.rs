@@ -222,8 +222,10 @@ pub(crate) fn open(cx: &PanelContext<'_>) {
             queued_comps.push(item.comp.clone());
         }
     }
-    let location = cx.resources.get::<ProjectFile>().and_then(|f| f.get());
-    let name = location.as_deref().and_then(Path::file_stem).map_or_else(
+    let file = cx.resources.get::<ProjectFile>();
+    let location = file.and_then(|f| f.get());
+    let named = file.and_then(|f| f.named());
+    let name = named.as_deref().and_then(Path::file_stem).map_or_else(
         || tr("Untitled Project").to_owned(),
         |s| s.to_string_lossy().into_owned(),
     );

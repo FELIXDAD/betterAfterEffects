@@ -30,6 +30,8 @@ struct H {
     painted_text: Option<Vec<(String, Rect)>>,
     /// The lines painted down, if [`Self::painted_text`] is wanted.
     painted_lines: Vec<(Rect, egui::Color32)>,
+    /// The meshes painted, and what each is clipped to, if wanted.
+    painted_meshes: Option<Vec<(Rect, egui::Mesh)>>,
 }
 
 impl H {
@@ -52,6 +54,7 @@ impl H {
             tessellate: false,
             painted_text: None,
             painted_lines: Vec::new(),
+            painted_meshes: None,
         };
         h.comp = path(
             &h.run(
@@ -154,6 +157,13 @@ impl H {
             text.clear();
             for s in &out.shapes {
                 collect(&s.shape, text);
+            }
+        }
+        if let Some(meshes) = &mut self.painted_meshes {
+            for s in &out.shapes {
+                if let egui::Shape::Mesh(mesh) = &s.shape {
+                    meshes.push((s.clip_rect, (**mesh).clone()));
+                }
             }
         }
         out.textures_delta.clear();
@@ -477,6 +487,7 @@ mod multi_edit;
 mod outline;
 mod preview;
 mod search;
+mod sound;
 mod switches;
 mod system_menus;
 mod work_area;

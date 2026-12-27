@@ -38,8 +38,8 @@ pub mod wgsl;
 
 pub use aces::AcesOp;
 pub use context::{
-    BlendSpace, ColorContext, DisplayTarget, SurfaceEncoding, UnmanagedGamma, ViewTransform,
-    WorkingSpace, ae_working_space,
+    BlendSpace, ColorContext, DisplayTarget, OcioProject, SurfaceEncoding, UnmanagedGamma,
+    ViewTransform, WorkingSpace, ae_working_space,
 };
 pub use interpret::{Interpretation, LinearLight, SourceTags};
 pub use lut::{Interpolation, Lut1d, Lut3d};

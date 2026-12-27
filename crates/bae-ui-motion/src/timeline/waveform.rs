@@ -23,6 +23,23 @@ enum PeakUpdate {
     Unavailable,
 }
 
+/// How far above its line a sample is drawn, of the most there is room for: AE
+/// draws the square root (26.2.1: a peak of 0.1 is 12 pixels of 38 high, one of
+/// 0.5 is 27), so that quiet sound is seen too.
+fn drawn(sample: f32) -> f32 {
+    sample.abs().min(1.0).sqrt().copysign(sample)
+}
+
+/// The waveform row's color: the layer's label, a fifth of the way to white (AE).
+pub(super) fn tint(stage: &Stage, layer: &PrimPath) -> egui::Color32 {
+    let label = stage
+        .prim(layer)
+        .and_then(|l| query::static_value(&l, "label"))
+        .and_then(|v| v.as_f64());
+    let color = theme::label_color(label.unwrap_or_default() as usize);
+    color.lerp_to_gamma(egui::Color32::WHITE, 0.2)
+}
+
 fn check_file(path: &Path, previous: Option<u64>, cache: Option<&ConformedAudio>) -> PeakUpdate {
     let id = source_id_for(path);
     if previous == Some(id) {
@@ -173,16 +190,22 @@ impl Waveforms {
                     lo = lo.min(peak[0]);
                     hi = hi.max(peak[1]);
                 }
-                let mid = rect.top() + height * (ch as f32 + 0.5);
+                let (lo, hi) = (drawn(lo), drawn(hi));
+                // Two points stay free under each channel (AE).
+                let (above, room) = (rect.top() + height * ch as f32, height - 2.0);
                 let (top, bottom) = if rectified {
-                    let bottom = mid + height * 0.47;
-                    (bottom - hi.max(-lo) * height * 0.94, bottom)
+                    (above + room * (1.0 - hi.max(-lo)), above + room)
                 } else {
-                    (mid - hi * height * 0.47, mid - lo * height * 0.47)
+                    let half = room * 0.5;
+                    (above + half * (1.0 - hi), above + half * (1.0 - lo))
                 };
                 let x = x as f32;
                 mesh.add_colored_rect(
-                    Rect::from_min_max(egui::pos2(x - 0.5, top), egui::pos2(x + 0.5, bottom + 1.0)),
+                    // (Silence is a line.)
+                    Rect::from_min_max(
+                        egui::pos2(x, top.min(bottom - 1.0)),
+                        egui::pos2(x + 1.0, bottom),
+                    ),
                     tint,
                 );
             }

@@ -22,19 +22,30 @@ const IRRADIANCE_SOURCE: u32 = 64;
 /// Smallest level width.
 const SMALLEST: u32 = 8;
 /// Maps kept (several environment lights or a changing source); maps a
-/// frame uses are never dropped during it.
+/// frame of any renderer uses are never dropped during it.
 const CACHED: usize = 2;
 
 /// One environment light's maps.
 #[derive(Clone)]
 pub(crate) struct EnvMap {
-    key: u64,
-    /// The frame that last used it.
-    used: u64,
     /// Every level.
     pub(crate) view: wgpu::TextureView,
     pub(crate) irradiance: wgpu::TextureView,
     pub(crate) levels: u32,
+}
+
+/// Maps that are kept, for every renderer of the device: several draw at once (a preview and a
+/// render, the lanes of a preview).
+struct Kept {
+    map: EnvMap,
+    key: u64,
+    /// The frame that last used it.
+    used: u64,
+    /// The renderer that recorded it, until it has submitted that: before, the others would read
+    /// what is not drawn yet.
+    recorded_by: Option<u64>,
+    /// The renderers that have it in the frame they are at.
+    in_frames: Vec<u64>,
 }
 
 /// The environment pipelines and the maps built.
@@ -50,7 +61,7 @@ pub(crate) struct EnvPipelines {
     clamped: wgpu::Sampler,
     /// Environment maps: u wraps around, v stops at the poles; trilinear.
     pub(crate) sampler: wgpu::Sampler,
-    maps: Vec<EnvMap>,
+    maps: Vec<Kept>,
     frame: u64,
 }
 
@@ -199,42 +210,59 @@ impl EnvPipelines {
         })
     }
 
-    /// Starts a frame: the maps it reports as built ([`Self::has`]) stay
-    /// until it ends.
-    pub(crate) fn begin_frame(&mut self) {
+    /// Starts a frame of the renderer `owner`: the maps it reports as built
+    /// ([`Self::has`]) stay until it ends ([`Self::end_frame`]).
+    pub(crate) fn begin_frame(&mut self, owner: u64) {
         self.frame += 1;
+        // What a frame that failed left was never drawn.
+        self.maps.retain(|m| m.recorded_by != Some(owner));
+        self.end_frame(owner);
+    }
+
+    /// All that the frame of `owner` recorded is submitted.
+    pub(crate) fn end_frame(&mut self, owner: u64) {
+        for m in &mut self.maps {
+            m.recorded_by = m.recorded_by.filter(|by| *by != owner);
+            m.in_frames.retain(|by| *by != owner);
+        }
+    }
+
+    /// The maps `key` for the frame `owner` is at, where they are there for it.
+    fn kept(&mut self, owner: u64, key: u64) -> Option<EnvMap> {
+        let m = (self.maps.iter_mut())
+            .find(|m| m.key == key && m.recorded_by.is_none_or(|by| by == owner))?;
+        m.used = self.frame;
+        if !m.in_frames.contains(&owner) {
+            m.in_frames.push(owner);
+        }
+        Some(m.map.clone())
     }
 
     /// Whether the maps of the picture node `key` are built (the frame then
     /// does not draw the picture again).
-    pub(crate) fn has(&mut self, key: u64, width: u32, linear: bool) -> bool {
+    pub(crate) fn has(&mut self, owner: u64, key: u64, width: u32, linear: bool) -> bool {
         let key = crate::graph::hash_of(&(key, width, linear));
-        let frame = self.frame;
-        self.maps
-            .iter_mut()
-            .find(|m| m.key == key)
-            .map(|m| m.used = frame)
-            .is_some()
+        self.kept(owner, key).is_some()
     }
 
     /// The maps of `source` (an equirectangular picture), `width` texels wide
     /// at level 0: built on first use, then kept while `key` (the source
     /// node's key) stays the same. `None` when they are not built and the
     /// picture was not drawn.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn map(
         &mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
+        owner: u64,
         key: u64,
         source: Option<&GpuImage>,
         width: u32,
         linear: bool,
     ) -> Option<EnvMap> {
         let key = crate::graph::hash_of(&(key, width, linear));
-        let frame = self.frame;
-        if let Some(m) = self.maps.iter_mut().find(|m| m.key == key) {
-            m.used = frame;
-            return Some(m.clone());
+        if let Some(map) = self.kept(owner, key) {
+            return Some(map);
         }
         let source = source?;
         let width = width.next_power_of_two().clamp(SMALLEST * 2, 4096);
@@ -294,8 +322,6 @@ impl EnvPipelines {
         let group = self.bind(device, &[0.0; 24], &level(from), &self.clamped);
         draw(encoder, &self.irradiance, &group, &irradiance);
         let map = EnvMap {
-            key,
-            used: frame,
             view: texture.create_view(&Default::default()),
             irradiance,
             levels,
@@ -305,13 +331,19 @@ impl EnvPipelines {
                 .maps
                 .iter()
                 .enumerate()
-                .filter(|(_, m)| m.used != frame)
+                .filter(|(_, m)| m.in_frames.is_empty())
                 .min_by_key(|(_, m)| m.used)
                 .map(|(i, _)| i)
         {
             self.maps.remove(oldest);
         }
-        self.maps.push(map.clone());
+        self.maps.push(Kept {
+            map: map.clone(),
+            key,
+            used: self.frame,
+            recorded_by: Some(owner),
+            in_frames: vec![owner],
+        });
         Some(map)
     }
 
@@ -467,4 +499,50 @@ fn clear(encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView) {
         occlusion_query_set: None,
         multiview_mask: None,
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A map is in a frame of its own renderer as soon as it is recorded, and in the others'
+    /// once that is submitted (they drew a black sky from it); and what one of them has in its
+    /// frame stays for it, however many the others make.
+    #[test]
+    fn renderers_that_draw_at_once_do_not_take_each_others_maps_too_early_or_away() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let device = gpu.device();
+        let mut env = EnvPipelines::new(device);
+        let rect = crate::geom::IRect::new(0, 0, 16, 8);
+        let picture = crate::pool::TexturePool::new(1 << 20)
+            .acquire_target(device, FORMAT, rect, 1.0)
+            .unwrap();
+        let mut encoder = device.create_command_encoder(&Default::default());
+        let (one, other) = (1, 2);
+        env.begin_frame(one);
+        env.begin_frame(other);
+        let mut make = |env: &mut EnvPipelines, owner, key| {
+            env.map(device, &mut encoder, owner, key, Some(&picture), 16, false)
+        };
+        assert!(make(&mut env, one, 7).is_some());
+        assert!(env.has(one, 7, 16, false));
+        assert!(!env.has(other, 7, 16, false), "only recorded");
+        env.end_frame(one);
+        assert!(env.has(other, 7, 16, false), "submitted");
+        for key in 8..8 + 2 * CACHED as u64 {
+            env.begin_frame(one);
+            assert!(make(&mut env, one, key).is_some());
+            env.end_frame(one);
+        }
+        assert!(env.has(other, 7, 16, false), "in its frame");
+        env.end_frame(other);
+        env.begin_frame(one);
+        assert!(make(&mut env, one, 20).is_some());
+        // That frame fails: nobody ever drew it.
+        env.begin_frame(one);
+        assert!(!env.has(one, 20, 16, false));
+        assert!(env.maps.len() <= CACHED + 1, "{} are kept", env.maps.len());
+    }
 }

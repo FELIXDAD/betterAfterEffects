@@ -415,6 +415,7 @@ pub fn save_as(project: &mut Project, target: &Path) -> Result<LeftOut, PackageE
     };
     project.saved(&saved);
     bae_model::asset::project_is_at(project.location().map(Place::of));
+    project.settle(saved);
     Ok(left_out)
 }
 

@@ -98,6 +98,7 @@ pub mod testing;
 pub mod time;
 pub mod turns;
 pub mod ui;
+pub mod windows;
 
 /// Plug-ins render on the GPU when this is `1` (until that is measured
 /// faster than the CPU).

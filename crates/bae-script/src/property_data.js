@@ -75,7 +75,7 @@
     "||px|10": "Light Shadow Diffusion,Position_0,Position_1,Position_2,Text Anchor Point 3D,Text Position 3D",
     "1|3||00": "Text Render Order,Text Variable Font Spacing,Vector Shape Direction,Vector Stroke Line Cap," +
       "Vector Stroke Line Join",
-    "1|4||00": "Text Anchor Point Option,Text Character Change Type,Text Range Type2",
+    "1|4||00": "Text Anchor Point Option,Text Character Change Type,Text Range Type2,FreePin3 PosPin Type",
     "-100|100|%|11": "Text Percent End,Text Percent Offset,Text Percent Start",
     "-C|C||10": "Shadow Color,Text Fill Color,Text Stroke Color",
     "-99999|99999||10": "Text Index End,Text Index Offset,Text Index Start",
@@ -88,7 +88,13 @@
     "1|6||11": "Text Selector Mode",
     "1|3||10": "Text Track Type",
     "||s|10": "Time Remapping",
-    "1|5||00": "Vector Merge Type"
+    "1|5||00": "Vector Merge Type",
+    // The Puppet effect's own.
+    "2|1500||00": "FreePin3 Mesh Tri Count",
+    "0|12||00": "FreePin3 Mesh Tri Density",
+    "-2000|2000||00": "FreePin3 Mesh Expansion",
+    "-1|||00": "FreePin3 PosPin Vtx Index",
+    "-10000|10000||11": "FreePin3 PosPin Scale"
   };
   var COLOR = 3921568.62745098;
   var UNITS = {

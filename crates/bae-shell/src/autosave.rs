@@ -159,7 +159,7 @@ impl AutoSave {
     /// stays as one.
     pub fn settle(&mut self, doc: &Document) {
         let settled = self.local.as_ref().is_some_and(|(project, _)| {
-            doc.location() == Some(project) && (doc.gives_up_changes() || !doc.is_dirty())
+            doc.kept_at() == Some(project) && (doc.gives_up_changes() || !doc.is_dirty())
         });
         if settled && let Some((_, copy)) = self.local.take() {
             self.away = false;
@@ -218,13 +218,13 @@ impl AutoSave {
             return None;
         }
         let slots = Slots::of(
-            doc.location(),
+            doc.kept_at(),
             &doc.display_name(),
             prefs,
             self.untitled.as_deref(),
         )?;
-        let project = doc.location().map(Path::to_owned);
-        let local = self.untitled.as_deref().zip(doc.location());
+        let project = doc.kept_at().map(Path::to_owned);
+        let local = self.untitled.as_deref().zip(doc.kept_at());
         let local = local.map(|(dir, at)| Slots::local(dir, at, slots.max));
         let job = Arc::new(doc.copy_job());
         let writing = self.writing.clone();

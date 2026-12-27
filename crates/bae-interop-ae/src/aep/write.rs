@@ -434,7 +434,7 @@ fn assign(
 /// nothing was changed in is the same with its ids as without.
 const OWN_ID: &str = "ae:own_id";
 
-fn id_in(t: &PrimTree, attr: &str) -> Option<u32> {
+pub(super) fn id_in(t: &PrimTree, attr: &str) -> Option<u32> {
     let id = number(t, attr, 0.) as u32;
     (1..i32::MAX as u32).contains(&id).then_some(id)
 }
@@ -709,7 +709,7 @@ impl<'a> Index<'a> {
         Some((id, Some(n as u32)))
     }
     fn folder(&mut self, path: &str, out: &mut Chunks, depth: u32) -> Result<()> {
-        if depth > 48 {
+        if depth > crate::aep::DEEPEST_FOLDER {
             return Err(format_error("folders nested too deeply"));
         }
         let Some(paths) = self.folders.remove(path) else {
@@ -1527,6 +1527,10 @@ fn renderer(token: Option<&str>) -> Chunks {
     out.leaf(b"prin", &prin);
     out.leaf(b"prda", settings);
     out
+}
+
+pub(super) fn classic_3d() -> Chunks {
+    renderer(None)
 }
 
 // WAV import needs the source sample rate. The interchange stores duration

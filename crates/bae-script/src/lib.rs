@@ -208,6 +208,20 @@ pub trait ScriptApplication: Send + Sync {
         args: &serde_json::Value,
     ) -> Result<serde_json::Value, String>;
 
+    /// The script gave parameter `attr` of plug-in effect `effect` a value at
+    /// `time` (of its comp): what the plug-in changes besides, a preset menu say,
+    /// as edits of `attr.set_many`. AE asks before the script goes on, whether the
+    /// value is a new one or not.
+    fn parameter_set(
+        &self,
+        _stage: &Stage,
+        _effect: &PrimPath,
+        _attr: &str,
+        _time: Time,
+    ) -> Result<Vec<serde_json::Value>, String> {
+        Ok(Vec::new())
+    }
+
     /// Draws the layers whose pixels `sampleImage` asked for while a script
     /// evaluated expressions of `comp` at `time` (`valueAtTime(t, false)`)
     /// and stores them in `samples`: the app's renderer serves them as it
@@ -857,6 +871,124 @@ mod tests {
         assert_eq!(report.result, serde_json::json!([0, 1, no, "disk full"]));
         let comps = |stage: &Stage| bae_motion::query::comps(stage).len();
         assert_eq!((comps(&first), comps(&second)), (1, 1));
+    }
+
+    /// Hears of parameter 1 of an effect and then gives parameter 2 the value 5 (as an
+    /// effect with a preset menu does); what it heard.
+    struct Watches(Mutex<Vec<(String, f64)>>);
+
+    impl ScriptApplication for Watches {
+        fn locale(&self) -> &'static str {
+            "en_US"
+        }
+        fn parameter_set(
+            &self,
+            stage: &Stage,
+            effect: &PrimPath,
+            attr: &str,
+            time: Time,
+        ) -> Result<Vec<serde_json::Value>, String> {
+            if attr != "param:0001" {
+                return Ok(Vec::new());
+            }
+            // The value is there already.
+            assert!(stage.prim(effect).unwrap().attr(attr).is_some());
+            self.0
+                .lock()
+                .unwrap()
+                .push((attr.into(), time.as_seconds()));
+            Ok(vec![
+                serde_json::json!({"path": effect, "attr": "param:0002", "time": time, "value": bae_model::Value::Float(5.0)}),
+            ])
+        }
+        fn render_samples(
+            &self,
+            _: &Stage,
+            _: RunChanges<'_>,
+            _: &PrimPath,
+            _: Time,
+            _: &Arc<bae_anim::ImageSamples>,
+        ) -> Result<(), String> {
+            Err("no pictures here".into())
+        }
+        fn call(
+            &self,
+            _: &RunScope,
+            _: &Stage,
+            op: &str,
+            _: &serde_json::Value,
+        ) -> Result<serde_json::Value, String> {
+            Err(format!("no {op} here"))
+        }
+    }
+
+    /// An AE plug-in hears of a parameter a script sets before the script goes on (AE
+    /// 26.2.1): whether the value is new or not, at the time of a keyframe, of several at
+    /// once twice; not of an expression or of a keyframe that is removed.
+    #[test]
+    fn a_plug_in_hears_of_what_a_script_sets() {
+        let defs = Arc::new(Registry::<EffectDef>::new());
+        let number = |id: u32| bae_model::EffectParamDef {
+            id,
+            name: format!("P{id}"),
+            match_name: Some(format!("TEST Glow-000{id}")),
+            kind: bae_model::ParamKind::Slider {
+                valid_min: 0.0,
+                valid_max: 1000.0,
+                slider_min: 0.0,
+                slider_max: 50.0,
+                precision: 1,
+                integer: false,
+                display: "none".into(),
+            },
+            default: Some(bae_model::Value::Float(0.0)),
+            flags: Default::default(),
+        };
+        let glow = EffectDef {
+            match_name: "TEST Glow".into(),
+            name: "Glow".into(),
+            category: "Test".into(),
+            plugin: None,
+            params: vec![number(1), number(2)],
+            thread_safe: true,
+            gpu: false,
+        };
+        defs.register(bae_app::Owner::Core, "TEST%20Glow", glow)
+            .unwrap();
+        let heard = Arc::new(Watches(Mutex::default()));
+        let mut reg = standard_commands(defs.clone());
+        reg.register(RunScript {
+            application: Some(heard.clone()),
+            ..RunScript::standalone(defs)
+        })
+        .unwrap();
+        let author = AuthorId::new("user:test").unwrap();
+        let source = r#"var c = app.project.items.addComp("C", 9, 9, 1, 9, 24), seen = [];
+            var e = c.layers.addSolid([0, 0, 0], "S", 9, 9, 1).effect.addProperty("TEST Glow");
+            var a = e.property(1), b = e.property(2);
+            c.time = 3;
+            a.setValue(7); seen.push(b.value);
+            b.setValue(1); a.setValue(7); seen.push(b.value);
+            a.expression = "8"; a.expression = "";
+            a.setValueAtTime(1, 2); a.setValueAtKey(1, 4); a.addKey(2); a.removeKey(1);
+            a.setValuesAtTimes([4, 5, 6], [1, 2, 3]);
+            seen"#;
+        let mut stage = Stage::new();
+        let out = reg
+            .execute(
+                &mut stage,
+                &author,
+                RUN_SCRIPT,
+                serde_json::json!({"source": source}),
+            )
+            .unwrap();
+        let report: ScriptReport = serde_json::from_value(out.output).unwrap();
+        assert_eq!(
+            (report.error, report.result),
+            (None, serde_json::json!([5, 5]))
+        );
+        let times: Vec<f64> = heard.0.lock().unwrap().iter().map(|(_, t)| *t).collect();
+        assert_eq!(times, [3.0, 3.0, 1.0, 1.0, 2.0, 4.0, 3.0]);
     }
 
     #[test]

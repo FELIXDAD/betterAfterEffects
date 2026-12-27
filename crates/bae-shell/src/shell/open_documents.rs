@@ -20,7 +20,7 @@ use objc2::sel;
 use objc2_foundation::{NSArray, NSURL, NSURLContentTypeKey};
 
 /// winit 0.30's `NSApplicationDelegate` subclass (`platform_impl/macos/app_state.rs`).
-const WINIT_DELEGATE: &CStr = c"WinitApplicationDelegate";
+pub(super) const WINIT_DELEGATE: &CStr = c"WinitApplicationDelegate";
 /// `-(void)application:(NSApplication *)app openURLs:(NSArray<NSURL *> *)urls`.
 const OPEN_URLS_TYPES: &CStr = c"v@:@@";
 
@@ -117,11 +117,22 @@ fn add_open_urls(class: &AnyClass) -> bool {
             unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject, *mut NSArray<NSURL>),
             Imp,
         >(imp);
+        add_method(class, sel!(application:openURLs:), imp, OPEN_URLS_TYPES)
+    }
+}
+
+/// Adds a method to `class`; `false` when the class already has it.
+///
+/// # Safety
+/// `imp` has the C signature `types` describes, which is what AppKit calls `name` with.
+pub(super) unsafe fn add_method(class: &AnyClass, name: Sel, imp: Imp, types: &CStr) -> bool {
+    // SAFETY: the caller's; adding a method to a registered class is allowed at any time.
+    unsafe {
         objc2::ffi::class_addMethod(
             std::ptr::from_ref(class).cast_mut(),
-            sel!(application:openURLs:),
+            name,
             imp,
-            OPEN_URLS_TYPES.as_ptr().cast::<c_char>(),
+            types.as_ptr().cast::<c_char>(),
         )
         .as_bool()
     }

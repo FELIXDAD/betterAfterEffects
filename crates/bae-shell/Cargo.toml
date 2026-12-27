@@ -13,6 +13,7 @@ profile-sync = ["bae-sync/test-nas", "bae-ui/profile-panels"]
 
 [dependencies]
 anyhow.workspace = true
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 clap.workspace = true
 bae-agent.workspace = true
 bae-app.workspace = true
@@ -38,6 +39,8 @@ bae-render = { workspace = true, features = ["media"] }
 bae-vector = { workspace = true, features = ["render"] }
 bae-ui-motion.workspace = true
 bae-ui-panels.workspace = true
+bae-track.workspace = true
+bae-update.workspace = true
 # Sharing a project through a folder (File > Collaborate).
 # `hub`: File ▸ Collaborate's hub entries (ws://, no TLS yet).
 bae-sync = { workspace = true, features = ["hub"] }

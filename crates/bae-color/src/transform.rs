@@ -175,6 +175,7 @@ impl ColorOp {
             ColorOp::LuminanceGamma(l) => {
                 hash3(&l.weights, h);
                 l.gamma.to_bits().hash(h);
+                l.least.to_bits().hash(h);
             }
             ColorOp::Aces(_) => {}
         }

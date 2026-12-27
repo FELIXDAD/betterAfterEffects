@@ -215,6 +215,8 @@ pub struct Code {
     pub locals: Vec<(Reg, Atom)>,
     /// The function's `.jsx` text: the script source and its range.
     pub text: Option<(Arc<str>, std::ops::Range<usize>)>,
+    /// The file it is in ([`Script::file`]).
+    pub file: Option<Arc<str>>,
     /// Host code ([`Script::host`]).
     pub host: bool,
     /// Entering it only fills registers: no activation, environment,
@@ -679,10 +681,28 @@ struct FnCompiler<'a> {
     /// Script and eval code: where expression statements leave their
     /// value (the script's result), while it can still matter.
     completion: Option<Reg>,
-    /// The `.jsx` source the functions inside are in.
+    origin: Origin,
+}
+
+/// Where a script's functions are from.
+#[derive(Clone)]
+struct Origin {
+    /// The `.jsx` source.
     source: Option<Arc<str>>,
+    /// [`Script::file`].
+    file: Option<Arc<str>>,
     /// Host code ([`Script::host`]).
     host: bool,
+}
+
+impl Origin {
+    fn of(script: &Script) -> Self {
+        Origin {
+            source: script.source.clone(),
+            file: script.file.clone(),
+            host: script.host,
+        }
+    }
 }
 
 type R<T> = Result<T, SyntaxError>;
@@ -712,15 +732,7 @@ pub fn compile_script(script: &Script, atoms: &mut Atoms) -> R<Rc<Code>> {
             line: script.body.first().map_or(1, |s| s.line),
             text: None,
         };
-        compile_function(
-            &f,
-            atoms,
-            &[],
-            true,
-            false,
-            script.source.as_ref(),
-            script.host,
-        )
+        compile_function(&f, atoms, &[], true, false, Origin::of(script))
     })
 }
 
@@ -735,15 +747,7 @@ pub fn compile_body(script: &Script, atoms: &mut Atoms) -> R<Rc<Code>> {
             line: script.body.first().map_or(1, |s| s.line),
             text: None,
         };
-        compile_function(
-            &f,
-            atoms,
-            &[],
-            false,
-            false,
-            script.source.as_ref(),
-            script.host,
-        )
+        compile_function(&f, atoms, &[], false, false, Origin::of(script))
     })
 }
 
@@ -757,15 +761,7 @@ pub fn compile_eval(script: &Script, atoms: &mut Atoms) -> R<Rc<Code>> {
             line: script.body.first().map_or(1, |s| s.line),
             text: None,
         };
-        compile_function(
-            &f,
-            atoms,
-            &[],
-            false,
-            true,
-            script.source.as_ref(),
-            script.host,
-        )
+        compile_function(&f, atoms, &[], false, true, Origin::of(script))
     })
 }
 
@@ -775,8 +771,7 @@ fn compile_function(
     outer: &[Scope],
     is_script: bool,
     is_eval: bool,
-    source: Option<&Arc<str>>,
-    host: bool,
+    origin: Origin,
 ) -> R<Rc<Code>> {
     let info = analyze(&f.params, &f.body);
     let dynamic = info.dynamic || is_eval || outer.last().is_some_and(|s| s.dynamic);
@@ -808,12 +803,12 @@ fn compile_function(
             is_script,
             is_eval,
             locals: Vec::new(),
-            text: source.cloned().zip(f.text.clone()),
-            host,
+            text: origin.source.clone().zip(f.text.clone()),
+            file: origin.file.clone(),
+            host: origin.host,
             counted: None,
         },
-        source: source.cloned(),
-        host,
+        origin,
         atoms,
         scopes: outer,
         names: HashMap::new(),
@@ -976,6 +971,7 @@ fn compile_function(
         && code.params.iter().all(|s| matches!(s, Slot::Reg(_)))
         && code.callee.is_none_or(|s| matches!(s, Slot::Reg(_)));
     // (Its strings and functions are counted on their own.)
+    let source = c.origin.source.as_ref();
     let source = source.filter(|_| outer.is_empty()).map_or(0, |s| s.len());
     let step = size_of::<Op>() + size_of::<u32>() + size_of::<PropCache>();
     let lines = size_of_val(&c.code.lines[..]);
@@ -1069,16 +1065,7 @@ impl FnCompiler<'_> {
                 });
             }
         }
-        let source = self.source.clone();
-        let code = compile_function(
-            f,
-            self.atoms,
-            &scopes,
-            false,
-            false,
-            source.as_ref(),
-            self.host,
-        )?;
+        let code = compile_function(f, self.atoms, &scopes, false, false, self.origin.clone())?;
         self.code.functions.push(code);
         Ok(self.code.functions.len() as u32 - 1)
     }
@@ -1148,7 +1135,7 @@ impl FnCompiler<'_> {
                 self.emit(Op::GetEnv(dst, depth, index));
             }
             Slot::Global(a) => {
-                self.emit(if self.host {
+                self.emit(if self.origin.host {
                     Op::GetGlobalHost(dst, a)
                 } else {
                     Op::GetGlobal(dst, a)
@@ -1162,7 +1149,7 @@ impl FnCompiler<'_> {
 
     /// `object.name` into `dst`.
     fn get_prop(&mut self, dst: Reg, object: Reg, a: Atom) {
-        self.emit(if self.host {
+        self.emit(if self.origin.host {
             Op::GetPropHost(dst, object, a)
         } else {
             Op::GetProp(dst, object, a)
@@ -2300,7 +2287,7 @@ impl FnCompiler<'_> {
                 slot => {
                     let f = self.temp();
                     match slot {
-                        Slot::Global(a) if self.host => {
+                        Slot::Global(a) if self.origin.host => {
                             self.emit(Op::GetGlobalHost(f, a));
                         }
                         Slot::Global(a) => {
@@ -2337,7 +2324,7 @@ impl FnCompiler<'_> {
                 let slot = self.resolve(n);
                 match slot {
                     Slot::Global(a) | Slot::Dynamic(a) => {
-                        self.emit(if self.host {
+                        self.emit(if self.origin.host {
                             Op::TypeofHost(dst, a)
                         } else {
                             Op::TypeofName(dst, a)

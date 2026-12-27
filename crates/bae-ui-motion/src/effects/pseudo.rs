@@ -1,20 +1,17 @@
 //! Pseudo effects (AE's controls defined in XML, `Pseudo/…`, Dropdown Menu
 //! Controls among them): a project or preset brings each one's definition on
 //! its instances ([`DEFINITION_ATTR`]). They are registered with the app's
-//! effect definitions as they appear, so the Effect Controls, the Timeline
-//! and expressions (`effect("Dropdown Menu Control")("Menu")`) know them like
-//! any effect. They draw nothing, as in AE.
+//! effect definitions as they appear, so the Effect Controls and the Timeline
+//! know them like any effect. (What evaluates a comp, for expressions like
+//! `effect("Dropdown Menu Control")("Menu")`, meets them by itself:
+//! [`bae_anim::meet_effect`].) They draw nothing, as in AE.
 
 use std::sync::{Arc, Mutex};
 
-use bae_app::{Owner, Registry};
-use bae_model::effect::{DEFINITION_ATTR, is_pseudo};
+use bae_app::Registry;
+use bae_model::effect::DEFINITION_ATTR;
 use bae_model::{Change, EffectDef, PrimPath, PrimType, Stage, Value};
-use bae_render::effect::registry_id;
 use bae_ui::PanelContext;
-
-/// The owner of the definitions registered here.
-const OWNER: &str = "project-pseudo-effects";
 
 /// Registers the definitions pseudo effects carry (see the module docs).
 pub(crate) struct PseudoDefs {
@@ -86,24 +83,9 @@ impl PseudoDefs {
         let Some(match_name) = prim.value("match_name").and_then(Value::as_str) else {
             return;
         };
-        if !is_pseudo(match_name) {
-            return;
+        if let Some(own) = prim.value(DEFINITION_ATTR).and_then(Value::as_str) {
+            bae_effects::registries::define_pseudo(&self.defs, match_name, own);
         }
-        let id = registry_id(match_name);
-        if self.defs.contains(&id) {
-            return;
-        }
-        let Some(def) = prim
-            .value(DEFINITION_ATTR)
-            .and_then(Value::as_str)
-            .and_then(|json| serde_json::from_str::<EffectDef>(json).ok())
-            .filter(|def| def.match_name == match_name)
-        else {
-            return;
-        };
-        let _ = self
-            .defs
-            .register(Owner::module(OWNER), id.into_owned(), def);
     }
 }
 

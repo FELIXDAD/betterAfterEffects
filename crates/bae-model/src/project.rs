@@ -366,6 +366,40 @@ impl Project {
     /// the next save would leave out again what it does not have.
     pub fn saved(&mut self, saved: &Saved) {
         self.take_in(saved, true);
+        self.stage.join_left_twins();
+    }
+
+    /// Whether the project has more than what `saved` wrote. Right after
+    /// [`Project::saved`] that is what putting together others' and ours
+    /// changed ([`Stage::join_left_twins`]): the file has it once the project
+    /// is saved again.
+    pub fn goes_beyond(&self, saved: &Saved) -> bool {
+        self.stage.sublayers().any(|layer| {
+            let written = saved.version(layer.id());
+            !written.is_some_and(|v| v.includes_vv(&layer.version()))
+        })
+    }
+
+    /// Saves again where it is while the last save, `saved`, took in what had
+    /// to be put together with ours. Everything is in the file without that,
+    /// too, and whoever opens it puts it together, so this does not fail.
+    pub fn settle(&mut self, mut saved: Saved) {
+        // (Others who save all the time may bring more every time.)
+        for _ in 0..3 {
+            if !self.goes_beyond(&saved) {
+                break;
+            }
+            self.sync_manifest();
+            let path = saved.path.clone();
+            match self.contents().write(&path, WriteJob::default()) {
+                Ok(again) => saved = again,
+                Err(error) => {
+                    tracing::warn!("{}: not put together: {error}", path.display());
+                    break;
+                }
+            }
+            self.saved(&saved);
+        }
     }
 
     /// [`Project::saved`] of a project edited together (bae-sync): the
@@ -438,6 +472,7 @@ impl Project {
         self.sync_manifest();
         let saved = self.contents().write(path.as_ref(), WriteJob::default())?;
         self.saved(&saved);
+        self.settle(saved);
         Ok(())
     }
 
@@ -664,7 +699,8 @@ fn open_inner(
             }
             // Missing or broken referenced projects stay unresolved instead of
             // failing the open; `Stage::unresolved_references` reports them.
-            if let Ok(other) = open_inner(&target, options, chain) {
+            if let Ok(mut other) = open_inner(&target, options, chain) {
+                other.stage.join_left_twins();
                 project.stage.attach_project(key, other.stage);
             }
         }

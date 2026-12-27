@@ -370,6 +370,8 @@ pub struct FontSystem {
     /// How a font kerns a character with a space, by a hash of both
     /// (`before_space` of the layout).
     pub(crate) ends: FxHashMap<u64, f64>,
+    /// How far apart Optical kerning sets characters.
+    pub(crate) optical: crate::layout::optical::Optical,
 }
 
 /// Documents [`FontSystem::shaped`] keeps before it starts over. (With large ones
@@ -598,6 +600,7 @@ impl FontSystem {
             shaped: FxHashMap::default(),
             shaped_searched: Searched::default(),
             ends: FxHashMap::default(),
+            optical: Default::default(),
         }
     }
 

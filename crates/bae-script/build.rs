@@ -16,6 +16,7 @@ const SCRIPTS: &[(&str, &[&str])] = &[(
         "src/fonts.js",
         "src/text_ranges.js",
         "src/essential.js",
+        "src/puppet.js",
         "src/members.js",
     ],
 )];

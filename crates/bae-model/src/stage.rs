@@ -1531,6 +1531,7 @@ impl Transaction<'_> {
     /// `target` decide (and records fingerprints when `target` is one).
     pub fn apply_edit_to(&mut self, target: &SublayerId, op: Op) -> Result<()> {
         let target = target.clone();
+        let op = self.within_limits(&target, op);
         if let Some((path, attr)) = edited_attr(&op)
             && (self.takes_over || target.is_agent_proposal())
             && self.claimed.insert((path.clone(), attr.to_owned()))
@@ -1591,6 +1592,13 @@ impl Transaction<'_> {
     /// Something to tell the step's author ([`StageEvent::notes`]).
     pub fn note(&mut self, note: EditNote) {
         self.notes.push(note);
+    }
+
+    /// [`Self::note`], if it was not said yet.
+    pub(crate) fn note_once(&mut self, note: EditNote) {
+        if !self.notes.contains(&note) {
+            self.notes.push(note);
+        }
     }
 
     /// Before a person edits `attr` of `path` in `target`: when sublayers

@@ -161,13 +161,16 @@ pub struct TimeStretchParams {
 }
 
 /// AE's stretch range and coercion (AE-ANI-087).
-fn clamp_stretch(s: f64) -> f64 {
-    let s = s.clamp(-9900.0, 9900.0);
-    if s != 0.0 && s.abs() < 1.0 {
-        s.signum()
-    } else {
-        s
+fn clamp_stretch(tx: &mut Transaction<'_>, layer: &PrimPath, given: f64) -> f64 {
+    let s = tx.within(layer, "stretch", given, [-9900.0, 9900.0]);
+    if s == 0.0 || s.abs() >= 1.0 {
+        return s;
     }
+    let least = match s > 0.0 {
+        true => [1.0, 9900.0],
+        false => [-9900.0, -1.0],
+    };
+    tx.within(layer, "stretch", s, least)
 }
 
 impl Command for TimeStretch {
@@ -190,14 +193,14 @@ impl Command for TimeStretch {
                 t.stretch
             };
             let new = match (p.stretch, p.new_duration) {
-                (Some(s), _) => clamp_stretch(s),
+                (Some(s), _) => clamp_stretch(tx, l, s),
                 (None, Some(d)) => {
                     // The source span the layer shows now, at 100 %.
                     let span = (t.out_point - t.in_point).0 as f64 * 100.0 / old.abs();
                     if span <= 0.0 || d <= Time::ZERO {
                         return Err(fail(format!("{l}: the new duration must be positive")));
                     }
-                    clamp_stretch(old.signum() * d.0 as f64 / span * 100.0)
+                    clamp_stretch(tx, l, old.signum() * d.0 as f64 / span * 100.0)
                 }
                 (None, None) => unreachable!("checked above"),
             };
@@ -362,9 +365,13 @@ mod tests {
 
     #[test]
     fn stretch_coercion() {
-        assert_eq!(clamp_stretch(0.5), 1.0);
-        assert_eq!(clamp_stretch(-0.2), -1.0);
-        assert_eq!(clamp_stretch(20000.0), 9900.0);
-        assert_eq!(clamp_stretch(250.0), 250.0);
+        let layer = PrimPath::new("/layer").unwrap();
+        let author = bae_model::AuthorId::system();
+        let made =
+            bae_model::Stage::new().transact(&author, "", |tx| -> Result<Vec<f64>, CommandError> {
+                let given = [0.5, -0.2, 20000.0, 250.0];
+                Ok(given.map(|s| clamp_stretch(tx, &layer, s)).to_vec())
+            });
+        assert_eq!(made.unwrap().0, [1.0, -1.0, 9900.0, 250.0]);
     }
 }

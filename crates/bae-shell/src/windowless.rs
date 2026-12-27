@@ -59,6 +59,8 @@ pub fn open(path: &Path) -> anyhow::Result<Opened> {
     // A history that does not read is left to who uses it, who says so and keeps it.
     let mut history = bae_agent::load_named_versions(&project).ok();
     crate::collab::read_shared(path, &mut project.stage, history.as_mut())?;
+    // What two of them made at once and nobody put together yet would be missing.
+    project.stage.join_left_twins();
     Ok(Opened {
         project,
         history,
@@ -165,6 +167,9 @@ impl Projects {
         // One of an older After Effects has no file of its own yet.
         let file = file.filter(|_| !converted);
         self.desktop.project_file().set(file.map(Path::to_owned));
+        let name = ae.as_ref().filter(|_| converted);
+        let name = name.map(|s| PathBuf::from(format!("{}.aep", s.converted_name())));
+        self.desktop.project_file().set_name(name);
         self.frames.set_project(project);
         self.open.lock().unwrap().ae = ae;
         self.is_saved(&project.stage);

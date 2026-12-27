@@ -297,6 +297,7 @@ mod tests {
             time_step: fps.frame_duration(),
             linear: true,
             gamma_22: false,
+            ocio: None,
             purpose: crate::RenderPurpose::Preview,
             float: false,
             input: crate::Store::Cut,

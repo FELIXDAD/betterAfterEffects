@@ -48,9 +48,6 @@ fn flag(stage: &Stage, path: &PrimPath, id: u32, default: bool) -> bool {
         .and_then(|v| v.as_bool().or_else(|| v.as_f64().map(|n| n != 0.)))
         .unwrap_or(default)
 }
-fn quality(stage: &Stage, path: &PrimPath) -> i64 {
-    i64::from(flag(stage, path, 36, false)) + 2 * i64::from(flag(stage, path, 308, true))
-}
 fn queue(s: &mut State, p: &PrimPath) {
     if !s.pending.contains(p) {
         s.pending.push_back(p.clone());
@@ -164,7 +161,7 @@ pub(super) fn tick(ctx: &egui::Context, cx: &mut PanelContext<'_>) {
                 && setting(cx.stage, p, QUALITY)
                     .as_ref()
                     .and_then(Value::as_f64)
-                    != Some(quality(cx.stage, p) as f64)
+                    != Some(worker::quality(cx.stage, p) as f64)
             {
                 queue(&mut s, p);
             }
@@ -174,7 +171,7 @@ pub(super) fn tick(ctx: &egui::Context, cx: &mut PanelContext<'_>) {
         && cx.stage.has_prim(&r.job.tracker)
     {
         loop {
-            match r.job.updates.try_recv() {
+            match r.job.run.updates.try_recv() {
                 Ok(worker::Update::Frame(f)) => r.frames.push(f),
                 // Only mask tracking sends paths.
                 Ok(worker::Update::Mask(..)) => {}
@@ -205,7 +202,7 @@ pub(super) fn tick(ctx: &egui::Context, cx: &mut PanelContext<'_>) {
         && cx.stage.has_prim(&p)
         && !query::is_locked(cx.stage, &layer)
     {
-        let quality = quality(cx.stage, &p);
+        let quality = worker::quality(cx.stage, &p);
         let timing = query::layer_timing(cx.stage, &layer);
         let Some(info) =
             query::owning_comp(cx.stage, &layer).and_then(|c| query::comp_info(cx.stage, &c))

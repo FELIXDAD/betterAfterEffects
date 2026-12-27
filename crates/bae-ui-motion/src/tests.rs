@@ -2801,6 +2801,8 @@ fn gradient_editor_previews_and_commits_in_one_step() {
 
 #[test]
 fn dialog_strings_have_chinese() {
+    // (Dialogs use the menus' words too: no test before this one has to add them.)
+    bae_ui::i18n::register(crate::catalog::menu_zh());
     let missing: Vec<_> = crate::dialogs::strings()
         .into_iter()
         .filter(|s| {

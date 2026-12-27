@@ -3,6 +3,7 @@
 
 pub(crate) mod clear_cache;
 pub(crate) mod crash_repair;
+pub(crate) mod downloads;
 mod follow;
 mod home;
 mod renderer;

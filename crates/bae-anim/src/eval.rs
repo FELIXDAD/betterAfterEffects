@@ -1019,6 +1019,22 @@ fn comp_duration(view: &PrimView<'_>) -> Time {
 }
 
 fn compile_comp(stage: &Stage, path: &PrimPath) -> Result<CompiledComp, EvalError> {
+    let mut comp = compile_settings(stage, path)?;
+    let paths = comp_layers(stage, path);
+    comp.places = Arc::new(places(&paths));
+    comp.layers.reserve(paths.len());
+    for path in &paths {
+        let layer = compile_layer_at(stage, path, &comp.places, comp.duration, None)?;
+        comp.layers.push(layer);
+    }
+    comp.deps = comp_deps(path, &comp.layers);
+    (comp.has_expressions, comp.has_js_expressions) = expression_flags(&comp.layers);
+    comp.markers = compile_markers(stage, path);
+    Ok(comp)
+}
+
+/// The comp at `path` without its layers and markers.
+fn compile_settings(stage: &Stage, path: &PrimPath) -> Result<CompiledComp, EvalError> {
     let view = stage
         .prim(path)
         .ok_or_else(|| EvalError::NoSuchPrim(path.clone()))?;
@@ -1047,28 +1063,20 @@ fn compile_comp(stage: &Stage, path: &PrimPath) -> Result<CompiledComp, EvalErro
     };
 
     let (width, height) = comp_size(&view);
-    let paths = comp_layers(stage, path);
-    let places = Arc::new(places(&paths));
-    let mut layers = Vec::with_capacity(paths.len());
-    for path in &paths {
-        layers.push(compile_layer_at(stage, path, &places, duration, None)?);
-    }
-    let deps = comp_deps(path, &layers);
-    let (has_expressions, has_js_expressions) = expression_flags(&layers);
     Ok(CompiledComp {
         name: view
             .value(schema::layer::NAME)
             .and_then(Value::as_str)
             .unwrap_or(view.name())
             .to_owned(),
-        has_expressions,
-        has_js_expressions,
+        has_expressions: false,
+        has_js_expressions: false,
         layer_names: Default::default(),
         epoch: next_epoch(),
         compiled_at: stage.revision(),
         right_at: stage.revision().into(),
         path: path.clone(),
-        places,
+        places: Default::default(),
         width,
         height,
         pixel_aspect: int(c::PIXEL_ASPECT, 1.0),
@@ -1086,10 +1094,10 @@ fn compile_comp(stage: &Stage, path: &PrimPath) -> Result<CompiledComp, EvalErro
         motion_blur,
         frame_blending: setting_bool(&view, ct, c::FRAME_BLENDING),
         advanced_3d: setting_str(&view, ct, "renderer").as_deref() == Some("advanced_3d"),
-        markers: compile_markers(stage, path),
-        layers,
+        markers: Arc::new([]),
+        layers: Vec::new(),
         timings: Vec::new(),
-        deps,
+        deps: Deps::default(),
     })
 }
 
@@ -1673,6 +1681,7 @@ fn compile_layer(
         if !ev.is_a(&PrimType::EFFECT) {
             return None;
         }
+        crate::effect_params::meet_effect(&ev);
         let et = &PrimType::EFFECT;
         let mut names: Vec<String> = ev.attr_names().into_iter().map(str::to_owned).collect();
         for n in override_names(&ep) {
@@ -2704,6 +2713,7 @@ impl CompiledComp {
             camera,
             errors: Vec::new(),
             outer: Vec::new(),
+            unseen: false,
         }
     }
 
@@ -3210,6 +3220,24 @@ pub struct Evaluator {
     last: Vec<Last>,
     /// Sequences laid out.
     sequences: HashMap<PrimPath, sequence::Laid>,
+    /// [`Evaluator::set_only_seen`].
+    only_seen: Option<OnlySeen>,
+    /// [`Evaluator::set_seen_too`].
+    seen_too: Vec<PrimPath>,
+}
+
+/// What a frame leaves out ([`Evaluator::set_only_seen`]): the pre-comps nobody sees in it, and
+/// that nothing in it uses. Their layers, however many, cost as little as if they were deleted.
+#[derive(Clone, Copy, Debug)]
+pub struct OnlySeen {
+    /// What only another layer's solo hides counts as hidden.
+    pub solo: bool,
+    /// Whether an effect of this match name may look at layers that none of its parameters
+    /// names: then nothing of its comp is left out.
+    pub looks_around: fn(&str) -> bool,
+    /// How many effects that is said of. It is found out while they are used: a frame kept from
+    /// when there were fewer is not used again.
+    pub known: fn() -> usize,
 }
 
 /// Evaluations [`Evaluator::evaluate_comp_shared`] keeps, one per comp.
@@ -3231,6 +3259,8 @@ struct Last {
     edited: bool,
     /// `sampleImage` was still waiting for pixels after it.
     waiting: bool,
+    /// [`OnlySeen::known`] before it.
+    known: Option<usize>,
 }
 
 impl Evaluator {
@@ -3243,6 +3273,75 @@ impl Evaluator {
     pub fn set_image_samples(&mut self, samples: Option<Arc<crate::ImageSamples>>) {
         self.samples = samples;
         self.last.clear();
+    }
+
+    /// From now on pre-comps nobody sees are not evaluated: [`EvaluatedComp::unseen`]. For
+    /// whoever draws the frame, or shows what is in it; `None` (as it is without a word)
+    /// evaluates everything, for whoever wants to know of hidden layers, too.
+    pub fn set_only_seen(&mut self, only: Option<OnlySeen>) {
+        let solo = |only: &Option<OnlySeen>| only.map(|o| o.solo);
+        if solo(&self.only_seen) != solo(&only) {
+            self.last.clear();
+        }
+        self.only_seen = only;
+    }
+
+    /// `layers` count as seen, hidden or not: somebody asks for what is in them.
+    pub fn set_seen_too(&mut self, layers: Vec<PrimPath>) {
+        if self.seen_too != layers {
+            self.seen_too = layers;
+            self.last.clear();
+        }
+    }
+
+    /// Which layers of `out`, whose pre-comps are not evaluated yet, are pre-comps to leave
+    /// out; empty: none. Everything the layers that show use is followed: mattes, what effects
+    /// name, the pictures of lights, what `sampleImage` reads. (Parents give their place and
+    /// expressions read values: neither needs the picture.)
+    fn unseen(&self, out: &EvaluatedComp) -> Vec<bool> {
+        let Some(only) = self.only_seen else {
+            return Vec::new();
+        };
+        let is_comp = |l: &EvaluatedLayer| matches!(l.source, LayerSource::Comp { .. });
+        let shows = |l: &EvaluatedLayer| {
+            l.visible
+                || !only.solo && l.active && l.switches.enabled
+                || self.seen_too.contains(&l.path)
+        };
+        if out.layers.iter().all(|l| !is_comp(l) || shows(l)) {
+            return Vec::new();
+        }
+        let sampled = |l: &EvaluatedLayer| self.samples.as_ref().is_some_and(|s| s.reads(&l.path));
+        let mut used: Vec<bool> = (out.layers.iter())
+            .map(|l| shows(l) || sampled(l))
+            .collect();
+        let mut next: Vec<usize> = (0..used.len()).filter(|i| used[*i]).collect();
+        let mut places = None;
+        while let Some(i) = next.pop() {
+            let layer = &out.layers[i];
+            let light = layer.light.as_ref().and_then(|l| l.source);
+            let mut uses: Vec<usize> = layer.track_matte_layer.into_iter().chain(light).collect();
+            // (One that is off, too: a render may switch them all on.)
+            for effect in layer.effects.iter().chain(&layer.layer_styles) {
+                if (only.looks_around)(&effect.match_name) {
+                    return Vec::new();
+                }
+                for named in effect.params.values().filter_map(Value::as_prim_ref) {
+                    let places = places.get_or_insert_with(|| {
+                        let at = out.layers.iter().enumerate();
+                        at.map(|(i, l)| (&l.path, i)).collect::<FxHashMap<_, _>>()
+                    });
+                    uses.extend(places.get(named));
+                }
+            }
+            for j in uses {
+                if !std::mem::replace(&mut used[j], true) {
+                    next.push(j);
+                }
+            }
+        }
+        let layers = out.layers.iter().zip(used);
+        layers.map(|(l, used)| is_comp(l) && !used).collect()
     }
 
     /// The cache set by [`Evaluator::set_image_samples`].
@@ -3345,6 +3444,21 @@ impl Evaluator {
         time: Time,
     ) -> Result<EvaluatedComp, EvalError> {
         self.evaluate_nested(stage, comp, time, &mut Vec::new(), &[], &[])
+    }
+
+    /// Like [`Self::evaluate_comp`], with `layer` as if it were seen: somebody asks for what is
+    /// in it, once ([`Self::set_only_seen`]).
+    pub fn evaluate_comp_seeing(
+        &mut self,
+        stage: &Stage,
+        comp: &PrimPath,
+        time: Time,
+        layer: &PrimPath,
+    ) -> Result<EvaluatedComp, EvalError> {
+        self.seen_too.push(layer.clone());
+        let out = self.evaluate_comp(stage, comp, time);
+        self.seen_too.pop();
+        out
     }
 
     /// Like [Self::evaluate_comp], with the inputs actually read this frame.
@@ -3519,6 +3633,7 @@ impl Evaluator {
         if sequence::is_laid_out(stage, comp) {
             return self.evaluate_comp(stage, comp, time).map(Arc::new);
         }
+        let known = self.only_seen.map(|only| (only.known)());
         let last = self
             .last
             .iter()
@@ -3528,6 +3643,7 @@ impl Evaluator {
         if let Some(l) = last.as_ref()
             && !l.edited
             && !l.waiting
+            && l.known == known
             && l.dirty.as_ref().is_some_and(Vec::is_empty)
         {
             let out = l.out.clone();
@@ -3585,6 +3701,7 @@ impl Evaluator {
             dirty: Some(Vec::new()),
             edited: false,
             waiting: self.samples.as_ref().is_some_and(|s| s.is_waiting()),
+            known,
         });
         Ok(out)
     }
@@ -3617,12 +3734,22 @@ impl Evaluator {
         outer: &[OuterLayer],
     ) {
         stack.push(comp.clone());
-        for layer in &mut out.layers {
+        let unseen = self.unseen(out);
+        let unseen = |i: usize| unseen.get(i) == Some(&true);
+        for (i, layer) in out.layers.iter_mut().enumerate() {
             let (path, layer_time) = (layer.path.clone(), layer.layer_time);
             if let LayerSource::Comp { comp, time, nested } = &mut layer.source
                 && !stack.contains(comp)
                 && stack.len() < MAX_NESTING
             {
+                if unseen(i) {
+                    *nested = compile_settings(stage, comp).ok().map(|comp| {
+                        let mut empty = comp.evaluate(*time, *time, 0, None, None);
+                        empty.unseen = true;
+                        Box::new(empty)
+                    });
+                    continue;
+                }
                 *nested = self
                     .evaluate_nested(stage, comp, *time, stack, &[(&path, layer_time)], outer)
                     .ok()
@@ -3638,7 +3765,8 @@ impl Evaluator {
         let mut layers = out.layers.iter();
         if layers.any(|l| l.pace == Pace::Playing && l.active && l.visible) {
             out.pace = Pace::Playing;
-        } else if !out.layers.iter().all(|l| l.pace == Pace::Still) {
+        } else if !(out.layers.iter().enumerate()).all(|(i, l)| unseen(i) || l.pace == Pace::Still)
+        {
             out.pace = Pace::Unknown;
         }
         self.evaluate_read_precomps(stage, out, stack, outer);
@@ -3659,10 +3787,10 @@ impl Evaluator {
     ) {
         let mut wanted: Vec<(usize, PrimPath, PrimPath, Time, Time)> = Vec::new();
         for (i, layer) in out.layers.iter().enumerate() {
-            let LayerSource::Comp { comp, .. } = &layer.source else {
+            let LayerSource::Comp { comp, nested, .. } = &layer.source else {
                 continue;
             };
-            if !layer.switches.effects {
+            if !layer.switches.effects || nested.as_ref().is_some_and(|n| n.unseen) {
                 continue;
             }
             let from = wanted.len();

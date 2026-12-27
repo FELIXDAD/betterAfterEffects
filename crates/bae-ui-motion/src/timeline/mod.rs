@@ -91,11 +91,17 @@ const MAX_EXPR_LINES: usize = 30;
 const PARENT_PAD: f32 = 6.0;
 /// Left padding of the time graph so frame 0 is not on the edge.
 const PAD: f32 = 8.0;
+/// AE draws a waveform four rows high.
+const WAVEFORM_ROWS: usize = 4;
 
 #[derive(Clone, Debug)]
 enum RowKind {
     Layer,
-    Waveform,
+    /// One of the [`WAVEFORM_ROWS`] rows a waveform is drawn over (by the last
+    /// one that is visible).
+    Waveform {
+        line: usize,
+    },
     Group {
         id: String,
         label: String,
@@ -691,6 +697,34 @@ fn key_times(stage: &Stage, nodes: &[Node], out: &mut std::collections::BTreeSet
     }
 }
 
+/// The group Audio > Waveform and, if it is open, the rows it is drawn over.
+fn push_waveform(
+    layer: &PrimPath,
+    open: bool,
+    layer_index: usize,
+    depth: usize,
+    out: &mut Vec<Row>,
+) {
+    if let Node::Group { id, label, .. } = props::waveform(layer) {
+        out.push(Row {
+            kind: RowKind::Group { id, label, open },
+            layer_index,
+            depth,
+        });
+    }
+    if open {
+        push_waveform_lines(layer_index, depth + 1, out);
+    }
+}
+
+fn push_waveform_lines(layer_index: usize, depth: usize, out: &mut Vec<Row>) {
+    out.extend((0..WAVEFORM_ROWS).map(|line| Row {
+        kind: RowKind::Waveform { line },
+        layer_index,
+        depth,
+    }));
+}
+
 fn flatten_tree(
     nodes: &[Node],
     layer_index: usize,
@@ -716,7 +750,9 @@ fn flatten_tree(
                     layer_index,
                     depth,
                 });
-                if open {
+                if open && props::is_waveform(id) {
+                    push_waveform_lines(layer_index, depth + 1, out);
+                } else if open {
                     flatten_tree(children, layer_index, depth + 1, expanded, stage, out);
                 }
             }
@@ -1163,18 +1199,22 @@ impl TimelinePanel {
                         flatten_tree(&children, layer_index, 2, &self.expanded, stage, &mut out);
                     }
                 }
-                if matches!(r, Reveal::Attrs(attrs) if attrs.iter().any(|a| a == "audio:waveform"))
-                    && bae_media::audio::layer_footage(stage, layer).is_some()
-                {
-                    out.push(Row {
-                        kind: RowKind::Waveform,
-                        layer_index,
-                        depth: 1,
-                    });
+                // L: Audio Levels and, closed, Waveform; LL: Waveform, open.
+                let asked = |attr: &str| {
+                    matches!(r, Reveal::Attrs(attrs) if attrs.iter().any(|a| a == attr))
+                        && bae_media::audio::layer_footage(stage, layer).is_some()
+                };
+                let (levels, waveform) = (asked("audio:levels"), asked("audio:waveform"));
+                let open = waveform || self.expanded.contains(&format!("{layer}#waveform"));
+                if waveform && !levels {
+                    push_waveform(layer, open, layer_index, 1, &mut out);
                 }
                 for n in props::revealed(stage, layer, r) {
                     if let Node::Prop { path, attr, label } = n {
                         push_prop(&path, &attr, &label, layer_index, 1, stage, &mut out);
+                        if levels && attr == "audio:levels" {
+                            push_waveform(layer, open, layer_index, 1, &mut out);
+                        }
                     }
                 }
             } else if self.expanded.contains(layer.as_str()) {
@@ -2324,7 +2364,7 @@ impl TimelinePanel {
 fn row_key(row: &Row) -> String {
     match &row.kind {
         RowKind::Layer => "layer".into(),
-        RowKind::Waveform => "waveform".into(),
+        RowKind::Waveform { line } => format!("waveform{line}"),
         RowKind::Group { id, .. } => id.clone(),
         RowKind::Prop { path, attr, .. } => format!("{path}.{attr}"),
         RowKind::Expression {

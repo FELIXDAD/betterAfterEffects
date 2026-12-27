@@ -1,5 +1,6 @@
 //! What programs' installers wrote down for the whole machine in Windows' registry
-//! (`HKEY_LOCAL_MACHINE`), to read. Elsewhere there is nothing.
+//! (`HKEY_LOCAL_MACHINE`), and what the user set (`HKEY_CURRENT_USER`), to read. Elsewhere
+//! there is nothing.
 
 /// The names of the keys in `key` (`SOFTWARE\…`).
 #[cfg(windows)]
@@ -44,25 +45,69 @@ pub fn keys(key: &str) -> Vec<String> {
 /// The text of `value` in `key`.
 #[cfg(windows)]
 pub fn text(key: &str, value: &str) -> Option<String> {
-    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
-    use windows_sys::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
-    let (key, value) = (wide(key), wide(value));
+    let root = windows_sys::Win32::System::Registry::HKEY_LOCAL_MACHINE;
+    text_in(root, key, value)
+}
+
+/// The text of `value` in the user's `key`.
+#[cfg(windows)]
+pub fn user_text(key: &str, value: &str) -> Option<String> {
+    let root = windows_sys::Win32::System::Registry::HKEY_CURRENT_USER;
+    text_in(root, key, value)
+}
+
+#[cfg(windows)]
+fn text_in(
+    root: windows_sys::Win32::System::Registry::HKEY,
+    key: &str,
+    value: &str,
+) -> Option<String> {
+    use windows_sys::Win32::System::Registry::RRF_RT_REG_SZ;
     let mut text = [0u16; 1024];
-    let mut bytes = size_of_val(&text) as u32;
-    // SAFETY: the names end in a zero, and `text` has `bytes` bytes.
+    // SAFETY: any bytes are a text.
+    unsafe { read(root, key, value, RRF_RT_REG_SZ, &mut text) }?;
+    let text = text.split(|c| *c == 0).next()?;
+    Some(String::from_utf16_lossy(text))
+}
+
+/// The number `value` in the user's `key`.
+#[cfg(windows)]
+pub fn user_number(key: &str, value: &str) -> Option<u32> {
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
+    let mut number = [0u32; 1];
+    // SAFETY: any bytes are a number.
+    unsafe { read(HKEY_CURRENT_USER, key, value, RRF_RT_REG_DWORD, &mut number) }?;
+    Some(number[0])
+}
+
+/// Reads `value`, of the kind `kind`, into `to`.
+///
+/// # Safety
+/// Any bytes must be a `T`.
+#[cfg(windows)]
+unsafe fn read<T>(
+    root: windows_sys::Win32::System::Registry::HKEY,
+    key: &str,
+    value: &str,
+    kind: u32,
+    to: &mut [T],
+) -> Option<()> {
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    let (key, value) = (wide(key), wide(value));
+    let mut bytes = size_of_val(to) as u32;
+    // SAFETY: the names end in a zero, and `to` has `bytes` bytes.
     let read = unsafe {
-        RegGetValueW(
-            HKEY_LOCAL_MACHINE,
+        windows_sys::Win32::System::Registry::RegGetValueW(
+            root,
             key.as_ptr(),
             value.as_ptr(),
-            RRF_RT_REG_SZ,
+            kind,
             std::ptr::null_mut(),
-            text.as_mut_ptr().cast(),
+            to.as_mut_ptr().cast(),
             &mut bytes,
         )
     };
-    let text = text.split(|c| *c == 0).next()?;
-    (read == ERROR_SUCCESS).then(|| String::from_utf16_lossy(text))
+    (read == ERROR_SUCCESS).then_some(())
 }
 
 #[cfg(windows)]
@@ -82,6 +127,18 @@ pub fn text(_: &str, _: &str) -> Option<String> {
     None
 }
 
+/// See the Windows one.
+#[cfg(not(windows))]
+pub fn user_text(_: &str, _: &str) -> Option<String> {
+    None
+}
+
+/// See the Windows one.
+#[cfg(not(windows))]
+pub fn user_number(_: &str, _: &str) -> Option<u32> {
+    None
+}
+
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
@@ -94,5 +151,8 @@ mod tests {
         assert!(root.is_some_and(|r| std::path::Path::new(&r).is_dir()));
         assert_eq!(text(windows, "no such value"), None);
         assert!(keys(r"SOFTWARE\no such key").is_empty());
+        // (Every user has a desktop with a wallpaper setting.)
+        assert!(user_text(r"Control Panel\Desktop", "Wallpaper").is_some());
+        assert_eq!(user_number(r"Control Panel\Desktop", "no such value"), None);
     }
 }

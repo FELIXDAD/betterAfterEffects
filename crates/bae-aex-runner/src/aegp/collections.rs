@@ -6,7 +6,7 @@ use std::sync::Mutex;
 
 use after_effects_sys as ae;
 
-use super::{STUB_SLOTS, Stub, bad, by_name, ok};
+use super::{STUB_SLOTS, Stub, bad, by_name, fresh, ok};
 
 /// A collection: its items as the plug-in reads and writes them.
 struct Collection {
@@ -58,7 +58,7 @@ pub(super) unsafe fn layers(h: ae::AEGP_Collection2H) -> Option<Vec<ae::AEGP_Lay
 /// AEGP_NewCollection.
 unsafe extern "C" fn new(_: ae::AEGP_PluginID, out: *mut ae::AEGP_Collection2H) -> ae::A_Err {
     // SAFETY: the plug-in's out value.
-    match unsafe { out.as_mut() } {
+    match unsafe { fresh(out) } {
         Some(out) => {
             *out = new_collection(Vec::new());
             ok()
@@ -80,7 +80,7 @@ unsafe extern "C" fn dispose(h: ae::AEGP_Collection2H) -> ae::A_Err {
 /// AEGP_GetCollectionNumItems.
 unsafe extern "C" fn count(h: ae::AEGP_Collection2H, n: *mut ae::A_u_long) -> ae::A_Err {
     // SAFETY: the plug-in's collection and out value.
-    match unsafe { (collection(h), n.as_mut()) } {
+    match unsafe { (collection(h), fresh(n)) } {
         (Some(c), Some(out)) => {
             *out = c.items.len() as ae::A_u_long;
             ok()
@@ -96,7 +96,7 @@ unsafe extern "C" fn item(
     out: *mut ae::AEGP_CollectionItemV2,
 ) -> ae::A_Err {
     // SAFETY: the plug-in's collection and out value.
-    match unsafe { (collection(h), out.as_mut()) } {
+    match unsafe { (collection(h), fresh(out)) } {
         (Some(c), Some(out)) => match c.items.get(index as usize) {
             Some(i) => {
                 *out = *i;

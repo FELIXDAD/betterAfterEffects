@@ -55,8 +55,9 @@
 | Save As ▸ Save As... | 21889025 | `file.save_as` |  | Ctrl+Shift+S | Cmd+Shift+S | B | ✅ |
 | Save As ▸ Save a Copy... | 21889026 | `file.save_a_copy` |  |  |  | B | ✅ |
 | Save As ▸ Save a Copy As XML... | 21889027 | `motion.file.save_a_copy_as_xml` |  |  |  | B | Ⓐ |
-| Save As ▸ Save a Copy As 25.x... | 21889028 | `motion.file.save_a_copy_as_25_x` |  |  |  | B | Ⓐ |
-| Save As ▸ Save a Copy As 24.x... | 21889029 | `motion.file.save_a_copy_as_24_x` |  |  |  | B | Ⓐ |
+| Save As ▸ Save a Copy As 25.x... | 21889028 | `file.save_a_copy` | `{"for":"25.x"}` |  |  | B | ◐ |
+| Save As ▸ Save a Copy As 24.x... | 21889029 | `file.save_a_copy` | `{"for":"24.x"}` |  |  | B | ◐ |
+| Save As ▸ Save a Copy As 23.x... | 4294967295 | `file.save_a_copy` | `{"for":"23.x"}` |  |  | B | ◐ |
 | Increment and Save | 131082 | `file.increment_and_save` |  | Ctrl+Alt+Shift+S | Cmd+Opt+Shift+S | B | ✅ |
 | Revert | 131083 | `file.revert` |  |  |  | B | ✅ |
 | Import ▸ File... | 9764865 | `motion.file.import_file` |  | Ctrl+I | Cmd+I | E | ✅ |

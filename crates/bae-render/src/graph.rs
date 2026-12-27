@@ -389,6 +389,8 @@ pub struct MixNode {
     pub base: NodeId,
     /// The backdrop after the adjustment layer's effects.
     pub over: NodeId,
+    /// The image whose alpha `over` gets, its colours as they are.
+    pub alpha: Option<NodeId>,
     pub coverage: MixCoverage,
 }
 
@@ -421,6 +423,7 @@ impl NodeKind {
             NodeKind::Mix(m) => {
                 f(m.base);
                 f(m.over);
+                m.alpha.into_iter().for_each(&mut f);
                 if let MixCoverage::Alpha(id) = m.coverage {
                     f(id);
                 }
@@ -829,6 +832,8 @@ pub struct EffectFrame {
     pub linear: bool,
     /// [`crate::EffectParams::gamma_22`].
     pub gamma_22: bool,
+    /// [`crate::EffectParams::ocio`].
+    pub ocio: Option<&'static bae_color::OcioProject>,
     /// Preview or final.
     pub purpose: crate::request::RenderPurpose,
     /// 32-bpc float semantics (no clamping between effects).
@@ -1153,7 +1158,7 @@ impl EffectFrame {
         (
             self.frame_rate,
             self.time_step,
-            (self.linear, self.gamma_22),
+            (self.linear, self.gamma_22, self.ocio),
             self.purpose,
             (self.float, self.input, self.whole),
             self.sixteen_bpc,
@@ -1230,6 +1235,7 @@ impl EffectFrame {
             time_step: self.time_step,
             linear: self.linear,
             gamma_22: self.gamma_22,
+            ocio: self.ocio,
             purpose: self.purpose,
             float: self.float,
             input: self.input,
@@ -1278,6 +1284,12 @@ pub trait SourceResolver {
     /// Custom content drawn as several 3D planes (Per-character 3D); `None`
     /// when its provider draws it as one.
     fn planes(&mut self, _content: &CustomContent) -> Option<Arc<[crate::source::ContentPlane]>> {
+        None
+    }
+
+    /// What a layer draws at several times as pictures that only move
+    /// ([`crate::source::SourceProvider::moving`]).
+    fn moving(&mut self, _contents: &[CustomContent]) -> Option<Vec<crate::MovingContent>> {
         None
     }
 
@@ -1542,6 +1554,22 @@ fn alone(comp: &RenderComp, path: &PrimPath, source: bool) -> RenderComp {
             layer.masks.clear();
             layer.effects.clear();
             layer.effect_masks.clear();
+        }
+    }
+    out
+}
+
+/// `comp` with layer `path` as an effect that is set to it reads it: on, without its
+/// effects, and of its `source` without its masks.
+fn as_read(comp: &RenderComp, path: &PrimPath, source: bool) -> RenderComp {
+    let mut out = comp.clone();
+    for layer in out.layers.iter_mut().filter(|l| l.path == *path) {
+        layer.active = true;
+        layer.visible = true;
+        layer.effects.clear();
+        layer.effect_masks.clear();
+        if source {
+            layer.masks.clear();
         }
     }
     out
@@ -2111,6 +2139,8 @@ struct Builder<'a, 'f> {
     linear: bool,
     /// [`crate::EffectParams::gamma_22`].
     gamma_22: bool,
+    /// [`crate::EffectParams::ocio`].
+    ocio: Option<&'static bae_color::OcioProject>,
     blend_gamma: Option<f32>,
     purpose: crate::request::RenderPurpose,
     /// [`RenderRequest::whole_layers`].
@@ -2327,6 +2357,7 @@ impl<'a, 'f> Builder<'a, 'f> {
             effects,
             linear: comp.working_space.blend_space() == bae_color::BlendSpace::LinearBuffers,
             gamma_22: comp.working_space.effects_at_gamma_22(),
+            ocio: comp.working_space.ocio_project(),
             blend_gamma: comp.working_space.blend_gamma().map(|g| g as f32),
             purpose: request.purpose,
             whole_layers: request.whole_layers,
@@ -2543,12 +2574,59 @@ impl Builder<'_, '_> {
         (0..n).map(one).collect()
     }
 
+    /// What `layer`, that changes while the shutter is open, is blurred from: its characters
+    /// where they only move, each at as many places as a layer that goes as far has and
+    /// otherwise as the shutter opens (AE 26.2.1); else [`Self::exposures`], as shapes in AE.
+    fn while_open(&mut self, comp: &RenderComp, layer: &RenderLayer) -> Vec<RenderLayer> {
+        let characters = self.characters(layer);
+        characters.unwrap_or_else(|| Self::exposures(comp, layer))
+    }
+
+    /// The characters of 2D text layer `layer` as layers of their own, top first.
+    fn characters(&mut self, layer: &RenderLayer) -> Option<Vec<RenderLayer>> {
+        let masks = |m: &RenderMask| m.mode != crate::blend::MaskMode::None && m.shape.closed;
+        // (Its masks stay where they are.)
+        if layer.matrix_3d.is_some() || layer.masks.iter().any(masks) {
+            return None;
+        }
+        let contents = layer.content_samples.iter().map(|c| match c {
+            LayerContent::Custom(c) => Some(c.clone()),
+            _ => None,
+        });
+        let parts = self
+            .sources
+            .moving(&contents.collect::<Option<Vec<_>>>()?)?;
+        let one = |part: crate::MovingContent| {
+            let (n, own) = (part.places.len(), &layer.motion_samples);
+            let place = |(k, place): (usize, &DAffine2)| {
+                let layer = own
+                    .get(k * own.len() / n)
+                    .map_or(layer.transform, |s| s.transform);
+                crate::motion::LayerSample {
+                    transform: layer * *place,
+                    matrix_3d: None,
+                }
+            };
+            let samples: Vec<_> = part.places.iter().enumerate().map(place).collect();
+            RenderLayer {
+                content: LayerContent::Custom(part.content),
+                content_samples: Arc::default(),
+                transform: samples[n / 2].transform,
+                motion_samples: samples.into(),
+                character: true,
+                opacity: part.opacity,
+                ..plain(layer)
+            }
+        };
+        Some(parts.into_iter().rev().map(one).collect())
+    }
+
     /// The planes of `layer` alone, or what it draws at each of the shutter's times, seen as
     /// in `comp`: what its effects, matte and layer styles get (AE runs them on the
     /// characters where they are in the composition).
     fn parts_in_the_comp(&mut self, comp: &RenderComp, layer: &RenderLayer) -> Option<RenderComp> {
         let parts: Vec<RenderLayer> = if self.changes(layer) {
-            Self::exposures(comp, layer)
+            self.while_open(comp, layer)
         } else {
             let planes = self.planes(layer)?;
             let plain = plain(layer);
@@ -3878,8 +3956,9 @@ impl Builder<'_, '_> {
         }
         if self.changes(layer) {
             let mut ink = IRect::EMPTY;
-            for part in Self::exposures(comp, layer) {
-                let one = self.surface_ink(comp, &part, &[], scale, told, masked)?;
+            for part in self.while_open(comp, layer) {
+                let samples = part.motion_samples.clone();
+                let one = self.surface_ink(comp, &part, &samples, scale, told, masked)?;
                 ink = match (ink.is_empty(), one.is_empty()) {
                     (true, _) => one,
                     (_, true) => ink,
@@ -4213,6 +4292,7 @@ impl Builder<'_, '_> {
             time_step: comp.frame_rate.frame_duration(),
             linear: self.linear,
             gamma_22: self.gamma_22,
+            ocio: self.ocio,
             purpose: self.purpose,
             float: !self.clamp,
             input: crate::Store::Cut,
@@ -5574,14 +5654,42 @@ impl Builder<'_, '_> {
                 continue;
             }
             let effects = self.plan_effects(layer);
-            let (_, regions) = self.adjustment_regions(comp, layer, &effects, region, scale);
+            let (_, regions, _) = self.adjustment_regions(comp, layer, &effects, region, scale);
             region = region.union(&regions[0].intersect(&domain));
         }
         region
     }
 
+    /// Where adjustment layer `layer` and its masks are, in the units of `domain`, the comp.
+    fn adjusted_box(&mut self, layer: &RenderLayer, domain: IRect, scale: f64) -> IRect {
+        if layer.matrix_3d.is_some() || !layer.motion_samples.is_empty() {
+            return domain;
+        }
+        // (Without its effects a layer nobody sees is none.)
+        let skipped = self.skip_effects_of.replace(layer.path.clone());
+        let content = self.plan_content(layer, false);
+        self.skip_effects_of = skipped;
+        let rect = match content {
+            Ok(Some(Content::Solid { rect, .. } | Content::Fill { rect, .. })) => rect,
+            Ok(Some(Content::Source(source, _) | Content::Mix(source, _))) => {
+                source.bounds().to_rect()
+            }
+            Ok(Some(Content::Comp(inner))) => inner.rect(),
+            _ => return domain,
+        };
+        let masks = MaskStack::new(&layer.masks);
+        let rect = match masks.and_then(|m| m.support(mask_unit(layer, scale))) {
+            Some(support) => crate::mask::intersect(&rect, &support),
+            None => rect,
+        };
+        let placed = rect.transformed_bounds(&layer.transform);
+        units(&placed, scale).intersect(&domain)
+    }
+
     /// What each effect of adjustment layer `layer` has to cover for the pixels
-    /// of `canvas`: `[i]` is the input of effect `i`, the last one `canvas`.
+    /// of `canvas`: `[i]` is the input of effect `i`, the last one `canvas`. And all that
+    /// effect `i` sees where that is less than the comp
+    /// ([`Effect::sees_only_what_it_draws`]).
     fn adjustment_regions(
         &mut self,
         comp: &RenderComp,
@@ -5589,7 +5697,7 @@ impl Builder<'_, '_> {
         effects: &[(Arc<dyn Effect>, RenderEffect)],
         canvas: IRect,
         scale: f64,
-    ) -> (EffectFrame, Vec<IRect>) {
+    ) -> (EffectFrame, Vec<IRect>, Vec<Option<IRect>>) {
         let comp_px = comp.rect();
         let domain = units(&comp_px, scale);
         let frame = EffectFrame {
@@ -5620,6 +5728,7 @@ impl Builder<'_, '_> {
             time_step: comp.frame_rate.frame_duration(),
             linear: self.linear,
             gamma_22: self.gamma_22,
+            ocio: self.ocio,
             purpose: self.purpose,
             float: !self.clamp,
             input: crate::Store::Cut,
@@ -5630,8 +5739,16 @@ impl Builder<'_, '_> {
         };
         // Needed regions, backwards from the canvas through the effects.
         let mut rois = vec![canvas; effects.len() + 1];
+        let only = |i: usize| effects[i].0.sees_only_what_it_draws(&effects[i].1);
+        let mut asked = match (0..effects.len()).any(only) {
+            true => self.adjusted_box(layer, domain, scale),
+            false => domain,
+        };
+        let mut sees = vec![None; effects.len()];
         for i in (0..effects.len()).rev() {
             let effect = &effects[i].0;
+            sees[i] = only(i).then_some(asked);
+            let all = sees[i].unwrap_or(domain);
             let table = effect
                 .uses_comp_layers()
                 .then(|| self.scene_for(comp, effect.as_ref()));
@@ -5642,7 +5759,7 @@ impl Builder<'_, '_> {
                 parameter_keys: &keys,
                 document,
                 comp: facts.as_deref(),
-                input_all: Some(domain),
+                input_all: Some(all),
                 ..frame.params(&effects[i].1)
             };
             let paths = effect_paths(&*effects[i].0, &params, comp, layer);
@@ -5653,9 +5770,12 @@ impl Builder<'_, '_> {
             if effects[i].0.full_surface() {
                 rois[i + 1] = domain;
             }
-            rois[i] = effects[i].0.required_input(&params, rois[i + 1], domain);
+            rois[i] = effects[i].0.required_input(&params, rois[i + 1], all);
+            if sees[i].is_none() && asked != domain {
+                asked = effects[i].0.required_input(&params, asked, domain);
+            }
         }
-        (frame, rois)
+        (frame, rois, sees)
     }
 
     #[inline(never)]
@@ -5675,12 +5795,16 @@ impl Builder<'_, '_> {
         if effects.is_empty() || canvas.is_empty() || layer.opacity <= 0.0 {
             return Ok(below);
         }
-        if layer.blend_mode != BlendMode::Normal {
-            self.warn(format!(
-                "{}: adjustment layers blend in Normal mode for now (`{}`)",
-                layer.path, layer.blend_mode
-            ));
-        }
+        // Stencils and silhouettes do nothing on an adjustment layer; one that dissolves is
+        // there or not in each pixel (AE 26.2.1).
+        let (mode, dissolves) = match layer.blend_mode {
+            BlendMode::StencilAlpha
+            | BlendMode::StencilLuma
+            | BlendMode::SilhouetteAlpha
+            | BlendMode::SilhouetteLuma => return Ok(below),
+            BlendMode::Dissolve | BlendMode::DancingDissolve => (BlendMode::Normal, true),
+            mode => (mode, false),
+        };
         // Coverage: the layer's own pixels through its transform, masks,
         // matte and opacity, without its effects.
         self.skip_effects_of = Some(layer.path.clone());
@@ -5694,14 +5818,16 @@ impl Builder<'_, '_> {
             None => return Ok(below),
             Some(op) if covers(&op, canvas, scale) => None,
             Some(mut op) => {
-                op.blend = BlendMode::Normal;
+                if !dissolves {
+                    op.blend = BlendMode::Normal;
+                }
                 op.preserve_transparency = false;
                 Some(op)
             }
         };
 
         let domain = units(&comp.rect(), scale);
-        let (frame, mut rois) = self.adjustment_regions(comp, layer, &effects, canvas, scale);
+        let (frame, mut rois, sees) = self.adjustment_regions(comp, layer, &effects, canvas, scale);
         let whole = rois.clone();
         let mut base_rect = rois[0].union(&canvas).intersect(&domain);
         let allowed = in_parts(&effects).is_some_and(|exact| {
@@ -5731,7 +5857,7 @@ impl Builder<'_, '_> {
                 let drawn = drawn.inflate(1).intersect(&domain);
                 let less = !self.entire && !self.measured && !drawn.is_empty();
                 let ink = less.then_some(drawn);
-                let inputs = vec![domain; effects.len()];
+                let inputs: Vec<IRect> = sees.iter().map(|s| s.unwrap_or(domain)).collect();
                 let inputs = [&inputs[..]; 2];
                 let (ink, _) = self.cut_effects(
                     comp, layer, &effects, &frame, inputs, needed, ink, &mut rois,
@@ -5789,9 +5915,13 @@ impl Builder<'_, '_> {
             layer.effect_masks.iter().any(|(on, _)| on == e)
         });
         for (i, (effect, instance)) in effects.into_iter().enumerate() {
+            if let Some(all) = sees[i] {
+                over = self.cut_out(layer, over, all, scale);
+                opaque = opaque && all == domain;
+            }
             let frame = EffectFrame {
                 input_opaque: opaque,
-                input_all: Some(domain),
+                input_all: Some(sees[i].unwrap_or(domain)),
                 ..frames[i]
             };
             opaque = opaque && self.still_opaque(&*effect, &instance, &frame, over);
@@ -5809,8 +5939,16 @@ impl Builder<'_, '_> {
             )?;
             self.cut_from(over, whole[i + 1]);
         }
-        let out = match coverage {
-            None => over,
+        // In another mode than Normal: what it makes of the backdrop, over the backdrop, where
+        // it has something itself (AE 26.2.1).
+        let mut alpha = None;
+        if mode != BlendMode::Normal {
+            alpha = (!opaque).then_some(over);
+            over = self.blended(layer, [base, over], mode, left, scale);
+        }
+        let coverage = match coverage {
+            None if alpha.is_none() => None,
+            None => Some(MixCoverage::Weight(1.0)),
             Some(op) => {
                 let mut h = FxHasher::default();
                 "adjustment coverage".hash(&mut h);
@@ -5818,7 +5956,7 @@ impl Builder<'_, '_> {
                 index.hash(&mut h);
                 left.hash(&mut h);
                 scale.to_bits().hash(&mut h);
-                let cover = self.push(Node {
+                Some(MixCoverage::Alpha(self.push(Node {
                     kind: NodeKind::Composite(CompositeNode {
                         prim: layer.path.clone(),
                         time: comp.time,
@@ -5829,20 +5967,33 @@ impl Builder<'_, '_> {
                     pixel_scale: scale,
                     key: h.finish(),
                     cacheable: false,
-                });
-                let key = hash_of(&(
+                })))
+            }
+        };
+        let out = match coverage {
+            None => over,
+            Some(coverage) => {
+                let of = |id: NodeId| self.nodes[id.index()].key;
+                let cover = match coverage {
+                    MixCoverage::Alpha(id) => Some(of(id)),
+                    MixCoverage::Weight(_) => None,
+                };
+                let key = (
                     "adjustment mix",
-                    self.nodes[base.index()].key,
-                    self.nodes[over.index()].key,
-                    self.nodes[cover.index()].key,
+                    of(base),
+                    of(over),
+                    alpha.map(of),
+                    cover,
                     left,
-                ));
+                );
+                let key = hash_of(&key);
                 self.push(Node {
                     kind: NodeKind::Mix(MixNode {
                         layer: layer.path.clone(),
                         base,
                         over,
-                        coverage: MixCoverage::Alpha(cover),
+                        alpha,
+                        coverage,
                     }),
                     rect: left,
                     pixel_scale: scale,
@@ -5852,6 +6003,60 @@ impl Builder<'_, '_> {
             }
         };
         Ok(vec![LayerOp::canvas(layer.path.clone(), out, left, scale)])
+    }
+
+    /// `over` over `base` in `mode`, as an image of `rect`.
+    fn blended(
+        &mut self,
+        layer: &RenderLayer,
+        [base, over]: [NodeId; 2],
+        mode: BlendMode,
+        rect: IRect,
+        scale: f64,
+    ) -> NodeId {
+        let draw = |id: NodeId, blend| {
+            let bounds = self.nodes[id.index()].rect.intersect(&rect);
+            let op = LayerOp::canvas(layer.path.clone(), id, bounds, scale);
+            LayerOp { blend, ..op }
+        };
+        let ops = vec![draw(base, BlendMode::Normal), draw(over, mode)];
+        let key = |id: NodeId| self.nodes[id.index()].key;
+        let key = hash_of(&("adjustment blend", key(base), key(over), mode, rect));
+        self.push(Node {
+            kind: NodeKind::Composite(CompositeNode {
+                prim: layer.path.clone(),
+                time: layer.time,
+                ops,
+                clamp: self.clamp,
+            }),
+            rect,
+            pixel_scale: scale,
+            key,
+            cacheable: false,
+        })
+    }
+
+    /// What of `image` is in `rect`, as an image of its own.
+    fn cut_out(&mut self, layer: &RenderLayer, image: NodeId, rect: IRect, scale: f64) -> NodeId {
+        let node = &self.nodes[image.index()];
+        let rect = node.rect.intersect(&rect);
+        if rect == node.rect || rect.is_empty() {
+            return image;
+        }
+        let key = hash_of(&("cut out", node.key, rect));
+        let op = LayerOp::canvas(layer.path.clone(), image, rect, scale);
+        self.push(Node {
+            kind: NodeKind::Composite(CompositeNode {
+                prim: layer.path.clone(),
+                time: layer.time,
+                ops: vec![op],
+                clamp: self.clamp,
+            }),
+            rect,
+            pixel_scale: scale,
+            key,
+            cacheable: false,
+        })
     }
 
     /// A solid as an image of `roi`.
@@ -5908,6 +6113,7 @@ impl Builder<'_, '_> {
             time_step: comp.frame_rate.frame_duration(),
             linear: self.linear,
             gamma_22: self.gamma_22,
+            ocio: self.ocio,
             purpose: self.purpose,
             float: !self.clamp,
             input: crate::Store::Cut,
@@ -6487,6 +6693,7 @@ impl Builder<'_, '_> {
                 layer: layer.path.clone(),
                 base: input,
                 over: node,
+                alpha: None,
                 coverage: MixCoverage::Alpha(coverage),
             }),
             rect: mix_rect,
@@ -6575,6 +6782,18 @@ impl Builder<'_, '_> {
         })
     }
 
+    /// `comp` again, with what is in its layer `layer`, which was left out ([`RenderLayer::unseen`]).
+    fn with_unseen(
+        &mut self,
+        comp: &RenderComp,
+        layer: &PrimPath,
+    ) -> Result<Option<RenderComp>, RenderError> {
+        match self.frames.as_mut() {
+            Some(frames) => frames.comp_beyond(&comp.path, comp.time, layer),
+            None => Ok(None),
+        }
+    }
+
     fn plan_layer_input(
         &mut self,
         comp: &RenderComp,
@@ -6584,9 +6803,25 @@ impl Builder<'_, '_> {
         scale: f64,
         depth: usize,
     ) -> Result<Option<(NodeId, bool)>, RenderError> {
-        let other;
+        let (other, beyond);
         let at = if dep.time == comp.time {
-            comp
+            // An effect reads a layer before its in point and after its out point too: its
+            // source goes on there (AE 26.2.1).
+            let over = by.is_some() && {
+                let mut layers = comp.layers.iter();
+                layers.any(|l| l.path == dep.layer && !l.active)
+            };
+            let found = match self.frames.as_mut() {
+                Some(frames) if over => frames.comp_beyond(&comp.path, dep.time, &dep.layer)?,
+                _ => None,
+            };
+            match found {
+                Some(found) => {
+                    beyond = found;
+                    &beyond
+                }
+                None => comp,
+            }
         } else {
             let found = match self.frames.as_mut() {
                 Some(frames) => dep.comp_from(&mut **frames, &comp.path)?,
@@ -6602,6 +6837,16 @@ impl Builder<'_, '_> {
             self.time_dependent = true;
             other = found;
             &other
+        };
+        // Left out as nobody sees it, and here is somebody who does (an AE plug-in that asked
+        // for it by its number).
+        let whole;
+        let at = match at.layers.iter().any(|l| l.unseen && l.path == dep.layer) {
+            true => {
+                whole = self.with_unseen(at, &dep.layer)?;
+                whole.as_ref().unwrap_or(at)
+            }
+            false => at,
         };
         let Some(mut layer) = at.layers.iter().find(|l| l.path == dep.layer) else {
             return Ok(None);
@@ -6657,6 +6902,26 @@ impl Builder<'_, '_> {
                 ..
             }
         );
+        // An effect gets text and shapes where they are in the comp, also without
+        // masks and effects, and before and after their time (AE 26.2.1).
+        let source = stage == LayerStage::Source;
+        let bare = match stage {
+            LayerStage::Source | LayerStage::Masks => true,
+            LayerStage::EffectsAndMasks => layer.effects.is_empty(),
+            LayerStage::Rendered | LayerStage::BeforeEffect { .. } => false,
+        };
+        let placed;
+        let at = if by.is_some() && bare && comp_space_effects(layer) {
+            stage = LayerStage::Rendered;
+            placed = as_read(at, &dep.layer, source);
+            &placed
+        } else {
+            at
+        };
+        let layer = match at.layers.iter().find(|l| l.path == dep.layer) {
+            Some(own) if stage == LayerStage::Rendered => own,
+            _ => layer,
+        };
         let result = self.layer_image(at, layer, stage, scale, depth);
         self.native_motion_blur = native;
         Ok(result?.map(|id| (id, false)))
@@ -7129,6 +7394,14 @@ impl Builder<'_, '_> {
                 {
                     l.text_outlines = self.sources.paths(c);
                 }
+                let whole = match layer.unseen {
+                    true => self.with_unseen(comp, &layer.path).ok().flatten(),
+                    false => None,
+                };
+                let layer = whole
+                    .as_ref()
+                    .and_then(|comp| comp.layers.iter().find(|l| l.path == layer.path))
+                    .unwrap_or(layer);
                 if let crate::input::LayerContent::Comp(inner) = &layer.content {
                     let facts = self.frames.as_ref().and_then(|f| f.comp_facts(&inner.path));
                     l.nested = facts.map(|comp| {
@@ -7420,7 +7693,13 @@ fn placement(
     if samples.len() > 1 && !crate::motion::is_static(samples) {
         let transforms: Vec<DAffine2> = samples.iter().map(|s| s.transform).collect();
         let limit = comp.motion_blur.as_ref().map_or(128, |m| m.adaptive_limit);
-        let dense = crate::motion::adaptive_samples(&transforms, content, limit, scale);
+        let dense = match layer.character {
+            true => crate::motion::character_samples(&transforms, content, limit, scale),
+            false => crate::motion::adaptive_samples(&transforms, content, limit, scale),
+        };
+        if let [once] = dense.as_slice() {
+            return Placement::Affine(*once);
+        }
         return Placement::General {
             frame: Homography::from_affine(&layer.transform),
             motion: Some(dense.iter().map(Homography::from_affine).collect()),

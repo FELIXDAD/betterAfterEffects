@@ -75,7 +75,7 @@ pub fn plainly_named_texts(file: &[u8]) -> Vec<bae_model::TextDocument> {
 /// The chunks `raw` with their texts' records, onto `out`; whether any changed.
 fn lists(raw: &[u8], out: &mut Vec<u8>, record: &mut FontRecords<'_>, depth: usize) -> bool {
     let (mut at, mut changed) = (0, false);
-    while depth < 64
+    while depth <= super::DEEPEST
         && let Some(head) = raw.get(at..at + 8)
         && let len = u32::from_be_bytes([head[4], head[5], head[6], head[7]]) as usize
         && let Some(data) = raw.get(at + 8..(at + 8).saturating_add(len))

@@ -32,6 +32,7 @@ mod ids;
 mod json;
 mod kept;
 pub mod layer_styles;
+pub mod limits;
 pub mod making;
 mod op;
 pub mod outline;

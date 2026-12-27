@@ -57,7 +57,11 @@ struct ApplyLut {
 #[derive(Debug, Default)]
 pub(super) struct LutCache(Mutex<VecDeque<Arc<Prepared>>>);
 
-type Processor = (crate::categories::color::ocio::Operation, [i64; 9]);
+type Processor = (
+    crate::categories::color::ocio::Operation,
+    [i64; 9],
+    Option<bae_color::OcioProject>,
+);
 
 pub(super) enum LutSource<'a> {
     File(&'a [u8]),
@@ -254,7 +258,10 @@ impl TargetEffect for ApplyLut {
             _ => &[],
         };
         let source = match self.ocio {
-            Some(op) => LutSource::Ocio(data, (op, op.selection(&self.def, p))),
+            Some(op) => {
+                let selection = op.selection(&self.def, p);
+                LutSource::Ocio(data, (op, selection, p.ocio.cloned()))
+            }
             None => LutSource::File(data),
         };
         self.cache
@@ -289,12 +296,13 @@ impl LutCache {
             return Ok(entry.clone());
         }
         // Parse files and build pipelines outside the lock used by the renderer.
-        let transform = match processor {
-            Some((op, selection)) => op.transform(data, selection)?,
+        let transform = match &processor {
+            Some((op, selection, project)) => op.transform(data, *selection, project.as_ref())?,
             None => bae_color::lutfile::from_embedded(data)
                 .map_err(|e| RenderError::Other(e.to_string()))?,
         };
-        let entry = Arc::new(Prepared::new(gpu, format, data, processor, transform)?);
+        let entry = Prepared::new(gpu, format, data, processor.clone(), transform)?;
+        let entry = Arc::new(entry);
         let mut cache = self.0.lock();
         if let Some(existing) = cache.iter().find(matches) {
             return Ok(existing.clone());
@@ -321,7 +329,7 @@ impl LutCache {
             LutSource::File(data) => (data, None),
             LutSource::Ocio(data, processor) => (data, Some(processor)),
         };
-        let needs_data = processor.is_none_or(|(op, _)| op.data_id() != 0);
+        let needs_data = processor.as_ref().is_none_or(|(op, ..)| op.data_id() != 0);
         if (needs_data && data.is_empty()) || roi.is_empty() || intensity == 0. {
             return Ok(input.clone());
         }

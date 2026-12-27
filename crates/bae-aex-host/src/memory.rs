@@ -4,7 +4,6 @@
 //! While a runner works on something its memory is looked at every [`EVERY`], by the
 //! thread that waits for it: what answers sooner is never looked at.
 
-use std::process::Child;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
@@ -97,7 +96,7 @@ pub(crate) struct Watch {
 impl Watch {
     /// What `runner` holds if that is too much: over [`too_much`], or the most of all
     /// that work, and over a quarter of the computer's, while that has none left.
-    pub(crate) fn look(&mut self, runner: &Child) -> Option<u64> {
+    pub(crate) fn look(&mut self, runner: &process::Helper) -> Option<u64> {
         let own = process::memory(runner)?;
         let now = Instant::now();
         let known = self

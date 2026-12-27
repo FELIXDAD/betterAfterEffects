@@ -110,6 +110,9 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "色彩管理已打开，用 OCIO。",
     ),
     ("Color management is on.", "色彩管理已打开。"),
+    ("Working Color Space", "工作色彩空间"),
+    ("Media Color Space:", "媒体色彩空间:"),
+    ("Override Media Color Space:", "覆盖媒体色彩空间:"),
     ("Color management is off.", "色彩管理已关闭。"),
     ("Change of Color Engine", "颜色引擎的更改"),
     (
@@ -257,6 +260,14 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ),
     ("Output Color Space:", "输出色彩空间："),
     ("Working Color Space - None", "工作色彩空间 - 无"),
+    (
+        "Color values are converted from {from} to {to}.",
+        "颜色值会从 {from} 转换到 {to}。",
+    ),
+    (
+        "Color values are written as the working color space has them.",
+        "颜色值按工作色彩空间的数值写出。",
+    ),
     ("Show all", "全部显示"),
     ("Convert To Linear Light:", "转换为线性光: "),
     ("On for 32 bpc", "对 32 bpc 打开"),

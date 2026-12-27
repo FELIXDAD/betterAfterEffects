@@ -87,11 +87,12 @@ impl Engine {
             number: None,
             jsxbin,
         };
-        let script = if jsxbin {
+        let mut script = if jsxbin {
             jsxbin::read(source).map_err(|message| error(message, 0))?
         } else {
             parse(source).map_err(|e| error(format!("SyntaxError: {}", e.message), e.line))?
         };
+        script.file = Some(file.into());
         let code = compile::compile_script(&script, &mut self.vm.atoms)
             .map_err(|e| error(format!("SyntaxError: {}", e.message), e.line))?;
         self.vm.file = file.into();
@@ -182,11 +183,12 @@ impl Engine {
             number: None,
             jsxbin,
         };
-        let script = if jsxbin {
+        let mut script = if jsxbin {
             jsxbin::read(source).map_err(|message| error(message, 0))?
         } else {
             parse(source).map_err(|e| error(format!("SyntaxError: {}", e.message), e.line))?
         };
+        script.file = Some(file.into());
         let code = compile::compile_body(&script, &mut self.vm.atoms)
             .map_err(|e| error(format!("SyntaxError: {}", e.message), e.line))?;
         self.vm.file = file.into();

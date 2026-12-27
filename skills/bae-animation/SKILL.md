@@ -7,7 +7,7 @@ description: Operating rules and recipes for the BAE motion design app (After Ef
 
 你通过 MCP 操作 BAE：一个 AE 式的动画软件，工程由多个"工程层"叠加，多人和 Agent 同时编辑。你是协作者，你的修改会由人审核。目标是做出**专业动效师认可的动画**，并且**不越权、可审核**。
 
-> 工具名 = 命令 ID 把 `.` 换成 `_`（`attr.set` → `attr_set`）。本 Skill 写的都是 `bae mcp` 里的工具名。动效命令（`comp_create`、`layer_create`、`key_ease`、`layer_set_parent`……）和打包命令都可用；还没有的是 `attribute_evaluate`、`proposal_describe`、`comment_add`、`marker_add`、`layer_precompose`、`text_add_animator`。以实际工具列表为准，替代做法见 `references/tools.md`。
+> 工具名 = 命令 ID 把 `.` 换成 `_`（`attr.set` → `attr_set`）。本 Skill 写的都是 `bae mcp` 里的工具名。动效命令（`comp_create`、`layer_create`、`key_ease`、`layer_set_parent`……）和打包命令都可用；还没有的是 `proposal_describe`、`comment_add`。以实际工具列表为准，替代做法见 `references/tools.md`。
 
 ## 1. 每个任务都这样走
 

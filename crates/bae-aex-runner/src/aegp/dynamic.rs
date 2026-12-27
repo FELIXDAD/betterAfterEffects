@@ -15,7 +15,7 @@ use after_effects_sys as ae;
 use bae_aex_host::ipc::{LayerDetail, StreamGroup};
 
 use super::streams::{StreamRef, new_stream, stream};
-use super::{STUB_SLOTS, Stub, bad, by_name, ok};
+use super::{STUB_SLOTS, Stub, bad, by_name, fresh, ok};
 use crate::host::tree::{HIDDEN_TOO, TreeEntry};
 use crate::host::{FrameCall, When, running};
 
@@ -100,7 +100,7 @@ pub(super) fn parameter_count(effect: &TreeEntry) -> usize {
 /// `out` is null or the plug-in's out value.
 unsafe fn put<T>(out: *mut T, v: T) -> ae::A_Err {
     // SAFETY: as the caller accepts.
-    match unsafe { out.as_mut() } {
+    match unsafe { fresh(out) } {
         Some(out) => {
             *out = v;
             ok()
@@ -115,6 +115,8 @@ unsafe extern "C" fn for_layer(
     layer: ae::AEGP_LayerH,
     out: *mut ae::AEGP_StreamRefH,
 ) -> ae::A_Err {
+    // SAFETY: the plug-in's out value.
+    let _ = unsafe { fresh(out) };
     // SAFETY: called in a command; layer handles are `When`s first.
     let (Some(frame), Some(when)) = (unsafe { frame() }, unsafe { layer.cast::<When>().as_ref() })
     else {
@@ -218,6 +220,8 @@ unsafe extern "C" fn by_index(
     index: ae::A_long,
     out: *mut ae::AEGP_StreamRefH,
 ) -> ae::A_Err {
+    // SAFETY: the plug-in's out value.
+    let _ = unsafe { fresh(out) };
     // SAFETY: called in a command; the plug-in's handle and out value.
     let Some((e, layer, _)) = (unsafe { node(parent) }) else {
         return bad();
@@ -245,6 +249,8 @@ unsafe extern "C" fn by_match_name(
     name: *const c_char,
     out: *mut ae::AEGP_StreamRefH,
 ) -> ae::A_Err {
+    // SAFETY: the plug-in's out value.
+    let _ = unsafe { fresh(out) };
     // SAFETY: called in a command; the plug-in's handle and NUL-terminated
     // name.
     let (Some((e, layer, _)), false) = (unsafe { node(parent) }, name.is_null()) else {
@@ -301,6 +307,8 @@ unsafe extern "C" fn parent(
     h: ae::AEGP_StreamRefH,
     out: *mut ae::AEGP_StreamRefH,
 ) -> ae::A_Err {
+    // SAFETY: the plug-in's out value.
+    let _ = unsafe { fresh(out) };
     // SAFETY: called in a command; the plug-in's handle and out value.
     match unsafe { placed(h) } {
         Some((e, layer, _)) => {

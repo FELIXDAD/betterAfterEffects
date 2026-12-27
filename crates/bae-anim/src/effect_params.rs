@@ -56,6 +56,11 @@ pub trait EffectParams: Send + Sync {
         let _ = (match_name, id);
         None
     }
+    /// The app learns pseudo effect `match_name` from the definition an instance of it carries
+    /// ([`bae_model::effect::DEFINITION_ATTR`]), and answers for it from then on.
+    fn define(&self, match_name: &str, definition: &str) {
+        let _ = (match_name, definition);
+    }
     /// Whether a plug-in renders the effect: it gets what it keeps besides the
     /// parameters ([`bae_model::effect::STATE_ATTR`]) with them.
     fn is_plugin(&self, match_name: &str) -> bool {
@@ -73,6 +78,20 @@ pub fn set_effect_params(params: Arc<dyn EffectParams>) {
 
 pub(crate) fn effect_params() -> Option<Arc<dyn EffectParams>> {
     PARAMS.read().unwrap().clone()
+}
+
+/// Makes the pseudo effect `effect` known to the app, if it is one and new: a project or a preset
+/// brings its definition along. Whoever evaluates it asks here first, with or without a window.
+pub fn meet_effect(effect: &PrimView<'_>) {
+    let word = |attr: &str| effect.value(attr).and_then(Value::as_str);
+    if let Some(name) = word(crate::schema::effect::MATCH_NAME)
+        && bae_model::effect::is_pseudo(name)
+        && let Some(defs) = effect_params()
+        && defs.count(name).is_none()
+        && let Some(definition) = word(bae_model::effect::DEFINITION_ATTR)
+    {
+        defs.define(name, definition);
+    }
 }
 
 /// How expressions see a slider of [`EffectParams::shares`].

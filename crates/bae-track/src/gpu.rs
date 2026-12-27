@@ -2,10 +2,11 @@ use bae_gpu::{GpuContext, WarmUp, wgpu};
 use bae_render::{Renderer, RendererConfig};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-pub(super) struct Ready {
+pub struct Ready {
     pub gpu: Arc<GpuContext>,
     pub matcher: Matcher,
-    pub features: super::features::Features,
+    pub features: crate::features::Features,
+    pub shrink: crate::shrink::Shrink,
     /// Shared by background tracking jobs. Built during GPU warm-up.
     renderer: Mutex<Renderer>,
 }
@@ -18,7 +19,7 @@ impl Ready {
 }
 
 #[derive(Default)]
-pub(super) struct TrackingGpu(Mutex<Option<Arc<Ready>>>);
+pub struct TrackingGpu(Mutex<Option<Arc<Ready>>>);
 impl TrackingGpu {
     pub fn ready(&self, gpu: &Arc<GpuContext>) -> Option<Arc<Ready>> {
         self.0
@@ -48,7 +49,8 @@ impl WarmUp for TrackingGpu {
         let ready = Ready {
             gpu: gpu.clone(),
             matcher,
-            features: super::features::Features::new(gpu.device()),
+            features: crate::features::Features::new(gpu.device()),
+            shrink: crate::shrink::Shrink::new(gpu.device()),
             renderer: Mutex::new(Renderer::with_config(
                 gpu.clone(),
                 RendererConfig {
@@ -66,11 +68,12 @@ impl WarmUp for TrackingGpu {
 
     fn for_distribution(&self, gpu: &Arc<GpuContext>) {
         Matcher::new(gpu);
-        super::features::Features::new(gpu.device());
+        crate::features::Features::new(gpu.device());
+        crate::shrink::Shrink::new(gpu.device());
     }
 }
 
-pub(super) struct Matcher {
+pub struct Matcher {
     take_reference: wgpu::ComputePipeline,
     take_frame: wgpu::ComputePipeline,
     /// Of pixels with one value, and with three.
@@ -118,7 +121,7 @@ const MAX_REGIONS: usize = 8;
 /// Bindings kept: the frames in use and the references.
 const MAX_GROUPS: usize = 12;
 
-pub(super) struct Region<'a> {
+pub struct Region<'a> {
     pub reference: &'a wgpu::Texture,
     /// A number only this content of `reference` has: what was read of it for
     /// the frame before is used again. `None` reads it every time.
@@ -130,7 +133,7 @@ pub(super) struct Region<'a> {
     pub search: [u32; 2],
 }
 #[derive(Clone, Copy)]
-pub(super) struct Options {
+pub struct Options {
     pub channel: u32,
     pub subpixel: bool,
     pub enhance: u32,
@@ -219,7 +222,7 @@ fn settle(gpu: &GpuContext) -> Result<(), String> {
 }
 
 /// Regions being matched.
-pub(super) struct Pending {
+pub struct Pending {
     staging: wgpu::Buffer,
     submission: wgpu::SubmissionIndex,
     ready: std::sync::mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>,

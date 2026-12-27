@@ -90,6 +90,26 @@ fn changed(path: &str) -> Option<SystemTime> {
     stamp
 }
 
+/// Where the configuration `name` is, for a plug-in that reads it itself: its file, or one with
+/// the text of a configuration BAE has, made when it is asked for. (That of ACES 1.2 goes by
+/// tables BAE does not have: After Effects' own is of more use, where it is installed.)
+pub fn file_of(name: &str) -> Option<std::path::PathBuf> {
+    let Some((_, packed)) = SHIPPED.iter().find(|(known, _)| *known == name) else {
+        return Some(name.into());
+    };
+    static MADE: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    let folder = std::env::temp_dir().join("BAE OpenColorIO").join(name);
+    let file = folder.join("config.ocio");
+    let mut made = MADE.lock().unwrap_or_else(PoisonError::into_inner);
+    if !made.iter().any(|m| m == name) {
+        let text = text_of(packed).ok()?;
+        std::fs::create_dir_all(&folder).ok()?;
+        std::fs::write(&file, text).ok()?;
+        made.push(name.to_owned());
+    }
+    Some(file)
+}
+
 /// Reads the file again the next time, whether it changed or not (Reload).
 pub fn forget(name: &str) {
     let mut all = LOADED.lock().unwrap_or_else(PoisonError::into_inner);
@@ -167,12 +187,16 @@ impl Management {
     }
 }
 
-fn unpacked(packed: &[u8]) -> Result<Config, ColorError> {
+fn text_of(packed: &[u8]) -> Result<String, ColorError> {
     let mut text = String::new();
     flate2::read::DeflateDecoder::new(packed)
         .read_to_string(&mut text)
         .map_err(|e| ColorError::Io(e.to_string()))?;
-    Config::parse(&text)
+    Ok(text)
+}
+
+fn unpacked(packed: &[u8]) -> Result<Config, ColorError> {
+    Config::parse(&text_of(packed)?)
 }
 
 #[cfg(test)]
@@ -206,5 +230,19 @@ mod tests {
             assert!((grey[0] - 0.355).abs() < 0.02, "{name}: {grey:?}");
         }
         assert!(config("/nowhere/config.ocio").is_err());
+    }
+
+    /// A plug-in that reads a configuration itself finds it, too.
+    #[test]
+    fn they_are_there_as_files() {
+        for (name, _) in SHIPPED {
+            let file = file_of(name).unwrap();
+            let read = Config::load(&file).unwrap();
+            let ours = config(name).unwrap();
+            assert_eq!(read.colorspaces.len(), ours.colorspaces.len(), "{name}");
+            assert_eq!(file_of(name).unwrap(), file);
+        }
+        let own = "/shows/film/config.ocio";
+        assert_eq!(file_of(own), Some(own.into()));
     }
 }

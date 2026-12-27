@@ -31,7 +31,8 @@ pub trait Command: Send + Sync + 'static {
     const TITLE: &'static str;
     /// What it does, for agents and the command palette.
     const DESCRIPTION: &'static str;
-    /// Accepts raw filesystem paths or performs filesystem I/O.
+    /// Takes paths of files, which a script may not name. (Not that it reads
+    /// the file of footage the project has.)
     const FILESYSTEM: bool = false;
 
     fn run(

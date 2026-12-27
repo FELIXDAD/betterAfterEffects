@@ -40,6 +40,51 @@ fn create(path: &Path, mut opened: Opened) -> anyhow::Result<Opened> {
     Ok(opened)
 }
 
+/// The empty file in the place of a project that is being made.
+struct Placeholder(PathBuf);
+
+impl Drop for Placeholder {
+    fn drop(&mut self) {
+        // The project was not made.
+        if self.0.metadata().is_ok_and(|m| m.is_file() && m.len() == 0) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+}
+
+/// If the project at `path` is this process's to make: its place. Of two
+/// sessions that start on a new project at the same moment one makes it, and
+/// the other opens that: both would write an empty one, the second over the
+/// first.
+fn ours_to_make(path: &Path) -> anyhow::Result<Option<Placeholder>> {
+    let ours = || Ok(Some(Placeholder(path.to_owned())));
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut new = std::fs::OpenOptions::new();
+    match new.write(true).create_new(true).open(path) {
+        Ok(_) => return ours(),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(e) => {
+            let error = bae_model::ProjectError::Io {
+                path: path.to_owned(),
+                source: e,
+            };
+            let said = crate::file_error::describe_save_error(path, &error);
+            return Err(anyhow::anyhow!(said));
+        }
+    }
+    // Empty until whoever makes it has written it. (Or for good, if that one is gone.)
+    let is_empty = || path.metadata().is_ok_and(|m| m.is_file() && m.len() == 0);
+    for _ in 0..200 {
+        if !is_empty() {
+            return Ok(None);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    ours()
+}
+
 impl AppModule for McpCliModule {
     fn build(&self, app: &mut AppBuilder) {
         let registry = app.registry::<CliSubcommand>();
@@ -123,7 +168,10 @@ impl AppModule for McpCliModule {
                 return Ok(ExitCode::SUCCESS);
             }
             let path = m.get_one::<PathBuf>("project");
-            let existed = path.is_some_and(|path| path.exists());
+            let makes = m.get_flag("create");
+            let makes = path.filter(|path| makes && !crate::files::is_ae_project(path));
+            let place = makes.map(|path| ours_to_make(path)).transpose()?.flatten();
+            let existed = place.is_none() && path.is_some_and(|path| path.exists());
             // (With the named versions a shared folder's logs hold; the workspace
             // reads only `history.loro` otherwise.)
             let Opened {
@@ -234,9 +282,16 @@ impl AppModule for McpCliModule {
                 workspace.history = history;
             }
             let workspace = workspace.shared();
+            let tracks = crate::agent_track::AgentTracks::new(ctx.app, frames.clone(), false);
+            let effects = bae_effects::registries::ae_effect_lookup(ctx.app.resources());
             let mut server = BaeMcpServer::new(workspace.clone(), options)
                 .with_renderer(frames)
+                .with_effects(bae_agent::EffectLookup::new(move |name| {
+                    effects(name).map(Arc::new)
+                }))
+                .with_analyses(Arc::new(tracks))
                 .with_audit_log(Arc::new(audit))
+                .with_footage_reader(Arc::new(bae_ui_motion::import::read_footage))
                 // Autosave failures in the app's words (issue #111).
                 .with_save_error_text(Arc::new(|path, error| {
                     crate::file_error::describe_save_error(path, error)

@@ -14,7 +14,7 @@ use bae_aex_host::ipc::{CompInfo, FrameTime, LayerInfo, LayerKind};
 use serde_json::Value as Json;
 
 use super::script::{idle_comp, idle_stamp, item_handle, run_script};
-use super::{bad, ok};
+use super::{bad, fresh, ok};
 use crate::host::{When, running};
 
 /// A layer handle given out in idle time.
@@ -330,7 +330,7 @@ pub(super) fn on_comp(id: u32, body: &str) -> Result<String, ae::A_Err> {
 /// `out` is null or the plug-in's out value.
 pub(super) unsafe fn give<T>(result: Result<*mut T, ae::A_Err>, out: *mut *mut T) -> ae::A_Err {
     // SAFETY: as the caller accepts.
-    match (result, unsafe { out.as_mut() }) {
+    match (result, unsafe { fresh(out) }) {
         (Ok(h), Some(out)) => {
             *out = h;
             ok()

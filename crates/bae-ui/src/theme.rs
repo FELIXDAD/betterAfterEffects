@@ -109,6 +109,8 @@ pub mod color {
     /// A selected item's name on [`NAME_FIELD`]: [`PANEL_DARK_TEXT`], one
     /// level bluer (invisible).
     pub const NAME_TEXT: Color32 = rgb(0x1e, 0x1e, 0x1f);
+    /// A guide layer's mark in the timeline: the turquoise of guides.
+    pub const GUIDE_LAYER: Color32 = rgb(0x45, 0xcb, 0xc3);
     pub const NAVIGATOR: Color32 = rgb(0x65, 0x66, 0x66);
     pub const WORK_AREA: Color32 = rgb(0x5e, 0x5f, 0x5f);
     pub const CACHE_GREEN: Color32 = rgb(0x10, 0xbf, 0x20);

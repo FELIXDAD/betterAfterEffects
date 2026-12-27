@@ -11,10 +11,12 @@
 //!   adjustment layers reach this comp's layers below; the pre-comp layer's
 //!   own blending mode and Preserve Underlying Transparency are ignored. Their
 //!   own Motion Blur switches count, with the motion of the pre-comp layer too.
-//! * With an effect, a mask, a layer style or a track matte, or as another
-//!   layer's matte, the pre-comp is drawn on its own (a *group*): the same
+//! * With an effect (switched off, too), a closed mask, a layer style or a
+//!   track matte, the pre-comp is drawn on its own (a *group*): the same
 //!   layers, camera and lights over a frame of this comp's size, then the
 //!   masks where the layer is, then the effects in this comp's pixels.
+//! * So is what another layer has for a matte, beside the layers seen here.
+//!   Its layers are faded one by one, and their picture once more.
 //!
 //! Where that makes no difference ([`differs`]) a collapsed pre-comp is left as
 //! it is: the graph draws it in its own pixels ([`crate::graph`]), and keeps
@@ -62,14 +64,14 @@ pub(crate) fn collapse_precomps(
             continue;
         }
         let path = layer.path.clone();
-        let used = comp
+        let matte = comp
             .layers
             .iter()
-            .any(|l| l.active && l.track_matte.is_some_and(|m| m.layer == i))
-            || comp
-                .lights
-                .iter()
-                .any(|l| l.environment.is_some_and(|e| e.layer == i));
+            .any(|l| l.active && l.track_matte.is_some_and(|m| m.layer == i));
+        let environment = comp
+            .lights
+            .iter()
+            .any(|l| l.environment.is_some_and(|e| e.layer == i));
         let read = sampled(&path)
             || comp.layers.iter().any(|l| {
                 l.path != path
@@ -77,12 +79,14 @@ pub(crate) fn collapse_precomps(
                         e.enabled && e.params.iter().any(|(_, v)| v.as_prim_ref() == Some(&path))
                     })
             });
-        if !shown && !used && !read {
+        if !shown && !matte && !environment && !read {
             i += 1;
             continue;
         }
-        let own = used || !shown || alone(&comp.layers[i]);
-        if !differs(&comp.layers[i], own) {
+        let alone = alone(&comp.layers[i]);
+        let own = environment || !shown || alone;
+        let fades = matte && !alone && comp.layers[i].opacity < 1.0;
+        if !fades && !differs(&comp.layers[i], own) {
             if !own {
                 let layer = &mut comp.layers[i];
                 layer.blend_mode = BlendMode::Normal;
@@ -92,29 +96,61 @@ pub(crate) fn collapse_precomps(
             continue;
         }
         if own {
-            let mut group = group(comp, i);
-            collapse_precomps(&mut group, sampled, merged);
-            comp.layers[i].content = LayerContent::Comp(Arc::new(group));
+            draw_alone(comp, i, fades, sampled, merged);
             i += 1;
             continue;
         }
+        // Effects, expressions and mattes still find the layer, drawn on its own.
         if read {
-            // Effects and expressions still find the layer, drawn on its own.
-            let mut hidden = comp.layers[i].clone();
-            hidden.visible = false;
-            let differs = differs(&hidden, true);
-            comp.layers.push(hidden);
-            if differs {
-                let last = comp.layers.len() - 1;
-                let mut group = group(comp, last);
-                collapse_precomps(&mut group, sampled, merged);
-                comp.layers[last].content = LayerContent::Comp(Arc::new(group));
+            aside(comp, i, false, sampled, merged);
+        }
+        if matte {
+            let copy = aside(comp, i, fades, sampled, merged);
+            let mattes = comp
+                .layers
+                .iter_mut()
+                .filter_map(|l| l.track_matte.as_mut());
+            for m in mattes.filter(|m| m.layer == i) {
+                m.layer = copy;
             }
         }
         // The layers brought here are looked at next: collapsed pre-comps too.
         let (layer, nested) = splice(comp, i);
         merged(layer, nested);
     }
+}
+
+/// Gives the pre-comp layer `i` a picture of its own ([`group`]).
+fn draw_alone(
+    comp: &mut RenderComp,
+    i: usize,
+    fades: bool,
+    sampled: &dyn Fn(&bae_model::PrimPath) -> bool,
+    merged: &mut Merged<'_>,
+) {
+    let mut group = group(comp, i, fades);
+    collapse_precomps(&mut group, sampled, merged);
+    comp.layers[i].content = LayerContent::Comp(Arc::new(group));
+}
+
+/// Puts a copy of the pre-comp layer `i` that is not seen, drawn on its own, under all the
+/// layers of `comp`: which one that is.
+fn aside(
+    comp: &mut RenderComp,
+    i: usize,
+    fades: bool,
+    sampled: &dyn Fn(&bae_model::PrimPath) -> bool,
+    merged: &mut Merged<'_>,
+) -> usize {
+    let mut hidden = comp.layers[i].clone();
+    hidden.visible = false;
+    let differs = fades || differs(&hidden, true);
+    comp.layers.push(hidden);
+    let copy = comp.layers.len() - 1;
+    if differs {
+        draw_alone(comp, copy, fades, sampled, merged);
+    }
+    copy
 }
 
 /// Whether the layers of `comp`, or of the collapsed pre-comps in it, are 3D.
@@ -179,10 +215,13 @@ fn magnifies(layer: &RenderLayer) -> bool {
     }
 }
 
-/// Whether a collapsed pre-comp layer is drawn on its own.
+/// Whether a collapsed pre-comp layer is drawn on its own. Effects that are switched off
+/// count, masks that do not mask (open ones, those of mode None) do not.
 fn alone(layer: &RenderLayer) -> bool {
-    layer.effects.iter().any(|e| e.enabled)
-        || layer.masks.iter().any(|m| m.mode != MaskMode::None)
+    let masks = |m: &crate::input::RenderMask| m.mode != MaskMode::None && m.shape.closed;
+    !layer.effects.is_empty()
+        || layer.effects_off
+        || layer.masks.iter().any(masks)
         || layer.track_matte.is_some()
         || layer.layer_styles.as_ref().is_some_and(|s| s.enabled)
         // A Photoshop group's mask, drawn as a stencil in its comp.
@@ -340,8 +379,8 @@ fn splice(comp: &mut RenderComp, i: usize) -> (Dependency, Dependency) {
 
 /// The pre-comp layer `i` drawn on its own: its layers where this comp shows
 /// them, seen by this comp's camera. The layer itself then covers this comp,
-/// with its masks where they were.
-fn group(comp: &mut RenderComp, i: usize) -> RenderComp {
+/// with its masks where they were. `fades`: each layer has the opacity of the pre-comp's.
+fn group(comp: &mut RenderComp, i: usize, fades: bool) -> RenderComp {
     let samples = comp.motion_blur.as_ref().map(|m| m.times.len());
     let outer = comp.layers[i].clone();
     let LayerContent::Comp(nested) = &outer.content else {
@@ -350,6 +389,9 @@ fn group(comp: &mut RenderComp, i: usize) -> RenderComp {
     let mut layers = nested.layers.clone();
     for l in &mut layers {
         place(l, &outer, samples);
+        if fades {
+            l.opacity *= outer.opacity;
+        }
     }
     // Lights that light the layers below them only; an environment light's
     // picture comes along, unseen.

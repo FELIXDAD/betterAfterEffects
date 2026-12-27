@@ -103,6 +103,18 @@ pub fn ae_working_space(name: &str) -> Option<ColorSpace> {
     })
 }
 
+/// The configuration and the working space of a project OCIO manages the colours of, for effects
+/// that choose from the configuration's spaces.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct OcioProject {
+    /// [`crate::ocio::config`]'s name.
+    pub configuration: String,
+    /// The working space's name; empty: none.
+    pub working: String,
+    /// [`crate::ocio::times_read`]: made of what was read then.
+    pub read: u64,
+}
+
 /// By what a file says its colours, for [`WorkingSpace::take`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Described {
@@ -282,6 +294,29 @@ impl WorkingSpace {
             ae_working_space,
         )
         .unwrap_or_else(|_| Self::unmanaged().blend_gamma_1(blend_colors_using_gamma_1))
+    }
+
+    /// What effects are told of a project OCIO manages the colours of. (Kept for good: a frame's
+    /// steps pass it on by the hundred, and there is one for each configuration and working
+    /// space that was ever open.)
+    pub fn ocio_project(&self) -> Option<&'static OcioProject> {
+        static ALL: Mutex<Vec<&'static OcioProject>> = Mutex::new(Vec::new());
+        let working = self.space.as_ref().map_or("", |s| s.name.as_ref());
+        let (configuration, read) = (self.ocio.as_deref()?, crate::ocio::times_read());
+        let mut all = ALL.lock().unwrap_or_else(PoisonError::into_inner);
+        let is = |p: &&&OcioProject| {
+            p.configuration == configuration && p.working == working && p.read == read
+        };
+        if let Some(project) = all.iter().find(is) {
+            return Some(project);
+        }
+        let project: &'static OcioProject = Box::leak(Box::new(OcioProject {
+            configuration: configuration.to_owned(),
+            working: working.to_owned(),
+            read,
+        }));
+        all.push(project);
+        Some(project)
     }
 
     /// `true` when colour management is on.

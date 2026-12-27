@@ -989,13 +989,12 @@ fn cmd_click_twirl_opens_and_closes_everything_inside() {
         .cloned()
         .unwrap();
     h.click(&mut tl, contents_twirl, Modifiers::COMMAND);
-    for id in [
-        &group_id,
-        &format!("{group_id}#contents"),
-        &format!("{group_id}#transform"),
-    ] {
+    for id in [&group_id, &format!("{group_id}#transform")] {
         assert!(tl.expanded.contains(id), "{id} opened: {:?}", tl.expanded);
     }
+    // What a group has is right below it, without a row Contents of its own (AE 26.2.1).
+    let inner = format!("{group_id}#contents");
+    assert!(!tl.expanded.contains(&inner), "{:?}", tl.expanded);
     assert!(!tl.expanded.contains(&format!("{layer}#transform")));
 }
 
@@ -1415,7 +1414,6 @@ fn mask_and_shape_rows_have_ae_right_click_menus() {
         shape.to_string(),
         format!("{shape}#contents"),
         format!("{shape}#{group}"),
-        format!("{shape}#{group}#contents"),
     ] {
         tl.expanded.insert(id);
     }
@@ -1651,7 +1649,6 @@ fn shape_items_and_text_animators_have_an_eye() {
     for id in [
         shape.to_string(),
         format!("{shape}#contents"),
-        format!("{}#contents", rows[0]),
         text.to_string(),
         format!("{text}#text"),
     ]
@@ -1685,4 +1682,35 @@ fn shape_items_and_text_animators_have_an_eye() {
         assert!(on(&h, prim));
         h.frame(&mut tl, Vec::new(), Modifiers::NONE);
     }
+}
+
+/// AE: a guide layer has a mark between its type and its name, which moves
+/// over for it; a screen reader hears it.
+#[test]
+fn a_guide_layer_has_its_mark_before_the_name() {
+    let mut h = H::new();
+    let layer = h.layer.clone();
+    let name = query::display_name_of(&h.stage, &layer);
+    h.painted_text = Some(Vec::new());
+    let name_at = |h: &mut H, tl: &mut TimelinePanel| {
+        h.frame(tl, Vec::new(), Modifiers::NONE);
+        let shown = |s: &str| s == name || s == format!("[{name}]");
+        let text = h.painted_text.as_ref().unwrap();
+        text.iter().find(|(s, _)| shown(s)).unwrap().1.left()
+    };
+    let heard = |h: &mut H, tl: &mut TimelinePanel| {
+        let labels = h.labels(tl);
+        labels
+            .iter()
+            .any(|l| l.contains(&name) && l.ends_with(bae_ui::tr("Guide Layer")))
+    };
+    let mut tl = h.bars();
+    let plain = name_at(&mut h, &mut tl);
+    assert!(!heard(&mut h, &mut tl));
+    h.run(
+        "attr.set",
+        json!({"path": layer, "attr": "guide", "value": {"type": "bool", "value": true}}),
+    );
+    assert_eq!(name_at(&mut h, &mut tl) - plain, 16.0);
+    assert!(heard(&mut h, &mut tl));
 }

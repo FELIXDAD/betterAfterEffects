@@ -169,10 +169,24 @@ fn to_time(form: FrameForm, rate: FrameRate) -> Result<Time, String> {
     Ok(rate.frame_to_time(frame))
 }
 
-/// Visit every value at a `Time` position of `schema` in `value`.
+/// Visits every value in `value` where `schema` has the type `def` (its name in
+/// `$defs`).
+pub(crate) fn visit(
+    schema: &Json,
+    def: &str,
+    value: &mut Json,
+    visit: &mut dyn FnMut(&mut Json) -> Result<(), String>,
+) -> Result<(), String> {
+    match schema.get("$defs").and_then(Json::as_object) {
+        Some(defs) => walk(schema, (defs, def), value, 0, visit),
+        None => Ok(()),
+    }
+}
+
+/// [`visit`], in one node of the schema.
 fn walk(
     node: &Json,
-    defs: &Map<String, Json>,
+    defs: (&Map<String, Json>, &str),
     value: &mut Json,
     depth: usize,
     visit: &mut dyn FnMut(&mut Json) -> Result<(), String>,
@@ -182,10 +196,10 @@ fn walk(
     }
     if let Some(r) = node.get("$ref").and_then(Json::as_str) {
         let name = r.strip_prefix("#/$defs/").unwrap_or(r);
-        if name == TIME_DEF {
+        if name == defs.1 {
             return visit(value);
         }
-        if let Some(def) = defs.get(name) {
+        if let Some(def) = defs.0.get(name) {
             walk(def, defs, value, depth + 1, visit)?;
         }
     }
@@ -199,7 +213,7 @@ fn walk(
     for key in ["anyOf", "oneOf"] {
         if let Some(Json::Array(branches)) = node.get(key) {
             for b in branches {
-                if branch_matches(b, defs, value, depth + 1) {
+                if branch_matches(b, defs.0, value, depth + 1) {
                     walk(b, defs, value, depth + 1, visit)?;
                 }
             }
@@ -363,13 +377,8 @@ pub fn convert(stage: &Stage, schema: &Json, mut params: Json) -> Result<Json, S
     if !has_time(schema) {
         return Ok(params);
     }
-    let empty = Map::new();
-    let defs = schema
-        .get("$defs")
-        .and_then(Json::as_object)
-        .unwrap_or(&empty);
     let mut needed = false;
-    walk(schema, defs, &mut params, 0, &mut |v| {
+    visit(schema, TIME_DEF, &mut params, &mut |v| {
         needed |= parse_frame_form(v)?.is_some();
         Ok(())
     })?;
@@ -377,7 +386,7 @@ pub fn convert(stage: &Stage, schema: &Json, mut params: Json) -> Result<Json, S
         return Ok(params);
     }
     let rate = frame_rate_for(stage, schema, &params)?;
-    walk(schema, defs, &mut params, 0, &mut |v| {
+    visit(schema, TIME_DEF, &mut params, &mut |v| {
         if let Some(form) = parse_frame_form(v)? {
             *v = json!(to_time(form, rate)?.flicks());
         }

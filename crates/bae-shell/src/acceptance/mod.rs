@@ -66,6 +66,7 @@ mod menus;
 mod modal_text_edit;
 mod monkey;
 mod panel_parity;
+mod plugin_waits;
 mod preference_controls;
 mod preview_preferences;
 mod preview_properties;

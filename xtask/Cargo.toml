@@ -9,11 +9,16 @@ publish = false
 
 [dependencies]
 anyhow.workspace = true
+# The small packages (delta.rs).
+bae-delta = { workspace = true, features = ["make"] }
 # App icon rendering (`cargo xtask icons`): the CPU rasterizer and PNG encoder the
 # workspace already uses (bae-vector / bae-text, bae-media).
 png.workspace = true
+# What packages are signed with (sign.rs).
+ed25519-compact.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2 = { version = "0.11.1", default-features = false }
 tempfile.workspace = true
 toml.workspace = true
 vello_cpu.workspace = true

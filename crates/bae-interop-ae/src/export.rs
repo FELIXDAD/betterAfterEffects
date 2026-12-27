@@ -1242,8 +1242,9 @@ impl Exporter {
                 .and_then(Value::as_str)
                 .map(str::to_owned)
         };
+        // (Solids and placeholders have none.)
         let kind = attr("kind").unwrap_or_default();
-        if kind != "footage" && kind != "sequence" {
+        if !["footage", "sequence", "vector", "model", "data"].contains(&&*kind) {
             return;
         }
         // The project may only name it, or say where it is from itself.
@@ -1527,6 +1528,47 @@ mod tests {
             Some("../shots/clip.mov")
         );
         assert_eq!(doc.assets[0].prim, "/assets/clip");
+    }
+
+    /// The project names its footage `local:…` where it says how to get there from itself:
+    /// AE is told the path, whatever the file is (an Illustrator file was missing in AE).
+    #[test]
+    fn ae_is_told_where_every_file_is() {
+        let tmp = tempfile::tempdir().unwrap();
+        let project = tmp.path().join("shot").join("Film.bae");
+        let footage = tmp.path().join("shot").join("footage");
+        std::fs::create_dir_all(&footage).unwrap();
+        for (kind, name) in [
+            ("footage", "clip.mov"),
+            ("vector", "board.ai"),
+            ("model", "box.glb"),
+            ("data", "table.csv"),
+        ] {
+            let file = footage.join(name);
+            std::fs::write(&file, name).unwrap();
+            let text =
+                |value: &str| serde_json::json!({"value": {"type": "string", "value": value}});
+            let st = stage(serde_json::json!([
+                {"name": "assets", "prim_type": "Folder", "children": [
+                    {"name": "item", "prim_type": "Asset", "attrs": {
+                        "kind": {"value": {"type": "enum", "value": kind}},
+                        "file:relative": text(&format!("../footage/{name}")),
+                        "file:original": text(&format!("local:0123456789abcdef/{name}"))}}]}
+            ]));
+            let doc = export(
+                &st,
+                &ExportOptions {
+                    output_dir: Some(tmp.path().join("for_ae")),
+                    project_dir: Some(project.clone()),
+                },
+            );
+            let item = find(&doc.prims, "/assets/item");
+            let says = |attr: &str| static_value(item, attr).and_then(Value::as_str);
+            assert_eq!(says("file:original"), Some(&*slashes(&file)), "{kind}");
+            let relative = format!("../shot/footage/{name}");
+            assert_eq!(says("file:relative"), Some(&*relative), "{kind}");
+            assert!(!doc.assets[0].missing, "{kind}");
+        }
     }
 
     #[test]

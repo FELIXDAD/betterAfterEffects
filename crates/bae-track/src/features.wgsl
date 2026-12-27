@@ -587,8 +587,8 @@ fn follow(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_in
         t.at = at;
         t.texel = size;
         if inside(at, 8.)
-            && textureSampleLevel(now, linear, at / p.size, 0.).y > 0.99
-            && atomicAdd(&cells[cell_of(at)], 1u) < 4u {
+            && textureSampleLevel(now, linear, at / p.size, 0.).y > 0.99 {
+            atomicAdd(&cells[cell_of(at)], 1u);
             // It changed too much for its anchor: go on from what it looks
             // like now.
             t.state = select(ALIVE, NEW, fine && t.missed > 3u);
@@ -671,9 +671,40 @@ fn meet(lane: u32) {
     }
 }
 
+// Four features to a cell are enough. The cell keeps those in the first slots: taking them
+// as the GPU came to them, the same shot would give other cameras each time.
+fn thin(lane: u32, index: u32) {
+    var surplus = 0u;
+    if atomicLoad(&cells[index]) > 4u {
+        for (var n = lane; n < p.slots; n += LANES) {
+            if !lies_in(n, index) {
+                continue;
+            }
+            var before = 0u;
+            for (var m = 0u; m < n && before < 4u; m++) {
+                before += u32(lies_in(m, index));
+            }
+            if before == 4u {
+                surplus |= 1u << (n / LANES);
+            }
+        }
+    }
+    // All have counted before one goes.
+    storageBarrier();
+    for (var n = lane; surplus != 0u && n < p.slots; n += LANES) {
+        if (surplus >> (n / LANES) & 1u) != 0u {
+            tracks[n].state = FREE;
+        }
+    }
+}
+fn lies_in(slot: u32, cell: u32) -> bool {
+    return tracks[slot].state != FREE && cell_of(tracks[slot].at) == cell;
+}
+
 @compute @workgroup_size(64)
 fn detect(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) lane: u32) {
     let index = group.y * p.grid.x + group.x;
+    thin(lane, index);
     let free = atomicLoad(&cells[index]) == 0u;
     var best = vec3f(0., 0., -2.);
     // Half the matched size: corners of the picture rather than of its grain.
