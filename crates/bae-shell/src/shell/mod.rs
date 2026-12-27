@@ -174,6 +174,7 @@ impl AppModule for ShellModule {
             Arc::new(mac_panels::NotificationWarmUp),
         );
         ui::register_panels(app);
+        bae_ui_panels::project::elsewhere::register(app);
         // BAE's own menu entries (History and Agent panels, Agent workspace),
         // registered next to the AE menus the motion workspace contributes.
         let owner = app.current_owner();
@@ -416,6 +417,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
                     .map(std::path::absolute)
                     .collect::<std::io::Result<Vec<_>>>()
                     .and_then(|paths| {
+                        let paths = crate::elsewhere::with_show(paths, global.show.as_deref());
                         bae_platform::single_instance::forward(&dirs.state, INSTANCE, &paths)
                     });
                 return match forwarded {
@@ -716,6 +718,11 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         drawing: Duration::ZERO,
         reading: None,
         join_read: false,
+        asked: global.show.as_deref().and_then(|what| {
+            let place = std::path::absolute(global.open.first()?).ok()?;
+            let what = bae_model::PrimPath::new(what).ok()?;
+            Some(crate::elsewhere::Asked::new(what, place))
+        }),
         merging: None,
         merge_preview: None,
         lines_menu: None,
@@ -758,6 +765,9 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         // (BAI's and BPR's files are not registered yet.)
         if *bae_platform::product() == bae_platform::BAE {
             crate::file_association::register_open_with();
+        }
+        if let Some(dirs) = shell.app.resource::<AppDirs>() {
+            crate::elsewhere::remember_this(dirs);
         }
         shell.start_agent_endpoint();
         // Illustrator's panel puts artwork into a composition.
@@ -863,6 +873,8 @@ struct Shell {
     aex_questions: Option<std::sync::mpsc::Sender<aex_dialog::Question>>,
     /// File ▸ Collaborate ▸ Join: share the project being read once it is open.
     join_read: bool,
+    /// What another program of the family wants to be seen here.
+    asked: Option<crate::elsewhere::Asked>,
     /// The offline merge being summarized on a worker.
     merging: Option<std::sync::mpsc::Receiver<Result<bae_sync::MergeSummary, bae_sync::SyncError>>>,
     /// The merge dialog's preview being worked out.
@@ -1393,6 +1405,7 @@ impl Shell {
                 }
             }
             ids::HELP => self.not_taken(&inv),
+            ids::SHOW => self.show_elsewhere(&inv),
             ids::NOTICE => {
                 if let Some(text) = inv.params["text"].as_str() {
                     self.say(text.to_owned(), inv.params["log"].as_str());
@@ -2857,6 +2870,53 @@ impl Shell {
         let new = self.view.as_mut().is_none_or(|v| v.status.say(text));
         if let Some(log) = log.filter(|_| new) {
             tracing::info!("{log}");
+        }
+    }
+
+    /// No workspace here shows it ([`ids::SHOW`]): the program does that is for it.
+    fn show_elsewhere(&mut self, inv: &Invocation) {
+        let what = inv.params["path"].as_str();
+        let what = what.and_then(|p| bae_model::PrimPath::new(p).ok());
+        let stage = self.document.stage();
+        let program = what
+            .as_ref()
+            .and_then(|what| crate::elsewhere::program_of(stage, what))
+            .filter(|program| *program != bae_platform::product());
+        let (Some(what), Some(program)) = (what, program) else {
+            self.not_taken(inv);
+            return;
+        };
+        let dirs = self.app.resource::<AppDirs>();
+        let place = self.document.location();
+        if let Err(why) = crate::elsewhere::open(dirs, program, place, &what) {
+            self.workspace.alert(why);
+        }
+    }
+
+    /// Shows what another program asked for, once it is in the project.
+    fn show_asked(&mut self) {
+        use crate::elsewhere::Then;
+        let Some(asked) = &mut self.asked else {
+            return;
+        };
+        let (open, stage) = (self.document.location(), self.document.stage());
+        match asked.now(open, stage, Instant::now()) {
+            Then::NotOpen => {}
+            Then::Show(what) => {
+                let params = serde_json::json!({ "path": what });
+                self.pending
+                    .push(Invocation::with_params(ids::SHOW, params));
+                self.asked = None;
+                self.request_redraw();
+            }
+            Then::Wait => {
+                let look = Instant::now() + Duration::from_millis(200);
+                self.repaint_at = Some(self.repaint_at.map_or(look, |at| at.min(look)));
+            }
+            Then::GiveUp => {
+                self.asked = None;
+                self.set_notice(tr(crate::elsewhere::NOT_THERE).to_owned());
+            }
         }
     }
 
@@ -4996,6 +5056,14 @@ impl ApplicationHandler<UserEvent> for Shell {
                     view.window.set_minimized(false);
                     view.window.focus_window();
                 }
+                let (mut paths, what) = crate::elsewhere::take_show(paths);
+                self.asked = what
+                    .zip(paths.first().cloned())
+                    .map(|(what, place)| crate::elsewhere::Asked::new(what, place));
+                let open = self.document.location();
+                if self.asked.as_ref().is_some_and(|asked| asked.is_in(open)) {
+                    paths.clear();
+                }
                 // A file command like File > Open: `dispatch` runs it through
                 // `view_state::run_file_command`, so the project's comps are restored.
                 // Home goes now, not a frame later.
@@ -5064,6 +5132,7 @@ impl ApplicationHandler<UserEvent> for Shell {
         }
         self.step_agent_pointers();
         self.pump_sync();
+        self.show_asked();
         self.show_native_menu();
         #[cfg(any(target_os = "macos", windows))]
         {

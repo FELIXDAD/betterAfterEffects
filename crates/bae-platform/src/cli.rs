@@ -316,6 +316,8 @@ pub struct GlobalOptions {
     pub log: Option<String>,
     /// Project paths to open.
     pub open: Vec<PathBuf>,
+    /// `--show <OBJECT>`: the path of what is to be seen in it (a drawing, a composition).
+    pub show: Option<String>,
 }
 
 /// What the user asked for.
@@ -348,43 +350,47 @@ impl Invocation {
 
 /// Builds the full clap command from the registered subcommands.
 pub fn command<'a>(subcommands: impl IntoIterator<Item = &'a CliSubcommand>) -> Command {
-    let mut cmd = Command::new(crate::product().binary)
-        .about(crate::product().about)
-        .version(crate::VERSION)
-        .long_version(crate::version_details())
-        .arg(
-            Arg::new("headless")
-                .long("headless")
-                .action(ArgAction::SetTrue)
-                .help("Run without opening a window"),
-        )
-        .arg(
-            Arg::new("safe-mode")
-                .long("safe-mode")
-                .action(ArgAction::SetTrue)
-                .help("Start without installed plugins"),
-        )
-        .arg(
-            Arg::new("smoke-test")
-                .long("smoke-test")
-                .value_name("FRAMES")
-                .value_parser(value_parser!(u32).range(1..))
-                .help("Render FRAMES frames and exit (0 on success)"),
-        )
-        .arg(
-            Arg::new("log")
-                .long("log")
-                .value_name("FILTER")
-                .global(true)
-                .help("Log filter, e.g. \"info,bae_gpu=debug\" (overrides BAE_LOG)"),
-        )
-        .arg(
-            Arg::new("paths")
-                .value_name("PROJECT")
-                .num_args(0..)
-                .value_parser(value_parser!(PathBuf))
-                .help("Projects to open"),
-        );
+    let mut cmd =
+        Command::new(crate::product().binary)
+            .about(crate::product().about)
+            .version(crate::VERSION)
+            .long_version(crate::version_details())
+            .arg(
+                Arg::new("headless")
+                    .long("headless")
+                    .action(ArgAction::SetTrue)
+                    .help("Run without opening a window"),
+            )
+            .arg(
+                Arg::new("safe-mode")
+                    .long("safe-mode")
+                    .action(ArgAction::SetTrue)
+                    .help("Start without installed plugins"),
+            )
+            .arg(
+                Arg::new("smoke-test")
+                    .long("smoke-test")
+                    .value_name("FRAMES")
+                    .value_parser(value_parser!(u32).range(1..))
+                    .help("Render FRAMES frames and exit (0 on success)"),
+            )
+            .arg(
+                Arg::new("log")
+                    .long("log")
+                    .value_name("FILTER")
+                    .global(true)
+                    .help("Log filter, e.g. \"info,bae_gpu=debug\" (overrides BAE_LOG)"),
+            )
+            .arg(Arg::new("show").long("show").value_name("OBJECT").help(
+                "What to show in the project: the path of a composition, a drawing, a sequence",
+            ))
+            .arg(
+                Arg::new("paths")
+                    .value_name("PROJECT")
+                    .num_args(0..)
+                    .value_parser(value_parser!(PathBuf))
+                    .help("Projects to open"),
+            );
     for sub in subcommands {
         let mut sub = sub.to_command();
         if sub.get_after_help().is_none() {
@@ -432,6 +438,7 @@ where
             .get_many::<PathBuf>("paths")
             .map(|paths| paths.cloned().collect())
             .unwrap_or_default(),
+        show: matches.get_one::<String>("show").cloned(),
     };
     Ok(match matches.subcommand() {
         Some((name, sub_matches)) => {
@@ -522,6 +529,9 @@ mod tests {
         assert_eq!(global.log.as_deref(), Some("debug"));
         let inv = parse_args(&mut app, &["a.bae", "b.bae"]).unwrap();
         assert_eq!(inv.global().open.len(), 2);
+        let inv = parse_args(&mut app, &["a.bae", "--show", "/drawings/Logo"]).unwrap();
+        assert_eq!(inv.global().open.len(), 1);
+        assert_eq!(inv.global().show.as_deref(), Some("/drawings/Logo"));
         assert!(parse_args(&mut app, &["--smoke-test", "0"]).is_err());
     }
 

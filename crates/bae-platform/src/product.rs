@@ -47,6 +47,9 @@ pub static BPR: Product = Product {
     extension: "bpr",
 };
 
+/// All of them.
+pub static PRODUCTS: &[&Product] = &[&BAE, &BAI, &BPR];
+
 static CURRENT: OnceLock<&'static Product> = OnceLock::new();
 
 /// The program that runs; BAE when nothing said so (tests, helper programs).
