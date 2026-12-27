@@ -147,6 +147,8 @@ pub static PREMIERE: Habits = Habits {
     // Covers: `pr:menu/sequence.selection-follows-playhead`, `pr:menu/edit.select-all-matching`
     // Covers in part: `pr:menu/markers.ripple-sequence-markers`: measured with Ripple Delete only
     // Covers in part: `pr:menu/file.new.bin-from-selection`: one step to undo where Premiere has two, on purpose
+    // Covers in part: `pr:menu/file.adobe-dynamic-link.replace-with-after-effects-composition`: how Premiere treats sounds and transitions was not measured
+    // Covers in part: `pr:menu/edit.edit-original`: comps only, no files
     // Covers in part: `pr:menu/sequence.trim-edit`: no playing around the cut, no trimming on the pictures
     // Covers in part: `pr:menu/file.new.project`, `pr:menu/file.open-project`, `pr:menu/file.close`: not tried beside Premiere yet
     // Covers in part: `pr:menu/file.close-project`, `pr:menu/file.save`, `pr:menu/file.save-as`: not tried beside Premiere yet
