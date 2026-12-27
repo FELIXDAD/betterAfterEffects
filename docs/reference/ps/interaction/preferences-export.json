@@ -6,7 +6,7 @@
     "locale": "zh_CN",
     "date": "2026-12-27"
   },
-  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。英文为对照译名。初始读数对应本次截图。横线表示无独立读数或没看清。",
   "cases": [
     {
       "id": "PS-PREFERENCESEXPORT-001",
@@ -55,7 +55,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Search"
         },
         {
           "kind": "ComboBox",
@@ -66,7 +67,9 @@
             80.0,
             20.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "PNG",
+          "display": "PNG"
         },
         {
           "kind": "Button",
@@ -83,7 +86,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Transparency"
         },
         {
           "kind": "Button",
@@ -100,7 +104,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Smaller File (8-bit)"
         },
         {
           "kind": "Button",
@@ -117,7 +122,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Ask Where to Export"
         },
         {
           "kind": "Button",
@@ -134,7 +140,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Export to Assets Folder"
         },
         {
           "kind": "ComboBox",
@@ -145,7 +152,9 @@
             224.67,
             20.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "None",
+          "display": "无"
         },
         {
           "kind": "Button",
@@ -162,7 +171,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Convert to sRGB"
         },
         {
           "kind": "Button",
@@ -179,7 +189,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Current Document Location"
         },
         {
           "kind": "Button",
@@ -196,7 +207,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Last Location"
         },
         {
           "kind": "Button",
@@ -213,7 +225,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Legacy Export As"
         },
         {
           "kind": "Button",
@@ -229,7 +242,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -245,7 +259,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -261,7 +276,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Previous"
         },
         {
           "kind": "Button",
@@ -277,7 +293,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Next"
         }
       ],
       "frequentColors": [
@@ -294,7 +311,8 @@
       "fields": [
         {
           "label": "搜索",
-          "display": null
+          "display": null,
+          "en": "Search"
         }
       ],
       "styleResizable": false,
