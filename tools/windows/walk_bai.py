@@ -31,7 +31,8 @@ WORDS = {
               "Arrange": "排列", "Stylize": "风格化", "Drop Shadow...": "投影...", "Drop Shadow": "投影",
               "Appearance": "外观", "Export for Screens...": "导出为多种屏幕所用格式...",
               "Export for Screens": "导出为多种屏幕所用格式",
-              "Open Location after Export": "导出后打开位置"},
+              "Open Location after Export": "导出后打开位置",
+              "View": "视图", "Outline": "轮廓", "Show Grid": "显示网格", "Links": "链接"},
     "en": {},
 }
 
@@ -349,6 +350,75 @@ def tools(w):
     w.step("artboards", w.rect("Artboards"), "Window > Artboards")
 
 
+def newer(w):
+    """Looked at in other ways, rubbed out, letters in a shape and along a path, and what is linked."""
+    hand = w.hand
+
+    def tab():
+        return [n[0] for n in w.seen() if " @ " in n[0] and w.word("Outline") in n[0]]
+
+    press("Ctrl+Y")
+    w.settle(3)
+    w.step("outline", tab(), "Ctrl+Y: only outlines are seen, and the tab says so")
+    press("Ctrl+Y")
+    w.settle(2)
+    w.step("outline_ends", not tab(), "Ctrl+Y again: all is as it looks")
+    if w.menu("View", "Show Grid"):
+        w.step("grid", True, "View > Show Grid")
+        w.menu("View", "Show Grid")
+
+    # A new shape is selected: only that is rubbed out.
+    w.drag("M", (0.08, 0.76), (0.18, 0.90))
+    before = w.count("ArtPath")
+    w.drag("Shift+E", (0.13, 0.72), (0.13, 0.94))
+    more = w.count("ArtPath") - before
+    w.step("eraser", more == 1, f"Shift+E down through it: {more} path more")
+
+    texts = w.count("ArtText")
+    w.drag("L", (0.22, 0.76), (0.32, 0.94))
+    press("T")
+    w.settle(0.8)
+    hand.click(w.canvas(0.22, 0.85))
+    w.settle(0.8)
+    write("Words that run in a round shape and go on")
+    w.settle()
+    press("Esc")
+    w.settle(2)
+    area = len(re.findall(r"text:kind: area", w.tree("/drawings")))
+    w.step("shape_type", (w.count("ArtText"), area) == (texts + 1, 1), "T and a click on an edge: the text is in it")
+
+    press("P")
+    w.settle(0.8)
+    for at in ((0.36, 0.86), (0.48, 0.92)):
+        hand.click(w.canvas(*at))
+        w.settle(0.8)
+    press("Enter")
+    w.settle()
+    press("T")
+    w.settle(0.8)
+    hand.click(w.canvas(0.38, 0.87))
+    w.settle(0.8)
+    write("Along a line")
+    w.settle()
+    press("Esc")
+    w.settle(2)
+    along = len(re.findall(r"text:kind: path", w.tree("/drawings")))
+    w.step("path_type", along == 1, "T and a click on an open line: the text runs along it")
+
+    picture = os.path.join(w.out, "walk.png")
+    if os.path.exists(picture) and w.menu("File", "Place..."):
+        w.choose(picture)
+        w.settle()
+        hand.click(w.canvas(0.90, 0.60))
+        w.settle(3)
+        w.open_panel("Links")
+        w.settle(5)
+        w.step("links", w.rect("walk.png"), "Window > Links lists the picture")
+        press("Ctrl+Z")
+        w.settle()
+    press("V")
+
+
 def walk(w, saved, project):
     hand = w.hand
     w.step("empty", w.rect("Type"), "the Home screen, and the menus have Illustrator's names")
@@ -423,6 +493,7 @@ def walk(w, saved, project):
     w.step("panels", w.rect("Layers") and w.rect("Properties"), "Layers and Properties are there")
 
     tools(w)
+    newer(w)
 
     # Kept: as a project, and as an .ai file from the menu.
     press("Ctrl+S")
