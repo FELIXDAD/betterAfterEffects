@@ -51,6 +51,17 @@
       "action": "单击组右边缘向左 12 px、顶边向下 14.67 px 处",
       "result": "显示 16 项。弹层折算 143.33 × 378.67 px。按 Esc 收起。",
       "screenshot": "shapes-menu.png"
+    },
+    {
+      "id": "PS-SHAPES-005",
+      "covers": [
+        "ps:panel/static.customshapes",
+        "ps:menu/window-7772"
+      ],
+      "start": "普通像素层 A，无选区，形状在前",
+      "action": "单击面板菜单按钮 (3277, 509)",
+      "result": "共 16 项，灰显 3 项，另有 6 条分隔线。",
+      "screenshot": "popup-shapes.png"
     }
   ],
   "layout": [
@@ -358,6 +369,552 @@
             12.0
           ]
         }
+      ]
+    },
+    {
+      "sizePx": [
+        215,
+        568
+      ],
+      "size": [
+        143.33,
+        378.67
+      ],
+      "origin": [
+        2194.67,
+        332.67
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 1544,
+          "label": "新建形状组",
+          "en": "New Shape Group",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-351"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            22.67,
+            139.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            30.0,
+            139.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 3277,
+          "label": "重命名形状",
+          "en": "Rename Shape",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-352"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            50.67,
+            139.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 3278,
+          "label": "删除形状",
+          "en": "Delete Shape",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-353"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            71.33,
+            139.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            78.67,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 2514,
+          "label": "仅文本",
+          "en": "Text Only",
+          "submenu": false,
+          "shortcutRef": "panels-354"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            99.33,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 2517,
+          "label": "小缩览图",
+          "en": "Small Thumbnail",
+          "submenu": false,
+          "shortcutRef": "panels-355"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            120.0,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "nativeCommand": 2515,
+          "label": "大缩览图",
+          "en": "Large Thumbnail",
+          "submenu": false,
+          "shortcutRef": "panels-356"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            140.67,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 2518,
+          "label": "小列表",
+          "en": "Small List",
+          "submenu": false,
+          "shortcutRef": "panels-357"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            161.33,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 2516,
+          "label": "大列表",
+          "en": "Large List",
+          "submenu": false,
+          "shortcutRef": "panels-358"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            182.0,
+            139.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            189.33,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "nativeCommand": 7781,
+          "label": "显示搜索栏",
+          "en": "Show Search Bar",
+          "submenu": false,
+          "shortcutRef": "panels-359"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            210.0,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "nativeCommand": 7773,
+          "label": "显示最近使用的项目",
+          "en": "Show Recent Items",
+          "submenu": false,
+          "shortcutRef": "panels-360"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            230.67,
+            139.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            238.0,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 3235,
+          "label": "追加默认形状",
+          "en": "Append Default Shapes",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-361"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            258.67,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 3237,
+          "label": "导入形状",
+          "en": "Import Shapes",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-362"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            279.33,
+            139.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "nativeCommand": 3238,
+          "label": "导出所选形状",
+          "en": "Export Selected Shapes",
+          "submenu": false,
+          "ellipsis": true,
+          "shortcutRef": "panels-363"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            300.0,
+            139.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            307.33,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 7776,
+          "label": "旧版形状及其他",
+          "en": "Legacy Shapes and More",
+          "submenu": false,
+          "shortcutRef": "panels-364"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            328.0,
+            139.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            335.33,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 7774,
+          "label": "关闭",
+          "en": "Close",
+          "submenu": false,
+          "shortcutRef": "panels-365"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            356.0,
+            139.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "nativeCommand": 7775,
+          "label": "关闭选项卡组",
+          "en": "Close Tab Group",
+          "submenu": false,
+          "shortcutRef": "panels-366"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            18.67,
+            6.0,
+            67.33,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            2.0,
+            26.0,
+            139.33,
+            1.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            19.33,
+            34.0,
+            66.67,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            18.67,
+            55.33,
+            55.33,
+            11.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            2.0,
+            74.0,
+            139.33,
+            1.33
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            19.33,
+            82.67,
+            36.0,
+            12.67
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            19.33,
+            103.33,
+            48.0,
+            12.0
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            7.33,
+            123.33,
+            60.0,
+            12.0
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            19.33,
+            145.33,
+            36.0,
+            11.33
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            19.33,
+            166.0,
+            36.0,
+            11.33
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            2.0,
+            185.33,
+            139.33,
+            0.67
+          ]
+        },
+        {
+          "index": 11,
+          "rect": [
+            7.33,
+            193.33,
+            72.67,
+            12.0
+          ]
+        },
+        {
+          "index": 12,
+          "rect": [
+            7.33,
+            214.0,
+            118.67,
+            11.33
+          ]
+        },
+        {
+          "index": 13,
+          "rect": [
+            2.0,
+            234.0,
+            139.33,
+            1.33
+          ]
+        },
+        {
+          "index": 14,
+          "rect": [
+            19.33,
+            242.0,
+            78.67,
+            11.33
+          ]
+        },
+        {
+          "index": 15,
+          "rect": [
+            19.33,
+            263.33,
+            54.67,
+            11.33
+          ]
+        },
+        {
+          "index": 16,
+          "rect": [
+            19.33,
+            284.0,
+            78.67,
+            11.33
+          ]
+        },
+        {
+          "index": 17,
+          "rect": [
+            2.0,
+            303.33,
+            139.33,
+            0.67
+          ]
+        },
+        {
+          "index": 18,
+          "rect": [
+            20.0,
+            312.0,
+            83.33,
+            11.33
+          ]
+        },
+        {
+          "index": 19,
+          "rect": [
+            2.0,
+            331.33,
+            139.33,
+            0.67
+          ]
+        },
+        {
+          "index": 20,
+          "rect": [
+            19.33,
+            340.0,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 21,
+          "rect": [
+            19.33,
+            360.0,
+            72.67,
+            11.33
+          ]
+        }
+      ],
+      "case": "PS-SHAPES-005",
+      "screenshot": "popup-shapes.png",
+      "originPx": [
+        3292,
+        499
+      ],
+      "frequentColors": [
+        "#F0F0F0",
+        "#000000",
+        "#C0C0C0",
+        "#A0A0A0",
+        "#873600",
+        "#0060AB"
       ]
     }
   ],
