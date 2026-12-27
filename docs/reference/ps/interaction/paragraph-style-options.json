@@ -3480,7 +3480,14 @@
           ],
           "label": "正常",
           "en": "Normal",
-          "selected": true
+          "selected": true,
+          "background": "#0078D4",
+          "highlightRect": [
+            0.67,
+            0.67,
+            113.33,
+            16.0
+          ]
         },
         {
           "kind": "ListItem",
@@ -3492,7 +3499,8 @@
           ],
           "label": "全部大写字母",
           "en": "All Caps",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -3504,7 +3512,8 @@
           ],
           "label": "小型大写字母",
           "en": "Small Caps",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         }
       ],
       "ink": [
@@ -3568,7 +3577,14 @@
           ],
           "label": "正常",
           "en": "Normal",
-          "selected": true
+          "selected": true,
+          "background": "#0078D4",
+          "highlightRect": [
+            0.67,
+            0.67,
+            112.67,
+            16.0
+          ]
         },
         {
           "kind": "ListItem",
@@ -3580,7 +3596,8 @@
           ],
           "label": "上标",
           "en": "Superscript",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -3592,7 +3609,8 @@
           ],
           "label": "下标",
           "en": "Subscript",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         }
       ],
       "ink": [
@@ -3657,7 +3675,8 @@
           "label": "多个",
           "en": "Multiple",
           "selected": false,
-          "dimmed": true
+          "dimmed": true,
+          "background": "#FFFFFF"
         },
         {
           "kind": "Separator",
@@ -3666,7 +3685,8 @@
             18.0,
             220.67,
             17.33
-          ]
+          ],
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -3678,7 +3698,8 @@
           ],
           "label": "阿拉伯语",
           "en": "Arabic",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -3690,7 +3711,8 @@
           ],
           "label": "埃纳德语",
           "en": "Kannada",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -3702,7 +3724,8 @@
           ],
           "label": "爱沙尼亚语",
           "en": "Estonian",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -3714,7 +3737,8 @@
           ],
           "label": "奥里亚语",
           "en": "Odia",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -3726,7 +3750,8 @@
           ],
           "label": "保加利亚语",
           "en": "Bulgarian",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -3738,7 +3763,8 @@
           ],
           "label": "波兰语",
           "en": "Polish",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -3751,7 +3777,8 @@
           "label": "波斯语",
           "en": "Persian",
           "selected": false,
-          "note": "括号内数字字形没看清"
+          "note": "括号内数字字形没看清",
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -3763,7 +3790,8 @@
           ],
           "label": "朝鲜语",
           "en": "Korean",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -3775,7 +3803,8 @@
           ],
           "label": "丹麦语",
           "en": "Danish",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -3787,7 +3816,8 @@
           ],
           "label": "德语: 1996 年改革后的规则",
           "en": "German 1996 reform",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -3799,7 +3829,8 @@
           ],
           "label": "德语: 2006 年改革后的规则",
           "en": "German 2006 reform",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -3811,7 +3842,8 @@
           ],
           "label": "德语: 旧规则",
           "en": "German traditional",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -3823,7 +3855,8 @@
           ],
           "label": "德语: 瑞士",
           "en": "Swiss German",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -3835,7 +3868,8 @@
           ],
           "label": "德语: 瑞士 2006 年改革后的规则",
           "en": "Swiss German 2006 reform",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -3847,7 +3881,8 @@
           ],
           "label": "俄语",
           "en": "Russian",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -3859,7 +3894,8 @@
           ],
           "label": "法语",
           "en": "French",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -3871,7 +3907,8 @@
           ],
           "label": "法语: 加拿大",
           "en": "Canadian French",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -3883,7 +3920,8 @@
           ],
           "label": "芬兰语",
           "en": "Finnish",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -3895,7 +3933,8 @@
           ],
           "label": "高棉语",
           "en": "Khmer",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -3907,7 +3946,8 @@
           ],
           "label": "古吉拉特语",
           "en": "Gujarati",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -3919,7 +3959,8 @@
           ],
           "label": "荷兰语: 2005 年改革后的规则",
           "en": "Dutch 2005 reform",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -3931,7 +3972,8 @@
           ],
           "label": "荷兰语: 旧规则",
           "en": "Dutch traditional",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -3943,7 +3985,8 @@
           ],
           "label": "加泰罗尼亚语",
           "en": "Catalan",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -3955,7 +3998,8 @@
           ],
           "label": "捷克语",
           "en": "Czech",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -3967,7 +4011,8 @@
           ],
           "label": "克罗地亚语",
           "en": "Croatian",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -3979,7 +4024,8 @@
           ],
           "label": "拉脱维亚语",
           "en": "Latvian",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -3991,7 +4037,8 @@
           ],
           "label": "老挝语",
           "en": "Lao",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -4003,7 +4050,8 @@
           ],
           "label": "立陶宛语",
           "en": "Lithuanian",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -4015,7 +4063,8 @@
           ],
           "label": "罗马尼亚语",
           "en": "Romanian",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -4027,7 +4076,8 @@
           ],
           "label": "马拉地语",
           "en": "Marathi",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -4039,7 +4089,8 @@
           ],
           "label": "马拉雅拉姆语",
           "en": "Malayalam",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -4051,7 +4102,14 @@
           ],
           "label": "美国英语",
           "en": "English USA",
-          "selected": true
+          "selected": true,
+          "background": "#0078D4",
+          "highlightRect": [
+            0.67,
+            572.67,
+            220.67,
+            18.0
+          ]
         },
         {
           "kind": "ListItem",
@@ -4063,7 +4121,8 @@
           ],
           "label": "孟加拉语: 印度",
           "en": "Bengali India",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -4075,7 +4134,8 @@
           ],
           "label": "缅甸语",
           "en": "Burmese",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -4087,7 +4147,8 @@
           ],
           "label": "挪威语: 博克马尔",
           "en": "Norwegian Bokmål",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -4099,7 +4160,8 @@
           ],
           "label": "挪威语: 尼诺斯克",
           "en": "Norwegian Nynorsk",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -4111,7 +4173,8 @@
           ],
           "label": "旁遮普语",
           "en": "Punjabi",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -4123,7 +4186,8 @@
           ],
           "label": "葡萄牙语",
           "en": "Portuguese",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -4135,7 +4199,8 @@
           ],
           "label": "葡萄牙语: 巴西",
           "en": "Brazilian Portuguese",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -4147,7 +4212,8 @@
           ],
           "label": "日本语",
           "en": "Japanese",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -4159,7 +4225,8 @@
           ],
           "label": "瑞典语",
           "en": "Swedish",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -4171,7 +4238,8 @@
           ],
           "label": "僧伽罗语",
           "en": "Sinhala",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -4183,7 +4251,8 @@
           ],
           "label": "斯洛伐克语",
           "en": "Slovak",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -4195,7 +4264,8 @@
           ],
           "label": "斯洛文尼亚语",
           "en": "Slovenian",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -4207,7 +4277,8 @@
           ],
           "label": "泰卢固语",
           "en": "Telugu",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -4219,7 +4290,8 @@
           ],
           "label": "泰米尔语",
           "en": "Tamil",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -4231,7 +4303,8 @@
           ],
           "label": "泰语",
           "en": "Thai",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -4243,7 +4316,8 @@
           ],
           "label": "土耳其语",
           "en": "Turkish",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -4255,7 +4329,8 @@
           ],
           "label": "乌克兰语",
           "en": "Ukrainian",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -4267,7 +4342,8 @@
           ],
           "label": "西班牙语",
           "en": "Spanish",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -4279,7 +4355,8 @@
           ],
           "label": "希伯来语",
           "en": "Hebrew",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -4291,7 +4368,8 @@
           ],
           "label": "希腊语",
           "en": "Greek",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -4303,7 +4381,8 @@
           ],
           "label": "匈牙利语",
           "en": "Hungarian",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -4315,7 +4394,8 @@
           ],
           "label": "意大利语",
           "en": "Italian",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -4327,7 +4407,8 @@
           ],
           "label": "印地语",
           "en": "Hindi",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -4339,7 +4420,8 @@
           ],
           "label": "印度尼西亚语",
           "en": "Indonesian",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -4351,7 +4433,8 @@
           ],
           "label": "英国英语",
           "en": "English UK",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -4363,7 +4446,8 @@
           ],
           "label": "英语: 加拿大",
           "en": "Canadian English",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -4375,7 +4459,8 @@
           ],
           "label": "越南语",
           "en": "Vietnamese",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         }
       ],
       "ink": [
@@ -4466,7 +4551,7 @@
             0.67,
             156.67,
             220.67,
-            16.0
+            17.33
           ]
         },
         {
@@ -4688,10 +4773,10 @@
         {
           "index": 34,
           "rect": [
-            0.67,
-            590.0,
-            220.67,
-            14.0
+            4.67,
+            592.67,
+            80.0,
+            11.33
           ]
         },
         {
@@ -4961,7 +5046,14 @@
           ],
           "label": "左",
           "en": "Left",
-          "selected": true
+          "selected": true,
+          "background": "#0078D4",
+          "highlightRect": [
+            0.67,
+            0.67,
+            82.0,
+            16.0
+          ]
         },
         {
           "kind": "ListItem",
@@ -4973,7 +5065,8 @@
           ],
           "label": "居中",
           "en": "Center",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -4985,7 +5078,8 @@
           ],
           "label": "右",
           "en": "Right",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -4997,7 +5091,8 @@
           ],
           "label": "左对齐",
           "en": "Justify Last Left",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -5009,7 +5104,8 @@
           ],
           "label": "居中对齐",
           "en": "Justify Last Centered",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -5021,7 +5117,8 @@
           ],
           "label": "右对齐",
           "en": "Justify Last Right",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -5033,7 +5130,8 @@
           ],
           "label": "两端对齐",
           "en": "Justify All",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         }
       ],
       "ink": [
@@ -5133,7 +5231,14 @@
           ],
           "label": "Adobe 单行书写器",
           "en": "Adobe Single-line Composer",
-          "selected": true
+          "selected": true,
+          "background": "#0078D4",
+          "highlightRect": [
+            0.67,
+            0.67,
+            134.0,
+            16.0
+          ]
         },
         {
           "kind": "ListItem",
@@ -5145,7 +5250,8 @@
           ],
           "label": "Adobe 多行书写器",
           "en": "Adobe Every-line Composer",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         }
       ],
       "ink": [
