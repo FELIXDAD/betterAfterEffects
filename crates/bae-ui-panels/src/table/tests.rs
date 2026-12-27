@@ -299,14 +299,14 @@ impl Seen {
         }
     }
 
-    fn frame(&mut self, events: Vec<Event>, draw: Drawn<'_>) -> Vec<Invocation> {
+    fn frame(&mut self, mut events: Vec<Event>, draw: Drawn<'_>) -> Vec<Invocation> {
+        events.insert(0, Event::ModifiersChanged(self.keys));
         let mut requests = PanelRequests::default();
         let id = PanelId::new("test");
         self.time += 0.05;
         let raw = RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(700.0, 900.0))),
             time: Some(self.time),
-            modifiers: self.keys,
             events,
             ..Default::default()
         };
