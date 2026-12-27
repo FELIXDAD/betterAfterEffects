@@ -6,7 +6,7 @@
     "locale": "zh_CN",
     "date": "2026-12-27"
   },
-  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。英文为对照译名。初始读数对应本次截图。横线表示无独立读数或没看清。",
   "cases": [
     {
       "id": "PS-PREFERENCESGENERAL-001",
@@ -53,7 +53,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Search"
         },
         {
           "kind": "Static",
@@ -69,7 +70,8 @@
             "face": "Tahoma",
             "lfHeight": -12,
             "px": 8.0
-          }
+          },
+          "en": "Color Picker"
         },
         {
           "kind": "ComboBox",
@@ -80,7 +82,9 @@
             219.33,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Adobe",
+          "display": "Adobe"
         },
         {
           "kind": "Static",
@@ -96,7 +100,8 @@
             "face": "Tahoma",
             "lfHeight": -12,
             "px": 8.0
-          }
+          },
+          "en": "HUD Color Picker"
         },
         {
           "kind": "ComboBox",
@@ -107,7 +112,9 @@
             219.33,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Hue Strip (Small)",
+          "display": "色相条（小）"
         },
         {
           "kind": "Static",
@@ -123,7 +130,8 @@
             "face": "Tahoma",
             "lfHeight": -12,
             "px": 8.0
-          }
+          },
+          "en": "Image Interpolation"
         },
         {
           "kind": "ComboBox",
@@ -134,7 +142,9 @@
             219.33,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Bicubic Automatic",
+          "display": "两次立方（自动）"
         },
         {
           "kind": "Button",
@@ -151,7 +161,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Auto-Update Documents"
         },
         {
           "kind": "Button",
@@ -168,7 +179,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Auto Show Home Screen"
         },
         {
           "kind": "Button",
@@ -185,7 +197,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Legacy New Document Interface"
         },
         {
           "kind": "Button",
@@ -202,7 +215,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Skip Transform on Place"
         },
         {
           "kind": "Button",
@@ -219,7 +233,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Use Legacy Free Transform"
         },
         {
           "kind": "Button",
@@ -236,7 +251,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Beep When Done"
         },
         {
           "kind": "Button",
@@ -253,7 +269,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Export Clipboard"
         },
         {
           "kind": "Button",
@@ -270,7 +287,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Resize Image During Place"
         },
         {
           "kind": "Button",
@@ -287,7 +305,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "Create Smart Objects When Placing"
         },
         {
           "kind": "Button",
@@ -304,7 +323,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Create New Layer When Brushing"
         },
         {
           "kind": "Button",
@@ -320,7 +340,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Reset All Warning Dialogs"
         },
         {
           "kind": "Button",
@@ -336,7 +357,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Reset Preferences on Quit"
         },
         {
           "kind": "Button",
@@ -352,7 +374,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -368,7 +391,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -384,7 +408,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Previous"
         },
         {
           "kind": "Button",
@@ -400,7 +425,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Next"
         }
       ],
       "frequentColors": [
@@ -417,7 +443,8 @@
       "fields": [
         {
           "label": "搜索",
-          "display": null
+          "display": null,
+          "en": "Search"
         }
       ],
       "styleResizable": false,

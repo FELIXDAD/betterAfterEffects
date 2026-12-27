@@ -6,7 +6,7 @@
     "locale": "zh_CN",
     "date": "2026-12-27"
   },
-  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。英文为对照译名。初始读数对应本次截图。横线表示无独立读数或没看清。",
   "cases": [
     {
       "id": "PS-PREFERENCESUNITSRULERS-001",
@@ -53,7 +53,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Search"
         },
         {
           "kind": "Static",
@@ -69,7 +70,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Rulers"
         },
         {
           "kind": "ComboBox",
@@ -80,7 +82,9 @@
             68.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Pixels",
+          "display": "像素"
         },
         {
           "kind": "Static",
@@ -96,7 +100,8 @@
             "face": "Tahoma",
             "lfHeight": -12,
             "px": 8.0
-          }
+          },
+          "en": "Type"
         },
         {
           "kind": "ComboBox",
@@ -107,7 +112,9 @@
             68.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Points",
+          "display": "点"
         },
         {
           "kind": "Static",
@@ -123,7 +130,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Width"
         },
         {
           "kind": "Edit",
@@ -139,7 +147,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Column Width",
+          "display": "180",
+          "unit": "pt"
         },
         {
           "kind": "ComboBox",
@@ -150,7 +161,9 @@
             56.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Points",
+          "display": "点"
         },
         {
           "kind": "Static",
@@ -166,7 +179,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Gutter"
         },
         {
           "kind": "Edit",
@@ -182,7 +196,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Gutter",
+          "display": "12",
+          "unit": "pt"
         },
         {
           "kind": "ComboBox",
@@ -193,7 +210,9 @@
             56.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Points",
+          "display": "点"
         },
         {
           "kind": "Static",
@@ -209,7 +228,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Print Resolution"
         },
         {
           "kind": "Edit",
@@ -225,7 +245,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Print Resolution",
+          "display": "300",
+          "unit": "ppi"
         },
         {
           "kind": "ComboBox",
@@ -236,7 +259,9 @@
             88.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Pixels/Inch",
+          "display": "像素/英寸"
         },
         {
           "kind": "Static",
@@ -252,7 +277,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Screen Resolution"
         },
         {
           "kind": "Edit",
@@ -268,7 +294,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Screen Resolution",
+          "display": "72",
+          "unit": "ppi"
         },
         {
           "kind": "ComboBox",
@@ -279,7 +308,9 @@
             88.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Pixels/Inch",
+          "display": "像素/英寸"
         },
         {
           "kind": "Button",
@@ -296,7 +327,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": true
+          "checked": true,
+          "en": "PostScript"
         },
         {
           "kind": "Button",
@@ -313,7 +345,8 @@
             "lfHeight": -18,
             "px": 12.0
           },
-          "checked": false
+          "checked": false,
+          "en": "Traditional"
         },
         {
           "kind": "Button",
@@ -329,7 +362,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -345,7 +379,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -361,7 +396,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Previous"
         },
         {
           "kind": "Button",
@@ -377,7 +413,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Next"
         }
       ],
       "frequentColors": [
@@ -394,23 +431,32 @@
       "fields": [
         {
           "label": "搜索",
-          "display": null
+          "display": null,
+          "en": "Search"
         },
         {
           "label": "打印分辨率",
-          "display": "300"
+          "display": "300",
+          "en": "Print Resolution",
+          "unit": "ppi"
         },
         {
           "label": "屏幕分辨率",
-          "display": "72"
+          "display": "72",
+          "en": "Screen Resolution",
+          "unit": "ppi"
         },
         {
           "label": "列宽",
-          "display": "180"
+          "display": "180",
+          "en": "Column Width",
+          "unit": "pt"
         },
         {
           "label": "装订线",
-          "display": "12"
+          "display": "12",
+          "en": "Gutter",
+          "unit": "pt"
         }
       ],
       "styleResizable": false,
