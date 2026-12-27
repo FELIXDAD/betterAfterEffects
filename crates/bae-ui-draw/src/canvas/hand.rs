@@ -1527,3 +1527,64 @@ fn the_lasso_takes_what_it_is_around() {
     let both = ring(455.0, 365.0, 707.0, 514.0);
     assert_eq!(around(&mut hand, &both, NONE), is("E F", 8, 0));
 }
+
+/// The eraser, the knife, the path eraser and the smooth tool over A.
+#[test]
+fn paths_are_changed_along_a_line() {
+    let mut hand = hand(Tool::Eraser);
+    let wide = |hand: &Hand| {
+        let view = hand.desk.stage.prim(&hand.named("A")).unwrap();
+        let outline = shape::outline(&view).unwrap();
+        let all = &outline.contours;
+        (all.len(), all[0].closed, all[0].anchors.len())
+    };
+    // Down through A: what is selected afterwards is what was, nothing.
+    hand.drag([260.0, 100.0], [260.0, 300.0], NONE);
+    hand.frame(Vec::new());
+    assert_eq!((hand.count(), hand.selected()), (10, String::new()));
+    hand.desk.undo();
+    assert_eq!((hand.count(), wide(&hand)), (9, (1, true, 4)));
+    // Only what is selected; locked and hidden ones never.
+    let b = hand.named("B");
+    hand.desk.state.lock().select(vec![b]);
+    hand.drag([260.0, 100.0], [260.0, 300.0], NONE);
+    assert_eq!(hand.count(), 9);
+    hand.desk.state.lock().select(Vec::new());
+    hand.drag([980.0, 100.0], [980.0, 500.0], NONE);
+    assert_eq!(hand.count(), 9);
+    // With Alt a rectangle; a click makes a hole as wide as the keys say.
+    hand.drag([170.0, 130.0], [260.0, 250.0], ALT);
+    let left = |hand: &Hand| hand.of("A").iter().map(|at| at[0]).fold(f64::MAX, f64::min);
+    assert!((left(&hand) - 260.0).abs() < 1e-6, "{:?}", hand.of("A"));
+    hand.desk.undo();
+    hand.key(Key::CloseBracket, NONE);
+    let size = hand
+        .desk
+        .state
+        .lock()
+        .tool_options
+        .number("ai.tool.eraser", "size", 10.0);
+    assert_eq!(size, 11.0);
+    hand.click([260.0, 190.0], NONE);
+    assert_eq!(wide(&hand), (2, true, 4));
+    hand.desk.undo();
+    // The knife; the pieces are selected.
+    hand.desk.state.lock().tool = Tool::Knife;
+    hand.drag([260.0, 100.0], [270.0, 300.0], ALT);
+    hand.frame(Vec::new());
+    assert_eq!((hand.count(), hand.selected()), (10, "A A".into()));
+    hand.desk.undo();
+    hand.drag([260.0, 100.0], [260.0, 200.0], ALT);
+    assert_eq!(hand.count(), 9);
+    // Along the top edge of what is selected.
+    hand.desk.state.lock().tool = Tool::PathEraser;
+    let a = hand.named("A");
+    hand.desk.state.lock().select(vec![a]);
+    hand.drag([200.0, 140.0], [320.0, 141.0], NONE);
+    assert_eq!(wide(&hand), (1, false, 6));
+    hand.desk.undo();
+    hand.desk.state.lock().tool = Tool::Smooth;
+    hand.drag([330.0, 142.0], [340.0, 142.0], NONE);
+    let (contours, closed, _) = wide(&hand);
+    assert!(contours == 1 && closed && hand.of("A") != [[180.0, 140.0]; 4]);
+}

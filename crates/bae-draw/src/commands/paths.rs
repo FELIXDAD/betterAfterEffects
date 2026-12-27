@@ -14,7 +14,7 @@ use serde::Deserialize;
 const MEET: f64 = 1e-3;
 
 /// The paths in `objects`, of groups and layers all in them, topmost first, each once.
-fn paths_of(stage: &Stage, objects: &[PrimPath]) -> Result<Vec<PrimPath>, CommandError> {
+pub(super) fn paths_of(stage: &Stage, objects: &[PrimPath]) -> Result<Vec<PrimPath>, CommandError> {
     let mut out = Vec::new();
     let mut open = objects.to_vec();
     while let Some(art) = open.pop() {
@@ -59,7 +59,7 @@ fn turned(contour: &Contour) -> Contour {
 }
 
 /// `to` does it to all of it.
-fn moved(contour: &Contour, to: Affine) -> Contour {
+pub(super) fn moved(contour: &Contour, to: Affine) -> Contour {
     let [a, b, c, d, ..] = to.as_coeffs();
     let way = |[x, y]: [f64; 2]| [a * x + c * y, b * x + d * y];
     let one = |anchor: &Anchor| {

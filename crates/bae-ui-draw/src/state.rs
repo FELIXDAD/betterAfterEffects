@@ -95,6 +95,7 @@ pub struct DrawState {
     pub last_effect: Option<bae_draw::effects::Set>,
     /// What the magic wand looks for, and where it was pressed.
     pub wand: crate::canvas::wand::Likeness,
+    pub tool_options: crate::tool_options::ToolOptions,
     pub wand_from: Option<egui::Pos2>,
     /// The canvas is to show this one in its middle.
     pub go_to: Option<PrimPath>,
@@ -188,6 +189,7 @@ impl Default for DrawState {
             asked_about: Vec::new(),
             last_effect: None,
             wand: Default::default(),
+            tool_options: Default::default(),
             wand_from: None,
             go_to: None,
             edited: None,

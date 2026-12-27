@@ -152,7 +152,11 @@ impl DialogSide for Dialogs {
     fn knows(&self, command: &str) -> bool {
         let known = TRANSFORMS.iter().chain(documents::COMMANDS);
         let known = known.chain(swatches::COMMANDS);
-        let known = known.chain([&crate::export::RUN, &crate::screens::RUN]);
+        let known = known.chain([
+            &crate::export::RUN,
+            &crate::screens::RUN,
+            &crate::tool_options::RUN,
+        ]);
         known.into_iter().any(|c| *c == command) || self.commands.contains(command)
     }
 
@@ -161,6 +165,7 @@ impl DialogSide for Dialogs {
             && !swatches::is_missing(window.id, control.id)
             && !crate::effects::is_missing(window.id, control.id)
             && !crate::screens::is_missing(window.id, control.id)
+            && !crate::tool_options::is_missing(window, control.id)
     }
 
     fn opens(&self, cx: &PanelContext<'_>, window: &Window, values: &mut Values) {
@@ -170,6 +175,7 @@ impl DialogSide for Dialogs {
         crate::tidy::opens(cx, window, values);
         crate::effects::opens(cx, window, values);
         crate::screens::opens(cx, window, values);
+        crate::tool_options::opens(cx, window, values);
     }
 
     fn takes(&self, button: &Part) -> bool {
@@ -187,7 +193,9 @@ impl DialogSide for Dialogs {
         part: &Part,
         values: &mut Values,
     ) -> bool {
-        swatches::own(ui, part, values) || crate::screens::own(ui, cx, part, values)
+        swatches::own(ui, part, values)
+            || crate::screens::own(ui, cx, part, values)
+            || crate::tool_options::own(ui, part, values)
     }
 
     fn changed(&self, _: &PanelContext<'_>, _: &Window, control: &Part, values: &mut Values) {
@@ -210,6 +218,9 @@ impl DialogSide for Dialogs {
         }
         if command == crate::export::RUN {
             return crate::export::runs(window.id, &values);
+        }
+        if command == crate::tool_options::RUN {
+            return crate::tool_options::runs(window.id, values);
         }
         if command == crate::screens::RUN {
             return crate::screens::runs(cx, window.id, &values);
