@@ -78,12 +78,19 @@ pub(crate) struct Chosen {
     pub does: Option<Invocation>,
 }
 
-/// The dialog a line opens: what the menu bar's line of the same name does.
-fn opens(line: &str) -> Option<&'static str> {
-    let menus = tables().get(menu_bar().id)?;
-    let window = menus.part(line)?.runs.opens?;
-    let is = |w: &table::Window| w.place == Place::Dialog;
-    tables().get(window).filter(|w| is(w)).map(|w| w.id)
+/// What a line does of itself, or the menu bar's line of the same name: a dialog it opens, an
+/// action all programs have.
+fn does(line: &Part) -> Option<Invocation> {
+    let menus = tables().get(menu_bar().id);
+    let other = menus.and_then(|m| m.part(line.id)).map(|l| l.runs);
+    [Some(line.runs), other]
+        .into_iter()
+        .flatten()
+        .find_map(|runs| {
+            let window = runs.opens.and_then(|id| tables().get(id));
+            let dialog = window.filter(|w| w.place == Place::Dialog).map(|w| w.id);
+            dialog.or(runs.action).map(Invocation::new)
+        })
 }
 
 impl Side for Lines<'_> {
@@ -91,7 +98,7 @@ impl Side for Lines<'_> {
         let now = match ((self.own)(line.id), self.habits.line(line.id)) {
             (Some(now), _) => now,
             (_, Some((id, json))) => (self.state)(id, &params(json)),
-            _ if opens(line.id).is_some() => State::default(),
+            _ if does(line).is_some() => State::default(),
             _ => return Is::NotDone,
         };
         match now.off {
@@ -105,7 +112,7 @@ impl Side for Lines<'_> {
         let doing = doing.map(|(id, json)| Invocation::with_params(id, params(json)));
         self.chosen = Some(Chosen {
             line: line.id,
-            does: doing.or_else(|| opens(line.id).map(Invocation::new)),
+            does: doing.or_else(|| does(line)),
         });
     }
 }

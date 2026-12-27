@@ -29,6 +29,7 @@ use crate::actions;
 use crate::effects::{Lists, put_effect};
 use crate::session::{EditSession, SharedEdit};
 use crate::timecode;
+use crate::windows::{self, State};
 
 /// Above the rows: whose they are, and the ruler. Below them: the time and the bar.
 const TOP: f32 = 32.0;
@@ -715,6 +716,32 @@ impl Panel for ControlsPanel {
                     let mut params = json!({"keys": keys, "delta": delta});
                     params[bae_model::UNDO_GROUP] = json!(group);
                     cx.invoke_with("key.move", params);
+                }
+            }
+            None => {}
+        }
+    }
+
+    fn menu(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
+        let (habits, some) = {
+            let session = self.session.lock();
+            (session.habits, !session.effects.is_empty())
+        };
+        let own = |line: &str| {
+            (line == "effect_remove").then_some(State {
+                off: !some,
+                on: false,
+            })
+        };
+        let state = |_: &str, _: &serde_json::Value| State::default();
+        let done = windows::menu_with(ui, cx, (habits, "panel_controls"), &state, &own);
+        match done {
+            Some(done) if done.line == "effect_remove" => {
+                self.on_action(&Invocation::new(actions::CLEAR), cx);
+            }
+            Some(done) => {
+                if let Some(does) = done.does {
+                    cx.invoke_with(&does.id, does.params);
                 }
             }
             None => {}
