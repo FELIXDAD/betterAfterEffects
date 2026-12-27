@@ -11,6 +11,7 @@ use bae_blocks::{Blocks, OpenBlocks};
 use bae_color::ColorTransform;
 use bae_gpu::{GpuContext, wgpu};
 use bae_model::document::{Take, photo};
+use bae_model::psd::PixelMask;
 use bae_model::{BlockName, PrimPath, Time};
 use bae_photo::compose::Plan;
 use bae_photo::tiles::SIDE;
@@ -73,6 +74,7 @@ struct Kept {
 struct Key {
     source: PrimPath,
     take: Take,
+    mask: PixelMask,
     color: Arc<FootageColor>,
     level: u32,
 }
@@ -166,22 +168,25 @@ struct Square {
 impl Picture {
     fn of(of: &PhotoRef, hash: u64, blocks: Option<Blocks>, shared: Arc<Shared>) -> Self {
         let (stage, source) = (&*of.of.stage, &of.of.source);
-        let shown = photo(stage, source);
-        let plan = shown.as_ref().and_then(|shown| match &shown.layer {
-            Some(layer) => Plan::of_layer(stage, &shown.photo, layer, of.take),
+        let canvas = photo(stage, source);
+        let plan = canvas.as_ref().and_then(|shown| match &shown.layer {
+            Some(layer) => Plan::of_layer(stage, &shown.photo, layer, of.take, of.mask),
             None => Plan::of(stage, &shown.photo),
         });
-        let (origin, size) = shown.map_or(([0; 2], [0; 2]), |s| (s.origin, s.size));
-        let bounds = match (&plan, of.take) {
-            (None, _) => IRect::from_size(0, 0),
-            (Some(_), Take::Look) => IRect::from_size(size[0], size[1]),
-            (Some(plan), Take::Content) => match plan.bounds() {
-                Some([from, to]) => {
-                    IRect::new(from[0], from[1], to[0], to[1]).offset(-origin[0], -origin[1])
-                }
-                None => IRect::from_size(0, 0),
-            },
+        let (origin, size) = (of.origin, of.size);
+        let seen = match (&plan, canvas) {
+            (Some(plan), Some(shown)) if shown.layer.is_some() && of.take == Take::Content => {
+                plan.bounds()
+            }
+            (Some(_), Some(shown)) => {
+                let to = |i: usize| shown.origin[i].saturating_add_unsigned(shown.size[i]);
+                Some([shown.origin, [to(0), to(1)]])
+            }
+            _ => None,
         };
+        let bounds = seen.map_or(IRect::from_size(0, 0), |[from, to]| {
+            IRect::new(from[0], from[1], to[0], to[1]).offset(-origin[0], -origin[1])
+        });
         Picture {
             hash,
             plan,
@@ -192,6 +197,7 @@ impl Picture {
             key: Key {
                 source: source.clone(),
                 take: of.take,
+                mask: of.mask,
                 color: of.color.clone(),
                 level: 0,
             },

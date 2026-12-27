@@ -138,6 +138,9 @@ const fn string(n: &'static str) -> AttrDef {
 const fn vec2(n: &'static str, v: [f64; 2]) -> AttrDef {
     AttrDef::new(n, ValueType::Vec2, DefaultValue::Vec2(v), true)
 }
+const fn no_vec2(n: &'static str) -> AttrDef {
+    AttrDef::new(n, ValueType::Vec2, DefaultValue::None, false)
+}
 const fn vec3(n: &'static str, v: [f64; 3]) -> AttrDef {
     AttrDef::new(n, ValueType::Vec3, DefaultValue::Vec3(v), true)
 }
@@ -368,8 +371,14 @@ const LAYER_TRANSFORM: &[AttrDef] = &[
     vec3("transform:point_of_interest", [0.0, 0.0, 0.0]).kinds(&["camera", "light"]),
 ];
 
-const TAKE: AttrDef = choice(crate::document::TAKE, "look", crate::document::TAKES)
-    .doc("Of a layer of a photo document: as it is seen there, or its pixels (with its mask) alone.");
+const TAKE: AttrDef = choice(crate::document::TAKE, "look", crate::document::TAKES).doc(
+    "Of a layer of a photo document: as it is seen there, or its pixels (with its mask) alone.",
+);
+
+const PHOTO_CORNER: AttrDef = no_vec2(crate::document::CORNER)
+    .doc("Of a photo document or a layer of one: where the corner is in it; none: the canvas's.");
+const PHOTO_SIZE: AttrDef =
+    no_vec2(crate::document::SIZE).doc("The size there; none: the canvas's.");
 
 const LAYER: &[AttrDef] = &[
     string("name").doc("Display name (may repeat or contain any character)."),
@@ -377,6 +386,8 @@ const LAYER: &[AttrDef] = &[
     prim_ref("source").doc("Comp (pre-comp) or Asset (footage, solid) providing the pixels/audio; or a drawing, artboard or art layer; or a photo document, or a layer of one."),
     prim_ref(crate::document::BOARD).doc("Of a drawing or an art layer: which artboard; none: the first."),
     TAKE,
+    PHOTO_CORNER,
+    PHOTO_SIZE,
     int("label", 1),
     string("comment"),
     time("start_time", 0).doc("Comp time of layer time 0."),
@@ -1479,6 +1490,8 @@ pub static SCHEMAS: &[PrimSchema] = &[
             prim_ref("source").doc("An asset, a comp, a sequence, a storyboard panel, or a drawing, artboard or art layer, or a photo document or a layer of one."),
             prim_ref(crate::document::BOARD).doc("Of a drawing or an art layer: which artboard; none: the first."),
             TAKE,
+            PHOTO_CORNER,
+            PHOTO_SIZE,
             time("anchor", 0).doc("Sequence time."),
             time("anchor_source", 0).doc("The source time shown at the anchor; may be negative."),
             time("head", 0).doc("From the anchor to where the clip begins."),

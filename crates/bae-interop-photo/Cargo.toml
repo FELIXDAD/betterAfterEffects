@@ -12,7 +12,7 @@ publish.workspace = true
 [features]
 default = []
 # Photo documents drawn for bae-render (`render::PhotoProvider`).
-render = ["dep:bae-color", "dep:bae-gpu", "dep:bae-render", "dep:bytemuck", "dep:half", "dep:parking_lot", "dep:rustc-hash"]
+render = ["dep:bae-color", "dep:bae-gpu", "dep:bae-render", "dep:bytemuck", "dep:half", "dep:parking_lot"]
 
 [dependencies]
 bae-app.workspace = true
@@ -21,6 +21,7 @@ bae-model.workspace = true
 bae-photo.workspace = true
 rayon.workspace = true
 rust-motion-psd.workspace = true
+rustc-hash.workspace = true
 schemars.workspace = true
 serde.workspace = true
 tracing.workspace = true
@@ -31,11 +32,12 @@ bae-render = { workspace = true, optional = true }
 bytemuck = { workspace = true, optional = true }
 half = { workspace = true, optional = true }
 parking_lot = { workspace = true, optional = true }
-rustc-hash = { workspace = true, optional = true }
 
 [dev-dependencies]
 # Tests always run with the `render` feature.
 bae-interop-photo = { path = ".", features = ["render"] }
+bae-interop-psd.workspace = true
+bae-motion.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 

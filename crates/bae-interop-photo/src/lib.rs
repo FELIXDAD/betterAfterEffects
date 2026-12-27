@@ -8,6 +8,7 @@
 
 pub mod command;
 pub mod file;
+pub mod original;
 #[cfg(feature = "render")]
 pub mod render;
 pub mod stage;

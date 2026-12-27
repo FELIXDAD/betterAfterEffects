@@ -17,6 +17,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::file::Written;
+use crate::original::EditOriginal;
 use crate::{Doc, Note, What, file, stage};
 
 /// What the store calls the kind of file.
@@ -26,10 +27,11 @@ pub fn register_commands(
     to: &mut CommandRegistry,
     blocks: &OpenBlocks,
 ) -> Result<(), CommandError> {
-    to.register(OpenPhoto(blocks.clone()))
+    to.register(OpenPhoto(blocks.clone()))?;
+    to.register(EditOriginal(blocks.clone()))
 }
 
-/// Publishes `photo.open` to the app. (After `bae_photo::PhotoModule`, whose store it uses.)
+/// Publishes the commands to the app. (After `bae_photo::PhotoModule`, whose store it uses.)
 #[derive(Debug, Default)]
 pub struct PhotoFilesModule;
 
@@ -41,10 +43,12 @@ impl AppModule for PhotoFilesModule {
     fn build(&self, app: &mut AppBuilder) {
         let blocks = app.resource::<OpenBlocks>().cloned().unwrap_or_default();
         let mut own = CommandRegistry::new();
-        register_commands(&mut own, &blocks).expect("it is one");
-        let command = own.get(OpenPhoto::ID).expect("just registered").clone();
-        let done = app.register_arc::<dyn DynCommand>(OpenPhoto::ID, command);
-        debug_assert!(done.is_ok(), "{done:?}");
+        register_commands(&mut own, &blocks).expect("their ids are different");
+        for id in [OpenPhoto::ID, EditOriginal::ID] {
+            let command = own.get(id).expect("just registered").clone();
+            let done = app.register_arc::<dyn DynCommand>(id, command);
+            debug_assert!(done.is_ok(), "{done:?}");
+        }
     }
 }
 
@@ -163,6 +167,26 @@ pub fn read_ahead(opened: Opened) -> u64 {
     number
 }
 
+/// The file, or what was read of it by then.
+pub(crate) fn opened(
+    read: Option<u64>,
+    file: &str,
+    blocks: &OpenBlocks,
+) -> Result<Opened, CommandError> {
+    let ready = read.and_then(|n| READ.lock().unwrap_or_else(|e| e.into_inner()).remove(&n));
+    if let Some(opened) = ready {
+        return Ok(opened);
+    }
+    let blocks = (blocks.get()).ok_or_else(|| fail("there is no place for pixels"))?;
+    open_file(Path::new(file), &blocks, &mut |_, _| true).map_err(fail)
+}
+
+/// What a document of `file` is called.
+pub(crate) fn name_of(file: &str) -> String {
+    let name = Path::new(file).file_stem().unwrap_or_default();
+    name.to_string_lossy().into_owned()
+}
+
 pub struct OpenPhoto(pub OpenBlocks);
 
 #[derive(Deserialize, JsonSchema)]
@@ -201,27 +225,9 @@ impl Command for OpenPhoto {
     const DESCRIPTION: &'static str = "Open a Photoshop file (.psd, .psb) as a photo document: layers, groups, masks and blending can be changed. Returns the document and what is only shown as the file has it (texts, shapes, smart objects) or not shown yet (styles, adjustments); all of that is kept and written back.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<OpenedOutput, CommandError> {
-        let ready = p
-            .read
-            .and_then(|n| READ.lock().unwrap_or_else(|e| e.into_inner()).remove(&n));
-        let path = Path::new(&p.file);
-        let opened = match ready {
-            Some(opened) => opened,
-            None => {
-                let blocks = self
-                    .0
-                    .get()
-                    .ok_or_else(|| fail("there is no place for pixels"))?;
-                open_file(path, &blocks, &mut |_, _| true).map_err(fail)?
-            }
-        };
-        let own = || {
-            path.file_stem()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned()
-        };
-        let name = p.name.filter(|n| !n.trim().is_empty()).unwrap_or_else(own);
+        let opened = opened(p.read, &p.file, &self.0)?;
+        let name = p.name.filter(|n| !n.trim().is_empty());
+        let name = name.unwrap_or_else(|| name_of(&p.file));
         let made = stage::put(tx, &opened.doc, &name, Some(&opened.of))?;
         let kept = opened.notes.into_iter().filter_map(|note| {
             let (what, seen) = match note.what {

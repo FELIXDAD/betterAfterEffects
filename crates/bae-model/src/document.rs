@@ -82,6 +82,12 @@ impl Take {
     }
 }
 
+/// Of who shows a photo document or a layer of it: where its own corner is in the document, and
+/// how large it is (none: the canvas). A layer that was imported at its own size has effects, masks
+/// and an anchor point which count from there.
+pub const CORNER: &str = "photo:corner";
+pub const SIZE: &str = "photo:size";
+
 /// The largest canvas of a photo document, either way (Photoshop's).
 pub const MAX_CANVAS: u32 = 300_000;
 
@@ -96,6 +102,33 @@ pub struct Photo {
     pub size: [u32; 2],
 }
 
+impl Photo {
+    /// As `who` shows it ([`CORNER`], [`SIZE`]).
+    pub fn seen_by(mut self, who: &PrimView<'_>) -> Self {
+        if let Some(corner) = point(who, CORNER) {
+            self.origin = whole(corner);
+        }
+        if let Some(size) = point(who, SIZE) {
+            self.size = size.map(side);
+        }
+        self
+    }
+}
+
+fn whole(v: [f64; 2]) -> [i32; 2] {
+    match v.iter().all(|v| v.is_finite()) {
+        true => v.map(|v| v.round() as i32),
+        false => [0; 2],
+    }
+}
+
+fn side(v: f64) -> u32 {
+    match v.is_finite() {
+        true => v.clamp(1.0, f64::from(MAX_CANVAS)) as u32,
+        false => 1,
+    }
+}
+
 /// `None`: `source` is something else.
 pub fn photo(stage: &Stage, source: &PrimPath) -> Option<Photo> {
     let view = stage.prim(source)?;
@@ -105,14 +138,6 @@ pub fn photo(stage: &Stage, source: &PrimPath) -> Option<Photo> {
     }
     let photo = (source.self_and_ancestors())
         .find(|p| stage.prim(p).is_some_and(|v| v.is_a(&PrimType::PHOTO)))?;
-    let whole = |v: [f64; 2]| match v.iter().all(|v| v.is_finite()) {
-        true => v.map(|v| v.round() as i32),
-        false => [0; 2],
-    };
-    let side = |v: f64| match v.is_finite() {
-        true => v.clamp(1.0, f64::from(MAX_CANVAS)) as u32,
-        false => 1,
-    };
     let of = stage.prim(&photo)?;
     let number = |attr: &str, or: f64| match of.value(attr) {
         Some(Value::Float(v)) if v.is_finite() => *v,
