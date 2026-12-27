@@ -186,8 +186,7 @@ pub fn hide(stage: &mut Stage) -> Result<(), CommandError> {
         kind == Some(true)
     };
     let own: Vec<PrimPath> = all.iter().filter(is).cloned().collect();
-    let author = AuthorId::new("export").map_err(|e| failed(e.to_string()))?;
-    let done = stage.transact(&author, "Export", |tx| {
+    let done = stage.transact(&AuthorId::system(), "Export", |tx| {
         own.iter()
             .try_for_each(|track| set(tx, track, "enabled", Value::Bool(false)))
     });

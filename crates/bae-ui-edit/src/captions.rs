@@ -151,9 +151,13 @@ pub(crate) fn run(shared: &SharedEdit, cx: &mut PanelContext<'_>, params: &Value
         "merge" => {
             let mut own = chosen(&session, &t);
             // (One alone goes with the next one.)
-            if let ([one], Some(track)) = (&own[..], track) {
-                let next = track.clips().iter();
-                own.extend({ next }.find(|c| c.place.start() >= one.place.end()));
+            let alone = match own[..] {
+                [one] => Some(one.place.end()),
+                _ => None,
+            };
+            if let Some((end, track)) = alone.zip(track) {
+                let next = track.clips().iter().find(|c| c.place.start() >= end);
+                own.extend(next);
             }
             if own.len() < 2 {
                 return cx.notice("Select captions that follow each other.");
