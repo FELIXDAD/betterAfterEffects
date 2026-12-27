@@ -16,7 +16,7 @@
       ],
       "start": "白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板",
       "action": "打开图层复合",
-      "result": "401 × 227 物理像素。折算 267.33 × 151.33 px。只有背景层时，首行表示最后的文档状态，列表下方八个按钮均灰显。",
+      "result": "401 × 227 物理像素。折算 267.33 × 151.33 px。只有背景层时，首行表示最后的文档状态，底栏完整可见八个灰显标记。最左还有一条 1 物理像素宽的残边。",
       "screenshot": "layer-comps.png"
     },
     {
@@ -38,7 +38,7 @@
       ],
       "start": "白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板",
       "action": "向左拖左边缘拉宽，使面板组宽度达到 783 物理像素",
-      "result": "783 × 227 物理像素。折算 522.0 × 151.33 px。",
+      "result": "783 × 227 物理像素。折算 522.0 × 151.33 px。底栏拉宽后显示完整的向左、向右两个三角，共九个标记。",
       "screenshot": "layer-comps-wide.png"
     },
     {
@@ -84,7 +84,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "ScrollBar",
@@ -95,7 +96,8 @@
             16.0,
             94.67
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -127,76 +129,201 @@
       ],
       "footerInk": [
         {
-          "label": "应用",
+          "label": "向左三角",
+          "en": "Left Arrow",
+          "rect": [
+            0.67,
+            132.67,
+            0.67,
+            9.33
+          ],
+          "clipped": true
+        },
+        {
+          "label": "向右三角",
+          "en": "Right Arrow",
           "rect": [
             23.33,
             132.67,
             8.67,
             9.33
-          ]
+          ],
+          "clipped": false
         },
         {
           "label": "可见性",
+          "en": "Visibility",
           "rect": [
             46.0,
             132.0,
             18.67,
             11.33
-          ]
+          ],
+          "clipped": false
         },
         {
           "label": "位置",
+          "en": "Position",
           "rect": [
             77.33,
             131.33,
             16.67,
             12.0
-          ]
+          ],
+          "clipped": false
         },
         {
           "label": "外观",
+          "en": "Appearance",
           "rect": [
             108.0,
             130.67,
             14.67,
             12.67
-          ]
+          ],
+          "clipped": false
         },
         {
           "label": "智能对象",
+          "en": "Smart Objects",
           "rect": [
             136.67,
             131.33,
             15.33,
             12.67
-          ]
+          ],
+          "clipped": false
         },
         {
           "label": "更新",
+          "en": "Update",
           "rect": [
             165.33,
             131.33,
             12.0,
             12.0
-          ]
+          ],
+          "clipped": false
         },
         {
           "label": "新建",
+          "en": "New",
           "rect": [
             198.0,
             131.33,
             10.67,
             12.0
-          ]
+          ],
+          "clipped": false
         },
         {
           "label": "删除",
+          "en": "Delete",
           "rect": [
             227.33,
             131.33,
             10.67,
             12.0
+          ],
+          "clipped": false
+        }
+      ],
+      "ink": [
+        {
+          "label": "图层复合文字",
+          "en": "Layer Comps Tab",
+          "rect": [
+            10.67,
+            7.33,
+            44.0,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "注释文字",
+          "en": "Notes Tab",
+          "rect": [
+            70.67,
+            6.67,
+            22.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            221.33,
+            11.33,
+            9.33,
+            7.33
           ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            240.0,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            250.67,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "状态标记",
+          "en": "State Marker",
+          "rect": [
+            6.67,
+            34.67,
+            12.0,
+            13.33
+          ]
+        },
+        {
+          "label": "最后的文档状态",
+          "en": "Last Document State",
+          "rect": [
+            30.0,
+            34.0,
+            86.0,
+            11.33
+          ]
+        }
+      ],
+      "containers": [
+        {
+          "label": "首行",
+          "en": "First Row",
+          "rect": [
+            0.67,
+            30.0,
+            249.33,
+            21.33
+          ],
+          "background": "#323232"
+        },
+        {
+          "label": "空白区",
+          "en": "Empty Area",
+          "rect": [
+            0.67,
+            53.33,
+            249.33,
+            71.33
+          ],
+          "background": "#2B2B2B"
         }
       ]
     },
@@ -219,7 +346,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "ScrollBar",
@@ -230,7 +358,8 @@
             16.0,
             94.67
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -262,76 +391,201 @@
       ],
       "footerInk": [
         {
-          "label": "应用",
+          "label": "向左三角",
+          "en": "Left Arrow",
+          "rect": [
+            0.67,
+            132.67,
+            0.67,
+            9.33
+          ],
+          "clipped": true
+        },
+        {
+          "label": "向右三角",
+          "en": "Right Arrow",
           "rect": [
             23.33,
             132.67,
             8.67,
             9.33
-          ]
+          ],
+          "clipped": false
         },
         {
           "label": "可见性",
+          "en": "Visibility",
           "rect": [
             46.0,
             132.0,
             18.67,
             11.33
-          ]
+          ],
+          "clipped": false
         },
         {
           "label": "位置",
+          "en": "Position",
           "rect": [
             77.33,
             131.33,
             16.67,
             12.0
-          ]
+          ],
+          "clipped": false
         },
         {
           "label": "外观",
+          "en": "Appearance",
           "rect": [
             108.0,
             130.67,
             14.67,
             12.67
-          ]
+          ],
+          "clipped": false
         },
         {
           "label": "智能对象",
+          "en": "Smart Objects",
           "rect": [
             136.67,
             131.33,
             15.33,
             12.67
-          ]
+          ],
+          "clipped": false
         },
         {
           "label": "更新",
+          "en": "Update",
           "rect": [
             165.33,
             131.33,
             12.0,
             12.0
-          ]
+          ],
+          "clipped": false
         },
         {
           "label": "新建",
+          "en": "New",
           "rect": [
             198.0,
             131.33,
             10.67,
             12.0
-          ]
+          ],
+          "clipped": false
         },
         {
           "label": "删除",
+          "en": "Delete",
           "rect": [
             227.33,
             131.33,
             10.67,
             12.0
+          ],
+          "clipped": false
+        }
+      ],
+      "ink": [
+        {
+          "label": "图层复合文字",
+          "en": "Layer Comps Tab",
+          "rect": [
+            10.67,
+            7.33,
+            44.0,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "注释文字",
+          "en": "Notes Tab",
+          "rect": [
+            70.67,
+            6.67,
+            22.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            221.33,
+            11.33,
+            9.33,
+            7.33
           ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            240.0,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            250.67,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "状态标记",
+          "en": "State Marker",
+          "rect": [
+            6.67,
+            34.67,
+            12.0,
+            13.33
+          ]
+        },
+        {
+          "label": "最后的文档状态",
+          "en": "Last Document State",
+          "rect": [
+            30.0,
+            34.0,
+            86.0,
+            11.33
+          ]
+        }
+      ],
+      "containers": [
+        {
+          "label": "首行",
+          "en": "First Row",
+          "rect": [
+            0.67,
+            30.0,
+            249.33,
+            21.33
+          ],
+          "background": "#323232"
+        },
+        {
+          "label": "空白区",
+          "en": "Empty Area",
+          "rect": [
+            0.67,
+            53.33,
+            249.33,
+            71.33
+          ],
+          "background": "#2B2B2B"
         }
       ]
     },
@@ -354,7 +608,8 @@
             15.33,
             15.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Resize Handle"
         },
         {
           "kind": "ScrollBar",
@@ -365,7 +620,8 @@
             16.0,
             94.67
           ],
-          "enabled": false
+          "enabled": false,
+          "en": "Vertical Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -394,6 +650,205 @@
         30.0,
         520.0,
         120.0
+      ],
+      "footerInk": [
+        {
+          "label": "向左三角",
+          "en": "Left Arrow",
+          "rect": [
+            247.33,
+            132.67,
+            8.67,
+            9.33
+          ],
+          "clipped": false
+        },
+        {
+          "label": "向右三角",
+          "en": "Right Arrow",
+          "rect": [
+            278.0,
+            132.67,
+            8.67,
+            9.33
+          ],
+          "clipped": false
+        },
+        {
+          "label": "可见性",
+          "en": "Visibility",
+          "rect": [
+            300.67,
+            132.0,
+            18.67,
+            11.33
+          ],
+          "clipped": false
+        },
+        {
+          "label": "位置",
+          "en": "Position",
+          "rect": [
+            332.0,
+            131.33,
+            16.67,
+            12.0
+          ],
+          "clipped": false
+        },
+        {
+          "label": "外观",
+          "en": "Appearance",
+          "rect": [
+            362.67,
+            130.67,
+            14.67,
+            12.67
+          ],
+          "clipped": false
+        },
+        {
+          "label": "智能对象",
+          "en": "Smart Objects",
+          "rect": [
+            391.33,
+            131.33,
+            15.33,
+            12.67
+          ],
+          "clipped": false
+        },
+        {
+          "label": "更新",
+          "en": "Update",
+          "rect": [
+            420.0,
+            131.33,
+            12.0,
+            12.0
+          ],
+          "clipped": false
+        },
+        {
+          "label": "新建",
+          "en": "New",
+          "rect": [
+            452.67,
+            131.33,
+            10.67,
+            12.0
+          ],
+          "clipped": false
+        },
+        {
+          "label": "删除",
+          "en": "Delete",
+          "rect": [
+            482.0,
+            131.33,
+            10.67,
+            12.0
+          ],
+          "clipped": false
+        }
+      ],
+      "ink": [
+        {
+          "label": "图层复合文字",
+          "en": "Layer Comps Tab",
+          "rect": [
+            10.67,
+            7.33,
+            44.0,
+            10.67
+          ],
+          "selected": true
+        },
+        {
+          "label": "注释文字",
+          "en": "Notes Tab",
+          "rect": [
+            70.67,
+            6.67,
+            22.67,
+            11.33
+          ],
+          "selected": false
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            476.0,
+            11.33,
+            9.33,
+            7.33
+          ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            494.67,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            505.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "状态标记",
+          "en": "State Marker",
+          "rect": [
+            6.67,
+            34.67,
+            12.0,
+            13.33
+          ]
+        },
+        {
+          "label": "最后的文档状态",
+          "en": "Last Document State",
+          "rect": [
+            30.0,
+            34.0,
+            86.0,
+            11.33
+          ]
+        }
+      ],
+      "containers": [
+        {
+          "label": "首行",
+          "en": "First Row",
+          "rect": [
+            0.67,
+            30.0,
+            504.0,
+            21.33
+          ],
+          "background": "#323232"
+        },
+        {
+          "label": "空白区",
+          "en": "Empty Area",
+          "rect": [
+            0.67,
+            53.33,
+            504.0,
+            71.33
+          ],
+          "background": "#2B2B2B"
+        }
       ]
     },
     {
