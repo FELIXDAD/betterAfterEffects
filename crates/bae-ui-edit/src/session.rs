@@ -414,7 +414,6 @@ impl EditSession {
         }
     }
 
-    /// Brings a sequence to the front.
     /// Clips are being pasted there: they are what is selected afterwards.
     pub(crate) fn pasted(&mut self, from: Time, to: Time) {
         let all = self.timeline().into_iter().flat_map(|t| t.clips());
@@ -433,6 +432,7 @@ impl EditSession {
         );
     }
 
+    /// Brings a sequence to the front.
     pub fn show(&mut self, sequence: &PrimPath) {
         if !self.open.contains(sequence) {
             self.open.push(sequence.clone());
