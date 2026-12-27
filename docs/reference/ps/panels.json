@@ -83,6 +83,7 @@
       ],
       "visible": false,
       "observations": [
+        "action-new",
         "action-set-new",
         "actions",
         "actions-playback"

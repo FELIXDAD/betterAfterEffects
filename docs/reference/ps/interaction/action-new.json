@@ -1,0 +1,293 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "此处为会话初值。操作坐标用屏幕物理像素。菜单行见 [PS-ACTIONS-005](actions.md)。界面为简体中文，英文为对照译名。没有可调整大小的系统边框，其他改宽方式没看清。",
+  "cases": [
+    {
+      "id": "PS-NEWACTION-001",
+      "covers": [
+        "ps:panel/static.actions",
+        "ps:menu/window-1170"
+      ],
+      "start": "普通像素层 A 选中，无选区。动作面板在前",
+      "action": "单击面板菜单 (3277, 137)，再点“新建动作” (3381, 187)",
+      "result": "名称预填“动作 1”并全选。系统输入框长度上限为 255。组为默认动作。功能键和颜色均为无。Shift、Control 灰显且未勾选。右侧上方为记录，下方为取消。没有录制动作。",
+      "screenshot": "action-new.png",
+      "nativeCommand": 1171,
+      "sourceCase": "PS-ACTIONS-005"
+    },
+    {
+      "id": "PS-NEWACTION-002",
+      "covers": [
+        "ps:panel/static.actions",
+        "ps:menu/window-1170"
+      ],
+      "start": "新建动作，初次打开",
+      "action": "单击取消 (2259, 698)",
+      "result": "关闭对话框，文档当前历史项和步数不变。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        625,
+        248
+      ],
+      "size": [
+        416.67,
+        165.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "名称",
+          "rect": [
+            28.0,
+            44.0,
+            62.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Name",
+          "accessKey": "N"
+        },
+        {
+          "kind": "Edit",
+          "label": "名称值",
+          "rect": [
+            97.33,
+            44.0,
+            230.67,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Name",
+          "display": "动作 1",
+          "maxLength": 255,
+          "selectedAll": true
+        },
+        {
+          "kind": "Static",
+          "label": "组",
+          "rect": [
+            44.0,
+            74.0,
+            46.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          },
+          "en": "Set",
+          "accessKey": "E"
+        },
+        {
+          "kind": "ComboBox",
+          "label": "组列表",
+          "rect": [
+            94.67,
+            70.67,
+            236.67,
+            21.33
+          ],
+          "enabled": true,
+          "en": "Set",
+          "index": 0,
+          "display": "默认动作"
+        },
+        {
+          "kind": "Static",
+          "label": "功能键",
+          "rect": [
+            17.33,
+            102.0,
+            73.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          },
+          "en": "Function Key",
+          "accessKey": "F"
+        },
+        {
+          "kind": "ComboBox",
+          "label": "功能键列表",
+          "rect": [
+            94.67,
+            99.33,
+            48.0,
+            21.33
+          ],
+          "enabled": true,
+          "en": "Function Key",
+          "index": 0,
+          "display": "无"
+        },
+        {
+          "kind": "Button",
+          "label": "Shift",
+          "rect": [
+            151.33,
+            100.0,
+            77.33,
+            18.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Shift",
+          "accessKey": "S",
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "Control",
+          "rect": [
+            236.67,
+            100.0,
+            94.0,
+            18.0
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Control",
+          "accessKey": "O",
+          "checked": false
+        },
+        {
+          "kind": "Static",
+          "label": "颜色",
+          "rect": [
+            29.33,
+            129.33,
+            60.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          },
+          "en": "Color",
+          "accessKey": "C"
+        },
+        {
+          "kind": "ComboBox",
+          "label": "颜色列表",
+          "rect": [
+            94.67,
+            127.33,
+            236.67,
+            20.0
+          ],
+          "enabled": true,
+          "en": "Color",
+          "index": 0,
+          "display": "无"
+        },
+        {
+          "kind": "Button",
+          "label": "记录",
+          "rect": [
+            346.0,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Record"
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            346.0,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Cancel"
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#F3F3F3",
+        "#3C3C3C",
+        "#151515",
+        "#161616",
+        "#313131"
+      ],
+      "screenshot": "action-new.png",
+      "originPx": [
+        1701,
+        568
+      ],
+      "styleResizable": false,
+      "ink": [
+        {
+          "label": "名称焦点框",
+          "rect": [
+            94.67,
+            40.0,
+            236.67,
+            22.67
+          ],
+          "color": "#0F64D2"
+        },
+        {
+          "label": "文字选区外接框",
+          "rect": [
+            98.67,
+            44.0,
+            34.67,
+            14.67
+          ],
+          "color": "#0078D4"
+        }
+      ],
+      "case": "PS-NEWACTION-001"
+    }
+  ]
+}
