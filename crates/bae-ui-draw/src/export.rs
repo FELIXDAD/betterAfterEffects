@@ -29,7 +29,7 @@ pub const EXPORT_AS: &str = "draw.export_as";
 pub const EXPORT_SELECTION: &str = "draw.export_selection";
 /// What OK of the dialogs runs.
 pub const RUN: &str = "draw.export_file";
-pub const ACTIONS: &[&str] = &[EXPORT_AS, EXPORT_SELECTION, RUN];
+pub const ACTIONS: &[&str] = &[EXPORT_AS, EXPORT_SELECTION, RUN, crate::screens::RUN];
 
 /// The dialog that asks how.
 const OPTIONS: &str = "ai.export_options";
@@ -38,7 +38,7 @@ const OPTIONS: &str = "ai.export_options";
 const MOST: f64 = 268_435_456.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Format {
+pub enum Format {
     Png,
     Jpeg,
     Svg,
@@ -67,13 +67,17 @@ impl Format {
         }
     }
 
+    /// What its files end with.
+    pub fn end(self) -> &'static str {
+        match self {
+            Format::Jpeg => "jpg",
+            other => other.token(),
+        }
+    }
+
     /// `file` with the ending that says so.
     fn named(self, file: &Path) -> PathBuf {
-        let end = if self == Format::Jpeg {
-            "jpg"
-        } else {
-            self.token()
-        };
+        let end = self.end();
         match Format::of(file) {
             Some(format) if format == self => file.to_owned(),
             Some(_) => file.with_extension(end),
@@ -96,27 +100,53 @@ struct Doing {
     /// The dialog begins with what is selected.
     selection: bool,
     /// Files that are there already.
-    asks: Option<(Job, Vec<PathBuf>)>,
+    asks: Option<(Jobs, Vec<PathBuf>)>,
     busy: bool,
 }
 
-struct Job {
-    stage: Stage,
-    drawing: PrimPath,
-    sources: CanvasSources,
-    pages: Pages,
-    how: How,
-    files: Vec<PathBuf>,
+/// What is written, and whether it is shown where that is afterwards.
+type Jobs = (Vec<Job>, bool);
+
+pub struct Job {
+    pub stage: Stage,
+    pub drawing: PrimPath,
+    pub sources: CanvasSources,
+    pub pages: Pages,
+    pub how: How,
+    /// One for each page, but of a document of pages one is enough.
+    pub files: Vec<PathBuf>,
+    /// Each page is a document of its own.
+    pub apart: bool,
+}
+
+/// How many pixels a page has.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Size {
+    /// For each of its points.
+    Times(f64),
+    /// From left to right, and from top to bottom.
+    Wide(f64),
+    High(f64),
+}
+
+impl Size {
+    fn times(self, page: [f64; 2]) -> f64 {
+        match self {
+            Size::Times(times) => times,
+            Size::Wide(pixels) => pixels / page[0].max(1e-6),
+            Size::High(pixels) => pixels / page[1].max(1e-6),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct How {
-    format: Format,
-    ppi: f64,
+pub struct How {
+    pub format: Format,
+    pub size: Size,
     /// What is under it; `None`: nothing.
-    ground: Option<[u8; 3]>,
+    pub ground: Option<[u8; 3]>,
     /// 0 to 10.
-    quality: f64,
+    pub quality: f64,
 }
 
 /// `false`: it is none of [`ACTIONS`].
@@ -125,6 +155,11 @@ pub fn act(id: &str, params: &Json, cx: &mut PanelContext<'_>) -> bool {
         EXPORT_AS => ask(cx, false),
         EXPORT_SELECTION => ask(cx, true),
         RUN => run(cx, params),
+        crate::screens::RUN => {
+            if let Some(jobs) = crate::screens::jobs(cx, params) {
+                begin(cx, jobs, None);
+            }
+        }
         _ => return false,
     }
     true
@@ -195,7 +230,7 @@ pub fn runs(window: &str, values: &Map<String, Json>) -> Option<Invocation> {
 }
 
 /// `1, 3-5` of `count`, each once and in this order; from 0 on.
-fn range(text: &str, count: usize) -> Vec<usize> {
+pub fn range(text: &str, count: usize) -> Vec<usize> {
     let mut out = Vec::new();
     for part in text.split([',', '，', ' ', ';']).filter(|p| !p.is_empty()) {
         let (from, to) = part.split_once('-').unwrap_or((part, part));
@@ -227,8 +262,8 @@ fn files(file: &Path, format: Format, count: usize, boards: bool) -> Vec<PathBuf
 
 fn run(cx: &PanelContext<'_>, params: &Json) {
     let resources = cx.resources;
-    let found = resources.get::<Exporting>().cloned();
-    let Some((exporting, actions)) = found.zip(resources.get::<Actions>().cloned()) else {
+    let found = resources.get::<Exporting>();
+    let Some((exporting, actions)) = found.zip(resources.get::<Actions>()) else {
         return;
     };
     let Some(chosen) = exporting.0.lock().file.take() else {
@@ -258,14 +293,14 @@ fn run(cx: &PanelContext<'_>, params: &Json) {
         _ => Pages::Objects(Vec::new()),
     };
     let nothing = match &pages {
-        Pages::Artboards(boards) => boards.is_empty(),
+        Pages::Artboards(boards) | Pages::WithBleed(boards) => boards.is_empty(),
         Pages::Objects(objects) => objects.is_empty() && text("boards") == "selection",
     };
     if nothing {
-        return say(&actions, tr("There is nothing to export."));
+        return say(actions, tr("There is nothing to export."));
     }
     let count = match &pages {
-        Pages::Artboards(boards) => boards.len(),
+        Pages::Artboards(boards) | Pages::WithBleed(boards) => boards.len(),
         Pages::Objects(_) => 1,
     };
     let job = Job {
@@ -273,9 +308,12 @@ fn run(cx: &PanelContext<'_>, params: &Json) {
         sources: CanvasSources::new(resources.get::<ProjectFile>().cloned().unwrap_or_default()),
         how: How {
             format,
-            ppi: match text("resolution") {
-                "other" => number("ppi", 72.0),
-                known => known.parse().unwrap_or(72.0),
+            size: {
+                let ppi = match text("resolution") {
+                    "other" => number("ppi", 72.0),
+                    known => known.parse().unwrap_or(72.0),
+                };
+                Size::Times(ppi / 72.0)
             },
             ground: match (format, text("background")) {
                 (Format::Jpeg, _) | (_, "white") => Some([255; 3]),
@@ -287,30 +325,54 @@ fn run(cx: &PanelContext<'_>, params: &Json) {
         files: files(&file, format, count, matches!(pages, Pages::Artboards(_))),
         drawing,
         pages,
+        apart: false,
     };
-    // (That one the system's window asked about.)
-    let there = job.files.iter().filter(|f| **f != chosen && f.exists());
+    drop(state);
+    // (The system's window has asked about that one.)
+    begin(cx, (vec![job], false), Some(&chosen));
+}
+
+/// Writes them, but asks first where that is over files that are there; `asked`: not about this one.
+fn begin(cx: &PanelContext<'_>, jobs: Jobs, asked: Option<&Path>) {
+    let resources = cx.resources;
+    let found = resources.get::<Exporting>().cloned();
+    let Some((exporting, actions)) = found.zip(resources.get::<Actions>().cloned()) else {
+        return;
+    };
+    let all = jobs.0.iter().flat_map(|job| &job.files);
+    let there = all.filter(|f| Some(f.as_path()) != asked && f.exists());
     let there: Vec<PathBuf> = there.cloned().collect();
     let mut doing = exporting.0.lock();
     if doing.busy {
         return say(&actions, tr("The last export is still being written."));
     }
-    match there.is_empty() {
-        true => {
-            doing.busy = true;
-            drop(doing);
-            spawn(exporting, actions, job);
-        }
-        false => doing.asks = Some((job, there)),
+    if !there.is_empty() {
+        doing.asks = Some((jobs, there));
+        return;
     }
+    doing.busy = true;
+    drop(doing);
+    spawn(exporting, actions, jobs);
 }
 
-fn spawn(exporting: Exporting, actions: Actions, job: Job) {
+fn spawn(exporting: Exporting, actions: Actions, (jobs, shows): Jobs) {
     let done = exporting.clone();
     let spawned = std::thread::Builder::new()
         .name("bae-draw-export".into())
         .spawn(move || {
-            job.write(&actions);
+            match write(&jobs) {
+                Ok(files) => {
+                    if let Some(first) = files.first() {
+                        say(&actions, &saved(first, files.len()));
+                        if shows {
+                            bae_platform::reveal(first);
+                        }
+                    } else {
+                        say(&actions, tr("There is nothing to export."));
+                    }
+                }
+                Err((file, why)) => failed(&actions, &file, &why),
+            }
             done.0.lock().busy = false;
             bae_gpu::warm_up::request_redraw();
         });
@@ -320,35 +382,49 @@ fn spawn(exporting: Exporting, actions: Actions, job: Job) {
     }
 }
 
-impl Job {
-    fn write(&self, actions: &Actions) {
-        let first = &self.files[0];
-        let made = match self.make() {
-            Ok(made) if made.is_empty() => {
-                return say(actions, tr("There is nothing to export."));
-            }
-            Ok(made) => made,
-            Err(why) => return failed(actions, first, &why),
-        };
-        for (file, data) in self.files.iter().zip(&made) {
-            if let Err(e) = bae_platform::settings::write_atomic(file, data) {
-                return failed(actions, file, &e.to_string());
-            }
-        }
-        let text = match made.len() {
-            1 => tr("{file} was saved.").replace("{file}", &name(first)),
-            n => tr("{n} files were saved, the first is {file}.")
-                .replace("{n}", &n.to_string())
-                .replace("{file}", &name(first)),
-        };
-        say(actions, &text);
+fn saved(first: &Path, count: usize) -> String {
+    match count {
+        1 => tr("{file} was saved.").replace("{file}", &name(first)),
+        n => tr("{n} files were saved, the first is {file}.")
+            .replace("{n}", &n.to_string())
+            .replace("{file}", &name(first)),
     }
+}
 
+/// Writes the files, their folders with them: which there are, or which one was not written and why.
+pub fn write(jobs: &[Job]) -> Result<Vec<PathBuf>, (PathBuf, String)> {
+    let mut written = Vec::new();
+    for job in jobs {
+        let first = job.files.first().cloned().unwrap_or_default();
+        let made = job.make().map_err(|why| (first, why))?;
+        for (file, data) in job.files.iter().zip(&made) {
+            let failed = |e: std::io::Error| (file.clone(), e.to_string());
+            if let Some(folder) = file.parent() {
+                std::fs::create_dir_all(folder).map_err(failed)?;
+            }
+            let done = bae_platform::settings::write_atomic(file, data);
+            done.map_err(|e| (file.clone(), e.to_string()))?;
+            written.push(file.clone());
+        }
+    }
+    Ok(written)
+}
+
+impl Job {
     /// What is in the files.
     fn make(&self) -> Result<Vec<Vec<u8>>, String> {
         let of = (&self.stage, &self.drawing, &self.sources, &self.pages);
         let (stage, drawing, sources, pages) = of;
         match self.how.format {
+            Format::Pdf if self.apart => {
+                let doc = document(stage, drawing, sources, pages);
+                let one = |board: &bae_interop_ai::Artboard| {
+                    let mut one = doc.clone();
+                    one.artboards = vec![board.clone()];
+                    bae_interop_ai::write_plain_pdf(&one)
+                };
+                Ok(doc.artboards.iter().map(one).collect())
+            }
             Format::Pdf => {
                 let doc = document(stage, drawing, sources, pages);
                 let some = !doc.artboards.is_empty();
@@ -375,7 +451,7 @@ impl Job {
 }
 
 fn picture(page: &DrawnPage, how: How) -> Result<Vec<u8>, String> {
-    let scale = how.ppi / 72.0;
+    let scale = how.size.times(page.size);
     // (A pixel that is begun is there; a rounding does not begin one.)
     let size = page.size.map(|v| (v * scale - 1e-6).ceil().max(1.0));
     let sides = size.iter().all(|v| *v <= f64::from(u16::MAX));
@@ -385,8 +461,8 @@ fn picture(page: &DrawnPage, how: How) -> Result<Vec<u8>, String> {
     let size = size.map(|v| v as u32);
     let pixels = page.pixels(scale, size, how.ground);
     match how.format {
-        Format::Jpeg => jpeg(&pixels, size, how),
-        _ => png(&pixels, size, how.ppi).map_err(|e| e.to_string()),
+        Format::Jpeg => jpeg(&pixels, size, scale * 72.0, how.quality),
+        _ => png(&pixels, size, scale * 72.0).map_err(|e| e.to_string()),
     }
 }
 
@@ -408,12 +484,12 @@ fn png(pixels: &[u8], [wide, high]: [u32; 2], ppi: f64) -> Result<Vec<u8>, png::
     Ok(out)
 }
 
-fn jpeg(pixels: &[u8], [wide, high]: [u32; 2], how: How) -> Result<Vec<u8>, String> {
+fn jpeg(pixels: &[u8], [wide, high]: [u32; 2], ppi: f64, quality: f64) -> Result<Vec<u8>, String> {
     use image::codecs::jpeg::{JpegEncoder, PixelDensity};
     let mut out = Vec::new();
-    let quality = (how.quality * 10.0).clamp(1.0, 100.0) as u8;
+    let quality = (quality * 10.0).clamp(1.0, 100.0) as u8;
     let mut encoder = JpegEncoder::new_with_quality(&mut out, quality);
-    encoder.set_pixel_density(PixelDensity::dpi(how.ppi.round() as u16));
+    encoder.set_pixel_density(PixelDensity::dpi(ppi.round() as u16));
     let plain = pixels.as_chunks::<4>().0.iter();
     let plain: Vec<u8> = plain.flat_map(|[r, g, b, _]| [*r, *g, *b]).collect();
     encoder
@@ -445,10 +521,11 @@ impl DialogHost for Exporting {
             return;
         };
         let taken = doing.asks.take();
-        if let (1, Some((job, _)), Some(actions)) = (chosen, taken, cx.resources.get::<Actions>()) {
+        if let (1, Some((jobs, _)), Some(actions)) = (chosen, taken, cx.resources.get::<Actions>())
+        {
             doing.busy = true;
             drop(doing);
-            spawn(self.clone(), actions.clone(), job);
+            spawn(self.clone(), actions.clone(), jobs);
         }
     }
 }
@@ -498,13 +575,14 @@ mod tests {
             pages,
             how,
             files: Vec::new(),
+            apart: false,
         }
     }
 
     fn how(format: Format, ppi: f64, ground: Option<[u8; 3]>) -> How {
         How {
             format,
-            ppi,
+            size: Size::Times(ppi / 72.0),
             ground,
             quality: 10.0,
         }
