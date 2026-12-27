@@ -383,7 +383,7 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
         LINKED => session.linked = !session.linked,
         CLIP_SET | REVEAL if chosen.is_empty() => cx.notice("No clip is selected."),
         CLIP_SET => {
-            let value = json!(set_to(&params));
+            let value = json!(set_to(params));
             let attr = &params["attr"];
             let one = |c| json!({"path": c, "attr": attr, "time": Time::ZERO, "value": value});
             let edits: Vec<_> = chosen.iter().map(one).collect();
