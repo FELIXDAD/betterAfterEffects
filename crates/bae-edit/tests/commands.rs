@@ -123,10 +123,10 @@ fn a_source_on_the_tracks() {
         info.map(|i| (i.kind.as_str(), i.number))
             .collect::<Vec<_>>()
     };
-    assert_eq!(number(&stage), [("video", 2), ("audio", 1)]);
+    assert_eq!(number(&stage), [("video", 3), ("audio", 1)]);
     let up = json!({"clips": [new], "up": 1, "linked": false, "new_tracks": true});
     run(&mut stage, "clip.move", up);
-    assert_eq!(number(&stage)[0], ("video", 3));
+    assert_eq!(number(&stage)[0], ("video", 4));
     assert_eq!(kinds(&stage), tracks + 1);
     let author = AuthorId::new("user:test").unwrap();
     assert!(stage.undo(&author).is_some() && stage.undo(&author).is_some());
