@@ -445,7 +445,10 @@ impl Exports {
             running.end.clone(),
         );
         let work = move || {
-            let how = order.run(&stop, &done);
+            // (Whatever goes wrong in there: the window says so, and does not wait for ever.)
+            let run = std::panic::AssertUnwindSafe(|| order.run(&stop, &done));
+            let how = std::panic::catch_unwind(run)
+                .unwrap_or_else(|_| End::Failed(tr("The exporter stopped working.").to_owned()));
             *end.lock().unwrap_or_else(PoisonError::into_inner) = Some(how);
         };
         let thread = std::thread::Builder::new().name("export".into());
@@ -807,7 +810,7 @@ fn tr_or(name: &str) -> String {
     };
     match bae_ui::i18n::lang() {
         bae_ui::i18n::Lang::Zh => known.1.to_owned(),
-        bae_ui::i18n::Lang::En => known.0.to_owned(),
+        _ => known.0.to_owned(),
     }
 }
 
@@ -841,6 +844,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Stopping...", "正在停止……"),
     ("Exported", "导出好了"),
     ("Not exported", "没有导出"),
+    ("The exporter stopped working.", "导出中途出错停下了。"),
     ("No sequence is open.", "没有打开的序列。"),
     (
         "There is nothing in the sequence to export.",
