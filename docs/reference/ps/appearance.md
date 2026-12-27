@@ -2,7 +2,7 @@
 
 Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图像素除以 1.5 换算到 100%。
 
-共 331 对记录、2139 条用例。322 对包含 layout 数组，共 1393 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
+共 331 对记录、2140 条用例。322 对包含 layout 数组，共 1394 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
 
 顶层位置和取色见 [工作区](interaction/workspace.md)，此记录用 areas 存放矩形。
 
@@ -209,7 +209,7 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 | [JPEG 2000 选项](interaction/jpeg2000-options.md) | 2 | 1 | 0 | 0 | — |
 | [JPEGXL 选项](interaction/jxl-options.md) | 2 | 1 | 0 | 0 | — |
 | [键盘快捷键和菜单](interaction/keyboard-shortcuts.md) | 5 | 3 | 1 | 1 | — |
-| [图层复合](interaction/layer-comps.md) | 4 | 3 | 1 | 1 | 16 |
+| [图层复合](interaction/layer-comps.md) | 5 | 4 | 1 | 1 | 16 |
 | [图层内容选项（纯色）](interaction/layer-contents.md) | 2 | 1 | 0 | 0 | — |
 | [导出为](interaction/layer-export-as.md) | 4 | 3 | 1 | 1 | — |
 | [背景图层](interaction/layer-from-background.md) | 2 | 1 | 0 | 0 | — |

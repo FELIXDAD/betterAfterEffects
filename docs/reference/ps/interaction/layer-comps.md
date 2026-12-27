@@ -1,6 +1,6 @@
 # 图层复合 · Layer Comps
 
-Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。实测 4 条。
+Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。实测 5 条。
 
 基本功能副本，右侧图标栏弹出面板。从窗口菜单调出后向左展开。顶部是标签、收回箭头、分隔线和菜单。自绘控件的精确字高、独立浮窗尺寸和焦点操作尚未测。
 
@@ -12,6 +12,7 @@ Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。�
 | PS-LAYERCOMPS-002 | 白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板 | 向右拖左边缘到最窄，使面板组宽度达到 401 物理像素 | 401 × 227 物理像素。折算 267.33 × 151.33 px。 |
 | PS-LAYERCOMPS-003 | 白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板 | 向左拖左边缘拉宽，使面板组宽度达到 783 物理像素 | 783 × 227 物理像素。折算 522.0 × 151.33 px。 |
 | PS-LAYERCOMPS-004 | 前述文档，图层复合在前 | 单击组右边缘向左 12 px、顶边向下 14.67 px 处 | 显示 16 项。弹层折算 191.33 × 364.0 px。按 Esc 收起。 |
+| PS-LAYERCOMPS-005 | 普通像素层 A，无选区，图层复合在前 | 单击面板菜单按钮 (3277, 447) | 共 16 项，灰显 13 项，另有 4 条分隔线。与先前白底单层状态相比，新建图层复合可用。 |
 
 覆盖 `ps:panel/static.comps`、`ps:menu/window-1167`。
 
@@ -65,3 +66,30 @@ Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。�
 | --- | --- | --- | --- | --- |
 | OWL.ResizeGripper | — | 506.0, 135.33, 15.33, 15.33 | 是 | 没看清 |
 | ScrollBar | — | 504.67, 30.0, 16.0, 94.67 | 否 | 没看清 |
+
+## 普通像素层选中时的面板菜单
+
+1280 × 900 px，RGB 8 位，白底上另有一个像素层。点击坐标是屏幕物理像素，尺寸折算到 100%。菜单的行、分隔线和可见文字边界见 JSON。下表按行序列出，灰表示禁用，✓ 表示勾选，› 表示右箭头。英文为对照译名。数字为本次系统菜单返回的命令号，快捷键表引用对应 shortcuts.json 的 panels 项。未给出引用的项目未建立一对一匹配。
+
+| 弹层 | 本机截图 | 宽 × 高（px） | 主要底色 |
+| --- | --- | --- | --- |
+| 面板菜单 | popup-layer-comps.png | 191.33 × 364.0 | #F0F0F0 |
+
+| 所在层级 | 中文与状态 | 英文对照 | 命令号 | 快捷键表引用 |
+| --- | --- | --- | --- | --- |
+| 面板菜单 | 新建图层复合... | New Layer Comp | 4243 | panels-331 |
+| 面板菜单 | 灰 复制图层复合 | Duplicate Layer Comp | 4251 | panels-332 |
+| 面板菜单 | 灰 删除图层复合 | Delete Layer Comp | 4245 | panels-333 |
+| 面板菜单 | 灰 更新图层复合 | Update Layer Comp | 4247 | panels-334 |
+| 面板菜单 | 灰 更新图层 | Update Layers | 4255 | panels-335 |
+| 面板菜单 | 灰 更新图层可见性 | Update Layer Visibility | 4256 | panels-336 |
+| 面板菜单 | 灰 更新图层位置 | Update Layer Position | 4257 | panels-337 |
+| 面板菜单 | 灰 更新图层外观 | Update Layer Appearance | 4258 | panels-338 |
+| 面板菜单 | 灰 更新智能对象的图层复合选区 | Update Layer Comp Selection for Smart Objects | 4259 | panels-339 |
+| 面板菜单 | 灰 应用图层复合 | Apply Layer Comp | 4246 | panels-340 |
+| 面板菜单 | 灰 下一个图层复合 | Next Layer Comp | 4249 | panels-341 |
+| 面板菜单 | 灰 上一个图层复合 | Previous Layer Comp | 4254 | panels-342 |
+| 面板菜单 | 灰 恢复最后的文档状态 | Restore Last Document State | 4250 | panels-343 |
+| 面板菜单 | 灰 图层复合选项... | Layer Comp Options | 4248 | panels-344 |
+| 面板菜单 | 关闭 | Close | 7960 | panels-345 |
+| 面板菜单 | 关闭选项卡组 | Close Tab Group | 7961 | panels-346 |
