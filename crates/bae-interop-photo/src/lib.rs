@@ -6,9 +6,11 @@
 //! file that nobody changed is written as it was, to the last byte; of a layer that nobody changed
 //! all is copied, also what BAE does not know.
 
+pub mod command;
 pub mod file;
 pub mod stage;
 
+pub use command::PhotoFilesModule;
 pub use rust_motion_psd as format;
 
 use std::collections::BTreeMap;

@@ -167,8 +167,13 @@ impl Plan {
 
     /// The tile whose first pixel is `at` × 256, as the layers count.
     pub fn tile(&self, at: [i32; 2], blocks: &mut dyn Source) -> Picture {
+        self.tile_from(at.map(|v| v * i32::from(SIDE)), blocks)
+    }
+
+    /// The picture whose corner is at this pixel of the document.
+    pub fn tile_from(&self, corner: [i32; 2], blocks: &mut dyn Source) -> Picture {
         let mut draw = Draw {
-            at: at.map(|v| v * i32::from(SIDE)),
+            at: corner,
             blocks,
             lacks: Lacks::default(),
             info: &self.info,

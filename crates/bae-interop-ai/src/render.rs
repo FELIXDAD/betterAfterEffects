@@ -8,14 +8,15 @@ use std::sync::Arc;
 
 use bae_model::Time;
 use bae_render::{
-    CustomContent, EncodeContext, GpuImage, IRect, LayerSource, RenderError, SourceProvider,
-    SourceRequest, VectorFootageRef,
+    CustomContent, DrawingRef, EncodeContext, GpuImage, IRect, LayerSource, RenderError,
+    SourceProvider, SourceRequest, VectorFootageRef,
 };
 use bae_vector::VectorScene;
 use bae_vector::render::{ShapeSource, SourceCache};
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
 
+use crate::drawn::{Drawn, OfLayer};
 use crate::footage::Stamp;
 
 /// A parsed file: as it was when read, and its drawing.
@@ -26,6 +27,8 @@ type Parsed = (Option<Stamp>, Arc<VectorScene>);
 pub struct VectorFootageProvider {
     /// The parsed files.
     scenes: Mutex<FxHashMap<PathBuf, Parsed>>,
+    /// The letters and pictures of drawings.
+    drawn: Drawn,
     cache: Mutex<SourceCache<ArtboardSource>>,
 }
 
@@ -101,6 +104,21 @@ impl VectorFootageProvider {
     }
 }
 
+impl VectorFootageProvider {
+    /// What a layer shows of a drawing of the project. Nothing, if that is gone.
+    fn drawing(&self, of: &DrawingRef) -> VectorScene {
+        let shown = bae_draw::query::shown(&of.stage, &of.source, of.board.as_ref());
+        let Some(shown) = shown else {
+            return VectorScene::default();
+        };
+        let sources = OfLayer {
+            drawn: &self.drawn,
+            files: &of.files,
+        };
+        bae_draw::scene::Painter::new(&of.stage, &shown.drawing, &sources).shown(&shown)
+    }
+}
+
 impl SourceProvider for VectorFootageProvider {
     fn id(&self) -> &str {
         bae_render::VECTOR_FOOTAGE_PROVIDER
@@ -119,16 +137,22 @@ impl SourceProvider for VectorFootageProvider {
                     content.prim, content.provider
                 ))
             })?;
-        let scene = match &footage.file {
-            Some(file) => self.scene(file),
-            None => Arc::new(VectorScene::default()),
+        let scene = match (&footage.drawing, &footage.file) {
+            (Some(drawing), _) => Arc::new(self.drawing(drawing)),
+            (None, Some(file)) => self.scene(file),
+            (None, None) => Arc::new(VectorScene::default()),
         };
-        // (As it is in the file it is there anyway.)
+        // (As it is in the file it is there anyway; a drawing is made for this.)
+        let own = footage.drawing.is_some();
         let (scene, bytes) = match footage.color.of_drawing() {
             Some(to) => {
                 let scene = scene.in_colors(&|c| to.apply(c).map(|v| v.clamp(0.0, 1.0)));
                 let bytes = scene.bytes();
                 (Arc::new(scene), bytes)
+            }
+            None if own => {
+                let bytes = scene.bytes();
+                (scene, bytes)
             }
             None => (scene, 0),
         };

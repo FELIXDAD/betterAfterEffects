@@ -19,7 +19,7 @@ use crate::native::drawing::OpenedDrawing;
 /// Register the Illustrator interchange commands.
 pub fn register_commands(r: &mut CommandRegistry) -> Result<(), CommandError> {
     r.register(ImportAi)?;
-    r.register(OpenDrawing)
+    r.register(OpenDrawing::default())
 }
 
 /// `ai.import`.
@@ -64,8 +64,13 @@ pub fn read_ahead(opened: OpenedDrawing) -> u64 {
     number
 }
 
+/// Keeps Illustrator's own data of a file that was opened, by their fingerprint: what nobody
+/// changes is saved from there.
+pub type KeepData = std::sync::Arc<dyn Fn(&str, &[u8]) + Send + Sync>;
+
 /// `drawing.open`.
-pub struct OpenDrawing;
+#[derive(Default)]
+pub struct OpenDrawing(pub Option<KeepData>);
 
 #[derive(Deserialize, JsonSchema)]
 pub struct OpenDrawingParams {
@@ -115,7 +120,13 @@ impl Command for OpenDrawing {
         let path = Path::new(&p.file);
         let opened = match ready {
             Some(opened) => opened,
-            None => crate::open_drawing_file(path)?,
+            None => {
+                let (opened, own) = crate::open_drawing_file(path)?;
+                if let Some(keep) = &self.0 {
+                    keep(&opened.fingerprint, &own);
+                }
+                opened
+            }
         };
         let name = p
             .name
