@@ -306,7 +306,9 @@ impl Canvas {
             if direct {
                 self.direct.nudge(cx, by);
             } else if !selection.is_empty() {
-                cx.invoke_with("art.transform", json!({"objects": selection, "move": by}));
+                let command = json!({"objects": selection, "move": by});
+                state.did(&command);
+                cx.invoke_with("art.transform", command);
             }
         }
         // (Ctrl or Command: the one of the two selection tools that is not in use.)

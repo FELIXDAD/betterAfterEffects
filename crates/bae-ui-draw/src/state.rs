@@ -86,6 +86,11 @@ pub struct DrawState {
     pub recent_fonts: Vec<String>,
     /// The last item of Select ▸ Same and Object, for Reselect.
     pub last_choice: Option<&'static str>,
+    /// What was done to objects last, for Transform Again: `art.transform`'s parameters without
+    /// them.
+    pub transformed: Option<serde_json::Value>,
+    /// What is put where the caret is in the text that is typed.
+    pub inserted: Vec<char>,
     /// Of the two squares: what colors and swatches go to.
     pub stroke_in_front: bool,
     /// What was chosen last, the newest first.
@@ -162,6 +167,8 @@ impl Default for DrawState {
             restyle: Vec::new(),
             recent_fonts: Vec::new(),
             last_choice: None,
+            transformed: None,
+            inserted: Vec::new(),
             stroke_in_front: false,
             recent: Vec::new(),
             swatches: Vec::new(),
@@ -425,6 +432,17 @@ impl DrawState {
             before.insert(path.name().to_owned());
         }
         self.later = Some((stage.revision(), Later::New(before)));
+    }
+
+    /// `command`, parameters of `art.transform`, was let go of: it can be done again.
+    pub fn did(&mut self, command: &serde_json::Value) {
+        let mut does = command.clone();
+        if let Some(all) = does.as_object_mut() {
+            for of_these in ["objects", "prims"] {
+                all.remove(of_these);
+            }
+        }
+        self.transformed = Some(does);
     }
 
     pub fn ask(&mut self, action: &str) {

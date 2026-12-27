@@ -11,7 +11,7 @@ use bae_ui_panels::table::{
 use bae_vector::kurbo::Rect;
 use serde_json::{Value as Json, json};
 
-use crate::state::{self, SharedDraw};
+use crate::state::{self, DrawState, SharedDraw};
 
 pub const ARTBOARDS: &str = "ai.artboards";
 
@@ -97,36 +97,6 @@ impl Boards {
         }
     }
 
-    /// What of the selection is a rectangle, and where.
-    fn rectangles(&self, stage: &Stage) -> Vec<(PrimPath, Rect)> {
-        let selection = self.state.lock().selection(stage);
-        let all = selection.into_iter().filter_map(|path| {
-            let view = stage.prim(&path)?;
-            let outline = bae_draw::shape::outline(&view)?;
-            let [one] = outline.contours.as_slice() else {
-                return None;
-            };
-            let straight = |v: [f64; 2]| v == [0.0; 2];
-            let corners = one
-                .anchors
-                .iter()
-                .all(|a| straight(a.into) && straight(a.out));
-            let to = place::in_drawing(stage, &path);
-            let is = to * place::bez_path(&outline);
-            let area = place::bounds_with(stage, &path, to)?;
-            // (All of its corners are those of its box.)
-            let own = |p: bae_vector::kurbo::Point| {
-                let near = |a: f64, b: f64| (a - b).abs() < 1e-3;
-                (near(p.x, area.x0) || near(p.x, area.x1))
-                    && (near(p.y, area.y0) || near(p.y, area.y1))
-            };
-            let mut ends = is.elements().iter().filter_map(|el| el.end_point());
-            let is = one.closed && one.anchors.len() == 4 && corners && ends.all(own);
-            is.then_some((path, area))
-        });
-        all.collect()
-    }
-
     fn at_chosen(&self) -> Option<usize> {
         let last = self.chosen.last()?;
         self.boards.iter().position(|b| b.path == *last)
@@ -141,6 +111,73 @@ impl Boards {
             cx.invoke_with("artboard.update", params);
         }
     }
+}
+
+/// What of the selection is a rectangle, and where.
+fn rectangles(stage: &Stage, selection: Vec<PrimPath>) -> Vec<(PrimPath, Rect)> {
+    let all = selection.into_iter().filter_map(|path| {
+        let view = stage.prim(&path)?;
+        let outline = bae_draw::shape::outline(&view)?;
+        let [one] = outline.contours.as_slice() else {
+            return None;
+        };
+        let straight = |v: [f64; 2]| v == [0.0; 2];
+        let corners = one
+            .anchors
+            .iter()
+            .all(|a| straight(a.into) && straight(a.out));
+        let to = place::in_drawing(stage, &path);
+        let is = to * place::bez_path(&outline);
+        let area = place::bounds_with(stage, &path, to)?;
+        // (All of its corners are those of its box.)
+        let own = |p: bae_vector::kurbo::Point| {
+            let near = |a: f64, b: f64| (a - b).abs() < 1e-3;
+            (near(p.x, area.x0) || near(p.x, area.x1)) && (near(p.y, area.y0) || near(p.y, area.y1))
+        };
+        let mut ends = is.elements().iter().filter_map(|el| el.end_point());
+        let is = one.closed && one.anchors.len() == 4 && corners && ends.all(own);
+        is.then_some((path, area))
+    });
+    all.collect()
+}
+
+/// Convert to Artboards: a rectangle that is selected is one then, and gone itself. The last one is
+/// the active one.
+pub fn convert(cx: &mut PanelContext<'_>, state: &mut DrawState) {
+    let stage = cx.stage;
+    let Some(drawing) = state.drawing(stage) else {
+        return;
+    };
+    let all = rectangles(stage, state.selection(stage));
+    if all.is_empty() {
+        return;
+    }
+    let boards = query::artboards(stage, &drawing).into_iter();
+    let boards = boards.filter_map(|b| query::artboard_info(stage, &b));
+    let mut taken: Vec<String> = boards.map(|b| b.name).collect();
+    let group = UndoGroup::new();
+    let mut run = |id: &str, mut params: Json| {
+        params[UNDO_GROUP] = json!(group);
+        cx.invoke_with(id, params);
+    };
+    for (_, area) in &all {
+        let name = crate::names::free("Artboard {n}", &taken);
+        let prim = bae_draw::commands::new_name("artboard");
+        let size = [area.width(), area.height()];
+        let origin = [area.x0, area.y0];
+        let params = json!({"drawing": drawing, "name": name, "size": size, "origin": origin,
+            "prim": prim});
+        run("artboard.create", params);
+        taken.push(name);
+        if let Ok(path) = drawing
+            .child(bae_draw::ARTBOARDS)
+            .and_then(|all| all.child(&prim))
+        {
+            state.choose_board(path);
+        }
+    }
+    let gone: Vec<&PrimPath> = all.iter().map(|(path, _)| path).collect();
+    run("art.delete", json!({"objects": gone}));
 }
 
 impl Side for Boards {
@@ -160,7 +197,10 @@ impl Side for Boards {
             // (One alone: AI-ARTBOARDS-016, 018.)
             "up" => can(self.chosen.len() == 1 && !is_chosen(self.boards.first())),
             "down" => can(self.chosen.len() == 1 && !is_chosen(self.boards.last())),
-            "convert" => can(!self.rectangles(cx.stage).is_empty()),
+            "convert" => {
+                let selection = self.state.lock().selection(cx.stage);
+                can(!rectangles(cx.stage, selection).is_empty())
+            }
             _ => Is::NotDone,
         }
     }
@@ -205,26 +245,7 @@ impl Side for Boards {
             "rearrange" => cx.invoke("ai.rearrange_artboards"),
             "up" => self.shift(cx, false),
             "down" => self.shift(cx, true),
-            "convert" => {
-                let group = UndoGroup::new();
-                let all = self.rectangles(cx.stage);
-                let mut taken: Vec<String> = self.boards.iter().map(|b| b.name.clone()).collect();
-                let mut run = |id: &str, mut params: Json| {
-                    params[UNDO_GROUP] = json!(group);
-                    cx.invoke_with(id, params);
-                };
-                for (_, area) in &all {
-                    let name = crate::names::free("Artboard {n}", &taken);
-                    let size = [area.width(), area.height()];
-                    let origin = [area.x0, area.y0];
-                    let params =
-                        json!({"drawing": drawing, "name": name, "size": size, "origin": origin});
-                    run("artboard.create", params);
-                    taken.push(name);
-                }
-                let gone: Vec<&PrimPath> = all.iter().map(|(path, _)| path).collect();
-                run("art.delete", json!({"objects": gone}));
-            }
+            "convert" => convert(cx, &mut self.state.lock()),
             _ => {}
         }
     }

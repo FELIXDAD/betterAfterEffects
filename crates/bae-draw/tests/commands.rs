@@ -4,7 +4,9 @@ use std::collections::BTreeMap;
 
 use bae_draw::{place, query, shape, swatches};
 use bae_model::outline::Outline;
-use bae_model::{AuthorId, CommandRegistry, PrimPath, PrimType, Stage, SublayerId, Value};
+use bae_model::{
+    AuthorId, CommandRegistry, PrimPath, PrimType, Stage, StyleRun, SublayerId, TextDocument, Value,
+};
 use serde_json::{Value as Json, json};
 
 struct Person {
@@ -2028,4 +2030,221 @@ fn tints_in_a_circle_paint_something() {
     // Of itself.
     point(&mut me, &a, &a);
     assert_eq!(of(&me, &a).0, Value::PrimRef(a.clone()));
+}
+
+/// Ungroup All leaves a clipping group as it is; what is taken out keeps its order (Illustrator
+/// 30.4).
+#[test]
+fn all_groups_come_apart_but_for_those_that_clip() {
+    let mut me = Person::new("me");
+    let made = me.run("drawing.create", json!({}));
+    let square = |name: &str| rectangle(name, [0.0; 2], [9.0; 2]);
+    let group =
+        |name: &str, objects: Vec<Json>| json!({"kind": "group", "name": name, "objects": objects});
+    let mut clip = square("clip");
+    clip["set"] = json!({"clips": {"type": "bool", "value": true}});
+    let objects = json!([group(
+        "outer",
+        vec![
+            group("masked", vec![clip, square("content")]),
+            square("in outer"),
+            group(
+                "inner",
+                vec![square("one"), group("deep", vec![square("two")])]
+            ),
+            square("last"),
+        ]
+    )]);
+    let all = me.run(
+        "art.create",
+        json!({"within": made["layer"], "objects": objects}),
+    );
+    let outer = all["paths"][0].clone();
+    let names = |me: &Person, within: &PrimPath| -> Vec<String> {
+        let name = |path: &PrimPath| {
+            let view = me.stage.prim(path).unwrap();
+            view.value("name").unwrap().as_str().unwrap().to_owned()
+        };
+        let all = query::artwork(&me.stage, within);
+        all.iter().map(name).collect()
+    };
+    let layer = p(&made["layer"]);
+    let out = me.run("art.ungroup", json!({"groups": [outer], "all": true}));
+    let now = ["masked", "in outer", "one", "two", "last"];
+    assert_eq!(names(&me, &layer), now);
+    let paths = out["paths"].as_array().unwrap();
+    assert_eq!(paths.len(), 5);
+    assert_eq!(names(&me, &p(&paths[0])), ["clip", "content"]);
+    me.undo();
+    assert_eq!(names(&me, &layer), ["outer"]);
+    // Without `all` one level.
+    me.run("art.ungroup", json!({"groups": [all["paths"][0]]}));
+    assert_eq!(names(&me, &layer), ["masked", "in outer", "inner", "last"]);
+}
+
+/// Colors go wherever they are: gradients, letters, groups; not what is locked, and a swatch only
+/// when it is asked for.
+#[test]
+fn colors_become_others_wherever_they_are() {
+    let mut me = Person::new("me");
+    let made = me.run("drawing.create", json!({}));
+    let new = me.run(
+        "swatch.create",
+        json!({"drawing": made["path"], "swatches": [
+            {"name": "Mine", "set": {"color": color(0.4), "global": {"type": "bool", "value": true}}},
+        ]}),
+    );
+    let mine = new["swatches"][0].clone();
+    let with = |name: &str, set: Json| {
+        let mut new = rectangle(name, [0.0; 2], [9.0; 2]);
+        new["set"] = set;
+        new
+    };
+    let list = |all: &[f64]| json!({"type": "float_list", "value": all});
+    let mut text = TextDocument::new("ab", "ArialMT", 12.0);
+    text.style.fill_color = [0.0, 0.0, 1.0, 1.0];
+    let second = text.style.clone();
+    text.runs = vec![StyleRun {
+        start: 1,
+        style: second,
+    }];
+    text.style.fill_color = [1.0, 0.0, 0.0, 0.5];
+    text.style.stroke_color = Some([0.2, 0.0, 0.0, 1.0]);
+    let locked = json!({"locked": {"type": "bool", "value": true},
+        "fill:kind": kind("color"), "fill:color": color(1.0)});
+    let objects = json!([
+        {"kind": "group", "objects": [
+            with("plain", json!({"fill:kind": kind("color"), "fill:color": color(1.0),
+                "fill:ink": list(&[0.0, 1.0, 1.0, 0.0]),
+                "stroke:kind": kind("color"), "stroke:color": color(0.2)})),
+            with("locked", locked),
+        ]},
+        with("ramp", json!({"fill:kind": kind("gradient"),
+            "fill:colors": list(&[0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.3])})),
+        with("mine", json!({"fill:kind": kind("swatch"),
+            "fill:swatch": {"type": "prim_ref", "value": mine}, "fill:tint": number(50.0)})),
+        {"kind": "text", "at": [0.0, 0.0], "source": text},
+    ]);
+    let all = me.run(
+        "art.create",
+        json!({"within": made["layer"], "objects": objects}),
+    );
+    let all = all["paths"].as_array().unwrap().clone();
+    let inside = query::artwork(&me.stage, &p(&all[0]));
+    let inside: Vec<Json> = inside.iter().map(|path| json!(path)).collect();
+    let paths: Vec<PrimPath> = all.iter().map(p).collect();
+    let found = bae_draw::tones::of(&me.stage, &paths);
+    let reds: Vec<[f64; 3]> = found.colors.iter().map(|tone| tone.color).collect();
+    let red = |v: f64| [v, 0.0, 0.0];
+    // (The stroke is looked at first; the red with inks is another one than that without.)
+    assert_eq!(
+        reds,
+        [
+            red(0.2),
+            red(1.0),
+            red(1.0),
+            [0.0, 1.0, 0.0],
+            [0.0, 0.0, 1.0]
+        ]
+    );
+    assert_eq!(found.swatches, [p(&mine)]);
+
+    let other = |red: f64| json!({"color": [red, 0.0, 0.0]});
+    let printed = json!({"color": [1.0, 0.0, 0.0], "ink": [0.0, 1.0, 1.0, 0.0]});
+    let half = json!({"color": [0.5, 0.5, 0.5], "ink": [0.0, 0.0, 0.0, 0.5]});
+    let params = json!({"objects": all, "swatches": [[mine, other(0.6)]], "colors": [
+        [printed, half], [other(1.0), other(0.9)], [other(0.2), other(0.1)],
+        [json!({"color": [0.0, 1.0, 0.0]}), other(0.8)],
+    ]});
+    me.run("art.edit_colors", params);
+    let gray = Value::Color([0.5, 0.5, 0.5, 1.0]);
+    assert_eq!(me.value(&inside[0], "fill:color"), Some(gray));
+    let ink = Value::FloatList(vec![0.0, 0.0, 0.0, 0.5]);
+    assert_eq!(me.value(&inside[0], "fill:ink"), Some(ink));
+    let red = |v: f64| Some(Value::Color([v, 0.0, 0.0, 1.0]));
+    assert_eq!(me.value(&inside[0], "stroke:color"), red(0.1));
+    assert_eq!(me.value(&inside[1], "fill:color"), red(1.0));
+    // (What comes after the stops is the middle between them.)
+    let stops = vec![0.0, 0.9, 0.0, 0.0, 1.0, 0.8, 0.0, 0.0, 0.3];
+    assert_eq!(
+        me.value(&all[1], "fill:colors"),
+        Some(Value::FloatList(stops))
+    );
+    // Half of the swatch is half of its new color, and it is a color of its own.
+    assert_eq!(
+        me.value(&all[2], "fill:kind").unwrap().as_str(),
+        Some("color")
+    );
+    assert_eq!(me.value(&all[2], "fill:color"), {
+        let part = |v: f64| 1.0 - (1.0 - v) * 0.5;
+        Some(Value::Color([part(0.6), part(0.0), part(0.0), 1.0]))
+    });
+    assert_eq!(me.value(&all[2], "fill:swatch"), None);
+    let Some(Value::TextDocument(text)) = me.value(&all[3], "text:source") else {
+        panic!("a text")
+    };
+    assert_eq!(text.style_at(0).fill_color, [0.9, 0.0, 0.0, 0.5]);
+    assert_eq!(text.style_at(0).stroke_color, Some([0.1, 0.0, 0.0, 1.0]));
+    assert_eq!(text.style_at(1).fill_color, [0.0, 0.0, 1.0, 1.0]);
+    // One step; what is locked cannot be asked for itself.
+    me.undo();
+    assert_eq!(me.value(&inside[0], "stroke:color"), red(0.2));
+    let locked = json!({"objects": [inside[1]], "colors": []});
+    assert!(me.tries("art.edit_colors", locked).is_err());
+}
+
+/// A group of the letters, the last one on top, each in its color; the text's opacity is the
+/// group's.
+#[test]
+fn letters_become_paths() {
+    let mut me = Person::new("me");
+    let (_, layer, [a, ..]) = abc(&mut me);
+    let mut source = TextDocument::new("Oi b", "ArialMT", 40.0);
+    let style = |red: f64| {
+        let mut style = source.style.clone();
+        style.fill_color = [red, 0.0, 0.0, 1.0];
+        style
+    };
+    let [one, two] = [style(1.0), style(0.5)];
+    let runs = [(1, two), (2, one.clone())];
+    source.runs = runs.map(|(start, style)| StyleRun { start, style }).into();
+    source.style = one;
+    let text = json!({"kind": "text", "name": "words", "at": [30.0, 300.0], "source": source,
+        "set": {"transform:opacity": number(50.0)}});
+    let made = me.run(
+        "art.create",
+        json!({"within": layer, "above": a, "objects": [text]}),
+    );
+    let text = made["paths"][0].clone();
+    let out = me.run("art.create_outlines", json!({"objects": [text]}));
+    assert!(!me.stage.has_prim(&p(&text)));
+    let group = out["paths"][0].clone();
+    assert_eq!(query::artwork(&me.stage, &p(&layer))[0], p(&group));
+    let opacity = me.value(&group, "transform:opacity");
+    assert_eq!(opacity, Some(Value::Float(50.0)));
+    assert_eq!(me.value(&group, "name"), None);
+    let letters = query::artwork(&me.stage, &p(&group));
+    let of = |path: &PrimPath| {
+        let view = me.stage.prim(path).unwrap();
+        let red = match view.value("fill:color") {
+            Some(Value::Color([red, ..])) => *red,
+            other => panic!("{other:?}"),
+        };
+        let place = place::in_drawing(&me.stage, &path.parent().unwrap());
+        let area = place::bounds(&me.stage, path, place).unwrap();
+        (red, shape::outline(&view).unwrap().contours.len(), area)
+    };
+    let all: Vec<_> = letters.iter().map(of).collect();
+    // b, i, O: from the top down; each has two contours.
+    let said: Vec<_> = all.iter().map(|(red, count, _)| (*red, *count)).collect();
+    assert_eq!(said, [(1.0, 2), (0.5, 2), (1.0, 2)]);
+    assert!(all[0].2.x0 > all[1].2.x1 && all[1].2.x0 > all[2].2.x1);
+    assert!(all.iter().all(|(_, _, r)| r.y1 < 302.0 && r.y0 > 260.0));
+    me.undo();
+    assert!(me.stage.has_prim(&p(&text)));
+    // Without a text there is nothing to do.
+    assert!(
+        me.tries("art.create_outlines", json!({"objects": [a]}))
+            .is_err()
+    );
 }

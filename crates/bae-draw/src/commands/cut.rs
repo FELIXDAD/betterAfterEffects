@@ -48,7 +48,7 @@ fn below(stage: &Stage, path: &PrimPath) -> Vec<PrimPath> {
 }
 
 /// Puts `new` where `old` is, the first topmost, and takes `old` away.
-fn replace(
+pub(super) fn replace(
     tx: &mut Transaction<'_>,
     old: &PrimPath,
     new: Vec<NewArt>,

@@ -126,6 +126,11 @@ pub const ITEMS: &[Item] = &[
     item("draw.reselect", false),
 ];
 
+/// All that this module and [`edits`](crate::edits) do.
+pub fn all_items() -> impl Iterator<Item = &'static Item> {
+    ITEMS.iter().chain(crate::edits::ITEMS)
+}
+
 /// `art.average`'s `points`: some anchors, by the paths they are of.
 pub fn points(anchors: &[(PrimPath, usize, usize)]) -> Json {
     let mut of: BTreeMap<&PrimPath, Vec<[usize; 2]>> = BTreeMap::new();
@@ -361,7 +366,7 @@ fn with(stage: &Stage, within: &PrimPath, attr: &str, value: bool, out: &mut Vec
     }
 }
 
-fn is_group(stage: &Stage, art: &PrimPath) -> bool {
+pub fn is_group(stage: &Stage, art: &PrimPath) -> bool {
     let view = stage.prim(art);
     view.is_some_and(|v| {
         let live = v.value("live:kind").and_then(Value::as_str);
@@ -370,7 +375,7 @@ fn is_group(stage: &Stage, art: &PrimPath) -> bool {
 }
 
 /// Whether something in the group is its clipping path.
-fn clips(stage: &Stage, group: &PrimPath) -> bool {
+pub fn clips(stage: &Stage, group: &PrimPath) -> bool {
     query::artwork(stage, group).iter().any(|inside| {
         let view = stage.prim(inside);
         view.is_some_and(|v| v.value("clips") == Some(&Value::Bool(true)))

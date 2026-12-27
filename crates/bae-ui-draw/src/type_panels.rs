@@ -17,7 +17,7 @@ use bae_ui_panels::table::{self, Is, Part, Side, Step, Unit, Value as Shown, Win
 use egui::Ui;
 use serde_json::{Value as Json, json};
 
-use crate::state::{self, SharedDraw};
+use crate::state::{self, DrawState, SharedDraw};
 
 pub const CHARACTER: &str = "ai.character";
 pub const PARAGRAPH: &str = "ai.paragraph";
@@ -66,7 +66,7 @@ impl Seen {
 }
 
 /// The texts in `art`, or it itself.
-fn texts(stage: &Stage, art: &PrimPath, out: &mut Vec<PrimPath>) {
+pub fn texts(stage: &Stage, art: &PrimPath, out: &mut Vec<PrimPath>) {
     let is_text = |v: &bae_model::PrimView<'_>| {
         matches!(v.value("text:source"), Some(Value::TextDocument(_)))
     };
@@ -75,6 +75,24 @@ fn texts(stage: &Stage, art: &PrimPath, out: &mut Vec<PrimPath>) {
     }
     for inside in query::artwork(stage, art) {
         texts(stage, &inside, out);
+    }
+}
+
+/// Gives the texts that are selected another style, or what is typed, or what is typed next.
+pub fn restyle(cx: &mut PanelContext<'_>, state: &mut DrawState, change: Json, paragraph: bool) {
+    if state.typed.is_some() {
+        return state.restyle.push((change, paragraph));
+    }
+    let mut all = Vec::new();
+    for art in &state.selection(cx.stage) {
+        texts(cx.stage, art, &mut all);
+    }
+    if !all.is_empty() {
+        let params = json!({"objects": all, "style": change});
+        return cx.invoke_with("art.set_text_style", params);
+    }
+    if let Ok(change) = serde_json::from_value::<bae_text::TextStyleChange>(change) {
+        change.apply(&mut state.text_style, 0..usize::MAX);
     }
 }
 

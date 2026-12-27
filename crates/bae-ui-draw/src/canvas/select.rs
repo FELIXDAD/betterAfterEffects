@@ -217,6 +217,7 @@ impl Dragged {
             if copies {
                 state.select_after(cx.stage, std::mem::take(&mut self.names));
             }
+            state.did(&command);
             cx.invoke_with("art.transform", command);
         }
         self.ends(state);

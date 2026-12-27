@@ -221,6 +221,9 @@ impl DialogSide for Dialogs {
     }
 
     fn ran(&self, cx: &mut PanelContext<'_>, does: &Invocation) {
+        if does.id == "art.transform" {
+            state::of(cx.resources).lock().did(&does.params);
+        }
         if does.id == "art.create" {
             let state = state::of(cx.resources);
             crate::canvas::shapes::select_new(cx, &mut state.lock(), &does.params);
@@ -326,7 +329,14 @@ pub fn register(app: &mut AppBuilder) {
         if id == crate::canvas::REOPEN {
             return item.and_when(|cx| state::of(cx.resources).lock().can_reopen(cx.stage));
         }
-        let needs = crate::objects::ITEMS.iter().any(|i| i.id == id && i.needs);
+        if crate::edits::character(id).is_some() {
+            return item.and_when(|cx| state::of(cx.resources).lock().typed.is_some());
+        }
+        let item = match id == crate::edits::AGAIN {
+            true => item.and_when(|cx| crate::edits::can_again(&state::of(cx.resources).lock())),
+            false => item,
+        };
+        let needs = crate::objects::all_items().any(|i| i.id == id && i.needs);
         let copies = [crate::clip::CUT, crate::clip::COPY].contains(&item.action.as_str());
         let pastes = crate::clip::ACTIONS.contains(&item.action.as_str());
         if pastes && !copies {

@@ -20,6 +20,7 @@ pub mod query;
 pub mod scene;
 pub mod shape;
 pub mod swatches;
+pub mod tones;
 pub mod units;
 
 pub use commands::{

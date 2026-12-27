@@ -320,6 +320,9 @@ impl Selected {
         let mut params = does;
         params["objects"] = json!(self.seen.selection);
         params["about"] = json!([about.x, about.y]);
+        if step == Step::Done {
+            self.state.lock().did(&params);
+        }
         self.run(cx, "art.transform", params, step);
     }
 
@@ -423,7 +426,7 @@ const RECOLOR: Quick = ("Recolor", None);
 const PIXELS: Quick = ("Align to Pixel Grid", None);
 const GLOBAL: Quick = ("Start Global Edit", None);
 const EXPAND: Quick = ("Expand Shape", None);
-const OUTLINES: Quick = ("Create Outlines", None);
+const OUTLINES: Quick = ("Create Outlines", Some("draw.create_outlines"));
 const RETYPE: Quick = ("Retype", None);
 
 /// The menu of [`ARRANGE`].
@@ -648,6 +651,7 @@ impl Side for Selected {
                 };
                 let about = [about.x, about.y];
                 let params = json!({"objects": selection, "about": about, "scale": scale});
+                self.state.lock().did(&params);
                 cx.invoke_with("art.transform", params);
             }
             "fill_none" | "stroke_none" => {
@@ -992,9 +996,9 @@ mod tests {
         assert_eq!(of(&desk), ("Rectangle", "Offset Path Expand Shape".into()));
         // Every one of them is something somebody does.
         let tables = crate::windows::tables();
-        for (_, action) in [OFFSET, GROUP, UNGROUP, MASK] {
+        for (_, action) in [OFFSET, GROUP, UNGROUP, MASK, OUTLINES] {
             let action = action.unwrap();
-            let known = crate::objects::ITEMS.iter().any(|i| i.id == action);
+            let known = crate::objects::all_items().any(|i| i.id == action);
             assert!(known || tables.get(action).is_some(), "{action}");
         }
         for (_, action) in ORDERS {

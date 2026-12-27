@@ -11,6 +11,7 @@ mod clip;
 mod colors;
 mod craft;
 mod documents;
+mod edits;
 mod gradient;
 mod i18n;
 mod info;
@@ -183,7 +184,7 @@ fn handled(action: &str) -> bool {
     let files = [open::OPEN, save::SAVE];
     VIEWS.contains(&action)
         || files.contains(&action)
-        || objects::ITEMS.iter().any(|i| i.id == action)
+        || objects::all_items().any(|i| i.id == action)
 }
 
 /// [`VIEWS`], whatever has the focus.
@@ -193,7 +194,7 @@ struct Views;
 impl ActionHandler for Views {
     fn actions(&self) -> Vec<String> {
         let views = VIEWS.iter().copied();
-        let objects = objects::ITEMS.iter().map(|i| i.id);
+        let objects = objects::all_items().map(|i| i.id);
         let all = views
             .chain(objects)
             .chain(clip::ACTIONS.iter().copied())
@@ -223,6 +224,8 @@ impl ActionHandler for Views {
                 save::ask(&saving, cx, &drawing);
             }
         } else if clip::act(&action.id, cx) {
+            // (Done.)
+        } else if edits::act(&action.id, cx) {
             // (Done.)
         } else if action.id == paint::PAINT {
             let id = action.params.get("id").and_then(|id| id.as_str());
