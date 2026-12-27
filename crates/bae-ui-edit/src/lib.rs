@@ -6,10 +6,12 @@
 //! layout below.
 
 mod actions;
+mod face;
 pub mod habits;
 mod meters;
 mod monitor;
 mod play;
+mod rail;
 mod session;
 #[cfg(test)]
 mod tests;
@@ -56,10 +58,16 @@ impl AppModule for EditUiModule {
         for (id, title) in habits.panels {
             let (session, source, kit) = (session.clone(), source.clone(), kit.clone());
             let kind = match *id {
-                // Covers in part: `pr:PR-TL-001`: no meters, no heights of tracks, no thumbnails
-                // Covers in part: `pr:PR-TL-003`: no sync lock, no renaming, one track at a time
-                // Covers in part: `pr:PR-TL-005`: no bar to zoom with, does not follow while it plays
+                // Covers in part: `pr:PR-TL-001`: no meters, no thumbnails, the mix only to be seen
+                // Covers in part: `pr:PR-TL-002`: one at a time from the menu of a head, no window, no submix
+                // Covers in part: `pr:PR-TL-003`: one track at a time, no recording
+                // Covers in part: `pr:PR-TL-004`: names and waveforms only
+                // Covers in part: `pr:PR-TL-005`: does not follow while it plays
                 // Covers in part: `pr:PR-TL-006`: no edit points, no next and previous clip
+                // Covers in part: `pr:PR-TL-013`: all of them with one key not
+                // Covers in part: `pr:PR-TL-014`: not for pasting, lifting and trimming, which are to be made
+                // Covers in part: `pr:PR-TL-015`: one picture and one sound of a source
+                // Covers in part: `pr:PR-TL-016`: one track at a time
                 // Covers in part: `pr:PR-TL-007`: not to markers and in and out points, not measured
                 "edit_timeline" => PanelKind::new(*title, move |_| {
                     Box::new(timeline::TimelinePanel::new(session.clone()))
@@ -71,7 +79,7 @@ impl AppModule for EditUiModule {
                 // Covers in part: `pr:PR-MON-002`: clips are not dragged in the picture
                 // Covers in part: `pr:PR-MON-004`: to the end, in to out and in a loop only
                 // Covers in part: `pr:PR-MON-005`: no sound but at once
-                // Covers in part: `pr:PR-MON-006`: all tracks count, no ends of clips, no markers
+                // Covers in part: `pr:PR-MON-006`: no ends of clips, no markers
                 // Covers in part: `pr:PR-MON-014`: one resolution, playing or not
                 // Covers in part: `pr:PR-MON-015`: no keys, a larger picture is not moved
                 "edit_program" => PanelKind::new(*title, move |_| {
@@ -85,7 +93,7 @@ impl AppModule for EditUiModule {
                 // Covers in part: `pr:PR-MON-001`: no list of what was open lately, no waveform of a sound
                 // Covers: `pr:PR-MON-009`
                 // Covers in part: `pr:PR-MON-010`: no window that asks what gives way
-                // Covers in part: `pr:PR-MON-011`: not dropped on the program monitor, no patching of tracks
+                // Covers in part: `pr:PR-MON-011`: not dropped on the program monitor
                 // Covers in part: `pr:PR-MON-022`: its clips do not show
                 "edit_source" => PanelKind::new(*title, move |_| {
                     let (source, program) = (source.clone(), session.clone());
