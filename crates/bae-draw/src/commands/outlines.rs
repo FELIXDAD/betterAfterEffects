@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use bae_model::{TextDocument, TextJoin};
-use bae_text::{ask_fonts, char_outlines, layout_text};
+use bae_text::{ask_fonts, char_outlines};
 use bae_vector::kurbo::Affine;
 use serde::Deserialize;
 
@@ -13,6 +13,8 @@ use super::cut::replace;
 use super::order::{home, in_order};
 use super::pathfinder::new_path;
 use super::*;
+use crate::letters::laid_out;
+use crate::scene::Along;
 use crate::{place, query, tones};
 
 pub struct CreateOutlines;
@@ -43,16 +45,16 @@ impl Command for CreateOutlines {
             let Some(Value::TextDocument(text)) = view.value("text:source") else {
                 continue;
             };
-            // (Where the letters are along a path is not known here, a group cannot clip, and no
-            // mask can be taken along.)
-            let along = view.value("text:kind").and_then(Value::as_str) == Some("path");
+            // (A group cannot clip, and no mask can be taken along.)
+            let along = Along::of(tx.stage(), &art);
             let clips = view.value("clips") == Some(&Value::Bool(true));
-            if along || clips || query::mask(tx.stage(), &art).is_some() {
+            if clips || query::mask(tx.stage(), &art).is_some() {
                 continue;
             }
             let (within, _) = home(tx.stage(), &art);
             let around = place::in_drawing(tx.stage(), &within);
-            let letters = letters(text, place::in_drawing(tx.stage(), &art), around);
+            let to = place::in_drawing(tx.stage(), &art);
+            let letters = letters(text, along.as_ref(), to, around);
             if letters.is_empty() {
                 continue;
             }
@@ -77,9 +79,9 @@ impl Command for CreateOutlines {
 
 /// The letters of `text`, the last one first, in what comes to the drawing by `around`. `to`: from
 /// the text's own coordinates to the drawing.
-fn letters(text: &TextDocument, to: Affine, around: Affine) -> Vec<NewArt> {
+fn letters(text: &TextDocument, along: Option<&Along>, to: Affine, around: Affine) -> Vec<NewArt> {
     let all = ask_fonts(|fonts| {
-        let all = char_outlines(&layout_text(fonts, text));
+        let all = char_outlines(&laid_out(fonts, text, along));
         (!all.is_empty()).then_some(all)
     });
     let all = all.unwrap_or_default().into_iter().rev();

@@ -14,6 +14,7 @@
 pub mod commands;
 pub mod effects;
 pub mod fit;
+pub mod letters;
 pub mod look;
 pub mod pick;
 pub mod place;

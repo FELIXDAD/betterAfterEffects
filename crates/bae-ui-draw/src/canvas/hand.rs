@@ -1629,6 +1629,16 @@ fn a_text_is_typed_along_a_path() {
     let (is, [from, to], _) = text(&hand);
     assert_eq!(is, "Round");
     assert!((from - to).abs() < 1e-9 && from > 1.0);
+    hand.desk.undo();
+    // In it with the type tool, as in a box here.
+    hand.desk.state.lock().tool = Tool::Type;
+    hand.click([180.0, 190.0], NONE);
+    hand.frame(vec![Event::Text("Inside".into())]);
+    hand.frame(Vec::new());
+    hand.key(Key::Escape, NONE);
+    hand.frame(Vec::new());
+    let (is, _, area) = text(&hand);
+    assert_eq!((is.as_str(), area, hand.count()), ("Inside", true, count));
     // Beside all of them nothing is typed.
     hand.desk.state.lock().tool = Tool::PathType;
     hand.click([1100.0, 50.0], NONE);

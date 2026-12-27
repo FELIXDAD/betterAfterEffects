@@ -1,12 +1,13 @@
 //! What a text says.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use bae_model::outline::{Contour, Outline};
 use bae_model::{TextDocument, TextReplacement};
 use bae_text::TextStyleChange;
 use bae_vector::kurbo::{Affine, BezPath, ParamCurve as _, ParamCurveArclen as _};
-use bae_vector::kurbo::{ParamCurveNearest as _, Point};
+use bae_vector::kurbo::{ParamCurveNearest as _, Point, Shape as _};
 use serde::Deserialize;
 
 use super::art::{NewArt, NewKind, add_as, delete};
@@ -182,6 +183,9 @@ pub struct TypeOnPathParams {
     /// (default where the path begins).
     #[serde(default)]
     pub near: Option<[f64; 2]>,
+    /// It is in the path instead, which is closed.
+    #[serde(default)]
+    pub inside: bool,
     /// The last segment of the path of the new one (default a random one).
     #[serde(default)]
     pub prim: Option<String>,
@@ -192,7 +196,7 @@ impl Command for TypeOnPath {
     type Output = ArtOutput;
     const ID: &'static str = "art.type_on_path";
     const TITLE: &'static str = "Type on a Path";
-    const DESCRIPTION: &'static str = "Make a text of a drawing that runs along a path, in its place: the path itself is not painted any more. Returns the text.";
+    const DESCRIPTION: &'static str = "Make a text of a drawing that runs along a path, or is in a closed one, in its place: the path itself is not painted any more. Returns the text.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<ArtOutput, CommandError> {
         require_art(tx.stage(), &p.path)?;
@@ -203,8 +207,20 @@ impl Command for TypeOnPath {
         let line = line.ok_or_else(|| fail(format!("{} is not a path of one line", p.path)))?;
         let mut source = p.source;
         (source.box_position, source.box_size) = (None, None);
-        let ends = ["text:path_from", "text:path_to"].into_iter();
-        let ends = ends.zip(line.margins).filter(|(_, v)| *v != 0.0);
+        let mut set: BTreeMap<String, Value> = BTreeMap::new();
+        if p.inside {
+            let around = place::bez_path(&line.outline).bounding_box();
+            if !line.outline.contours[0].closed || around.area() <= 0.0 {
+                return Err(fail(format!("{} has no inside for a text", p.path)));
+            }
+            source.box_position = Some([around.x0, around.y0]);
+            source.box_size = Some([around.width(), around.height()]);
+            set.insert("text:kind".into(), Value::Enum("area".into()));
+        } else {
+            let ends = ["text:path_from", "text:path_to"].into_iter();
+            let ends = ends.zip(line.margins).filter(|(_, v)| *v != 0.0);
+            set.extend(ends.map(|(a, v)| (a.to_owned(), Value::Float(v))));
+        }
         let new = NewArt {
             kind: NewKind::Text {
                 at: line.at,
@@ -212,7 +228,7 @@ impl Command for TypeOnPath {
                 along: Some(line.outline),
             },
             name: None,
-            set: ends.map(|(a, v)| (a.to_owned(), Value::Float(v))).collect(),
+            set,
             mask: None,
             effects: Vec::new(),
         };

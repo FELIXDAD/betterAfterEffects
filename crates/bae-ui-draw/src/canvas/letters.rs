@@ -1,17 +1,18 @@
 //! The type tool: a click begins a text at a point or goes into one that is there, a drag draws a
 //! box for it. While it is typed the project shows it (`live_preview`); what comes of it is one
 //! step.
-// Covers in part: `ai:tool/Adobe Type Tool`: no placeholder text, not in outlines, not compared with Illustrator in a window yet
+// Covers in part: `ai:tool/Adobe Type Tool`: no placeholder text, not compared with Illustrator in a window yet
+// Covers in part: `ai:tool/Adobe Area Type Tool`: not compared with Illustrator in a window yet
 // Covers in part: `ai:tool/Adobe Path Type Tool`: where it begins and ends is not dragged yet, not compared with Illustrator in a window yet
 // Covers in part: `ai:tool/Adobe Vertical Type Tool`: no placeholder text, not compared with Illustrator in a window yet
 
 use std::sync::Arc;
 
-use bae_draw::commands::{LineForText, along, line_for_text};
+use bae_draw::commands::{along, line_for_text};
+use bae_draw::letters::{laid_out, on_line};
 use bae_draw::scene::Along;
 use bae_draw::units::Units;
 use bae_draw::{pick, place};
-use bae_interop_ai::drawn::on_line;
 use bae_model::{LineOrientation, PREVIEW, PrimPath, PrimType, Stage, TextDocument, Value};
 use bae_text::TextLayout;
 use bae_ui::PanelContext;
@@ -115,10 +116,12 @@ struct Open {
     /// The name of a new one, and the layer it goes to.
     name: String,
     layer: PrimPath,
-    /// A new one along this path, which it takes the place of, from here on.
-    path: Option<(PrimPath, Point)>,
+    /// A new one along this path, which it takes the place of, from here on, or in it.
+    path: Option<(PrimPath, Point, bool)>,
     /// What it runs along.
     track: Option<Track>,
+    /// The shape it is in, which is no box.
+    shape: Option<Along>,
     /// From its own coordinates to the drawing.
     to: Affine,
     /// As it was before; of a new one its styles.
@@ -136,8 +139,8 @@ struct Open {
 #[derive(Clone, Debug)]
 enum Hit {
     Text(PrimPath),
-    /// A path for a new text to run along.
-    Path(PrimPath),
+    /// A path for a new text to run along, or, closed, to be in.
+    Path(PrimPath, bool),
 }
 
 #[derive(Default)]
@@ -147,6 +150,12 @@ pub struct Letters {
     pressed: Option<(Point, Option<Hit>)>,
     /// A handle of the box, and the box as it was.
     sized: Option<(usize, TextBox)>,
+}
+
+fn is_box(path: &bae_vector::kurbo::BezPath) -> bool {
+    use bae_vector::kurbo::Shape as _;
+    let around = path.bounding_box();
+    path.area().abs() >= around.area() * (1.0 - 1e-6)
 }
 
 fn field_id() -> Id {
@@ -173,10 +182,12 @@ fn layout(
         ctx.request_repaint_after(soon);
         return None;
     };
+    // (Along a line it stays straight here: [`Track`] bends it.)
     if let Some(on) = along.and_then(|along| on_line(&mut fonts, doc, along)) {
         return Some(Arc::new(on.layout));
     }
-    Some(Arc::new(bae_text::layout_text(&mut fonts, doc)))
+    let shape = along.filter(|a| a.is_area);
+    Some(Arc::new(laid_out(&mut fonts, doc, shape)))
 }
 
 /// Where a text is on the screen that is in the drawing by `to`, along `track` where there is one.
@@ -207,6 +218,11 @@ fn placed<R>(
 }
 
 impl Open {
+    fn line(&self) -> Option<&Along> {
+        let track = self.track.as_ref().map(|t| &t.along);
+        track.or(self.shape.as_ref())
+    }
+
     /// How far below the line it runs along its first line is laid out. (What is in a box has that
     /// below the top.)
     fn high(&self) -> f64 {
@@ -230,14 +246,14 @@ impl Open {
 
     fn there(stage: &Stage, art: &PrimPath) -> Option<Self> {
         let was = Self::text_of(stage, art)?;
+        let along = Along::of(stage, art);
         Some(Open {
             art: Some(art.clone()),
             name: String::new(),
             layer: art.clone(),
             path: None,
-            track: Along::of(stage, art)
-                .filter(|a| !a.is_area)
-                .and_then(Track::new),
+            track: along.clone().filter(|a| !a.is_area).and_then(Track::new),
+            shape: along.filter(|a| a.is_area && !is_box(&a.path)),
             to: place::in_drawing(stage, art),
             typing: Typing::of(&was),
             was,
@@ -268,6 +284,7 @@ impl Open {
             layer,
             path: None,
             track: None,
+            shape: None,
             to: Affine::translate(at.to_vec2()),
             was,
             typing,
@@ -277,25 +294,34 @@ impl Open {
         })
     }
 
-    /// Along `path`, from where that is nearest to `near`.
-    fn along(stage: &Stage, state: &mut DrawState, path: PrimPath, near: Point) -> Option<Self> {
-        let LineForText {
-            outline,
-            margins,
-            to,
-            ..
-        } = line_for_text(stage, &path, Some(near))?;
-        let track = Track::new(Along {
-            path: place::bez_path(&outline),
-            is_area: false,
-            margins,
+    /// Along `path`, from where that is nearest to `near`, or in it.
+    fn along(
+        stage: &Stage,
+        state: &mut DrawState,
+        path: PrimPath,
+        near: Point,
+        inside: bool,
+    ) -> Option<Self> {
+        let line = line_for_text(stage, &path, Some(near))?;
+        let along = Along {
+            path: place::bez_path(&line.outline),
+            is_area: inside,
+            margins: line.margins,
             flipped: false,
-        })?;
-        let new = Self::new(stage, state, near, None)?;
+        };
+        let mut new = Self::new(stage, state, near, None)?;
+        if inside {
+            use bae_vector::kurbo::Shape as _;
+            let around = along.path.bounding_box();
+            let size = [around.width(), around.height()];
+            new.typing.text_box = Some(([around.x0, around.y0], size));
+            new.shape = Some(along);
+        } else {
+            new.track = Some(Track::new(along)?);
+        }
         Some(Open {
-            path: Some((path, near)),
-            track: Some(track),
-            to,
+            path: Some((path, near, inside)),
+            to: line.to,
             ..new
         })
     }
@@ -330,7 +356,7 @@ impl Open {
     fn lay_out(&mut self, ctx: &egui::Context) {
         let doc = self.typing.document(self.was.clone());
         if self.layout.as_ref().is_none_or(|(of, _)| *of != doc)
-            && let Some(new) = layout(ctx, &doc, self.track.as_ref().map(|t| &t.along))
+            && let Some(new) = layout(ctx, &doc, self.line())
         {
             self.layout = Some((doc, new));
         }
@@ -356,10 +382,11 @@ impl Open {
                 is_other.then_some(("art.set_text", params))
             }
             None if self.path.is_some() => {
-                let (path, near) = self.path.as_ref()?;
+                let (path, near, inside) = self.path.as_ref()?;
                 let params = json!({
                     "path": path,
                     "near": [near.x, near.y],
+                    "inside": inside,
                     "source": typed.document(self.was.clone()),
                     "prim": self.name,
                 });
@@ -487,11 +514,11 @@ impl Letters {
                 self.pressed = None;
                 match hit {
                     Some(Hit::Text(art)) => _ = self.go_into(cx.stage, state, &art, at),
-                    Some(Hit::Path(path)) => {
+                    Some(Hit::Path(path, inside)) => {
                         state.select(Vec::new());
-                        self.open = Open::along(cx.stage, state, path, from);
+                        self.open = Open::along(cx.stage, state, path, from, inside);
                     }
-                    None if state.tool == Tool::PathType => {
+                    None if matches!(state.tool, Tool::PathType | Tool::AreaType) => {
                         cx.notice(tr("Click on a path"));
                     }
                     None => {
@@ -547,7 +574,13 @@ impl Letters {
         let p = ui.painter().with_clip_rect(area);
         open.placed(screen, |place| {
             let (typing, layout) = (&open.typing, open.letters());
-            typing.paint_box(&p, place);
+            match &open.shape {
+                Some(shape) => {
+                    let line = Stroke::new(1.0, Color32::from_gray(160));
+                    super::select::draw_outline(&p, &(open.to * shape.path.clone()), screen, line);
+                }
+                None => typing.paint_box(&p, place),
+            }
             let caret = Stroke::new(1.0, Color32::BLACK);
             typing.paint(ui, &p, place, layout, field.cursor, COLOR, caret);
         });
@@ -575,7 +608,9 @@ impl Letters {
     ) {
         let mut icon = CursorIcon::Text;
         if let Some(open) = &self.open {
+            // (A shape is as large as its outline.)
             let handle = open.placed(screen, |p| open.typing.handle_at(p, at));
+            let handle = handle.filter(|_| open.shape.is_none());
             let inside = open.placed(screen, |p| {
                 let within = open.typing.bounds(p, open.letters());
                 let within = within.unwrap_or_else(|| open.typing.rect(p, open.letters(), area));
@@ -597,23 +632,25 @@ impl Letters {
         if self.open.is_none() {
             let from = screen.point_at(at);
             let hit = pick::leaf(units, cx.stage, from, REACH / screen.zoom);
-            let round = state.tool == Tool::PathType || ui.input(|i| i.modifiers.alt);
+            let alt = ui.input(|i| i.modifiers.alt);
             let hit = hit.and_then(|art| {
                 if Open::text_of(cx.stage, &art).is_some() {
                     return Some(Hit::Text(art));
                 }
-                // An open path under the type tool; closed ones with Alt or the tool for them.
+                // Along an open path, in a closed one; with Alt or the tool for it along that.
                 let line = line_for_text(cx.stage, &art, None)
                     .filter(|_| state.tool != Tool::VerticalType)?;
                 let shown = line.to * place::bez_path(&line.outline);
                 let near = along(&shown, from).1 <= REACH / screen.zoom;
-                let takes = near && (round || !line.outline.contours[0].closed);
+                let closed = line.outline.contours[0].closed;
+                let inside = closed && !alt && state.tool != Tool::PathType;
+                let takes = near && (inside || state.tool != Tool::AreaType);
                 if takes {
                     let p = ui.painter().with_clip_rect(area);
                     let line = Stroke::new(1.0, COLOR);
                     super::select::draw_outline(&p, &shown, screen, line);
                 }
-                takes.then_some(Hit::Path(art))
+                takes.then_some(Hit::Path(art, inside))
             });
             if pressed {
                 self.pressed = Some((from, hit));
