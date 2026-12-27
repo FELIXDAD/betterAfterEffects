@@ -8,6 +8,7 @@ use bae_edit::query::{Clip, TrackKind};
 use bae_edit::{Timeline, level};
 use bae_model::{PrimPath, PrimView, Stage, Time, Value};
 
+use super::live::{Parts, Whose};
 use super::loudness::{Fade, Loudness, Shape};
 use super::nested::Nested;
 use super::{AudioMix, Footage, Input, Place, Track, comp_item, duration_of};
@@ -117,27 +118,33 @@ impl AudioMix {
         let mut tracks = Vec::new();
         for track in audio().filter(|t| !t.info.muted && (t.info.solo || !alone)) {
             let (curve, fixed) = level_of(stage, &track.info.path, "audio:level");
+            let balance = |of: &PrimPath| {
+                let v = stage.prim(of);
+                let pan = v.and_then(|v| v.value("audio:pan")?.as_f64());
+                (pan.unwrap_or(0.0) / 100.0).clamp(-1.0, 1.0)
+            };
+            let track_pan = balance(&track.info.path);
             for h in heard(track) {
                 let Some(input) = input(stage, h.clip, (place, solo), outer) else {
                     continue;
                 };
                 let (own, level) = level_of(stage, &h.clip.path, "audio:level");
                 let view = stage.prim(&h.clip.path);
-                let number = |attr: &str| {
-                    let v = view.as_ref().and_then(|v| v.value(attr)?.as_f64());
-                    v.unwrap_or(0.0)
+                let gain = view.and_then(|v| v.value("audio:gain")?.as_f64());
+                let parts = Parts {
+                    gain: gain.unwrap_or(0.0),
+                    clip: level,
+                    track: fixed,
+                    pan: balance(&h.clip.path),
+                    track_pan,
                 };
-                // (The balance: the side it goes away from gets quieter.)
-                let pan = (number("audio:pan") / 100.0).clamp(-1.0, 1.0);
-                let side = |away: f64| 20.0 * (1.0 - away.max(0.0)).max(1e-6).log10();
-                let level = level + number("audio:gain") + fixed;
                 tracks.push(Track {
                     input,
                     kernel: None,
                     timing: timing(&h, frame),
                     remap: None,
                     loudness: Loudness {
-                        levels: [level + side(pan), level + side(-pan)],
+                        levels: parts.levels(),
                         clip: own,
                         track: curve.clone(),
                         fades: h.fades,
@@ -145,12 +152,17 @@ impl AudioMix {
                     },
                     effects: crate::audio_fx::Rack::read(stage, &h.clip.path),
                     late: true,
+                    whose: Some(Whose {
+                        clip: h.clip.path.clone(),
+                        track: track.info.path.clone(),
+                        parts,
+                    }),
                 });
             }
         }
         Self {
-            cache: None,
             tracks,
+            ..Self::default()
         }
     }
 }

@@ -619,5 +619,13 @@ mod tests {
             json!(bae_model::Value::Bool(true))
         );
         assert!(apply(&lists, "no such", &clip).is_none());
+        // The two that Premiere draws in its own way keep the `AE.` a project file has.
+        for name in bae_interop_edit::AS_PREMIERE {
+            let all = side.all("V").into_iter();
+            let of = all.filter(|l| matches!(&l.what, Some(What::Effect(n)) if n == name));
+            assert_eq!(of.count(), 1, "{name}");
+            let params = apply(&lists, name, &clip).unwrap();
+            assert!(params["definition"].is_object(), "{name}");
+        }
     }
 }

@@ -180,10 +180,11 @@ mod tests {
             loudness: Loudness::default(),
             effects: Default::default(),
             late: true,
+            whose: None,
         };
         let mut mix = AudioMix {
-            cache: None,
             tracks: vec![track(&slow), track(&good)],
+            ..AudioMix::default()
         };
         mix.prepare_sources(48_000);
         // At once: neither is there.
