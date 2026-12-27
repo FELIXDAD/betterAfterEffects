@@ -19,8 +19,15 @@ const PATIENCE: Duration = Duration::from_millis(700);
 pub(crate) struct Transport {
     sound: Sound,
     playing: Option<Playing>,
-    /// What was held was let go then: it is heard until the mix has what was written.
-    let_go: Option<Instant>,
+    /// What was held was let go: it is heard until the mix has what was written.
+    let_go: Option<LetGo>,
+}
+
+#[derive(Clone, Copy)]
+struct LetGo {
+    at: Instant,
+    /// A mix came since then.
+    new: bool,
 }
 
 struct Playing {
@@ -82,11 +89,24 @@ impl Transport {
 
     /// The time it is, from `was`. `None`: it does not play (any more).
     pub fn now(&mut self, was: Time) -> Option<Time> {
-        let new = self.sound.take_new();
-        if self.let_go.is_some_and(|at| new || at.elapsed() > PATIENCE) {
-            self.let_go = None;
-            self.sound.live.hold(None);
+        let sounds = self.playing.as_ref().is_some_and(|p| {
+            // (What it says already is not cued again.)
+            p.speed == 1.0 && matches!(p.heard, Heard::From(_))
+        });
+        let new = self.sound.take_new(sounds);
+        if let Some(let_go) = &mut self.let_go {
+            let_go.new |= new.is_some();
+            let gone = let_go.at.elapsed();
+            let over = match let_go.new {
+                true => self.sound.settled() || gone > 5 * PATIENCE,
+                false => gone > PATIENCE,
+            };
+            if over {
+                self.let_go = None;
+                self.sound.live.hold(None);
+            }
         }
+        let new = new == Some(New::Cue);
         let p = self.playing.as_mut()?;
         let time = |p: &Playing| {
             let (from, at) = p.since?;
@@ -170,11 +190,20 @@ impl Transport {
 
     /// It was let go, and is written now.
     pub fn let_go(&mut self) {
-        self.let_go = Some(Instant::now());
+        self.let_go = Some(LetGo {
+            at: Instant::now(),
+            new: false,
+        });
         if self.playing.is_none() {
             self.let_go = None;
             self.sound.live.hold(None);
         }
+    }
+
+    /// What was held is not meant after all.
+    pub fn take_back(&mut self) {
+        self.let_go = None;
+        self.sound.live.hold(None);
     }
 
     /// Has the sound of `sequence` as it is now worked out, once for each version of the
@@ -192,6 +221,15 @@ struct Sound {
     live: Arc<Live>,
     /// What the newest mix is of.
     of: Option<(PrimPath, u64)>,
+}
+
+/// What a new mix comes to.
+#[derive(Clone, Copy, PartialEq)]
+enum New {
+    /// It has to be cued.
+    Cue,
+    /// It comes in by itself, without a gap.
+    GoesOn,
 }
 
 #[derive(Default)]
@@ -264,19 +302,29 @@ impl Sound {
         matches!(shared.device, Device::None) || (worked_out && !shared.sounds)
     }
 
-    /// Hands a new mix to the device. `true`: there is something else to hear now.
-    fn take_new(&self) -> bool {
+    /// Hands a new mix to the device, if there is one: under what is heard now where something is.
+    fn take_new(&self, heard: bool) -> Option<New> {
         let mut shared = lock(&self.shared);
         let shared = &mut *shared;
         let Device::Open(output) = &shared.device else {
-            return false;
+            return None;
         };
-        let Some(mix) = shared.mix.take() else {
-            return false;
-        };
-        shared.sounds = !mix.is_empty();
+        let mix = shared.mix.take()?;
+        let before = std::mem::replace(&mut shared.sounds, !mix.is_empty());
+        if heard && before && shared.sounds {
+            output.swap(mix);
+            return Some(New::GoesOn);
+        }
         output.prepare(mix);
-        true
+        Some(New::Cue)
+    }
+
+    /// The device has the last mix it was given.
+    fn settled(&self) -> bool {
+        match &lock(&self.shared).device {
+            Device::Open(output) => output.settled(),
+            _ => true,
+        }
     }
 
     fn mix(&mut self, stage: &Stage, sequence: &PrimPath, resources: &Resources) {

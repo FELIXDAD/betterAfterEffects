@@ -261,6 +261,22 @@ impl Side<'_> {
         self.timeline.clip(prim).is_some()
     }
 
+    /// How loud a clip is is heard as soon as it is said here, before the project has it.
+    fn is_heard(&mut self, prim: &PrimPath, attr: &str, value: &Value) -> bool {
+        let knob = match attr {
+            LEVEL => bae_media::mix::Knob::Level,
+            "audio:pan" => bae_media::mix::Knob::Balance,
+            _ => return false,
+        };
+        let (true, Some(value)) = (self.is_clip(prim), value.as_f64()) else {
+            return false;
+        };
+        let of = prim.clone();
+        let held = bae_media::mix::Held { of, knob, value };
+        self.session.transport.hold(held);
+        true
+    }
+
     fn laid(&self, prim: &PrimPath) -> Option<bae_edit::Place> {
         clip_of(&self.timeline, prim).map(|c| c.place)
     }
@@ -345,10 +361,20 @@ impl ControlsSide for Side<'_> {
         let own = self.key_time(cx.stage, prim, now);
         let (value, committed) = match edit {
             Edit::None | Edit::Typing => return,
-            Edit::Cancel => return self.session.scrub = None,
-            Edit::Live(value) => (self.meant(attr, value), None),
+            Edit::Cancel => {
+                self.session.transport.take_back();
+                return self.session.scrub = None;
+            }
+            Edit::Live(value) => {
+                let value = self.meant(attr, value);
+                self.is_heard(prim, attr, &value);
+                (value, None)
+            }
             Edit::Commit(value) => {
                 let value = self.meant(attr, value);
+                if self.is_heard(prim, attr, &value) {
+                    self.session.transport.let_go();
+                }
                 let params = json!({"path": prim, "attr": attr, "time": own, "value": value});
                 cx.invoke_with("attr.set_at", params);
                 (value, Some((cx.stage.revision(), Instant::now())))

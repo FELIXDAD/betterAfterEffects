@@ -114,6 +114,27 @@ impl AudioMix {
         self.wait_until(start, rate, Instant::now() + PATIENCE);
     }
 
+    /// Whether all that is heard at the sample `start` can be read by now, or never will be; what
+    /// is not begins to be opened. Waits for nothing.
+    pub(crate) fn is_ready_at(&mut self, start: i64, rate: u32) -> bool {
+        self.wait_until(start, rate, Instant::now());
+        let now = crate::audio::sample_to_time(start, rate);
+        self.tracks.iter_mut().all(|track| {
+            if !(track.timing.in_point..track.timing.out_point).contains(&now) {
+                return true;
+            }
+            let inside = track.source_seconds(now) * f64::from(rate);
+            match &mut track.input {
+                Input::File(footage) => {
+                    let coming = footage.aside.as_ref().is_some_and(|a| !a.refused);
+                    footage.file.is_some() || !coming
+                }
+                Input::Comp(nested) => nested.mix.is_ready_at(inside.max(0.0) as i64, rate),
+                Input::Silence => true,
+            }
+        })
+    }
+
     fn wait_until(&mut self, start: i64, rate: u32, until: Instant) {
         let now = crate::audio::sample_to_time(start, rate);
         // (All of them at the same time, then one after the other.)
@@ -134,41 +155,18 @@ impl AudioMix {
     }
 }
 
-#[cfg(all(test, unix))]
-mod tests {
+/// Mixes of files that are one value for a second.
+#[cfg(test)]
+pub(crate) mod made {
     use bae_anim::LayerTiming;
     use bae_model::Time;
 
     use super::*;
     use crate::mix::{Loudness, Track};
 
-    /// 48 kHz, one channel, floats.
-    fn a_second_of(v: f32) -> Vec<u8> {
-        let long = 48_000_u32 * 4;
-        let mut out = b"RIFF".to_vec();
-        out.extend((36 + long).to_le_bytes());
-        out.extend(b"WAVEfmt ");
-        out.extend(16_u32.to_le_bytes());
-        out.extend([3_u16, 1].iter().flat_map(|v| v.to_le_bytes()));
-        out.extend([48_000_u32, long].iter().flat_map(|v| v.to_le_bytes()));
-        out.extend([4_u16, 32].iter().flat_map(|v| v.to_le_bytes()));
-        out.extend(b"data");
-        out.extend(long.to_le_bytes());
-        out.extend(std::iter::repeat_n(v.to_le_bytes(), 48_000).flatten());
-        out
-    }
-
-    /// A file that does not open does not hold up the others, and is silent. (A pipe opens
-    /// only when somebody writes to it.)
-    #[test]
-    fn a_slow_file_is_silent_and_holds_nothing_up() {
-        let folder = tempfile::tempdir().unwrap();
-        let [good, slow] = ["good.wav", "slow.wav"].map(|n| folder.path().join(n));
-        std::fs::write(&good, a_second_of(0.25)).unwrap();
-        let made = std::process::Command::new("mkfifo").arg(&slow).status();
-        assert!(made.unwrap().success());
-        let track = |path: &Path| Track {
-            input: Input::File(Footage::at(path.to_owned())),
+    pub(crate) fn of(files: &[&Path]) -> AudioMix {
+        let track = |path: &&Path| Track {
+            input: Input::File(Footage::at(path.to_path_buf())),
             kernel: None,
             timing: LayerTiming {
                 start_time: Time::ZERO,
@@ -183,10 +181,45 @@ mod tests {
             late: true,
             whose: None,
         };
-        let mut mix = AudioMix {
-            tracks: vec![track(&slow), track(&good)],
+        AudioMix {
+            tracks: files.iter().map(track).collect(),
             ..AudioMix::default()
-        };
+        }
+    }
+
+    /// 48 kHz, one channel, floats.
+    pub(crate) fn a_second_of(v: f32) -> Vec<u8> {
+        let long = 48_000_u32 * 4;
+        let mut out = b"RIFF".to_vec();
+        out.extend((36 + long).to_le_bytes());
+        out.extend(b"WAVEfmt ");
+        out.extend(16_u32.to_le_bytes());
+        out.extend([3_u16, 1].iter().flat_map(|v| v.to_le_bytes()));
+        out.extend([48_000_u32, long].iter().flat_map(|v| v.to_le_bytes()));
+        out.extend([4_u16, 32].iter().flat_map(|v| v.to_le_bytes()));
+        out.extend(b"data");
+        out.extend(long.to_le_bytes());
+        out.extend(std::iter::repeat_n(v.to_le_bytes(), 48_000).flatten());
+        out
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::made::a_second_of;
+    use super::*;
+    use crate::mix::Track;
+
+    /// A file that does not open does not hold up the others, and is silent. (A pipe opens
+    /// only when somebody writes to it.)
+    #[test]
+    fn a_slow_file_is_silent_and_holds_nothing_up() {
+        let folder = tempfile::tempdir().unwrap();
+        let [good, slow] = ["good.wav", "slow.wav"].map(|n| folder.path().join(n));
+        std::fs::write(&good, a_second_of(0.25)).unwrap();
+        let made = std::process::Command::new("mkfifo").arg(&slow).status();
+        assert!(made.unwrap().success());
+        let mut mix = made::of(&[&slow, &good]);
         mix.prepare_sources(48_000);
         // At once: neither is there.
         let mut out = [[0.0; 2]; 480];
@@ -196,6 +229,7 @@ mod tests {
         assert!(begun.elapsed() < Duration::from_secs(5));
         mix.render(480, 48_000, &mut out).unwrap();
         assert!((out[100][0] - 0.25).abs() < 1e-3, "{:?}", out[100]);
+        assert!(!mix.is_ready_at(480, 48_000));
         // The slow one turns out to be none: still the others play.
         std::fs::write(&slow, b"no sound").unwrap();
         for _ in 0..200 {
@@ -206,5 +240,6 @@ mod tests {
         let refused =
             |t: &Track| matches!(&t.input, Input::File(f) if f.aside.as_ref().unwrap().refused);
         assert!(refused(&mix.tracks[0]) && !refused(&mix.tracks[1]));
+        assert!(mix.is_ready_at(960, 48_000));
     }
 }

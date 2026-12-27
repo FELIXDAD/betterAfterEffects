@@ -324,7 +324,7 @@ impl TimelinePanel {
             if gives_up {
                 if let Drag::Line(_) = grip.drag {
                     session.bent = None;
-                    session.transport.let_go();
+                    session.transport.take_back();
                 }
             } else {
                 if let Some(now) = ui.input(|i| i.pointer.interact_pos()) {

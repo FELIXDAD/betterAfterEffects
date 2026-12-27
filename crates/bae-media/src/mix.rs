@@ -1,7 +1,7 @@
 //! Stereo composition mix, shared by the preview device and file encoders.
 //! A pre-comp layer's sound is its composition's mix; Time Remap and Time
 //! Stretch change a layer's speed and pitch together, as in AE.
-mod aside;
+pub(crate) mod aside;
 mod clips;
 pub use clips::{level_at, level_curve};
 mod live;
