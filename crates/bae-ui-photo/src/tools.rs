@@ -7,7 +7,7 @@ use bae_ui_panels::table::{self, Is, Part, Side, Step, Value as Shown, Window, t
 use egui::{Color32, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use crate::state::{self, SharedPhoto};
-use crate::windows::{self, NotYet};
+use crate::windows;
 
 /// The action of the tools' keys: `{"id": …}`.
 pub const CHOOSE: &str = "photo.tool";
@@ -24,18 +24,27 @@ pub fn keys(window: &Window) -> Vec<Binding> {
     tool_keys(window, CHOOSE)
 }
 
-pub fn choose(cx: &PanelContext<'_>, id: &str) {
+fn tool(id: &str) -> Option<&'static Part> {
     let mut found = None;
     if let Some(window) = windows::tables().get(TOOLS) {
         window.each(&mut |part| {
             if part.id == id && part.kind == table::Kind::Tool {
-                found = Some(part.id);
+                found = Some(part);
             }
         });
     }
-    if let Some(id) = found {
-        state::of(cx.resources).lock().tool = id;
+    found
+}
+
+pub fn choose(cx: &PanelContext<'_>, id: &str) {
+    if let Some(tool) = tool(id) {
+        state::of(cx.resources).lock().tool = tool.id;
     }
+}
+
+/// What the tool is called, in the language of the interface.
+pub fn name_of(id: &str) -> &'static str {
+    tool(id).map_or("", |tool| tool.name.get())
 }
 
 pub struct Tools(SharedPhoto);
@@ -214,7 +223,8 @@ impl Panel for Options {
         let area = egui::ScrollArea::horizontal().auto_shrink(false);
         area.id_salt(bar.id).show(ui, |ui| {
             let frame = egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 0));
-            frame.show(ui, |ui| table::show(ui, cx, bar, &mut NotYet))
+            let mut side = crate::brushes::Settings(self.0.clone());
+            frame.show(ui, |ui| table::show(ui, cx, bar, &mut side))
         });
     }
 }

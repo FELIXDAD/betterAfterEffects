@@ -184,7 +184,8 @@ fn packed(pictures: &[ColorImage]) -> Vec<ColorImage> {
     sheets.into_iter().map(cut).collect()
 }
 
-fn write(file: &Path, picture: &ColorImage) -> Result<(), bae_render::RenderError> {
+/// As a PNG.
+pub fn write(file: &Path, picture: &ColorImage) -> Result<(), bae_render::RenderError> {
     let [width, height] = picture.size.map(|v| v as u32);
     let image = ImageData {
         width,

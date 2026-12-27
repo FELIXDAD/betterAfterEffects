@@ -39,12 +39,75 @@ fn repaint(ctx: egui::Context) -> Repaint {
     }))
 }
 
+/// What `item`'s Render Settings are, line by line: a label and its value.
+pub(crate) fn render_summary(item: &QueueItem) -> Vec<(&'static str, String)> {
+    let layers = item.layers;
+    let of = |set: SwitchUse| label_of(&SWITCH_USES, &set);
+    let span = match item.time_span() {
+        Span::WorkArea => tr("Work Area Only").to_owned(),
+        Span::Composition => tr("Length of Comp").to_owned(),
+        Span::Custom(..) => format!("{} – {}", item.start, item.end),
+    };
+    let mut lines = vec![
+        (
+            "Quality:",
+            tr(label_of(&QUALITIES, &layers.quality)).to_owned(),
+        ),
+        ("Resolution:", tr(item.resolution.label()).to_owned()),
+        (
+            "Proxy Use:",
+            tr(label_of(&PROXY_USES, &item.proxy_use)).to_owned(),
+        ),
+        (
+            "Effects:",
+            tr(label_of(&EFFECT_USES, &layers.effects)).to_owned(),
+        ),
+        (
+            "Solo Switches:",
+            tr(label_of(&LAYER_USES, &layers.solo)).to_owned(),
+        ),
+        (
+            "Guide Layers:",
+            tr(label_of(&LAYER_USES, &layers.guides)).to_owned(),
+        ),
+        ("Frame Blending:", tr(of(item.frame_blending)).to_owned()),
+        ("Motion Blur:", tr(of(item.motion_blur)).to_owned()),
+        ("Time Span:", span),
+    ];
+    if let Some(rate) = item.frame_rate {
+        let rate = crate::dialogs::fields::trimmed(rate.as_f64(), 2);
+        lines.push(("Frame Rate:", rate));
+    }
+    lines
+}
+
+/// The same of an output module.
+pub(crate) fn output_summary(module: &QueueOutput) -> Vec<(&'static str, String)> {
+    let mut lines = vec![
+        ("Format:", tr(format_label(module.format)).to_owned()),
+        ("Channels:", channels_label(module.channels).to_owned()),
+    ];
+    if has_bit_rate(module.format) {
+        lines.push(("Target Bitrate:", format!("{} Mbps", module.bit_rate_mbps)));
+    }
+    if module.geometry.resize
+        && let Some([w, h]) = module.geometry.size
+    {
+        lines.push(("Size:", format!("{w} x {h}")));
+    }
+    if !module.format.is_image() {
+        let audio = module.audio;
+        lines.push(("Audio:", format!("{} kHz", f64::from(audio.rate) / 1000.0)));
+    }
+    lines
+}
+
 /// Composition ▸ Pre-render…: asks where, in AE's Output Movie To dialog
 /// (the comp's name, a QuickTime movie), then queues `comp` with
 /// [`RenderQueue::add_pre_render`]. Cancel queues nothing (AE 26.2.1).
 /// Returns whether it queued.
 pub(crate) fn pre_render(cx: &PanelContext<'_>, comp: &CompInfo) -> bool {
-    let (format, ..) = pre_render_settings();
+    let format = shared(cx.resources).lock().format_for(Purpose::PreRender);
     let request = bae_ui::files::SaveRequest {
         title: tr("Output Movie To").to_owned(),
         filters: vec![(
@@ -1511,7 +1574,7 @@ mod tests {
 
     use bae_model::{PrimPath, Time};
     use bae_model::{Project, TimeRange, Value};
-    use bae_render::{ExportAlpha, ProxyUse, RenderError, Renderer};
+    use bae_render::{ExportAlpha, LayerSwitchUse, ProxyUse, RenderError, Renderer};
 
     use super::*;
 
@@ -1757,6 +1820,9 @@ mod tests {
         let id = q.add_frame(&comp_info("/comps/a", "Main"), Path::new("/renders"), 45);
         let item = q.item_mut(id).unwrap();
         assert_eq!((item.start, item.end), (45, 45));
+        assert_eq!(item.resolution, QueueResolution::Current);
+        assert_eq!(item.motion_blur, SwitchUse::Current);
+        assert_eq!(item.layers, LayerSwitchUse::CURRENT);
         assert!(
             item.outputs[0].output.ends_with("Main (0;00;01;15).png"),
             "{}",

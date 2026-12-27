@@ -209,7 +209,7 @@ pub struct Area {
 }
 
 impl Area {
-    fn and(self, other: Area) -> Area {
+    pub fn and(self, other: Area) -> Area {
         Area {
             from: [0, 1].map(|i| self.from[i].max(other.from[i])),
             to: [0, 1].map(|i| self.to[i].min(other.to[i])),

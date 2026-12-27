@@ -4,12 +4,18 @@
 //! What is in the panels, dialogs and menus is written down in `windows/`
 //! (docs/spec/table-windows.md); those that nobody made yet are there, and grey.
 
+mod brushes;
 mod canvas;
+#[cfg(test)]
+mod canvas_tests;
 mod craft;
 mod layers;
 mod names;
+mod painting;
+mod pictures;
 mod properties;
 mod state;
+mod status;
 mod tools;
 mod windows;
 
@@ -39,9 +45,7 @@ impl AppModule for PhotoUiModule {
 
     fn build(&self, app: &mut AppBuilder) {
         app.add_module(bae_photo::PhotoModule::default());
-        for table in [ZH, layers::ZH, names::ZH, craft::ZH] {
-            bae_ui::i18n::register(table);
-        }
+        names_in_chinese();
         bae_ui::basics::register(app, WORKSPACE, TITLE);
         let state = state::SharedPhoto::default();
         let craft: Arc<dyn Craft> = Arc::new(craft::PhotoCraft(state.clone()));
@@ -89,6 +93,20 @@ impl AppModule for PhotoUiModule {
     }
 }
 
+fn names_in_chinese() {
+    for table in [
+        ZH,
+        layers::ZH,
+        names::ZH,
+        craft::ZH,
+        status::ZH,
+        brushes::ZH,
+        canvas::ZH,
+    ] {
+        bae_ui::i18n::register(table);
+    }
+}
+
 /// Photoshop's name for the workspace it starts with.
 const TITLE: &str = "Essentials";
 
@@ -104,6 +122,9 @@ const ACTIONS: &[&str] = &[
     tools::CHOOSE,
     tools::DEFAULT_COLORS,
     tools::SWAP_COLORS,
+    brushes::SIZE,
+    brushes::HARDNESS,
+    brushes::DIGIT,
 ];
 
 /// [`ACTIONS`], whatever has the focus.
@@ -134,6 +155,7 @@ impl ActionHandler for Views {
                 let mut state = state.lock();
                 (state.foreground, state.background) = (state.background, state.foreground);
             }
+            _ if brushes::key(&state, action, cx) => {}
             view => state.lock().ask(view),
         }
         true
@@ -174,6 +196,24 @@ fn keymap() -> Keymap {
     own.extend(windows::tool_keys());
     own.push(bae_ui::Binding::new("D", tools::DEFAULT_COLORS));
     own.push(bae_ui::Binding::new("X", tools::SWAP_COLORS));
+    for (chord, action, by) in [
+        ("[", brushes::SIZE, -1),
+        ("]", brushes::SIZE, 1),
+        ("Shift+[", brushes::HARDNESS, -1),
+        ("Shift+]", brushes::HARDNESS, 1),
+    ] {
+        let params = serde_json::json!({ "by": by });
+        let key = bae_ui::Binding::new(chord, action);
+        own.push(bae_ui::Binding { params, ..key });
+    }
+    for digit in 0..10 {
+        let one = serde_json::json!({ "digit": digit });
+        let two = serde_json::json!({ "digit": digit, "flow": true });
+        for (shift, params) in [("", one), ("Shift+", two)] {
+            let key = bae_ui::Binding::new(&format!("{shift}{digit}"), brushes::DIGIT);
+            own.push(bae_ui::Binding { params, ..key });
+        }
+    }
     // (Close is the tab in front, here too.)
     keys.retain(|k| !own.iter().any(|o| o.chord == k.chord));
     keys.extend(own);
@@ -195,6 +235,8 @@ const ZH: &[(&str, &str)] = &[
     ("Canvas", "画布"),
     // What a step to undo is called: the titles of the commands.
     ("New Document", "新建文档"),
+    ("Brush Stroke", "画笔描边"),
+    ("Paint", "绘画"),
     ("Document Settings", "文档设置"),
     ("New Layer", "新建图层"),
     ("Layer Properties", "图层属性"),
