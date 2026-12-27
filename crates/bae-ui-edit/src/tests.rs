@@ -39,7 +39,7 @@ struct Bench {
     /// Commands are refused, as in a project one may only read.
     refuses: bool,
     /// Files from outside, let go in the next frame.
-    dropped: Vec<std::sync::Arc<dyn egui::DroppedFile>>,
+    dropped: Vec<std::sync::Arc<dyn egui::DroppedFile + Send + Sync>>,
 }
 
 fn s(seconds: f64) -> Time {
