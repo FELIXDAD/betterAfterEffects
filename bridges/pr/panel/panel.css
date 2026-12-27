@@ -1,0 +1,42 @@
+/* Looks like the transfer panel in Illustrator. */
+:root { color-scheme: dark; --bg: #202223; --raised: #262829; --border: #484b4d; --text: #f5f3ff; --muted: #a8adaf; --accent: #9a84ff; --error: #ffaaa1; --focus: #b9aaff; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 12px/1.5 "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+main { padding: 8px; max-width: 600px; }
+button, input { font: inherit; }
+button { color: inherit; cursor: pointer; }
+button:disabled { opacity: .35; cursor: default; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.toolbar { display: grid; grid-template-columns: repeat(2, minmax(60px, 84px)) 1px 28px 28px; gap: 4px; align-items: start; }
+.tool { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; height: 58px; min-width: 0; padding: 4px; color: var(--accent); background: var(--raised); border: 1px solid var(--border); border-radius: 4px; }
+.tool span { color: var(--text); font-size: 11px; white-space: nowrap; }
+.tool svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.tool .purple-fill { fill: var(--accent); stroke: none; }
+.tool .white-fill { fill: var(--text); stroke: none; }
+.tool:hover:enabled, .tool[aria-expanded=true] { background: #2b2d2e; border-color: #8585c2; }
+.tool:active:enabled { transform: translateY(1px); background: #30303d; }
+.tool.small { height: 32px; color: var(--muted); }
+.tool.small svg { width: 20px; height: 20px; }
+.divider { height: 28px; width: 1px; margin: 2px 0; background: var(--border); }
+.status { margin-top: 8px; color: var(--muted); overflow-wrap: anywhere; }
+.status-line { display: flex; align-items: center; gap: 6px; min-height: 18px; }
+.status-line strong { font-size: 11px; font-weight: 400; }
+.status p { margin: 4px 0; font-size: 11px; }
+.status p:empty { display: none; }
+.status.error { color: var(--error); }
+.status.busy #status-icon { animation: pulse 1s ease-in-out infinite; }
+.host { margin-left: auto; font-size: 10px; }
+@keyframes pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .status.busy #status-icon { animation: none; } }
+#bar { display: block; appearance: none; -webkit-appearance: none; width: 100%; height: 4px; margin: 4px 0; border: 0; border-radius: 3px; overflow: hidden; }
+#bar::-webkit-progress-bar { background: var(--border); }
+#bar::-webkit-progress-value { background: var(--accent); }
+#settings { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.check-row { display: flex; align-items: center; gap: 8px; }
+.check-row input { margin: 0; accent-color: var(--accent); }
+.version { margin: 16px 0 4px; color: var(--muted); font-size: 10px; }
+#tooltip { position: fixed; z-index: 1; max-width: 250px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--raised); box-shadow: 0 4px 14px rgba(0, 0, 0, .35); pointer-events: none; }
+#tooltip span { display: block; }
+#tooltip-hint { margin-top: 3px; color: var(--muted); white-space: pre-line; }
+@media (max-width: 250px) { .toolbar { grid-template-columns: repeat(2, minmax(36px, 1fr)) 28px; } .divider { display: none; } #refresh { grid-column: 3; } }

@@ -69,6 +69,14 @@ function premiere(options = {}) {
         const s = {
             name, sequenceID: id(), timebase: String(TICKS / 25), frameSizeHorizontal: 1920, frameSizeVertical: 1080, video,
             videoTracks: list(video, 'numTracks'), audioTracks: list(audio, 'numTracks'),
+            // As the manual has it: a time in seconds, as text.
+            overwriteClip(item, at, v, a) {
+                if (typeof at !== 'string') { throw new Error('time: text'); }
+                if (Number(at) > 86400) { return false; }
+                for (const t of [video[v], audio[a]]) { t.all.push(clip(item, Number(at), Number(at) + 4)); }
+                return true;
+            },
+            audio,
             getPlayerPosition: () => time(playhead), setPlayerPosition(t) { playhead = Number(t) / TICKS; },
             getSelection: () => [...video, ...audio].flatMap((t) => t.all.filter((c) => c.chosen)),
             exportAsProject(file) { fs.writeFileSync(file, 'project'); return true; },
@@ -141,7 +149,10 @@ function premiere(options = {}) {
                 return {
                     CTI: { timecode: '00:00:00:00' },
                     getVideoTrackAt: (i) => qeTrack(s.video[i]), getAudioTrackAt: (i) => qeTrack(s.audioTracks[i], true),
-                    addTracks(n) { for (let i = 0; i < n; i += 1) { s.video.push(track('Video ' + (s.video.length + 1))); } },
+                    addTracks(n, after, sounds) {
+                        for (let i = 0; i < n; i += 1) { s.video.push(track('Video ' + (s.video.length + 1))); }
+                        for (let i = 0; i < (sounds || 0); i += 1) { s.audio.push(track('Audio ' + (s.audio.length + 1))); }
+                    },
                     exportFramePNG(at, file) { state.frames += 1; fs.writeFileSync(file + '.png', 'png'); },
                 };
             },

@@ -110,6 +110,7 @@ pub mod ids {
     pub const EXPORT_AE_SCRIPT: &str = "motion.file.export_ae_script";
     /// File > Export > Lottie (.json)...: the active comp as bodymovin JSON.
     pub const EXPORT_LOTTIE: &str = "motion.file.export_lottie";
+    pub const INSTALL_PREMIERE_PANEL: &str = "motion.file.install_premiere_panel";
     /// File > Export > Frame as PDF / SVG...: the current frame of the active comp with editable
     /// outlines, for Illustrator. With `path` (and `outlines`) without the dialog.
     pub const EXPORT_FRAME_PDF: &str = "motion.file.export_frame_pdf";
@@ -948,6 +949,10 @@ pub const ACTIONS: &[(&str, &str)] = &[
     (ids::SET_PROXY_NONE, "Set Proxy: None"),
     (ids::EXPORT_AE_SCRIPT, "AE Script (.jsx)..."),
     (ids::EXPORT_LOTTIE, "Lottie (.json)..."),
+    (
+        ids::INSTALL_PREMIERE_PANEL,
+        "Install Panel in Premiere Pro...",
+    ),
     (ids::EXPORT_FRAME_PDF, "Frame as PDF (.pdf)..."),
     (ids::EXPORT_FRAME_SVG, "Frame as SVG (.svg)..."),
     (
@@ -3636,6 +3641,10 @@ pub(crate) fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedS
         }
         ids::EXPORT_PREMIERE_PROJECT => {
             crate::dialogs::timeline_export::run(cx, session, &inv.params);
+            return true;
+        }
+        ids::INSTALL_PREMIERE_PANEL => {
+            crate::live::install_panel(cx);
             return true;
         }
         ids::CREATE_PROXY_STILL | ids::CREATE_PROXY_MOVIE => {
