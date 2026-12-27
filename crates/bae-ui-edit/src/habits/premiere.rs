@@ -141,6 +141,10 @@ pub static PREMIERE: Habits = Habits {
         ("edit.close_gap", "Close Gap"),
     ],
     // Covers in part: `pr:menu/markers.mark-clip`, `pr:menu/markers.mark-selection`: from PR-TIMELINE-099 to 124; a selection only as far as its clips go
+    // Covers: `pr:menu/sequence.apply-audio-transition`, `pr:menu/sequence.zoom-in`, `pr:menu/sequence.zoom-out`
+    // Covers: `pr:menu/sequence.selection-follows-playhead`, `pr:menu/edit.select-all-matching`
+    // Covers in part: `pr:menu/markers.ripple-sequence-markers`: measured with Ripple Delete only
+    // Covers in part: `pr:menu/file.new.bin-from-selection`: one step to undo where Premiere has two, on purpose
     // Covers in part: `pr:menu/sequence.trim-edit`: no playing around the cut, no trimming on the pictures
     // Covers in part: `pr:menu/file.new.project`, `pr:menu/file.open-project`, `pr:menu/file.close`: not tried beside Premiere yet
     // Covers in part: `pr:menu/file.close-project`, `pr:menu/file.save`, `pr:menu/file.save-as`: not tried beside Premiere yet
@@ -155,8 +159,8 @@ pub static PREMIERE: Habits = Habits {
     // Covers in part: `pr:menu/clip.video-options.time-interpolation.frame-sampling`, `pr:menu/clip.video-options.time-interpolation.frame-blending`, `pr:menu/clip.video-options.time-interpolation.optical-flow`: not tried beside Premiere yet
     // Covers in part: `pr:menu/clip.insert`, `pr:menu/clip.overwrite`, `pr:menu/clip.enable`: not tried beside Premiere yet
     // Covers in part: `pr:menu/clip.link`, `pr:menu/clip.nest`, `pr:menu/sequence.add-edit`: not tried beside Premiere yet
-    // Covers in part: `pr:menu/sequence.add-edit-to-all-tracks`, `pr:menu/sequence.apply-video-transition`, `pr:menu/sequence.apply-audio-transition`: not tried beside Premiere yet
-    // Covers in part: `pr:menu/sequence.apply-default-transitions-to-selection`, `pr:menu/sequence.zoom-in`, `pr:menu/sequence.zoom-out`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/sequence.add-edit-to-all-tracks`, `pr:menu/sequence.apply-video-transition`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/sequence.apply-default-transitions-to-selection`: not tried beside Premiere yet
     // Covers in part: `pr:menu/sequence.snap-in-timeline`, `pr:menu/sequence.linked-selection`, `pr:menu/markers.mark-in`: not tried beside Premiere yet
     // Covers in part: `pr:menu/markers.mark-out`, `pr:menu/markers.go-to-in`, `pr:menu/markers.go-to-out`: not tried beside Premiere yet
     // Covers in part: `pr:menu/markers.clear-in`, `pr:menu/markers.clear-out`, `pr:menu/markers.clear-in-and-out`: not tried beside Premiere yet
