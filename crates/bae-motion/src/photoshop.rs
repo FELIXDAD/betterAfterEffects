@@ -116,6 +116,7 @@ impl Command for ImportPhotoshop {
                         name: Some(format!("{stem} {}", crate::names::localized("Layers"))),
                         parent: Some(parent),
                         label: p.folder_label,
+                        items: Vec::new(),
                     },
                 )?
                 .path;

@@ -10,7 +10,7 @@ use super::waves::Shown;
 use crate::pictures::Pictures;
 
 /// Below the name of a clip, and over its lower edge.
-const TOP: f32 = 20.0;
+const TOP: f32 = 18.0;
 const BOTTOM: f32 = 3.0;
 /// Lower ones have none, nor have narrower clips.
 const LEAST: f32 = 24.0;

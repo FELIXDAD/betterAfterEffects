@@ -273,7 +273,11 @@ impl Habits {
     pub(crate) fn keymap(&self) -> Keymap {
         let mut keys = bae_ui::basics::bindings();
         keys.extend(self.keys.iter().map(|(chord, (id, json))| {
-            let key = Binding::new(chord, id);
+            let mut key = Binding::new(chord, id);
+            // (PR-PROJECT-178 and 181: keys of that panel. The menu bar's is everywhere.)
+            if *id == crate::actions::NEW_BIN && *chord != "Cmd+/" {
+                key = key.when("edit_project");
+            }
             match params(json) {
                 Value::Null => key,
                 params => key.params(params),

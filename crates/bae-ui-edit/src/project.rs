@@ -6,7 +6,7 @@ use std::sync::{Arc, PoisonError};
 
 use bae_edit::query;
 use bae_import::ImportDefaults;
-use bae_model::{PrimPath, PrimType, Stage, Time};
+use bae_model::{PrimPath, PrimType, Stage, Time, UNDO_GROUP, UndoGroup};
 use bae_prefs::PrefsStore;
 use bae_ui::files::{OpenRequest, SharedFilePicker};
 use bae_ui::icons::{self, Icon};
@@ -69,9 +69,8 @@ fn is_project(file: &Path) -> bool {
     bae_model::project::is_named_project_or_package(file) || file.extension().is_some_and(aep)
 }
 
-/// Files into the project, into the folder `into`: another program's timeline as sequences,
-/// everything else as footage.
-fn import(cx: &mut PanelContext<'_>, habits: &Habits, files: Vec<PathBuf>, into: Option<PrimPath>) {
+/// Another program's timelines among `files` come as sequences; what is left.
+fn timelines(cx: &mut PanelContext<'_>, files: Vec<PathBuf>) -> Vec<PathBuf> {
     let is = |f: &PathBuf| f.is_file() && bae_interop_edit::is_timeline_file(f);
     let (timelines, files): (Vec<_>, Vec<_>) = files.into_iter().partition(is);
     let project = cx.resources.get::<bae_ui::files::ProjectFile>();
@@ -80,11 +79,60 @@ fn import(cx: &mut PanelContext<'_>, habits: &Habits, files: Vec<PathBuf>, into:
         let params = json!({ "file": file, "make": "sequences", "project_dir": home });
         cx.invoke_with("timeline.import", params);
     }
+    files
+}
+
+fn defaults(cx: &PanelContext<'_>, habits: &Habits) -> ImportDefaults {
     let prefs = cx.resources.get::<Arc<PrefsStore>>();
     let prefs = prefs.map(|p| p.current()).unwrap_or_default();
     let mut defaults = ImportDefaults::of(&prefs);
     defaults.labels = Some(habits.colors.imported);
-    bae_ui_panels::import::start(cx, files, into, defaults);
+    defaults
+}
+
+/// Files into the project, into the folder `into`: another program's timeline as sequences,
+/// everything else as footage.
+fn import(cx: &mut PanelContext<'_>, habits: &Habits, files: Vec<PathBuf>, into: Option<PrimPath>) {
+    let files = timelines(cx, files);
+    bae_ui_panels::import::start(cx, files, into, defaults(cx, habits));
+}
+
+/// What of `files` is neither a project, which is opened, nor another program's timeline, which
+/// is imported.
+pub(crate) fn not_footage(cx: &mut PanelContext<'_>, files: Vec<PathBuf>) -> Vec<PathBuf> {
+    match files.iter().find(|f| is_project(f)) {
+        Some(project) => {
+            let params = json!({ "path": project });
+            cx.invoke_with(bae_ui::action::ids::OPEN_PROJECT, params);
+            Vec::new()
+        }
+        None => timelines(cx, files),
+    }
+}
+
+/// Reads footage on another thread and imports it as a step of `group`. `false`: there is no
+/// window that could be told.
+pub(crate) fn read(
+    cx: &PanelContext<'_>,
+    habits: &Habits,
+    files: Vec<PathBuf>,
+    group: UndoGroup,
+) -> bool {
+    let Some(actions) = cx.resources.get::<bae_ui::Actions>().cloned() else {
+        return false;
+    };
+    let library = bae_ui_panels::media_library::for_reading(cx.resources);
+    let defaults = defaults(cx, habits);
+    let work = move || {
+        for mut inv in bae_ui_panels::import::read(&files, None, &defaults, &library) {
+            if inv.id == "item.import" {
+                inv.params[UNDO_GROUP] = json!(group);
+            }
+            actions.send(inv);
+        }
+    };
+    let thread = std::thread::Builder::new().name("import files".into());
+    thread.spawn(work).is_ok()
 }
 
 /// File > Import: which files, the user says. (Not while a frame is drawn.)
@@ -111,6 +159,36 @@ fn folder(program: &SharedEdit, cx: &PanelContext<'_>) -> Option<PrimPath> {
     match is(&first) {
         true => Some(first),
         false => first.parent().filter(|p| !p.is_root() && is(p)),
+    }
+}
+
+/// A new bin with `items` in it; `None`: beside the first of them.
+fn bin(
+    program: &SharedEdit,
+    cx: &mut PanelContext<'_>,
+    into: Option<&PrimPath>,
+    items: &[PrimPath],
+) {
+    let label = program.lock().habits.colors.folder;
+    let mut params = json!({ "name": tr("Bin"), "label": label, "items": items });
+    let beside = items.first().and_then(PrimPath::parent);
+    if let Some(folder) = into.cloned().or(beside).filter(|f| !f.is_root()) {
+        params["parent"] = json!(folder);
+    }
+    cx.invoke_with("folder.create", params);
+}
+
+/// New Bin, or with `selected` what is selected goes into it. That is on purpose one step to
+/// undo; Premiere has two (PR-PROJECT-183 and 184).
+pub(crate) fn new_bin(program: &SharedEdit, cx: &mut PanelContext<'_>, selected: bool) {
+    let items = program.lock().items.clone();
+    match selected {
+        true if items.is_empty() => cx.notice("Nothing is selected in the project panel."),
+        true => bin(program, cx, None, &items),
+        false => {
+            let into = folder(program, cx);
+            bin(program, cx, into.as_ref(), &[]);
+        }
     }
 }
 
@@ -141,7 +219,7 @@ impl EditSide {
         let own = |line: &str| {
             let there = match line {
                 "file_new_bin" | "file_new_sequence" | "file_import" => true,
-                "edit_clear" | "clip_rename" => item.is_some(),
+                "edit_clear" | "clip_rename" | "file_new_bin_from_selection" => item.is_some(),
                 "open_timeline" => sequence,
                 "open_source" => item.is_some() && !folder_is,
                 "file_new_sequence_from_clip" => item.is_some() && !folder_is,
@@ -154,10 +232,8 @@ impl EditSide {
         };
         let done = windows::menu_with(ui, cx, (habits, name), &state, &own)?;
         match (done.line, item) {
-            ("file_new_bin", _) => {
-                let into = folder(&self.program, cx);
-                self.new_folder(cx, into.as_ref());
-            }
+            ("file_new_bin", _) => new_bin(&self.program, cx, false),
+            ("file_new_bin_from_selection", _) => new_bin(&self.program, cx, true),
             ("file_new_sequence", _) => cx.invoke(dialogs::NEW_SEQUENCE),
             ("file_import", _) => cx.invoke(actions::IMPORT),
             ("edit_clear", _) => {
@@ -269,12 +345,7 @@ impl ProjectSide for EditSide {
     }
 
     fn new_folder(&self, cx: &mut PanelContext<'_>, into: Option<&PrimPath>) {
-        let label = self.program.lock().habits.colors.folder;
-        let mut params = json!({ "name": tr("Bin"), "label": label });
-        if let Some(folder) = into {
-            params["parent"] = json!(folder);
-        }
-        cx.invoke_with("folder.create", params);
+        bin(&self.program, cx, into, &[]);
     }
 
     /// What a file shows first; the rest have their icon.
@@ -416,16 +487,9 @@ impl ProjectSide for EditSide {
         files: Vec<PathBuf>,
         into: Option<PrimPath>,
     ) {
-        match files.iter().find(|f| is_project(f)) {
-            Some(project) => {
-                let params = json!({ "path": project });
-                cx.invoke_with(bae_ui::action::ids::OPEN_PROJECT, params);
-            }
-            None => {
-                let habits = self.program.lock().habits;
-                import(cx, habits, files, into);
-            }
-        }
+        let files = not_footage(cx, files);
+        let habits = self.program.lock().habits;
+        import(cx, habits, files, into);
     }
 
     fn action(

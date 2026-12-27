@@ -437,7 +437,7 @@ pub fn ae_row<R>(
     add: impl FnOnce(&mut Ui, f32) -> R,
 ) -> egui::InnerResponse<R> {
     let left = ui.max_rect().left();
-    let right = ui.max_rect().right() - GUTTER;
+    let right = ui.max_rect().right() - look.right;
     let inner = line(ui, look.row, |ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         ui.spacing_mut().interact_size.y = look.row;
@@ -809,7 +809,7 @@ fn param_row(
         }
         // (Before the buttons take their part of the row.)
         let vx = left + value_x(ui, look);
-        if animatable && (look.key_buttons || look.reset_buttons) {
+        if look.key_buttons || look.reset_buttons {
             row_buttons(ui, cx, side, look, at, &label, &spec, value.as_ref(), param);
         }
         values::goto(ui, vx);
@@ -1253,12 +1253,15 @@ fn row_buttons(
     value: Option<&Value>,
     param: &EffectParamDef,
 ) {
-    let (nav, reset) = (
-        if look.key_buttons { 40.0 } else { 0.0 },
-        if look.reset_buttons { RESET_W } else { 0.0 },
-    );
+    // (What has no keyframes comes nearer to its reset: PR-EFFECT-CONTROLS-104.)
+    let nav = match look.key_buttons {
+        true if param.flags.cannot_animate => 20.0,
+        true => 40.0,
+        false => 0.0,
+    };
+    let reset = if look.reset_buttons { RESET_W } else { 0.0 };
+    let right = ui.max_rect().right() - look.right;
     let row = ui.max_rect();
-    let right = row.right() - GUTTER;
     let place = Rect::from_x_y_ranges(
         right - nav - reset..=right,
         row.top()..=row.top() + look.row,
@@ -1288,26 +1291,28 @@ fn row_buttons(
     }
     if let Some(to) = param.default.as_ref().filter(|_| look.reset_buttons) {
         let rect = Rect::from_min_max(pos2(right - reset, place.top()), place.right_bottom());
-        let button = reset_button(buttons, rect, buttons.id().with("reset"), label);
-        if button.clicked() {
+        let can = !param.flags.disabled;
+        let button = reset_button(buttons, rect, buttons.id().with("reset"), label, can);
+        if can && button.clicked() {
             side.act(cx, Do::ResetValue { at, to });
         }
     }
     // (It is counted from the cursor, which is past the name.)
-    ui.set_max_width(row.right() - nav - reset - ui.cursor().left());
+    ui.set_max_width(right + GUTTER - nav - reset - ui.cursor().left());
 }
 
 /// How wide the button is that resets a row or an effect.
 pub(super) const RESET_W: f32 = 16.0;
 
-/// It, for what is called `name`.
-pub(super) fn reset_button(ui: &Ui, rect: Rect, id: egui::Id, name: &str) -> Response {
+/// It, for what is called `name`; dark where there is nothing it `can` do.
+pub(super) fn reset_button(ui: &Ui, rect: Rect, id: egui::Id, name: &str, can: bool) -> Response {
     let button = ui.interact(rect, id, Sense::click());
     let button = button.labeled(
         egui::WidgetType::Button,
         &bae_ui::a11y::context(&[name, tr("Reset")]),
     );
     let ink = match button.hovered() {
+        _ if !can => color::ICON_DIM,
         true => color::TEXT_STRONG,
         false => color::ICON,
     };

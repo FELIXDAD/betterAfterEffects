@@ -5,9 +5,10 @@
 use std::collections::BTreeSet;
 
 use bae_app::AppBuilder;
-use bae_edit::query::{Clip, TrackKind};
-use bae_edit::{Edge, Fit, Trim, three_points, wants_fit};
-use bae_model::{Stage, Time};
+use bae_edit::query::{self, Clip, TrackKind};
+use bae_edit::{Edge, Fit, Timeline, Trim, three_points, wants_fit};
+use bae_model::{PrimPath, Stage, Time};
+use bae_ui::action::ids;
 use bae_ui::{ActionHandler, ActionInfo, CommandVariant, Invocation, PanelContext};
 use serde_json::{Value, json};
 
@@ -18,7 +19,7 @@ use crate::markers;
 use crate::monitor::cut_of;
 use crate::project;
 use crate::session::{Deck, EditSession, Points, SharedEdit, Tool};
-use crate::timeline::{HIGH, LARGE, LOW, ROW, fit, zoom};
+use crate::timeline::{HIGH, LARGE, LOW, ROW, fit, look_at};
 
 pub(crate) const TOOL: &str = "edit.tool";
 pub(crate) const GO: &str = "edit.go";
@@ -65,13 +66,25 @@ const LIFT: &str = "edit.lift";
 const TO_PLAYHEAD: &str = "edit.trim_to_playhead";
 const EXTEND: &str = "edit.extend_edit";
 const MATCH_FRAME: &str = "edit.match_frame";
+pub(crate) const NEW_BIN: &str = "edit.new_bin";
 const LINKED: &str = "edit.linked";
+const MARKERS_ALONG: &str = "edit.markers_along";
+const FOLLOW: &str = "edit.follow";
 const SELECT_LABEL: &str = "edit.select_label_group";
+const SELECT_MATCHING: &str = "edit.select_matching";
 pub(crate) const CLIP_SET: &str = "edit.clip_set";
 const REVEAL: &str = "edit.reveal";
 const NUDGE: &str = "edit.nudge";
 const NEST: &str = "edit.nest";
 const HOLD: &str = "edit.hold_frame";
+/// The selected clips become a comp, shown in their place.
+pub(crate) const TO_COMP: &str = "edit.to_comp";
+/// What a clip shows is opened where such things are made.
+pub(crate) const OPEN_ORIGINAL: &str = "edit.open_original";
+/// How a picture that is not as large as the sequence is in it.
+pub(crate) const FIT_FRAME: &str = "edit.fit_frame";
+const REPLACE: &str = "edit.replace";
+const SUBSEQUENCE: &str = "edit.subsequence";
 /// How long a segment is that goes in.
 const HELD: Time = Time(2 * Time::FLICKS_PER_SECOND);
 
@@ -156,6 +169,11 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
         project::ask(shared, cx);
         return true;
     }
+    if action.id == NEW_BIN {
+        drop(session);
+        project::new_bin(shared, cx, action.params["with"] == "selection");
+        return true;
+    }
     session.sync(cx.stage);
     let params = &action.params;
     let word = |key: &str| params.get(key).and_then(Value::as_str);
@@ -217,7 +235,7 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 session.go_to(to);
             }
         }
-        CLOSE_GAP => cx.invoke_with("gap.close", json!({ "sequence": sequence })),
+        CLOSE_GAP => cx.invoke_with("gap.close", session.along(json!({ "sequence": sequence }))),
         STEP => session.step(number("frames")),
         PLAY => match session.plays() {
             Some(_) => session.stop(),
@@ -293,20 +311,25 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             cx.invoke_with("sequence.mark", params);
         }
         ZOOM_IN | ZOOM_OUT => {
-            let times = if action.id == ZOOM_IN { 1.5 } else { 1.0 / 1.5 };
+            // (Twice as large, the playhead in the middle as far as that goes: PR-TIMELINE-270 to
+            // 274.)
+            let times = if action.id == ZOOM_IN { 2.0 } else { 0.5 };
             if let Some(view) = session.view() {
-                zoom(view, times, view.playhead);
+                look_at(view, view.scale * times, view.playhead);
             }
         }
         ZOOM_FIT => {
             let long = session.timeline().map_or(Time::ZERO, |t| t.duration());
             if let Some(view) = session.view() {
-                match view.before_fit.take() {
-                    Some((scale, from)) => (view.scale, view.from) = (scale, from),
-                    None => {
-                        view.before_fit = Some((view.scale, view.from));
-                        fit(view, long, view.wide);
+                // (Pressed again it goes back; where it was zoomed since, it fits again:
+                // PR-TIMELINE-275.)
+                let (now, before) = ((view.scale, view.from), view.before_fit.take());
+                fit(view, long, view.wide);
+                match before {
+                    Some(before) if now == (view.scale, view.from) => {
+                        (view.scale, view.from) = before;
                     }
+                    _ => view.before_fit = Some(now),
                 }
             }
         }
@@ -366,6 +389,16 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 session.selected = same.map(|c| c.path.clone()).collect();
             }
         }
+        SELECT_MATCHING => {
+            // (All that show the same source, whatever part of it: PR-PROJECT-171, 174 and 176.)
+            if let Some(t) = session.timeline() {
+                let of = |c: &PrimPath| t.clip(c)?.1.source.as_ref();
+                let own: std::collections::HashSet<_> = chosen.iter().filter_map(of).collect();
+                let is = |c: &&Clip| c.source.as_ref().is_some_and(|s| own.contains(s));
+                let all = t.tracks.iter().flat_map(|t| t.clips()).filter(is);
+                session.selected = all.map(|c| c.path.clone()).collect();
+            }
+        }
         INSERT | OVERWRITE => {
             let mode = match action.id == INSERT {
                 true => "insert",
@@ -374,18 +407,20 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             place(&mut session, mode, cx);
         }
         TRANSITION => {
+            // (Both are one step to undo: PR-TIMELINE-295.)
+            let group = bae_model::UndoGroup::new();
             for (sound, of) in [(false, "video"), (true, "audio")] {
                 if word("of").is_some_and(|w| w != of) {
                     continue;
                 }
-                let ends = effects::meant(&session, sound);
+                let ends = effects::meant(&session, sound, word("of").is_some());
                 // (Both are asked for: what there is of them is enough.)
                 if ends.is_empty() && word("of").is_none() {
                     continue;
                 }
                 let name = &session.fades[usize::from(sound)];
                 let align = bae_edit::Align::Center;
-                effects::put_transition(name, &ends, session.fade_long, align, cx);
+                effects::put_transition(name, &ends, session.fade_long, (align, group), cx);
             }
         }
         MARKER => markers::run(&mut session, word("what").unwrap_or("add"), cx),
@@ -410,14 +445,22 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 .timeline()
                 .map(|t| t.tracks[track].info.path.clone());
             let params = json!({"sequence": sequence, "track": track, "at": gap.start});
-            cx.invoke_with("gap.close", params);
+            cx.invoke_with("gap.close", session.along(params));
         }
         CLEAR | RIPPLE_DELETE if chosen.is_empty() => cx.notice("No clip is selected."),
         CLEAR | RIPPLE_DELETE => {
             let ripple = action.id == RIPPLE_DELETE;
             // (What is linked is selected with it: a picture alone goes alone, PR-TIMELINE-161.)
             let params = json!({"clips": chosen, "ripple": ripple, "linked": false});
-            cx.invoke_with("clip.delete", params);
+            cx.invoke_with("clip.delete", session.along(params));
+            // (To where they began, and there it stays when that is undone: PR-TIMELINE-303 to 306.)
+            let began = session.timeline().and_then(|t| {
+                let all = chosen.iter().filter_map(|c| Some(t.clip(c)?.1));
+                all.map(|c| c.place.start()).min()
+            });
+            if let Some(began) = began.filter(|_| ripple) {
+                session.go_to(began);
+            }
         }
         CUT | COPY | ENABLE if chosen.is_empty() => cx.notice("No clip is selected."),
         CUT | COPY => {
@@ -449,7 +492,7 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 "video": video, "audio": audio,
                 "mode": if insert { "insert" } else { "overwrite" },
             });
-            cx.invoke_with("clip.paste", params);
+            cx.invoke_with("clip.paste", session.along(params));
             session.pasted(at, at + long);
             session.go_to(at + long);
         }
@@ -493,6 +536,11 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             cx.invoke_with("clip.link", json!({"clips": chosen, "on": on}));
         }
         LINKED => session.linked = !session.linked,
+        MARKERS_ALONG => session.markers_along = !session.markers_along,
+        FOLLOW => {
+            session.follows = !session.follows;
+            session.follow();
+        }
         CLIP_SET | REVEAL if chosen.is_empty() => cx.notice("No clip is selected."),
         CLIP_SET => {
             let value = json!(set_to(params));
@@ -517,6 +565,7 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
         NUDGE => {
             // Up is up on the screen, for sounds too; the half that has no track there stays
             // (PR-TIMELINE-179 and 180).
+            session.moves();
             let Some(t) = session.timeline() else {
                 return true;
             };
@@ -585,7 +634,7 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 "sequence": sequence, "from": from, "to": to, "tracks": tracks,
                 "close": close, "clear_marks": lifts,
             });
-            cx.invoke_with("sequence.remove_range", params);
+            cx.invoke_with("sequence.remove_range", session.along(params));
             // (What was before it is there now.)
             if lifts || (close && from < now) {
                 session.go_to(from);
@@ -615,11 +664,15 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 return true;
             };
             if cut != now {
-                cx.invoke_with("clip.trim", trim(&points, now - cut));
+                match blocked(&session, cx.stage, &points, now - cut) {
+                    Some(why) => cx.notice(why),
+                    None => cx.invoke_with("clip.trim", session.along(trim(&points, now - cut))),
+                }
             }
         }
         MATCH_FRAME if word("to") == Some("sequence") => {
-            // The first place where the picture of the source monitor is in the sequence.
+            // The next place after the playhead where the picture of the source monitor is in the
+            // sequence, else the first (PR-SOURCE-MONITOR-328 and 329).
             let source = session.source.clone();
             let looked = source.map(|s| {
                 let source = s.lock();
@@ -637,8 +690,11 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 let (from, to) = p.source_range(frame);
                 from <= at && at < to
             });
-            match there.map(|p| p.time_of(at)).min() {
-                Some(to) => session.go_to(to),
+            let there: Vec<_> = there.map(|p| p.time_of(at)).collect();
+            let now = session.playhead();
+            let next = there.iter().filter(|t| **t > now).min();
+            match next.or(there.iter().min()) {
+                Some(to) => session.go_to(*to),
                 None => cx.notice("What is in the source monitor is not in the sequence."),
             }
         }
@@ -736,7 +792,11 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 return true;
             };
             let by = Time(frame.map_or(0, |f| f.0) * number("by"));
-            cx.invoke_with("clip.trim", trim(&points, by));
+            if let Some(why) = blocked(&session, cx.stage, &points, by) {
+                cx.notice(why);
+                return true;
+            }
+            cx.invoke_with("clip.trim", session.along(trim(&points, by)));
             session.follows_cut = session.trims.is_some();
         }
         GROUP if chosen.is_empty() => cx.notice("No clip is selected."),
@@ -777,7 +837,89 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             if params.get("insert").and_then(Value::as_bool) == Some(true) {
                 own["insert"] = json!(HELD);
             }
-            cx.invoke_with("clip.hold_frame", own);
+            cx.invoke_with("clip.hold_frame", session.along(own));
+        }
+        FIT_FRAME => {
+            let Some(t) = session.timeline() else {
+                return true;
+            };
+            let own = pictures(t, &chosen);
+            if own.is_empty() {
+                cx.notice("No picture is selected.");
+                return true;
+            }
+            let edits = fitted(
+                cx.stage,
+                t,
+                &own,
+                word("how").unwrap_or("fit"),
+                session.playhead(),
+            );
+            cx.invoke_with("attr.set_many", json!({ "edits": edits }));
+        }
+        REPLACE if chosen.is_empty() => cx.notice("No clip is selected."),
+        REPLACE => match other(&session, word("from").unwrap_or("source"), cx.stage) {
+            Ok((source, shows, at)) => {
+                let params = json!({
+                    "clips": chosen, "linked": false, "source": source, "shows": shows, "at": at,
+                });
+                cx.invoke_with("clip.replace", params);
+            }
+            Err(why) => cx.notice(why),
+        },
+        SUBSEQUENCE => {
+            // What is selected, else what the targeted tracks have from the in to the out point.
+            let Some(t) = session.timeline() else {
+                return true;
+            };
+            let range = session.marked().filter(|_| chosen.is_empty());
+            let own: Vec<_> = match &range {
+                Some(r) => {
+                    let all = session.aimed(false).into_iter().flatten().map(|(_, c)| c);
+                    let there = |c: &&Clip| c.place.start() < r.end && c.place.end() > r.start;
+                    all.filter(there).map(|c| c.path.clone()).collect()
+                }
+                None => chosen,
+            };
+            if own.is_empty() {
+                cx.notice("There is no clip a new sequence could be made of.");
+                return true;
+            }
+            let all = cx.stage.prims_of(&bae_model::PrimType::SEQUENCE);
+            let known: Vec<_> = all.iter().map(|p| crate::name_of(cx.stage, p)).collect();
+            let name = |n: usize| format!("{}_Sub_{n:02}", t.sequence.name);
+            let name = (1..).map(name).find(|n| !known.contains(n));
+            let mut params = json!({"clips": own, "name": name});
+            if let Some(r) = range {
+                params["range"] = json!([r.start, r.end]);
+            }
+            cx.invoke_with("sequence.from_clips", params);
+        }
+        TO_COMP => {
+            let own = session.timeline().map(|t| pictures(t, &chosen));
+            let own: Vec<_> = own.iter().flatten().map(|c| c.path.clone()).collect();
+            if own.is_empty() {
+                cx.notice("No picture is selected.");
+                return true;
+            }
+            session.awaits_comp(cx.stage);
+            cx.invoke_with("comp.from_clips", json!({ "clips": own }));
+        }
+        OPEN_ORIGINAL => {
+            let now = session.playhead();
+            let own = session.timeline().map(|t| pictures(t, &chosen));
+            let own = own.iter().flatten().find(|c| shows_comp(cx.stage, c));
+            let Some((comp, clip)) = own.and_then(|c| Some((c.source.clone()?, *c))) else {
+                cx.notice("Only a BAE composition can be opened so far.");
+                return true;
+            };
+            // (At the picture under the playhead.)
+            let at = clip
+                .place
+                .contains(now)
+                .then(|| clip.shows(now, frame.unwrap_or_default()));
+            let at = at.unwrap_or_else(|| clip.place.clip_time(clip.place.start()));
+            cx.invoke_with(ids::SHOW, json!({"path": comp, "time": at}));
         }
         NEST if chosen.is_empty() => cx.notice("No clip is selected."),
         NEST => {
@@ -789,6 +931,80 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
         _ => {}
     }
     true
+}
+
+/// Whether a clip shows a comp.
+pub(crate) fn shows_comp(stage: &bae_model::Stage, clip: &Clip) -> bool {
+    let of = clip.source.as_ref().and_then(|s| stage.prim(s));
+    of.is_some_and(|v| v.is_a(&bae_model::PrimType::COMP))
+}
+
+/// Those of `clips` that are pictures.
+fn pictures<'t>(t: &'t Timeline, clips: &[PrimPath]) -> Vec<&'t Clip> {
+    let own = clips.iter().filter_map(|c| t.clip(c));
+    let own = own.filter(|(track, _)| t.tracks[*track].info.kind == TrackKind::Video);
+    own.map(|(_, c)| c).collect()
+}
+
+/// Whether a picture is as large as the frame by itself (Scale to Frame Size).
+pub(crate) fn is_fitted(stage: &Stage, clip: &Clip) -> bool {
+    let view = stage.prim(&clip.path);
+    let fit = view.as_ref().and_then(|v| v.value("fit")?.as_str());
+    fit == Some("scale_to_frame")
+}
+
+/// What makes pictures as large as the frame: `scale` by themselves, so that their scale stays
+/// 100 %, or not any more where all are; `fit` and `fill` with their scale, so that nothing of
+/// them or nothing of the frame is left out.
+fn fitted(stage: &Stage, t: &Timeline, clips: &[&Clip], how: &str, now: Time) -> Vec<Value> {
+    let edit = |clip: &Clip, attr: &str, at: Time, value: bae_model::Value| json!({"path": clip.path, "attr": attr, "time": at, "value": value});
+    let word = |on: bool| if on { "scale_to_frame" } else { "none" };
+    let word = |on: bool| bae_model::Value::Enum(word(on).to_owned());
+    if how == "scale" {
+        let on = !clips.iter().all(|c| is_fitted(stage, c));
+        let one = |c: &&Clip| edit(c, "fit", Time::ZERO, word(on));
+        return clips.iter().map(one).collect();
+    }
+    let mut out = Vec::new();
+    for clip in clips {
+        let size = clip.source.as_ref().and_then(|s| query::size(stage, s));
+        let Some(size) = size else { continue };
+        if is_fitted(stage, clip) {
+            out.push(edit(clip, "fit", Time::ZERO, word(false)));
+        }
+        let by = query::fits(size, &t.sequence, how == "fill") * 100.0;
+        let at = clip
+            .place
+            .clip_time(now.clamp(clip.place.start(), clip.place.end()));
+        let scale = bae_model::Value::Vec2([by; 2]);
+        out.push(edit(clip, "transform:scale", at, scale));
+    }
+    out
+}
+
+/// What comes in the place of the clips that are selected: a source, a time of it, and when that
+/// is (at their beginning, where nothing is said).
+fn other(
+    session: &EditSession,
+    from: &str,
+    stage: &Stage,
+) -> Result<(PrimPath, Time, Option<Time>), &'static str> {
+    let source = session.source.as_ref().map(|s| s.lock());
+    if from == "bin" {
+        let item = session
+            .items
+            .iter()
+            .find(|i| query::source(stage, i).is_some());
+        let item = item.ok_or("No clip is selected in the project panel.")?;
+        let marked = source.and_then(|s| s.marks_of(item).0);
+        return Ok((item.clone(), marked.unwrap_or_default(), None));
+    }
+    let open = source.and_then(|s| Some((s.active.clone()?, s.marks().0, s.playhead())));
+    let (item, marked, now) = open.ok_or("Nothing is open in the source monitor.")?;
+    Ok(match from {
+        "source_frame" => (item, now, Some(session.playhead())),
+        _ => (item, marked.unwrap_or_default(), None),
+    })
 }
 
 /// All that begins or ends at `cut` on the targeted tracks, selected: it rolls where both do.
@@ -808,12 +1024,60 @@ fn points_at(session: &EditSession, cut: Time) -> Option<Points> {
     (!ends.is_empty()).then_some(Points { ends, how })
 }
 
+/// Of the two sides that roll one says it all.
+fn sides(points: &Points) -> impl Iterator<Item = &(PrimPath, Edge)> {
+    let rolls = points.how == Trim::Roll && points.ends.iter().any(|e| e.1 == Edge::Out);
+    let ends = points.ends.iter();
+    ends.filter(move |e| !rolls || e.1 == Edge::Out)
+}
+
+/// Why ends do not move at all: another clip is there, or the source has no more
+/// (PR-TIMELINE-247 to 249). `None`: they move, as far as it goes; how Premiere does that where
+/// it goes a part of the way was not measured.
+fn blocked(
+    session: &EditSession,
+    stage: &bae_model::Stage,
+    points: &Points,
+    by: Time,
+) -> Option<String> {
+    let t = session.timeline()?;
+    let ends: Vec<_> = sides(points).cloned().collect();
+    let goes = bae_edit::Draft::new(stage, t).trim(&ends, false, by, points.how, true);
+    if by == Time::ZERO || goes.is_ok_and(|goes| goes != Time::ZERO) {
+        return None;
+    }
+    let later = by > Time::ZERO;
+    let longer = |edge: Edge| (edge == Edge::Out) == later;
+    let meets = |(clip, edge): &(PrimPath, Edge)| {
+        let Some((track, own)) = t.clip(clip).filter(|_| longer(*edge)) else {
+            return false;
+        };
+        t.tracks[track].clips().iter().any(|c| match edge {
+            Edge::Out => c.place.start() == own.place.end(),
+            Edge::In => c.place.end() == own.place.start(),
+        })
+    };
+    let met = ends
+        .iter()
+        .find(|&e| points.how == Trim::Regular && meets(e));
+    let first = met.or(ends.first())?;
+    let info = &t.tracks[t.clip(&first.0)?.0].info;
+    let letter = if info.kind == TrackKind::Audio {
+        'A'
+    } else {
+        'V'
+    };
+    let why = match (met, longer(first.1)) {
+        (Some(_), _) => "The trim is blocked on {track}: another clip is there.",
+        (None, true) => "The trim is blocked on {track}: the source has no more.",
+        (None, false) => "The trim is blocked on {track}.",
+    };
+    Some(bae_ui::tr(why).replace("{track}", &format!("{letter}{}", info.number)))
+}
+
 /// What `clip.trim` is told to have the selected ends go `by` later.
 fn trim(points: &Points, by: Time) -> Value {
-    // (Of the two sides that roll one says it all.)
-    let rolls = points.how == Trim::Roll && points.ends.iter().any(|e| e.1 == Edge::Out);
-    let ends = points.ends.iter().filter(|e| !rolls || e.1 == Edge::Out);
-    let ends = ends.map(|(clip, edge)| {
+    let ends = sides(points).map(|(clip, edge)| {
         let edge = if *edge == Edge::In { "in" } else { "out" };
         json!({ "clip": clip, "edge": edge })
     });
@@ -942,7 +1206,7 @@ pub(crate) fn placing(
 fn place(session: &mut EditSession, mode: &'static str, cx: &mut PanelContext<'_>) {
     match placing(session, mode, None, cx.stage) {
         Ok((params, end)) => {
-            cx.invoke_with("clip.place", params);
+            cx.invoke_with("clip.place", session.along(params));
             // On to where it ends, for the next one.
             session.go_to(end);
         }

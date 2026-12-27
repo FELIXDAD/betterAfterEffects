@@ -100,6 +100,7 @@ impl Command for ApplySceneEdits {
                         name: Some(name),
                         parent: None,
                         label: None,
+                        items: Vec::new(),
                     },
                 )?
                 .path;

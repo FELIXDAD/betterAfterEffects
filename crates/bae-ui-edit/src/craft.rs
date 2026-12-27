@@ -27,6 +27,28 @@ struct Open {
     path: PrimPath,
     #[serde(default)]
     time: Time,
+    /// How much larger the tracks of pictures and of sounds are, and those that are of a height of
+    /// their own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    zoom: Option<[f32; 2]>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    high: Vec<(PrimPath, f32)>,
+}
+
+impl Open {
+    fn of(session: &EditSession, path: PrimPath) -> Self {
+        let (zoom, mut high) = match session.view_of(&path) {
+            Some(view) => (view.zoom, view.high.clone().into_iter().collect()),
+            None => ([1.0; 2], Vec::new()),
+        };
+        high.sort_by(|a, b| a.0.cmp(&b.0));
+        Open {
+            time: session.playhead_of(&path),
+            path,
+            zoom: Some(zoom).filter(|z| *z != [1.0; 2]),
+            high,
+        }
+    }
 }
 
 /// Weak: the registry is not what keeps the session, which has the sound device.
@@ -134,6 +156,10 @@ impl Craft for EditCraft {
                     s.show(&one.path);
                     s.sync(project.stage);
                     s.go_to(one.time);
+                    if let Some(view) = s.view() {
+                        view.zoom = one.zoom.unwrap_or(view.zoom);
+                        view.high.extend(one.high);
+                    }
                 }
             }
             if let Some(active) = saved.active.filter(|p| s.open.contains(p)) {
@@ -147,10 +173,7 @@ impl Craft for EditCraft {
     fn save_view(&self, view: &mut Map<String, Value>) {
         let own = self.ask(|s| {
             let open = s.open.clone().into_iter();
-            let open = open.map(|path| Open {
-                time: s.playhead_of(&path),
-                path,
-            });
+            let open = open.map(|path| Open::of(s, path));
             Saved {
                 open: open.collect(),
                 active: s.active.clone(),
@@ -294,6 +317,14 @@ mod tests {
         assert_eq!(craft.open(), [made[0].clone()]);
         assert!(craft.show(&stage, &made[1], Some(Time::from_seconds(2.0))));
         assert!(!craft.show(&stage, &PrimPath::new("/film").unwrap(), None));
+        // (Its tracks are as high as they were, too.)
+        let track = made[1].child("low").unwrap();
+        {
+            let mut s = program.lock();
+            let view = s.view().unwrap();
+            view.zoom = [1.25, 1.0];
+            view.high.insert(track.clone(), 90.0);
+        }
         let mut view = Map::from_iter([("comps".to_owned(), json!([]))]);
         craft.save_view(&mut view);
         assert!(view.contains_key("comps") && view.contains_key("edit"));
@@ -305,6 +336,11 @@ mod tests {
         let now = craft.selection();
         assert_eq!(now.open.as_ref(), Some(&made[1]));
         assert_eq!(now.time, Some(Time::from_seconds(2.0)));
+        {
+            let mut s = again.lock();
+            let view = s.view().unwrap();
+            assert_eq!((view.zoom, view.high[&track]), ([1.25, 1.0], 90.0));
+        }
         // A clip opens the sequence it is in and is selected.
         let clip = {
             let mut s = again.lock();

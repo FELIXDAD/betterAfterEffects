@@ -104,7 +104,7 @@ pub struct Pasted {
 
 /// From the time of one clip to that of another.
 #[derive(Clone, Copy)]
-struct Times {
+pub(crate) struct Times {
     from: Time,
     to: Time,
     scale: f64,
@@ -123,11 +123,22 @@ impl Times {
         }
     }
 
+    /// All of them so much later as `to` is than `from`.
+    pub(crate) fn shift(from: Time, to: Time) -> Self {
+        let scale = 1.0;
+        Times { from, to, scale }
+    }
+
+    /// They stay as they are.
+    pub(crate) fn is_none(self) -> bool {
+        self.from == self.to && self.scale == 1.0
+    }
+
     fn of(self, t: Time) -> Time {
         self.to + Time(((t - self.from).0 as f64 * self.scale).round() as i64)
     }
 
-    fn spec(self, spec: &AttrSpec) -> AttrSpec {
+    pub(crate) fn spec(self, spec: &AttrSpec) -> AttrSpec {
         let keys = spec.keyframes.iter();
         let mut new = spec.clone();
         new.keyframes = keys.map(|(t, k)| (self.of(*t), k.clone())).collect();
