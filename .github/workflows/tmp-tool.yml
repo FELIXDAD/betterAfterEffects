@@ -1,0 +1,16 @@
+name: tmp photo tool
+on: { push: { branches: ['tmp/photo-tool*'] } }
+permissions: { contents: read }
+env: { CARGO_TERM_COLOR: never, CARGO_INCREMENTAL: 0, CARGO_PROFILE_RELEASE_LTO: 'false', CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16' }
+jobs:
+  tool:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show; rustup target add x86_64-pc-windows-gnu; sudo apt-get update -q; sudo apt-get install -yq mingw-w64 > /dev/null
+      - run: cargo clippy -p bae-interop-photo --examples --no-deps -- -D warnings
+      - run: cargo build --release --target x86_64-pc-windows-gnu -p bae-interop-photo --example through --example samples
+      - run: mkdir out; cp target/x86_64-pc-windows-gnu/release/examples/{through,samples}.exe out/; ls -la out
+      - uses: actions/upload-artifact@v4
+        with: { name: bps-tool, path: out/*.exe, retention-days: 7 }
