@@ -43,6 +43,14 @@ impl Boards {
         self.doing.is_some()
     }
 
+    /// Nothing comes of what is being done.
+    pub fn stop(&mut self, cx: &mut PanelContext<'_>) {
+        if self.shown.take().is_some() {
+            cx.invoke(REVERT_PREVIEW);
+        }
+        self.doing = None;
+    }
+
     /// One frame of the pointer over the canvas.
     pub fn pointer(
         &mut self,
@@ -91,11 +99,7 @@ impl Boards {
             return;
         };
         if escape {
-            if self.shown.take().is_some() {
-                cx.invoke(REVERT_PREVIEW);
-            }
-            self.doing = None;
-            return;
+            return self.stop(cx);
         }
         let moved = moved || (screen.place_of(from) - at).length() > FAR;
         self.doing = down.then_some((from, moved, doing.clone()));

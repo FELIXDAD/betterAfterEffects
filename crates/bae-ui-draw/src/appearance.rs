@@ -31,8 +31,12 @@ const COLOR: f32 = 93.0;
 
 struct Appearance {
     state: SharedDraw,
-    /// What the list is of; the item that is chosen in it.
+    /// What the list is of, and at which revision it was read.
     of: Vec<PrimPath>,
+    at: Option<u64>,
+    /// `None`: they do not all have the same items.
+    items: Option<Vec<Item>>,
+    /// The item that is chosen in it.
     chosen: Option<String>,
     /// Items that show their opacity.
     open: HashSet<String>,
@@ -115,6 +119,8 @@ impl Appearance {
         Appearance {
             state,
             of: Vec::new(),
+            at: None,
+            items: None,
             chosen: None,
             open: HashSet::new(),
             shown: None,
@@ -124,10 +130,16 @@ impl Appearance {
 
     fn look(&mut self, cx: &PanelContext<'_>) {
         let selection = self.state.lock().selection(cx.stage);
-        if self.of != selection {
+        let same = self.of == selection;
+        if same && self.at == Some(cx.stage.revision()) {
+            return;
+        }
+        if !same {
             self.of = selection;
             self.chosen = None;
         }
+        self.at = Some(cx.stage.revision());
+        self.items = items(cx.stage, &self.of);
     }
 
     /// `art.set_look` with this.
@@ -394,7 +406,7 @@ impl Appearance {
         if self.of.is_empty() {
             return;
         }
-        let Some(items) = items(cx.stage, &self.of) else {
+        let Some(items) = self.items.clone() else {
             ui.label(tr("Mixed Appearances"));
             return;
         };
@@ -476,10 +488,9 @@ impl Side for Appearance {
         if !known.contains(&control.id) {
             return Is::NotDone;
         }
-        let items = items(cx.stage, &self.of);
         let does = match control.id {
             "duplicate" => self.duplicate(cx.stage),
-            id => items.and_then(|items| self.does(id, &items)),
+            id => self.items.as_ref().and_then(|items| self.does(id, items)),
         };
         match does {
             Some(_) => Is::Now(Shown::On(false)),
@@ -495,7 +506,7 @@ impl Side for Appearance {
     fn press(&mut self, cx: &mut PanelContext<'_>, control: &Part) {
         let does = match control.id {
             "duplicate" => self.duplicate(cx.stage),
-            id => items(cx.stage, &self.of).and_then(|items| self.does(id, &items)),
+            id => self.items.as_ref().and_then(|items| self.does(id, items)),
         };
         if let Some(does) = does {
             self.run(cx, does, Step::Done);

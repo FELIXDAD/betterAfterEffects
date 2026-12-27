@@ -240,7 +240,8 @@ const AE_GAUSSIAN: [f64; 225] = [
 ];
 const AE_GAUSSIAN_VARIANCE: f64 = 0.7711;
 
-fn ae_gaussian(u: f64) -> f64 {
+/// [`Shape::AeGaussianBlur`] at |x| = `u` σ, relative to the centre.
+pub(crate) fn ae_gaussian(u: f64) -> f64 {
     let x = u.abs() * 32.0;
     let i = x.floor() as usize;
     if i + 1 >= AE_GAUSSIAN.len() {
