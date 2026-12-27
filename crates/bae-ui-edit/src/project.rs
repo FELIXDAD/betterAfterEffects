@@ -6,7 +6,7 @@ use std::sync::{Arc, PoisonError};
 
 use bae_edit::query;
 use bae_import::ImportDefaults;
-use bae_model::{PrimPath, PrimType, Stage, Time};
+use bae_model::{PrimPath, PrimType, Stage, Time, UNDO_GROUP, UndoGroup};
 use bae_prefs::PrefsStore;
 use bae_ui::files::{OpenRequest, SharedFilePicker};
 use bae_ui::icons::{self, Icon};
@@ -69,9 +69,8 @@ fn is_project(file: &Path) -> bool {
     bae_model::project::is_named_project_or_package(file) || file.extension().is_some_and(aep)
 }
 
-/// Files into the project, into the folder `into`: another program's timeline as sequences,
-/// everything else as footage.
-fn import(cx: &mut PanelContext<'_>, habits: &Habits, files: Vec<PathBuf>, into: Option<PrimPath>) {
+/// Another program's timelines among `files` come as sequences; what is left.
+fn timelines(cx: &mut PanelContext<'_>, files: Vec<PathBuf>) -> Vec<PathBuf> {
     let is = |f: &PathBuf| f.is_file() && bae_interop_edit::is_timeline_file(f);
     let (timelines, files): (Vec<_>, Vec<_>) = files.into_iter().partition(is);
     let project = cx.resources.get::<bae_ui::files::ProjectFile>();
@@ -80,11 +79,60 @@ fn import(cx: &mut PanelContext<'_>, habits: &Habits, files: Vec<PathBuf>, into:
         let params = json!({ "file": file, "make": "sequences", "project_dir": home });
         cx.invoke_with("timeline.import", params);
     }
+    files
+}
+
+fn defaults(cx: &PanelContext<'_>, habits: &Habits) -> ImportDefaults {
     let prefs = cx.resources.get::<Arc<PrefsStore>>();
     let prefs = prefs.map(|p| p.current()).unwrap_or_default();
     let mut defaults = ImportDefaults::of(&prefs);
     defaults.labels = Some(habits.colors.imported);
-    bae_ui_panels::import::start(cx, files, into, defaults);
+    defaults
+}
+
+/// Files into the project, into the folder `into`: another program's timeline as sequences,
+/// everything else as footage.
+fn import(cx: &mut PanelContext<'_>, habits: &Habits, files: Vec<PathBuf>, into: Option<PrimPath>) {
+    let files = timelines(cx, files);
+    bae_ui_panels::import::start(cx, files, into, defaults(cx, habits));
+}
+
+/// What of `files` is neither a project, which is opened, nor another program's timeline, which
+/// is imported.
+pub(crate) fn not_footage(cx: &mut PanelContext<'_>, files: Vec<PathBuf>) -> Vec<PathBuf> {
+    match files.iter().find(|f| is_project(f)) {
+        Some(project) => {
+            let params = json!({ "path": project });
+            cx.invoke_with(bae_ui::action::ids::OPEN_PROJECT, params);
+            Vec::new()
+        }
+        None => timelines(cx, files),
+    }
+}
+
+/// Reads footage on another thread and imports it as a step of `group`. `false`: there is no
+/// window that could be told.
+pub(crate) fn read(
+    cx: &PanelContext<'_>,
+    habits: &Habits,
+    files: Vec<PathBuf>,
+    group: UndoGroup,
+) -> bool {
+    let Some(actions) = cx.resources.get::<bae_ui::Actions>().cloned() else {
+        return false;
+    };
+    let library = bae_ui_panels::media_library::for_reading(cx.resources);
+    let defaults = defaults(cx, habits);
+    let work = move || {
+        for mut inv in bae_ui_panels::import::read(&files, None, &defaults, &library) {
+            if inv.id == "item.import" {
+                inv.params[UNDO_GROUP] = json!(group);
+            }
+            actions.send(inv);
+        }
+    };
+    let thread = std::thread::Builder::new().name("import files".into());
+    thread.spawn(work).is_ok()
 }
 
 /// File > Import: which files, the user says. (Not while a frame is drawn.)
@@ -416,16 +464,9 @@ impl ProjectSide for EditSide {
         files: Vec<PathBuf>,
         into: Option<PrimPath>,
     ) {
-        match files.iter().find(|f| is_project(f)) {
-            Some(project) => {
-                let params = json!({ "path": project });
-                cx.invoke_with(bae_ui::action::ids::OPEN_PROJECT, params);
-            }
-            None => {
-                let habits = self.program.lock().habits;
-                import(cx, habits, files, into);
-            }
-        }
+        let files = not_footage(cx, files);
+        let habits = self.program.lock().habits;
+        import(cx, habits, files, into);
     }
 
     fn action(

@@ -1037,3 +1037,78 @@ fn clips_are_replaced_and_copied() {
     assert_eq!(made(&b, "_Sub_02"), [half, half].concat());
     assert_eq!(b.picture(), four().picture());
 }
+
+struct Dropped(std::path::PathBuf);
+
+impl egui::DroppedFile for Dropped {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.0).map_err(|e| e.to_string())
+    }
+}
+
+/// Two seconds of nothing at 8000 a second.
+fn quiet() -> Vec<u8> {
+    let long: u32 = 2 * 8000 * 2;
+    let mut out = b"RIFF".to_vec();
+    out.extend((36 + long).to_le_bytes());
+    out.extend(b"WAVEfmt ");
+    for n in [16_u32, 0x0001_0001, 8000, 16_000, 0x0010_0002] {
+        out.extend(n.to_le_bytes());
+    }
+    out.extend(b"data");
+    out.extend(long.to_le_bytes());
+    out.resize(out.len() + long as usize, 0);
+    out
+}
+
+/// A file from Finder let go over the tracks is in the project and in the sequence, there; one
+/// step back takes both away. Where no sequence is open it makes one.
+#[test]
+fn files_from_outside() {
+    let mut b = Bench::new();
+    b.film(0.0, 4.0);
+    b.plain();
+    let folder = std::env::temp_dir().join(format!("bae-dropped-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("quiet.wav");
+    std::fs::write(&file, quiet()).unwrap();
+    let (send, come) = std::sync::mpsc::channel();
+    b.resources
+        .insert(bae_ui::Actions::new(move |inv| _ = send.send(inv)));
+    let drop = |b: &mut Bench, to: Pos2| {
+        b.dropped = vec![std::sync::Arc::new(Dropped(file.clone()))];
+        b.frame(vec![Event::PointerMoved(to)]);
+        b.dropped.clear();
+        let inv = come.recv_timeout(std::time::Duration::from_secs(20));
+        let inv = inv.unwrap();
+        assert_eq!(inv.id, "item.import", "{inv:?}");
+        b.run(&inv.id, inv.params);
+        b.frame(Vec::new());
+        b.frame(Vec::new());
+    };
+    let footage = |b: &Bench| b.stage.prims_of(&bae_model::PrimType::ASSET).len();
+    // (Over a picture track: its sound goes to the track with the same number.)
+    drop(&mut b, at("V1", 1.0));
+    let there = ["V1 0-4@4", "A1 0-1@4 1-3@0 3-4@7"];
+    assert_eq!(
+        (b.picture(), footage(&b)),
+        (there.map(String::from).to_vec(), 2)
+    );
+    b.undo();
+    let there = ["V1 0-4@4", "A1 0-4@4"];
+    assert_eq!(
+        (b.picture(), footage(&b)),
+        (there.map(String::from).to_vec(), 1)
+    );
+
+    let sequence = b.timeline().sequence.path;
+    b.run("prim.delete", json!({ "path": sequence }));
+    b.frame(Vec::new());
+    drop(&mut b, pos2(600.0, 200.0));
+    assert_eq!(b.picture(), ["A1 0-2@0"]);
+    std::fs::remove_dir_all(&folder).unwrap();
+}

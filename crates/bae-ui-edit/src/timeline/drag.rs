@@ -377,7 +377,8 @@ impl Drag {
         Some(draft.plan().on(t))
     }
 
-    fn command(&self, t: &Timeline, held: Held) -> Option<(&'static str, Value)> {
+    /// What puts it there.
+    pub fn command(&self, t: &Timeline, held: Held) -> Option<(&'static str, Value)> {
         let (by, linked) = (held.by, held.linked);
         let mode = if held.insert { "insert" } else { "overwrite" };
         Some(match self {

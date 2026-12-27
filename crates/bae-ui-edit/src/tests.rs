@@ -38,6 +38,8 @@ struct Bench {
     keys: Modifiers,
     /// Commands are refused, as in a project one may only read.
     refuses: bool,
+    /// Files from outside, let go in the next frame.
+    dropped: Vec<std::sync::Arc<dyn egui::DroppedFile>>,
 }
 
 fn s(seconds: f64) -> Time {
@@ -63,6 +65,7 @@ impl Bench {
             said: Vec::new(),
             keys: Modifiers::NONE,
             refuses: false,
+            dropped: Vec::new(),
         };
         bench.run(
             "prim.create",
@@ -153,6 +156,7 @@ impl Bench {
         let input = egui::RawInput {
             screen_rect: Some(SCREEN),
             events,
+            dropped_files: self.dropped.clone(),
             ..Default::default()
         };
         let mut requests = PanelRequests::default();
