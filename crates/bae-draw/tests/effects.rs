@@ -303,3 +303,51 @@ fn effects_are_added_changed_and_taken_off() {
         me.undo();
     }
 }
+
+/// A text goes by the outlines of its letters, each an object of its own: against what Illustrator
+/// made of the letters I and L.
+#[test]
+fn letters_are_objects() {
+    let measured = include_str!("data/effects_text.txt");
+    let (letters, blocks) = measured.split_once("\n\n").unwrap();
+    let letters: Vec<_> = letters.lines().skip(1).map(contour).collect();
+    let fill = json!({"fill:kind": {"type": "enum", "value": "color"}});
+    let mut count = 0;
+    for block in blocks.split("== ").skip(1) {
+        let mut lines = block.lines();
+        let head = lines.next().unwrap();
+        let mut parts = head.split(" | ");
+        let (name, params) = (parts.next().unwrap(), parts.next().unwrap());
+        let params: BTreeMap<&str, f64> = params
+            .split(' ')
+            .map(|p| p.split_once('=').unwrap())
+            .map(|(key, value)| (key, value.parse().unwrap()))
+            .collect();
+        let (mut me, drawing, layer) = me();
+        let path = |(closed, anchors): &(bool, Vec<Anchor>)| json!({"kind": "path", "outline": outline(*closed, anchors), "set": fill});
+        let objects: Vec<Json> = letters.iter().map(path).collect();
+        let group = json!({"kind": "group", "objects": objects});
+        let made = me.run("art.create", json!({"within": layer, "objects": [group]}));
+        let art = PrimPath::new(made["paths"][0].as_str().unwrap()).unwrap();
+        let effect = json!({"objects": [art], "effect": name, "params": params});
+        me.run("art.add_effect", effect);
+        let drawn = me.drawn(&drawing, &art);
+        let all: Vec<_> = drawn.iter().flat_map(|p| p.segments()).collect();
+        let mut far: f64 = 0.0;
+        for (_, wanted) in lines.filter(|l| !l.is_empty()).map(contour) {
+            for [at, ..] in wanted {
+                let near = all.iter().map(|s| s.nearest(at, 1e-3).distance_sq);
+                far = far.max(near.fold(f64::INFINITY, f64::min).sqrt());
+            }
+        }
+        // (Twist has whole numbers there, and the last one of a Zig Zag is off.)
+        let most = match name {
+            "Adobe Zigzag" => 3.0,
+            "Adobe Twirl" => 2.0,
+            _ => 0.1,
+        };
+        assert!(far < most, "{head}: {far} away");
+        count += 1;
+    }
+    assert_eq!(count, 5);
+}

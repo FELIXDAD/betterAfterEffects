@@ -2355,3 +2355,89 @@ fn a_text_with_a_look_is_moved_with_what_is_drawn_of_it() {
     assert_ne!(texts(&saved, own), texts(&file, own));
     assert_eq!(texts(&saved, own), texts(&saved, drawn));
 }
+
+/// Letters by the fonts of this computer, and the pictures of effects.
+struct Letters(Drawn);
+
+impl Sources for Letters {
+    fn text(
+        &self,
+        _: &PrimPath,
+        text: &TextDocument,
+        along: Option<&Along>,
+    ) -> Option<Vec<DrawItem>> {
+        Some(self.0.text(text, along))
+    }
+
+    fn picture(&self, _: &Stage, _: &PrimPath) -> Option<Arc<Picture>> {
+        None
+    }
+
+    fn ink(&self, _: &PrimPath, _: [f64; 4]) -> Option<[f64; 3]> {
+        None
+    }
+
+    fn soft(&self, items: &[DrawItem], soft: &Soft, resolution: f64) -> Option<DrawItem> {
+        self.0.soft(items, soft, resolution)
+    }
+}
+
+/// A text with effects is drawn as outlines in the file, and is a text itself.
+#[test]
+fn texts_with_effects_are_read_and_saved() {
+    let low = rectangle([0.0, 0.0, 40.0, 30.0], "f", "low");
+    let file = file(&[layer("Art", USUAL, &low)]);
+    let mut shown = Shown::new(open_drawing(file.as_bytes()).unwrap());
+    let layer = query::layers(&shown.0, &shown.1)[0].to_string();
+    let text = |name: &str, y: f64, effects: Json| {
+        json!({"kind": "text", "name": name, "at": [100.0, y], "effects": effects,
+            "source": TextDocument::new("Title", "MyriadPro-Regular", 60.0)})
+    };
+    let warp =
+        json!({"effect": "Adobe Deform", "params": {"DeformStyle": 1.0, "DeformValue": 0.4}});
+    let shadow =
+        json!({"effect": "Adobe Drop Shadow", "params": {"horz": 4.0, "vert": 4.0, "blur": 2.0}});
+    let objects = [
+        text("bent", 100.0, json!([warp])),
+        text("cast", 200.0, json!([shadow])),
+        text("both", 300.0, json!([warp, shadow])),
+    ];
+    shown.run("art.create", json!({"within": layer, "objects": objects}));
+    let sources = Letters(Drawn::default());
+    // (A new file: these data are too short to have a text.)
+    let saved = save_drawing_file(&shown.0, &shown.1, &sources, None).unwrap();
+    if let Some(folder) = std::env::var_os("BAE_AI_WRITE_OUT") {
+        std::fs::write(
+            std::path::Path::new(&folder).join("text-effects.ai"),
+            &saved.data,
+        )
+        .unwrap();
+    }
+    assert!(saved.lost.is_empty(), "{:?}", saved.lost);
+    let opened = open_drawing(&saved.data).unwrap();
+    assert!(opened.notes.is_empty(), "{:?}", opened.notes);
+    let again = Shown::new(opened);
+    for name in ["bent", "cast", "both"] {
+        let sets = |shown: &Shown| {
+            let path = shown.named(name);
+            assert_eq!(
+                shown.0.prim(&path).unwrap().prim_type(),
+                Some(&PrimType::ART_TEXT)
+            );
+            bae_draw::effects::sets(&shown.0, &path)
+        };
+        assert_eq!(sets(&again), sets(&shown), "{name}");
+    }
+    // (One text each: what is drawn is none.)
+    assert_eq!(
+        again
+            .all()
+            .iter()
+            .filter(|p| again.0.prim(p).unwrap().is_a(&PrimType::ART_TEXT))
+            .count(),
+        3
+    );
+    let file = Some(&saved.data[..]);
+    let same = save_drawing_file(&again.0, &again.1, &NoSources, file).unwrap();
+    assert!(same.lost.is_empty(), "{:?}", same.lost);
+}
