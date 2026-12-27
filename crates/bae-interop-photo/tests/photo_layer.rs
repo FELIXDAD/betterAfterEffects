@@ -180,7 +180,7 @@ impl Desk {
             let columns = (rect.x0..rect.x1).step_by(every as usize);
             columns.map(move |x| (x, y))
         });
-        let mut one = |(x0, y0): (i32, i32)| {
+        let one = |(x0, y0): (i32, i32)| {
             let xs = x0..(x0 + every).min(rect.x1);
             let ys = y0..(y0 + every).min(rect.y1);
             let count = (xs.len() * ys.len()) as f32;
@@ -192,7 +192,7 @@ impl Desk {
             }
             sum.map(|v: f32| v / count)
         };
-        corners.map(|corner| one(corner)).collect()
+        corners.map(one).collect()
     }
 
     fn whole(&self) -> Plan {
