@@ -774,7 +774,7 @@ impl LayerPanel {
             } else {
                 area.center()
             };
-            if cfg!(target_os = "macos") && crate::viewer::smart_zoom(ui.ctx()) {
+            if cfg!(target_os = "macos") && bae_ui::gestures::smart_zoom(ui.ctx()) {
                 if self.zoom.is_some() {
                     self.zoom = None;
                     self.pan = egui::Vec2::ZERO;

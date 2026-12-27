@@ -24,7 +24,7 @@ pub use document::{Background, NewPhoto, PhotoOutput};
 pub use layer::LayerChanges;
 pub use mask::MaskChanges;
 pub use order::To;
-pub use paint::{PaintOutput, Painter, PutPixelsParams, PutTile, StrokeParams};
+pub use paint::{PaintOutput, Painter, Prints, PutPixelsParams, PutTile, StrokeParams};
 
 /// `blocks`: where the pixels of the open project go.
 pub fn register_commands(

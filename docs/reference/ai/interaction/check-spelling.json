@@ -55,51 +55,61 @@
       "controls": [
         {
           "label": "待检查内容",
+          "english": "Text to check",
           "rect": [22.0, 70.67, 234.0, 86.67],
           "value": "空，右侧滚动条"
         },
         {
           "label": "建议单词",
+          "english": "Suggestions",
           "rect": [22.0, 192.67, 234.0, 86.67],
           "value": "空"
         },
         {
           "label": "开始",
+          "english": "Start",
           "rect": [272.0, 70.67, 72.67, 21.33],
           "value": "蓝框，可用"
         },
         {
           "label": "忽略",
+          "english": "Ignore",
           "rect": [272.0, 112.0, 72.67, 21.33],
           "value": "灰显"
         },
         {
           "label": "全部忽略",
+          "english": "Ignore All",
           "rect": [272.0, 142.67, 72.67, 21.33],
           "value": "灰显"
         },
         {
           "label": "更改",
+          "english": "Change",
           "rect": [272.0, 192.67, 72.67, 21.33],
           "value": "灰显"
         },
         {
           "label": "全部更改",
+          "english": "Change All",
           "rect": [272.0, 224.0, 72.67, 21.33],
           "value": "灰显"
         },
         {
           "label": "添加",
+          "english": "Add",
           "rect": [272.0, 254.67, 72.67, 21.33],
           "value": "灰显"
         },
         {
           "label": "选项",
+          "english": "Options",
           "rect": [22.67, 289.33, 20.67, 20.67],
           "value": "折叠"
         },
         {
           "label": "完成",
+          "english": "Done",
           "rect": [252.0, 332.0, 92.67, 26.0],
           "value": "粗框"
         }
@@ -166,36 +176,43 @@
       "controls": [
         {
           "label": "选项",
+          "english": "Options",
           "rect": [22.67, 289.33, 20.67, 20.67],
           "value": "展开"
         },
         {
           "label": "重复的单词",
+          "english": "Repeated Words",
           "rect": [33.33, 346.0, 12.0, 12.0],
           "value": "已选"
         },
         {
           "label": "句子首字母未大写",
+          "english": "Uncapitalized Sentences",
           "rect": [152.0, 346.0, 12.0, 12.0],
           "value": "已选"
         },
         {
           "label": "全部大写的单词",
+          "english": "All Uppercase Words",
           "rect": [33.33, 410.67, 12.0, 12.0],
           "value": "未选"
         },
         {
           "label": "罗马数字",
+          "english": "Roman Numerals",
           "rect": [152.0, 410.67, 12.0, 12.0],
           "value": "未选"
         },
         {
           "label": "包含数字的单词",
+          "english": "Words with Numbers",
           "rect": [33.33, 436.0, 12.0, 12.0],
           "value": "未选"
         },
         {
           "label": "完成",
+          "english": "Done",
           "rect": [252.0, 486.67, 92.67, 26.67],
           "value": "粗框"
         }
@@ -237,5 +254,6 @@
       "result": "关闭窗口，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和控件读数来自简体中文版。"
 }

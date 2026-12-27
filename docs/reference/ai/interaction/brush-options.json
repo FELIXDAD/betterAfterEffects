@@ -102,87 +102,104 @@
     {
       "label": "名称",
       "rect": [81.33, 52.0, 414.0, 21.33],
-      "value": "3 点圆形，全选"
+      "value": "3 点圆形，全选",
+      "english": "Name"
     },
     {
       "label": "笔尖方向与形状",
       "rect": [117.33, 120.0, 72.0, 72.0],
-      "value": "正圆，轴线向右"
+      "value": "正圆，轴线向右",
+      "english": "Tip orientation and shape"
     },
     {
       "label": "笔尖预览",
       "rect": [199.33, 120.67, 200.0, 72.67],
-      "value": "一黑两灰的三点示意"
+      "value": "一黑两灰的三点示意",
+      "english": "Tip preview"
     },
     {
       "label": "角度滑块",
       "rect": [82.0, 218.67, 124.0, 13.33],
-      "value": "居中"
+      "value": "居中",
+      "english": "Angle slider"
     },
     {
       "label": "角度",
       "rect": [211.33, 214.67, 52.0, 21.33],
-      "value": "0°"
+      "value": "0°",
+      "english": "Angle"
     },
     {
       "label": "角度控制",
       "rect": [273.33, 214.67, 77.33, 21.33],
-      "value": "固定"
+      "value": "固定",
+      "english": "Angle control"
     },
     {
       "label": "角度变量",
       "rect": [418.67, 214.67, 76.67, 21.33],
-      "value": "0°，灰显"
+      "value": "0°，灰显",
+      "english": "Angle variation"
     },
     {
       "label": "圆度滑块",
       "rect": [82.0, 262.0, 124.0, 13.33],
-      "value": "最右"
+      "value": "最右",
+      "english": "Roundness slider"
     },
     {
       "label": "圆度",
       "rect": [211.33, 258.0, 52.0, 21.33],
-      "value": "100%"
+      "value": "100%",
+      "english": "Roundness"
     },
     {
       "label": "圆度控制",
       "rect": [273.33, 258.0, 77.33, 21.33],
-      "value": "固定"
+      "value": "固定",
+      "english": "Roundness control"
     },
     {
       "label": "圆度变量",
       "rect": [418.67, 258.0, 76.67, 21.33],
-      "value": "0%，灰显"
+      "value": "0%，灰显",
+      "english": "Roundness variation"
     },
     {
       "label": "大小滑块",
       "rect": [82.0, 304.67, 124.0, 13.33],
-      "value": "靠左"
+      "value": "靠左",
+      "english": "Size slider"
     },
     {
       "label": "大小",
       "rect": [211.33, 300.67, 52.0, 21.33],
-      "value": "3 pt"
+      "value": "3 pt",
+      "english": "Size"
     },
     {
       "label": "大小控制",
       "rect": [273.33, 300.67, 77.33, 21.33],
-      "value": "固定"
+      "value": "固定",
+      "english": "Size control"
     },
     {
       "label": "大小变量",
       "rect": [418.67, 300.67, 76.67, 21.33],
-      "value": "0 pt，灰显"
+      "value": "0 pt，灰显",
+      "english": "Size variation"
     },
     {
       "label": "确定",
       "rect": [306.0, 344.0, 92.67, 26.0],
-      "value": "粗框"
+      "value": "粗框",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [403.33, 344.0, 92.67, 26.0],
-      "value": "可用"
+      "value": "可用",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -213,5 +230,6 @@
       "result": "对话框关闭，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

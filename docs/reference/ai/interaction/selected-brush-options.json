@@ -92,86 +92,103 @@
       "controls": [
         {
           "label": "笔尖方向与形状",
+          "english": "Tip orientation and shape",
           "rect": [118.67, 77.33, 72.0, 72.0],
           "value": "正圆，轴线向右"
         },
         {
           "label": "笔尖预览",
+          "english": "Tip preview",
           "rect": [200.67, 78.0, 199.33, 72.0],
           "value": "一黑两灰的三点示意"
         },
         {
           "label": "角度滑块",
+          "english": "Angle slider",
           "rect": [82.0, 176.0, 124.0, 13.33],
           "value": "居中"
         },
         {
           "label": "角度",
+          "english": "Angle",
           "rect": [211.33, 172.0, 52.0, 21.33],
           "value": "0°，全选"
         },
         {
           "label": "角度控制",
+          "english": "Angle control",
           "rect": [273.33, 172.0, 77.33, 21.33],
           "value": "固定"
         },
         {
           "label": "角度变量",
+          "english": "Angle variation",
           "rect": [418.67, 172.0, 76.67, 21.33],
           "value": "0°，灰显"
         },
         {
           "label": "圆度滑块",
+          "english": "Roundness slider",
           "rect": [82.0, 219.33, 124.0, 13.33],
           "value": "最右"
         },
         {
           "label": "圆度",
+          "english": "Roundness",
           "rect": [211.33, 215.33, 52.0, 21.33],
           "value": "100%"
         },
         {
           "label": "圆度控制",
+          "english": "Roundness control",
           "rect": [273.33, 215.33, 77.33, 21.33],
           "value": "固定"
         },
         {
           "label": "圆度变量",
+          "english": "Roundness variation",
           "rect": [418.67, 215.33, 76.67, 21.33],
           "value": "0%，灰显"
         },
         {
           "label": "大小滑块",
+          "english": "Size slider",
           "rect": [82.0, 262.0, 124.0, 13.33],
           "value": "靠左"
         },
         {
           "label": "大小",
+          "english": "Size",
           "rect": [211.33, 258.0, 52.0, 21.33],
           "value": "3 pt"
         },
         {
           "label": "大小控制",
+          "english": "Size control",
           "rect": [273.33, 258.0, 77.33, 21.33],
           "value": "固定"
         },
         {
           "label": "大小变量",
+          "english": "Size variation",
           "rect": [418.67, 258.0, 76.67, 21.33],
           "value": "0 pt，灰显"
         },
         {
           "label": "预览",
+          "english": "Preview",
           "rect": [23.33, 307.33, 12.0, 12.0],
           "value": "未选"
         },
         {
           "label": "确定",
+          "english": "OK",
           "rect": [307.33, 301.33, 92.67, 26.0],
           "value": "粗框"
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "rect": [404.0, 301.33, 92.67, 26.0],
           "value": "可用"
         }
@@ -231,5 +248,6 @@
       "result": "编辑菜单变为重做应用书法画笔。矩形四点位置都没动。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和控件读数来自简体中文版。"
 }

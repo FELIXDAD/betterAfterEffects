@@ -626,3 +626,55 @@ fn two_snippets_in_one_shader() {
         });
     assert!(pollster::block_on(scope.pop()).is_none());
 }
+
+/// What the viewer draws projects of OCIO through: every view of the configurations that come
+/// with BAE, of light from far below grey to far above white, and what files of theirs go
+/// through on their way in.
+#[test]
+fn views_of_the_configurations_match_the_cpu() {
+    let Some(ctx) = context() else { return };
+    let mut views = 0;
+    for name in bae_color::ocio::names() {
+        let config = bae_color::ocio::config(name).unwrap();
+        let working = config.start_working_space().unwrap();
+        let mut shown: Vec<(String, ColorTransform)> = Vec::new();
+        for (display, view) in config.views() {
+            let view = format!("{display}/{view}");
+            // (Output transforms of more than 100 nits are not in BAE yet.)
+            if !config.can_show(working, &view) {
+                continue;
+            }
+            shown.push((
+                format!("{name}: {view}"),
+                config.seen(working, &view).unwrap(),
+            ));
+        }
+        assert!(shown.len() > 3, "{name}: {}", shown.len());
+        for file in ["ACES2065-1", "sRGB - Texture", "ACEScct"] {
+            let is = |s: &&bae_color::ocio::OcioColorSpace| s.name.ends_with(file);
+            let space = config.colorspaces.iter().find(is).unwrap();
+            let to = config.processor(&space.name, working).unwrap();
+            shown.push((format!("{name}: {file}"), to));
+        }
+        let mut input = samples(0.0, 1.0, 200);
+        input.extend(samples(0.0, 16.0, 200));
+        input.extend(samples(-0.2, 0.05, 100));
+        for (name, t) in shown {
+            let out = run(&ctx, &t.to_wgsl("cc"), &input, false);
+            let mut most = (0.0f32, 0);
+            for (i, (got, rgb)) in out.iter().zip(&input).enumerate() {
+                let cpu = t.apply([rgb[0], rgb[1], rgb[2]]);
+                for (got, cpu) in got.iter().zip(cpu) {
+                    let off = (got - cpu).abs() / cpu.abs().max(1.0);
+                    if off.is_nan() || off > most.0 {
+                        most = (if off.is_nan() { f32::MAX } else { off }, i);
+                    }
+                }
+            }
+            // A tenth of a step of 8 bits.
+            assert!(most.0 < 4e-4, "{name}: {most:?}, {:?}", input[most.1]);
+            views += 1;
+        }
+    }
+    eprintln!("{views} transforms");
+}

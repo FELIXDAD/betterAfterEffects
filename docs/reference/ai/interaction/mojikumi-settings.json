@@ -127,66 +127,79 @@
       "controls": [
         {
           "label": "名称",
+          "english": "Name",
           "value": "首次截断，重新打开后可见全名",
           "rect": [61.33, 52.0, 173.33, 21.33]
         },
         {
           "label": "单位",
+          "english": "Units",
           "value": "%",
           "rect": [620.0, 52.0, 90.67, 21.33]
         },
         {
           "label": "行尾设置",
+          "english": "End of line",
           "value": "4 行",
           "rect": [22.0, 109.33, 688.0, 102.67]
         },
         {
           "label": "行首设置",
+          "english": "Start of line",
           "value": "3 行",
           "rect": [22.0, 245.33, 688.0, 83.33]
         },
         {
           "label": "行中设置",
+          "english": "Middle of line",
           "value": "8 行",
           "rect": [22.0, 362.0, 688.0, 180.0]
         },
         {
           "label": "中文与罗马字间距",
+          "english": "CJK and Roman spacing",
           "value": "1 行",
           "rect": [22.0, 578.0, 688.0, 46.0]
         },
         {
           "label": "新建…",
+          "english": "New...",
           "value": "可用",
           "rect": [22.0, 634.0, 72.0, 24.0]
         },
         {
           "label": "存储",
+          "english": "Save",
           "value": "灰显",
           "rect": [99.33, 634.0, 72.0, 24.0]
         },
         {
           "label": "删除",
+          "english": "Delete",
           "value": "灰显",
           "rect": [176.0, 634.0, 72.0, 24.0]
         },
         {
           "label": "导入…",
+          "english": "Import...",
           "value": "可用",
           "rect": [561.33, 634.0, 72.0, 24.0]
         },
         {
           "label": "导出…",
+          "english": "Export...",
           "value": "可用",
           "rect": [638.0, 634.0, 72.67, 24.0]
         },
         {
           "label": "确定",
+          "english": "OK",
           "value": "粗框",
           "rect": [521.33, 680.67, 92.67, 26.0]
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "value": "可用",
           "rect": [618.0, 680.67, 92.67, 26.0]
         }
@@ -305,66 +318,79 @@
       "controls": [
         {
           "label": "名称",
+          "english": "Name",
           "value": "首次截断，重新打开后可见全名",
           "rect": [61.33, 52.0, 246.0, 21.33]
         },
         {
           "label": "单位",
+          "english": "Units",
           "value": "%",
           "rect": [620.0, 52.0, 90.67, 21.33]
         },
         {
           "label": "行尾设置",
+          "english": "End of line",
           "value": "4 行",
           "rect": [22.0, 109.33, 688.0, 100.67]
         },
         {
           "label": "行首设置",
+          "english": "Start of line",
           "value": "3 行",
           "rect": [22.0, 248.0, 688.0, 82.0]
         },
         {
           "label": "行中设置",
+          "english": "Middle of line",
           "value": "8 行",
           "rect": [22.0, 368.0, 688.0, 178.0]
         },
         {
           "label": "中文与罗马字间距",
+          "english": "CJK and Roman spacing",
           "value": "1 行",
           "rect": [22.0, 582.0, 688.0, 42.67]
         },
         {
           "label": "新建…",
+          "english": "New...",
           "value": "可用",
           "rect": [22.0, 635.33, 72.0, 17.33]
         },
         {
           "label": "存储",
+          "english": "Save",
           "value": "灰显",
           "rect": [99.33, 635.33, 72.0, 17.33]
         },
         {
           "label": "删除",
+          "english": "Delete",
           "value": "灰显",
           "rect": [176.0, 635.33, 72.0, 17.33]
         },
         {
           "label": "导入…",
+          "english": "Import...",
           "value": "可用",
           "rect": [561.33, 635.33, 72.0, 17.33]
         },
         {
           "label": "导出…",
+          "english": "Export...",
           "value": "可用",
           "rect": [638.0, 635.33, 72.67, 17.33]
         },
         {
           "label": "确定",
+          "english": "OK",
           "value": "粗框",
           "rect": [521.33, 662.0, 92.67, 26.0]
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "value": "可用",
           "rect": [618.0, 662.0, 92.67, 26.0]
         }
@@ -483,66 +509,79 @@
       "controls": [
         {
           "label": "名称",
+          "english": "Name",
           "value": "首次截断，重新打开后可见全名",
           "rect": [61.33, 52.0, 246.0, 21.33]
         },
         {
           "label": "单位",
+          "english": "Units",
           "value": "%",
           "rect": [900.67, 52.0, 90.67, 21.33]
         },
         {
           "label": "行尾设置",
+          "english": "End of line",
           "value": "4 行",
           "rect": [22.0, 109.33, 968.67, 135.33]
         },
         {
           "label": "行首设置",
+          "english": "Start of line",
           "value": "3 行",
           "rect": [22.0, 276.0, 968.67, 118.0]
         },
         {
           "label": "行中设置",
+          "english": "Middle of line",
           "value": "8 行",
           "rect": [22.0, 425.33, 968.67, 214.67]
         },
         {
           "label": "中文与罗马字间距",
+          "english": "CJK and Roman spacing",
           "value": "1 行",
           "rect": [22.0, 676.0, 968.67, 80.0]
         },
         {
           "label": "新建…",
+          "english": "New...",
           "value": "可用",
           "rect": [22.0, 766.0, 72.0, 26.67]
         },
         {
           "label": "存储",
+          "english": "Save",
           "value": "灰显",
           "rect": [99.33, 766.0, 72.0, 26.67]
         },
         {
           "label": "删除",
+          "english": "Delete",
           "value": "灰显",
           "rect": [176.0, 766.0, 72.0, 26.67]
         },
         {
           "label": "导入…",
+          "english": "Import...",
           "value": "可用",
           "rect": [842.0, 766.0, 72.0, 26.67]
         },
         {
           "label": "导出…",
+          "english": "Export...",
           "value": "可用",
           "rect": [918.67, 766.0, 72.67, 26.67]
         },
         {
           "label": "确定",
+          "english": "OK",
           "value": "粗框",
           "rect": [802.0, 822.67, 92.67, 26.0]
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "value": "可用",
           "rect": [898.67, 822.67, 92.67, 26.0]
         }
@@ -622,5 +661,6 @@
       "result": "关闭窗口，回到文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和控件读数来自简体中文版。"
 }

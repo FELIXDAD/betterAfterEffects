@@ -500,7 +500,7 @@
   "layout": {
     "unit": "px at 100% system scaling",
     "measuredScale": 1.5,
-    "method": "实测浮窗起初为 348 × 279 物理 px。隐藏再显示两组选项后高 280 物理 px。以下采用恢复后的五行状态。向内、向外拖都未见改变，三种状态共用一组控件坐标。文字和图标记录可见范围。",
+    "method": "实测浮窗起初为 348 × 279 物理 px。隐藏再显示两组选项后高 280 物理 px。以下采用恢复后的五行状态。向内、向外拖都未见改变，三种状态共用一组控件坐标。文字和图标记录可见范围。英文为对照译名。恢复五行后，平常、向内拖后、向外拖后三张图逐像素一致。折叠后两项以图标浮窗左上角为原点。",
     "states": {
       "normal": {
         "size": [
@@ -534,6 +534,7 @@
     "controls": [
       {
         "label": "顶条",
+        "english": "Top bar",
         "rect": [
           0.0,
           0.0,
@@ -544,6 +545,7 @@
       },
       {
         "label": "标签文字",
+        "english": "Tab label",
         "rect": [
           16.67,
           20.0,
@@ -554,6 +556,7 @@
       },
       {
         "label": "面板菜单图形",
+        "english": "Panel menu icon",
         "rect": [
           214.67,
           24.0,
@@ -564,6 +567,7 @@
       },
       {
         "label": "填充颜色勾选框",
+        "english": "Fill Color checkbox",
         "rect": [
           6.67,
           50.0,
@@ -574,6 +578,7 @@
       },
       {
         "label": "填充颜色文字",
+        "english": "Fill Color label",
         "rect": [
           24.0,
           50.0,
@@ -584,6 +589,7 @@
       },
       {
         "label": "填充颜色容差框",
+        "english": "Fill Color tolerance field",
         "rect": [
           162.67,
           46.67,
@@ -594,6 +600,7 @@
       },
       {
         "label": "填充颜色编辑区",
+        "english": "Fill Color editor",
         "rect": [
           164.67,
           49.33,
@@ -604,6 +611,7 @@
       },
       {
         "label": "描边颜色勾选框",
+        "english": "Stroke Color checkbox",
         "rect": [
           6.67,
           83.33,
@@ -614,6 +622,7 @@
       },
       {
         "label": "描边颜色文字",
+        "english": "Stroke Color label",
         "rect": [
           24.0,
           83.33,
@@ -624,6 +633,7 @@
       },
       {
         "label": "描边颜色容差框",
+        "english": "Stroke Color tolerance field",
         "rect": [
           162.67,
           80.0,
@@ -634,6 +644,7 @@
       },
       {
         "label": "描边颜色编辑区",
+        "english": "Stroke Color editor",
         "rect": [
           164.67,
           82.67,
@@ -644,6 +655,7 @@
       },
       {
         "label": "描边粗细勾选框",
+        "english": "Stroke Weight checkbox",
         "rect": [
           6.67,
           109.33,
@@ -654,6 +666,7 @@
       },
       {
         "label": "描边粗细文字",
+        "english": "Stroke Weight label",
         "rect": [
           24.0,
           109.33,
@@ -664,6 +677,7 @@
       },
       {
         "label": "描边粗细容差框",
+        "english": "Stroke Weight tolerance field",
         "rect": [
           162.67,
           106.0,
@@ -674,6 +688,7 @@
       },
       {
         "label": "描边粗细编辑区",
+        "english": "Stroke Weight editor",
         "rect": [
           164.67,
           108.67,
@@ -684,6 +699,7 @@
       },
       {
         "label": "不透明度勾选框",
+        "english": "Opacity checkbox",
         "rect": [
           6.67,
           142.0,
@@ -694,6 +710,7 @@
       },
       {
         "label": "不透明度文字",
+        "english": "Opacity label",
         "rect": [
           24.0,
           142.0,
@@ -704,6 +721,7 @@
       },
       {
         "label": "不透明度容差框",
+        "english": "Opacity tolerance field",
         "rect": [
           162.67,
           138.67,
@@ -714,6 +732,7 @@
       },
       {
         "label": "不透明度编辑区",
+        "english": "Opacity editor",
         "rect": [
           164.67,
           141.33,
@@ -724,6 +743,7 @@
       },
       {
         "label": "混合模式勾选框",
+        "english": "Blending Mode checkbox",
         "rect": [
           6.67,
           165.33,
@@ -734,6 +754,7 @@
       },
       {
         "label": "混合模式文字",
+        "english": "Blending Mode label",
         "rect": [
           24.0,
           165.33,
@@ -744,6 +765,7 @@
       },
       {
         "label": "折叠后图标",
+        "english": "Collapsed icon",
         "rect": [
           12.67,
           29.33,
@@ -754,6 +776,7 @@
       },
       {
         "label": "折叠后文字",
+        "english": "Collapsed label",
         "rect": [
           38.67,
           30.67,

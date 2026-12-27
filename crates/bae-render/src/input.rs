@@ -95,18 +95,22 @@ pub fn project_working_space(stage: &bae_model::Stage) -> bae_color::WorkingSpac
         Some(Value::String(s) | Value::Enum(s)) => s,
         _ => String::new(),
     };
+    if let Some(Value::String(json)) = value("ae:colorManagement")
+        && let Some(space) = bae_color::WorkingSpace::of_management(&json, &name)
+    {
+        return space;
+    }
     let mut space = bae_color::WorkingSpace::from_ae_project(
         &name,
         flag("linearize"),
         flag("blend_colors_using_gamma_1"),
     );
-    // AE has 2.2 and 2.4 (a new project's) for a project with no working space;
-    // with OCIO color management it takes files' numbers as they are.
-    let ocio = matches!(value("ae:colorManagement"),
-        Some(Value::String(s)) if s.contains(r#""colorManagementSystem":1"#));
-    if ocio {
-        space.unmanaged_gamma = bae_color::UnmanagedGamma::Ocio;
-    } else if value("ae:workingGamma").and_then(|v| v.as_f64()) == Some(2.2) {
+    space.uncompensated = matches!(
+        value("ae:compensateForSceneReferredProfiles"),
+        Some(Value::Bool(false))
+    );
+    // AE has 2.2 and 2.4 (a new project's) for a project with no working space.
+    if value("ae:workingGamma").and_then(|v| v.as_f64()) == Some(2.2) {
         space.unmanaged_gamma = bae_color::UnmanagedGamma::G22;
     }
     space
@@ -1022,6 +1026,10 @@ pub struct FootageColor {
     /// Nothing is clipped in projects of 8 and 16 bits either: the picture of
     /// an environment light (AE 26.2.1).
     pub whole: bool,
+    /// The colours under its transparent pixels are wanted
+    /// ([`crate::Effect::takes_hidden_colors`]): its pictures are not multiplied with
+    /// their alpha.
+    pub hidden: bool,
 }
 
 /// Interpret Footage ▸ Alpha (AE): ignore it, straight (unmatted), or
@@ -1041,8 +1049,8 @@ impl FootageColor {
             view.as_ref()
                 .and_then(|v| v.value(attr).and_then(Value::as_str).map(str::to_owned))
         };
-        let space = text("color_space").unwrap_or_default();
-        let linear_light = match text("linear_light").as_deref() {
+        let mut space = text("color_space").unwrap_or_default();
+        let mut linear_light = match text("linear_light").as_deref() {
             Some("off") => bae_color::LinearLight::Off,
             Some("on") => bae_color::LinearLight::On,
             _ => bae_color::LinearLight::On32Bpc,
@@ -1064,14 +1072,28 @@ impl FootageColor {
             }
             _ => None,
         };
+        let working = project_working_space(stage);
+        // Of the project's configuration each file has a space, light or not.
+        if let Some(config) = &working.ocio {
+            let file = view
+                .as_ref()
+                .and_then(bae_model::asset::AssetFile::from_prim);
+            let file = file.as_ref().map_or("", |f| f.original.as_str());
+            space = match working.is_managed() {
+                true => bae_color::ocio::id_of_file(config, &space, file),
+                false => String::new(),
+            };
+            linear_light = bae_color::LinearLight::Off;
+        }
         Arc::new(FootageColor {
             interpretation: bae_color::Interpretation::from_footage_attr(&space)
                 .with_linear_light(linear_light),
-            working: project_working_space(stage),
+            working,
             alpha,
             invert_alpha,
             matte,
             whole: false,
+            hidden: false,
         })
     }
 

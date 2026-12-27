@@ -705,46 +705,11 @@ impl TimelinePanel {
                 );
             }
             RowKind::Group { id, label, open } => {
-                // A mask's Lock switch, in the layer's lock column (AE).
                 let mask = crate::session::group_prim(id)
                     .filter(|p| p.parent() == layer.child("masks").ok());
                 let mask_locked = mask
                     .as_ref()
                     .is_some_and(|m| crate::masks::locked(stage, m));
-                if let Some(m) = &mask
-                    && cols.visible(Column::Av)
-                {
-                    let r = Rect::from_min_size(
-                        pos2(l + cols.x(Column::Av) + SW * 3.0, rect.top()),
-                        vec2(SW, ROW_H),
-                    );
-                    let resp = ui
-                        .interact(r, rid("mask_lock"), Sense::click())
-                        .labeled_toggle(
-                            egui::WidgetType::Checkbox,
-                            &bae_ui::a11y::context(&[&layer_ctx, tr(label), tr("Lock")]),
-                            mask_locked,
-                        );
-                    if mask_locked {
-                        icons::paint(
-                            ui.painter(),
-                            Rect::from_center_size(r.center(), vec2(12.0, 12.0)),
-                            Icon::Lock,
-                            color::ICON,
-                        );
-                    }
-                    if resp.clicked() {
-                        // A locked layer's is refused, and the status bar
-                        // says why.
-                        cx.invoke_with(
-                            "attr.set",
-                            json!({"path": m, "attr": "locked", "value": {"type": "bool", "value": !mask_locked}}),
-                        );
-                        if !mask_locked && !query::is_locked(stage, layer) {
-                            session.lock().selected_groups.retain(|g| g != id);
-                        }
-                    }
-                }
                 if let Some(prim) = crate::session::group_prim(id)
                     && stroke_row::has_eye(stage, &prim)
                 {
@@ -787,6 +752,19 @@ impl TimelinePanel {
                     },
                     color::ICON,
                 );
+                let mut name_x = x + 12.0;
+                if let Some(mask) = &mask {
+                    let row = mask_row::MaskRow {
+                        mask,
+                        layer,
+                        title: &bae_ui::a11y::context(&[&layer_ctx, tr(label)]),
+                        rect,
+                        color_x: x + 14.0,
+                        base,
+                    };
+                    self.mask_controls(ui, cx, session, cols, &row, now);
+                    name_x += mask_row::COLOR_W;
+                }
                 // AE: only the arrow expands; the name selects the row (Shift or
                 // Cmd/Ctrl adds), for Copy, Paste, Duplicate and Delete.
                 let twirl = ui
@@ -810,7 +788,7 @@ impl TimelinePanel {
                 let name = ui
                     .interact(
                         Rect::from_min_max(
-                            pos2(x + 12.0, rect.top()),
+                            pos2(name_x, rect.top()),
                             pos2(l + cols.x(Column::Switches), rect.bottom()),
                         ),
                         rid("group_name"),
@@ -828,7 +806,7 @@ impl TimelinePanel {
                     );
                 #[cfg(test)]
                 self.last_groups
-                    .push((id.clone(), tw.center(), pos2(x + 30.0, cy)));
+                    .push((id.clone(), tw.center(), pos2(name_x + 18.0, cy)));
                 if let Some(effect) = &effect {
                     let drag = crate::effects::dragged(stage, session, effect);
                     let count = match &drag {
@@ -963,7 +941,7 @@ impl TimelinePanel {
                 }
                 if self.rename_group.as_ref().is_some_and(|(g, _)| g == id) {
                     let field = Rect::from_min_max(
-                        pos2(x + 12.0, rect.top() + 1.0),
+                        pos2(name_x, rect.top() + 1.0),
                         pos2(l + cols.x(Column::Switches) - 2.0, rect.bottom() - 1.0),
                     );
                     let mut done = None;
@@ -983,7 +961,7 @@ impl TimelinePanel {
                     }
                 } else {
                     ui.painter().text(
-                        pos2(x + 14.0, cy),
+                        pos2(name_x + 2.0, cy),
                         Align2::LEFT_CENTER,
                         label,
                         theme::body(),

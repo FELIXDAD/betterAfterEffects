@@ -41,7 +41,7 @@ impl WarmUp for TrackingGpu {
     }
     /// Compiles the matching pipelines (the renderer waits for an analysis).
     /// Windows' shader compiler took more than a minute for the features'
-    /// where they were not shipped compiled ([`prepare_distribution`]).
+    /// where they were not shipped compiled (`for_distribution`).
     fn run(&self, gpu: &Arc<GpuContext>) -> Result<(), String> {
         let matcher = Matcher::new(gpu);
         bae_gpu::warm_up::give_way();
@@ -63,13 +63,11 @@ impl WarmUp for TrackingGpu {
         *self.0.lock().map_err(|e| e.to_string())? = Some(Arc::new(ready));
         Ok(())
     }
-}
 
-/// Compiles the tracker's shaders, which `cargo xtask dist` ships for Windows.
-#[cfg(windows)]
-pub fn prepare_distribution(gpu: &GpuContext) {
-    Matcher::new(gpu);
-    super::features::Features::new(gpu.device());
+    fn for_distribution(&self, gpu: &Arc<GpuContext>) {
+        Matcher::new(gpu);
+        super::features::Features::new(gpu.device());
+    }
 }
 
 pub(super) struct Matcher {

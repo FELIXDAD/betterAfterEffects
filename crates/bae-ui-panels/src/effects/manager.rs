@@ -1,4 +1,6 @@
-//! Enabled effects are a user preference, applied before the first project opens.
+//! Effect Manager: which effects load is a user preference, applied before the first project
+//! opens.
+
 use bae_model::ColdSort as _;
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
@@ -25,7 +27,7 @@ struct InstalledEffect {
 }
 
 #[derive(Debug)]
-pub(super) struct Installed {
+pub struct Installed {
     rows: Vec<InstalledEffect>,
     at_start: Disabled,
     next_start: Mutex<Disabled>,
@@ -33,7 +35,7 @@ pub(super) struct Installed {
 }
 
 impl Installed {
-    pub(super) fn location(&self, match_name: &str) -> Option<&std::path::Path> {
+    pub fn location(&self, match_name: &str) -> Option<&std::path::Path> {
         self.rows
             .iter()
             .find(|row| row.def.match_name == match_name)?
@@ -41,7 +43,7 @@ impl Installed {
             .as_deref()
     }
 
-    pub(super) fn disabled(&self, name: &str) -> bool {
+    pub fn disabled(&self, name: &str) -> bool {
         self.at_start.0.contains(name)
     }
 }
@@ -118,13 +120,11 @@ pub struct EffectManager {
     restart_question: bool,
 }
 
-pub(crate) fn open(cx: &PanelContext<'_>) {
-    let Some(installed) = cx.resources.get::<Installed>() else {
-        return;
-    };
-    let dialogs = crate::dialogs::shared(cx.resources);
-    dialogs.lock().open = Some(crate::dialogs::Dialog::EffectManager(Box::new(
-        EffectManager {
+impl EffectManager {
+    /// As it opens. `None`: nothing was installed ([`configure`]).
+    pub fn new(resources: &bae_app::Resources) -> Option<Self> {
+        let installed = resources.get::<Installed>()?;
+        Some(EffectManager {
             next: installed.next_start.lock().unwrap().clone(),
             search: String::new(),
             error: String::new(),
@@ -132,11 +132,9 @@ pub(crate) fn open(cx: &PanelContext<'_>) {
             sort: 0,
             ascending: true,
             restart_question: false,
-        },
-    )));
-}
+        })
+    }
 
-impl EffectManager {
     /// The rows the table shows: the filter, the search and the sort.
     fn shown<'a>(&self, installed: &'a Installed) -> Vec<&'a InstalledEffect> {
         let query = self.search.trim().to_lowercase();
@@ -178,7 +176,8 @@ impl EffectManager {
         rows
     }
 
-    pub(crate) fn ui(&mut self, ctx: &egui::Context, cx: &mut PanelContext<'_>) -> bool {
+    /// Draws it. `false`: it is closed.
+    pub fn ui(&mut self, ctx: &egui::Context, cx: &mut PanelContext<'_>) -> bool {
         let Some(installed) = cx.resources.get::<Installed>() else {
             return false;
         };
@@ -457,15 +456,7 @@ mod tests {
         app.insert_resource(bae_platform::AppDirs::under_root(dir.path()));
         configure(&mut app, HashMap::new());
         let installed = app.resource::<Installed>().unwrap();
-        let mut m = EffectManager {
-            next: Disabled::default(),
-            search: String::new(),
-            error: String::new(),
-            third_party_only: true,
-            sort: 0,
-            ascending: true,
-            restart_question: false,
-        };
+        let mut m = EffectManager::new(app.resources()).unwrap();
         assert!(
             m.shown(installed).is_empty(),
             "built-ins are not third-party"

@@ -1,7 +1,7 @@
 //! Fonts installed or removed while BAE runs: the OS says so (macOS posts
 //! `kCTFontManagerRegisteredFontsChangedNotification`, Windows sends
 //! `WM_FONTCHANGE` to top-level windows) and the fonts are scanned again
-//! ([`bae_ui_motion::installed_fonts_changed`]).
+//! ([`bae_ui_panels::fonts::installed_fonts_changed`]).
 
 #[cfg(target_os = "macos")]
 pub(super) fn watch() {
@@ -38,7 +38,7 @@ pub(super) fn watch() {
         _: *const c_void,
         _: *const c_void,
     ) {
-        bae_ui_motion::installed_fonts_changed();
+        bae_ui_panels::fonts::installed_fonts_changed();
     }
 
     // SAFETY: the local center lives for the process; the name is Core
@@ -73,7 +73,7 @@ pub(super) fn watch(hwnd: windows::Win32::Foundation::HWND) {
         _: usize,
     ) -> LRESULT {
         match message {
-            WM_FONTCHANGE => bae_ui_motion::installed_fonts_changed(),
+            WM_FONTCHANGE => bae_ui_panels::fonts::installed_fonts_changed(),
             // SAFETY: removal uses the callback and ID it was added with.
             WM_NCDESTROY => unsafe {
                 let _ = RemoveWindowSubclass(hwnd, Some(proc), ID);

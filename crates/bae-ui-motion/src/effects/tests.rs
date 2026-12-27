@@ -752,6 +752,52 @@ fn apply_last_effect_and_remove_all() {
     assert!(bae_motion::effect::effects_of(&fx.stage, &layer).is_empty());
 }
 
+/// AE: the values of all effects are in one column. A row that does not fit in a narrow panel
+/// moves none of those below it.
+#[test]
+fn a_row_too_wide_leaves_the_columns_where_they_are() {
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    for name in ["ADBE Fill", "ADBE Brightness & Contrast 2", "ADBE Fill"] {
+        fx.apply(&layer, name);
+    }
+    let mut panel = crate::EffectControlsPanel::default();
+    let id = PanelId::new("effect_controls");
+    for width in [320.0, 200.0] {
+        let mut resets = Vec::new();
+        for _ in 0..3 {
+            let mut requests = PanelRequests::default();
+            let raw = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(width, 700.0))),
+                ..Default::default()
+            };
+            let mut out = fx.ctx.run_ui(raw, |ui| {
+                let mut cx = PanelContext::new(
+                    &id,
+                    "effect_controls",
+                    &fx.stage,
+                    &fx.author,
+                    &fx.resources,
+                    &mut requests,
+                );
+                panel.ui(ui, &mut cx);
+            });
+            out.textures_delta.clear();
+            resets = (out.shapes.iter())
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text() == bae_ui::tr("Reset") => Some(t.pos.x),
+                    _ => None,
+                })
+                .collect();
+        }
+        assert_eq!(resets.len(), 3, "{width}");
+        assert!(
+            resets.iter().all(|x| *x == resets[0]),
+            "{width}: {resets:?}"
+        );
+    }
+}
+
 #[test]
 fn effect_controls_show_definition_controls() {
     let mut fx = Fx::new();
@@ -1925,6 +1971,73 @@ fn after_effects_presets_are_listed_in_their_folders() {
     assert!(find(&fx, &mut panel, "Top").is_some());
     click(&mut fx, &mut panel, "Mine");
     assert!(find(&fx, &mut panel, "Deep").is_some());
+}
+
+/// There can be thousands of presets: the panel lays out the ones in sight, and those further
+/// down are there when it is scrolled.
+#[test]
+fn presets_out_of_sight_are_not_laid_out() {
+    use crate::presets::PresetIndex;
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let blur = fx.apply(&layer, "ADBE Gaussian Blur 2");
+    let preset = crate::presets::preset_of(&fx.stage, &[blur], bae_model::Time::ZERO);
+    let preset = serde_json::to_vec(&preset).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    for n in 0..600 {
+        std::fs::write(dir.path().join(format!("Preset {n:03}.baepreset")), &preset).unwrap();
+    }
+    let index = PresetIndex::new(dir.path().to_owned(), Box::new(|| None));
+    index.scan();
+    fx.resources.insert(std::sync::Arc::new(index));
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    session.lock().browse_presets = true;
+    let mut panel = browser::EffectsPanel::default();
+    let mut frames = |events: Vec<egui::Event>, more: usize| -> Vec<(String, Pos2)> {
+        let (_, mut out) = fx.frame_with_input("effects", &mut panel, events);
+        for _ in 0..more {
+            (_, out) = fx.frame_with_input("effects", &mut panel, Vec::new());
+        }
+        let texts = out.shapes.iter().filter_map(|s| match &s.shape {
+            egui::Shape::Text(t) => Some((
+                t.galley.text().to_owned(),
+                t.visual_bounding_rect().center(),
+            )),
+            _ => None,
+        });
+        texts.collect()
+    };
+    // The group they are in is closed at first.
+    let group = frames(Vec::new(), 1);
+    let pos = group.iter().find(|(t, _)| t == "User Presets").unwrap().1;
+    for pressed in [true, false] {
+        // (At once: a button held for a second is no click.)
+        let button = egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        frames(vec![egui::Event::PointerMoved(pos), button], 0);
+    }
+    let mut shown = |events| -> Vec<String> {
+        let texts = frames(events, 60).into_iter().map(|(t, _)| t);
+        texts.filter(|t| t.starts_with("Preset ")).collect()
+    };
+    let top = shown(Vec::new());
+    assert!(top.contains(&"Preset 000".to_owned()), "{top:?}");
+    assert!((3..100).contains(&top.len()), "{} rows", top.len());
+    let end = shown(vec![
+        egui::Event::PointerMoved(egui::pos2(100.0, 200.0)),
+        egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0.0, -100_000.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: Default::default(),
+        },
+    ]);
+    assert!(end.contains(&"Preset 599".to_owned()), "{end:?}");
+    assert!((3..100).contains(&end.len()), "{} rows", end.len());
 }
 
 /// An effect found by typing and dragged away: the search field has the keys no more, so

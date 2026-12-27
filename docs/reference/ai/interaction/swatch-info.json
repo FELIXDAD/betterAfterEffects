@@ -117,112 +117,134 @@
     {
       "label": "卡片内容",
       "rect": [27.33, 57.33, 447.33, 160.67],
-      "value": "分组"
+      "value": "分组",
+      "english": "Card content"
     },
     {
       "label": "宽度",
       "rect": [96.0, 77.33, 71.33, 20.67],
-      "value": "100 pt"
+      "value": "100 pt",
+      "english": "Width"
     },
     {
       "label": "高度",
       "rect": [275.33, 77.33, 70.67, 20.67],
-      "value": "100 pt"
+      "value": "100 pt",
+      "english": "Height"
     },
     {
       "label": "比例链接",
       "rect": [356.67, 75.33, 25.33, 26.0],
-      "value": "闭合链形"
+      "value": "闭合链形",
+      "english": "Link proportions"
     },
     {
       "label": "字号",
       "rect": [96.0, 110.67, 81.33, 21.33],
-      "value": "12 pt，有步进和下拉"
+      "value": "12 pt，有步进和下拉",
+      "english": "Font Size"
     },
     {
       "label": "文本颜色",
       "rect": [303.33, 110.67, 21.33, 21.33],
-      "value": "黑"
+      "value": "黑",
+      "english": "Text Color"
     },
     {
       "label": "十六进制",
       "rect": [97.33, 168.67, 12.0, 12.0],
-      "value": "已选"
+      "value": "已选",
+      "english": "Hexadecimal"
     },
     {
       "label": "HSB",
       "rect": [97.33, 193.33, 12.0, 12.0],
-      "value": "已选"
+      "value": "已选",
+      "english": "HSB"
     },
     {
       "label": "RGB",
       "rect": [276.0, 168.67, 12.0, 12.0],
-      "value": "已选"
+      "value": "已选",
+      "english": "RGB"
     },
     {
       "label": "CMYK",
       "rect": [276.0, 193.33, 12.0, 12.0],
-      "value": "已选"
+      "value": "已选",
+      "english": "CMYK"
     },
     {
       "label": "显示颜色名称",
       "rect": [370.0, 142.67, 12.0, 12.0],
-      "value": "已选"
+      "value": "已选",
+      "english": "Show Color Name"
     },
     {
       "label": "显示油墨类型",
       "rect": [370.0, 168.0, 12.0, 12.0],
-      "value": "已选"
+      "value": "已选",
+      "english": "Show Ink Type"
     },
     {
       "label": "显示卡片背景",
       "rect": [370.0, 192.67, 12.0, 12.0],
-      "value": "已选"
+      "value": "已选",
+      "english": "Show Card Background"
     },
     {
       "label": "版面",
       "rect": [27.33, 235.33, 328.0, 79.33],
-      "value": "分组"
+      "value": "分组",
+      "english": "Layout"
     },
     {
       "label": "行数",
       "rect": [96.0, 252.67, 70.67, 21.33],
-      "value": "1"
+      "value": "1",
+      "english": "Rows"
     },
     {
       "label": "列数",
       "rect": [275.33, 252.67, 70.67, 21.33],
-      "value": "1"
+      "value": "1",
+      "english": "Columns"
     },
     {
       "label": "行下方间距",
       "rect": [96.0, 284.0, 70.67, 20.67],
-      "value": "10 pt，灰显"
+      "value": "10 pt，灰显",
+      "english": "Space below rows"
     },
     {
       "label": "列下方间距",
       "rect": [275.33, 284.0, 70.67, 20.67],
-      "value": "10 pt，灰显"
+      "value": "10 pt，灰显",
+      "english": "Space below columns"
     },
     {
       "label": "共享反馈",
       "rect": [423.33, 328.67, 52.0, 13.33],
-      "value": "下划线，未点"
+      "value": "下划线，未点",
+      "english": "Share Feedback"
     },
     {
       "label": "重置",
       "rect": [27.33, 352.0, 92.67, 26.0],
-      "value": "细边"
+      "value": "细边",
+      "english": "Reset"
     },
     {
       "label": "创建",
       "rect": [286.0, 352.0, 92.67, 26.0],
-      "value": "蓝底"
+      "value": "蓝底",
+      "english": "Create"
     },
     {
       "label": "取消",
       "rect": [383.33, 352.0, 92.0, 26.0],
-      "value": "细边"
+      "value": "细边",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -253,5 +275,6 @@
       "result": "对话框关闭，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

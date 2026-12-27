@@ -675,15 +675,12 @@ impl Workbench {
                         }
                         false
                     }
-                    // egui-winit sends Cmd/Ctrl+C / X / V as these, without a key.
+                    // egui-winit sends Cmd/Ctrl+C / X / V (and Shift+Delete / Insert on Windows)
+                    // as these, without a key.
                     Event::Copy | Event::Cut | Event::Paste(_) => {
                         if chord.is_none() {
-                            let key = match e {
-                                Event::Copy => Key::C,
-                                Event::Cut => Key::X,
-                                _ => Key::V,
-                            };
-                            chord = Some(chord_of(key, mods));
+                            let key = crate::keymap::clipboard_key(e, mods);
+                            chord = key.map(|key| chord_of(key, mods));
                         }
                         false
                     }

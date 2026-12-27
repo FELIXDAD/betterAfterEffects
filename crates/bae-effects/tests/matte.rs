@@ -33,7 +33,7 @@ fn roto_foreground_and_background_propagate_on_both_sides_of_a_seed() {
         let frame = pixels(&mut renderer, scene, t);
         let alpha = |x| frame[(4 * 64 + x) * 4 + 3];
         assert!(
-            alpha(4usize) > 245 && alpha(12usize) > 200 && alpha(45usize) < 8,
+            alpha(4usize) > 245 && alpha(10usize) > 200 && alpha(45usize) < 8,
             "matte at {t}"
         );
     }
@@ -469,7 +469,7 @@ fn roto_waits_for_the_picture_it_selects_on() {
     let want = pixels(&mut fresh, scene, 0.);
     assert_eq!(pixels(&mut early, scene, 0.), want);
     // Not the matte of the picture without the effect.
-    assert!(want[(4 * 64 + 20) * 4 + 3] > 127, "past the red subject");
+    assert!(want[(4 * 64 + 17) * 4 + 3] > 127, "past the red subject");
 }
 
 /// Freezing before any stroke stores "nothing masked out", not the layer's
@@ -697,6 +697,71 @@ fn roto_connects_a_multicolour_subject_without_selecting_the_backdrop() {
     bae_vision::append_stroke(&mut dab, bae_model::Time::ZERO, 4., &[[80., 90.]]);
     let (hit, total) = select(dab, 2.);
     assert!(hit[0] < total[0] / 50 && hit[3] * 4 > total[3], "{hit:?}");
+}
+
+/// Someone in striped clothes before a rough place, no plain colour anywhere:
+/// one stroke down the middle takes the person, not what is around the stroke.
+#[test]
+fn roto_takes_a_person_out_of_a_rough_place() {
+    use common::{F16, Pixels};
+    let Some(gpu) = common::context() else { return };
+    const SIZE: [i32; 2] = [480, 270];
+    let rect = bae_render::IRect::new(0, 0, SIZE[0], SIZE[1]);
+    let noise = |x: i32, y: i32| {
+        let n = (x.wrapping_mul(374_761_393) ^ y.wrapping_mul(668_265_263)) as u32;
+        let n = (n ^ (n >> 13)).wrapping_mul(1_274_126_177);
+        (n >> 24) as f32 / 255.
+    };
+    let part = |x: i32, y: i32| {
+        let [dx, dy] = [x - 240, y - 60];
+        if dx * dx + (dy + 8) * (dy + 8) < 18 * 18 {
+            1
+        } else if dx.abs() < 26 && (10..80).contains(&dy) {
+            2
+        } else if (3..22).contains(&dx.abs()) && (80..160).contains(&dy) {
+            3
+        } else {
+            0
+        }
+    };
+    let pixels = Pixels::new(rect, |x, y| {
+        let n = noise(x / 2, y / 2) - 0.5;
+        let [r, g, b] = match part(x, y) {
+            1 => [0.75, 0.55, 0.45],
+            2 if (x / 6) % 2 == 0 => [0.75, 0.75, 0.8],
+            2 => [0.2, 0.25, 0.5],
+            3 => [0.12, 0.13, 0.2],
+            // Stones, some light and some dark, and grass between them.
+            _ => match (noise(x / 23, y / 17) * 3.) as i32 {
+                0 => [0.45, 0.42, 0.34],
+                1 => [0.62, 0.58, 0.48],
+                _ => [0.32, 0.4, 0.2],
+            },
+        };
+        [r + 0.16 * n, g + 0.16 * n, b + 0.16 * n, 1.]
+    });
+    // Down to the feet, and on the clothes alone: those at least.
+    for (ends, least) in [
+        ([[240., 50.], [234., 210.]], 0.9),
+        ([[240., 90.], [240., 130.]], 0.45),
+    ] {
+        let mut strokes = Vec::new();
+        bae_vision::append_stroke(&mut strokes, bae_model::Time::ZERO, 4., &ends);
+        let params = vec![(0, Value::FloatList(strokes))];
+        let roto = common::builtin(bae_vision::ROTO);
+        let mask = common::run(&gpu, F16, roto, params, &pixels, rect, 1.);
+        let (mut both, mut either, mut beside) = (0, 0, 0);
+        for (x, y) in (0..SIZE[1]).flat_map(|y| (0..SIZE[0]).map(move |x| (x, y))) {
+            let (truth, got) = (part(x, y) != 0, mask.get(x, y)[3] > 0.5);
+            both += i32::from(truth && got);
+            either += i32::from(truth || got);
+            beside += i32::from(got && !truth);
+        }
+        let overlap = f64::from(both) / f64::from(either);
+        eprintln!("a stroke at {ends:?}: {overlap:.3}");
+        assert!(overlap > least, "a stroke at {ends:?}: {overlap:.3}");
+        assert!(beside * 12 < both, "{beside} beside, {both} of the person");
+    }
 }
 
 #[test]

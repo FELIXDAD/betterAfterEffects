@@ -6,9 +6,8 @@
 //! one row per person saying where they are ("Comp 1 ▸ Text 3 ▸ Transform ▸
 //! Position"), a click to go there once, a Follow button to go there and keep
 //! the view on theirs (the viewer then has a frame in their color and says
-//! so, [`follow_bar`]); and their faces in the toolbar ([`faces`]): a circle
-//! in their color with the first letter of their name, the same place on
-//! hover, a click follows them as their Follow button does.
+//! so, [`follow_bar`]); a click on their face in the toolbar
+//! ([`bae_ui_panels::people::faces`]) follows them as their Follow button does.
 //! A property someone else is changing right now gets a small square in
 //! their color after its name (Timeline property and layer rows, Effect
 //! Controls, Properties; [`editing_marks`]), and the shell tells this user
@@ -25,7 +24,7 @@ use egui::{Align2, Color32, Painter, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use crate::session::{Reveal, SharedSession};
 
-pub(crate) use bae_ui_panels::people::others;
+pub(crate) use bae_ui_panels::people::{FOLLOW, ink_on, others};
 
 /// Others changing `attr` of `path` right now
 /// ([`Collaborator::changing`]).
@@ -81,16 +80,6 @@ pub(crate) fn editing_marks(ui: &Ui, first: Pos2, step: f32, id: egui::Id, who: 
         )
         .on_hover_text(tip.clone())
         .labeled(egui::WidgetType::Image, &tip);
-    }
-}
-
-/// Text on a collaborator's color: dark on light colors, white on dark ones.
-fn ink_on(c: Color32) -> Color32 {
-    let luma = 0.299 * f32::from(c.r()) + 0.587 * f32::from(c.g()) + 0.114 * f32::from(c.b());
-    if luma > 150.0 {
-        color::PANEL_DARK_TEXT
-    } else {
-        Color32::WHITE
     }
 }
 
@@ -251,49 +240,6 @@ pub(crate) fn jump(cx: &mut PanelContext<'_>, session: &SharedSession, c: &Colla
     cx.open_panel("timeline");
 }
 
-/// Keep the view on the followed collaborator's comp and time (the shell
-/// calls it every frame, `escape`: Esc was pressed with nothing else taking
-/// it). Following stops, as in Figma, when the user goes elsewhere on their
-/// own: moves the time or opens another comp (anything but this following
-/// changed what [`Session::follow_view`](crate::session::Session) recorded),
-/// or presses Esc.
-pub fn follow(session: &SharedSession, stage: &Stage, collaborators: &Collaborators, escape: bool) {
-    let mut s = session.lock();
-    let Some(id) = collaborators.following() else {
-        s.follow_view = None;
-        return;
-    };
-    let moved = s
-        .follow_view
-        .as_ref()
-        .is_some_and(|(comp, time)| s.active_comp.as_ref() != Some(comp) || s.time(comp) != *time);
-    if escape || moved {
-        s.follow_view = None;
-        drop(s);
-        collaborators.follow(None);
-        return;
-    }
-    let people = collaborators.get();
-    let Some((comp, time)) = people
-        .iter()
-        .find(|c| c.id == id)
-        .and_then(|c| c.playhead.clone())
-    else {
-        return;
-    };
-    let Some(info) = query::comp_info(stage, &comp) else {
-        return;
-    };
-    if s.active_comp.as_ref() != Some(&comp) {
-        s.open_comp(&comp);
-    }
-    if s.time(&comp) != time {
-        s.set_time(&info, time);
-    }
-    let now = s.time(&comp);
-    s.follow_view = Some((comp, now));
-}
-
 /// Follow `c` (go where they are, then keep the view on theirs), or stop
 /// following them if this already does: their Follow button, their face in
 /// the toolbar.
@@ -308,7 +254,6 @@ pub(crate) fn toggle_follow(
         return;
     }
     jump(cx, session, c);
-    session.lock().follow_view = None;
     collaborators.follow(Some(c.id.clone()));
 }
 
@@ -360,107 +305,6 @@ pub(crate) const FOLLOW_BAR_TEST: &str = "presence.follow_bar.rect";
 
 /// Go where a collaborator is, once: `{id}` (their [`Collaborator::id`]).
 pub const GO_TO: &str = "presence.go_to";
-
-/// Follow a collaborator, or stop following them ([`toggle_follow`]; a
-/// face in the toolbar): `{id}`.
-pub const FOLLOW: &str = "presence.follow";
-
-/// Faces in the toolbar at most; with more people the last says "+N".
-const MAX_FACES: usize = 5;
-/// A face's diameter, and the gap between two.
-const FACE: f32 = 22.0;
-const FACE_GAP: f32 = 4.0;
-/// The width [`faces`] needs for one face (its margin and the face).
-pub const ONE_FACE_W: f32 = 8.0 + FACE;
-
-/// The letter on someone's face: a Chinese name's first character, another
-/// name's first letter in capitals.
-pub(crate) fn initial(name: &str) -> String {
-    name.trim()
-        .chars()
-        .next()
-        .map_or_else(|| "?".to_owned(), |c| c.to_uppercase().collect())
-}
-
-/// The others on the shared project as faces in the toolbar, in `ui` laid
-/// out right to left (left of the sharing status): each a circle in their
-/// color with [`initial`], their name and [`location`] on hover and for
-/// screen readers, a click follows them ([`FOLLOW`], again: stops). More than
-/// [`MAX_FACES`] people, or fewer faces than that fit: the last one says
-/// "+N" (a click opens Window ▸ Collaborators). Nothing without others, or
-/// without room for one face (a narrow window: the tools before it give way
-/// first, as for the status). Returns what a click runs.
-pub fn faces(ui: &mut Ui, resources: &bae_app::Resources, stage: &Stage) -> Option<Invocation> {
-    let people = others(resources);
-    let room = ((ui.available_width() - 8.0 + FACE_GAP) / (FACE + FACE_GAP)).floor();
-    let fit = (room.max(0.0) as usize).min(MAX_FACES);
-    if people.is_empty() || fit == 0 {
-        return None;
-    }
-    let shown = if people.len() > fit {
-        fit - 1
-    } else {
-        people.len()
-    };
-    let rest = &people[shown..];
-    ui.add_space(8.0);
-    ui.spacing_mut().item_spacing.x = FACE_GAP;
-    let mut out = None;
-    // Right to left: "+N" first, then the faces from the last to the first.
-    if !rest.is_empty() {
-        let text = format!("+{}", rest.len());
-        let names: Vec<&str> = rest.iter().map(|c| c.name.as_str()).collect();
-        let resp = face(ui, color::DIVIDER, &text, &names.join(", "));
-        if resp.on_hover_text(names.join("\n")).clicked() {
-            out = Some(Invocation::with_params(
-                bae_ui::action::ids::OPEN_PANEL,
-                serde_json::json!({ "id": "collaborators" }),
-            ));
-        }
-    }
-    for c in people[..shown].iter().rev() {
-        let place = location(stage, c);
-        let (said, tip) = if place.is_empty() {
-            (c.name.clone(), c.name.clone())
-        } else {
-            (
-                format!("{} {place}", c.name),
-                format!("{}\n{place}", c.name),
-            )
-        };
-        let resp = face(ui, c.color, &initial(&c.name), &said);
-        if resp.on_hover_text(tip).clicked() {
-            out = Some(Invocation::with_params(
-                FOLLOW,
-                serde_json::json!({ "id": c.id }),
-            ));
-        }
-    }
-    out
-}
-
-/// One face: a circle in `fill` with `text` on it, announced as `said`.
-fn face(ui: &mut Ui, fill: Color32, text: &str, said: &str) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(FACE, FACE), Sense::click());
-    let p = ui.painter();
-    p.circle_filled(rect.center(), FACE / 2.0, fill);
-    if resp.hovered() {
-        p.circle_stroke(
-            rect.center(),
-            FACE / 2.0 - 0.75,
-            Stroke::new(1.5, color::TEXT_STRONG),
-        );
-    }
-    let font = theme::bold(ui.ctx(), theme::metrics::SMALL_FONT_SIZE).unwrap_or_else(theme::small);
-    p.text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        text,
-        font,
-        ink_on(fill),
-    );
-    bae_ui::Accessible::labeled(resp, egui::WidgetType::Button, said)
-}
 
 /// Runs [`GO_TO`] and [`FOLLOW`] (a face clicked in the toolbar) whichever
 /// panel has focus.

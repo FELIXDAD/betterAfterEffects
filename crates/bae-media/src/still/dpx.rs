@@ -109,6 +109,7 @@ impl MediaFormat for DpxFormat {
         }
         // Preserve code values; a film/log code is not a linear tag.
         video.color = ColorInfo {
+            coded: false,
             transfer: match header[801] {
                 2 => TransferFunction::Linear,
                 6 => TransferFunction::Bt709,

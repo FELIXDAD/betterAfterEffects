@@ -3,7 +3,7 @@
 # its own in the code.
 
 panel context.panel_timeline "Timeline Panel" "时间轴面板"
-  menu panel_timeline "Timeline Panel" "时间轴面板"
+  menu "Timeline Panel" "时间轴面板"
     item work_area_bar "Work Area Bar" "工作区域栏"
     item audio_units "Show Audio Time Units" "显示音频时间单位"
     item wave_labels "Audio Waveforms Use Label Color" "音频波形使用标签颜色"
@@ -44,7 +44,7 @@ panel context.panel_timeline "Timeline Panel" "时间轴面板"
       item sequence_label_16 "Yellow"
 
 panel context.panel_controls "Effect Controls Panel" "效果控件面板"
-  menu panel_controls "Effect Controls Panel" "效果控件面板"
+  menu "Effect Controls Panel" "效果控件面板"
     item save_preset "Save Preset..." "存储预设..." opens=pr.save_view
     item effect_on "Effect Enabled" "效果已启用"
     item effect_remove "Remove Selected Effect" "移除所选效果"
@@ -69,7 +69,7 @@ panel context.panel_controls "Effect Controls Panel" "效果控件面板"
     item video_effects "Manage Video Effects..." "管理视频效果..." opens=pr.video_effects_manager
 
 panel context.panel_project "Project Panel Menu" "项目面板菜单"
-  menu panel_project "Project Panel Menu" "项目面板菜单"
+  menu "Project Panel Menu" "项目面板菜单"
     item file_close_project "Close Project" "关闭项目"
     item file_close_all_other_projects "Close All Other Projects" "关闭所有其他项目"
     item file_save "Save Project" "保存项目"
@@ -108,6 +108,6 @@ panel context.panel_project "Project Panel Menu" "项目面板菜单"
     item freeform_options "Freeform View Options..." "自由视图选项..."
 
 panel context.panel_monitor "Monitor Panel Menu" "监视器面板菜单"
-  menu panel_monitor "Monitor Panel Menu" "监视器面板菜单"
+  menu "Monitor Panel Menu" "监视器面板菜单"
     item close "Close" "关闭"
     item close_all "Close All" "全部关闭"
