@@ -150,7 +150,8 @@ const TRANSFORMS: &[&str] = &[
 impl DialogSide for Dialogs {
     fn knows(&self, command: &str) -> bool {
         let known = TRANSFORMS.iter().chain(documents::COMMANDS);
-        let known = known.chain(swatches::COMMANDS).chain([&crate::export::RUN]);
+        let known = known.chain(swatches::COMMANDS);
+        let known = known.chain([&crate::export::RUN, &crate::screens::RUN]);
         known.into_iter().any(|c| *c == command) || self.commands.contains(command)
     }
 
@@ -158,6 +159,7 @@ impl DialogSide for Dialogs {
         !documents::is_missing(window.id, control.id)
             && !swatches::is_missing(window.id, control.id)
             && !crate::effects::is_missing(window.id, control.id)
+            && !crate::screens::is_missing(window.id, control.id)
     }
 
     fn opens(&self, cx: &PanelContext<'_>, window: &Window, values: &mut Values) {
@@ -166,16 +168,25 @@ impl DialogSide for Dialogs {
         crate::export::opens(cx, window, values);
         crate::tidy::opens(cx, window, values);
         crate::effects::opens(cx, window, values);
+        crate::screens::opens(cx, window, values);
+    }
+
+    fn takes(&self, button: &Part) -> bool {
+        crate::screens::takes(button.id)
+    }
+
+    fn press(&self, cx: &mut PanelContext<'_>, button: &Part, values: &mut Values) {
+        crate::screens::press(cx, button.id, values);
     }
 
     fn own(
         &self,
         ui: &mut egui::Ui,
-        _: &mut PanelContext<'_>,
+        cx: &mut PanelContext<'_>,
         part: &Part,
         values: &mut Values,
     ) -> bool {
-        swatches::own(ui, part, values)
+        swatches::own(ui, part, values) || crate::screens::own(ui, cx, part, values)
     }
 
     fn changed(&self, _: &PanelContext<'_>, _: &Window, control: &Part, values: &mut Values) {
@@ -198,6 +209,9 @@ impl DialogSide for Dialogs {
         }
         if command == crate::export::RUN {
             return crate::export::runs(window.id, &values);
+        }
+        if command == crate::screens::RUN {
+            return crate::screens::runs(cx, window.id, &values);
         }
         if command == "art.create" {
             let shape = crate::canvas::shapes::asked(cx, window.id, &values)?;

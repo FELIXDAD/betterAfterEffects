@@ -15,6 +15,8 @@ use crate::flat;
 pub enum Pages {
     /// A page for each of these artboards.
     Artboards(Vec<PrimPath>),
+    /// The same with what is printed around them.
+    WithBleed(Vec<PrimPath>),
     /// One page as large as these objects are together; without any, as all artwork is.
     Objects(Vec<PrimPath>),
 }
@@ -40,6 +42,17 @@ fn name_of(stage: &Stage, path: &PrimPath) -> String {
     name.unwrap_or_default().to_owned()
 }
 
+/// Left, top, right and bottom.
+fn bleed(stage: &Stage, drawing: &PrimPath) -> [f64; 4] {
+    let view = stage.prim(drawing);
+    ["left", "top", "right", "bottom"].map(|side| {
+        let value = view
+            .as_ref()
+            .and_then(|v| v.value(&format!("bleed_{side}"))?.as_f64());
+        value.unwrap_or(0.0)
+    })
+}
+
 /// From the coordinates `path` is in to the drawing's.
 fn within(stage: &Stage, path: &PrimPath) -> Affine {
     let parent = path.parent().map(|p| place::in_drawing(stage, &p));
@@ -49,13 +62,18 @@ fn within(stage: &Stage, path: &PrimPath) -> Affine {
 fn pages(painter: &Painter<'_>, stage: &Stage, drawing: &PrimPath, what: &Pages) -> Vec<Page> {
     let layers = query::layers(stage, drawing);
     match what {
-        Pages::Artboards(boards) => {
+        Pages::Artboards(boards) | Pages::WithBleed(boards) => {
+            let bleed = match what {
+                Pages::WithBleed(_) => bleed(stage, drawing),
+                _ => [0.0; 4],
+            };
             let boards = boards.iter().filter_map(|b| query::artboard_info(stage, b));
             let page = |board: query::ArtboardInfo| Page {
                 name: board.name,
                 area: {
                     let ([x, y], [w, h]) = (board.origin, board.size);
-                    Rect::new(x, y, x + w, y + h)
+                    let [left, top, right, bottom] = bleed;
+                    Rect::new(x - left, y - top, x + w + right, y + h + bottom)
                 },
                 objects: layers.clone(),
             };
