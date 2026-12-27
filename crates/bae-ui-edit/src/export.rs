@@ -1095,7 +1095,10 @@ mod tests {
         let (stop, done) = (Arc::new(AtomicBool::new(false)), AtomicUsize::new(0));
         assert_eq!(order(&film).run(&stop, &done), End::Made(Vec::new()));
         assert_eq!(done.load(Ordering::Relaxed), 25);
-        let known = bae_import::probe(&[film.clone()], &bae_import::ImportDefaults::default());
+        let known = bae_import::probe(
+            std::slice::from_ref(&film),
+            &bae_import::ImportDefaults::default(),
+        );
         let is = |attr: &str| known.files[0].attrs.get(attr).cloned();
         assert_eq!(is("width").and_then(|v| v.as_f64()), Some(320.0));
         assert_eq!(is("has_audio").and_then(|v| v.as_bool()), Some(true));
