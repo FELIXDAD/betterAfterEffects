@@ -10,6 +10,7 @@ Photoshop 27.3.1，Windows 11 专业版 26200，简体中文，3840 × 2160，14
 | --- | --- |
 | 快捷键 | [默认键位对照](shortcut-map.md)、[快捷键窗口](interaction/keyboard-shortcuts.md)、[菜单页](interaction/menus.md)、[自定义工具栏](interaction/customize-toolbar.md)、[画笔实按](interaction/brush-tool.md) |
 | 菜单状态 | [展开状态对照](menu-states.md)按 8 种实测条件列出可用、灰显和勾选，关联每次展开的用例号 |
+| 面板菜单 | [两次展开面板菜单的差异](panel-menus.md)对照 29 个面板的命令增减、灰显和勾选标记位置 |
 | 数值输入 | [越界提示](numeric-prompts.md)按图标、说明框和确定按钮的实测位置分组，链接到原输入用例 |
 | 窗口与工具栏 | [无文档主屏幕](interaction/home.md)、[文档标签与排列](interaction/document-tabs.md)、[右击工具组](interaction/tool-groups.md)、[选项栏](interaction/options.md)、[变换选项栏](interaction/transform-options.md) |
 | 菜单弹窗 | [文件](interaction/menu-file.md)、[编辑](interaction/menu-edit.md)、[图像](interaction/menu-image.md)、[图层](interaction/menu-layer.md)、[文字](interaction/menu-type.md)、[选择](interaction/menu-select.md)、[滤镜](interaction/menu-filter.md)、[视图](interaction/menu-view.md)、[增效工具](interaction/menu-plugins.md)、[窗口](interaction/menu-window.md)、[帮助](interaction/menu-help.md) |
@@ -117,6 +118,8 @@ Photoshop 27.3.1，Windows 11 专业版 26200，简体中文，3840 × 2160，14
 运行 `python tools/ps/check_layouts.py docs/reference/ps` 核对同名文档、用例编号和外观尺寸。加上 `--shots <截图目录>` 会查找所有截图引用，并逐张核对 layout 中原图的像素尺寸。更新双向索引后运行 `python tools/ps/appearance.py docs/reference/ps` 生成外观索引。加上 `--check` 只检查有无遗漏。
 
 在保留原图的本机运行 `python tools/ps/prompt_layout.py docs/reference/ps --shots <截图目录> --check`，逐张核对越界提示中的控件布局、标题栏取色和两行文字边界。去掉 `--check` 可更新汇总表和 JSON。
+
+运行 `python tools/ps/panel_menus.py docs/reference/ps --shots <截图目录> --check`，核对两批面板菜单的行序、灰显和勾选差异。去掉 `--check` 更新面板菜单对照表。
 
 ## 复采
 
