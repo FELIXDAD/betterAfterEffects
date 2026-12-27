@@ -12,14 +12,13 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use bae_draw::effects::Soft;
-use bae_draw::scene::{NoSources, Sources};
+use bae_draw::scene::{Along, NoSources, Sources};
 use bae_interop_ai::drawn::Drawn;
 use bae_interop_ai::export::{Pages, drawn};
 use bae_interop_ai::{open_drawing, save_drawing_file};
 use bae_model::project::Project;
 use bae_model::{AuthorId, CommandRegistry, PrimPath, Stage, TextDocument};
 use bae_vector::Picture;
-use bae_vector::kurbo::BezPath;
 use bae_vector::scene::DrawItem;
 use serde_json::Value as Json;
 
@@ -197,9 +196,9 @@ impl Sources for Shown {
         &self,
         _: &PrimPath,
         text: &TextDocument,
-        _: Option<&BezPath>,
+        along: Option<&Along>,
     ) -> Option<Vec<DrawItem>> {
-        Some(self.drawn.text(text))
+        Some(self.drawn.text(text, along))
     }
 
     fn picture(&self, _: &Stage, asset: &PrimPath) -> Option<Arc<Picture>> {

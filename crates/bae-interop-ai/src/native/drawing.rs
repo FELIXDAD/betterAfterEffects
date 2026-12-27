@@ -785,6 +785,19 @@ impl<'d> Reader<'d> {
             * Affine::scale_non_uniform(w, h)
             * Affine::new([1.0, 0.0, -text.slant.to_radians().tan(), 1.0, 0.0, 0.0]);
         set.extend(transform(own));
+        if let Some(path) = &text.path {
+            let [from, to] = path.margins;
+            let mut put = |attr: &str, v: f64| {
+                if v != 0.0 {
+                    set.insert(attr.to_owned(), Value::Float(v));
+                }
+            };
+            put("text:path_from", from);
+            put("text:path_to", to);
+            if path.reversed {
+                set.insert("text:path_flipped".into(), Value::Bool(true));
+            }
+        }
         let along = text.path.as_ref().map(|p| {
             let line = bae_vector::path::to_bez_path(&p.path);
             crate::native::drawing::outline_of(&line)

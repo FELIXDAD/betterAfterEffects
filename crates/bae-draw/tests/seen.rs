@@ -434,7 +434,7 @@ fn letters_and_pictures_come_from_outside() {
             &self,
             _: &PrimPath,
             text: &TextDocument,
-            along: Option<&BezPath>,
+            along: Option<&bae_draw::scene::Along>,
         ) -> Option<Vec<DrawItem>> {
             assert!(along.is_none());
             let width = text.text.len() as f64 * 10.0;

@@ -3,12 +3,11 @@
 use std::sync::Arc;
 
 use bae_draw::effects::Soft;
-use bae_draw::scene::Sources;
+use bae_draw::scene::{Along, Sources};
 use bae_interop_ai::drawn::Drawn;
 use bae_model::{AssetFile, AssetResolver, PrimPath, Stage, TextDocument};
 use bae_ui::files::ProjectFile;
 use bae_vector::Picture;
-use bae_vector::kurbo::BezPath;
 use bae_vector::scene::DrawItem;
 
 #[derive(Default)]
@@ -28,14 +27,14 @@ impl CanvasSources {
 }
 
 impl Sources for CanvasSources {
-    /// Along a path it runs straight, so far.
+    /// In a shape that is no box it is as in the box around that, so far.
     fn text(
         &self,
         _: &PrimPath,
         text: &TextDocument,
-        _: Option<&BezPath>,
+        along: Option<&Along>,
     ) -> Option<Vec<DrawItem>> {
-        Some(self.drawn.text(text))
+        Some(self.drawn.text(text, along))
     }
 
     fn picture(&self, stage: &Stage, asset: &PrimPath) -> Option<Arc<Picture>> {

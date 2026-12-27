@@ -20,7 +20,9 @@ use bae_interop_ae::{IllustratorText, TextOnPath};
 use bae_model::making::{create, ensure_folder};
 use bae_model::outline::{Anchor, Contour};
 use bae_model::{AuthorId, PrimPath, PrimType, PrimView, Stage, TextDocument, Value};
-use bae_vector::kurbo::{Affine, BezPath, Point, Shape as _, Vec2};
+use bae_vector::kurbo::{
+    Affine, BezPath, CubicBez, ParamCurveArclen as _, Point, Shape as _, Vec2,
+};
 use bae_vector::scene::{DrawItem, ImageDraw};
 use bae_vector::{Brush, FillRule, Gradient, GradientKind, LineCap, LineJoin, StrokeStyle};
 
@@ -974,7 +976,13 @@ impl<'p> Save<'_, 'p> {
         let was = own.and_then(|o| Some((o, before.stage.prim(&o.path)?)));
         match was.filter(|(_, was)| was.is_a(&PrimType::ART_TEXT)) {
             Some((own, was)) => {
-                let same = ["text:kind", "text:next"];
+                let same = [
+                    "text:kind",
+                    "text:next",
+                    "text:path_from",
+                    "text:path_to",
+                    "text:path_flipped",
+                ];
                 if same.iter().any(|attr| view.value(attr) != was.value(attr)) {
                     return false;
                 }
@@ -1086,11 +1094,15 @@ impl<'p> Save<'_, 'p> {
                 [a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y]
             });
             new = illustrator_text(&now, Affine::IDENTITY);
+            let number = |attr: &str| view.value(attr).and_then(Value::as_f64).unwrap_or(0.0);
+            let flipped = flag(view, "text:path_flipped", false);
+            let margins = [number("text:path_from"), number("text:path_to")];
+            // (Margins are as long as the text's own coordinates say.)
+            let larger = to_canvas.determinant().abs().sqrt();
             new.on_path = Some(TextOnPath {
-                // (Closed, it stops just before where it began, as in Illustrator.)
-                range: [0.0, curves.len() as f64 - if closed { 0.01 } else { 0.0 }],
+                range: range_of(&curves, closed, margins.map(|v| v * larger), flipped),
                 curves: each.collect(),
-                flipped: false,
+                flipped,
             });
         }
         let data = self.data;
@@ -2386,6 +2398,33 @@ fn xml_id(about: &[u8]) -> Option<&[u8]> {
         }
     }
     None
+}
+
+/// From where to where on `curves` a text runs: 1.5 is the middle of the second one. `margins`: how
+/// far from the beginning, and beyond the end.
+fn range_of(curves: &[[Point; 4]], closed: bool, margins: [f64; 2], flipped: bool) -> [f64; 2] {
+    let all: Vec<CubicBez> = curves
+        .iter()
+        .map(|[a, b, c, d]| CubicBez::new(*a, *b, *c, *d))
+        .collect();
+    let long: Vec<f64> = all.iter().map(|c| c.arclen(1e-3)).collect();
+    let whole: f64 = long.iter().sum();
+    // The other way round it begins at the other end.
+    let [from, to] = match flipped {
+        true => [-margins[1], whole - margins[0]],
+        false => [margins[0], whole + margins[1]],
+    };
+    let at = |mut far: f64| {
+        for (i, (curve, long)) in all.iter().zip(&long).enumerate() {
+            if far < *long {
+                return i as f64 + curve.inv_arclen(far.max(0.0), 1e-3);
+            }
+            far -= long;
+        }
+        // (Closed, it stops just before where it began, as in Illustrator.)
+        all.len() as f64 - if closed { 0.01 } else { 0.0 }
+    };
+    [at(from), at(to)]
 }
 
 /// The box a text is in, or the path it runs along.

@@ -287,6 +287,11 @@ pub(super) const ART_TEXT: PrimSchema = PrimSchema {
         )
         .doc("As a text layer's."),
         choice("text:kind", "point", &["point", "area", "path"]),
+        float("text:path_from", 0.0).doc("Along its path: how far from where that begins it does."),
+        float("text:path_to", 0.0)
+            .doc("How far beyond the end of its path it ends; before it: less than 0."),
+        boolean("text:path_flipped", false)
+            .doc("It runs along its path the other way round, on the other side."),
         prim_ref("text:next").doc("The text it goes on in."),
     ],
 };
