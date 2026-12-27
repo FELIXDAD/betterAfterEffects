@@ -90,6 +90,8 @@ pub(crate) struct Grip {
     pub linked: bool,
     /// The key for inserting was down when it was taken: what follows it moves up.
     pub extract: bool,
+    /// Where it does not move this clip is selected no more; `true`: only itself.
+    pub takes_out: Option<(PrimPath, bool)>,
     /// The times of it that stick to edges, as they were, and the edges of the clips that
     /// stay: both in their order.
     own: Vec<Time>,
@@ -157,6 +159,7 @@ impl Grip {
             start,
             linked: false,
             extract: false,
+            takes_out: None,
             own,
             edges,
             links,
