@@ -119,7 +119,7 @@ impl Draw<'_, '_> {
                     let font = theme::body();
                     p.text(place, Align2::LEFT_CENTER, name, font, color::TEXT_DIM);
                 }
-                r.widget_info(|| WidgetInfo::labeled(WidgetType::Label, works, name));
+                r.widget_info(|| WidgetInfo::labeled(WidgetType::Button, works, name));
                 if r.clicked() && works {
                     did = Some(Listed::Title(title.id));
                 }
@@ -159,7 +159,7 @@ impl Draw<'_, '_> {
     }
 
     fn row(
-        &mut self,
+        &self,
         ui: &Ui,
         (part, id): (&Part, Id),
         columns: &[Rangef],
