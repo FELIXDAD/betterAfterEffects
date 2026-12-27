@@ -1002,9 +1002,17 @@ fn copied_clips_are_pasted() {
     });
     // One over the cut stays there unless both clips of it are copied (PR-TIMELINE-054).
     let t = read(&stage);
-    assert!(bae_edit::copied(&stage, &t, &all)[0].clip.children.is_empty());
+    assert!(
+        bae_edit::copied(&stage, &t, &all)[0]
+            .clip
+            .children
+            .is_empty()
+    );
     let both = [t.tracks[0].clips()[0].path.clone(), all[0].clone()];
-    assert_eq!(bae_edit::copied(&stage, &t, &both)[1].clip.children.len(), 1);
+    assert_eq!(
+        bae_edit::copied(&stage, &t, &both)[1].clip.children.len(),
+        1
+    );
     edit(&mut stage, |tx| {
         let own = Value::Enum("own".into());
         set(tx, &clip(&format!("{name}/transition_in")), "sides", own);
