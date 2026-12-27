@@ -3,12 +3,13 @@
 //! As in Illustrator (docs/reference/ai/interaction/layers.md) a row that is blue and an object that
 //! is selected are two things: a click on a name makes the row blue, a click on the circle or on the
 //! place of the square at its right selects what is there.
-// Covers in part: `ai:panel/AdobeLayerPalette1`: no thumbnails, no search, New Layer asks nothing first, no isolation, merging, collecting and releasing, not compared with Illustrator in a window yet
+// Covers in part: `ai:panel/AdobeLayerPalette1`: New Layer asks nothing first, no isolation, merging, collecting and releasing, not compared with Illustrator in a window yet
 
 use std::collections::{HashMap, HashSet};
 
 use bae_draw::{pick, query};
 use bae_model::{PrimPath, PrimType, Stage, Value};
+use bae_ui::theme::color;
 use bae_ui::{Accessible as _, Panel, PanelContext, PanelSpawn, TabInfo};
 use bae_ui_panels::layer_tree::{LayerSide, LayerTree, Row, Switch, Target};
 use bae_ui_panels::table::{self, Is, Part, Side, Step, Value as Shown, Window};
@@ -16,6 +17,7 @@ use egui::{Color32, Modifiers, Rect, Sense, Stroke, Ui, Vec2, WidgetType, pos2};
 use serde_json::json;
 
 use crate::i18n::tr;
+use crate::previews::Previews;
 use crate::state::{self, SharedDraw};
 
 /// Of a row, and of the circle and the square at its right end.
@@ -55,6 +57,8 @@ struct List {
     takers: HashSet<PrimPath>,
     open: HashSet<PrimPath>,
     marks: Marks,
+    /// Only what has this in its name is shown, and what that is in.
+    search: String,
 }
 
 /// Which rows have a circle and a square.
@@ -164,6 +168,7 @@ impl Layers {
                 takers: HashSet::new(),
                 open: HashSet::new(),
                 marks: Marks::default(),
+                search: String::new(),
             },
         }
     }
@@ -282,9 +287,22 @@ impl Side for Layers {
         if control.id != "list" {
             return false;
         }
+        let was = self.list.search.clone();
+        let wide = ui.available_width();
+        let field = bae_ui::widgets::search_field(ui, &mut self.list.search, wide);
+        if field.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.list.search.clear();
+        }
+        if self.list.search != was {
+            self.tree.changed();
+        }
+        ui.add_space(4.0);
         let whole = ui.available_rect_before_wrap();
         if let Some(drawing) = self.list.drawing.clone() {
             self.tree.show(ui, cx, &mut self.list, &drawing, whole);
+            if let Some(previews) = cx.resources.get::<Previews>() {
+                previews.make(ui, cx, &drawing, ROW);
+            }
         }
         ui.allocate_rect(whole, Sense::hover());
         true
@@ -336,7 +354,22 @@ impl List {
                 true => query::artwork(stage, path),
                 false => Vec::new(),
             };
-            let is_open = open.contains(path);
+            let named = own.map_or_else(|| unnamed(&view), str::to_owned);
+            // (What is looked for is seen, wherever it is.)
+            let mut found = Vec::new();
+            let mut is_open = open.contains(path);
+            if !self.search.is_empty() {
+                let search = self.search.to_lowercase();
+                let off = [
+                    off[0] || !is("visible", true),
+                    off[1] || is("locked", false),
+                ];
+                self.add(stage, &inside, open, (depth + 1, off, color), &mut found);
+                if found.is_empty() && !named.to_lowercase().contains(&search) {
+                    continue;
+                }
+                is_open = !found.is_empty();
+            }
             let (visible, locked) = (is("visible", true), is("locked", false));
             self.inside.insert(path.clone(), inside.len());
             if layer {
@@ -348,7 +381,7 @@ impl List {
             out.push(Row {
                 path: path.clone(),
                 depth,
-                name: own.map_or_else(|| unnamed(&view), str::to_owned),
+                name: named,
                 named: own.is_some(),
                 open: (!inside.is_empty()).then_some(is_open),
                 visible,
@@ -357,9 +390,11 @@ impl List {
                 color,
                 clipped: false,
                 lacks: lacks(&view),
-                pictures: 0,
+                pictures: 1,
             });
-            if is_open {
+            if !self.search.is_empty() {
+                out.append(&mut found);
+            } else if is_open {
                 let off = [off[0] || !visible, off[1] || locked];
                 self.add(stage, &inside, open, (depth + 1, off, color), out);
             }
@@ -404,6 +439,22 @@ impl LayerSide for List {
             self.add(stage, &layers, open, (0, [false; 2], COLORS[0]), &mut out);
         }
         out
+    }
+
+    fn picture(&mut self, ui: &Ui, cx: &mut PanelContext<'_>, row: &Row, _: usize, at: Rect) {
+        let p = ui.painter();
+        p.rect_filled(at, 1.0, Color32::WHITE);
+        let picture = cx.resources.get::<Previews>();
+        if let Some(picture) = picture.and_then(|all| all.get(cx, &row.path)) {
+            let room = at.shrink(1.0);
+            let size = picture.size_vec2();
+            let size = size * (room.width() / size.max_elem().max(1.0));
+            let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+            let there = Rect::from_center_size(room.center(), size);
+            p.image(picture.id(), there, whole, Color32::WHITE);
+        }
+        let edge = egui::Stroke::new(1.0, color::FIELD_BORDER);
+        p.rect_stroke(at, 1.0, edge, egui::StrokeKind::Inside);
     }
 
     fn is_chosen(&self, row: &Row) -> bool {
@@ -1049,6 +1100,24 @@ mod tests {
         hand.drag("B", "G", NONE, true);
         assert_eq!(hand.order(), "H L Outer D C A");
         assert_eq!(hand.blue(), "B");
+    }
+
+    /// What is looked for is seen with what it is in, whatever of that is open.
+    #[test]
+    fn a_name_is_looked_for() {
+        let mut hand = hand();
+        let shown = |hand: &mut Hand, search: &str| {
+            hand.panel.list.search = search.into();
+            hand.panel.tree.changed();
+            hand.frame(Vec::new());
+            let rows = hand.panel.tree.rows().iter();
+            let rows = rows.map(|r| format!("{}{}", "-".repeat(r.depth), r.name));
+            rows.collect::<Vec<_>>().join(" ")
+        };
+        let all = shown(&mut hand, "");
+        assert_eq!(shown(&mut hand, "a"), "Layer 1 -A");
+        assert_eq!(shown(&mut hand, "no such thing"), "");
+        assert_eq!(shown(&mut hand, ""), all);
     }
 
     #[test]
