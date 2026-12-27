@@ -82,7 +82,11 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "255",
+          "field": "范围上限",
+          "rangeCase": "PS-BLURGALLERYRANGE-018",
+          "en": "Light Range Maximum"
         },
         {
           "kind": "Edit",
@@ -98,7 +102,11 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "191",
+          "field": "范围下限",
+          "rangeCase": "PS-BLURGALLERYRANGE-017",
+          "en": "Light Range Minimum"
         },
         {
           "kind": "Static",
@@ -114,7 +122,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Light Range"
         },
         {
           "kind": "Edit",
@@ -130,7 +139,11 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "0%",
+          "field": "散景颜色",
+          "rangeCase": "PS-BLURGALLERYRANGE-016",
+          "en": "Bokeh Color"
         },
         {
           "kind": "Static",
@@ -146,7 +159,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Bokeh Color"
         },
         {
           "kind": "Edit",
@@ -162,7 +176,11 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "0%",
+          "field": "光源散景",
+          "rangeCase": "PS-BLURGALLERYRANGE-015",
+          "en": "Light Bokeh"
         },
         {
           "kind": "Static",
@@ -178,7 +196,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Light Bokeh"
         },
         {
           "kind": "Static",
@@ -194,7 +213,15 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "checked": true,
+          "checkRect": [
+            2532.0,
+            484.67,
+            13.33,
+            13.33
+          ],
+          "en": "Bokeh"
         },
         {
           "kind": "Static",
@@ -210,7 +237,16 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "checked": false,
+          "checkRect": [
+            2532.0,
+            283.33,
+            13.33,
+            12.67
+          ],
+          "expanded": false,
+          "en": "Spin Blur"
         },
         {
           "kind": "Static",
@@ -226,7 +262,16 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "checked": false,
+          "checkRect": [
+            2532.0,
+            256.0,
+            13.33,
+            12.67
+          ],
+          "expanded": false,
+          "en": "Path Blur"
         },
         {
           "kind": "Static",
@@ -242,7 +287,16 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "checked": false,
+          "checkRect": [
+            2532.0,
+            228.67,
+            13.33,
+            12.67
+          ],
+          "expanded": false,
+          "en": "Tilt-Shift"
         },
         {
           "kind": "Edit",
@@ -258,7 +312,11 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "15 像素",
+          "field": "模糊",
+          "rangeCase": "PS-BLURGALLERYRANGE-014",
+          "en": "Blur"
         },
         {
           "kind": "Static",
@@ -274,7 +332,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Blur"
         },
         {
           "kind": "Static",
@@ -290,7 +349,16 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "checked": true,
+          "checkRect": [
+            2532.0,
+            138.67,
+            13.33,
+            13.33
+          ],
+          "expanded": true,
+          "en": "Iris Blur"
         },
         {
           "kind": "Static",
@@ -306,7 +374,16 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "checked": false,
+          "checkRect": [
+            2532.0,
+            112.0,
+            13.33,
+            12.67
+          ],
+          "expanded": false,
+          "en": "Field Blur"
         },
         {
           "kind": "Button",
@@ -322,7 +399,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -338,7 +416,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Edit",
@@ -354,7 +433,11 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "100%",
+          "field": "聚焦",
+          "rangeCase": "PS-BLURGALLERYRANGE-013",
+          "en": "Focus"
         },
         {
           "kind": "Static",
@@ -370,7 +453,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Focus"
         },
         {
           "kind": "Edit",
@@ -386,7 +470,11 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "0%",
+          "field": "选区出血",
+          "rangeCase": "PS-BLURGALLERYRANGE-012",
+          "en": "Selection Bleed"
         },
         {
           "kind": "Static",
@@ -402,18 +490,20 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Selection Bleed"
         },
         {
           "kind": "Static",
-          "label": null,
+          "label": "预览画布",
           "rect": [
             0.67,
             92.67,
             2288.67,
             1282.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Preview Canvas"
         },
         {
           "kind": "Edit",
@@ -429,29 +519,34 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "display": "100%",
+          "field": "视图缩放",
+          "en": "View Zoom"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "水平滚动条",
           "rect": [
             232.67,
             1375.33,
             2056.67,
             16.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Horizontal Scroll Bar"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "垂直滚动条",
           "rect": [
             2289.33,
             92.67,
             16.0,
             1282.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Vertical Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -467,31 +562,38 @@
       "fields": [
         {
           "label": "选区出血",
-          "display": "0%"
+          "display": "0%",
+          "en": "Selection Bleed"
         },
         {
           "label": "聚焦",
-          "display": "100%"
+          "display": "100%",
+          "en": "Focus"
         },
         {
           "label": "模糊",
-          "display": "15 像素"
+          "display": "15 像素",
+          "en": "Blur"
         },
         {
           "label": "光源散景",
-          "display": "0%"
+          "display": "0%",
+          "en": "Light Bokeh"
         },
         {
           "label": "散景颜色",
-          "display": "0%"
+          "display": "0%",
+          "en": "Bokeh Color"
         },
         {
           "label": "范围下限",
-          "display": "191"
+          "display": "191",
+          "en": "Light Range Minimum"
         },
         {
           "label": "范围上限",
-          "display": "255"
+          "display": "255",
+          "en": "Light Range Maximum"
         }
       ],
       "containers": [
@@ -594,7 +696,9 @@
             39.33,
             113.33,
             12.0
-          ]
+          ],
+          "en": "Save Mask to Channels",
+          "checked": false
         },
         {
           "label": "高品质",
@@ -603,7 +707,9 @@
             39.33,
             52.67,
             12.0
-          ]
+          ],
+          "en": "High Quality",
+          "checked": false
         },
         {
           "label": "预览",
@@ -612,7 +718,9 @@
             39.33,
             42.0,
             12.0
-          ]
+          ],
+          "en": "Preview",
+          "checked": true
         },
         {
           "label": "复位",
@@ -621,7 +729,8 @@
             38.0,
             18.0,
             14.0
-          ]
+          ],
+          "en": "Reset"
         },
         {
           "label": "效果",
@@ -630,7 +739,9 @@
             455.33,
             22.67,
             11.33
-          ]
+          ],
+          "en": "Effects",
+          "selected": true
         },
         {
           "label": "动感效果",
@@ -639,7 +750,9 @@
             452.0,
             58.67,
             21.33
-          ]
+          ],
+          "en": "Motion Effects",
+          "selected": false
         },
         {
           "label": "杂色",
@@ -648,7 +761,9 @@
             452.0,
             34.67,
             21.33
-          ]
+          ],
+          "en": "Noise",
+          "selected": false
         },
         {
           "label": "当前页勾选框",
@@ -657,6 +772,88 @@
             138.67,
             13.33,
             13.33
+          ],
+          "en": "Active Blur Checkbox",
+          "checked": true
+        },
+        {
+          "label": "左手柄",
+          "en": "Left Handle",
+          "rect": [
+            842.67,
+            730.67,
+            6.67,
+            6.67
+          ],
+          "boundsPx": [
+            1264,
+            1096,
+            10,
+            10
+          ]
+        },
+        {
+          "label": "右手柄",
+          "en": "Right Handle",
+          "rect": [
+            1440.0,
+            730.67,
+            6.67,
+            6.67
+          ],
+          "boundsPx": [
+            2160,
+            1096,
+            10,
+            10
+          ]
+        },
+        {
+          "label": "上手柄",
+          "en": "Top Handle",
+          "rect": [
+            1141.33,
+            520.67,
+            6.67,
+            6.67
+          ],
+          "boundsPx": [
+            1712,
+            781,
+            10,
+            10
+          ]
+        },
+        {
+          "label": "下手柄",
+          "en": "Bottom Handle",
+          "rect": [
+            1141.33,
+            940.67,
+            6.67,
+            6.67
+          ],
+          "boundsPx": [
+            1712,
+            1411,
+            10,
+            10
+          ]
+        },
+        {
+          "label": "右上标记",
+          "en": "Upper Right Marker",
+          "rect": [
+            1350.0,
+            580.0,
+            12.0,
+            11.33
+          ],
+          "boundsPx": [
+            2025,
+            870,
+            18,
+            17
           ]
         }
       ],
@@ -694,7 +891,9 @@
             "#575757"
           ]
         }
-      ]
+      ],
+      "activeBlur": "光圈模糊",
+      "activeTab": "效果"
     },
     {
       "sizePx": [
@@ -720,7 +919,11 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "255",
+          "field": "范围上限",
+          "rangeCase": "PS-BLURGALLERYRANGE-018",
+          "en": "Light Range Maximum"
         },
         {
           "kind": "Edit",
@@ -736,7 +939,11 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "191",
+          "field": "范围下限",
+          "rangeCase": "PS-BLURGALLERYRANGE-017",
+          "en": "Light Range Minimum"
         },
         {
           "kind": "Static",
@@ -752,7 +959,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Light Range"
         },
         {
           "kind": "Edit",
@@ -768,7 +976,11 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "0%",
+          "field": "散景颜色",
+          "rangeCase": "PS-BLURGALLERYRANGE-016",
+          "en": "Bokeh Color"
         },
         {
           "kind": "Static",
@@ -784,7 +996,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Bokeh Color"
         },
         {
           "kind": "Edit",
@@ -800,7 +1013,11 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "0%",
+          "field": "光源散景",
+          "rangeCase": "PS-BLURGALLERYRANGE-015",
+          "en": "Light Bokeh"
         },
         {
           "kind": "Static",
@@ -816,7 +1033,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Light Bokeh"
         },
         {
           "kind": "Static",
@@ -832,7 +1050,15 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "checked": true,
+          "checkRect": [
+            2256.67,
+            484.67,
+            13.33,
+            13.33
+          ],
+          "en": "Bokeh"
         },
         {
           "kind": "Static",
@@ -848,7 +1074,16 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "checked": false,
+          "checkRect": [
+            2256.67,
+            283.33,
+            13.33,
+            12.67
+          ],
+          "expanded": false,
+          "en": "Spin Blur"
         },
         {
           "kind": "Static",
@@ -864,7 +1099,16 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "checked": false,
+          "checkRect": [
+            2256.67,
+            256.0,
+            13.33,
+            12.67
+          ],
+          "expanded": false,
+          "en": "Path Blur"
         },
         {
           "kind": "Static",
@@ -880,7 +1124,16 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "checked": false,
+          "checkRect": [
+            2256.67,
+            228.67,
+            13.33,
+            12.67
+          ],
+          "expanded": false,
+          "en": "Tilt-Shift"
         },
         {
           "kind": "Edit",
@@ -896,7 +1149,11 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "15 像素",
+          "field": "模糊",
+          "rangeCase": "PS-BLURGALLERYRANGE-014",
+          "en": "Blur"
         },
         {
           "kind": "Static",
@@ -912,7 +1169,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Blur"
         },
         {
           "kind": "Static",
@@ -928,7 +1186,16 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "checked": true,
+          "checkRect": [
+            2256.67,
+            138.67,
+            13.33,
+            13.33
+          ],
+          "expanded": true,
+          "en": "Iris Blur"
         },
         {
           "kind": "Static",
@@ -944,7 +1211,16 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "checked": false,
+          "checkRect": [
+            2256.67,
+            112.0,
+            13.33,
+            12.67
+          ],
+          "expanded": false,
+          "en": "Field Blur"
         },
         {
           "kind": "Button",
@@ -960,7 +1236,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -976,7 +1253,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Edit",
@@ -992,7 +1270,11 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "100%",
+          "field": "聚焦",
+          "rangeCase": "PS-BLURGALLERYRANGE-013",
+          "en": "Focus"
         },
         {
           "kind": "Static",
@@ -1008,7 +1290,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Focus"
         },
         {
           "kind": "Edit",
@@ -1024,7 +1307,11 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "0%",
+          "field": "选区出血",
+          "rangeCase": "PS-BLURGALLERYRANGE-012",
+          "en": "Selection Bleed"
         },
         {
           "kind": "Static",
@@ -1040,18 +1327,20 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Selection Bleed"
         },
         {
           "kind": "Static",
-          "label": null,
+          "label": "预览画布",
           "rect": [
             0.67,
             92.67,
             2014.0,
             1282.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Preview Canvas"
         },
         {
           "kind": "Edit",
@@ -1067,29 +1356,34 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "display": "100%",
+          "field": "视图缩放",
+          "en": "View Zoom"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "水平滚动条",
           "rect": [
             232.67,
             1375.33,
             1782.0,
             16.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Horizontal Scroll Bar"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "垂直滚动条",
           "rect": [
             2014.67,
             92.67,
             16.0,
             1282.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Vertical Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -1105,31 +1399,38 @@
       "fields": [
         {
           "label": "选区出血",
-          "display": "0%"
+          "display": "0%",
+          "en": "Selection Bleed"
         },
         {
           "label": "聚焦",
-          "display": "100%"
+          "display": "100%",
+          "en": "Focus"
         },
         {
           "label": "模糊",
-          "display": "15 像素"
+          "display": "15 像素",
+          "en": "Blur"
         },
         {
           "label": "光源散景",
-          "display": "0%"
+          "display": "0%",
+          "en": "Light Bokeh"
         },
         {
           "label": "散景颜色",
-          "display": "0%"
+          "display": "0%",
+          "en": "Bokeh Color"
         },
         {
           "label": "范围下限",
-          "display": "191"
+          "display": "191",
+          "en": "Light Range Minimum"
         },
         {
           "label": "范围上限",
-          "display": "255"
+          "display": "255",
+          "en": "Light Range Maximum"
         }
       ],
       "containers": [
@@ -1232,7 +1533,9 @@
             39.33,
             113.33,
             12.0
-          ]
+          ],
+          "en": "Save Mask to Channels",
+          "checked": false
         },
         {
           "label": "高品质",
@@ -1241,7 +1544,9 @@
             39.33,
             52.67,
             12.0
-          ]
+          ],
+          "en": "High Quality",
+          "checked": false
         },
         {
           "label": "预览",
@@ -1250,7 +1555,9 @@
             39.33,
             42.0,
             12.0
-          ]
+          ],
+          "en": "Preview",
+          "checked": true
         },
         {
           "label": "复位",
@@ -1259,7 +1566,8 @@
             38.0,
             18.0,
             14.0
-          ]
+          ],
+          "en": "Reset"
         },
         {
           "label": "效果",
@@ -1268,7 +1576,9 @@
             455.33,
             22.67,
             11.33
-          ]
+          ],
+          "en": "Effects",
+          "selected": true
         },
         {
           "label": "动感效果",
@@ -1277,7 +1587,9 @@
             452.0,
             58.67,
             21.33
-          ]
+          ],
+          "en": "Motion Effects",
+          "selected": false
         },
         {
           "label": "杂色",
@@ -1286,7 +1598,9 @@
             452.0,
             34.67,
             21.33
-          ]
+          ],
+          "en": "Noise",
+          "selected": false
         },
         {
           "label": "当前页勾选框",
@@ -1295,6 +1609,88 @@
             138.67,
             13.33,
             13.33
+          ],
+          "en": "Active Blur Checkbox",
+          "checked": true
+        },
+        {
+          "label": "左手柄",
+          "en": "Left Handle",
+          "rect": [
+            706.0,
+            730.67,
+            6.67,
+            6.67
+          ],
+          "boundsPx": [
+            1059,
+            1096,
+            10,
+            10
+          ]
+        },
+        {
+          "label": "右手柄",
+          "en": "Right Handle",
+          "rect": [
+            1303.33,
+            730.67,
+            6.67,
+            6.67
+          ],
+          "boundsPx": [
+            1955,
+            1096,
+            10,
+            10
+          ]
+        },
+        {
+          "label": "上手柄",
+          "en": "Top Handle",
+          "rect": [
+            1004.67,
+            520.67,
+            6.67,
+            6.67
+          ],
+          "boundsPx": [
+            1507,
+            781,
+            10,
+            10
+          ]
+        },
+        {
+          "label": "下手柄",
+          "en": "Bottom Handle",
+          "rect": [
+            1004.67,
+            940.67,
+            6.67,
+            6.67
+          ],
+          "boundsPx": [
+            1507,
+            1411,
+            10,
+            10
+          ]
+        },
+        {
+          "label": "右上标记",
+          "en": "Upper Right Marker",
+          "rect": [
+            1213.33,
+            580.0,
+            12.0,
+            11.33
+          ],
+          "boundsPx": [
+            1820,
+            870,
+            18,
+            17
           ]
         }
       ],
@@ -1332,7 +1728,9 @@
             "#575757"
           ]
         }
-      ]
+      ],
+      "activeBlur": "光圈模糊",
+      "activeTab": "效果"
     },
     {
       "sizePx": [
@@ -1358,7 +1756,11 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "255",
+          "field": "范围上限",
+          "rangeCase": "PS-BLURGALLERYRANGE-018",
+          "en": "Light Range Maximum"
         },
         {
           "kind": "Edit",
@@ -1374,7 +1776,11 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "191",
+          "field": "范围下限",
+          "rangeCase": "PS-BLURGALLERYRANGE-017",
+          "en": "Light Range Minimum"
         },
         {
           "kind": "Static",
@@ -1390,7 +1796,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Light Range"
         },
         {
           "kind": "Edit",
@@ -1406,7 +1813,11 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "0%",
+          "field": "散景颜色",
+          "rangeCase": "PS-BLURGALLERYRANGE-016",
+          "en": "Bokeh Color"
         },
         {
           "kind": "Static",
@@ -1422,7 +1833,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Bokeh Color"
         },
         {
           "kind": "Edit",
@@ -1438,7 +1850,11 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "0%",
+          "field": "光源散景",
+          "rangeCase": "PS-BLURGALLERYRANGE-015",
+          "en": "Light Bokeh"
         },
         {
           "kind": "Static",
@@ -1454,7 +1870,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Light Bokeh"
         },
         {
           "kind": "Static",
@@ -1470,7 +1887,15 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "checked": true,
+          "checkRect": [
+            2532.0,
+            484.67,
+            13.33,
+            13.33
+          ],
+          "en": "Bokeh"
         },
         {
           "kind": "Static",
@@ -1486,7 +1911,16 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "checked": false,
+          "checkRect": [
+            2532.0,
+            283.33,
+            13.33,
+            12.67
+          ],
+          "expanded": false,
+          "en": "Spin Blur"
         },
         {
           "kind": "Static",
@@ -1502,7 +1936,16 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "checked": false,
+          "checkRect": [
+            2532.0,
+            256.0,
+            13.33,
+            12.67
+          ],
+          "expanded": false,
+          "en": "Path Blur"
         },
         {
           "kind": "Static",
@@ -1518,7 +1961,16 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "checked": false,
+          "checkRect": [
+            2532.0,
+            228.67,
+            13.33,
+            12.67
+          ],
+          "expanded": false,
+          "en": "Tilt-Shift"
         },
         {
           "kind": "Edit",
@@ -1534,7 +1986,11 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "15 像素",
+          "field": "模糊",
+          "rangeCase": "PS-BLURGALLERYRANGE-014",
+          "en": "Blur"
         },
         {
           "kind": "Static",
@@ -1550,7 +2006,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Blur"
         },
         {
           "kind": "Static",
@@ -1566,7 +2023,16 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "checked": true,
+          "checkRect": [
+            2532.0,
+            138.67,
+            13.33,
+            13.33
+          ],
+          "expanded": true,
+          "en": "Iris Blur"
         },
         {
           "kind": "Static",
@@ -1582,7 +2048,16 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "checked": false,
+          "checkRect": [
+            2532.0,
+            112.0,
+            13.33,
+            12.67
+          ],
+          "expanded": false,
+          "en": "Field Blur"
         },
         {
           "kind": "Button",
@@ -1598,7 +2073,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -1614,7 +2090,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Edit",
@@ -1630,7 +2107,11 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "100%",
+          "field": "聚焦",
+          "rangeCase": "PS-BLURGALLERYRANGE-013",
+          "en": "Focus"
         },
         {
           "kind": "Static",
@@ -1646,7 +2127,8 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Focus"
         },
         {
           "kind": "Edit",
@@ -1662,7 +2144,11 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "display": "0%",
+          "field": "选区出血",
+          "rangeCase": "PS-BLURGALLERYRANGE-012",
+          "en": "Selection Bleed"
         },
         {
           "kind": "Static",
@@ -1678,18 +2164,20 @@
             "face": "Tahoma",
             "lfHeight": -16,
             "px": 10.67
-          }
+          },
+          "en": "Selection Bleed"
         },
         {
           "kind": "Static",
-          "label": null,
+          "label": "预览画布",
           "rect": [
             0.67,
             92.67,
             2288.67,
             1282.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Preview Canvas"
         },
         {
           "kind": "Edit",
@@ -1705,29 +2193,34 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "display": "100%",
+          "field": "视图缩放",
+          "en": "View Zoom"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "水平滚动条",
           "rect": [
             232.67,
             1375.33,
             2056.67,
             16.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Horizontal Scroll Bar"
         },
         {
           "kind": "ScrollBar",
-          "label": null,
+          "label": "垂直滚动条",
           "rect": [
             2289.33,
             92.67,
             16.0,
             1282.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Vertical Scroll Bar"
         }
       ],
       "frequentColors": [
@@ -1743,31 +2236,38 @@
       "fields": [
         {
           "label": "选区出血",
-          "display": "0%"
+          "display": "0%",
+          "en": "Selection Bleed"
         },
         {
           "label": "聚焦",
-          "display": "100%"
+          "display": "100%",
+          "en": "Focus"
         },
         {
           "label": "模糊",
-          "display": "15 像素"
+          "display": "15 像素",
+          "en": "Blur"
         },
         {
           "label": "光源散景",
-          "display": "0%"
+          "display": "0%",
+          "en": "Light Bokeh"
         },
         {
           "label": "散景颜色",
-          "display": "0%"
+          "display": "0%",
+          "en": "Bokeh Color"
         },
         {
           "label": "范围下限",
-          "display": "191"
+          "display": "191",
+          "en": "Light Range Minimum"
         },
         {
           "label": "范围上限",
-          "display": "255"
+          "display": "255",
+          "en": "Light Range Maximum"
         }
       ],
       "containers": [
@@ -1870,7 +2370,9 @@
             39.33,
             113.33,
             12.0
-          ]
+          ],
+          "en": "Save Mask to Channels",
+          "checked": false
         },
         {
           "label": "高品质",
@@ -1879,7 +2381,9 @@
             39.33,
             52.67,
             12.0
-          ]
+          ],
+          "en": "High Quality",
+          "checked": false
         },
         {
           "label": "预览",
@@ -1888,7 +2392,9 @@
             39.33,
             42.0,
             12.0
-          ]
+          ],
+          "en": "Preview",
+          "checked": true
         },
         {
           "label": "复位",
@@ -1897,7 +2403,8 @@
             38.0,
             18.0,
             14.0
-          ]
+          ],
+          "en": "Reset"
         },
         {
           "label": "效果",
@@ -1906,7 +2413,9 @@
             455.33,
             22.67,
             11.33
-          ]
+          ],
+          "en": "Effects",
+          "selected": true
         },
         {
           "label": "动感效果",
@@ -1915,7 +2424,9 @@
             452.0,
             58.67,
             21.33
-          ]
+          ],
+          "en": "Motion Effects",
+          "selected": false
         },
         {
           "label": "杂色",
@@ -1924,7 +2435,9 @@
             452.0,
             34.67,
             21.33
-          ]
+          ],
+          "en": "Noise",
+          "selected": false
         },
         {
           "label": "当前页勾选框",
@@ -1933,6 +2446,88 @@
             138.67,
             13.33,
             13.33
+          ],
+          "en": "Active Blur Checkbox",
+          "checked": true
+        },
+        {
+          "label": "左手柄",
+          "en": "Left Handle",
+          "rect": [
+            842.67,
+            730.67,
+            6.67,
+            6.67
+          ],
+          "boundsPx": [
+            1264,
+            1096,
+            10,
+            10
+          ]
+        },
+        {
+          "label": "右手柄",
+          "en": "Right Handle",
+          "rect": [
+            1440.0,
+            730.67,
+            6.67,
+            6.67
+          ],
+          "boundsPx": [
+            2160,
+            1096,
+            10,
+            10
+          ]
+        },
+        {
+          "label": "上手柄",
+          "en": "Top Handle",
+          "rect": [
+            1141.33,
+            520.67,
+            6.67,
+            6.67
+          ],
+          "boundsPx": [
+            1712,
+            781,
+            10,
+            10
+          ]
+        },
+        {
+          "label": "下手柄",
+          "en": "Bottom Handle",
+          "rect": [
+            1141.33,
+            940.67,
+            6.67,
+            6.67
+          ],
+          "boundsPx": [
+            1712,
+            1411,
+            10,
+            10
+          ]
+        },
+        {
+          "label": "右上标记",
+          "en": "Upper Right Marker",
+          "rect": [
+            1350.0,
+            580.0,
+            12.0,
+            11.33
+          ],
+          "boundsPx": [
+            2025,
+            870,
+            18,
+            17
           ]
         }
       ],
@@ -1970,7 +2565,9 @@
             "#575757"
           ]
         }
-      ]
+      ],
+      "activeBlur": "光圈模糊",
+      "activeTab": "效果"
     }
   ]
 }

@@ -197,3 +197,73 @@ Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。�
 | 滑轨 3 | [2340.67, 194.67, 190.0, 3.33] |
 
 常见颜色依像素数排序为 #191919、#323232、#FFFFFF、#262626、#292929、#0D66D0、#3669AD。
+
+## 画布控制点与模糊工具开关
+
+沿用同一张 1280 × 900 像素测试图和 100% 视图。矩形的左、上、宽、高从截图左上角量。按 B 大于 225、R 小于 158 且 B 比 R 大 80 级以上的像素量蓝边，手柄内部白色不单计。所列为可见边界，拖动命中范围尚未测。
+
+四个正向手柄的中心横向相隔 896、纵向相隔 630 物理像素。右上另有一个标记。这里不推算白底上没看清的其他点。
+
+| 样本 | 标记 | 英文对照 | 折算到 100% | 物理像素 |
+| --- | --- | --- | --- | --- |
+| iris-blur.png | 左手柄 | Left Handle | 842.67, 730.67, 6.67, 6.67 | 1264, 1096, 10, 10 |
+| iris-blur.png | 右手柄 | Right Handle | 1440.0, 730.67, 6.67, 6.67 | 2160, 1096, 10, 10 |
+| iris-blur.png | 上手柄 | Top Handle | 1141.33, 520.67, 6.67, 6.67 | 1712, 781, 10, 10 |
+| iris-blur.png | 下手柄 | Bottom Handle | 1141.33, 940.67, 6.67, 6.67 | 1712, 1411, 10, 10 |
+| iris-blur.png | 右上标记 | Upper Right Marker | 1350.0, 580.0, 12.0, 11.33 | 2025, 870, 18, 17 |
+| iris-blur-wide.png | 左手柄 | Left Handle | 706.0, 730.67, 6.67, 6.67 | 1059, 1096, 10, 10 |
+| iris-blur-wide.png | 右手柄 | Right Handle | 1303.33, 730.67, 6.67, 6.67 | 1955, 1096, 10, 10 |
+| iris-blur-wide.png | 上手柄 | Top Handle | 1004.67, 520.67, 6.67, 6.67 | 1507, 781, 10, 10 |
+| iris-blur-wide.png | 下手柄 | Bottom Handle | 1004.67, 940.67, 6.67, 6.67 | 1507, 1411, 10, 10 |
+| iris-blur-wide.png | 右上标记 | Upper Right Marker | 1213.33, 580.0, 12.0, 11.33 | 1820, 870, 18, 17 |
+| iris-blur-min.png | 左手柄 | Left Handle | 842.67, 730.67, 6.67, 6.67 | 1264, 1096, 10, 10 |
+| iris-blur-min.png | 右手柄 | Right Handle | 1440.0, 730.67, 6.67, 6.67 | 2160, 1096, 10, 10 |
+| iris-blur-min.png | 上手柄 | Top Handle | 1141.33, 520.67, 6.67, 6.67 | 1712, 781, 10, 10 |
+| iris-blur-min.png | 下手柄 | Bottom Handle | 1141.33, 940.67, 6.67, 6.67 | 1712, 1411, 10, 10 |
+| iris-blur-min.png | 右上标记 | Upper Right Marker | 1350.0, 580.0, 12.0, 11.33 | 2025, 870, 18, 17 |
+
+### 模糊工具开关
+
+每档均量到五行右侧的方框。仅当前工具勾选且展开。效果页有散景时，其勾选单独列出。开关矩形为 100% px。
+
+| 样本 | 项目 | 方框 | 状态 |
+| --- | --- | --- | --- |
+| iris-blur.png | 散景 | 2532.0, 484.67, 13.33, 13.33 | 勾选 |
+| iris-blur.png | 旋转模糊 | 2532.0, 283.33, 13.33, 12.67 | 未勾选 |
+| iris-blur.png | 路径模糊 | 2532.0, 256.0, 13.33, 12.67 | 未勾选 |
+| iris-blur.png | 倾斜偏移 | 2532.0, 228.67, 13.33, 12.67 | 未勾选 |
+| iris-blur.png | 光圈模糊 | 2532.0, 138.67, 13.33, 13.33 | 勾选 |
+| iris-blur.png | 场景模糊 | 2532.0, 112.0, 13.33, 12.67 | 未勾选 |
+| iris-blur-wide.png | 散景 | 2256.67, 484.67, 13.33, 13.33 | 勾选 |
+| iris-blur-wide.png | 旋转模糊 | 2256.67, 283.33, 13.33, 12.67 | 未勾选 |
+| iris-blur-wide.png | 路径模糊 | 2256.67, 256.0, 13.33, 12.67 | 未勾选 |
+| iris-blur-wide.png | 倾斜偏移 | 2256.67, 228.67, 13.33, 12.67 | 未勾选 |
+| iris-blur-wide.png | 光圈模糊 | 2256.67, 138.67, 13.33, 13.33 | 勾选 |
+| iris-blur-wide.png | 场景模糊 | 2256.67, 112.0, 13.33, 12.67 | 未勾选 |
+| iris-blur-min.png | 散景 | 2532.0, 484.67, 13.33, 13.33 | 勾选 |
+| iris-blur-min.png | 旋转模糊 | 2532.0, 283.33, 13.33, 12.67 | 未勾选 |
+| iris-blur-min.png | 路径模糊 | 2532.0, 256.0, 13.33, 12.67 | 未勾选 |
+| iris-blur-min.png | 倾斜偏移 | 2532.0, 228.67, 13.33, 12.67 | 未勾选 |
+| iris-blur-min.png | 光圈模糊 | 2532.0, 138.67, 13.33, 13.33 | 勾选 |
+| iris-blur-min.png | 场景模糊 | 2532.0, 112.0, 13.33, 12.67 | 未勾选 |
+
+### 数值、下拉框和开关
+
+保留首次读到每种值和启用状态的截图名。英文为对照译名。范围用例只适用于对应的启用条件。
+
+| 控件 | 英文对照 | 读数 | 启用 | 范围用例 | 样本 |
+| --- | --- | --- | --- | --- | --- |
+| 范围上限 | Light Range Maximum | 255 | 是 | PS-BLURGALLERYRANGE-018 | iris-blur.png |
+| 范围下限 | Light Range Minimum | 191 | 是 | PS-BLURGALLERYRANGE-017 | iris-blur.png |
+| 散景颜色 | Bokeh Color | 0% | 是 | PS-BLURGALLERYRANGE-016 | iris-blur.png |
+| 光源散景 | Light Bokeh | 0% | 是 | PS-BLURGALLERYRANGE-015 | iris-blur.png |
+| 散景 | Bokeh | 勾选 | 是 | — | iris-blur.png |
+| 旋转模糊 | Spin Blur | 未勾选 | 是 | — | iris-blur.png |
+| 路径模糊 | Path Blur | 未勾选 | 是 | — | iris-blur.png |
+| 倾斜偏移 | Tilt-Shift | 未勾选 | 是 | — | iris-blur.png |
+| 模糊 | Blur | 15 像素 | 是 | PS-BLURGALLERYRANGE-014 | iris-blur.png |
+| 光圈模糊 | Iris Blur | 勾选 | 是 | — | iris-blur.png |
+| 场景模糊 | Field Blur | 未勾选 | 是 | — | iris-blur.png |
+| 聚焦 | Focus | 100% | 是 | PS-BLURGALLERYRANGE-013 | iris-blur.png |
+| 选区出血 | Selection Bleed | 0% | 是 | PS-BLURGALLERYRANGE-012 | iris-blur.png |
+| 视图缩放 | View Zoom | 100% | 是 | — | iris-blur.png |
