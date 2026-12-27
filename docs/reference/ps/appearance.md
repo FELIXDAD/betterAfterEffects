@@ -2,7 +2,7 @@
 
 Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图像素除以 1.5 换算到 100%。
 
-共 343 对记录、2192 条用例。334 对包含 layout 数组，共 1432 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
+共 345 对记录、2198 条用例。336 对包含 layout 数组，共 1435 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
 
 顶层位置和取色见 [工作区](interaction/workspace.md)，此记录用 areas 存放矩形。
 
@@ -14,7 +14,7 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 | --- | --- | --- | --- |
 | 工具 | `static.toolbar` | 可用 | [background-color](interaction/background-color.md)、[foreground-color](interaction/foreground-color.md)、[tool-groups](interaction/tool-groups.md)、[toolbar](interaction/toolbar.md)、[workspace](interaction/workspace.md) |
 | 选项 | `static.options` | 可用 | [option-limits-canvas](interaction/option-limits-canvas.md)、[option-limits-erase](interaction/option-limits-erase.md)、[option-limits-paint](interaction/option-limits-paint.md)、[option-limits-retouch](interaction/option-limits-retouch.md)、[option-limits-select](interaction/option-limits-select.md)、[option-limits-shape](interaction/option-limits-shape.md)、[option-lists](interaction/option-lists.md)、[options](interaction/options.md)、[workspace](interaction/workspace.md) |
-| 动作 | `static.actions` | 可用 | [actions](interaction/actions.md) |
+| 动作 | `static.actions` | 可用 | [action-set-new](interaction/action-set-new.md)、[actions](interaction/actions.md)、[actions-playback](interaction/actions-playback.md) |
 | 渐变 | `static.gradients` | 可用 | [gradients](interaction/gradients.md) |
 | 样式 | `static.styles` | 可用 | [styles](interaction/styles.md) |
 | 色板 | `static.swatches` | 可用 | [swatches](interaction/swatches.md) |
@@ -68,6 +68,8 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 
 | 记录 | 用例 | 布局 | 最小 | 拉宽 | 菜单 |
 | --- | ---: | ---: | ---: | ---: | ---: |
+| [新建组](interaction/action-set-new.md) | 2 | 1 | 0 | 0 | — |
+| [回放选项](interaction/actions-playback.md) | 4 | 2 | 0 | 0 | — |
 | [动作](interaction/actions.md) | 5 | 4 | 1 | 1 | 31 |
 | [自适应广角](interaction/adaptive-wide-angle.md) | 4 | 3 | 1 | 0 | — |
 | [添加杂色](interaction/add-noise.md) | 2 | 1 | 0 | 0 | — |

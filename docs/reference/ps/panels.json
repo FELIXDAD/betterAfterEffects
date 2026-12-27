@@ -83,7 +83,9 @@
       ],
       "visible": false,
       "observations": [
-        "actions"
+        "action-set-new",
+        "actions",
+        "actions-playback"
       ],
       "en": "Actions",
       "enSource": "menu"

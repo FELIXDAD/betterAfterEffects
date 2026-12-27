@@ -20472,7 +20472,9 @@
         "on"
       ],
       "observations": [
-        "actions"
+        "action-set-new",
+        "actions",
+        "actions-playback"
       ]
     },
     {
