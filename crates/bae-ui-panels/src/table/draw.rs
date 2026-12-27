@@ -8,7 +8,7 @@ use bae_ui::widgets::{self, HotNumber};
 use bae_ui::{PanelContext, dialog, form, icons};
 use egui::{Align2, Color32, Id, PointerButton, Response, Sense, Ui, Vec2, WidgetType, vec2};
 
-use super::{Is, Kind, Number, Part, Picture, Place, Side, Step, Unit, Value, When, Window};
+use super::{Is, Kind, Number, Part, Picture, Place, Runs, Side, Step, Unit, Value, When, Window};
 
 /// Space between a name and its control, and between controls side by side.
 const GAP: f32 = 6.0;
@@ -20,6 +20,10 @@ const WIDEST: f32 = 220.0;
 const DEEP: f32 = 20.0;
 /// The box of a check, and the space after it.
 const CHECK: f32 = 20.0;
+/// The shortest slider.
+const SLIDER: f32 = 40.0;
+/// Between the choices that are beside each other.
+const BETWEEN: f32 = 14.0;
 /// No name takes more of a narrow panel.
 const NAMES: f32 = 0.45;
 
@@ -41,7 +45,7 @@ pub fn show(ui: &mut Ui, cx: &mut PanelContext<'_>, window: &Window, side: &mut 
         match window.place {
             // (That is the system's.)
             Place::Menus => {}
-            Place::Bar => _ = ui.horizontal(|ui| draw.side_by_side(ui, &window.parts, true)),
+            Place::Bar => _ = ui.horizontal(|ui| draw.side_by_side(ui, &window.parts, false, true)),
             Place::Dialog => {
                 if window.wide > 0.0 {
                     ui.set_width(window.wide);
@@ -68,7 +72,7 @@ pub fn menu(ui: &mut Ui, cx: &mut PanelContext<'_>, window: &Window, side: &mut 
         side,
         room: None,
     };
-    for part in window.parts.iter().filter(|p| p.kind == Kind::Menu) {
+    for part in window.parts.iter().filter(|p| is_panels_menu(p)) {
         draw.menu(ui, &part.parts);
     }
 }
@@ -79,6 +83,11 @@ pub(super) struct Draw<'d, 'c> {
     pub side: &'d mut dyn Side,
     /// How wide a control may be that has others beside it.
     room: Option<f32>,
+}
+
+/// The menu of a panel itself; one with an id is a button among the others.
+fn is_panels_menu(part: &Part) -> bool {
+    part.kind == Kind::Menu && part.id.is_empty()
 }
 
 /// Whether its name is before it.
@@ -99,8 +108,9 @@ fn is_named(part: &Part) -> bool {
 impl Draw<'_, '_> {
     /// Under each other, the names in a column of their own.
     fn parts(&mut self, ui: &mut Ui, parts: &[Part], can: bool) {
-        let names = parts.iter().filter(|p| is_named(p));
+        let names = parts.iter().filter(|p| self.is_so(p.shown));
         let widest = names
+            .filter_map(|p| self.named(p))
             .map(|p| text_width(ui, p.name.get()))
             .fold(0.0, f32::max);
         let names = widest.min(ui.available_width() * NAMES).ceil();
@@ -108,6 +118,8 @@ impl Draw<'_, '_> {
         while let Some((part, more)) = rest.split_first() {
             rest = more;
             match part.kind {
+                // (Nor is there a space for what is not shown.)
+                _ if is_panels_menu(part) || !self.is_so(part.shown) => {}
                 Kind::Column | Kind::Slot => {
                     let n = more.iter().take_while(|p| p.kind == part.kind).count();
                     let these = &parts[parts.len() - more.len() - 1..][..n + 1];
@@ -119,6 +131,18 @@ impl Draw<'_, '_> {
                 }
                 _ => _ = ui.push_id(place_of(part, more), |ui| self.part(ui, part, names, can)),
             }
+        }
+    }
+
+    /// Whose name is before a line: its own, or that of the first in a row without one.
+    fn named<'p>(&self, part: &'p Part) -> Option<&'p Part> {
+        match part.kind {
+            _ if is_named(part) => Some(part),
+            Kind::Row if part.name.is_empty() && !part.parts.iter().any(is_high) => {
+                let first = part.parts.iter().find(|p| self.is_so(p.shown));
+                first.filter(|p| p.kind != Kind::Row && is_named(p))
+            }
+            _ => None,
         }
     }
 
@@ -155,17 +179,13 @@ impl Draw<'_, '_> {
     }
 
     fn part(&mut self, ui: &mut Ui, part: &Part, names: f32, can: bool) {
-        if !self.is_so(part.shown) {
-            return;
-        }
         let can = can && self.is_so(part.when);
         match part.kind {
-            Kind::Menu | Kind::Option | Kind::Item | Kind::Tool => {}
+            Kind::Option | Kind::Item | Kind::Tool => {}
             Kind::Line => _ = ui.separator(),
             Kind::Space => ui.add_space(8.0),
             Kind::Note => {
-                let text = self.note(part);
-                let text = egui::RichText::new(text).color(color::TEXT_DIM);
+                let text = egui::RichText::new(self.note(part)).color(color::TEXT_DIM);
                 ui.add(egui::Label::new(text).wrap());
             }
             Kind::Group => {
@@ -223,19 +243,24 @@ impl Draw<'_, '_> {
             }
             Kind::Own(high) => self.own(ui, part, high, can),
             _ => {
+                let named = self.named(part);
                 ui.horizontal(|ui| {
                     if part.deep > 0.0 {
                         ui.add_space(part.deep * DEEP);
                     }
-                    if is_named(part) {
+                    if let Some(named) = named {
                         let text = ui.available_width().min(names);
-                        form::label_to(ui, text, part.name.get());
+                        form::label_to(ui, text, named.name.get());
                     } else if names > 0.0 && matches!(part.kind, Kind::Check | Kind::Button) {
                         // As the controls above it.
                         ui.add_space(names + GAP);
                     }
                     match part.kind {
-                        Kind::Row => self.side_by_side(ui, &part.parts, can),
+                        Kind::Row => {
+                            let said = named.is_some_and(|n| n.kind != Kind::Row);
+                            self.side_by_side(ui, &part.parts, said, can);
+                        }
+                        Kind::Menu => self.menu_button(ui, part),
                         _ => self.control(ui, part, can),
                     }
                 });
@@ -243,7 +268,7 @@ impl Draw<'_, '_> {
         }
     }
 
-    /// What a note says: the craft's words, else the table's.
+    /// What a note says: what the side has to say, or what the table does.
     fn note(&self, part: &Part) -> String {
         match self.side.is(self.cx, part) {
             Is::Now(Value::Text(text)) => text,
@@ -251,15 +276,21 @@ impl Draw<'_, '_> {
         }
     }
 
-    fn side_by_side(&mut self, ui: &mut Ui, parts: &[Part], can: bool) {
-        // (What is higher than a line.)
-        let high = |p: &Part| {
-            matches!(
-                p.kind,
-                Kind::Column | Kind::Group | Kind::Fold(_) | Kind::Tabs
-            )
+    /// A menu among the controls (what can be done with presets).
+    fn menu_button(&mut self, ui: &mut Ui, part: &Part) {
+        let name = part.name.get();
+        let button = match part.icon {
+            Some(_) => icon_button(ui, part, false),
+            None => icons::button(ui, icons::Icon::Settings, 22.0, false)
+                .labeled(WidgetType::Button, name)
+                .on_hover_text(name),
         };
-        if parts.iter().any(high) {
+        egui::Popup::menu(&button).show(|ui| self.menu(ui, &part.parts));
+    }
+
+    /// `said`: the name of the first is there already.
+    fn side_by_side(&mut self, ui: &mut Ui, parts: &[Part], said: bool, can: bool) {
+        if parts.iter().any(is_high) {
             return self.columns(ui, parts, can);
         }
         let shown: Vec<&Part> = parts.iter().filter(|p| self.is_so(p.shown)).collect();
@@ -268,11 +299,13 @@ impl Draw<'_, '_> {
             Place::Bar => vec![None; shown.len()],
             _ => {
                 let room = self.room.take().unwrap_or_else(|| ui.available_width());
-                rooms(ui, &shown, room).into_iter().map(Some).collect()
+                let rooms = rooms(ui, &shown, said, room);
+                rooms.into_iter().map(Some).collect()
             }
         };
         for (i, (part, room)) in shown.into_iter().zip(rooms).enumerate() {
             self.room = room;
+            let named = is_named(part) && !(said && i == 0);
             ui.push_id((part.id, i), |ui| {
                 let can = can && self.is_so(part.when);
                 match part.kind {
@@ -280,17 +313,15 @@ impl Draw<'_, '_> {
                     Kind::Space => ui.add_space(8.0),
                     Kind::Own(high) => self.own(ui, part, high, can),
                     Kind::Row => {
-                        if is_named(part) {
+                        if named {
                             ui.label(part.name.get());
                         }
-                        self.side_by_side(ui, &part.parts, can);
+                        self.side_by_side(ui, &part.parts, false, can);
                     }
-                    Kind::Note => {
-                        let text = self.note(part);
-                        ui.colored_label(color::TEXT_DIM, text);
-                    }
+                    Kind::Note => _ = ui.colored_label(color::TEXT_DIM, self.note(part)),
+                    Kind::Menu => self.menu_button(ui, part),
                     _ => {
-                        if is_named(part) {
+                        if named {
                             ui.label(part.name.get());
                         }
                         self.control(ui, part, can);
@@ -346,8 +377,10 @@ impl Draw<'_, '_> {
     fn control(&mut self, ui: &mut Ui, part: &Part, can: bool) {
         let is = match part.kind {
             Kind::Button => match self.side.is(self.cx, part) {
-                // (Nothing is to be shown in it.)
+                // (Nothing is to be shown in it. What only opens a window can be looked at before
+                // any of it works.)
                 Is::Now(_) | Is::Mixed => Is::Mixed,
+                Is::NotDone if part.runs != Runs::default() => Is::Mixed,
                 other => other,
             },
             _ => self.side.is(self.cx, part),
@@ -391,33 +424,34 @@ impl Draw<'_, '_> {
                 pressed.then_some((Value::On(!on), Step::Done))
             }
             (Kind::Choice, Some(Value::Text(now))) => self.choice(ui, part, &now, mixed),
-            (Kind::Radio, Some(Value::Text(now))) if part.down => {
+            (Kind::Radio | Kind::Icons, Some(Value::Text(now))) => {
                 let mut picked = None;
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 2.0;
+                let mut each = |ui: &mut Ui| {
                     for option in part.parts.iter().filter(|p| p.kind == Kind::Option) {
                         let on = !mixed && option.id == now;
-                        if widgets::radio(ui, on, option.name.get()).clicked() && !on {
+                        let pressed = match part.kind {
+                            Kind::Icons => icon_button(ui, option, on).clicked(),
+                            _ => widgets::radio(ui, on, option.name.get()).clicked(),
+                        };
+                        if pressed && !on {
                             picked = Some((Value::Text(option.id.to_owned()), Step::Done));
                         }
                     }
-                });
-                picked
-            }
-            (Kind::Radio | Kind::Icons, Some(Value::Text(now))) => {
-                let mut picked = None;
-                if part.kind == Kind::Icons {
-                    ui.spacing_mut().item_spacing.x = 1.0;
-                }
-                for option in &part.parts {
-                    let on = !mixed && option.id == now;
-                    let pressed = match part.kind {
-                        Kind::Icons => icon_button(ui, option, on).clicked(),
-                        _ => widgets::radio(ui, on, option.name.get()).clicked(),
-                    };
-                    if pressed && !on {
-                        picked = Some((Value::Text(option.id.to_owned()), Step::Done));
-                    }
+                };
+                let between = match part.kind {
+                    Kind::Icons => 1.0,
+                    _ => BETWEEN,
+                };
+                let room = self.room.unwrap_or(f32::INFINITY).min(ui.available_width());
+                let fits = self.window.place == Place::Bar || wants(ui, part)[0] < room + 1.0;
+                if part.down || !fits {
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        each(ui);
+                    });
+                } else {
+                    ui.spacing_mut().item_spacing.x = between;
+                    each(ui);
                 }
                 picked
             }
@@ -440,7 +474,9 @@ impl Draw<'_, '_> {
                         form::button_enabled(ui, ui.is_enabled(), name, wide).clicked()
                     }
                 };
-                if pressed {
+                if pressed && part.runs != Runs::default() {
+                    self.opens(part);
+                } else if pressed {
                     self.side.press(self.cx, part);
                 }
                 None
@@ -475,9 +511,13 @@ impl Draw<'_, '_> {
             _ => wide,
         };
         let (mut going, mut ends) = (false, false);
-        if n.slider && self.window.place != Place::Bar {
-            let room = ui.available_width() - wide - 3.0 * GAP;
-            let size = vec2(room.clamp(40.0, WIDEST), ui.spacing().interact_size.y);
+        let slides = match self.room {
+            // (Beside others only where there is room for it.)
+            Some(room) => room - wide - 3.0 * GAP,
+            None => (ui.available_width() - wide - 3.0 * GAP).max(SLIDER),
+        };
+        if n.slider && self.window.place != Place::Bar && slides >= SLIDER {
+            let size = vec2(slides.min(WIDEST), ui.spacing().interact_size.y);
             let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
             let slider = widgets::ae_slider(ui, rect, &mut shown, from..=to, part.name.get());
             going = slider.is_pointer_button_down_on();
@@ -643,6 +683,14 @@ impl Draw<'_, '_> {
     }
 }
 
+/// Whether it is higher than a line.
+fn is_high(part: &Part) -> bool {
+    matches!(
+        part.kind,
+        Kind::Column | Kind::Group | Kind::Fold(_) | Kind::Tabs
+    )
+}
+
 /// What tells it from the others beside it, wherever these come from.
 fn place_of(part: &Part, more: &[Part]) -> (&'static str, usize) {
     (part.id, more.len())
@@ -662,6 +710,10 @@ fn wants(ui: &Ui, part: &Part) -> [f32; 2] {
     let name = part.name.get();
     let or = |wide: f32| if part.wide > 0.0 { part.wide } else { wide };
     match part.kind {
+        Kind::Number(n) if n.slider => {
+            let field = or(NUMBER) + presets_width(part);
+            [field + 3.0 * GAP + 100.0, field]
+        }
         Kind::Number(_) => [or(NUMBER), or(NUMBER).min(34.0)].map(|w| w + presets_width(part)),
         Kind::Choice => {
             let names: Vec<&str> = part.parts.iter().map(|p| p.name.get()).collect();
@@ -670,20 +722,21 @@ fn wants(ui: &Ui, part: &Part) -> [f32; 2] {
         }
         Kind::Text => [or(120.0), or(120.0).min(40.0)],
         Kind::Own(_) => [or(60.0), or(20.0)],
-        Kind::Check | Kind::Radio => {
-            let one = |name: &str| 24.0 + text_width(ui, name);
-            let options = part.parts.iter().map(|p| one(p.name.get()) + GAP);
-            [if part.kind == Kind::Check {
-                one(name)
-            } else if part.down {
-                options.fold(0.0, f32::max)
-            } else {
-                options.sum()
+        Kind::Check => [24.0 + text_width(ui, name); 2],
+        Kind::Radio => {
+            let each = part
+                .parts
+                .iter()
+                .map(|p| 24.0 + text_width(ui, p.name.get()));
+            [match part.down {
+                true => each.fold(0.0, f32::max),
+                false => each.map(|w| w + BETWEEN).sum::<f32>() - BETWEEN,
             }; 2]
         }
-        Kind::Icons => [23.0 * part.parts.len() as f32; 2],
+        Kind::Icons if part.down => [22.0; 2],
+        Kind::Icons => [23.0 * part.parts.len() as f32 - 1.0; 2],
         Kind::Button if part.icon.is_none() => [form::button_width(ui, name).max(part.wide); 2],
-        Kind::Toggle | Kind::Button => [22.0; 2],
+        Kind::Toggle | Kind::Button | Kind::Menu => [22.0; 2],
         Kind::Color => [or(32.0); 2],
         Kind::Note => [text_width(ui, name); 2],
         Kind::Row => {
@@ -708,21 +761,26 @@ fn name_width(ui: &Ui, part: &Part) -> f32 {
 
 /// How wide each of `parts` is beside the others where there are `room` points for all: what can
 /// be narrower is where they do not fit, and lists of choices take what is left.
-fn rooms(ui: &Ui, parts: &[&Part], room: f32) -> Vec<f32> {
+/// (`said`: without the name of the first.)
+fn rooms(ui: &Ui, parts: &[&Part], said: bool, room: f32) -> Vec<f32> {
     let all: Vec<[f32; 2]> = parts.iter().map(|p| wants(ui, p)).collect();
     let sum = |at: usize| all.iter().map(|w| w[at]).sum::<f32>();
-    let names: f32 = parts.iter().map(|p| name_width(ui, p)).sum();
+    let names = parts.iter().skip(said.into());
+    let names: f32 = names.map(|p| name_width(ui, p)).sum();
     let room = room - names - GAP * parts.len().saturating_sub(1) as f32;
     let (want, least) = (sum(0), sum(1));
     if want > room {
         let part = ((room - least) / (want - least).max(1.0)).clamp(0.0, 1.0);
         return all.iter().map(|[w, l]| l + (w - l) * part).collect();
     }
-    let grows =
-        |p: &Part| p.wide == 0.0 && matches!(p.kind, Kind::Choice | Kind::Text | Kind::Own(_));
+    let slides = |p: &Part| matches!(p.kind, Kind::Number(n) if n.slider);
+    let grows = |p: &Part| {
+        slides(p) || p.wide == 0.0 && matches!(p.kind, Kind::Choice | Kind::Text | Kind::Own(_))
+    };
     let count = parts.iter().filter(|p| grows(p)).count().max(1) as f32;
     let more = |p: &Part, w: f32| match p.kind {
         Kind::Own(_) if grows(p) => w + (room - want) / count,
+        _ if slides(p) => (w + (room - want) / count).min(WIDEST + w - 100.0),
         _ if grows(p) => (w + (room - want) / count).min(WIDEST.max(w)),
         _ => w,
     };

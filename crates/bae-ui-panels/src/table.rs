@@ -25,6 +25,7 @@ mod drawing;
 mod menus;
 pub mod once;
 mod panel;
+pub mod pictures;
 mod read;
 #[cfg(test)]
 mod tests;
@@ -102,7 +103,7 @@ pub struct Part {
     pub name: Names,
     /// Its name is not shown: it is for screen readers and for who points at it.
     pub bare: bool,
-    /// The choices are under each other, not side by side (a [`Kind::Radio`]).
+    /// The choices are under each other, as they are too where they do not fit side by side.
     pub down: bool,
     /// A button of a dialog that is an OK of its own: the command gets its id as `true` (Copy).
     pub ends: bool,

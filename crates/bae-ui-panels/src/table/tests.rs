@@ -847,3 +847,71 @@ fn tools_can_be_farther_apart() {
         }
     }
 }
+
+const NARROW: &str = r##"
+panel test.narrow "Narrow" "窄"
+  row
+    choice preset "Preset:" "预设："
+      - one "One" "一"
+    menu more "Preset Options" "预设选项"
+      item load "Load" "载入"
+  choice channel "Output Channel:" "输出通道："
+    - red "Red" "红"
+  check dashed "Dashed Line" "虚线"
+  number gap "Gap:" "空隙：" shown=!dashed
+  number dash "Dash:" "线段：" shown=!dashed
+  note limit "The file is 3 MB." "文件有 3 MB。"
+  row
+    number quality "Quality:" "品质：" 0..100 slider
+    choice level "Level" "档位" bare
+      - high "High" "高"
+  radio way "Way" "方式" bare
+    - new "New Selection" "新选区"
+    - add "Add to Selection" "添加到选区"
+    - less "Subtract from Selection" "从选区减去"
+  button window "Open..." "打开..." opens=test.narrow
+"##;
+
+/// What does not fit side by side is under each other, nothing runs out of the panel, and what is
+/// not shown leaves no space.
+#[test]
+fn a_narrow_panel_has_room_for_all() {
+    let read = Tables::read(&[("narrow.txt", NARROW)]).unwrap();
+    let window = &read.all()[0];
+    let mut seen = Seen::new();
+    let mut side = Works::default();
+    let mut draw = |ui: &mut Ui, cx: &mut PanelContext<'_>| {
+        ui.set_max_width(250.0);
+        show(ui, cx, window, &mut side);
+    };
+    for _ in 0..3 {
+        seen.frame(vec![], &mut draw);
+    }
+    let right = seen.named.iter().map(|(_, r, _)| r.right());
+    assert!(right.fold(0.0, f32::max) <= 252.0, "{:?}", seen.named);
+    // The name of the first in a row is under the others, and so are the controls.
+    assert_eq!(
+        seen.of("Preset:").0.left(),
+        seen.of("Output Channel:").0.left()
+    );
+    // (Between these is a line of text, and two controls that are not shown.)
+    let between = seen.of("Quality:").0.top() - seen.of("Dashed Line").0.bottom();
+    assert!(between < 26.0, "{between}");
+    let [new, add, less] = [
+        "New Selection",
+        "Add to Selection",
+        "Subtract from Selection",
+    ]
+    .map(|n| seen.of(n).0);
+    assert!(new.left() == add.left() && add.left() == less.left());
+    assert!(new.bottom() <= add.top() && add.bottom() <= less.top());
+    // The menu is behind a button; a window opens though nobody made the button's side.
+    let is_there = |seen: &Seen, name| seen.named.iter().any(|(n, ..)| n == name);
+    assert!(!is_there(&seen, "Load"));
+    seen.click("Preset Options", &mut draw);
+    assert!(is_there(&seen, "Load"));
+    seen.frame(vec![key(Key::Escape)], &mut draw);
+    let opened = seen.click("Open...", &mut draw);
+    assert_eq!(opened.len(), 1);
+    assert_eq!(opened[0].id, "test.narrow");
+}
