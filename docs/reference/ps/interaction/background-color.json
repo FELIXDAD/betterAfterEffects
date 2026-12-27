@@ -6,7 +6,7 @@
     "locale": "zh_CN",
     "date": "2026-12-27"
   },
-  "summary": "拾色器入口没有独立清单 ID。测试图 RGB 8 位，两层。无可调大小框。未点击色板或颜色库，未测输入范围和色域警告。",
+  "summary": "拾色器入口没有独立清单 ID。测试图 RGB 8 位，两层。无可调大小框。未点击色板或颜色库，未测输入范围和色域警告。英文为对照译名。初始读数对应本次截图。横线表示无独立读数或没看清。",
   "cases": [
     {
       "id": "PS-BGPICKER-001",
@@ -71,7 +71,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Only Web Colors",
+          "checked": false
         },
         {
           "kind": "Static",
@@ -87,7 +89,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "New"
         },
         {
           "kind": "Static",
@@ -103,7 +106,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Current"
         },
         {
           "kind": "Button",
@@ -119,7 +123,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "OK"
         },
         {
           "kind": "Button",
@@ -135,7 +140,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel"
         },
         {
           "kind": "Button",
@@ -151,7 +157,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Add to Swatches"
         },
         {
           "kind": "Button",
@@ -167,7 +174,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Color Libraries"
         },
         {
           "kind": "Button",
@@ -183,7 +191,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "H",
+          "checked": true
         },
         {
           "kind": "Edit",
@@ -199,7 +209,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Hue",
+          "display": "0",
+          "unit": "°"
         },
         {
           "kind": "Static",
@@ -215,7 +228,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Degrees"
         },
         {
           "kind": "Button",
@@ -231,7 +245,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "S",
+          "checked": false
         },
         {
           "kind": "Edit",
@@ -247,7 +263,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Saturation",
+          "display": "0",
+          "unit": "%"
         },
         {
           "kind": "Static",
@@ -263,7 +282,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Button",
@@ -279,7 +299,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "B",
+          "checked": false
         },
         {
           "kind": "Edit",
@@ -295,7 +317,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Brightness",
+          "display": "100",
+          "unit": "%"
         },
         {
           "kind": "Static",
@@ -311,7 +336,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Button",
@@ -327,7 +353,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "R",
+          "checked": false
         },
         {
           "kind": "Edit",
@@ -343,7 +371,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Red",
+          "display": "255"
         },
         {
           "kind": "Button",
@@ -359,7 +389,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "G",
+          "checked": false
         },
         {
           "kind": "Edit",
@@ -375,7 +407,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Green",
+          "display": "255"
         },
         {
           "kind": "Button",
@@ -391,7 +425,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "B",
+          "checked": false
         },
         {
           "kind": "Edit",
@@ -407,7 +443,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Blue",
+          "display": "255"
         },
         {
           "kind": "Static",
@@ -423,7 +461,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "#"
         },
         {
           "kind": "Edit",
@@ -439,7 +478,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Hexadecimal",
+          "display": "ffffff",
+          "selectedAll": true
         },
         {
           "kind": "Button",
@@ -455,7 +497,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "L",
+          "checked": false
         },
         {
           "kind": "Edit",
@@ -471,7 +515,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Lightness",
+          "display": "100"
         },
         {
           "kind": "Button",
@@ -487,7 +533,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "a",
+          "checked": false
         },
         {
           "kind": "Edit",
@@ -503,7 +551,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "a",
+          "display": "0"
         },
         {
           "kind": "Button",
@@ -519,7 +569,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "b",
+          "checked": false
         },
         {
           "kind": "Edit",
@@ -535,7 +587,9 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "b",
+          "display": "0"
         },
         {
           "kind": "Static",
@@ -551,7 +605,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "C"
         },
         {
           "kind": "Edit",
@@ -567,7 +622,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cyan",
+          "display": "0",
+          "unit": "%"
         },
         {
           "kind": "Static",
@@ -583,7 +641,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Static",
@@ -599,7 +658,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "M"
         },
         {
           "kind": "Edit",
@@ -615,7 +675,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Magenta",
+          "display": "0",
+          "unit": "%"
         },
         {
           "kind": "Static",
@@ -631,7 +694,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Static",
@@ -647,7 +711,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Y"
         },
         {
           "kind": "Edit",
@@ -663,7 +728,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Yellow",
+          "display": "0",
+          "unit": "%"
         },
         {
           "kind": "Static",
@@ -679,7 +747,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "%"
         },
         {
           "kind": "Static",
@@ -695,7 +764,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "K"
         },
         {
           "kind": "Edit",
@@ -711,7 +781,10 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Black",
+          "display": "0",
+          "unit": "%"
         },
         {
           "kind": "Static",
@@ -727,7 +800,8 @@
             "face": "Tahoma",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "%"
         }
       ],
       "frequentColors": [
@@ -747,7 +821,8 @@
             61.33,
             256.0,
             256.0
-          ]
+          ],
+          "en": "Saturation and Brightness"
         },
         {
           "label": "色相条",
@@ -756,7 +831,8 @@
             61.33,
             26.0,
             256.67
-          ]
+          ],
+          "en": "Hue Strip"
         },
         {
           "label": "新色和当前色",
@@ -765,66 +841,88 @@
             77.33,
             60.67,
             68.67
-          ]
+          ],
+          "en": "New and Current Colors"
         }
       ],
       "screenshot": "background-color.png",
       "fields": [
         {
           "label": "色相",
-          "display": "0"
+          "display": "0",
+          "en": "Hue",
+          "unit": "°"
         },
         {
           "label": "明度L",
-          "display": "100"
+          "display": "100",
+          "en": "Lightness"
         },
         {
           "label": "饱和度",
-          "display": "0"
+          "display": "0",
+          "en": "Saturation",
+          "unit": "%"
         },
         {
           "label": "a",
-          "display": "0"
+          "display": "0",
+          "en": "a"
         },
         {
           "label": "亮度B",
-          "display": "100"
+          "display": "100",
+          "en": "Brightness",
+          "unit": "%"
         },
         {
           "label": "b",
-          "display": "0"
+          "display": "0",
+          "en": "b"
         },
         {
           "label": "红",
-          "display": "255"
+          "display": "255",
+          "en": "Red"
         },
         {
           "label": "青",
-          "display": "0"
+          "display": "0",
+          "en": "Cyan",
+          "unit": "%"
         },
         {
           "label": "绿",
-          "display": "255"
+          "display": "255",
+          "en": "Green"
         },
         {
           "label": "洋红",
-          "display": "0"
+          "display": "0",
+          "en": "Magenta",
+          "unit": "%"
         },
         {
           "label": "蓝",
-          "display": "255"
+          "display": "255",
+          "en": "Blue"
         },
         {
           "label": "黄",
-          "display": "0"
+          "display": "0",
+          "en": "Yellow",
+          "unit": "%"
         },
         {
           "label": "黑",
-          "display": "0"
+          "display": "0",
+          "en": "Black",
+          "unit": "%"
         },
         {
           "label": "十六进制",
-          "display": "ffffff"
+          "display": "ffffff",
+          "en": "Hexadecimal"
         }
       ],
       "styleResizable": false,
