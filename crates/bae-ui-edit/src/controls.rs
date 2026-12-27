@@ -410,7 +410,7 @@ impl ControlsSide for Side<'_> {
                 return cx.invoke_with("attr.reset_many", json!({ "edits": edits }));
             }
             // What is the clip's own goes back to not being said, one value too.
-            Do::ResetValue { at, ref to } if self.is_clip(at.prim) => {
+            Do::ResetValue { at, to } if self.is_clip(at.prim) => {
                 let own = self.key_time(cx.stage, at.prim, at.now);
                 let value = self.meant(at.attr, to.clone());
                 let edit = json!({"path": at.prim, "attr": at.attr, "time": own, "value": value});
@@ -990,7 +990,7 @@ mod tests {
         let middle = Value::Vec2([960.0, 540.0]);
         let edit =
             |value: &Value| json!({"path": clip, "attr": position, "time": s(2.0), "value": value});
-        let mut run = |stage: &mut Stage, id: &str, params: Json| {
+        let mut run = |stage: &mut Stage, id: &str, params: serde_json::Value| {
             commands.execute(stage, &author, id, params).unwrap();
         };
         let away = json!({"edits": [edit(&Value::Vec2([10.0, 20.0]))]});
