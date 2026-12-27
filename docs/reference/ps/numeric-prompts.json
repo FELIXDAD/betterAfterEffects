@@ -1,0 +1,8535 @@
+{
+  "dpi": 144,
+  "groups": [
+    {
+      "id": "PS-WARN-01",
+      "sizePx": [
+        491,
+        191
+      ],
+      "size": [
+        327.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true,
+          "en": "Warning Icon"
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            246.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Range Message"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            125.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        }
+      ],
+      "samples": [
+        {
+          "case": "PS-LIMITRETOUCH-005",
+          "record": "option-limits-retouch",
+          "screenshot": "limit-magicStampTool-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              230.67,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              17.33,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITRETOUCH-006",
+          "record": "option-limits-retouch",
+          "screenshot": "limit-patchSelection-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              232.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITRETOUCH-007",
+          "record": "option-limits-retouch",
+          "screenshot": "limit-recomposeSelection-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              232.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PS-WARN-02",
+      "sizePx": [
+        502,
+        191
+      ],
+      "size": [
+        334.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true,
+          "en": "Warning Icon"
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            252.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Range Message"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            129.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        }
+      ],
+      "samples": [
+        {
+          "case": "PS-PLAYBACKOPTIONS-004",
+          "record": "actions-playback",
+          "screenshot": "limit-actions-playback-8.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              65.33,
+              41.33,
+              234.0,
+              12.0
+            ],
+            [
+              64.67,
+              56.0,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-NOISERANGE-008",
+          "record": "noise-ranges",
+          "screenshot": "range-reduce-noise-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              239.33,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITRETOUCH-001",
+          "record": "option-limits-retouch",
+          "screenshot": "limit-countTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              239.33,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITRETOUCH-002",
+          "record": "option-limits-retouch",
+          "screenshot": "limit-countTool-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              65.33,
+              41.33,
+              234.67,
+              12.0
+            ],
+            [
+              64.67,
+              56.0,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITRETOUCH-008",
+          "record": "option-limits-retouch",
+          "screenshot": "limit-recomposeSelection-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              239.33,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSHAPE-022",
+          "record": "option-limits-shape",
+          "screenshot": "limit-StarTool-4.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              238.67,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              17.33,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-PARAHYPHEN-005",
+          "record": "paragraph-hyphen",
+          "screenshot": "limit-paragraph-hyphen-7.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              239.33,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-PARAHYPHEN-006",
+          "record": "paragraph-hyphen",
+          "screenshot": "limit-paragraph-hyphen-10.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              239.33,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-PARAHYPHEN-007",
+          "record": "paragraph-hyphen",
+          "screenshot": "limit-paragraph-hyphen-13.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              238.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.0,
+              17.33,
+              12.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PS-WARN-03",
+      "sizePx": [
+        506,
+        191
+      ],
+      "size": [
+        337.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true,
+          "en": "Warning Icon"
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            256.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Range Message"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            130.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        }
+      ],
+      "samples": [
+        {
+          "case": "PS-BLURGALLERYRANGE-002",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-field-blur-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              254.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              64.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-014",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-iris-blur-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              254.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              64.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-021",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-tilt-shift-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              254.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              64.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITPAINT-025",
+          "record": "option-limits-paint",
+          "screenshot": "limit-artBrushTool-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              254.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              64.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSELECT-009",
+          "record": "option-limits-select",
+          "screenshot": "limit-magneticLassoTool-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              254.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              64.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-PARAHYPHEN-008",
+          "record": "paragraph-hyphen",
+          "screenshot": "limit-paragraph-hyphen-16.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              252.0,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              64.67,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-SELECTANDMASKLIMIT-003",
+          "record": "select-and-mask-limits",
+          "screenshot": "range-select-and-mask-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              252.0,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              64.67,
+              12.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PS-WARN-04",
+      "sizePx": [
+        512,
+        191
+      ],
+      "size": [
+        341.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true,
+          "en": "Warning Icon"
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            260.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Range Message"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            132.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        }
+      ],
+      "samples": [
+        {
+          "case": "PS-BLURRANGE-001",
+          "record": "blur-ranges",
+          "screenshot": "range-trace-contour-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURRANGE-003",
+          "record": "blur-ranges",
+          "screenshot": "range-emboss-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURRANGE-004",
+          "record": "blur-ranges",
+          "screenshot": "range-emboss-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURRANGE-005",
+          "record": "blur-ranges",
+          "screenshot": "range-surface-blur-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURRANGE-006",
+          "record": "blur-ranges",
+          "screenshot": "range-surface-blur-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURRANGE-012",
+          "record": "blur-ranges",
+          "screenshot": "range-mosaic-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURRANGE-013",
+          "record": "blur-ranges",
+          "screenshot": "range-median-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-005",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-field-blur-6.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-017",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-iris-blur-6.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-025",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-tilt-shift-7.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-032",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-path-blur-motion-7.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              245.33,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              17.33,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-040",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-field-blur-linked-6.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-NEWCHANNEL-003",
+          "record": "channel-new",
+          "screenshot": "limit-channel-new-7.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-ADJUSTCOLORRANGE-019",
+          "record": "color-ranges",
+          "screenshot": "range-threshold-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-HDRRANGE-001",
+          "record": "hdr-ranges",
+          "screenshot": "range-hdr-toning-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              244.67,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              17.33,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-MATCHRANGE-001",
+          "record": "match-ranges",
+          "screenshot": "range-match-color-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-MATCHRANGE-002",
+          "record": "match-ranges",
+          "screenshot": "range-match-color-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-MATCHRANGE-003",
+          "record": "match-ranges",
+          "screenshot": "range-match-color-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-MATCHRANGE-004",
+          "record": "match-ranges",
+          "screenshot": "range-replace-color-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-NOISERANGE-001",
+          "record": "noise-ranges",
+          "screenshot": "range-unsharp-mask-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-NOISERANGE-003",
+          "record": "noise-ranges",
+          "screenshot": "range-unsharp-mask-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-NOISERANGE-004",
+          "record": "noise-ranges",
+          "screenshot": "range-smart-sharpen-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-NOISERANGE-006",
+          "record": "noise-ranges",
+          "screenshot": "range-smart-sharpen-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-NOISERANGE-009",
+          "record": "noise-ranges",
+          "screenshot": "range-reduce-noise-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-NOISERANGE-010",
+          "record": "noise-ranges",
+          "screenshot": "range-reduce-noise-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-NOISERANGE-011",
+          "record": "noise-ranges",
+          "screenshot": "range-reduce-noise-4.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-NOISERANGE-012",
+          "record": "noise-ranges",
+          "screenshot": "range-dust-scratches-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-NOISERANGE-013",
+          "record": "noise-ranges",
+          "screenshot": "range-dust-scratches-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-NOISERANGE-017",
+          "record": "noise-ranges",
+          "screenshot": "range-maximum-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-NOISERANGE-018",
+          "record": "noise-ranges",
+          "screenshot": "range-minimum-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITERASE-007",
+          "record": "option-limits-erase",
+          "screenshot": "limit-magicEraserTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITERASE-010",
+          "record": "option-limits-erase",
+          "screenshot": "limit-bucketTool-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSELECT-011",
+          "record": "option-limits-select",
+          "screenshot": "limit-magneticLassoTool-4.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              244.67,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              17.33,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSELECT-013",
+          "record": "option-limits-select",
+          "screenshot": "limit-magicWandTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              244.0,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              17.33,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSHAPE-017",
+          "record": "option-limits-shape",
+          "screenshot": "limit-polygonTool-4.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-SELECTANDMASKLIMIT-004",
+          "record": "select-and-mask-limits",
+          "screenshot": "range-select-and-mask-4.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-SMARTSHARPEN-009",
+          "record": "smart-sharpen",
+          "screenshot": "range-smart-extra-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-SMARTSHARPEN-010",
+          "record": "smart-sharpen",
+          "screenshot": "range-smart-extra-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-SMARTSHARPEN-011",
+          "record": "smart-sharpen",
+          "screenshot": "range-smart-extra-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              245.33,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              17.33,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-SMARTSHARPEN-012",
+          "record": "smart-sharpen",
+          "screenshot": "range-smart-extra-4.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-SMARTSHARPEN-013",
+          "record": "smart-sharpen",
+          "screenshot": "range-smart-extra-5.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-SMARTSHARPEN-014",
+          "record": "smart-sharpen",
+          "screenshot": "range-smart-extra-6.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-NEWSPOT-003",
+          "record": "spot-channel-new",
+          "screenshot": "limit-spot-channel-new-6.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-TONALRANGE-005",
+          "record": "tonal-ranges",
+          "screenshot": "range-levels-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-TONALRANGE-007",
+          "record": "tonal-ranges",
+          "screenshot": "range-levels-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-TONALRANGE-008",
+          "record": "tonal-ranges",
+          "screenshot": "range-levels-4.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-TONALRANGE-009",
+          "record": "tonal-ranges",
+          "screenshot": "range-levels-5.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              246.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PS-WARN-05",
+      "sizePx": [
+        515,
+        191
+      ],
+      "size": [
+        343.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true,
+          "en": "Warning Icon"
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            262.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Range Message"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            133.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        }
+      ],
+      "samples": [
+        {
+          "case": "PS-BLURGALLERYRANGE-042",
+          "record": "blurgallery-ranges",
+          "screenshot": "_blur-stop-0.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.0,
+              42.0,
+              260.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              64.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-043",
+          "record": "blurgallery-ranges",
+          "screenshot": "_blur-stop-same.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.0,
+              42.0,
+              260.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              64.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-044",
+          "record": "blurgallery-ranges",
+          "screenshot": "_blur-stop-noise.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.0,
+              42.0,
+              260.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              64.67,
+              11.33
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PS-WARN-06",
+      "sizePx": [
+        517,
+        191
+      ],
+      "size": [
+        344.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true,
+          "en": "Warning Icon"
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            262.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Range Message"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            134.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        }
+      ],
+      "samples": [
+        {
+          "case": "PS-BLURGALLERYRANGE-030",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-path-blur-5.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              260.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              64.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-NOISERANGE-005",
+          "record": "noise-ranges",
+          "screenshot": "range-smart-sharpen-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              259.33,
+              11.33
+            ],
+            [
+              64.67,
+              56.67,
+              28.0,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITCANVAS-008",
+          "record": "option-limits-canvas",
+          "screenshot": "limit-typeCreateOrEditTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              65.33,
+              41.33,
+              252.0,
+              12.0
+            ],
+            [
+              64.67,
+              56.0,
+              64.0,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITCANVAS-009",
+          "record": "option-limits-canvas",
+          "screenshot": "limit-typeVerticalCreateOrEditTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              257.33,
+              11.33
+            ],
+            [
+              64.0,
+              56.0,
+              64.67,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITCANVAS-010",
+          "record": "option-limits-canvas",
+          "screenshot": "limit-typeVerticalCreateMaskTool-1.png",
+          "titleSample": "#F6F6F6",
+          "lines": null
+        },
+        {
+          "case": "PS-LIMITCANVAS-011",
+          "record": "option-limits-canvas",
+          "screenshot": "limit-typeCreateMaskTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              258.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              64.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-PIXELRANGE-015",
+          "record": "pixel-ranges",
+          "screenshot": "range-oil-paint-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              259.33,
+              11.33
+            ],
+            [
+              64.67,
+              56.67,
+              28.0,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-PIXELRANGE-016",
+          "record": "pixel-ranges",
+          "screenshot": "range-oil-paint-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              259.33,
+              11.33
+            ],
+            [
+              64.67,
+              56.67,
+              28.0,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-PIXELRANGE-017",
+          "record": "pixel-ranges",
+          "screenshot": "range-oil-paint-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              259.33,
+              11.33
+            ],
+            [
+              64.67,
+              56.67,
+              28.0,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-PIXELRANGE-018",
+          "record": "pixel-ranges",
+          "screenshot": "range-oil-paint-4.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              259.33,
+              11.33
+            ],
+            [
+              64.67,
+              56.67,
+              28.0,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-PIXELRANGE-020",
+          "record": "pixel-ranges",
+          "screenshot": "range-oil-paint-6.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              259.33,
+              11.33
+            ],
+            [
+              64.67,
+              56.67,
+              28.0,
+              11.33
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PS-WARN-07",
+      "sizePx": [
+        518,
+        191
+      ],
+      "size": [
+        345.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true,
+          "en": "Warning Icon"
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            264.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Range Message"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            134.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        }
+      ],
+      "samples": [
+        {
+          "case": "PS-PARAJUSTIFY-006",
+          "record": "paragraph-justify",
+          "screenshot": "limit-paragraph-justify-10.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              262.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              28.67,
+              11.33
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PS-WARN-08",
+      "sizePx": [
+        523,
+        191
+      ],
+      "size": [
+        348.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true,
+          "en": "Warning Icon"
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            266.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Range Message"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            136.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        }
+      ],
+      "samples": [
+        {
+          "case": "PS-BLURRANGE-008",
+          "record": "blur-ranges",
+          "screenshot": "range-motion-blur-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              252.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURRANGE-009",
+          "record": "blur-ranges",
+          "screenshot": "range-box-blur-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              252.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURRANGE-011",
+          "record": "blur-ranges",
+          "screenshot": "range-shape-blur-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              250.67,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              17.33,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-041",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-field-blur-linked-7.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              252.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-CONTENTAWAREFILLLIMIT-001",
+          "record": "content-aware-fill-limits",
+          "screenshot": "range-content-aware-fill-overlay-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              252.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-CONTENTAWAREFILLLIMIT-003",
+          "record": "content-aware-fill-limits",
+          "screenshot": "range-content-aware-fill-overlay-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              28.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-CUSTOMRANGE-026",
+          "record": "custom-ranges",
+          "screenshot": "range-custom-filter-26.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              252.0,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              17.33,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITCANVAS-005",
+          "record": "option-limits-canvas",
+          "screenshot": "limit-perspectiveCropTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              248.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.0,
+              124.67,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITCANVAS-006",
+          "record": "option-limits-canvas",
+          "screenshot": "limit-perspectiveCropTool-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              248.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              124.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSHAPE-002",
+          "record": "option-limits-shape",
+          "screenshot": "limit-framedGroupTool-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              247.33,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              124.0,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSHAPE-006",
+          "record": "option-limits-shape",
+          "screenshot": "limit-rectangleTool-4.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              248.0,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              124.67,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSHAPE-013",
+          "record": "option-limits-shape",
+          "screenshot": "limit-triangleTool-4.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              66.0,
+              41.33,
+              241.33,
+              11.33
+            ],
+            [
+              65.33,
+              55.33,
+              121.33,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSHAPE-018",
+          "record": "option-limits-shape",
+          "screenshot": "limit-polygonTool-5.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              248.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              124.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSHAPE-023",
+          "record": "option-limits-shape",
+          "screenshot": "limit-StarTool-5.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              248.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              124.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSHAPE-024",
+          "record": "option-limits-shape",
+          "screenshot": "limit-StarTool-6.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              248.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              124.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-PARAJUSTIFY-004",
+          "record": "paragraph-justify",
+          "screenshot": "limit-paragraph-justify-7.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              65.33,
+              41.33,
+              260.67,
+              12.0
+            ],
+            [
+              64.67,
+              56.0,
+              28.67,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-PARAJUSTIFY-009",
+          "record": "paragraph-justify",
+          "screenshot": "limit-paragraph-justify-14.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              28.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-SELECTANDMASKLIMIT-001",
+          "record": "select-and-mask-limits",
+          "screenshot": "range-select-and-mask-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              252.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PS-WARN-09",
+      "sizePx": [
+        524,
+        191
+      ],
+      "size": [
+        349.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true,
+          "en": "Warning Icon"
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            268.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Range Message"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            136.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        }
+      ],
+      "samples": [
+        {
+          "case": "PS-CUSTOMRANGE-027",
+          "record": "custom-ranges",
+          "screenshot": "range-custom-filter-27.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              28.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-NOISERANGE-015",
+          "record": "noise-ranges",
+          "screenshot": "range-offset-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              28.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-NOISERANGE-016",
+          "record": "noise-ranges",
+          "screenshot": "range-offset-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              28.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-NOISERANGE-019",
+          "record": "noise-ranges",
+          "screenshot": "range-offset-wide-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              28.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-NOISERANGE-020",
+          "record": "noise-ranges",
+          "screenshot": "range-offset-wide-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              28.67,
+              11.33
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PS-WARN-10",
+      "sizePx": [
+        527,
+        191
+      ],
+      "size": [
+        351.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true,
+          "en": "Warning Icon"
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            270.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Range Message"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            137.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        }
+      ],
+      "samples": [
+        {
+          "case": "PS-HDRRANGE-002",
+          "record": "hdr-ranges",
+          "screenshot": "range-hdr-toning-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              266.0,
+              11.33
+            ],
+            [
+              64.67,
+              56.67,
+              28.0,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-HDRRANGE-003",
+          "record": "hdr-ranges",
+          "screenshot": "range-hdr-toning-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              266.0,
+              11.33
+            ],
+            [
+              64.67,
+              56.67,
+              28.0,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITCANVAS-001",
+          "record": "option-limits-canvas",
+          "screenshot": "limit-artboardTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              262.67,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              88.67,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITCANVAS-002",
+          "record": "option-limits-canvas",
+          "screenshot": "limit-artboardTool-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              88.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-PARAJUSTIFY-007",
+          "record": "paragraph-justify",
+          "screenshot": "limit-paragraph-justify-11.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              256.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-TONALRANGE-006",
+          "record": "tonal-ranges",
+          "screenshot": "range-levels-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              265.33,
+              12.0
+            ],
+            [
+              64.67,
+              56.0,
+              28.67,
+              12.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PS-WARN-11",
+      "sizePx": [
+        532,
+        191
+      ],
+      "size": [
+        354.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true,
+          "en": "Warning Icon"
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            272.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Range Message"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        }
+      ],
+      "samples": [
+        {
+          "case": "PS-LIMITSELECT-001",
+          "record": "option-limits-select",
+          "screenshot": "limit-marqueeRectTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              268.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              64.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSELECT-002",
+          "record": "option-limits-select",
+          "screenshot": "limit-marqueeEllipTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              268.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              64.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSELECT-003",
+          "record": "option-limits-select",
+          "screenshot": "limit-marqueeSingleRowTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              268.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.0,
+              64.67,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSELECT-004",
+          "record": "option-limits-select",
+          "screenshot": "limit-marqueeSingleColumnTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              268.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              64.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSELECT-006",
+          "record": "option-limits-select",
+          "screenshot": "limit-lassoTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              268.0,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              64.67,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSELECT-007",
+          "record": "option-limits-select",
+          "screenshot": "limit-polySelTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              66.0,
+              41.33,
+              259.33,
+              11.33
+            ],
+            [
+              66.0,
+              55.33,
+              62.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSELECT-008",
+          "record": "option-limits-select",
+          "screenshot": "limit-magneticLassoTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              268.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              64.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-SELECTANDMASKLIMIT-005",
+          "record": "select-and-mask-limits",
+          "screenshot": "range-select-and-mask-5.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              65.33,
+              41.33,
+              264.0,
+              12.0
+            ],
+            [
+              64.67,
+              56.0,
+              64.0,
+              11.33
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PS-WARN-12",
+      "sizePx": [
+        533,
+        191
+      ],
+      "size": [
+        355.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true,
+          "en": "Warning Icon"
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            274.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Range Message"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        }
+      ],
+      "samples": [
+        {
+          "case": "PS-BLURGALLERYRANGE-006",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-field-blur-7.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              259.33,
+              11.33
+            ],
+            [
+              64.0,
+              56.0,
+              17.33,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-018",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-iris-blur-7.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              259.33,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-026",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-tilt-shift-8.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              259.33,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-HDRRANGE-004",
+          "record": "hdr-ranges",
+          "screenshot": "range-hdr-toning-4.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.67,
+              11.33
+            ],
+            [
+              64.67,
+              56.67,
+              28.0,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITCANVAS-012",
+          "record": "option-limits-canvas",
+          "screenshot": "limit-rotateTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              28.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITERASE-004",
+          "record": "option-limits-erase",
+          "screenshot": "limit-eraserTool-4.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              28.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITERASE-006",
+          "record": "option-limits-erase",
+          "screenshot": "limit-backgroundEraserTool-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              28.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITERASE-012",
+          "record": "option-limits-erase",
+          "screenshot": "limit-blurTool-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              28.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITERASE-014",
+          "record": "option-limits-erase",
+          "screenshot": "limit-sharpenTool-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              66.0,
+              41.33,
+              261.33,
+              11.33
+            ],
+            [
+              65.33,
+              55.33,
+              28.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITERASE-016",
+          "record": "option-limits-erase",
+          "screenshot": "limit-smudgeTool-2.png",
+          "titleSample": "#F4F4F4",
+          "lines": null
+        },
+        {
+          "case": "PS-LIMITERASE-020",
+          "record": "option-limits-erase",
+          "screenshot": "limit-dodgeTool-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              65.33,
+              41.33,
+              264.67,
+              12.0
+            ],
+            [
+              64.67,
+              56.0,
+              28.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITERASE-022",
+          "record": "option-limits-erase",
+          "screenshot": "limit-burnInTool-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              269.33,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              29.33,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITERASE-024",
+          "record": "option-limits-erase",
+          "screenshot": "limit-saturationTool-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              28.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITPAINT-003",
+          "record": "option-limits-paint",
+          "screenshot": "limit-paintbrushTool-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              28.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITPAINT-006",
+          "record": "option-limits-paint",
+          "screenshot": "limit-pencilTool-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              28.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITPAINT-008",
+          "record": "option-limits-paint",
+          "screenshot": "limit-colorReplacementBrushTool-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              65.33,
+              41.33,
+              266.67,
+              12.0
+            ],
+            [
+              64.67,
+              56.0,
+              28.67,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITPAINT-014",
+          "record": "option-limits-paint",
+          "screenshot": "limit-wetBrushTool-6.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              65.33,
+              41.33,
+              266.0,
+              12.0
+            ],
+            [
+              64.67,
+              56.0,
+              28.67,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITPAINT-017",
+          "record": "option-limits-paint",
+          "screenshot": "limit-cloneStampTool-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.0,
+              28.67,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITPAINT-020",
+          "record": "option-limits-paint",
+          "screenshot": "limit-patternStampTool-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              269.33,
+              11.33
+            ],
+            [
+              64.0,
+              56.0,
+              29.33,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITPAINT-023",
+          "record": "option-limits-paint",
+          "screenshot": "limit-historyBrushTool-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              28.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITPAINT-027",
+          "record": "option-limits-paint",
+          "screenshot": "limit-artBrushTool-4.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              28.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITRETOUCH-003",
+          "record": "option-limits-retouch",
+          "screenshot": "limit-spotHealingBrushTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              269.33,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              29.33,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITRETOUCH-004",
+          "record": "option-limits-retouch",
+          "screenshot": "limit-magicStampTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              268.67,
+              12.0
+            ],
+            [
+              64.67,
+              56.0,
+              28.67,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSELECT-012",
+          "record": "option-limits-select",
+          "screenshot": "limit-quickSelectTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              28.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-PARAJUSTIFY-005",
+          "record": "paragraph-justify",
+          "screenshot": "limit-paragraph-justify-8.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              268.0,
+              12.0
+            ],
+            [
+              64.67,
+              56.0,
+              28.67,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-PARAJUSTIFY-010",
+          "record": "paragraph-justify",
+          "screenshot": "limit-paragraph-justify-15.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              28.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-PARAJUSTIFY-011",
+          "record": "paragraph-justify",
+          "screenshot": "limit-paragraph-justify-16.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.0,
+              29.33,
+              12.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PS-WARN-13",
+      "sizePx": [
+        536,
+        191
+      ],
+      "size": [
+        357.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true,
+          "en": "Warning Icon"
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            276.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Range Message"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            140.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        }
+      ],
+      "samples": [
+        {
+          "case": "PS-LIMITCANVAS-007",
+          "record": "option-limits-canvas",
+          "screenshot": "limit-perspectiveCropTool-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              64.67,
+              11.33
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PS-WARN-14",
+      "sizePx": [
+        538,
+        191
+      ],
+      "size": [
+        358.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true,
+          "en": "Warning Icon"
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            276.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Range Message"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            141.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        }
+      ],
+      "samples": [
+        {
+          "case": "PS-BLURRANGE-010",
+          "record": "blur-ranges",
+          "screenshot": "range-gaussian-blur-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              272.67,
+              11.33
+            ],
+            [
+              64.67,
+              56.67,
+              28.0,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURRANGE-014",
+          "record": "blur-ranges",
+          "screenshot": "range-high-pass-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              272.67,
+              11.33
+            ],
+            [
+              64.67,
+              56.67,
+              28.0,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-NOISERANGE-002",
+          "record": "noise-ranges",
+          "screenshot": "range-unsharp-mask-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              272.67,
+              11.33
+            ],
+            [
+              64.67,
+              56.67,
+              28.0,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSHAPE-004",
+          "record": "option-limits-shape",
+          "screenshot": "limit-rectangleTool-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              88.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSHAPE-005",
+          "record": "option-limits-shape",
+          "screenshot": "limit-rectangleTool-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.0,
+              88.67,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSHAPE-008",
+          "record": "option-limits-shape",
+          "screenshot": "limit-ellipseTool-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              270.0,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              88.67,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSHAPE-009",
+          "record": "option-limits-shape",
+          "screenshot": "limit-ellipseTool-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              88.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSHAPE-011",
+          "record": "option-limits-shape",
+          "screenshot": "limit-triangleTool-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              88.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSHAPE-012",
+          "record": "option-limits-shape",
+          "screenshot": "limit-triangleTool-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              65.33,
+              41.33,
+              266.0,
+              12.0
+            ],
+            [
+              64.67,
+              56.0,
+              87.33,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSHAPE-015",
+          "record": "option-limits-shape",
+          "screenshot": "limit-polygonTool-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              65.33,
+              41.33,
+              266.0,
+              12.0
+            ],
+            [
+              64.67,
+              56.0,
+              87.33,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSHAPE-016",
+          "record": "option-limits-shape",
+          "screenshot": "limit-polygonTool-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              268.67,
+              12.0
+            ],
+            [
+              64.67,
+              56.0,
+              88.0,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSHAPE-020",
+          "record": "option-limits-shape",
+          "screenshot": "limit-StarTool-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              65.33,
+              41.33,
+              267.33,
+              12.0
+            ],
+            [
+              64.67,
+              56.0,
+              88.0,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSHAPE-021",
+          "record": "option-limits-shape",
+          "screenshot": "limit-StarTool-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              270.0,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              88.67,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSHAPE-026",
+          "record": "option-limits-shape",
+          "screenshot": "limit-lineTool-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              88.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSHAPE-027",
+          "record": "option-limits-shape",
+          "screenshot": "limit-lineTool-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              88.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSHAPE-028",
+          "record": "option-limits-shape",
+          "screenshot": "limit-lineTool-4.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              88.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSHAPE-030",
+          "record": "option-limits-shape",
+          "screenshot": "limit-customShapeTool-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              88.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSHAPE-031",
+          "record": "option-limits-shape",
+          "screenshot": "limit-customShapeTool-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              88.67,
+              11.33
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PS-WARN-15",
+      "sizePx": [
+        539,
+        191
+      ],
+      "size": [
+        359.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true,
+          "en": "Warning Icon"
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            278.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Range Message"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            141.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        }
+      ],
+      "samples": [
+        {
+          "case": "PS-BLURRANGE-002",
+          "record": "blur-ranges",
+          "screenshot": "range-emboss-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURRANGE-007",
+          "record": "blur-ranges",
+          "screenshot": "range-motion-blur-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-022",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-tilt-shift-4.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              275.33,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              28.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-CUSTOMRANGE-001",
+          "record": "custom-ranges",
+          "screenshot": "range-custom-filter-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-CUSTOMRANGE-002",
+          "record": "custom-ranges",
+          "screenshot": "range-custom-filter-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-CUSTOMRANGE-003",
+          "record": "custom-ranges",
+          "screenshot": "range-custom-filter-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-CUSTOMRANGE-004",
+          "record": "custom-ranges",
+          "screenshot": "range-custom-filter-4.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-CUSTOMRANGE-005",
+          "record": "custom-ranges",
+          "screenshot": "range-custom-filter-5.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-CUSTOMRANGE-006",
+          "record": "custom-ranges",
+          "screenshot": "range-custom-filter-6.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-CUSTOMRANGE-007",
+          "record": "custom-ranges",
+          "screenshot": "range-custom-filter-7.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-CUSTOMRANGE-008",
+          "record": "custom-ranges",
+          "screenshot": "range-custom-filter-8.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-CUSTOMRANGE-009",
+          "record": "custom-ranges",
+          "screenshot": "range-custom-filter-9.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-CUSTOMRANGE-010",
+          "record": "custom-ranges",
+          "screenshot": "range-custom-filter-10.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-CUSTOMRANGE-011",
+          "record": "custom-ranges",
+          "screenshot": "range-custom-filter-11.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-CUSTOMRANGE-012",
+          "record": "custom-ranges",
+          "screenshot": "range-custom-filter-12.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-CUSTOMRANGE-013",
+          "record": "custom-ranges",
+          "screenshot": "range-custom-filter-13.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-CUSTOMRANGE-014",
+          "record": "custom-ranges",
+          "screenshot": "range-custom-filter-14.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-CUSTOMRANGE-015",
+          "record": "custom-ranges",
+          "screenshot": "range-custom-filter-15.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.0,
+              17.33,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-CUSTOMRANGE-016",
+          "record": "custom-ranges",
+          "screenshot": "range-custom-filter-16.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              262.67,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              17.33,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-CUSTOMRANGE-017",
+          "record": "custom-ranges",
+          "screenshot": "range-custom-filter-17.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              263.33,
+              11.33
+            ],
+            [
+              64.0,
+              56.0,
+              17.33,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-CUSTOMRANGE-018",
+          "record": "custom-ranges",
+          "screenshot": "range-custom-filter-18.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              262.67,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              17.33,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-CUSTOMRANGE-019",
+          "record": "custom-ranges",
+          "screenshot": "range-custom-filter-19.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-CUSTOMRANGE-020",
+          "record": "custom-ranges",
+          "screenshot": "range-custom-filter-20.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-CUSTOMRANGE-021",
+          "record": "custom-ranges",
+          "screenshot": "range-custom-filter-21.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-CUSTOMRANGE-022",
+          "record": "custom-ranges",
+          "screenshot": "range-custom-filter-22.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-CUSTOMRANGE-023",
+          "record": "custom-ranges",
+          "screenshot": "range-custom-filter-23.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              263.33,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              17.33,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-CUSTOMRANGE-024",
+          "record": "custom-ranges",
+          "screenshot": "range-custom-filter-24.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-CUSTOMRANGE-025",
+          "record": "custom-ranges",
+          "screenshot": "range-custom-filter-25.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-HDRRANGE-005",
+          "record": "hdr-ranges",
+          "screenshot": "range-hdr-toning-5.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-HDRRANGE-006",
+          "record": "hdr-ranges",
+          "screenshot": "range-hdr-toning-6.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-HDRRANGE-007",
+          "record": "hdr-ranges",
+          "screenshot": "range-hdr-toning-7.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-HDRRANGE-008",
+          "record": "hdr-ranges",
+          "screenshot": "range-hdr-toning-8.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-HDRRANGE-009",
+          "record": "hdr-ranges",
+          "screenshot": "range-hdr-toning-9.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-MATCHRANGE-005",
+          "record": "match-ranges",
+          "screenshot": "range-replace-color-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              263.33,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              17.33,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-MATCHRANGE-006",
+          "record": "match-ranges",
+          "screenshot": "range-replace-color-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-MATCHRANGE-007",
+          "record": "match-ranges",
+          "screenshot": "range-replace-color-4.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-NOISERANGE-007",
+          "record": "noise-ranges",
+          "screenshot": "range-smart-sharpen-4.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-PIXELRANGE-019",
+          "record": "pixel-ranges",
+          "screenshot": "range-oil-paint-5.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              264.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-SELECTANDMASKLIMIT-007",
+          "record": "select-and-mask-limits",
+          "screenshot": "range-select-and-mask-7.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              275.33,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              28.67,
+              11.33
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PS-WARN-16",
+      "sizePx": [
+        542,
+        191
+      ],
+      "size": [
+        361.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true,
+          "en": "Warning Icon"
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            280.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Range Message"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            142.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        }
+      ],
+      "samples": [
+        {
+          "case": "PS-BLURGALLERYRANGE-039",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-spin-blur-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              66.0,
+              41.33,
+              256.0,
+              11.33
+            ],
+            [
+              66.0,
+              55.33,
+              16.0,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSHAPE-001",
+          "record": "option-limits-shape",
+          "screenshot": "limit-framedGroupTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              65.33,
+              41.33,
+              271.33,
+              12.0
+            ],
+            [
+              64.67,
+              56.0,
+              64.0,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSHAPE-003",
+          "record": "option-limits-shape",
+          "screenshot": "limit-rectangleTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              275.33,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              64.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSHAPE-007",
+          "record": "option-limits-shape",
+          "screenshot": "limit-ellipseTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              273.33,
+              12.0
+            ],
+            [
+              64.67,
+              56.0,
+              64.0,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSHAPE-010",
+          "record": "option-limits-shape",
+          "screenshot": "limit-triangleTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              274.67,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              64.67,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSHAPE-014",
+          "record": "option-limits-shape",
+          "screenshot": "limit-polygonTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              275.33,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              64.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSHAPE-019",
+          "record": "option-limits-shape",
+          "screenshot": "limit-StarTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              275.33,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              64.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSHAPE-025",
+          "record": "option-limits-shape",
+          "screenshot": "limit-lineTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              275.33,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              64.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSHAPE-029",
+          "record": "option-limits-shape",
+          "screenshot": "limit-customShapeTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              65.33,
+              41.33,
+              271.33,
+              12.0
+            ],
+            [
+              64.67,
+              56.0,
+              64.0,
+              12.0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PS-WARN-17",
+      "sizePx": [
+        547,
+        191
+      ],
+      "size": [
+        364.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true,
+          "en": "Warning Icon"
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            282.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Range Message"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        }
+      ],
+      "samples": [
+        {
+          "case": "PS-LIMITCANVAS-003",
+          "record": "option-limits-canvas",
+          "screenshot": "limit-cropTool-1.png",
+          "titleSample": "#F4F4F4",
+          "lines": null
+        },
+        {
+          "case": "PS-LIMITCANVAS-004",
+          "record": "option-limits-canvas",
+          "screenshot": "limit-cropTool-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              276.67,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              40.67,
+              11.33
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PS-WARN-18",
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true,
+          "en": "Warning Icon"
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Range Message"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        }
+      ],
+      "samples": [
+        {
+          "case": "PS-BLURGALLERYRANGE-001",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-field-blur-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-003",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-field-blur-4.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-004",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-field-blur-5.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-007",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-field-blur-noise-4.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              279.33,
+              11.33
+            ],
+            [
+              64.67,
+              56.67,
+              28.0,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-008",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-field-blur-noise-5.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-009",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-field-blur-noise-6.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-010",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-field-blur-noise-7.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-011",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-field-blur-noise-8.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-012",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-iris-blur-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-013",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-iris-blur-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-015",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-iris-blur-4.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-016",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-iris-blur-5.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-019",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-tilt-shift-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              269.33,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              17.33,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-020",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-tilt-shift-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-023",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-tilt-shift-5.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-024",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-tilt-shift-6.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              268.67,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              17.33,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-027",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-path-blur-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-028",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-path-blur-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-029",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-path-blur-4.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-031",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-path-blur-motion-6.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-033",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-path-blur-noise-6.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              278.0,
+              12.0
+            ],
+            [
+              64.67,
+              56.0,
+              28.67,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-034",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-path-blur-noise-7.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              268.0,
+              12.0
+            ],
+            [
+              64.67,
+              56.0,
+              16.67,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-035",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-path-blur-noise-8.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              17.33,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-036",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-path-blur-noise-9.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-037",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-path-blur-noise-10.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-BLURGALLERYRANGE-038",
+          "record": "blurgallery-ranges",
+          "screenshot": "range-spin-blur-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              65.33,
+              41.33,
+              266.0,
+              12.0
+            ],
+            [
+              64.67,
+              56.0,
+              16.67,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-CONTENTAWAREFILLLIMIT-002",
+          "record": "content-aware-fill-limits",
+          "screenshot": "range-content-aware-fill-overlay-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-NOISERANGE-014",
+          "record": "noise-ranges",
+          "screenshot": "range-add-noise-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              279.33,
+              11.33
+            ],
+            [
+              64.67,
+              56.67,
+              28.0,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITERASE-001",
+          "record": "option-limits-erase",
+          "screenshot": "limit-eraserTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              65.33,
+              41.33,
+              264.67,
+              12.0
+            ],
+            [
+              64.67,
+              56.0,
+              17.33,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITERASE-002",
+          "record": "option-limits-erase",
+          "screenshot": "limit-eraserTool-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITERASE-003",
+          "record": "option-limits-erase",
+          "screenshot": "limit-eraserTool-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              269.33,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              17.33,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITERASE-005",
+          "record": "option-limits-erase",
+          "screenshot": "limit-backgroundEraserTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITERASE-008",
+          "record": "option-limits-erase",
+          "screenshot": "limit-magicEraserTool-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              268.0,
+              12.0
+            ],
+            [
+              64.67,
+              56.0,
+              16.67,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITERASE-009",
+          "record": "option-limits-erase",
+          "screenshot": "limit-bucketTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              65.33,
+              41.33,
+              266.0,
+              12.0
+            ],
+            [
+              64.67,
+              56.0,
+              16.67,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITERASE-011",
+          "record": "option-limits-erase",
+          "screenshot": "limit-blurTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              269.33,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              17.33,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITERASE-013",
+          "record": "option-limits-erase",
+          "screenshot": "limit-sharpenTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITERASE-015",
+          "record": "option-limits-erase",
+          "screenshot": "limit-smudgeTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              268.67,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              17.33,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITERASE-017",
+          "record": "option-limits-erase",
+          "screenshot": "limit-adjustmentBrushTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              269.33,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              17.33,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITERASE-018",
+          "record": "option-limits-erase",
+          "screenshot": "limit-adjustmentBrushTool-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITERASE-019",
+          "record": "option-limits-erase",
+          "screenshot": "limit-dodgeTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              17.33,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITERASE-021",
+          "record": "option-limits-erase",
+          "screenshot": "limit-burnInTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITERASE-023",
+          "record": "option-limits-erase",
+          "screenshot": "limit-saturationTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITPAINT-001",
+          "record": "option-limits-paint",
+          "screenshot": "limit-paintbrushTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITPAINT-002",
+          "record": "option-limits-paint",
+          "screenshot": "limit-paintbrushTool-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              268.0,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              17.33,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITPAINT-004",
+          "record": "option-limits-paint",
+          "screenshot": "limit-pencilTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              65.33,
+              41.33,
+              265.33,
+              12.0
+            ],
+            [
+              64.67,
+              56.0,
+              17.33,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITPAINT-005",
+          "record": "option-limits-paint",
+          "screenshot": "limit-pencilTool-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              65.33,
+              41.33,
+              266.0,
+              12.0
+            ],
+            [
+              64.67,
+              56.0,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITPAINT-007",
+          "record": "option-limits-paint",
+          "screenshot": "limit-colorReplacementBrushTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.0,
+              17.33,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITPAINT-009",
+          "record": "option-limits-paint",
+          "screenshot": "limit-wetBrushTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              269.33,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              17.33,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITPAINT-010",
+          "record": "option-limits-paint",
+          "screenshot": "limit-wetBrushTool-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITPAINT-011",
+          "record": "option-limits-paint",
+          "screenshot": "limit-wetBrushTool-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              268.0,
+              12.0
+            ],
+            [
+              64.67,
+              56.0,
+              16.67,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITPAINT-012",
+          "record": "option-limits-paint",
+          "screenshot": "limit-wetBrushTool-4.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              269.33,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              17.33,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITPAINT-013",
+          "record": "option-limits-paint",
+          "screenshot": "limit-wetBrushTool-5.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITPAINT-015",
+          "record": "option-limits-paint",
+          "screenshot": "limit-cloneStampTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              268.67,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              17.33,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITPAINT-016",
+          "record": "option-limits-paint",
+          "screenshot": "limit-cloneStampTool-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITPAINT-018",
+          "record": "option-limits-paint",
+          "screenshot": "limit-patternStampTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              65.33,
+              41.33,
+              265.33,
+              12.0
+            ],
+            [
+              64.67,
+              56.0,
+              17.33,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITPAINT-019",
+          "record": "option-limits-paint",
+          "screenshot": "limit-patternStampTool-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITPAINT-021",
+          "record": "option-limits-paint",
+          "screenshot": "limit-historyBrushTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              268.67,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              17.33,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITPAINT-022",
+          "record": "option-limits-paint",
+          "screenshot": "limit-historyBrushTool-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              269.33,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              17.33,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITPAINT-024",
+          "record": "option-limits-paint",
+          "screenshot": "limit-artBrushTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITPAINT-026",
+          "record": "option-limits-paint",
+          "screenshot": "limit-artBrushTool-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              41.33,
+              268.67,
+              12.0
+            ],
+            [
+              64.0,
+              56.0,
+              17.33,
+              12.0
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITRETOUCH-009",
+          "record": "option-limits-retouch",
+          "screenshot": "limit-redEyeTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITRETOUCH-010",
+          "record": "option-limits-retouch",
+          "screenshot": "limit-redEyeTool-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSELECT-005",
+          "record": "option-limits-select",
+          "screenshot": "limit-selectionBrushTool-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-LIMITSELECT-010",
+          "record": "option-limits-select",
+          "screenshot": "limit-magneticLassoTool-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-PARAJUSTIFY-003",
+          "record": "paragraph-justify",
+          "screenshot": "limit-paragraph-justify-6.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-PARAJUSTIFY-008",
+          "record": "paragraph-justify",
+          "screenshot": "limit-paragraph-justify-12.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-PARAJUSTIFY-012",
+          "record": "paragraph-justify",
+          "screenshot": "limit-paragraph-justify-18.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              66.0,
+              41.33,
+              262.67,
+              12.0
+            ],
+            [
+              65.33,
+              56.0,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-SELECTANDMASKLIMIT-002",
+          "record": "select-and-mask-limits",
+          "screenshot": "range-select-and-mask-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-SELECTANDMASKLIMIT-006",
+          "record": "select-and-mask-limits",
+          "screenshot": "range-select-and-mask-6.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-SELECTANDMASKLIMIT-008",
+          "record": "select-and-mask-limits",
+          "screenshot": "range-select-and-mask-output-8.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              64.67,
+              42.0,
+              270.0,
+              11.33
+            ],
+            [
+              64.0,
+              56.67,
+              16.67,
+              11.33
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PS-WARN-19",
+      "sizePx": [
+        390,
+        260
+      ],
+      "size": [
+        260.0,
+        173.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            30.67,
+            56.67,
+            32.0,
+            32.0
+          ],
+          "enabled": true,
+          "en": "Warning Icon"
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            70.67,
+            56.67,
+            148.67,
+            32.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          },
+          "en": "Range Message"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            150.67,
+            126.0,
+            83.33,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          },
+          "en": "OK"
+        }
+      ],
+      "samples": [
+        {
+          "case": "PS-DISTORTRANGE-001",
+          "record": "distort-ranges",
+          "screenshot": "range-tiles-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              139.33,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-DISTORTRANGE-002",
+          "record": "distort-ranges",
+          "screenshot": "range-tiles-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              139.33,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-DISTORTRANGE-012",
+          "record": "distort-ranges",
+          "screenshot": "range-zigzag-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              139.33,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PS-WARN-20",
+      "sizePx": [
+        400,
+        260
+      ],
+      "size": [
+        266.67,
+        173.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            30.67,
+            56.67,
+            32.0,
+            32.0
+          ],
+          "enabled": true,
+          "en": "Warning Icon"
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            70.67,
+            56.67,
+            155.33,
+            32.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          },
+          "en": "Range Message"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            157.33,
+            126.0,
+            83.33,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          },
+          "en": "OK"
+        }
+      ],
+      "samples": [
+        {
+          "case": "PS-DISTORTRANGE-003",
+          "record": "distort-ranges",
+          "screenshot": "range-extrude-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              146.0,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-DISTORTRANGE-004",
+          "record": "distort-ranges",
+          "screenshot": "range-extrude-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              146.0,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-DISTORTRANGE-005",
+          "record": "distort-ranges",
+          "screenshot": "range-radial-blur-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              146.0,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-PIXELRANGE-001",
+          "record": "pixel-ranges",
+          "screenshot": "range-color-halftone-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              146.0,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-PIXELRANGE-006",
+          "record": "pixel-ranges",
+          "screenshot": "range-pointillize-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              146.0,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-PIXELRANGE-007",
+          "record": "pixel-ranges",
+          "screenshot": "range-crystallize-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              146.0,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-PIXELRANGE-008",
+          "record": "pixel-ranges",
+          "screenshot": "range-wave-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              146.0,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-PIXELRANGE-009",
+          "record": "pixel-ranges",
+          "screenshot": "range-wave-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              146.0,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-PIXELRANGE-010",
+          "record": "pixel-ranges",
+          "screenshot": "range-wave-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              146.0,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-PIXELRANGE-011",
+          "record": "pixel-ranges",
+          "screenshot": "range-wave-4.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              146.0,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-PIXELRANGE-012",
+          "record": "pixel-ranges",
+          "screenshot": "range-wave-5.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              146.0,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-PIXELRANGE-013",
+          "record": "pixel-ranges",
+          "screenshot": "range-wave-6.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              146.0,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-PIXELRANGE-014",
+          "record": "pixel-ranges",
+          "screenshot": "range-wave-7.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              146.0,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-WORKSPACEFILTERRANGE-004",
+          "record": "workspace-filter-ranges",
+          "screenshot": "range-lens-blur-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              146.0,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-WORKSPACEFILTERRANGE-005",
+          "record": "workspace-filter-ranges",
+          "screenshot": "range-lens-blur-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              58.67,
+              142.0,
+              11.33
+            ],
+            [
+              70.67,
+              74.0,
+              92.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-WORKSPACEFILTERRANGE-006",
+          "record": "workspace-filter-ranges",
+          "screenshot": "range-lens-blur-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              145.33,
+              10.67
+            ],
+            [
+              71.33,
+              74.0,
+              94.0,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-WORKSPACEFILTERRANGE-007",
+          "record": "workspace-filter-ranges",
+          "screenshot": "range-lens-blur-4.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              58.67,
+              142.0,
+              11.33
+            ],
+            [
+              70.67,
+              74.0,
+              92.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-WORKSPACEFILTERRANGE-008",
+          "record": "workspace-filter-ranges",
+          "screenshot": "range-lens-blur-5.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              146.0,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-WORKSPACEFILTERRANGE-009",
+          "record": "workspace-filter-ranges",
+          "screenshot": "range-lens-blur-6.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              58.67,
+              145.33,
+              11.33
+            ],
+            [
+              71.33,
+              74.0,
+              93.33,
+              11.33
+            ]
+          ]
+        },
+        {
+          "case": "PS-WORKSPACEFILTERRANGE-010",
+          "record": "workspace-filter-ranges",
+          "screenshot": "range-lens-blur-7.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              146.0,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-WORKSPACEFILTERRANGE-011",
+          "record": "workspace-filter-ranges",
+          "screenshot": "range-lens-correction-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              146.0,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-WORKSPACEFILTERRANGE-023",
+          "record": "workspace-filter-ranges",
+          "screenshot": "range-liquify-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              146.0,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-WORKSPACEFILTERRANGE-024",
+          "record": "workspace-filter-ranges",
+          "screenshot": "range-liquify-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              146.0,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-WORKSPACEFILTERRANGE-025",
+          "record": "workspace-filter-ranges",
+          "screenshot": "range-liquify-4.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              146.0,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-WORKSPACEFILTERRANGE-026",
+          "record": "workspace-filter-ranges",
+          "screenshot": "range-liquify-5.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              146.0,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PS-WARN-21",
+      "sizePx": [
+        410,
+        260
+      ],
+      "size": [
+        273.33,
+        173.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            30.67,
+            56.67,
+            32.0,
+            32.0
+          ],
+          "enabled": true,
+          "en": "Warning Icon"
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            70.67,
+            56.67,
+            162.0,
+            32.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          },
+          "en": "Range Message"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            164.0,
+            126.0,
+            83.33,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          },
+          "en": "OK"
+        }
+      ],
+      "samples": [
+        {
+          "case": "PS-WORKSPACEFILTERRANGE-001",
+          "record": "workspace-filter-ranges",
+          "screenshot": "range-adaptive-wide-angle-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              152.67,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-WORKSPACEFILTERRANGE-021",
+          "record": "workspace-filter-ranges",
+          "screenshot": "range-lens-correction-11.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              152.67,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-WORKSPACEFILTERRANGE-027",
+          "record": "workspace-filter-ranges",
+          "screenshot": "range-vanishing-point-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              152.67,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PS-WARN-22",
+      "sizePx": [
+        412,
+        260
+      ],
+      "size": [
+        274.67,
+        173.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            30.67,
+            56.67,
+            32.0,
+            32.0
+          ],
+          "enabled": true,
+          "en": "Warning Icon"
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            70.67,
+            56.67,
+            163.33,
+            32.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          },
+          "en": "Range Message"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            166.0,
+            126.0,
+            83.33,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          },
+          "en": "OK"
+        }
+      ],
+      "samples": [
+        {
+          "case": "PS-WORKSPACEFILTERRANGE-017",
+          "record": "workspace-filter-ranges",
+          "screenshot": "range-lens-correction-7.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              154.67,
+              10.67
+            ],
+            [
+              71.33,
+              74.0,
+              94.0,
+              11.33
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PS-WARN-23",
+      "sizePx": [
+        420,
+        260
+      ],
+      "size": [
+        280.0,
+        173.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            30.67,
+            56.67,
+            32.0,
+            32.0
+          ],
+          "enabled": true,
+          "en": "Warning Icon"
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            70.67,
+            56.67,
+            168.67,
+            32.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          },
+          "en": "Range Message"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            170.67,
+            126.0,
+            83.33,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          },
+          "en": "OK"
+        }
+      ],
+      "samples": [
+        {
+          "case": "PS-WORKSPACEFILTERRANGE-022",
+          "record": "workspace-filter-ranges",
+          "screenshot": "range-liquify-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              159.33,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PS-WARN-24",
+      "sizePx": [
+        427,
+        260
+      ],
+      "size": [
+        284.67,
+        173.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            30.67,
+            56.67,
+            32.0,
+            32.0
+          ],
+          "enabled": true,
+          "en": "Warning Icon"
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            70.67,
+            56.67,
+            173.33,
+            32.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          },
+          "en": "Range Message"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            174.0,
+            126.0,
+            83.33,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          },
+          "en": "OK"
+        }
+      ],
+      "samples": [
+        {
+          "case": "PS-DISTORTRANGE-008",
+          "record": "distort-ranges",
+          "screenshot": "range-ripple-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              164.0,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-DISTORTRANGE-009",
+          "record": "distort-ranges",
+          "screenshot": "range-pinch-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              164.0,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-DISTORTRANGE-010",
+          "record": "distort-ranges",
+          "screenshot": "range-spherize-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              164.0,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-DISTORTRANGE-011",
+          "record": "distort-ranges",
+          "screenshot": "range-zigzag-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              164.0,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-DISTORTRANGE-013",
+          "record": "distort-ranges",
+          "screenshot": "range-twirl-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              164.0,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-DISTORTRANGE-014",
+          "record": "distort-ranges",
+          "screenshot": "range-displace-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              164.0,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-DISTORTRANGE-015",
+          "record": "distort-ranges",
+          "screenshot": "range-displace-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              164.0,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-PIXELRANGE-002",
+          "record": "pixel-ranges",
+          "screenshot": "range-color-halftone-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              164.0,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-PIXELRANGE-003",
+          "record": "pixel-ranges",
+          "screenshot": "range-color-halftone-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              164.0,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-PIXELRANGE-004",
+          "record": "pixel-ranges",
+          "screenshot": "range-color-halftone-4.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              164.0,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-PIXELRANGE-005",
+          "record": "pixel-ranges",
+          "screenshot": "range-color-halftone-5.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              164.0,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PS-WARN-25",
+      "sizePx": [
+        427,
+        260
+      ],
+      "size": [
+        284.67,
+        173.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            30.67,
+            56.67,
+            32.0,
+            32.0
+          ],
+          "enabled": true,
+          "en": "Warning Icon"
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            70.67,
+            56.67,
+            173.33,
+            32.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          },
+          "en": "Range Message"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            176.0,
+            126.0,
+            83.33,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          },
+          "en": "OK"
+        }
+      ],
+      "samples": [
+        {
+          "case": "PS-DISTORTRANGE-006",
+          "record": "distort-ranges",
+          "screenshot": "range-smart-blur-1.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              164.67,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-DISTORTRANGE-007",
+          "record": "distort-ranges",
+          "screenshot": "range-smart-blur-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              164.67,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PS-WARN-26",
+      "sizePx": [
+        437,
+        260
+      ],
+      "size": [
+        291.33,
+        173.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            30.67,
+            56.67,
+            32.0,
+            32.0
+          ],
+          "enabled": true,
+          "en": "Warning Icon"
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            70.67,
+            56.67,
+            180.0,
+            32.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          },
+          "en": "Range Message"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            182.67,
+            126.0,
+            83.33,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          },
+          "en": "OK"
+        }
+      ],
+      "samples": [
+        {
+          "case": "PS-WORKSPACEFILTERRANGE-002",
+          "record": "workspace-filter-ranges",
+          "screenshot": "range-adaptive-wide-angle-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              171.33,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-WORKSPACEFILTERRANGE-003",
+          "record": "workspace-filter-ranges",
+          "screenshot": "range-adaptive-wide-angle-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              171.33,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PS-WARN-27",
+      "sizePx": [
+        440,
+        260
+      ],
+      "size": [
+        293.33,
+        173.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            30.67,
+            56.67,
+            32.0,
+            32.0
+          ],
+          "enabled": true,
+          "en": "Warning Icon"
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            70.67,
+            56.67,
+            182.0,
+            32.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          },
+          "en": "Range Message"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            184.0,
+            126.0,
+            83.33,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          },
+          "en": "OK"
+        }
+      ],
+      "samples": [
+        {
+          "case": "PS-WORKSPACEFILTERRANGE-016",
+          "record": "workspace-filter-ranges",
+          "screenshot": "range-lens-correction-6.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              172.67,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-WORKSPACEFILTERRANGE-018",
+          "record": "workspace-filter-ranges",
+          "screenshot": "range-lens-correction-8.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              172.67,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-WORKSPACEFILTERRANGE-019",
+          "record": "workspace-filter-ranges",
+          "screenshot": "range-lens-correction-9.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              172.67,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PS-WARN-28",
+      "sizePx": [
+        475,
+        260
+      ],
+      "size": [
+        316.67,
+        173.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            30.67,
+            56.67,
+            32.0,
+            32.0
+          ],
+          "enabled": true,
+          "en": "Warning Icon"
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            70.67,
+            56.67,
+            205.33,
+            32.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          },
+          "en": "Range Message"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            207.33,
+            126.0,
+            83.33,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          },
+          "en": "OK"
+        }
+      ],
+      "samples": [
+        {
+          "case": "PS-WORKSPACEFILTERRANGE-020",
+          "record": "workspace-filter-ranges",
+          "screenshot": "range-lens-correction-10.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              196.0,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "PS-WARN-29",
+      "sizePx": [
+        487,
+        260
+      ],
+      "size": [
+        324.67,
+        173.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            30.67,
+            56.67,
+            32.0,
+            32.0
+          ],
+          "enabled": true,
+          "en": "Warning Icon"
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            70.67,
+            56.67,
+            213.33,
+            32.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          },
+          "en": "Range Message"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            216.0,
+            126.0,
+            83.33,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          },
+          "en": "OK"
+        }
+      ],
+      "samples": [
+        {
+          "case": "PS-WORKSPACEFILTERRANGE-012",
+          "record": "workspace-filter-ranges",
+          "screenshot": "range-lens-correction-2.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              204.67,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-WORKSPACEFILTERRANGE-013",
+          "record": "workspace-filter-ranges",
+          "screenshot": "range-lens-correction-3.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              204.67,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-WORKSPACEFILTERRANGE-014",
+          "record": "workspace-filter-ranges",
+          "screenshot": "range-lens-correction-4.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              204.67,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        },
+        {
+          "case": "PS-WORKSPACEFILTERRANGE-015",
+          "record": "workspace-filter-ranges",
+          "screenshot": "range-lens-correction-5.png",
+          "titleSample": "#F3F3F3",
+          "lines": [
+            [
+              70.67,
+              59.33,
+              204.67,
+              10.67
+            ],
+            [
+              71.33,
+              74.67,
+              94.0,
+              10.67
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}
