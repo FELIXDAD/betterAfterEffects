@@ -9,6 +9,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "先打开一个合成，再粘贴复制的图形。",
     ),
     (crate::artwork::NOTHING, "剪贴板里没有能粘贴到这里的内容。"),
+    (crate::artwork::NOT_THERE_YET, "BAE 还没有做这种粘贴。"),
     ("Rename Layer", "重命名图层"),
     (crate::artwork::NOT_PASTED, "图形没有粘贴进来：{why}"),
     (
@@ -243,6 +244,7 @@ pub(crate) fn all() -> Vec<(&'static str, &'static str)> {
         crate::actions::ZH,
         crate::timeline::ZH,
         crate::project::ZH,
+        bae_ui_panels::values::ZH,
         crate::menus::ZH,
         crate::render_queue::ZH,
         crate::context_menu::ZH,

@@ -42,7 +42,7 @@ mod single_file_tests;
 pub(crate) mod stored;
 #[cfg(all(test, feature = "profile-sync"))]
 mod sync_perf;
-pub use aep::{AeRead, AepSource, save_ae};
+pub use aep::{AepSource, ForeignRead, save_ae};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -1089,6 +1089,10 @@ impl Document {
                 label(stage.redo_label(&self.author));
                 stage.redo(&self.author).is_some()
             }
+            ids::TAKE_BACK => {
+                let group = bae_model::take_undo_group(&mut inv.params.clone());
+                group.is_some_and(|group| stage.take_back(&self.author, group).is_some())
+            }
             ids::REVERT_PREVIEW => stage.end_preview().is_some(),
             id => {
                 let Some(cmd) = command else {
@@ -1920,6 +1924,14 @@ impl Document {
         self.project.encode_ahead();
     }
 
+    /// The project that was read: an After Effects one with its source.
+    pub fn replace_read(&mut self, opened: impl Into<ReadProject>, source: Option<AepSource>) {
+        match source {
+            Some(source) => self.replace_from_ae(opened, source),
+            None => self.replace(opened),
+        }
+    }
+
     /// Which project is open, counted: another one after Open or New Project.
     pub fn generation(&self) -> u64 {
         self.generation
@@ -2027,11 +2039,19 @@ impl Document {
     /// Open a project in place of the current one ([`Document::load`] +
     /// [`Document::replace`]).
     pub fn open(&mut self, path: &Path) -> anyhow::Result<()> {
+        if crate::files::opens_as_premiere(path) {
+            let lookup = bae_ui_panels::effects::ae_effect_lookup(&Default::default());
+            let (opened, _) = Self::load_premiere(path, &lookup)?;
+            self.replace(opened);
+            return Ok(());
+        }
         if crate::files::opens_as_ae(path) {
             // Headless: effects BAE has are matched by the registries the
             // effect crates published.
-            let (opened, (source, _)) =
-                Self::load_ae(path, &bae_ui_motion::ae_effect_lookup(&Default::default()))?;
+            let (opened, (source, _)) = Self::load_ae(
+                path,
+                &bae_ui_panels::effects::ae_effect_lookup(&Default::default()),
+            )?;
             self.replace_from_ae(opened, source);
             return Ok(());
         }
@@ -2043,7 +2063,7 @@ impl Document {
     /// [`Document::open`], with a shared folder's edits since its last save
     /// ([`Document::load_with_logs`]): `bae --headless <project>`.
     pub fn open_with_logs(&mut self, path: &Path) -> anyhow::Result<()> {
-        if crate::files::opens_as_ae(path) {
+        if crate::files::opens_as_ae(path) || crate::files::opens_as_premiere(path) {
             return self.open(path);
         }
         let opened = Self::load_with_logs(path)?;
@@ -3533,7 +3553,7 @@ const PREPARED_VERSIONS: usize = 3;
 pub type LineReader = Box<dyn FnOnce() -> Result<Stage, bae_sync::SyncError> + Send>;
 
 fn is_undo(id: &str) -> bool {
-    id == ids::UNDO || id == ids::REDO
+    [ids::UNDO, ids::REDO, ids::TAKE_BACK].contains(&id)
 }
 
 /// A copy of the project's data ([`Document::copy_job`]), to be written on
@@ -4918,7 +4938,7 @@ mod tests {
                 pos: [320.5, 180.25],
             },
         ));
-        let pointer = crate::collab::pointer_of(Some(&session));
+        let pointer = crate::collab::pointer_of(Some(&*session.craft()));
         assert_eq!(pointer.as_ref().and_then(|p| p.at), Some([320.5, 180.25]));
         let check = |alice: &mut Document, bob: &mut Document| {
             let state = bae_sync::PresenceState {
@@ -5106,7 +5126,7 @@ mod tests {
                 alice.author(),
                 "小林",
                 egui::Color32::from_rgb(200, 60, 40),
-                Some(session),
+                Some(&*session.craft()),
                 None,
                 None,
                 Some("composition".to_owned()),

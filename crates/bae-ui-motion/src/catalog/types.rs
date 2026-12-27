@@ -2,22 +2,6 @@
 //! source tables (`menu.rs`, `keys.rs`, `zh.rs`, `effects.tsv`) and `encode.rs`
 //! to generate `catalog.bin`: no dependencies beyond `std`.
 
-/// One AE effect of the Effect menu.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AeEffect {
-    /// AE category (English, one of [`effect_categories`]).
-    pub category: &'static str,
-    /// AE matchName (the effect's document identity).
-    pub match_name: &'static str,
-    /// English name.
-    pub name: &'static str,
-    /// Name in AE's Chinese UI.
-    pub name_zh: &'static str,
-    /// GPU and channel depths as After Effects' Effects & Presets panel
-    /// filters them (see `effects.tsv`).
-    pub capabilities: u8,
-}
-
 /// Who implements the command behind an entry (the AE-parity agents, see
 /// `docs/ui/ae-commands.md`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

@@ -917,7 +917,7 @@ fn effects_dragged_onto_another_layer_row_are_copied_to_it() {
     h.frame(&mut tl, Vec::new(), Modifiers::NONE);
     crate::drag_feedback::install(&h.ctx);
     h.session().lock().select_effects(effects.clone());
-    let drag = crate::effects::EffectDrag::existing(&h.stage, &h.session(), &effects[1]);
+    let drag = crate::effects::dragged(&h.stage, &h.session(), &effects[1]);
     let drop_on = |h: &mut H, tl: &mut TimelinePanel, layer: &PrimPath| {
         let bar = bar_rect(tl, layer);
         h.ctx.set_dragged_id(egui::Id::new("effect header"));

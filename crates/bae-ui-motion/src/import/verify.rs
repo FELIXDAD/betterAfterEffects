@@ -1,6 +1,7 @@
 //! Import diagnostics. Decode requested sequence frames sequentially off the UI thread.
 use super::{Probed, formats};
 use crate::dialogs::{Dialog, SharedDialogs};
+use bae_import::ranges;
 use bae_media::SequenceMode;
 use bae_ui::{PanelContext, tr};
 use std::collections::VecDeque;
@@ -16,24 +17,6 @@ impl bae_gpu::WarmUp for FormatWarmUp {
         formats();
         Ok(())
     }
-}
-
-/// Compact contiguous frame numbers so a long missing range fits in the alert.
-pub(super) fn ranges(numbers: &[i64]) -> String {
-    let mut parts = Vec::new();
-    let mut numbers = numbers.iter().copied().peekable();
-    while let Some(start) = numbers.next() {
-        let mut end = start;
-        while let Some(n) = numbers.next_if(|n| n.checked_sub(1) == Some(end)) {
-            end = n;
-        }
-        parts.push(if end == start {
-            start.to_string()
-        } else {
-            format!("{start}–{end}")
-        });
-    }
-    parts.join(", ")
 }
 
 #[derive(Default, Debug)]

@@ -13,6 +13,7 @@
 
 pub mod commands;
 pub mod look;
+pub mod pick;
 pub mod place;
 pub mod query;
 pub mod scene;

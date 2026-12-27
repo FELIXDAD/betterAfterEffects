@@ -109,27 +109,6 @@ pub(super) fn project_dir(cx: &PanelContext<'_>) -> Option<std::path::PathBuf> {
     }
 }
 
-/// BAE's effect definitions by AE matchName, for reading an AE project off
-/// the UI thread, and for writing one. Resolve a missing name from the
-/// installed AE plug-ins before deciding whether to keep a placeholder, or
-/// that its parameters cannot be written: they may not have been read yet.
-pub fn ae_effect_lookup(
-    resources: &bae_app::Resources,
-) -> impl Fn(&str) -> Option<bae_model::effect::EffectDef> + Send + 'static {
-    let effects = crate::effects::registries(resources);
-    let pending = resources.get::<bae_app::PendingRegistrations>().cloned();
-    let pending = pending.or_else(bae_app::PendingRegistrations::published);
-    move |name| {
-        let effects = effects.as_ref()?;
-        let def = effects.def(name).or_else(|| {
-            let known = bae_model::effect::registered_name(name);
-            pending.as_ref()?.resolve(known);
-            effects.def(name)
-        })?;
-        Some((*def).clone())
-    }
-}
-
 /// How many missing effects AE names before "…" ("等").
 const NAMED_EFFECTS: usize = 5;
 
@@ -223,76 +202,11 @@ pub(super) fn ready(pending: &mut Option<Pending>) -> Option<Dialog> {
     }
 }
 
-/// Section titles, in the report's order (`timeline`: of an editing
-/// application's project, not of After Effects').
-fn section(kind: EntryKind, timeline: bool) -> &'static str {
-    match kind {
-        EntryKind::Export if timeline => "Not brought over",
-        EntryKind::Footage => "Footage not found",
-        EntryKind::Effect => "Effects BAE does not have (kept as placeholders)",
-        EntryKind::Property => "Properties and values",
-        EntryKind::Export => "Not brought over from After Effects",
-        EntryKind::Setting => "Project settings not applied",
-    }
-}
-
-/// The plain-text report (also what Copy puts on the clipboard).
-pub fn text(report: &ImportReport) -> String {
-    let c = &report.counts;
-    // Opened (File ▸ Open Project): the items are at the root, no folder.
-    let summary = if report.folder.is_root() {
-        "{comps} comps, {layers} layers, {keys} keyframes, {expressions} expressions and {effects} effects opened."
-    } else {
-        "{comps} comps, {layers} layers, {keys} keyframes, {expressions} expressions and {effects} effects imported into “{folder}”."
-    };
-    let mut out = tr(summary)
-        .replace("{comps}", &c.comps.to_string())
-        .replace("{layers}", &c.layers.to_string())
-        .replace("{keys}", &c.keyframes.to_string())
-        .replace("{expressions}", &c.expressions.to_string())
-        .replace("{effects}", &c.effects.to_string())
-        .replace("{folder}", report.folder.name());
-    if report.is_clean() {
-        out.push_str("\n\n");
-        out.push_str(tr(if report.timeline {
-            "Everything in the project came over."
-        } else {
-            "Everything in the After Effects project came over."
-        }));
-        return out;
-    }
-    for kind in [
-        EntryKind::Footage,
-        EntryKind::Effect,
-        EntryKind::Property,
-        EntryKind::Export,
-        EntryKind::Setting,
-    ] {
-        let mut entries = report.of(kind).peekable();
-        if entries.peek().is_none() {
-            continue;
-        }
-        out.push_str("\n\n");
-        out.push_str(tr(section(kind, report.timeline)));
-        for e in entries {
-            out.push_str("\n• ");
-            if !e.location.is_empty() {
-                out.push_str(&e.location);
-                out.push_str(" — ");
-            }
-            out.push_str(&e.what);
-            out.push_str(": ");
-            out.push_str(tr(&e.detail));
-        }
-    }
-    out
-}
-
 /// Draws the report; returns whether it stays open.
 pub(super) fn ui(ctx: &egui::Context, report: &ImportReport) -> bool {
     use bae_ui::dialog::{self, Outcome};
     let id = egui::Id::new("bae-ui-motion.ae-import-report");
-    let body = text(report);
+    let body = report.text(tr);
     let title = if report.folder.is_root() {
         "Open Project"
     } else if report.timeline {
@@ -458,7 +372,7 @@ fn open_project_resolves_an_installed_effect_before_the_scan_finishes() {
     let (pending, scanner) = PendingRegistrations::start();
     resources.insert(pending);
     resources.insert(effects.clone());
-    let lookup = ae_effect_lookup(&resources);
+    let lookup = crate::ae_effect_lookup(&resources);
     let name = "Example Plug-in";
     let read: Box<dyn FnOnce() + Send> = Box::new(move || {
         assert!(lookup("Missing").is_none());

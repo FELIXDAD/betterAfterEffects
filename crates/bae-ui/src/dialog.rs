@@ -429,6 +429,10 @@ pub fn pill_width(
     };
     let (rect, resp) = ui.allocate_exact_size(vec2(width, CONTROL_H), sense);
     let resp = resp.labeled(egui::WidgetType::Button, label);
+    if !enabled {
+        let button = egui::WidgetType::Button;
+        resp.widget_info(|| egui::WidgetInfo::labeled(button, false, label));
+    }
     if !ui.is_rect_visible(rect) {
         return resp;
     }

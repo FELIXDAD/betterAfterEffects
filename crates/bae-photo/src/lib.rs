@@ -14,7 +14,12 @@
 //!
 //! Users see "document"; in code that word is the open project.
 
+pub mod commands;
 pub mod query;
+pub mod stack;
+pub mod tiles;
+
+pub use commands::{PhotoModule, register_commands};
 
 /// Where new photo documents go. (They can be in any folder.)
 pub const PHOTOS: &str = "/photos";

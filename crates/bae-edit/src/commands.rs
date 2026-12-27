@@ -6,21 +6,25 @@ use std::collections::BTreeSet;
 use bae_app::{AppBuilder, AppModule};
 use bae_model::{
     Command, CommandError, CommandRegistry, DynCommand, FrameRate, ModelError, PrimPath, PrimType,
-    Time, Transaction, Value,
+    Stage, Time, Transaction, Value,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::draft::{Draft, Edge, Refused};
-use crate::edits::{Guest, Move, Put, STILL, Trim, Way, part_of};
+use crate::edits::{Fit, Guest, Move, Put, STILL, Trim, Way, part_of, three_points};
+use crate::paste::PasteClips;
 use crate::place::nearest_frame;
 use crate::query::{self, TrackKind};
 use crate::timeline::Timeline;
+use crate::transitions::{AddTransition, RemoveTransitions, SetTransition};
 use crate::write::{clear, create, delete, move_to, set};
 
 pub fn register_commands(r: &mut CommandRegistry) -> Result<(), CommandError> {
     // Covers in part: `pr:PR-PRJ-022`: no presets, no dialog
     r.register(CreateSequence)?;
+    // Covers in part: `pr:PR-PRJ-024`: not in the folder the clip is in
+    r.register(SequenceFrom)?;
     // Covers in part: `pr:PR-MON-007`: not dragged in the timeline
     r.register(MarkSequence)?;
     // Covers in part: `pr:PR-TL-002`: no dialog, empty tracks are not found and removed together
@@ -52,6 +56,12 @@ pub fn register_commands(r: &mut CommandRegistry) -> Result<(), CommandError> {
     // Covers in part: `pr:PR-TL-034`: the command only, no Linked Selection switch
     r.register(LinkClips)?;
     r.register(ResolveOverlaps)?;
+    r.register(PasteClips)?;
+    // Covers in part: `pr:PR-FX-016`, `pr:PR-FX-019`: the command only, nobody is asked
+    r.register(AddTransition)?;
+    // Covers in part: `pr:PR-FX-018`, `pr:PR-FX-020`: the command only
+    r.register(SetTransition)?;
+    r.register(RemoveTransitions)?;
     Ok(())
 }
 
@@ -92,22 +102,25 @@ pub struct Edited {
 }
 
 /// Works an edit of the sequence that `of` is in out, and writes it.
-fn edit<T>(
+pub(crate) fn edit<T>(
     tx: &mut Transaction<'_>,
     of: &PrimPath,
     f: impl FnOnce(&mut Draft<'_>) -> Result<T, Refused>,
 ) -> Result<T, CommandError> {
     let stage = tx.stage();
-    let sequence = query::sequence_of(stage, of);
-    let timeline = sequence.and_then(|s| Timeline::read(stage, &s));
-    let Some(timeline) = timeline else {
-        return Err(CommandError::Failed(format!("{of} is not in a sequence")));
-    };
+    let timeline = sequence_with(stage, of)?;
     let mut draft = Draft::new(stage, &timeline);
     let out = f(&mut draft)?;
     let plan = draft.plan();
     plan.write(tx)?;
     Ok(out)
+}
+
+/// The sequence `of` is in, laid out.
+pub(crate) fn sequence_with(stage: &Stage, of: &PrimPath) -> Result<Timeline, CommandError> {
+    let sequence = query::sequence_of(stage, of);
+    let timeline = sequence.and_then(|s| Timeline::read(stage, &s));
+    timeline.ok_or_else(|| CommandError::Failed(format!("{of} is not in a sequence")))
 }
 
 fn first(clips: &[PrimPath]) -> Result<&PrimPath, CommandError> {
@@ -116,7 +129,7 @@ fn first(clips: &[PrimPath]) -> Result<&PrimPath, CommandError> {
         .ok_or_else(|| CommandError::Failed("no clip".into()))
 }
 
-fn child(parent: &PrimPath, name: &str) -> Result<PrimPath, CommandError> {
+pub(crate) fn child(parent: &PrimPath, name: &str) -> Result<PrimPath, CommandError> {
     Ok(parent.child(name).map_err(ModelError::from)?)
 }
 
@@ -240,8 +253,63 @@ impl Command for CreateSequence {
     }
 }
 
+pub struct SequenceFrom;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct FromParams {
+    /// One behind the other. As large as the first picture among them and at its rate.
+    pub items: Vec<Part>,
+    /// The first one's when left out.
+    pub name: Option<String>,
+    /// The folder it goes into; `/sequences` when left out.
+    pub parent: Option<PrimPath>,
+}
+
+impl Command for SequenceFrom {
+    type Params = FromParams;
+    type Output = NewSequence;
+    const ID: &'static str = "sequence.from_items";
+    const TITLE: &'static str = "New Sequence From Clip";
+    const DESCRIPTION: &'static str = "Create a sequence with the settings of a source and that source in it; more of them one behind the other.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: FromParams) -> Result<NewSequence, CommandError> {
+        let nothing = || CommandError::Failed("nothing a sequence can be made of".into());
+        let picture = |part: &Part| Some(query::source(tx.stage(), &part.source)?.picture);
+        let first = p.items.iter().find(|part| picture(part) == Some(true));
+        let first = first.or_else(|| p.items.iter().find(|part| picture(part).is_some()));
+        let part = first.ok_or_else(nothing)?;
+        let (like, _) = query::item(tx.stage(), &part.source).ok_or_else(nothing)?;
+        let made = CreateSequence.run(
+            tx,
+            SequenceParams {
+                name: p.name.unwrap_or(like.name),
+                parent: p.parent,
+                width: like.size[0],
+                height: like.size[1],
+                frame_rate: like.frame_rate,
+                video_tracks: three(),
+                audio_tracks: three(),
+            },
+        )?;
+        if like.pixel_aspect != 1.0 {
+            let aspect = Value::Float(like.pixel_aspect);
+            set(tx, &made.sequence, "pixel_aspect", aspect)?;
+        }
+        let guest = |part: &Part| {
+            let ends = (part.source_in, part.source_out);
+            Guest::of(tx.stage(), &made.sequence, &part.source, ends)
+        };
+        let guests: Vec<Guest> = p.items.iter().filter_map(guest).collect();
+        let onto = [made.video_tracks.first(), made.audio_tracks.first()];
+        edit(tx, &made.sequence, |draft| {
+            draft.put_in_turn(&guests, Time::ZERO, onto, Way::Overwrite, false)
+        })?;
+        Ok(made)
+    }
+}
+
 /// `at`: how many of the kind are below them; `None`: all.
-fn add_tracks(
+pub(crate) fn add_tracks(
     tx: &mut Transaction<'_>,
     sequence: &PrimPath,
     kind: TrackKind,
@@ -257,7 +325,11 @@ fn add_tracks(
         last.then(|| tracks.iter().find(|t| t.kind != kind))
             .flatten()
     });
-    let mut index = next.and_then(|t| tx.stage().child_place(&t.path));
+    let mut index = next.and_then(|t| {
+        let stage = tx.stage();
+        let slowly = || stage.children(sequence).iter().position(|c| *c == t.path);
+        stage.child_place(&t.path).or_else(slowly)
+    });
     let mut out = Vec::new();
     for _ in 0..count.min(200) {
         let track = child(sequence, &free_name(tx, sequence, kind.as_str()))?;
@@ -463,6 +535,11 @@ pub struct PlaceParams {
     /// The part of the source; all of it when left out.
     pub source_in: Option<Time>,
     pub source_out: Option<Time>,
+    /// When it is to end in the sequence; as long as its part is when left out.
+    pub until: Option<Time>,
+    /// What gives way where `until`, `source_in` and `source_out` do not agree; without it
+    /// that is refused. (Measured with overwrite only.)
+    pub fit: Option<Fit>,
     /// Other sources that follow it, one behind the other.
     #[serde(default)]
     pub then: Vec<Part>,
@@ -476,6 +553,9 @@ pub struct PlaceParams {
     /// insert: tracks with their sync lock on move along.
     #[serde(default = "yes")]
     pub sync_lock: bool,
+    /// The sequence's in and out points have been used: they go.
+    #[serde(default)]
+    pub clear_marks: bool,
 }
 
 impl Command for PlaceClip {
@@ -500,11 +580,23 @@ impl Command for PlaceClip {
         if query::shows(tx.stage(), &p.source, &sequence) {
             return failed("the sequence would show itself".into());
         }
-        let (source_in, duration) = part_of(&source, p.source_in, p.source_out, STILL)?;
+        let own = (p.source_in, p.source_out);
+        let (at, source_in, duration, speed) = match p.until {
+            None => {
+                let (from, long) = part_of(&source, own.0, own.1, STILL)?;
+                (p.at, from, long, 100.0)
+            }
+            Some(until) => {
+                let there = (Some(p.at), Some(until));
+                let all = three_points(own, source.duration, there, p.at, p.fit)?;
+                (all.at, all.source_in, all.end - all.at, all.speed)
+            }
+        };
         let mut all = vec![Guest {
             source: p.source,
             source_in,
             duration,
+            speed,
             picture: source.picture,
             sound: source.sound,
         }];
@@ -517,8 +609,12 @@ impl Command for PlaceClip {
         }
         let onto = [p.video.as_ref(), p.audio.as_ref()];
         let clips = edit(tx, &track, |draft| {
-            draft.put_in_turn(&all, p.at, onto, p.mode, p.sync_lock)
+            draft.put_in_turn(&all, at, onto, p.mode, p.sync_lock)
         })?;
+        if p.clear_marks {
+            clear(tx, &sequence, "mark_in")?;
+            clear(tx, &sequence, "mark_out")?;
+        }
         Ok(Edited { clips, by: None })
     }
 }
@@ -588,6 +684,15 @@ pub enum End {
     Out,
 }
 
+impl From<End> for Edge {
+    fn from(end: End) -> Self {
+        match end {
+            End::In => Edge::In,
+            End::Out => Edge::Out,
+        }
+    }
+}
+
 #[derive(Deserialize, JsonSchema)]
 pub struct TrimEnd {
     pub clip: PrimPath,
@@ -619,11 +724,8 @@ impl Command for TrimClips {
         "Move where clips begin or end: a regular trim, a ripple edit or a rolling edit.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: TrimParams) -> Result<Edited, CommandError> {
-        let edge = |e: &TrimEnd| match e.edge {
-            End::In => Edge::In,
-            End::Out => Edge::Out,
-        };
-        let ends: Vec<_> = p.ends.iter().map(|e| (e.clip.clone(), edge(e))).collect();
+        let ends = p.ends.iter().map(|e| (e.clip.clone(), e.edge.into()));
+        let ends: Vec<(PrimPath, Edge)> = ends.collect();
         let clips: Vec<PrimPath> = ends.iter().map(|(c, _)| c.clone()).collect();
         let by = edit(tx, &first(&clips)?.clone(), |draft| {
             draft.trim(&ends, p.linked, p.by, p.mode, p.sync_lock)
@@ -952,6 +1054,7 @@ impl Command for NestClips {
                 at: start,
                 source_in: Time::ZERO,
                 duration: end - start,
+                speed: 100.0,
                 video: on(TrackKind::Video),
                 audio: on(TrackKind::Audio),
             };

@@ -262,6 +262,8 @@ impl Command for ApplyTrack {
                     ApplyEffectParams {
                         layers: vec![target],
                         match_name: "ADBE Corner Pin".into(),
+                        values: Default::default(),
+                        definition: None,
                         index: None,
                     },
                 )?

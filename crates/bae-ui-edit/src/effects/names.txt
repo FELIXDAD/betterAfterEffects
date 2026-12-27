@@ -1,0 +1,321 @@
+# Every effect and transition of Premiere 26, by the kind of it, its category and its name in both
+# languages (docs/spec/pr/effects-transitions.md): what the program does not have yet is listed gray.
+# V video effect, T video transition, A audio effect, B audio transition.
+V|Adjust|调整|ProcAmp|基本信号控制
+V|Adjust|调整|Lighting Effects|灯光效果
+V|Blur & Sharpen|模糊与锐化|Reduce Interlace Flicker|减少交错闪烁
+V|Blur & Sharpen|模糊与锐化|Compound Blur|复合模糊
+V|Blur & Sharpen|模糊与锐化|Directional Blur (Legacy)|定向模糊（旧版）
+V|Blur & Sharpen|模糊与锐化|Bokeh Blur|散景模糊
+V|Blur & Sharpen|模糊与锐化|Directional Blur|方向模糊
+V|Blur & Sharpen|模糊与锐化|Focus Blur|焦点模糊
+V|Blur & Sharpen|模糊与锐化|Channel Blur|通道模糊
+V|Blur & Sharpen|模糊与锐化|Unsharp Mask|钝化蒙版
+V|Blur & Sharpen|模糊与锐化|Sharpen|锐化
+V|Blur & Sharpen|模糊与锐化|Gaussian Blur|高斯模糊
+V|Blur & Sharpen|模糊与锐化|Gaussian Blur (Legacy)|高斯模糊（旧版）
+V|Blur & Sharpen|模糊与锐化|Camera Blur|摄像机模糊
+V|Color Correction|颜色校正|ASC CDL|ASC CDL
+V|Color Correction|颜色校正|Lumetri Color|Lumetri 颜色
+V|Color Correction|颜色校正|Vignette|晕影
+V|Color Correction|颜色校正|Tint|色调
+V|Color Correction|颜色校正|Video Limiter|视频限幅器
+V|Color Correction|颜色校正|Brightness & Contrast|亮度和对比度
+V|Color Correction|颜色校正|Color Space Transform|色彩空间变换
+V|Distort|扭曲|Warp Stabilizer|变形稳定器
+V|Distort|扭曲|Magnify (Legacy)|放大（旧版）
+V|Distort|扭曲|Twirl|旋转扭曲
+V|Distort|扭曲|Rolling Shutter Repair|果冻效应修复
+V|Distort|扭曲|Wave Warp|波形变形
+V|Distort|扭曲|Turbulent Displace|湍流置换
+V|Distort|扭曲|Spherize|球面化
+V|Distort|扭曲|Corner Pin|边角定位
+V|Distort|扭曲|Mirror|镜像
+V|Generate|生成|4-Color Gradient|四色渐变
+V|Generate|生成|Gradient|渐变
+V|Generate|生成|Ramp|渐变
+V|Generate|生成|Lens Flare|镜头光晕
+V|Generate|生成|Lightning|闪光
+V|Generate|生成|Advanced Lightning|高级闪电
+V|Image Control|图像控制|Invert|反转
+V|Image Control|图像控制|Rounded Crop|圆角裁切
+V|Image Control|图像控制|Channel Mix|通道混合
+V|Image Control|图像控制|Black & White|黑白
+V|Immersive Video|沉浸式视频|VR Fractal Noise|VR 分形杂色
+V|Immersive Video|沉浸式视频|VR Glow|VR 发光
+V|Immersive Video|沉浸式视频|VR Plane to Sphere|VR 平面到球面
+V|Immersive Video|沉浸式视频|VR Projection|VR 投影
+V|Immersive Video|沉浸式视频|VR Digital Glitch|VR 数字故障
+V|Immersive Video|沉浸式视频|VR Rotate Sphere|VR 旋转球面
+V|Immersive Video|沉浸式视频|VR Blur|VR 模糊
+V|Immersive Video|沉浸式视频|VR Chromatic Aberrations|VR 色差
+V|Immersive Video|沉浸式视频|VR Sharpen|VR 锐化
+V|Immersive Video|沉浸式视频|VR De-Noise|VR 降噪
+V|Immersive Video|沉浸式视频|VR Color Gradients|VR 颜色渐变
+V|Keying|键控|Alpha Adjust|Alpha 调整
+V|Keying|键控|Luma Key|亮度键
+V|Keying|键控|Logo Cutout|徽标剪切
+V|Keying|键控|Ultra Key|极致键
+V|Keying|键控|Track Matte Key|轨道遮罩键
+V|Keying|键控|Color Key|颜色键
+V|Lights & Glows|光线与发光|RGB Split|RGB 分离
+V|Lights & Glows|光线与发光|Wonder Glow|仙境光晕
+V|Lights & Glows|光线与发光|Volumetric Rays|体积光
+V|Lights & Glows|光线与发光|Glint|微光
+V|Lights & Glows|光线与发光|Echo Glow|残影光
+V|Lights & Glows|光线与发光|Light Leaks|漏光
+V|Lights & Glows|光线与发光|Edge Glow|边缘光
+V|Noise & Grain|杂色与颗粒|Noise|杂色
+V|Noise & Grain|杂色与颗粒|Noise (Legacy)|杂色（旧版）
+V|Perspective|透视|Basic 3D|基本 3D
+V|Perspective|透视|Drop Shadow|投影
+V|Perspective|透视|Long Shadow|长阴影
+V|Stylize|风格化|Alpha Glow|Alpha 发光
+V|Stylize|风格化|Replicate|复制
+V|Stylize|风格化|Color Emboss|彩色浮雕
+V|Stylize|风格化|Find Edges|查找边缘
+V|Stylize|风格化|Roughen Edges|毛边
+V|Stylize|风格化|Brush Strokes|画笔描边
+V|Stylize|风格化|Posterize|色调分离
+V|Stylize|风格化|Strobe Light|闪光灯
+V|Stylize|风格化|Mosaic|马赛克
+V|Stylize|风格化|Mosaic (Legacy)|马赛克（旧版）
+V|Time|时间|Pixel Motion Blur|像素运动模糊
+V|Time|时间|Posterize Time|抽帧
+V|Time|时间|Timewarp|时间扭曲
+V|Time|时间|Echo|残影
+V|Transform|变换|3D Rotate|3D 旋转
+V|Transform|变换|Offset|偏移
+V|Transform|变换|Transform|变换
+V|Transform|变换|Grow|扩张
+V|Transform|变换|Wiggle|摆动
+V|Transform|变换|Spin|旋转
+V|Transform|变换|Camera Shake|相机抖动
+V|Transform|变换|Move|移动
+V|Transform|变换|Shrink|缩小
+V|Transform|变换|Edge Feather|羽化边缘
+V|Transform|变换|Auto Reframe|自动重新构图
+V|Transform|变换|Crop|裁剪
+V|Transform|变换|Spacer|间隔片段
+V|Transition|过渡|Block Dissolve|块溶解
+V|Transition|过渡|Gradient Wipe|渐变擦除
+V|Transition|过渡|Linear Wipe (Legacy)|线性擦除（旧版）
+V|Utility|实用程序|Cineon Converter|Cineon 转换器
+V|Utility|实用程序|SDR Conform|SDR 遵从情况
+V|Utility|实用程序|Clone|仿制
+V|Utility|实用程序|Stroke|描边
+V|Utility|实用程序|Simple Text|简单文本
+V|Utility|实用程序|Auto Align|自动对齐
+V|Video|视频|Shape|形状
+V|Video|视频|Text|文本
+T|Animation|动画|Block Motion|块状运动
+T|Animation|动画|Spring Motion|弹簧运动
+T|Animation|动画|Pop Motion|弹跳运动
+T|Animation|动画|Fold Motion|折叠运动
+T|Animation|动画|Spin Motion|旋转运动
+T|Animation|动画|Pull Motion|牵引运动
+T|Animation|动画|Flip Motion|翻转运动
+T|Animation|动画|Travel Motion|行进运动
+T|Dissolve|溶解|Morph Cut|MorphCut
+T|Dissolve|溶解|Cross Dissolve|交叉溶解
+T|Dissolve|溶解|Cross Dissolve (Legacy)|交叉溶解（旧版）
+T|Dissolve|溶解|Luma Fade|亮度淡化
+T|Dissolve|溶解|Burn Alpha|加深 Alpha
+T|Dissolve|溶解|Additive Dissolve|叠加溶解
+T|Dissolve|溶解|Non-Additive Dissolve|无叠加溶解
+T|Dissolve|溶解|Blur Dissolve|模糊溶解
+T|Dissolve|溶解|Dip to White|渐隐为白色
+T|Dissolve|溶解|Dip to White (Legacy)|渐隐为白色（旧版）
+T|Dissolve|溶解|Dip to Color|渐隐为颜色
+T|Dissolve|溶解|Dip to Black|渐隐为黑色
+T|Dissolve|溶解|Dip to Black (Legacy)|渐隐为黑色（旧版）
+T|Dissolve|溶解|Film Dissolve|胶片溶解
+T|Dissolve|溶解|Mosaic|马赛克
+T|Grunge & Distort|脏旧与扭曲|VHS Damage|VHS 损坏
+T|Grunge & Distort|脏旧与扭曲|Kaleidoscope|万花筒
+T|Grunge & Distort|脏旧与扭曲|Earthquake|地震
+T|Grunge & Distort|脏旧与扭曲|Grunge|垃圾摇滚
+T|Grunge & Distort|脏旧与扭曲|Liquid Distortion|液态扭曲
+T|Grunge & Distort|脏旧与扭曲|Chaos|混乱
+T|Grunge & Distort|脏旧与扭曲|Glass|玻璃
+T|Grunge & Distort|脏旧与扭曲|TV Power|电视电源
+T|Grunge & Distort|脏旧与扭曲|Glitch|花屏
+T|Grunge & Distort|脏旧与扭曲|Flicker|闪烁
+T|Immersive Video|沉浸式视频|VR Iris Wipe|VR 光圈擦除
+T|Immersive Video|沉浸式视频|VR Light Rays|VR 光线
+T|Immersive Video|沉浸式视频|VR Gradient Wipe|VR 渐变擦除
+T|Immersive Video|沉浸式视频|VR Light Leaks|VR 漏光
+T|Immersive Video|沉浸式视频|VR Spherical Blur|VR 球形模糊
+T|Immersive Video|沉浸式视频|VR Chroma Leaks|VR 色度泄漏
+T|Immersive Video|沉浸式视频|VR Random Blocks|VR 随机块
+T|Immersive Video|沉浸式视频|VR Mobius Zoom|VR 默比乌斯缩放
+T|Lights & Blurs|光线与模糊|Flash|Flash
+T|Lights & Blurs|光线与模糊|Cross Zoom|交叉缩放
+T|Lights & Blurs|光线与模糊|Flare|光晕
+T|Lights & Blurs|光线与模糊|Light Sweep|光线扫描
+T|Lights & Blurs|光线与模糊|Burn Chroma|加深色度
+T|Lights & Blurs|光线与模糊|Glow|发光
+T|Lights & Blurs|光线与模糊|Ray|射线
+T|Lights & Blurs|光线与模糊|Radial Blur|径向模糊
+T|Lights & Blurs|光线与模糊|Directional Blur|方向模糊
+T|Lights & Blurs|光线与模糊|Solarize|曝光过度
+T|Lights & Blurs|光线与模糊|Stripe|条纹
+T|Lights & Blurs|光线与模糊|Light Leak|漏光
+T|Lights & Blurs|光线与模糊|Phosphor|磷光体
+T|Lights & Blurs|光线与模糊|Zoom Blur|缩放模糊
+T|Lights & Blurs|光线与模糊|Chroma Leak|色度泄漏
+T|Lights & Blurs|光线与模糊|Lens Blur|镜头模糊
+T|Slide|滑动|3D Roll|3D 卷
+T|Slide|滑动|Stretch|伸展
+T|Slide|滑动|Whip|急摇
+T|Slide|滑动|Whip (Legacy)|急摇（旧版）
+T|Slide|滑动|Split|拆分
+T|Slide|滑动|Split (Legacy)|拆分（旧版）
+T|Slide|滑动|Push|推
+T|Slide|滑动|Slide|滑动
+T|Slide|滑动|Roll|滚动
+T|Slide|滑动|Film Roll|胶卷
+T|Slide|滑动|Center Split|中心拆分
+T|Smart Tools|智能工具|Shape Flow|形状流动
+T|Smart Tools|智能工具|Motion Camera|运动相机
+T|Smart Tools|智能工具|Motion Tween|运动补间
+T|Text|文本|Typewriter|打字机
+T|Text|文本|Text Animator|文本动画制作器
+T|Transformers|变换|3D Spinback|3D 回旋
+T|Transformers|变换|3D Spin|3D 旋转
+T|Transformers|变换|Slice|切片
+T|Transformers|变换|Frame|帧
+T|Transformers|变换|Wave|波形
+T|Transformers|变换|Louver|百叶窗
+T|Transformers|变换|Mirror|镜像
+T|Transformers|变换|Page Peel|页面剥落
+T|Wipe|划出|Radial Wipe|径向擦除
+T|Wipe|划出|Radial Wipe (Legacy)|径向擦除（旧版）
+T|Wipe|划出|Stretch Wipe|拉伸擦除
+T|Wipe|划出|Clock Wipe|时钟式擦除
+T|Wipe|划出|Clock Wipe (Legacy)|时钟擦除（旧版）
+T|Wipe|划出|Star Wipe|星形擦除
+T|Wipe|划出|Soft Wipe|柔和擦除
+T|Wipe|划出|Linear Wipe|线性擦除
+T|Wipe|划出|Neon Wipe|霓虹灯擦除
+T|Wipe|划出|Panel Wipe|面板擦除
+T|Wipe|划出|Plateau Wipe|高原式擦除
+T|Wipe|划出|Barn Doors|双侧平推门
+T|Wipe|划出|Inset|插入
+V|Obsolete|过时|RGB Difference Key|RGB 差值键
+V|Obsolete|过时|Median (Legacy)|中间值（旧版）
+V|Obsolete|过时|Write-on|写入
+V|Obsolete|过时|Clip Name|剪辑名称
+V|Obsolete|过时|Cell Pattern|单元格图案
+V|Obsolete|过时|Eyedropper Fill|吸管填充
+V|Obsolete|过时|Solid Composite|固态层合成
+V|Obsolete|过时|Image Matte Key|图像遮罩键
+V|Obsolete|过时|Circle|圆形
+V|Obsolete|过时|Compound Blur|复合模糊
+V|Obsolete|过时|Compound Arithmetic|复合运算
+V|Obsolete|过时|Difference Matte|差值遮罩
+V|Obsolete|过时|Radial Shadow|径向阴影
+V|Obsolete|过时|Fast Blur|快速模糊
+V|Obsolete|过时|Bevel Alpha|斜面 Alpha
+V|Obsolete|过时|Timecode|时间码
+V|Obsolete|过时|Checkerboard|棋盘
+V|Obsolete|过时|Ellipse|椭圆
+V|Obsolete|过时|Paint Bucket|油漆桶
+V|Obsolete|过时|Emboss|浮雕
+V|Obsolete|过时|Blend|混合
+V|Obsolete|过时|Venetian Blinds|百叶窗
+V|Obsolete|过时|Remove Matte|移除遮罩
+V|Obsolete|过时|Arithmetic|算术
+V|Obsolete|过时|Texturize|纹理化
+V|Obsolete|过时|Grid|网格
+V|Obsolete|过时|Chroma Key|色度键
+V|Obsolete|过时|Dust & Scratches|蒙尘与划痕
+V|Obsolete|过时|Blue Screen Key|蓝屏键
+V|Obsolete|过时|Calculations|计算
+V|Obsolete|过时|Bevel Edges|边缘斜面
+V|Obsolete|过时|Channel Blur|通道模糊
+V|Obsolete|过时|Non Red Key|非红色键
+V|Obsolete|过时|Page Peel (Obsolete)|页面剥落（过时）
+V|Obsolete|过时|Noise Alpha|杂色 Alpha
+V|Obsolete|过时|Noise HLS Auto|杂色 HLS 自动
+V|Obsolete|过时|Noise HLS|杂色 HLS
+V|Obsolete|过时|Set Matte|设置遮罩
+V|Obsolete|过时|Threshold|阈值
+T|3D Motion|3D 运动|Cube Spin|立方体旋转
+T|3D Motion|3D 运动|Flip Over|翻转
+T|Iris|光圈|Iris Box|盒形划像
+T|Iris|光圈|Iris Cross|交叉划像
+T|Iris|光圈|Iris Diamond|菱形划像
+T|Iris|光圈|Iris Round|圆划像
+T|Page Peel|页面剥落|Page Turn|翻页
+T|Slide|滑动|Band Slide|带状滑动
+T|Wipe|擦除|Band Wipe|带状擦除
+T|Wipe|擦除|Checker Wipe|棋盘擦除
+T|Wipe|擦除|CheckerBoard|棋盘
+T|Wipe|擦除|Paint Splatter|油漆飞溅
+T|Wipe|擦除|Pinwheel|风车
+T|Wipe|擦除|Random Blocks|随机块
+T|Wipe|擦除|Random Wipe|随机擦除
+T|Wipe|擦除|Spiral Boxes|螺旋框
+T|Wipe|擦除|Venetian Blinds|百叶窗
+T|Wipe|擦除|Wedge Wipe|楔形擦除
+T|Wipe|擦除|Wipe|擦除
+T|Wipe|擦除|Zig-Zag Blocks|水波块
+T|Zoom|缩放|Cross Zoom (Legacy)|交叉缩放（旧版）
+A|Amplitude and Compression|振幅与压缩|Amplify|增幅
+A|Amplitude and Compression|振幅与压缩|Channel Mixer|通道混合器
+A|Amplitude and Compression|振幅与压缩|Channel Volume|通道音量
+A|Amplitude and Compression|振幅与压缩|DeEsser|消除齿音
+A|Amplitude and Compression|振幅与压缩|Dynamics|动态
+A|Amplitude and Compression|振幅与压缩|Dynamics Processing|动态处理
+A|Amplitude and Compression|振幅与压缩|Hard Limiter|强制限幅
+A|Amplitude and Compression|振幅与压缩|Multiband Compressor|多频段压缩器
+A|Amplitude and Compression|振幅与压缩|Single-band Compressor|单频段压缩器
+A|Amplitude and Compression|振幅与压缩|Tube-modeled Compressor|电子管建模压缩器
+A|Delay and Echo|延迟与回声|Analog Delay|模拟延迟
+A|Delay and Echo|延迟与回声|Delay|延迟
+A|Delay and Echo|延迟与回声|Multitap Delay|多功能延迟
+A|Filter and EQ|滤波器和 EQ|Bandpass|带通
+A|Filter and EQ|滤波器和 EQ|Bass|低音
+A|Filter and EQ|滤波器和 EQ|FFT Filter|FFT 滤波器
+A|Filter and EQ|滤波器和 EQ|Graphic Equalizer|图形均衡器
+A|Filter and EQ|滤波器和 EQ|Highpass|高通
+A|Filter and EQ|滤波器和 EQ|Lowpass|低通
+A|Filter and EQ|滤波器和 EQ|Notch Filter|陷波滤波器
+A|Filter and EQ|滤波器和 EQ|Parametric Equalizer|参数均衡器
+A|Filter and EQ|滤波器和 EQ|Scientific Filter|科学滤波器
+A|Filter and EQ|滤波器和 EQ|Simple Notch Filter|简单的陷波滤波器
+A|Filter and EQ|滤波器和 EQ|Simple Parametric EQ|简单的参数均衡
+A|Filter and EQ|滤波器和 EQ|Treble|高音
+A|Modulation|调制|Chorus/Flanger|和声/镶边
+A|Modulation|调制|Flanger|镶边
+A|Modulation|调制|Phaser|移相器
+A|Noise Reduction/Restoration|降噪/恢复|Adaptive Noise Reduction|自适应降噪
+A|Noise Reduction/Restoration|降噪/恢复|Automatic Click Remover|自动咔嗒声移除
+A|Noise Reduction/Restoration|降噪/恢复|DeHummer|消除嗡嗡声
+A|Noise Reduction/Restoration|降噪/恢复|DeNoise|降噪
+A|Noise Reduction/Restoration|降噪/恢复|DeReverb|减少混响
+A|Noise Reduction/Restoration|降噪/恢复|Enhance Speech|增强语音
+A|Reverb|混响|Convolution Reverb|卷积混响
+A|Reverb|混响|Studio Reverb|室内混响
+A|Reverb|混响|Surround Reverb|环绕声混响
+A|Special|特殊|Distortion|扭曲
+A|Special|特殊|Guitar Suite|吉他套件
+A|Special|特殊|Loudness Meter|响度计
+A|Special|特殊|Loudness Radar|响度探测计
+A|Special|特殊|Mastering|母带处理
+A|Special|特殊|Vocal Enhancer|人声增强器
+A|Stereo Imagery|立体声图像|Stereo Expander|立体声扩展器
+A|Time and Pitch|时间与变调|Pitch Shifter|音高换档器
+A|||Balance|平衡
+A|||Fill Left with Right|用右侧填充左侧
+A|||Fill Right with Left|用左侧填充右侧
+A|||Invert|反相
+A|||Mute|静音
+A|||Swap Channels|互换通道
+A|||Volume|音量
+A|||Binauralizer - Ambisonics|双耳均衡器 - 环境立体声
+A|||Panner - Ambisonics|环绕声控制器 - 环境立体声
+B|Crossfade|交叉淡化|Constant Power|恒定功率
+B|Crossfade|交叉淡化|Constant Gain|恒定增益
+B|Crossfade|交叉淡化|Exponential Fade|指数淡化

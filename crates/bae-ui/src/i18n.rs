@@ -191,6 +191,7 @@ const ZH: &[(&str, &str)] = &[
     ("Revert", "恢复"),
     ("Reveal Project", "显示项目"),
     ("Switch Workspace", "切换工作区"),
+    ("Show", "显示"),
     ("Open Panel", "打开面板"),
     ("BAE Help", "BAE 帮助"),
     ("History", "历史记录"),

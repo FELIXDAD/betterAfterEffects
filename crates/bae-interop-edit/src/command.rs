@@ -6,7 +6,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::SystemTime;
 
 use bae_interop_ae::{EffectLookup, Effects, ImportOptions, ImportPlan, ImportReport};
-use bae_model::{Command, CommandError, CommandRegistry, Op, Stage, Transaction};
+use bae_model::{
+    AuthorId, Command, CommandError, CommandRegistry, ModelError, Op, PrimPath, Stage, Transaction,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -15,7 +17,7 @@ use crate::{Choice, Error, Make, to_comps, to_sequences};
 
 /// Registers `timeline.import`; `effects` finds BAE's effect definitions.
 pub fn register_commands(r: &mut CommandRegistry, effects: Effects) -> Result<(), CommandError> {
-    // Covers in part: `pr:PR-XCH-006`: what BAE has nothing for is named, its data is not kept yet; not opened as a project
+    // Covers in part: `pr:PR-XCH-006`: what BAE has nothing for is named, not written back yet
     r.register(ImportTimeline { effects })
 }
 
@@ -150,6 +152,38 @@ fn plan_with(
         .map_err(|e| Error::Format(e.to_string()))?;
     made.report.timeline = true;
     Ok(made)
+}
+
+/// Opens a Premiere project (or another file [`crate::read`] knows) as `stage`, a new
+/// project: its bins at the root, its sequences with their tracks and clips. What could not
+/// be read is in the report.
+pub fn open_into(
+    file: &Path,
+    stage: &mut Stage,
+    effects: EffectLookup<'_>,
+) -> Result<ImportReport, Error> {
+    let timeline = read_once(file)?;
+    let choice = Choice {
+        make: Make::Sequences,
+        ..Choice::default()
+    };
+    let options = ImportOptions {
+        at_root: true,
+        ..ImportOptions::default()
+    };
+    let made = plan_with(&timeline, file, &choice, stage, effects, &options)?;
+    let root = PrimPath::root();
+    let written = stage.transact(&AuthorId::system(), "Open Project", |tx| {
+        for tree in made.tree.children {
+            let path = root.child(&tree.name)?;
+            let index = None;
+            tx.apply(Op::RestorePrim { path, tree, index })?;
+        }
+        Ok::<(), ModelError>(())
+    });
+    written.map_err(|e| Error::Format(e.to_string()))?;
+    stage.clear_undo();
+    Ok(made.report)
 }
 
 /// The report of an import, worked out without the open project (off the UI

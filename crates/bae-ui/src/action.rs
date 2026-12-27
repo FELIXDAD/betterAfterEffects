@@ -110,7 +110,8 @@ pub trait ActionHandler: Send + Sync + 'static {
     /// Action ids this handler claims (e.g. `motion.play`).
     fn actions(&self) -> Vec<String>;
 
-    /// Workspace of the module (it wins conflicts while that workspace is active).
+    /// Whose handler it is ([`crate::Craft`]'s id): it is asked only in that craft's
+    /// workspaces, before the ones that are nobody's.
     fn workspace(&self) -> Option<&str> {
         None
     }
@@ -139,6 +140,7 @@ pub(crate) const SHELL_ACTIONS: &[(&str, &str)] = &[
     (ids::REVERT, "Revert"),
     (ids::REVEAL_PROJECT, "Reveal Project"),
     (ids::SWITCH_WORKSPACE, "Switch Workspace"),
+    (ids::SHOW, "Show"),
     (ids::RESET_WORKSPACE, "Reset to Saved Layout"),
     (ids::SAVE_WORKSPACE, "Save Changes to this Workspace"),
     (ids::NEW_WORKSPACE, "Save as New Workspace..."),

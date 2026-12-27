@@ -546,6 +546,9 @@ pub struct TabInfo {
     pub locked: Option<bool>,
     /// Viewers (Composition, Layer, Footage, Timeline) always show the close button.
     pub viewer: bool,
+    /// The close button always shows, as a viewer's; the panel does not take what the window
+    /// becomes larger by.
+    pub closes: bool,
     /// The hamburger offers a Close Other Panels submenu; tab context menus keep the group command.
     pub close_submenu: bool,
     /// The smallest content area (below the tabs) that shows the panel
@@ -554,6 +557,9 @@ pub struct TabInfo {
     /// In a stack, the panel is as tall as its contents (AE's Properties);
     /// the other expanded panels share what is left.
     pub fit_height: bool,
+    /// Alone in its frame it has no tab: only a grip above it (Premiere's Tools and Audio
+    /// Meters).
+    pub bare: bool,
     /// Colors of the collaborators who have this panel's comp open (a
     /// shared project): dots in the tab's upper right corner.
     pub marks: Vec<Color32>,
@@ -594,6 +600,16 @@ impl TabInfo {
         self
     }
 
+    pub fn closes(mut self) -> Self {
+        self.closes = true;
+        self
+    }
+
+    /// Whether there is always room for the close button.
+    fn close_slot(&self) -> bool {
+        self.viewer || self.closes || self.locked.is_some()
+    }
+
     pub fn locked(mut self, locked: bool) -> Self {
         self.locked = Some(locked);
         self
@@ -611,6 +627,11 @@ impl TabInfo {
 
     pub fn fit_height(mut self) -> Self {
         self.fit_height = true;
+        self
+    }
+
+    pub fn bare(mut self) -> Self {
+        self.bare = true;
         self
     }
 }
@@ -801,6 +822,8 @@ enum Action {
 
 /// Geometry constants measured from AE 2026.
 mod geom {
+    /// Above a panel without a tab.
+    pub const BARE_TOP: f32 = 8.0;
     /// Left padding before the first tab element.
     pub const TAB_PAD: f32 = 12.0;
     /// Gap between two tabs (right pad of one + left pad of the next).
@@ -1600,7 +1623,10 @@ impl Dock {
             for (i, panel) in frame.tabs.iter().enumerate() {
                 FrameTab::append_panel(&mut tabs, i, panel, host);
             }
-            let content = self.tab_bar(ui, rect, frame, &tabs, host);
+            let content = match &tabs[..] {
+                [only] if only.info.bare => self.bare_top(ui, rect, frame, only, host),
+                _ => self.tab_bar(ui, rect, frame, &tabs, host),
+            };
             if let Some(panel) = frame.active_panel() {
                 panel_contents(ui, content, panel, host);
             }
@@ -1614,6 +1640,37 @@ impl Dock {
                 StrokeKind::Inside,
             );
         }
+    }
+
+    /// What a panel without a tab has above it ([`TabInfo::bare`]): a strip to drag it by, with
+    /// the menu of its tab; returns the content rect below it.
+    fn bare_top(
+        &mut self,
+        ui: &Ui,
+        rect: Rect,
+        frame: &Frame,
+        tab: &FrameTab,
+        host: &mut impl PanelHost,
+    ) -> Rect {
+        let (grip, content) = rect.split_top_bottom_at_y(rect.top() + geom::BARE_TOP);
+        let id = self.id.with(("tab", &frame.tabs[tab.panel_index]));
+        let resp = ui
+            .interact(grip, id, Sense::click_and_drag())
+            .labeled(egui::WidgetType::SelectableLabel, tab.info.spoken());
+        if resp.drag_started() {
+            let title = tab.info.title.clone();
+            self.start_drag(ui, Dragged::Group(frame.id), frame.id, title);
+        }
+        if resp.hovered() || resp.dragged() {
+            let center = grip.center();
+            for i in -2..=2 {
+                let at = center + vec2(4.0 * i as f32, 0.0);
+                ui.painter().circle_filled(at, 1.0, color::TAB_INACTIVE);
+            }
+        }
+        self.panel_menu(&resp, frame, tab.panel_index, host, true);
+        self.store_tab_rects(ui, frame.id, Vec::new());
+        content
     }
 
     /// Draws the tab row; returns the content rect below it.
@@ -1639,9 +1696,7 @@ impl Dock {
         // AE starts the first tab 13 pt in, 3 pt less while another tab is
         // the active one, unless it keeps a × slot (viewers, lockable
         // panels): that stays put (AE 26).
-        let slot = tabs
-            .first()
-            .is_some_and(|t| t.info.viewer || t.info.locked.is_some());
+        let slot = tabs.first().is_some_and(|t| t.info.close_slot());
         let mut x = bar.left()
             + if active_index == 0 || slot {
                 13.0
@@ -1664,7 +1719,7 @@ impl Dock {
                 let mut w = 0.0;
                 // AE keeps a × slot only on viewers and lockable panels; the
                 // others show their × in the padding on hover.
-                if info.viewer || info.locked.is_some() {
+                if info.close_slot() {
                     w += geom::CLOSE_W + geom::CLOSE_GAP;
                 }
                 if info.label.is_some() {
@@ -1700,7 +1755,7 @@ impl Dock {
             let active = i == active_index;
             // AE: viewers and lockable panels (Effect Controls) keep their ×
             // on the active tab too.
-            let pinned_close = info.viewer || info.locked.is_some();
+            let pinned_close = info.close_slot();
             let close_slot = pinned_close;
             let galley = if title_w + 0.5 < titles[i] {
                 // Shortened with an ellipsis; the full title is in the » menu.

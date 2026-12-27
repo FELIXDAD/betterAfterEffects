@@ -32,10 +32,10 @@ mod common;
 mod comp_effects;
 mod content_aware_fill;
 mod context_menu;
+mod craft;
 mod data_layers;
 pub mod demo;
 pub mod dialogs;
-pub mod disk_frames;
 mod display_color;
 pub mod effects;
 mod effects_in_use;
@@ -85,15 +85,13 @@ pub mod script_services;
 pub mod scripts;
 mod scriptui;
 pub mod session;
+mod shell_part;
 pub use remote_drag::DragSample;
 mod source_view_menu;
 mod text_outlines;
 mod timeline;
 pub mod tools;
 mod tracker;
-#[cfg(windows)]
-pub use tracker::prepare_distribution;
-pub use tracker::project_opened as end_tracking;
 mod viewer;
 mod vr_editor;
 pub mod why;
@@ -102,22 +100,19 @@ mod workspaces;
 use bae_app::{AppBuilder, AppModule};
 use bae_ui::{ActionHandler, ActionInfo, KeymapBindings, MenuItemSpec, PanelKind};
 
-pub use ae_panels::character::installed_fonts_changed;
 pub(crate) use bae_ui::drag as drag_feedback;
 pub use bae_ui_panels::dates;
+pub use bae_ui_panels::effects::ae_effect_lookup;
 use bae_ui_panels::{columns as panel_columns, footage_status, media_library};
-pub use dialogs::ae_import::{ae_effect_lookup, text as ae_import_text};
 pub use dialogs::{MotionDialogs, SharedDialogs};
-pub use display_color::{ExtendedDisplay, set_extended_display};
 pub use gpu_preview::{PreviewEffects, PreviewSources};
-pub use import::auto_reload::check_opened as check_opened_footage;
 pub use panels::{EffectControlsPanel, PreviewPanel, PropertiesPanel};
 pub use project::ProjectPanel;
 pub use render_queue::{RenderQueuePanel, SharedRenderQueue};
 pub use session::{Session, SharedSession};
 pub use timeline::TimelinePanel;
 pub use tools::{SharedTools, Tool};
-pub use viewer::{CompositionViewer, request_smart_zoom};
+pub use viewer::CompositionViewer;
 
 /// The localized name of attribute `attr` of `path` as the Timeline shows it
 /// ("Position", an effect's parameter name): for notices about an edit.
@@ -208,6 +203,7 @@ impl AppModule for MotionUiModule {
         }
         bae_ui::i18n::register(tools::ZH);
         bae_ui::i18n::register(catalog::menu_zh());
+        catalog::register_mnemonics();
         bae_ui::i18n::register(ae_panels::ZH);
         bae_ui::i18n::register(ae_shells::ZH);
         // The Character panel's font list, scanned before it is first opened.
@@ -247,6 +243,15 @@ impl AppModule for MotionUiModule {
             .resource::<SharedSession>()
             .expect("motion session")
             .clone();
+        let _ = app.register_arc::<dyn bae_ui::Craft>(bae_ui::workspace::MOTION, session.craft());
+        let _ = app.register_arc::<dyn bae_ui::shell_part::ShellPart>(
+            bae_ui::workspace::MOTION,
+            session.shell_part(),
+        );
+        let _ = app.register_arc::<dyn bae_ui_artwork::TakesArtwork>(
+            bae_ui::workspace::MOTION,
+            session.takes_artwork(),
+        );
         // Weak: `script.run` keeps it, and the session owns the audio output.
         app.insert_resource::<std::sync::Arc<dyn bae_script::ScriptView>>(std::sync::Arc::new(
             session.downgrade(),
@@ -407,6 +412,7 @@ impl AppModule for MotionUiModule {
         // AE's shortcuts for the AE commands other modules handle (registered in
         // their `build`): bound now that every handler is known.
         let handled = bae_ui::menu::handled_actions(
+            menus::WORKSPACE,
             &app.registry::<dyn ActionHandler>().snapshot(),
             &app.registry::<ActionInfo>().snapshot(),
             &app.registry::<PanelKind>().snapshot(),

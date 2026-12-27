@@ -4,7 +4,7 @@
 //!   The bundle has the app icon (`assets/icons/app/bae.icns`) and declares the `.bae`
 //!   (project folder, shown as one document) and `.baez` (packed project) document types.
 //! - Windows: `BAE-<version>-<arch>-windows/` and a zip of its contents. `bae.exe` must carry
-//!   the app icon and version information (linked in by `apps/bae/build.rs`).
+//!   the app icon and version information (linked in by `apps/windows_resources.rs`).
 //!
 //! Sizes are compared with the `app-bundle` and `installer` budgets; they fail the task only
 //! once those budgets are marked `enforced` in `tools/size-budget/budget.toml`.
@@ -22,14 +22,13 @@ use zip::{CompressionMethod, DateTime, System, ZipWriter};
 use crate::dmg;
 use crate::icon;
 use crate::size::Budgets;
-use crate::util::{
-    self, AEX_RUNNER_BIN, APP_BIN, APP_PACKAGE, BuildArgs, Target, Verdict, Workspace,
-};
+use crate::util::{self, AEX_RUNNER_BIN, APPS, App, BuildArgs, Target, Verdict, Workspace};
 
 const USAGE: &str = "\
-Usage: cargo xtask dist [--target <triple>] [--no-build]
+Usage: cargo xtask dist [--app bae|bai|bpr] [--target <triple>] [--no-build]
 
-Builds `bae` in release mode and packages it into <target-dir>/dist/:
+Builds `bae` (or the pack named, as a program of its own) in release mode and packages it
+into <target-dir>/dist/:
   macOS    BAE.app (ad-hoc signed, not notarized) and BAE-<version>-<arch>-macos.dmg
   Windows  BAE-<version>-<arch>-windows.zip (bae.exe, LICENSE, README.md)
 Both include ThirdPartyNotices/ (licenses of bundled third-party assets).
@@ -69,13 +68,11 @@ fn copy_third_party_notices(ws: &Workspace, dest: &Path) -> Result<()> {
     Ok(())
 }
 
-const BUNDLE_ID: &str = "io.github.felixdad.bae";
-const BUNDLE_NAME: &str = "BAE";
+/// The bundle IDs are this and the program's.
+const BUNDLE_IDS: &str = "io.github.felixdad";
 /// The disk image's link to `/Applications`.
 const APPLICATIONS: &str = "Applications";
 const MIN_MACOS: &str = "12.0";
-/// `Contents/Resources/<ICON_NAME>.icns` (`CFBundleIconFile`).
-const ICON_NAME: &str = "bae";
 /// Uniform type identifiers the bundle exports for its documents.
 /// A `.bae` folder, what earlier versions saved.
 const PROJECT_UTI: &str = "io.github.felixdad.bae.project";
@@ -84,11 +81,21 @@ const PROJECT_UTI: &str = "io.github.felixdad.bae.project";
 const PROJECT_FILE_UTI: &str = "io.github.felixdad.bae.project-file";
 const PACKAGE_UTI: &str = "io.github.felixdad.bae.package";
 
+/// The type of the files `app` makes.
+fn file_uti(app: &App) -> String {
+    format!("{BUNDLE_IDS}.{}.project-file", app.id)
+}
+
 pub fn run(args: Vec<String>) -> Result<()> {
     let mut build = BuildArgs::default();
+    let mut program = &APPS[0];
     let mut it = args.into_iter();
     while let Some(arg) = it.next() {
         if build.accept(&arg, &mut it)? {
+            continue;
+        }
+        if arg == "--app" {
+            program = App::find(&it.next().context("--app needs a program")?)?;
             continue;
         }
         if arg == "-h" || arg == "--help" {
@@ -111,12 +118,12 @@ pub fn run(args: Vec<String>) -> Result<()> {
         // Without the ad-hoc signature the bundle is reported as "damaged" once downloaded.
         bail!("packaging BAE.app needs `codesign`, so it has to run on macOS");
     }
-    let version = ws.package(APP_PACKAGE)?.version.clone();
+    let version = ws.package(program.id)?.version.clone();
 
     if !build.no_build {
-        ws.build_release_app(&target)?;
+        ws.build_release(&target, program.id)?;
     }
-    let binary = ws.existing_release_binary(&target)?;
+    let binary = ws.existing_release_binary_named(&target, program.id)?;
     let runner = ws.existing_release_binary_named(&target, AEX_RUNNER_BIN)?;
     let binaries = Binaries {
         app: &binary,
@@ -128,10 +135,10 @@ pub fn run(args: Vec<String>) -> Result<()> {
     let dist = ws.target_directory.join("dist");
     fs::create_dir_all(&dist).with_context(|| format!("failed to create {}", dist.display()))?;
     let (unpacked, archive) = if target.is_macos() {
-        let name = format!("{BUNDLE_NAME}-{version}-{}-macos", target.arch());
+        let name = format!("{}-{version}-{}-macos", program.name, target.arch());
         let stage = dist.join(&name);
         recreate_dir(&stage)?;
-        let app = assemble_macos_bundle(&ws, binaries, &version, build_time(), &stage)?;
+        let app = assemble_macos_bundle(&ws, program, binaries, &version, build_time(), &stage)?;
         sign_bundle_ad_hoc(&app)?;
         // The disk image holds BAE.app and a link to /Applications to drag it
         // onto, as Mac installers do, in a window that says so.
@@ -141,7 +148,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
         dmg::add_layout(
             &ws.workspace_root,
             &stage,
-            BUNDLE_NAME,
+            program.name,
             &file_name(&app),
             APPLICATIONS,
         )?;
@@ -154,7 +161,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
                     "-format",
                     "UDZO",
                     "-volname",
-                    BUNDLE_NAME,
+                    program.name,
                     "-srcfolder",
                 ])
                 .arg(&stage)
@@ -176,6 +183,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
         };
         package_windows(
             &ws,
+            program,
             binaries,
             &version,
             &target,
@@ -199,7 +207,10 @@ pub fn run(args: Vec<String>) -> Result<()> {
             &target.triple,
         ),
     ];
-    println!("\nPackaged {BUNDLE_NAME} {version} for {}:", target.triple);
+    println!(
+        "\nPackaged {} {version} for {}:",
+        program.name, target.triple
+    );
     println!(
         "  {}  ({})",
         unpacked.display(),
@@ -212,11 +223,13 @@ pub fn run(args: Vec<String>) -> Result<()> {
     );
     if target.is_macos() {
         println!(
-            "  note: BAE.app is ad-hoc signed and not notarized; open it the first time with \
-             right-click > Open, or System Settings > Privacy & Security > Open Anyway."
+            "  note: {}.app is ad-hoc signed and not notarized; open it the first time with \
+             right-click > Open, or System Settings > Privacy & Security > Open Anyway.",
+            program.name
         );
     }
-    let markdown = util::size_table(&format!("BAE package: {}", target.triple), &rows);
+    let title = format!("{} package: {}", program.name, target.triple);
+    let markdown = util::size_table(&title, &rows);
     println!("\n{markdown}");
     util::append_step_summary(&markdown)?;
 
@@ -246,12 +259,13 @@ struct Binaries<'a> {
 
 fn assemble_macos_bundle(
     ws: &Workspace,
+    program: &App,
     binaries: Binaries<'_>,
     version: &str,
     built: u64,
     stage: &Path,
 ) -> Result<PathBuf> {
-    let app = stage.join(format!("{BUNDLE_NAME}.app"));
+    let app = stage.join(format!("{}.app", program.name));
     let contents = app.join("Contents");
     let macos = contents.join("MacOS");
     let resources = contents.join("Resources");
@@ -260,13 +274,13 @@ fn assemble_macos_bundle(
     }
     write_file(
         &contents.join("Info.plist"),
-        info_plist(version, built).as_bytes(),
+        info_plist(program, version, built).as_bytes(),
     )?;
-    copy_file(binaries.app, &macos.join(APP_BIN))?;
+    copy_file(binaries.app, &macos.join(program.id))?;
     copy_file(binaries.runner, &macos.join(AEX_RUNNER_BIN))?;
     copy_file(
-        &icon::icon_file(&ws.workspace_root, "bae.icns"),
-        &resources.join(format!("{ICON_NAME}.icns")),
+        &icon::icon_file(&ws.workspace_root, &format!("{}.icns", program.id)),
+        &resources.join(format!("{}.icns", program.id)),
     )?;
     copy_file(
         &ws.workspace_root.join("LICENSE"),
@@ -277,8 +291,10 @@ fn assemble_macos_bundle(
 }
 
 /// Builds `dist/BAE-<version>-<arch>-windows/` and zips its contents (at the archive root).
+#[allow(clippy::too_many_arguments)]
 fn package_windows(
     ws: &Workspace,
+    program: &App,
     binaries: Binaries<'_>,
     version: &str,
     target: &Target,
@@ -286,10 +302,10 @@ fn package_windows(
     stamp: DateTime,
     shaders: Option<&Path>,
 ) -> Result<(PathBuf, PathBuf)> {
-    let name = format!("{BUNDLE_NAME}-{version}-{}-windows", target.arch());
+    let name = format!("{}-{version}-{}-windows", program.name, target.arch());
     let stage = dist.join(&name);
     recreate_dir(&stage)?;
-    copy_file(binaries.app, &stage.join(target.exe_name(APP_BIN)))?;
+    copy_file(binaries.app, &stage.join(target.exe_name(program.id)))?;
     copy_file(
         binaries.runner,
         &stage.join(target.exe_name(AEX_RUNNER_BIN)),
@@ -327,14 +343,14 @@ fn check_exe_resources(exe: &Path) -> Result<()> {
     };
     if !has(icon::RT_GROUP_ICON)? {
         bail!(
-            "{} has no icon resource; apps/bae/build.rs should link {}/bae.res",
+            "{} has no icon resource; apps/windows_resources.rs should link its .res of {}",
             exe.display(),
             icon::ICON_DIR
         );
     }
     if !has(RT_VERSION)? {
         bail!(
-            "{} has no VERSIONINFO resource; rebuild bae with apps/bae/build.rs",
+            "{} has no VERSIONINFO resource; rebuild it with apps/windows_resources.rs",
             exe.display()
         );
     }
@@ -448,74 +464,92 @@ fn exported_type<'a>(
     ])
 }
 
-/// The bundle's `Info.plist` (XML property list), of a package made at `built`
+/// One `CFBundleDocumentTypes` entry of files another of our programs makes: this one
+/// opens them, that one does so by default.
+fn other_document_type<'a>(name: &'a str, uti: &'a str) -> Plist<'a> {
+    use Plist::{Dict, String as Str};
+    Dict(vec![
+        ("CFBundleTypeName", Str(name)),
+        ("CFBundleTypeRole", Str("Editor")),
+        ("LSHandlerRank", Str("Alternate")),
+        ("LSItemContentTypes", strings(&[uti])),
+    ])
+}
+
+/// The bundle's `Info.plist` (XML property list), of a package of `app` made at `built`
 /// (seconds since 1970).
-pub fn info_plist(version: &str, built: u64) -> String {
+pub fn info_plist(app: &App, version: &str, built: u64) -> String {
+    if app.id != APPS[0].id {
+        return pack_info_plist(app, version, built);
+    }
     use Plist::{Array, Bool, String as Str};
+    let bundle_id = format!("{BUNDLE_IDS}.{}", app.id);
+    let others: Vec<(&App, String)> = APPS[1..].iter().map(|a| (a, file_uti(a))).collect();
     let bundle_version = bundle_version(version);
     let build = bundle_build(built);
     let entries = [
-        ("CFBundleName", Str(BUNDLE_NAME)),
-        ("CFBundleDisplayName", Str(BUNDLE_NAME)),
-        ("CFBundleIdentifier", Str(BUNDLE_ID)),
-        ("CFBundleExecutable", Str(APP_BIN)),
+        ("CFBundleName", Str(app.name)),
+        ("CFBundleDisplayName", Str(app.name)),
+        ("CFBundleIdentifier", Str(&bundle_id)),
+        ("CFBundleExecutable", Str(app.id)),
         ("CFBundlePackageType", Str("APPL")),
         ("CFBundleShortVersionString", Str(bundle_version)),
         ("CFBundleVersion", Str(&build)),
         ("CFBundleInfoDictionaryVersion", Str("6.0")),
-        ("CFBundleIconFile", Str(ICON_NAME)),
+        ("CFBundleIconFile", Str(app.id)),
         ("LSMinimumSystemVersion", Str(MIN_MACOS)),
         ("NSHighResolutionCapable", Bool(true)),
         ("NSSupportsAutomaticGraphicsSwitching", Bool(true)),
-        (
-            "LSApplicationCategoryType",
-            Str("public.app-category.video"),
-        ),
+        ("LSApplicationCategoryType", Str(app.category)),
         ("NSHumanReadableCopyright", Str("Apache-2.0")),
         // A `.bae` or `.baez` project is one file. A `.bae` folder of an earlier
         // version is a package: Finder shows it as one document that opens in BAE on
         // double-click too.
         (
             "CFBundleDocumentTypes",
-            Array(vec![
-                document_type("BAE Project", PROJECT_UTI, true),
-                document_type("BAE Project Package", PACKAGE_UTI, false),
-                // After Effects projects open in BAE (#866), only from "Open With" and
-                // Dock drops: never the default over After Effects. By extension, as
-                // AE's own bundle declares it (there is no public UTI for `.aep`).
-                Plist::Dict(vec![
-                    ("CFBundleTypeName", Str("After Effects Project")),
-                    ("CFBundleTypeRole", Str("Viewer")),
-                    ("LSHandlerRank", Str("Alternate")),
-                    ("CFBundleTypeExtensions", strings(&["aep"])),
-                ]),
-                // Accept footage drops on the Dock without becoming the default viewer.
-                Plist::Dict(vec![
-                    ("CFBundleTypeName", Str("Footage")),
-                    ("CFBundleTypeRole", Str("Viewer")),
-                    ("LSHandlerRank", Str("Alternate")),
-                    (
-                        "LSItemContentTypes",
-                        strings(&[
-                            "public.png",
-                            "public.jpeg",
-                            "public.tiff",
-                            "com.adobe.photoshop-image",
-                            "com.adobe.photoshop-large-image",
-                            "org.webmproject.webp",
-                            "com.ilm.openexr-image",
-                            "com.apple.quicktime-movie",
-                            "public.mpeg-4",
-                            "com.microsoft.waveform-audio",
-                            "public.aiff-audio",
-                            "public.mp3",
-                            "org.xiph.flac",
-                        ]),
-                    ),
-                ]),
-                document_type("BAE Project", PROJECT_FILE_UTI, false),
-            ]),
+            Array(with_others(
+                &others,
+                vec![
+                    document_type("BAE Project", PROJECT_UTI, true),
+                    document_type("BAE Project Package", PACKAGE_UTI, false),
+                    // After Effects projects open in BAE (#866), only from "Open With" and
+                    // Dock drops: never the default over After Effects. By extension, as
+                    // AE's own bundle declares it (there is no public UTI for `.aep`).
+                    Plist::Dict(vec![
+                        ("CFBundleTypeName", Str("After Effects Project")),
+                        ("CFBundleTypeRole", Str("Viewer")),
+                        ("LSHandlerRank", Str("Alternate")),
+                        ("CFBundleTypeExtensions", strings(&["aep"])),
+                    ]),
+                    // Accept footage drops on the Dock without becoming the default viewer.
+                    Plist::Dict(vec![
+                        ("CFBundleTypeName", Str("Footage")),
+                        ("CFBundleTypeRole", Str("Viewer")),
+                        ("LSHandlerRank", Str("Alternate")),
+                        (
+                            "LSItemContentTypes",
+                            strings(&[
+                                "public.png",
+                                "public.jpeg",
+                                "public.tiff",
+                                "com.adobe.photoshop-image",
+                                "com.adobe.photoshop-large-image",
+                                "org.webmproject.webp",
+                                "com.ilm.openexr-image",
+                                "com.apple.quicktime-movie",
+                                "public.mpeg-4",
+                                "com.microsoft.waveform-audio",
+                                "public.aiff-audio",
+                                "public.mp3",
+                                "org.xiph.flac",
+                            ]),
+                        ),
+                    ]),
+                    document_type("BAE Project", PROJECT_FILE_UTI, false),
+                ],
+            )),
         ),
+        ("UTImportedTypeDeclarations", Array(imported_types(&others))),
         (
             "UTExportedTypeDeclarations",
             Array(vec![
@@ -540,13 +574,81 @@ pub fn info_plist(version: &str, built: u64) -> String {
             ]),
         ),
     ];
+    plist_xml(entries.into())
+}
+
+/// `types`, and the documents of `others`.
+fn with_others<'a>(others: &'a [(&'a App, String)], mut types: Vec<Plist<'a>>) -> Vec<Plist<'a>> {
+    let more = others
+        .iter()
+        .map(|(a, uti)| other_document_type(a.project, uti));
+    types.extend(more);
+    types
+}
+
+/// What the files of `others` are, for a computer without the program that says so itself.
+fn imported_types<'a>(others: &'a [(&'a App, String)]) -> Vec<Plist<'a>> {
+    let data = &["public.data", "public.composite-content"];
+    others
+        .iter()
+        .map(|(a, uti)| exported_type(uti, a.project, data, a.id))
+        .collect()
+}
+
+/// [`info_plist`] of BAI and BPR: their own files, and those of the other programs. What
+/// is After Effects' (its projects, footage dropped on the Dock) is BAE's.
+fn pack_info_plist(app: &App, version: &str, built: u64) -> String {
+    use Plist::{Array, Bool, String as Str};
+    let data = &["public.data", "public.composite-content"];
+    let bundle_id = format!("{BUNDLE_IDS}.{}", app.id);
+    let own = file_uti(app);
+    let others: Vec<(&App, String)> = APPS
+        .iter()
+        .filter(|a| a.id != app.id)
+        .map(|a| (a, file_uti(a)))
+        .collect();
+    let mut types = with_others(&others, vec![document_type(app.project, &own, false)]);
+    types.push(other_document_type("BAE Project Package", PACKAGE_UTI));
+    let mut imported = imported_types(&others);
+    imported.push(exported_type(
+        PACKAGE_UTI,
+        "BAE Project Package",
+        data,
+        "baez",
+    ));
+    let build = bundle_build(built);
+    plist_xml(vec![
+        ("CFBundleName", Str(app.name)),
+        ("CFBundleDisplayName", Str(app.name)),
+        ("CFBundleIdentifier", Str(&bundle_id)),
+        ("CFBundleExecutable", Str(app.id)),
+        ("CFBundlePackageType", Str("APPL")),
+        ("CFBundleShortVersionString", Str(bundle_version(version))),
+        ("CFBundleVersion", Str(&build)),
+        ("CFBundleInfoDictionaryVersion", Str("6.0")),
+        ("CFBundleIconFile", Str(app.id)),
+        ("LSMinimumSystemVersion", Str(MIN_MACOS)),
+        ("NSHighResolutionCapable", Bool(true)),
+        ("NSSupportsAutomaticGraphicsSwitching", Bool(true)),
+        ("LSApplicationCategoryType", Str(app.category)),
+        ("NSHumanReadableCopyright", Str("Apache-2.0")),
+        ("CFBundleDocumentTypes", Array(types)),
+        (
+            "UTExportedTypeDeclarations",
+            Array(vec![exported_type(&own, app.project, data, app.id)]),
+        ),
+        ("UTImportedTypeDeclarations", Array(imported)),
+    ])
+}
+
+fn plist_xml(entries: Vec<(&str, Plist<'_>)>) -> String {
     let mut xml = String::from(concat!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n",
         "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" ",
         "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n",
         "<plist version=\"1.0\">\n",
     ));
-    write_plist(&mut xml, &Plist::Dict(entries.into()), 0);
+    write_plist(&mut xml, &Plist::Dict(entries), 0);
     xml.push_str("</plist>\n");
     xml
 }
@@ -722,7 +824,7 @@ mod tests {
 
     #[test]
     fn plist_has_every_required_key() {
-        let xml = info_plist("0.1.0", BUILT);
+        let xml = info_plist(&APPS[0], "0.1.0", BUILT);
         assert!(xml.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist"));
         assert!(xml.ends_with("</dict>\n</plist>\n"));
         for (key, value) in [
@@ -768,7 +870,7 @@ mod tests {
     #[test]
     fn plutil_reads_the_document_types() {
         let path = scratch_dir("plist").join("Info.plist");
-        fs::write(&path, info_plist("0.1.0", BUILT)).unwrap();
+        fs::write(&path, info_plist(&APPS[0], "0.1.0", BUILT)).unwrap();
         let plutil = |args: &[&str]| {
             let out = Command::new("plutil")
                 .args(args)
@@ -822,12 +924,36 @@ mod tests {
         fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
+    /// Each program is the owner of its own files and opens the others'.
+    #[test]
+    fn every_program_opens_every_project() {
+        for app in &APPS {
+            let xml = info_plist(app, "0.3.0", BUILT);
+            assert_eq!(
+                xml.matches("<dict>").count(),
+                xml.matches("</dict>").count()
+            );
+            assert!(xml.contains(&format!("<string>{BUNDLE_IDS}.{}</string>", app.id)));
+            assert!(xml.contains(&format!("\t<string>{}</string>\n", app.id)));
+            for other in &APPS {
+                // A document type and what it is, said by its own program or, where that is
+                // not installed, by this one.
+                let uti = format!("<string>{}</string>", file_uti(other));
+                assert_eq!(xml.matches(&uti).count(), 2, "{} in {}", other.id, app.id);
+            }
+            let owned = xml.matches("<string>Owner</string>").count();
+            // (BAE's: projects as a folder and as a file, and packages.)
+            assert_eq!(owned, if app.id == "bae" { 3 } else { 1 }, "{}", app.id);
+        }
+        assert!(!info_plist(&APPS[1], "0.3.0", BUILT).contains("aep"));
+    }
+
     #[test]
     fn bundle_version_drops_semver_suffixes() {
         assert_eq!(bundle_version("0.1.0"), "0.1.0");
         assert_eq!(bundle_version("1.2.3-alpha.1"), "1.2.3");
         assert_eq!(bundle_version("1.2.3+build.5"), "1.2.3");
-        assert!(info_plist("1.0.0-rc.1", BUILT).contains("<string>1.0.0</string>"));
+        assert!(info_plist(&APPS[0], "1.0.0-rc.1", BUILT).contains("<string>1.0.0</string>"));
     }
 
     /// Higher with every later package, and than the 0.1.1 and 0.2.0 that had
@@ -930,8 +1056,15 @@ mod tests {
             app: &binary,
             runner: &runner,
         };
-        let app =
-            assemble_macos_bundle(&test_workspace(&tmp), binaries, "0.1.0", BUILT, &tmp).unwrap();
+        let app = assemble_macos_bundle(
+            &test_workspace(&tmp),
+            &APPS[0],
+            binaries,
+            "0.1.0",
+            BUILT,
+            &tmp,
+        )
+        .unwrap();
         assert_eq!(file_name(&app), "BAE.app");
         let contents = app.join("Contents");
         assert_eq!(fs::read(contents.join("MacOS/bae")).unwrap(), b"binary");
@@ -941,7 +1074,7 @@ mod tests {
         );
         assert_eq!(
             fs::read_to_string(contents.join("Info.plist")).unwrap(),
-            info_plist("0.1.0", BUILT)
+            info_plist(&APPS[0], "0.1.0", BUILT)
         );
         let resources = contents.join("Resources");
         assert!(resources.join("bae.icns").is_file());
@@ -975,6 +1108,7 @@ mod tests {
         };
         let (stage, zip) = package_windows(
             &test_workspace(&tmp),
+            &APPS[0],
             binaries,
             "0.1.0",
             &target,

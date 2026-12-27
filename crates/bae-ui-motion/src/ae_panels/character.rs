@@ -18,12 +18,10 @@ use egui::{Align2, Color32, Id, Rect, Sense, Stroke, Ui, pos2, vec2};
 use serde_json::{Value as Json, json};
 
 use crate::common;
+use bae_ui_panels::fonts::FONTS;
+pub(crate) use bae_ui_panels::fonts::with_fonts;
+use bae_ui_panels::values::trimmed;
 pub(crate) mod font_menu;
-
-/// The installed fonts, scanned once in the background ([`prewarm`]) so the
-/// panel never waits for the scan.
-static FONTS: std::sync::OnceLock<std::sync::Mutex<bae_text::FontSystem>> =
-    std::sync::OnceLock::new();
 
 /// Starts scanning the installed fonts on a background thread (at startup,
 /// before the Character panel first needs them). The font menu then indexes
@@ -51,25 +49,12 @@ pub(crate) fn prewarm() {
     });
 }
 
-/// Runs `f` with the installed fonts; `None`: they are still being scanned, or
-/// used right now.
-pub(crate) fn with_fonts<T>(f: impl FnOnce(&mut bae_text::FontSystem) -> T) -> Option<T> {
-    let mut fonts = FONTS.get()?.try_lock().ok()?;
-    Some(f(&mut fonts))
-}
-
-/// The installed fonts changed (the app hears it from the OS): they are
-/// scanned again in the background, then text is laid out and drawn again
-/// (a missing font that is now installed draws) and the font menu lists the
-/// families anew.
-pub fn installed_fonts_changed() {
-    bae_text::reload_system_fonts(|| {
-        bae_gpu::warm_up::request_redraw();
-        // This thread goes on drawing the menu's sample pages.
-        if let Some(fonts) = FONTS.get() {
-            font_menu::index(fonts);
-        }
-    });
+/// The installed fonts changed and were read again: the font menu lists the families anew. (This
+/// thread goes on drawing the menu's sample pages.)
+pub(crate) fn fonts_changed() {
+    if let Some(fonts) = FONTS.get() {
+        font_menu::index(fonts);
+    }
 }
 
 /// The font index, once it has the faces of all fonts, those of opened
@@ -1062,16 +1047,6 @@ pub(crate) fn number_shown(
         return Some(typed.clamp(*range.start(), *range.end()));
     }
     (resp.changed() && Some(v) != model).then_some(v)
-}
-
-/// `v` with up to `decimals` places and no trailing zeros (“72”, “86.4”).
-pub(crate) fn trimmed(v: f64, decimals: usize) -> String {
-    let s = format!("{v:.decimals$}");
-    if s.contains('.') {
-        s.trim_end_matches('0').trim_end_matches('.').to_owned()
-    } else {
-        s
-    }
 }
 
 /// The ▾ after a value with AE's presets; `auto` adds "Auto" first (NaN).

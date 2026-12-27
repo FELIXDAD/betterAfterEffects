@@ -12,9 +12,10 @@ use std::time::{Duration, Instant};
 mod sound;
 use sound::Sound;
 
-use bae_model::{FrameRate, PrimPath, Stage, Time, TimeRange, Value};
+use bae_model::{FrameRate, PrimPath, Stage, Time, TimeRange};
 use bae_motion::KeyRef;
 use bae_motion::query::{self, CompInfo};
+pub use bae_ui_panels::values::Scrub;
 
 /// What the timeline reveals under a layer (AE U / UU / P S R T A).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -408,55 +409,6 @@ impl Default for PreviewOptions {
     }
 }
 
-/// A value being dragged in a panel, previewed by the viewer before the command runs.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Scrub {
-    pub auto_key: bool,
-    pub path: PrimPath,
-    pub attr: String,
-    pub value: Value,
-    /// The same property on the other selected layers (or selected across
-    /// layers), changing with it: path and its value.
-    pub peers: Vec<(PrimPath, Value)>,
-    /// Comp time of the drag (a keyframe there when the property is animated).
-    pub time: Time,
-    /// The drag ended and its command was sent: still shown until it runs
-    /// (the stage revision then changes), so the panels never flash the old
-    /// value. With the revision it was sent at.
-    pub committed: Option<(u64, Instant)>,
-}
-
-impl Scrub {
-    /// Every prim the drag changes, with its value.
-    pub fn targets(&self) -> impl Iterator<Item = (&PrimPath, &Value)> {
-        std::iter::once((&self.path, &self.value)).chain(self.peers.iter().map(|(p, v)| (p, v)))
-    }
-
-    /// What the evaluators show while the drag lasts: each target's attribute
-    /// as the commit will leave it ([`bae_motion::keys::specs_with_edits`]).
-    pub fn overrides(&self, stage: &Stage) -> Vec<bae_anim::AttrOverride> {
-        let edits = self.targets().filter(|(p, _)| stage.has_prim(p));
-        let edits = edits.map(|(p, v)| bae_motion::keys::ValueEdit {
-            path: p.clone(),
-            attr: self.attr.clone(),
-            time: query::to_key_time(stage, p, self.time),
-            value: v.clone(),
-        });
-        bae_motion::keys::specs_with_edits(stage, edits.collect(), self.auto_key)
-            .into_iter()
-            .map(|(prim, attr, spec)| bae_anim::AttrOverride { prim, attr, spec })
-            .collect()
-    }
-
-    /// The previewed value of `attr` of `path`, if the drag changes it.
-    pub fn value_for(&self, path: &PrimPath, attr: &str) -> Option<&Value> {
-        if self.attr != attr {
-            return None;
-        }
-        self.targets().find(|(p, _)| *p == path).map(|(_, v)| v)
-    }
-}
-
 /// The properties a keyframe drag changes, as they will be when it ends.
 #[derive(Clone, Debug)]
 pub struct KeyPreview {
@@ -563,10 +515,6 @@ pub struct Session {
     /// Automatically key animatable UI value edits.
     pub auto_key: bool,
     pub(crate) held_viewer_time: Option<(PrimPath, Time)>,
-    /// While following someone (Window ▸ Collaborators): the comp and time
-    /// [`crate::presence::follow`] last put the view on; the user's own move
-    /// away from it stops following.
-    pub(crate) follow_view: Option<(PrimPath, Time)>,
     /// This user's mouse pointer (in which panel, where), for the others on
     /// a shared project ([`Session::my_pointer`]).
     pub my_pointer: Option<(bae_ui::PanelId, bae_ui::pointers::PointerAt)>,
@@ -901,7 +849,6 @@ impl Session {
             loading_lut: _,
             auto_key: _,
             held_viewer_time: _,
-            follow_view: _,
             my_pointer: _,
             channel_frame: _,
             timing_column_frame: _,

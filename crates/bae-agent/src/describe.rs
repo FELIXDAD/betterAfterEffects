@@ -190,6 +190,7 @@ pub fn format_value(v: &Value, rate: Option<FrameRate>) -> String {
         Value::TextDocument(doc) => format!("{:?}", short(&doc.text, 40)),
         Value::Bezier(b) => format!("path({} pts)", b.vertices.len()),
         Value::Outline(o) => format!("outline({} pts)", o.anchors().count()),
+        Value::Tiles(t) => format!("tiles({})", t.places().count()),
         Value::Bytes(b) => format!("bytes({})", b.len()),
         Value::FloatList(l) => format!("list({})", l.len()),
     }

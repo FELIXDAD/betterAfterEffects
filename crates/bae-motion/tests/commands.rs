@@ -2361,6 +2361,37 @@ fn markers_add_edit_move_delete() {
     );
 }
 
+/// Sequences and footage have markers too, with a name and a type.
+#[test]
+fn markers_of_a_sequence_and_of_footage() {
+    let mut fx = Fx::new();
+    for (path, kind) in [("/cut", "Sequence"), ("/film", "Asset"), ("/bin", "Folder")] {
+        fx.run("prim.create", json!({"path": path, "prim_type": kind}));
+    }
+    let made = fx.run(
+        "marker.add",
+        json!({"owner": "/cut", "time": SEC, "name": "Beat", "kind": "chapter", "label": 7}),
+    );
+    let marker = p(made["path"].as_str().unwrap());
+    assert_eq!(
+        fx.value(&marker, "name"),
+        Some(Value::String("Beat".into()))
+    );
+    let kind = Some(Value::Enum("chapter".into()));
+    assert_eq!(fx.value(&marker, "marker:type"), kind);
+    fx.run("marker.add", json!({"owner": "/film", "time": 2 * SEC}));
+    fx.run("marker.delete", json!({"markers": [marker]}));
+    let left = |of: &str| bae_motion::markers::markers_of(&fx.stage, &p(of)).len();
+    assert_eq!((left("/cut"), left("/film")), (0, 1));
+    let no = [
+        json!({"owner": "/bin", "time": 0}),
+        json!({"owner": "/cut", "time": 0, "kind": "no such"}),
+    ];
+    for no in no {
+        assert!(fx.try_run("marker.add", no).is_err());
+    }
+}
+
 /// Layer > Markers > Update Markers From Source (AE 26.2): the layer's own
 /// markers are replaced by copies of the pre-comp's comp markers, at the same
 /// source time (layer time), comment, duration, chapter, URL and label kept.
@@ -3838,6 +3869,63 @@ fn a_path_parameter_starts_on_the_layers_mask() {
     let value = |id| fx.value(&effect, &bae_model::effect::param_attr(id));
     assert_eq!(value(1), Some(Value::PrimRef(mask)));
     assert_eq!((value(2), value(3), value(4)), (None, None, None));
+}
+
+/// Clips of a sequence have effects as layers do; those only Premiere has bring their parameters.
+#[test]
+fn effects_go_on_clips() {
+    use bae_model::effect::{EffectDef, EffectParamDef, ParamKind};
+    let mut fx = Fx::new();
+    let defs = std::sync::Arc::new(bae_app::Registry::<EffectDef>::new());
+    bae_motion::effect::register_effect_commands(&mut fx.reg, defs);
+    for (path, kind) in [
+        ("/cut", "Sequence"),
+        ("/cut/v1", "Track"),
+        ("/cut/v1/clip", "Clip"),
+        ("/bin", "Folder"),
+    ] {
+        fx.run("prim.create", json!({"path": path, "prim_type": kind}));
+    }
+    let def = EffectDef {
+        match_name: "PR.ADBE Clip Name".into(),
+        name: "Clip Name".into(),
+        category: String::new(),
+        plugin: None,
+        params: vec![EffectParamDef {
+            id: 1,
+            name: "Size".into(),
+            match_name: None,
+            kind: ParamKind::Checkbox,
+            default: Some(Value::Bool(false)),
+            flags: Default::default(),
+        }],
+        thread_safe: true,
+        gpu: true,
+    };
+    let apply = |on: &str, def: Option<&EffectDef>| {
+        json!({
+            "layers": [on], "match_name": "PR.ADBE Clip Name", "definition": def,
+            "values": {"param:0001": {"type": "bool", "value": true}},
+        })
+    };
+    let out = fx.run("effect.apply", apply("/cut/v1/clip", Some(&def)));
+    let effect = p(out["effects"][0].as_str().unwrap());
+    assert_eq!(effect.parent().unwrap(), p("/cut/v1/clip/effects"));
+    assert_eq!(fx.value(&effect, "param:0001"), Some(Value::Bool(true)));
+    assert!(
+        fx.try_run("effect.apply", apply("/cut/v1/clip", None))
+            .is_err()
+    );
+    assert!(
+        fx.try_run("effect.apply", apply("/bin", Some(&def)))
+            .is_err()
+    );
+    fx.run(
+        "attr.set",
+        json!({"path": "/cut/v1", "attr": "locked", "value": {"type": "bool", "value": true}}),
+    );
+    let locked = fx.try_run("effect.apply", apply("/cut/v1/clip", Some(&def)));
+    assert!(locked.unwrap_err().contains("locked"));
 }
 
 /// An AE preset's effect the app does not define (a pseudo effect carrying

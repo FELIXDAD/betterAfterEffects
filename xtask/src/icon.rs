@@ -1,16 +1,18 @@
-//! `cargo xtask icons`: renders the BAE application icon and writes the platform files
-//! into `assets/icons/app/`:
+//! `cargo xtask icons`: renders the icons of BAE, BAI and BPR and writes the platform files
+//! into `assets/icons/app/` (`bai.*` and `bpr.*` as `bae.*`):
 //!
 //! - `bae.icns`: macOS bundle icon (`CFBundleIconFile`), 16-1024 px, with the entry types
 //!   `iconutil` writes (ARGB for 16 and 32 px, PNG from `ic11` up).
 //! - `bae.ico`: Windows icon, PNG entries 16-256 px.
 //! - `bae.res`: the same icon as a compiled Windows resource (`RT_GROUP_ICON` 1 plus one
-//!   `RT_ICON` per size). `apps/bae/build.rs` hands it to the MSVC linker, so `bae.exe`
+//!   `RT_ICON` per size). `apps/windows_resources.rs` hands it to the MSVC linker, so `bae.exe`
 //!   carries the icon without a resource compiler or any build dependency.
 //! - `bae.svg`: a vector preview of the same artwork (not used by the build).
 //!
 //! The artwork is defined here, in code, so every size is rendered from one source and the
-//! output is reproducible: an ease curve between two keyframes on a dark rounded square.
+//! output is reproducible: BAE's is an ease curve between two keyframes on a dark rounded
+//! square; on the same square BAI's is a drawn curve with its anchor points and BPR's two
+//! tracks of clips with a cut and the playhead.
 //! The files are committed; `icons_are_up_to_date` fails when they drift from this code.
 
 use std::fs;
@@ -23,12 +25,12 @@ use vello_cpu::kurbo::{
 use vello_cpu::peniko::Color;
 use vello_cpu::{Pixmap, RenderContext, Resources};
 
-use crate::util::Workspace;
+use crate::util::{APPS, Workspace};
 
 const USAGE: &str = "\
 Usage: cargo xtask icons
 
-Renders the application icon and writes assets/icons/app/{bae.icns,bae.ico,bae.res,bae.svg}.
+Renders the application icons and writes assets/icons/app/{bae,bai,bpr}.{icns,ico,res,svg}.
 ";
 
 /// Directory of the generated icon files, relative to the workspace root.
@@ -159,6 +161,79 @@ impl Artwork {
     }
 }
 
+/// One thing painted, in canvas units, from the bottom up.
+enum Paint {
+    Fill(BezPath, [u8; 3]),
+    Stroke(BezPath, [u8; 3], f64),
+}
+
+const VIOLET: [u8; 3] = [0xa8, 0x7c, 0xff];
+const AMBER: [u8; 3] = [0xff, 0xc2, 0x4b];
+const BLUE: [u8; 3] = [0x4e, 0xa9, 0xff];
+const CORAL: [u8; 3] = [0xff, 0x6b, 0x7d];
+
+/// What is on the body of BAI's and BPR's icons.
+fn pack_artwork(app: &str, layout: Layout, pixels: f64) -> Vec<Paint> {
+    let side = CANVAS - 2.0 * layout.margin;
+    let unit = CANVAS / pixels;
+    let at = |x: f64, y: f64| Point::new(layout.margin + x * side, layout.margin + y * side);
+    let small = pixels <= 32.0;
+    let mut out = Vec::new();
+    if app == "bai" {
+        // A loop drawn in one go, from the lower left over the top to the lower right.
+        let (start, top, end) = (at(0.20, 0.76), at(0.50, 0.24), at(0.80, 0.76));
+        let (left, right) = (at(0.27, 0.24), at(0.73, 0.24));
+        if !small {
+            let mut handles = BezPath::new();
+            handles.move_to(left);
+            handles.line_to(right);
+            out.push(Paint::Stroke(handles, HANDLE, 0.022 * side));
+            for knob in [left, right] {
+                let knob = Circle::new(knob, 0.03 * side).to_path(0.1);
+                out.push(Paint::Fill(knob, HANDLE));
+            }
+        }
+        let mut curve = BezPath::new();
+        curve.move_to(start);
+        curve.curve_to(at(0.20, 0.44), left, top);
+        curve.curve_to(right, at(0.80, 0.44), end);
+        out.push(Paint::Stroke(curve, CURVE, (0.07 * side).max(1.6 * unit)));
+        let half = (0.075 * side).max(2.3 * unit);
+        for (point, rgb) in [(start, VIOLET), (top, AMBER), (end, VIOLET)] {
+            let square = kurbo_rect(point.x - half, point.y - half, 2.0 * half, 2.0 * half);
+            out.push(Paint::Fill(square.to_path(0.1), rgb));
+        }
+        return out;
+    }
+    // Two tracks of clips; the upper one is cut where the playhead stands.
+    let clip = |x0: f64, x1: f64, y: f64| {
+        let (a, b) = (at(x0, y), at(x1, y + 0.17));
+        RoundedRect::new(a.x, a.y, b.x, b.y, 0.035 * side).to_path(0.1)
+    };
+    let gap = if small { 0.035 } else { 0.022 };
+    out.push(Paint::Fill(clip(0.17, 0.56 - gap, 0.32), CURVE));
+    out.push(Paint::Fill(clip(0.56 + gap, 0.83, 0.32), BLUE));
+    out.push(Paint::Fill(clip(0.17, 0.42, 0.55), HANDLE));
+    out.push(Paint::Fill(clip(0.42 + 2.0 * gap, 0.83, 0.55), HANDLE));
+    let (top, bottom) = (at(0.56, 0.20), at(0.56, 0.82));
+    let mut line = BezPath::new();
+    line.move_to(top);
+    line.line_to(bottom);
+    out.push(Paint::Stroke(line, CORAL, (0.030 * side).max(1.3 * unit)));
+    let half = (0.07 * side).max(2.4 * unit);
+    let mut head = BezPath::new();
+    head.move_to((top.x - half, top.y - 0.6 * half));
+    head.line_to((top.x + half, top.y - 0.6 * half));
+    head.line_to((top.x, top.y + 0.9 * half));
+    head.close_path();
+    out.push(Paint::Fill(head, CORAL));
+    out
+}
+
+fn kurbo_rect(x: f64, y: f64, w: f64, h: f64) -> RoundedRect {
+    RoundedRect::new(x, y, x + w, y + h, 0.0)
+}
+
 fn color([r, g, b]: [u8; 3]) -> Color {
     Color::from_rgb8(r, g, b)
 }
@@ -169,8 +244,11 @@ fn curve_stroke(width: f64) -> Stroke {
         .with_join(Join::Round)
 }
 
-/// Renders the icon at `size` x `size` pixels: straight (not premultiplied) RGBA8.
-fn render(layout: Layout, size: u16) -> Vec<u8> {
+/// Renders the icon of `app` at `size` x `size` pixels: straight (not premultiplied) RGBA8.
+fn render(app: &str, layout: Layout, size: u16) -> Vec<u8> {
+    if app != "bae" {
+        return render_pack(app, layout, size);
+    }
     let art = Artwork::new(layout, f64::from(size));
     let mut ctx = RenderContext::new(size, size);
     ctx.set_transform(Affine::scale(f64::from(size) / CANVAS));
@@ -195,6 +273,31 @@ fn render(layout: Layout, size: u16) -> Vec<u8> {
         ctx.fill_path(diamond);
     }
 
+    finish(ctx, size)
+}
+
+fn render_pack(app: &str, layout: Layout, size: u16) -> Vec<u8> {
+    let mut ctx = RenderContext::new(size, size);
+    ctx.set_transform(Affine::scale(f64::from(size) / CANVAS));
+    ctx.set_paint(color(BACKGROUND));
+    ctx.fill_path(&Artwork::new(layout, f64::from(size)).body.to_path(0.1));
+    for paint in pack_artwork(app, layout, f64::from(size)) {
+        match paint {
+            Paint::Fill(path, rgb) => {
+                ctx.set_paint(color(rgb));
+                ctx.fill_path(&path);
+            }
+            Paint::Stroke(path, rgb, width) => {
+                ctx.set_paint(color(rgb));
+                ctx.set_stroke(curve_stroke(width));
+                ctx.stroke_path(&path);
+            }
+        }
+    }
+    finish(ctx, size)
+}
+
+fn finish(mut ctx: RenderContext, size: u16) -> Vec<u8> {
     ctx.flush();
     let mut pixmap = Pixmap::new(size, size);
     ctx.render(&mut pixmap, &mut Resources::new());
@@ -205,12 +308,10 @@ fn render(layout: Layout, size: u16) -> Vec<u8> {
         .collect()
 }
 
-/// The macOS-layout artwork as SVG (canvas units), for previews.
-fn svg() -> String {
-    let art = Artwork::new(MACOS, CANVAS);
-    let hex = |[r, g, b]: [u8; 3]| format!("#{r:02x}{g:02x}{b:02x}");
-    let r = art.body.rect();
-    let mut out = format!(
+/// The start of an SVG preview: the canvas and the body.
+fn svg_body() -> String {
+    let r = Artwork::new(MACOS, CANVAS).body.rect();
+    format!(
         "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1024 1024\" width=\"1024\" height=\"1024\">\n\
          <!-- Generated by `cargo xtask icons` (xtask/src/icon.rs). Do not edit. -->\n\
          <rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" rx=\"{}\" fill=\"{}\"/>\n",
@@ -220,7 +321,38 @@ fn svg() -> String {
         r.height(),
         MACOS.radius,
         hex(BACKGROUND)
-    );
+    )
+}
+
+fn hex([r, g, b]: [u8; 3]) -> String {
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+
+fn pack_svg(app: &str) -> String {
+    let mut out = svg_body();
+    for paint in pack_artwork(app, MACOS, CANVAS) {
+        out.push_str(&match paint {
+            Paint::Fill(path, rgb) => {
+                format!("<path d=\"{}\" fill=\"{}\"/>\n", path.to_svg(), hex(rgb))
+            }
+            Paint::Stroke(path, rgb, width) => format!(
+                "<path d=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{width}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n",
+                path.to_svg(),
+                hex(rgb)
+            ),
+        });
+    }
+    out.push_str("</svg>\n");
+    out
+}
+
+/// The macOS-layout artwork as SVG (canvas units), for previews.
+fn svg(app: &str) -> String {
+    if app != "bae" {
+        return pack_svg(app);
+    }
+    let art = Artwork::new(MACOS, CANVAS);
+    let mut out = svg_body();
     if let Some((lines, knobs, width)) = &art.handles {
         for line in lines {
             out.push_str(&format!(
@@ -409,13 +541,13 @@ fn res(images: &[(u16, Vec<u8>)]) -> Vec<u8> {
 
 /// The generated files, keyed by file name.
 struct IconFiles {
-    files: Vec<(&'static str, Vec<u8>)>,
+    files: Vec<(String, Vec<u8>)>,
 }
 
-fn generate() -> Result<IconFiles> {
+fn generate(app: &str) -> Result<IconFiles> {
     let mut icns_entries = Vec::new();
     for (kind, size, data) in ICNS_ENTRIES {
-        let rgba = render(MACOS, size);
+        let rgba = render(app, MACOS, size);
         let bytes = match data {
             IcnsData::Argb => icns_argb(&rgba),
             IcnsData::Png => encode_png(size, &rgba)?,
@@ -424,14 +556,14 @@ fn generate() -> Result<IconFiles> {
     }
     let mut ico_images = Vec::new();
     for size in ICO_SIZES {
-        ico_images.push((size, encode_png(size, &render(WINDOWS, size))?));
+        ico_images.push((size, encode_png(size, &render(app, WINDOWS, size))?));
     }
     Ok(IconFiles {
         files: vec![
-            ("bae.icns", icns(&icns_entries)),
-            ("bae.ico", ico(&ico_images)),
-            ("bae.res", res(&ico_images)),
-            ("bae.svg", svg().into_bytes()),
+            (format!("{app}.icns"), icns(&icns_entries)),
+            (format!("{app}.ico"), ico(&ico_images)),
+            (format!("{app}.res"), res(&ico_images)),
+            (format!("{app}.svg"), svg(app).into_bytes()),
         ],
     })
 }
@@ -447,10 +579,13 @@ pub fn run(args: Vec<String>) -> Result<()> {
     let ws = Workspace::load()?;
     let dir = ws.workspace_root.join(ICON_DIR);
     fs::create_dir_all(&dir).with_context(|| format!("failed to create {}", dir.display()))?;
-    for (name, bytes) in generate()?.files {
-        let path = dir.join(name);
-        fs::write(&path, &bytes).with_context(|| format!("failed to write {}", path.display()))?;
-        println!("{}  ({} bytes)", path.display(), bytes.len());
+    for app in &APPS {
+        for (name, bytes) in generate(app.id)?.files {
+            let path = dir.join(name);
+            fs::write(&path, &bytes)
+                .with_context(|| format!("failed to write {}", path.display()))?;
+            println!("{}  ({} bytes)", path.display(), bytes.len());
+        }
     }
     Ok(())
 }
@@ -625,13 +760,21 @@ mod tests {
 
     #[test]
     fn icons_are_up_to_date() {
-        let fresh = generate().unwrap().files;
+        for app in &APPS {
+            up_to_date(app.id);
+        }
+    }
+
+    fn up_to_date(app: &str) {
+        let fresh = generate(app).unwrap().files;
+        let [icns_name, ico_name, res_name, svg_name] =
+            ["icns", "ico", "res", "svg"].map(|kind| format!("{app}.{kind}"));
         let get = |name: &str| fresh.iter().find(|f| f.0 == name).unwrap().1.clone();
 
         assert_eq!(
-            String::from_utf8(committed("bae.svg")).unwrap(),
-            String::from_utf8(get("bae.svg")).unwrap(),
-            "bae.svg is stale; run `cargo xtask icons`"
+            String::from_utf8(committed(&svg_name)).unwrap(),
+            String::from_utf8(get(&svg_name)).unwrap(),
+            "{svg_name} is stale; run `cargo xtask icons`"
         );
         let icns_rgba = |bytes: &[u8]| {
             icns_entries(bytes)
@@ -648,25 +791,25 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let (old, new) = (
-            icns_rgba(&committed("bae.icns")),
-            icns_rgba(&get("bae.icns")),
+            icns_rgba(&committed(&icns_name)),
+            icns_rgba(&get(&icns_name)),
         );
         for ((size, old), (_, new)) in old.iter().zip(&new) {
             let diff = max_channel_diff(old, new);
             assert!(
                 diff <= 3,
-                "bae.icns {size} px differs by {diff}; run `cargo xtask icons`"
+                "{icns_name} {size} px differs by {diff}; run `cargo xtask icons`"
             );
         }
         assert_same_images(
-            "bae.ico",
-            &ico_images(&committed("bae.ico")),
-            &ico_images(&get("bae.ico")),
+            &ico_name,
+            &ico_images(&committed(&ico_name)),
+            &ico_images(&get(&ico_name)),
         );
-        // bae.res must carry exactly the committed bae.ico images (the exe icon and the
+        // The .res must carry exactly the committed .ico images (the exe icon and the
         // .ico are the same artwork).
-        let res = res_entries(&committed("bae.res"));
-        let ico = ico_images(&committed("bae.ico"));
+        let res = res_entries(&committed(&res_name));
+        let ico = ico_images(&committed(&ico_name));
         let icons: Vec<&Vec<u8>> = res
             .iter()
             .filter(|e| e.0 == RT_ICON)
@@ -705,13 +848,13 @@ mod tests {
 
     #[test]
     fn icns_layout() {
-        let entries = icns_entries(&generate().unwrap().files[0].1);
+        let entries = icns_entries(&generate("bae").unwrap().files[0].1);
         let kinds: Vec<[u8; 4]> = entries.iter().map(|e| e.0).collect();
         let expected: Vec<[u8; 4]> = ICNS_ENTRIES.iter().map(|e| *e.0).collect();
         assert_eq!(kinds, expected);
         for ((_, data), (_, size, encoding)) in entries.iter().zip(ICNS_ENTRIES) {
             match encoding {
-                IcnsData::Argb => assert_eq!(argb_to_rgba(data, size), render(MACOS, size)),
+                IcnsData::Argb => assert_eq!(argb_to_rgba(data, size), render("bae", MACOS, size)),
                 IcnsData::Png => assert_eq!(decode_png(data).0, u32::from(size)),
             }
         }
@@ -785,7 +928,7 @@ mod tests {
     #[test]
     fn rendering_draws_the_body_and_keyframes() {
         let size = 64u16;
-        let rgba = render(MACOS, size);
+        let rgba = render("bae", MACOS, size);
         let px = |x: usize, y: usize| {
             let i = 4 * (y * usize::from(size) + x);
             [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]]
@@ -850,7 +993,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let icns = dir.join("bae.icns");
-        fs::write(&icns, &generate().unwrap().files[0].1).unwrap();
+        fs::write(&icns, &generate("bae").unwrap().files[0].1).unwrap();
         let iconset = dir.join("bae.iconset");
         let status = std::process::Command::new("iconutil")
             .args(["-c", "iconset", "-o"])

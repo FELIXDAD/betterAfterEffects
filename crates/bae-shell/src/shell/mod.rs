@@ -133,7 +133,8 @@ impl AppModule for ShellModule {
         let feed: Arc<dyn bae_ui::agent::AgentFeed> = Arc::new(
             crate::agent_feed::BaeAgentFeed::new(audit.clone())
                 .with_endpoint(service.clone())
-                .with_take_overs(taken.clone()),
+                .with_take_overs(taken.clone())
+                .with_crafts(app.registry::<dyn bae_ui::Craft>()),
         );
         app.insert_resource(taken);
         app.insert_resource(audit);
@@ -148,13 +149,22 @@ impl AppModule for ShellModule {
         // The switch that greys what would change a project the user may
         // only read (menus, panel values, viewer tools).
         app.insert_resource(bae_ui::ProjectReadOnly::default());
-        let badge: Arc<dyn bae_ui::ToolbarBadge> = Arc::new(crate::collab::Badge);
+        let badge: Arc<dyn bae_ui::ToolbarBadge> =
+            Arc::new(crate::collab::Badge(app.registry::<dyn bae_ui::Craft>()));
         app.insert_resource(badge);
+        // The menus every program has. (A module registers those of its own.)
+        bae_ui::menu::register_mnemonics(&[
+            ("文件", 'F'),
+            ("编辑", 'E'),
+            ("视图", 'V'),
+            ("帮助", 'H'),
+        ]);
     }
 
     fn finish(&self, app: &mut AppBuilder) {
         // After Effects' script panels and extensions work on compositions.
-        if app.resource::<bae_ui_motion::SharedSession>().is_some() {
+        let crafts = app.registry::<dyn bae_ui::Craft>();
+        if crafts.contains(bae_ui::workspace::MOTION) {
             builtin_scripts::register(app);
             crate::cep::install(app);
         }
@@ -201,21 +211,49 @@ pub fn file_menu_titles() -> Vec<String> {
         .collect()
 }
 
-/// What the user has selected, for agents (`selection_get`).
-fn agent_selection(s: &bae_ui_motion::Session) -> bae_agent::Selection {
-    bae_agent::Selection {
-        comp: s.active_comp.clone(),
-        time: s.active_comp.as_ref().map(|c| s.time(c)),
-        layers: s.selected_layers.clone(),
-        properties: s.selected_props.clone(),
-        keyframes: s
-            .selected_keys
-            .iter()
-            .map(|k| (k.path.clone(), k.attr.clone(), k.time))
-            .collect(),
-        effects: s.selected_effects.clone(),
-        project_items: s.selected_items.clone(),
+/// What the user has selected in the workspaces of `craft`, for agents (`selection_get`).
+fn agent_selection(craft: &str, s: bae_ui::Selection) -> bae_agent::Selection {
+    use bae_ui::Part;
+    let mut out = bae_agent::Selection {
+        time: s.time,
+        ..Default::default()
+    };
+    let mut drawing = bae_agent::DrawingSelection::default();
+    let mut sequence = bae_agent::SequenceSelection::default();
+    for part in s.parts {
+        match part {
+            Part::Item(p) => out.project_items.push(p),
+            Part::Effect(p) => out.effects.push(p),
+            Part::Property(p, attr) => out.properties.push((p, attr)),
+            Part::Keyframe(p, attr, time) => out.keyframes.push((p, attr, time)),
+            Part::Layer(p) => out.layers.push(p),
+            Part::Object(p) => drawing.objects.push(p),
+            Part::Artboard(p) => drawing.artboards.push(p),
+            Part::Anchor {
+                path,
+                outline,
+                point,
+            } => drawing.anchors.push((path, outline, point)),
+            Part::Clip(p) => sequence.clips.push(p),
+            Part::Edit { clip, end } => sequence.edits.push((clip, end == bae_ui::ClipEnd::Out)),
+            Part::Transition(p) => sequence.transitions.push(p),
+            Part::Track(p) => sequence.tracks.push(p),
+            // Agents have no name for it yet.
+            _ => {}
+        }
     }
+    match craft {
+        bae_ui::workspace::DRAW => {
+            drawing.path = s.open;
+            out.drawing = Some(drawing);
+        }
+        bae_ui::workspace::EDIT => {
+            sequence.path = s.open;
+            out.sequence = Some(sequence);
+        }
+        _ => out.comp = s.open,
+    }
+    out
 }
 
 /// Events delivered to the event loop from other threads.
@@ -445,7 +483,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
                 let _ = render_proxy.send_event(UserEvent::Render(event));
             },
         )));
-        font_changes::watch();
+        font_changes::watch(bae_ui::shell_part::parts(&app));
         let proxy = std::sync::Mutex::new(proxy.clone());
         open_documents::install(move |paths| {
             let proxy = proxy.lock().unwrap();
@@ -514,7 +552,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     let startup_ae = global
         .open
         .first()
-        .filter(|p| files::opens_as_ae(p))
+        .filter(|p| files::opens_as_ae(p) || files::opens_as_premiere(p))
         .map(|p| open_files_invocation(std::slice::from_ref(p)));
     if let Some(path) = startup.filter(|_| startup_ae.is_none()) {
         if global.open.len() > 1 {
@@ -539,7 +577,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
                     }
                 }
                 tracing::info!("opened {}", path.display());
-                crate::view_state::restore(&mut app, &document);
+                crate::view_state::restore(&app, &document);
             }
             // A missing template at startup: the blank project, without a
             // dialog on every launch (File > New Project says why).
@@ -586,7 +624,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
             Proxy::new(proxy.clone()),
             prefs.current().preview_cache_dir(&dirs.cache),
         );
-        app.insert_resource(bae_ui_motion::disk_frames::DiskFrames::new(
+        app.insert_resource(bae_ui_panels::disk_frames::DiskFrames::new(
             dirs.cache.clone(),
             &prefs,
         ));
@@ -602,9 +640,6 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     document.set_display_name(prefs.current().str(bae_prefs::keys::COLLABORATOR_NAME));
     apply_collab_prefs(&mut document, &prefs.current());
     let mut workspace = Workspace::new(&mut app, workbench_state);
-    if let Some(session) = app.resource::<bae_ui_motion::SharedSession>() {
-        session.lock().use_system_clipboard();
-    }
     workspace.restore_project_workspace(&document);
     #[cfg(target_os = "macos")]
     workspace.set_standard_system_shortcuts(
@@ -661,13 +696,15 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         prefs,
         menu_lang: bae_ui::i18n::lang(),
         menu_registry_generation: 0,
+        menu_craft: String::new(),
         autosave: crate::autosave::AutoSave::default(),
         saving: None,
         after_save: None,
         emergency: None,
         agents: None,
         illustrator: None,
-        pasting: Default::default(),
+        works: Default::default(),
+        frame_shown: false,
         turned: None,
         covered: false,
         drawing: Duration::ZERO,
@@ -683,7 +720,6 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         editing_told: crate::collab::EditingTold::default(),
         editing_notice_at: None,
         plugin_failures: Default::default(),
-        unlike_illustrator: Default::default(),
         collab_client: None,
         #[cfg(any(target_os = "macos", windows))]
         cep: Default::default(),
@@ -719,11 +755,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         }
         shell.start_agent_endpoint();
         // Illustrator's panel puts artwork into a composition.
-        if shell
-            .app
-            .resource::<bae_ui_motion::SharedSession>()
-            .is_some()
-        {
+        if shell.workspace.crafts().contains(bae_ui::workspace::MOTION) {
             shell.start_illustrator_link();
         }
         shell.emergency = Some(crate::emergency::Emergency::install(
@@ -848,7 +880,6 @@ struct Shell {
     editing_notice_at: Option<Instant>,
     /// Plug-ins that could not be loaded and the user has not looked at.
     plugin_failures: crate::plugin_failures::PluginFailures,
-    unlike_illustrator: crate::unlike_illustrator::UnlikeIllustrator,
     /// This installation's ID in shared folders (read when first sharing).
     collab_client: Option<bae_sync::ClientId>,
     /// Preferences and the generation last applied.
@@ -871,6 +902,8 @@ struct Shell {
     /// The UI language the menu bar was built in.
     menu_lang: bae_ui::Lang,
     menu_registry_generation: u64,
+    /// Whose menus the menu bar shows ([`bae_ui::Craft`]'s id).
+    menu_craft: String,
     workspace: Workspace,
     workbench_file: Option<SettingsFile<WorkbenchSettings>>,
     document: Document,
@@ -923,8 +956,11 @@ struct Shell {
     agents: Option<Arc<crate::agent_host::AgentService>>,
     /// Where Illustrator's transfer panel connects (not for smoke tests).
     illustrator: Option<crate::illustrator_link::Link>,
-    /// Artwork being put into comps, and which project ([`Document::generation`]) they are in.
-    pasting: std::collections::VecDeque<(u64, Box<bae_ui_motion::artwork::Placement>)>,
+    /// Long changes a few milliseconds of which are done before each frame, and which project
+    /// ([`Document::generation`]) they are of.
+    works: std::collections::VecDeque<(u64, Box<dyn bae_ui::work::Work>)>,
+    /// A frame reached the screen since the last of that.
+    frame_shown: bool,
     /// When that was last worked on, since it began.
     turned: Option<Instant>,
     /// No frame followed: the window is covered, and none is waited for.
@@ -1090,7 +1126,7 @@ impl Shell {
             }
             if let Some(disk) = self
                 .app
-                .resource::<Arc<bae_ui_motion::disk_frames::DiskFrames>>()
+                .resource::<Arc<bae_ui_panels::disk_frames::DiskFrames>>()
             {
                 tasks.push(disk.clone());
             }
@@ -1149,7 +1185,7 @@ impl Shell {
         egui_winit::update_viewport_info(&mut viewport_info, &egui_ctx, &window, true);
         let mut renderer = UiRenderer::new(&gpu, surface.sdr_format());
         renderer.set_output(&gpu, surface.format(), surface.color_space());
-        bae_ui_motion::set_extended_display(extended_display(surface.color_space()));
+        tell_screen(&self.app, surface.color_space());
 
         // Native open panels for modules (File > Import …), owned by the window;
         // none in smoke tests (they must never block).
@@ -1163,14 +1199,17 @@ impl Shell {
             });
             self.app.insert_resource(actions.clone());
             let proxy = std::sync::Mutex::new(self.proxy.clone());
-            let paster = bae_ui_motion::artwork::Paster::new(move |placement| {
-                let ask = crate::illustrator_link::Ask::Paste(Box::new(placement));
+            let works = bae_ui::work::Works::new(move |work| {
+                let ask = crate::illustrator_link::Ask::Paste(work);
                 let _ = proxy
                     .lock()
                     .unwrap()
                     .send_event(UserEvent::Illustrator(ask));
             });
-            self.app.insert_resource(paster);
+            self.app.insert_resource(works);
+            for part in bae_ui::shell_part::parts(&self.app) {
+                part.in_window(&mut self.app);
+            }
             // Scripts' system dialogs in a session (a CEP page's `evalScript`).
             if let Some(desktop) = self
                 .app
@@ -1307,9 +1346,9 @@ impl Shell {
                     self.workspace.alert(PendingAlert::new(alert));
                 }
             }
-            crate::unlike_illustrator::SHOW => {
+            bae_ui_artwork::unlike::SHOW => {
                 self.set_notice(String::new());
-                if let Some(alert) = self.unlike_illustrator.take_alert() {
+                if let Some(alert) = bae_ui_artwork::unlike::shown(&inv.params) {
                     self.workspace.alert(PendingAlert::new(alert));
                 }
             }
@@ -1362,7 +1401,11 @@ impl Shell {
                     if let Some(taken) = self.app.resource::<Arc<crate::agent_feed::TakeOvers>>() {
                         taken.record(&notes);
                     }
-                    let text = crate::ui::edit_notice(self.document.stage(), &notes);
+                    let text = crate::ui::edit_notice(
+                        &self.app.registry::<dyn bae_ui::Craft>(),
+                        self.document.stage(),
+                        &notes,
+                    );
                     // The drag that started “… is editing …” ending does not
                     // clear it.
                     let editing_notice = self
@@ -1409,7 +1452,7 @@ impl Shell {
         // Saves record the open comps; another project restores its own.
         let outcome = self.with_dialogs(inv, |shell, dialogs| {
             crate::view_state::run_file_command(
-                &mut shell.app,
+                &shell.app,
                 &mut shell.document,
                 &mut shell.workspace,
                 dialogs,
@@ -1747,10 +1790,26 @@ impl Shell {
         self.publish_sync();
     }
 
+    /// Another of our programs, open next to this one, may have changed what they have in
+    /// common: the language, the user's name.
+    fn refresh_common_settings(&self) {
+        let (prefs, proxy) = (self.prefs.clone(), self.proxy.clone());
+        let _ = std::thread::Builder::new()
+            .name("bae-common-settings".into())
+            .spawn(move || {
+                let before = prefs.generation();
+                prefs.refresh_common();
+                if prefs.generation() != before {
+                    let _ = proxy.send_event(UserEvent::Sync);
+                }
+            });
+    }
+
     /// This installation's client ID and what wakes the event loop for a
     /// link.
     fn link_parts(&mut self) -> (bae_sync::ClientId, Arc<dyn Fn() + Send + Sync>) {
-        let state = self.app.resource::<AppDirs>().map(|d| d.state.clone());
+        let dirs = self.app.resource::<AppDirs>();
+        let state = dirs.map(|d| d.common_state.clone());
         let client = self
             .collab_client
             .get_or_insert_with(|| crate::collab::client_id(state.as_deref()))
@@ -1918,11 +1977,11 @@ impl Shell {
             self.summarize_merge(merge);
         }
         let outcome = pumped.outcome;
-        if !outcome.events.is_empty()
-            && let Some(s) = self.app.resource::<bae_ui_motion::SharedSession>()
-        {
-            s.lock()
-                .peer_edits(self.document.stage(), &outcome.events, Instant::now());
+        if !outcome.events.is_empty() {
+            for e in self.workspace.crafts().snapshot().iter() {
+                e.item()
+                    .others_edited(self.document.stage(), &outcome.events, Instant::now());
+            }
         }
         if outcome.presence_changed || outcome.status_changed {
             self.publish_collaborators();
@@ -2040,7 +2099,7 @@ impl Shell {
             self.document.author(),
             &name,
             crate::collab::color_of(&client),
-            self.app.resource::<bae_ui_motion::SharedSession>(),
+            self.workspace.craft().as_deref(),
             self.document.edited(EDITING_SHOWN_FOR),
             self.document.edited(crate::collab::EDITING_NOW),
             self.workspace.focused_kind(),
@@ -2050,9 +2109,7 @@ impl Shell {
         let presence = bae_sync::PresenceState {
             line: self.document.line().branch().cloned(),
             pointer: share_pointer
-                .then(|| {
-                    crate::collab::pointer_of(self.app.resource::<bae_ui_motion::SharedSession>())
-                })
+                .then(|| crate::collab::pointer_of(self.workspace.craft().as_deref()))
                 .flatten(),
             // The agents working here, for the others too.
             agents: self
@@ -2069,6 +2126,7 @@ impl Shell {
             .map(bae_ui::presence::Collaborators::get)
             .unwrap_or_default();
         if let Some(text) = crate::collab::editing_notice(
+            &self.app.registry::<dyn bae_ui::Craft>(),
             self.document.stage(),
             &presence.editing_props,
             &others,
@@ -2127,18 +2185,17 @@ impl Shell {
             .map(bae_sync::Connection::presence)
             .unwrap_or_default();
         let versions = self.document.versions().lock();
-        if let Some(s) = self.app.resource::<bae_ui_motion::SharedSession>() {
-            let samples = peers
-                .iter()
-                .filter(|p| p.state.line.as_ref() == versions.line.branch())
-                .filter_map(|p| p.state.extra.get("preview")?.as_array())
-                .flatten()
-                .take(64)
-                .filter_map(|v| {
-                    serde_json::from_value::<bae_ui_motion::DragSample>(v.clone()).ok()
-                });
-            s.lock()
-                .peer_drags(self.document.stage(), samples, Instant::now());
+        let drags: Vec<serde_json::Value> = peers
+            .iter()
+            .filter(|p| p.state.line.as_ref() == versions.line.branch())
+            .filter_map(|p| p.state.extra.get("preview")?.as_array())
+            .flatten()
+            .take(64)
+            .cloned()
+            .collect();
+        for e in self.workspace.crafts().snapshot().iter() {
+            e.item()
+                .others_drag(self.document.stage(), &drags, Instant::now());
         }
         if let Some(pointers) = self.app.resource::<bae_ui::pointers::Pointers>() {
             let show = self.prefs.current().bool(bae_prefs::keys::SHOW_POINTERS);
@@ -2220,7 +2277,7 @@ impl Shell {
             self.floats.borrow_mut().set_color(surface_color(&prefs));
             view.renderer
                 .set_output(&view.gpu, view.surface.format(), view.surface.color_space());
-            bae_ui_motion::set_extended_display(extended_display(view.surface.color_space()));
+            tell_screen(&self.app, view.surface.color_space());
         }
         self.document.set_undo_limit(prefs.levels_of_undo());
         // Show Collaborators' Pointers may have changed.
@@ -2290,39 +2347,33 @@ impl Shell {
 
     /// At once, not with the next frame: the window may be behind Illustrator's.
     fn answer_illustrator(&mut self, ask: crate::illustrator_link::Ask) {
-        let session = self.app.resource::<bae_ui_motion::SharedSession>();
-        let Some(session) = session.cloned() else {
-            return;
-        };
-        let paste = ask.answer(&mut self.document, &session);
+        let takes = self.app.get_registry::<dyn bae_ui_artwork::TakesArtwork>();
+        let takes = takes.and_then(|all| all.get(self.workspace.craft_id()));
+        let work = ask.answer(&mut self.document, takes.as_deref());
         let project = self.document.generation();
-        self.pasting.extend(paste.map(|p| (project, p)));
+        self.works.extend(work.map(|w| (project, w)));
         self.request_redraw();
     }
 
     /// With no frame for this long the window is taken for covered.
     const UNDRAWN: Duration = Duration::from_millis(50);
 
-    /// Goes on putting artwork into its comp, a few milliseconds before each frame.
-    fn work_on_pastes(&mut self) {
+    /// Goes on with what takes long, a few milliseconds before each frame.
+    fn go_on_with_works(&mut self) {
         let project = self.document.generation();
-        self.pasting.retain(|(of, placement)| {
+        self.works.retain_mut(|(of, work)| {
             if *of != project {
-                placement.give_up();
+                work.give_up();
             }
             *of == project
         });
-        if self.pasting.is_empty() {
+        let playing = self.workspace.playback().playing;
+        let Some((_, work)) = self.works.front_mut() else {
             (self.turned, self.covered) = (None, false);
-            return;
-        }
-        let session = self.app.resource::<bae_ui_motion::SharedSession>();
-        let (Some(session), Some((_, placement))) = (session.cloned(), self.pasting.front_mut())
-        else {
             return;
         };
         // One turn for each frame. A window that is covered draws none: then without them.
-        let drawn = session.lock().artwork.frame_since_turn();
+        let drawn = std::mem::take(&mut self.frame_shown);
         if let Some(turned) = self.turned {
             self.covered = !drawn && (self.covered || turned.elapsed() >= Self::UNDRAWN);
             if !drawn && !self.covered {
@@ -2331,14 +2382,13 @@ impl Shell {
         }
         self.turned = Some(Instant::now());
         let frame = self.drawing;
-        if !crate::illustrator_link::work(placement, &mut self.document, &session, frame) {
-            let done = self.pasting.pop_front();
-            let progress = done.map(|(_, placement)| placement.progress());
-            if progress.is_some_and(|p| self.unlike_illustrator.collect(&p)) {
-                let (text, action) = self.unlike_illustrator.notice();
-                self.set_notice(text);
-                if let Some(view) = &mut self.view {
-                    view.status.notice_action = Some(action);
+        if !crate::illustrator_link::work(&mut **work, &mut self.document, playing, frame) {
+            let said = work.said();
+            self.works.pop_front();
+            if let Some(said) = said {
+                self.set_notice(said.text);
+                if let (Some(view), Some(link)) = (&mut self.view, said.link) {
+                    view.status.notice_action = Some(link);
                 }
             }
             self.turned = None;
@@ -2374,10 +2424,12 @@ impl Shell {
         if jobs.is_empty() {
             return;
         }
-        let session = self.app.resource::<bae_ui_motion::SharedSession>();
+        let craft = self.workspace.craft();
+        let id = self.workspace.craft_id();
         let selection = || {
-            session
-                .map(|s| agent_selection(&s.lock()))
+            craft
+                .as_ref()
+                .map(|c| agent_selection(id, c.selection()))
                 .unwrap_or_default()
         };
         let app = &self.app;
@@ -2389,13 +2441,9 @@ impl Shell {
         });
         // The agent's pointer goes to what it changed last.
         if let Some(touch) = self.document.take_agent_touch() {
-            let time = session
-                .and_then(|s| {
-                    let s = s.lock();
-                    s.active_comp.as_ref().map(|c| s.time(c))
-                })
-                .unwrap_or_default();
+            let time = craft.and_then(|c| c.selection().time).unwrap_or_default();
             for pointer in crate::collab::agent_pointer(
+                &self.app.registry::<dyn bae_ui::Craft>(),
                 self.document.stage(),
                 &touch,
                 time,
@@ -2444,7 +2492,8 @@ impl Shell {
             .app
             .get_registry::<bae_ui::MenuItemSpec>()
             .map_or(0, |r| r.generation());
-        if lang == self.menu_lang && generation == self.menu_registry_generation {
+        let other_craft = self.menu_craft != self.workspace.craft_id();
+        if lang == self.menu_lang && generation == self.menu_registry_generation && !other_craft {
             return;
         }
         let language_changed = self.menu_lang != lang;
@@ -2492,6 +2541,7 @@ impl Shell {
             .app
             .get_registry::<bae_ui::MenuItemSpec>()
             .map_or(0, |r| r.generation());
+        self.menu_craft = self.workspace.craft_id().to_owned();
         let contributed = self.workspace.contributed_menus(&self.app);
         let actions = self.workspace.handled_actions(&self.app);
         #[cfg(windows)]
@@ -2512,7 +2562,7 @@ impl Shell {
                 }
                 menu.attach(&view.window);
                 #[cfg(windows)]
-                menu.sync_preview_visibility(&view.window, self.app.resources());
+                menu.sync_preview_visibility(&view.window, self.workspace.playback().full_screen);
                 #[cfg(target_os = "macos")]
                 mac_panels::system_shortcuts(
                     self.prefs
@@ -2760,6 +2810,22 @@ impl Shell {
         }
     }
 
+    /// Memory is short: what the workspaces in the back keep goes first.
+    fn free_memory(&self) {
+        if !bae_media::memory::tight() {
+            return;
+        }
+        let crafts = self.workspace.crafts().snapshot();
+        let front = |e: &&bae_app::Entry<dyn bae_ui::Craft>| &**e.id() == self.workspace.craft_id();
+        let (front, back): (Vec<_>, Vec<_>) = crafts.iter().partition(front);
+        let freed: u64 = back.iter().map(|e| e.item().free_memory()).sum();
+        if freed == 0 {
+            for e in front {
+                e.item().free_memory();
+            }
+        }
+    }
+
     /// Named versions or branches of the open project that cannot be read
     /// (they are not saved meanwhile), or a save that wrote the project
     /// without them, or once they could be read again.
@@ -2803,10 +2869,7 @@ impl Shell {
         let (Some(view), Some(last)) = (&self.view, self.last_present) else {
             return Duration::ZERO;
         };
-        let playing = self
-            .app
-            .resource::<bae_ui_motion::SharedSession>()
-            .is_some_and(|s| s.lock().is_playing());
+        let playing = self.workspace.playback().playing;
         if playing || self.smoke.is_some() {
             return Duration::ZERO;
         }
@@ -2855,7 +2918,7 @@ impl Shell {
         }
         #[cfg(target_os = "macos")]
         if matches!(event, WindowEvent::DoubleTapGesture { .. }) {
-            bae_ui_motion::request_smart_zoom(&view.egui_ctx);
+            bae_ui::gestures::request_smart_zoom(&view.egui_ctx);
         }
         let (response, before) = feed_event(
             &mut f.state,
@@ -3043,14 +3106,12 @@ impl Shell {
     /// A plug-in busy rendering gets it on a later tick.
     #[cfg(any(target_os = "macos", windows))]
     fn run_aex_idle(&mut self) {
-        let active = self
-            .app
-            .resource::<bae_ui_motion::SharedSession>()
-            .and_then(|s| s.lock().active_comp.clone());
         let stamp = self.document.stage().revision();
-        let facts = active
-            .as_ref()
-            .and_then(|c| bae_render::eval::comp_facts(self.document.stage(), c));
+        let crafts = self.workspace.crafts().snapshot();
+        let facts = crafts
+            .iter()
+            .filter_map(|e| e.item().selection().open)
+            .find_map(|c| bae_render::eval::comp_facts(self.document.stage(), &c));
         let mut changed = false;
         bae_aex::effect::idle(facts.as_ref(), stamp, &mut |plugin, source| {
             let inv = Invocation::with_params(
@@ -3348,9 +3409,10 @@ impl Shell {
         match read {
             Ok((opened, report)) => {
                 let (source, report) = report.unzip();
+                let source = source.flatten();
                 self.autosave.settle(&self.document);
                 crate::view_state::open_read_project(
-                    &mut self.app,
+                    &self.app,
                     &mut self.document,
                     &mut self.workspace,
                     &job.path,
@@ -3397,12 +3459,14 @@ impl Shell {
                 self.autosave.opened(&job.path);
                 let location = self.document.location().map(std::path::Path::to_owned);
                 self.offer_left_copy(location.as_deref());
-                if let Some(report) = report
-                    && let Some(shared) = self.app.resource::<bae_ui_motion::SharedDialogs>()
-                {
-                    let changed = report.changed_footage.clone();
-                    bae_ui_motion::check_opened_footage(self.app.resources(), changed);
-                    shared.ae_project_opened(report);
+                let unread = report.as_ref().map(|r| r.entries.len());
+                let told = report.is_some_and(|report| {
+                    let parts = bae_ui::shell_part::parts(&self.app);
+                    parts.iter().any(|p| p.read_from_ae(&self.app, &report))
+                });
+                if let Some(n) = unread.filter(|n| *n > 0 && !told) {
+                    let text = tr("Not read of the project: {n}. The log says which.");
+                    self.set_notice(text.replace("{n}", &n.to_string()));
                 }
             }
             Err(error) => {
@@ -3636,6 +3700,7 @@ impl Shell {
             locks.set_caps_lock(caps_lock::on());
         }
         self.show_plugin_notices();
+        self.free_memory();
         self.show_gpu_memory_notice();
         self.show_storage_notice();
         let Some(view) = self.view.as_mut() else {
@@ -3699,10 +3764,9 @@ impl Shell {
             view.renderer.sync_viewports(&view.gpu, registry);
         }
         if self.smoke.is_none()
-            && let Some(session) = self.app.resource::<bae_ui_motion::SharedSession>()
+            && let Some(craft) = self.workspace.craft()
         {
-            let ordered = session.lock().ordered_preview();
-            let refresh = if ordered {
+            let refresh = if craft.playback().every_picture {
                 view.surface
                     .set_present_mode(PresentModePreference::Ordered);
                 view.refresh_rate()
@@ -3711,7 +3775,7 @@ impl Shell {
                     .set_present_mode(PresentModePreference::LowLatency);
                 None
             };
-            session.lock().set_preview_refresh(refresh);
+            craft.set_refresh(refresh);
         }
         let workspace = &mut self.workspace;
         let status = &view.status;
@@ -3722,7 +3786,7 @@ impl Shell {
         let output = view.egui_ctx.run_ui(input, |ui| {
             invocations = workspace.ui(ui, status, document, resources);
             // A project dropped where no panel took it opens (#866).
-            if let Some(path) = bae_ui_motion::import::untaken_project_drop(ui.ctx()) {
+            if let Some(path) = bae_ui::drag::untaken_file(ui.ctx(), files::opens_on_drop) {
                 invocations.extend(open_files_invocation(&[path]));
             }
             if let Some(path) = opening {
@@ -3779,7 +3843,7 @@ impl Shell {
                 self.lines_menu = Some(key);
             }
             #[cfg(windows)]
-            menu.sync_preview_visibility(&view.window, resources);
+            menu.sync_preview_visibility(&view.window, workspace.playback().full_screen);
         }
         let alone = copies(&output.platform_output).then(clipboard::alone);
         view.egui_state.handle_platform_output_with_event_loop(
@@ -3890,7 +3954,7 @@ impl Shell {
             textures_delta: main_textures,
             pixels_per_point: output.pixels_per_point,
         };
-        let session = self.app.resource::<bae_ui_motion::SharedSession>();
+        let craft = self.workspace.craft();
         let (width, height) = view.surface.size();
         let background = view.egui_ctx.global_style().visuals.panel_fill;
 
@@ -3916,8 +3980,9 @@ impl Shell {
                 view.window.pre_present_notify();
                 let suboptimal = frame.is_suboptimal();
                 frame.present();
-                if let Some(session) = session {
-                    session.lock().frame_presented(Instant::now());
+                self.frame_shown = true;
+                if let Some(craft) = craft {
+                    craft.frame_presented(Instant::now());
                 }
                 if suboptimal {
                     view.surface.handle_suboptimal();
@@ -4053,10 +4118,10 @@ impl Shell {
         }
         if presented
             && let Some(report) = &mut self.play_report
-            && let Some(session) = self.app.resource::<bae_ui_motion::SharedSession>()
+            && let Some(craft) = self.workspace.craft()
         {
             let media = bae_render::footage::shared_media_library(&view.gpu);
-            match report.next(&mut self.document, session, media.as_deref()) {
+            match report.next(&mut self.document, &*craft, media.as_deref()) {
                 play_report::Next::Wait => {}
                 play_report::Next::Press(inv) => self.pending.push(inv),
                 play_report::Next::Done(text) => {
@@ -4554,23 +4619,21 @@ fn double_click_distance() -> Option<f32> {
 /// How often the window redraws while agents' tool calls run.
 const AGENT_REDRAW: Duration = Duration::from_millis(33);
 
-pub(crate) fn open_paths_invocation(paths: &[std::path::PathBuf]) -> Option<bae_ui::Invocation> {
+fn open_paths_invocation(app: &App, paths: &[std::path::PathBuf]) -> Option<Invocation> {
     // A project opens (an After Effects one too, as in AE); other files are
     // imported.
     if let Some(project) = paths.iter().find(|p| {
-        p.extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("bae") || ext.eq_ignore_ascii_case("baez"))
+        bae_model::project::is_named_project_or_package(p)
             || p.file_name().is_some_and(|n| n == "project.json")
             || crate::files::opens_as_ae(p)
+            || crate::files::opens_as_premiere(p)
     }) {
         open_files_invocation(std::slice::from_ref(project))
     } else if paths.is_empty() {
         None
     } else {
-        Some(bae_ui::Invocation::with_params(
-            bae_ui_motion::actions::ids::IMPORT_FILE,
-            serde_json::json!({"paths": paths}),
-        ))
+        let parts = bae_ui::shell_part::parts(app);
+        parts.iter().find_map(|part| part.import(paths))
     }
 }
 
@@ -4586,7 +4649,7 @@ pub(crate) fn open_files_invocation(paths: &[std::path::PathBuf]) -> Option<Invo
 }
 
 /// Window and taskbar icon from the icon group linked into `bae.exe`
-/// (`apps/bae/build.rs`, `assets/icons/app/bae.res`).
+/// (`apps/windows_resources.rs`, `assets/icons/app/bae.res`).
 #[cfg(windows)]
 fn with_exe_icon(attributes: winit::window::WindowAttributes) -> winit::window::WindowAttributes {
     use winit::platform::windows::{IconExtWindows as _, WindowAttributesExtWindows as _};
@@ -4625,7 +4688,7 @@ impl ApplicationHandler<UserEvent> for Shell {
                 }
                 #[cfg(windows)]
                 if let Some(hwnd) = dialogs::hwnd(&view.window) {
-                    font_changes::watch(hwnd);
+                    font_changes::watch(hwnd, bae_ui::shell_part::parts(&self.app));
                     win_dpi::watch(hwnd);
                 }
                 let software = view.gpu.capabilities().software;
@@ -4668,9 +4731,9 @@ impl ApplicationHandler<UserEvent> for Shell {
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
         if let WindowEvent::Focused(front) = event
-            && let Some(session) = self.app.resource::<bae_ui_motion::SharedSession>()
+            && let Some(all) = self.app.get_registry::<dyn bae_ui_artwork::TakesArtwork>()
         {
-            session.lock().artwork.window(front);
+            all.snapshot().iter().for_each(|t| t.item().window(front));
         }
         // During a Windows sizing loop several WM_SIZE/WM_PAINT pairs can
         // arrive before about_to_wait. A frame for the previous size cannot
@@ -4760,7 +4823,7 @@ impl ApplicationHandler<UserEvent> for Shell {
         match event {
             #[cfg(target_os = "macos")]
             WindowEvent::DoubleTapGesture { .. } => {
-                bae_ui_motion::request_smart_zoom(&view.egui_ctx);
+                bae_ui::gestures::request_smart_zoom(&view.egui_ctx);
                 view.window.request_redraw();
             }
             WindowEvent::CloseRequested => {
@@ -4787,6 +4850,7 @@ impl ApplicationHandler<UserEvent> for Shell {
             WindowEvent::Focused(true) => {
                 self.workspace.window_focused();
                 view.window.request_redraw();
+                self.refresh_common_settings();
             }
             _ => {}
         }
@@ -4932,7 +4996,7 @@ impl ApplicationHandler<UserEvent> for Shell {
                 if !paths.is_empty() {
                     self.workspace.project_opening();
                 }
-                if let Some(inv) = open_paths_invocation(&paths) {
+                if let Some(inv) = open_paths_invocation(&self.app, &paths) {
                     self.pending.push(inv);
                 }
             }
@@ -4981,10 +5045,7 @@ impl ApplicationHandler<UserEvent> for Shell {
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.redrawn = false;
         // Playing counts as busy too (#1110).
-        let playing = self
-            .app
-            .resource::<bae_ui_motion::SharedSession>()
-            .is_some_and(|s| s.lock().is_playing());
+        let playing = self.workspace.playback().playing;
         if playing {
             self.document.note_activity();
         }
@@ -5005,7 +5066,7 @@ impl ApplicationHandler<UserEvent> for Shell {
             self.run_aex_idle();
         }
         self.run_pending(event_loop);
-        self.work_on_pastes();
+        self.go_on_with_works();
         self.finish_read();
         self.sync_prefs();
         self.sync_menus();
@@ -5063,7 +5124,7 @@ impl ApplicationHandler<UserEvent> for Shell {
         if let Some(at) = self.gate_deadline {
             deadline = Some(deadline.map_or(at, |d| d.min(at)));
         }
-        if !self.pasting.is_empty() {
+        if !self.works.is_empty() {
             let turned = self.turned.filter(|_| !self.covered);
             let at = turned.map_or(now, |t| t + Self::UNDRAWN);
             deadline = Some(deadline.map_or(at, |d| d.min(at)));
@@ -5092,11 +5153,7 @@ impl ApplicationHandler<UserEvent> for Shell {
             let at = at + SHOWN_WITHIN;
             deadline = Some(deadline.map_or(at, |d| d.min(at)));
         }
-        if let Some(at) = self
-            .app
-            .resource::<bae_ui_motion::SharedSession>()
-            .and_then(|s| s.lock().playback_deadline())
-        {
+        if let Some(at) = self.workspace.playback().next {
             if at <= now {
                 self.request_redraw();
             } else {
@@ -5153,17 +5210,17 @@ fn surface_color(prefs: &bae_prefs::Preferences) -> SurfaceColorPreference {
     }
 }
 
-/// The viewers' frames for a window surface in `space`: float frames in the
+/// The viewers' frames are for a window surface in `space`: float frames in the
 /// display's extended range, 8-bit otherwise.
-fn extended_display(space: wgpu::SurfaceColorSpace) -> Option<bae_ui_motion::ExtendedDisplay> {
-    match space {
-        wgpu::SurfaceColorSpace::ExtendedSrgbLinear => {
-            Some(bae_ui_motion::ExtendedDisplay::LinearSrgb)
-        }
-        wgpu::SurfaceColorSpace::ExtendedDisplayP3 => {
-            Some(bae_ui_motion::ExtendedDisplay::DisplayP3)
-        }
+fn tell_screen(app: &App, space: wgpu::SurfaceColorSpace) {
+    use bae_ui::shell_part::ExtendedDisplay;
+    let extended = match space {
+        wgpu::SurfaceColorSpace::ExtendedSrgbLinear => Some(ExtendedDisplay::LinearSrgb),
+        wgpu::SurfaceColorSpace::ExtendedDisplayP3 => Some(ExtendedDisplay::DisplayP3),
         _ => None,
+    };
+    for part in bae_ui::shell_part::parts(app) {
+        part.screen(extended);
     }
 }
 

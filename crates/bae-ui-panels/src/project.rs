@@ -1214,7 +1214,6 @@ impl Panel for ProjectPanel {
         let people = people::others(cx.resources);
         let footer_h = 25.0;
         let mut done = Done::default();
-        let mut width = width;
         if self.view == View::Icons {
             let height = ui.available_height() - footer_h - ui.spacing().item_spacing.y;
             let list = List {
@@ -1251,7 +1250,8 @@ impl Panel for ProjectPanel {
                             x += col.width;
                         }
                     }
-                    width = width.max(x);
+                    // (Of the list only: what is below it is as wide as the panel.)
+                    let width = width.max(x);
                     self.header(ui, width, &cells, panel_rect);
                     let name = cells.iter().find(|(col, _)| col.title == "Name");
                     let list = List {

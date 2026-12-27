@@ -577,13 +577,42 @@ fn in_and_out() {
     assert!(try_run(&mut stage, "sequence.mark", mark(Some(2.0), Some(2.0))).is_err());
 }
 
+/// As large as the first picture and at its rate, all of them in it, in one step.
+#[test]
+fn a_sequence_from_items() {
+    let mut stage = project();
+    edit(&mut stage, |tx| {
+        let size = [("width", Value::Int(1280)), ("height", Value::Int(720))];
+        for (attr, value) in size {
+            set(tx, "/film", attr, value);
+        }
+    });
+    let part = |item: &str| json!({ "source": item });
+    let items = json!({"items": [part("/film"), {"source": "/film", "source_in": s(2.0), "source_out": s(5.0)}, part("/still")]});
+    let made = run(&mut stage, "sequence.from_items", items);
+    let t = Timeline::read(&stage, &p(made["sequence"].as_str().unwrap())).unwrap();
+    assert_eq!(
+        (t.sequence.name.as_str(), t.sequence.size),
+        ("film", [1280, 720])
+    );
+    assert_eq!(
+        picture(&t),
+        ["video: 0-10@0 10-13@2 13-18@0", "audio: 0-10@0 10-13@2"]
+    );
+    let author = AuthorId::new("user:test").unwrap();
+    assert!(stage.undo(&author).is_some());
+    assert!(!stage.has_prim(&t.sequence.path));
+    let none = json!({"items": [part("/nowhere")]});
+    assert!(try_run(&mut stage, "sequence.from_items", none).is_err());
+}
+
 /// Three points say where the fourth is.
 #[test]
 fn three_points_are_enough() {
     let long = Some(s(10.0));
     let go = |source: [Option<f64>; 2], sequence: [Option<f64>; 2]| {
         let pair = |[a, b]: [Option<f64>; 2]| (a.map(s), b.map(s));
-        let p = bae_edit::three_points(pair(source), long, pair(sequence), s(3.0)).ok()?;
+        let p = bae_edit::three_points(pair(source), long, pair(sequence), s(3.0), None).ok()?;
         Some([p.at, p.source_in, p.source_out].map(Time::as_seconds))
     };
     let none = [None, None];
@@ -602,9 +631,116 @@ fn three_points_are_enough() {
     let marked = [Some(1.0), Some(3.0)];
     assert_eq!(go([Some(2.0), None], marked), Some([1.0, 2.0, 4.0]));
     assert_eq!(go([None, Some(5.0)], marked), Some([1.0, 3.0, 5.0]));
-    assert_eq!(go([Some(2.0), Some(9.0)], marked), Some([1.0, 2.0, 4.0]));
+    assert_eq!(go([Some(2.0), Some(4.0)], marked), Some([1.0, 2.0, 4.0]));
+    // Four that do not agree: nobody chooses for the user.
+    assert_eq!(go([Some(2.0), Some(9.0)], marked), None);
     assert_eq!(go(none, marked), Some([1.0, 0.0, 2.0]));
     assert_eq!(go([Some(5.0), Some(2.0)], none), None);
+}
+
+/// As Premiere does it (PR-SOURCE-MONITOR-301 to 306), in frames at 25 a second. An out point
+/// is the frame that is still in it: what is written ends after that.
+#[test]
+fn three_points_as_in_premiere() {
+    let f = |frames: i64| Time::from_seconds(frames as f64 / 25.0);
+    let long = Some(f(3000));
+    let author = AuthorId::new("user:test").unwrap();
+    let source = (Some(f(250)), Some(f(300)));
+    let measured = [
+        (source, (Some(f(1250)), None), (1250, 1300)),
+        (source, (None, Some(f(1325))), (1275, 1325)),
+        (
+            (Some(f(250)), None),
+            (Some(f(1250)), Some(f(1325))),
+            (1250, 1325),
+        ),
+    ];
+    for mode in ["overwrite", "insert"] {
+        for (source, sequence, (from, to)) in measured {
+            let mut stage = film(&[(0.0, 80.0)]);
+            edit(&mut stage, |tx| {
+                set(tx, "/film", "duration", Value::Time(f(3000)))
+            });
+            let marks = json!({"sequence": SEQUENCE, "from": sequence.0, "to": sequence.1});
+            run(&mut stage, "sequence.mark", marks);
+            let points = bae_edit::three_points(source, long, sequence, Time::ZERO, None).unwrap();
+            assert_eq!(points.source_in, f(250));
+            let track = |name: &str| format!("{SEQUENCE}/{name}");
+            let before = read(&stage).duration();
+            run(
+                &mut stage,
+                "clip.place",
+                json!({
+                    "source": "/film", "at": points.at, "mode": mode, "clear_marks": true,
+                    "source_in": points.source_in, "source_out": points.source_out,
+                    "video": track("v1"), "audio": track("a1"),
+                }),
+            );
+            let t = read(&stage);
+            let new: Vec<_> = t
+                .clips()
+                .filter(|(_, c)| c.place.start() == f(from))
+                .collect();
+            let [(_, picture), (_, sound)] = new[..] else {
+                panic!("{new:?}");
+            };
+            assert_eq!((picture.place.end(), sound.place.end()), (f(to), f(to)));
+            assert_eq!(picture.place.clip_time(f(from)), f(250));
+            assert!(picture.link.is_some() && picture.link == sound.link);
+            let more = if mode == "insert" {
+                f(to - from)
+            } else {
+                Time::ZERO
+            };
+            assert_eq!(t.duration(), before + more);
+            assert_eq!((t.sequence.mark_in, t.sequence.mark_out), (None, None));
+            // One step back has the points again.
+            assert!(stage.undo(&author).is_some());
+            let t = read(&stage).sequence;
+            assert_eq!((t.mark_in, t.mark_out), sequence);
+        }
+    }
+}
+
+/// Fifty frames of the source for seventy-five of the sequence: what gives way
+/// (PR-SOURCE-MONITOR-307 to 311).
+#[test]
+fn four_points_as_in_premiere() {
+    let f = |frames: i64| Time::from_seconds(frames as f64 / 25.0);
+    let measured = [
+        ("change_speed", 250, (1250, 1325), 200.0 / 3.0),
+        ("ignore_source_in", 225, (1250, 1325), 100.0),
+        ("ignore_source_out", 250, (1250, 1325), 100.0),
+        ("ignore_sequence_in", 250, (1275, 1325), 100.0),
+        ("ignore_sequence_out", 250, (1250, 1300), 100.0),
+    ];
+    let place = |stage: &mut Stage, fit: Option<&str>| {
+        try_run(
+            stage,
+            "clip.place",
+            json!({
+                "source": "/film", "source_in": f(250), "source_out": f(300),
+                "at": f(1250), "until": f(1325), "fit": fit,
+                "video": format!("{SEQUENCE}/v1"), "audio": format!("{SEQUENCE}/a1"),
+            }),
+        )
+    };
+    for (fit, source_in, (from, to), speed) in measured {
+        let mut stage = film(&[(0.0, 80.0)]);
+        place(&mut stage, Some(fit)).unwrap();
+        let t = read(&stage);
+        let mut new = t.clips().filter(|(_, c)| c.place.start() == f(from));
+        let (_, clip) = new.next().unwrap();
+        assert_eq!(clip.place.end(), f(to), "{fit}");
+        assert_eq!(clip.place.clip_time(f(from)), f(source_in), "{fit}");
+        assert!((clip.place.speed - speed).abs() < 1e-9, "{fit}");
+        assert_eq!(new.count(), 1);
+    }
+    let mut stage = film(&[(0.0, 80.0)]);
+    let before = picture(&read(&stage));
+    let why = place(&mut stage, None).unwrap_err();
+    assert!(why.contains("fit"), "{why}");
+    assert_eq!(picture(&read(&stage)), before);
 }
 
 #[test]
@@ -776,6 +912,7 @@ fn what_is_shown_is_what_is_written() {
                         at: time,
                         source_in: s(1.0),
                         duration: Time((1 + next(60) as i64) * FRAME),
+                        speed: 100.0,
                         video: Some(&video),
                         audio: linked.then_some(&audio),
                     };
@@ -841,4 +978,69 @@ fn what_is_shown_is_what_is_written() {
         done += 1;
     }
     assert!(done > 450, "{done}");
+}
+
+/// Copied clips come back with all they have: at another place, on higher tracks that are made for
+/// them, and after what was copied is gone.
+#[test]
+fn copied_clips_are_pasted() {
+    let mut stage = project();
+    for at in [0.0, 4.0] {
+        let how = json!({
+            "source": "/film", "source_in": s(1.0), "source_out": s(5.0), "at": s(at),
+            "video": clip("v1"), "audio": clip("a1"),
+        });
+        run(&mut stage, "clip.place", how);
+    }
+    let t = read(&stage);
+    let second = |track: usize| t.tracks[track].clips()[1].path.clone();
+    let all = [second(0), second(2)];
+    let name = format!("v1/{}", all[0].name());
+    edit(&mut stage, |tx| {
+        set(tx, &clip(&name), "transform:opacity", Value::Float(40.0));
+        common::transition(tx, &format!("{name}/transition_in"), 0.5, 0.5, false);
+    });
+    let t = read(&stage);
+    let kept = bae_edit::copied(&stage, &t, &all);
+    let kinds: Vec<_> = kept.iter().map(|c| (c.kind.as_str(), c.up)).collect();
+    assert_eq!(kinds, [("video", 0), ("audio", 0)]);
+    let was = t.clip(&all[0]).unwrap().1.clone();
+    run(&mut stage, "clip.delete", json!({"clips": all}));
+
+    let how = json!({
+        "sequence": SEQUENCE, "at": s(20.0), "clips": kept, "video": clip("v2"),
+    });
+    let done = run(&mut stage, "clip.paste", how);
+    let t = read(&stage);
+    let new = p(done["clips"][0].as_str().unwrap());
+    let (track, new) = t.clip(&new).unwrap();
+    assert_eq!(t.tracks[track].info.path, p(&clip("v2")));
+    assert_eq!(new.place.start(), s(20.0));
+    assert_eq!(new.place.duration(), was.place.duration());
+    assert_eq!(
+        new.place.source_range(s(0.04)),
+        was.place.source_range(s(0.04))
+    );
+    assert_eq!(new.source, was.source);
+    let long = |c: &bae_edit::query::Clip| c.transition_in.as_ref().map(|t| (t.before, t.after));
+    assert_eq!(long(new), Some((s(0.5), s(0.5))));
+    let view = stage.prim(&new.path).unwrap();
+    let opacity = view.value("transform:opacity").and_then(Value::as_f64);
+    assert_eq!(opacity, Some(40.0));
+    // Its sound is linked with it again, and with nothing else.
+    assert_eq!(t.linked(&new.path).len(), 2);
+
+    // Above the highest track one is made; what is there goes later.
+    let higher = json!({"kind": "video", "up": 1, "after": s(0.0), "clip": kept[0].clip});
+    let how = json!({
+        "sequence": SEQUENCE, "at": s(0.0), "clips": [higher], "video": clip("v2"),
+        "mode": "insert",
+    });
+    run(&mut stage, "clip.paste", how);
+    let t = read(&stage);
+    let is = |t: &&bae_edit::Track| t.info.kind == bae_edit::query::TrackKind::Video;
+    let videos: Vec<_> = t.tracks.iter().filter(is).collect();
+    assert_eq!(videos.len(), 3);
+    assert_eq!(videos[2].clips()[0].place.start(), s(0.0));
+    assert_eq!(videos[0].clips()[0].place.start(), s(4.0));
 }

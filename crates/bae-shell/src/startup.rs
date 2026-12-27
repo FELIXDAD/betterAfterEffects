@@ -81,12 +81,15 @@ pub fn run(mut app: App, dirs: AppDirs) -> ExitCode {
         });
     }
     if !is_subcommand {
-        bae_ui_motion::register_preset_index(
+        bae_ui_panels::presets::register_preset_index(
             &mut app,
             dirs.data.join("Presets"),
             Box::new(bae_aex::ae_presets),
         );
-        bae_ui_motion::register_recent_presets(&mut app, dirs.state_file("recent-presets.json"));
+        bae_ui_panels::presets::register_recent_presets(
+            &mut app,
+            dirs.state_file("recent-presets.json"),
+        );
     }
     let prefs = std::sync::Arc::new(if global.smoke_test.is_some() {
         bae_prefs::PrefsStore::default()
@@ -96,7 +99,8 @@ pub fn run(mut app: App, dirs: AppDirs) -> ExitCode {
         if status == bae_platform::settings::LoadStatus::Missing {
             crate::ae_prefs::import_scripting(&store);
         }
-        store
+        // The name, the language, the fonts … are the same in all our programs.
+        store.with_common(&dirs.common_config)
     });
     // Scripts run from the menus, `bae --headless` and MCP all write files
     // only with "Allow Scripts to Write Files and Access Network".
@@ -156,7 +160,7 @@ pub fn run(mut app: App, dirs: AppDirs) -> ExitCode {
             })
         })
         .unwrap_or_default();
-    bae_ui_motion::effects::manager::configure(&mut app, packages);
+    bae_ui_panels::effects::manager::configure(&mut app, packages);
 
     // Messages of subcommands (e.g. why `bae export-json` cannot open a file)
     // follow the UI language too.

@@ -107,6 +107,9 @@ def main():
                     answer()
         return None
 
+    # (The welcome page is over everything until then.)
+    d.hand.click(d.middle("^New project$"))
+    until(lambda: not d.rects("^New project$"), 60, "project without the welcome page")
     print("scene:", script(SCENE, file), flush=True)
     if not shows("red", "the footage is in the comp", 120):
         # Then nothing after it says anything.

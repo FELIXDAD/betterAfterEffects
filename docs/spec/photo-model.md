@@ -392,17 +392,26 @@ M6 Mac mini，4K 文档占满窗口，2000 像素的软笔（软边算进去，�
 
 在 `bae-photo/src/commands`。参数里不读界面的状态；选区作为参数传进来。一个命令一步撤销。
 
+**有了的：**
+
 | 命令 | 做什么 |
 |---|---|
-| `photo.create`、`photo.update`、`photo.set_canvas` | 新建；改名字、分辨率、全局光；画布大小、裁剪 |
-| `photo.create_layer`、`photo.update_layers`、`photo.delete_layers` | 图层；名字、显示、不透明度、混合模式、混合选项、锁 |
-| `photo.reorder`、`photo.group`、`photo.ungroup`、`photo.clip` | 次序、编组、剪贴 |
-| `photo.create_mask`、`photo.update_mask`、`photo.delete_mask` | 蒙版；删的时候可以应用上去 |
+| `photo.create`、`photo.update` | 新建（RGB、CMYK、Lab、灰度，8、16、32 位，白、黑、自定颜色、透明的背景）；改名字、分辨率、全局光、单位 |
+| `photo.create_layer`、`photo.update_layers`、`photo.delete_layers` | 空图层、编组、画板；名字、显示、不透明度、混合模式、混合选项、锁、链接 |
+| `photo.layer_from_background` | 背景变成普通图层。编组、加蒙版时自动变 |
+| `photo.reorder`、`photo.group`、`photo.ungroup`、`photo.clip` | 次序、编组、剪贴。离开剪贴组的不再剪贴，夹进去的算剪贴（PS-CLIP-001 到 009） |
+| `photo.create_mask`、`photo.update_mask`、`photo.delete_mask` | 图层蒙版：显示全部、隐藏全部，停用、链接、浓度、羽化 |
+
+**接下来的：**
+
+| 命令 | 做什么 |
+|---|---|
+| `photo.set_canvas` | 画布大小、裁剪 |
 | `photo.stroke` | 画一笔：笔、走法、往哪画、选区。界面、脚本、agent 都用它 |
 | `photo.put_pixels` | 把算好的块放进去：界面画完的一笔、滤镜、粘贴 |
 | `photo.fill`、`photo.clear` | 填充、清除，按选区 |
 | `photo.move` | 挪图层；带选区时挪里面的像素 |
-| `photo.save_selection` | 选区存成通道，或者变成蒙版 |
+| `photo.save_selection` | 选区存成通道，或者变成蒙版；删蒙版时应用上去 |
 
 界面画一笔时，墨已经在画的过程中算好了，松手时走 `photo.put_pixels`，不再算一遍。
 

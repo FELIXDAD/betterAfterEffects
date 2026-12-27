@@ -1,24 +1,21 @@
-//! Which compositions were open when the project was saved, so opening it shows
-//! them again (AE reopens the compositions whose Timeline panels were open, at
-//! their current times).
+//! What was open when the project was saved, so opening it shows it again.
 //!
-//! The motion workspace keeps this as session state (`bae_ui_motion::Session`:
-//! open comps, active comp, current time per comp). On save it is written into
+//! Each craft keeps this as its own view state ([`bae_ui::Craft::save_view`]: motion the
+//! open comps, the active one and the current time of each). On save it is written into
 //! `project.json` under `"view"` (the manifest keeps fields it does not know, so
-//! older builds preserve it); it is not project data, so it does not go through
-//! a command and does not mark the project as changed. On open it is restored;
-//! a project without a record (or whose recorded comps are gone) opens its first
-//! composition.
+//! older builds and programs without the craft preserve it); it is not project data, so
+//! it does not go through a command and does not mark the project as changed. On open
+//! each craft gets it back ([`bae_ui::Craft::project_opened`]).
 //!
 //! The shell and the acceptance harness both run file commands through
 //! [`run_file_command`] / [`confirm_quit`], so they cannot drift apart.
 
 use bae_app::App;
-use bae_model::{PrimPath, Stage, Time};
-use bae_motion::query;
-use bae_ui::Invocation;
-use bae_ui_motion::SharedSession;
-use serde::{Deserialize, Serialize};
+#[cfg(windows)]
+use bae_model::PrimPath;
+use bae_model::Stage;
+use bae_ui::{Craft, Invocation};
+use serde_json::{Map, Value};
 
 use crate::document::Document;
 use crate::files::{self, FileDialogs, FileOutcome};
@@ -26,96 +23,37 @@ use crate::files::{self, FileDialogs, FileOutcome};
 /// `project.json` key of the saved view.
 pub const MANIFEST_KEY: &str = "view";
 
-/// The saved view.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct ViewState {
-    /// Open compositions (Timeline tabs) in tab order, with their current times.
-    #[serde(default)]
-    pub comps: Vec<OpenComp>,
-    /// The composition shown in the viewer and the Timeline.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub active: Option<PrimPath>,
+fn crafts(app: &App) -> Vec<std::sync::Arc<dyn Craft>> {
+    app.get_registry::<dyn Craft>()
+        .map(|r| r.snapshot().iter().map(|e| e.item().clone()).collect())
+        .unwrap_or_default()
 }
 
-/// One open composition.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct OpenComp {
-    pub path: PrimPath,
-    /// Current time (comp time, flicks).
-    #[serde(default)]
-    pub time: Time,
+/// The project's saved view, or an empty one.
+fn saved_view(doc: &Document) -> Map<String, Value> {
+    doc.manifest_field(MANIFEST_KEY)
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default()
 }
 
-/// The motion workspace's view now (`None` without a motion session).
-pub fn capture(app: &App) -> Option<ViewState> {
-    let session = app.resource::<SharedSession>()?;
-    let s = session.lock();
-    Some(ViewState {
-        comps: s
-            .open_comps
-            .iter()
-            .map(|c| OpenComp {
-                path: c.clone(),
-                time: s.time(c),
-            })
-            .collect(),
-        active: s.active_comp.clone(),
-    })
-}
-
-/// A fresh motion view for the open project: the saved view where its comps
-/// still exist, otherwise the project's first composition (none for an empty
-/// project). The session object stays (with its open audio device).
-pub fn restore(app: &mut App, doc: &Document) {
+/// A fresh view of the open project, in every craft: the saved one where what it names
+/// still exists.
+pub fn restore(app: &App, doc: &Document) {
     let stage = doc.stage();
     #[cfg(windows)]
     prepare_project_effects(app, doc);
     read_project_plugins_first(app, stage);
-    if let Some(dialogs) = app.resource::<bae_ui_motion::SharedDialogs>() {
-        let warn = (doc.location().is_some() || doc.origin().is_some())
-            && !app
-                .resource::<std::sync::Arc<bae_prefs::PrefsStore>>()
-                .is_some_and(|prefs| prefs.current().bool("type.do_not_warn_missing_fonts"));
-        dialogs.check_project_fonts(stage, warn);
-        // (What an After Effects project misses is in its own report.)
-        let own = |place: &std::path::Path| !crate::files::is_ae_project(place);
-        dialogs.check_project_footage(doc.location().is_some_and(own));
-    }
-    let saved = doc
-        .manifest_field(MANIFEST_KEY)
-        .and_then(|v| serde_json::from_value::<ViewState>(v.clone()).ok());
-    let session = match app.resource::<SharedSession>() {
-        Some(session) => session.clone(),
-        None => {
-            let session = SharedSession::default();
-            app.insert_resource(session.clone());
-            session
-        }
+    let view = saved_view(doc);
+    let project = bae_ui::Opened {
+        resources: app.resources(),
+        stage,
+        place: doc.location(),
+        view: &view,
+        from: doc.origin(),
     };
-    session.replace_project();
-    {
-        let mut s = session.lock();
-        s.footage_project_dir = doc
-            .origin()
-            .and_then(std::path::Path::parent)
-            .map(std::path::Path::to_owned);
-        let mut opened = false;
-        for comp in saved.iter().flat_map(|v| &v.comps) {
-            if let Some(info) = query::comp_info(stage, &comp.path) {
-                s.open_comp(&comp.path);
-                s.set_time(&info, comp.time);
-                opened = true;
-            }
-        }
-        match saved.as_ref().and_then(|v| v.active.clone()) {
-            Some(active) if opened && s.open_comps.contains(&active) => s.open_comp(&active),
-            _ if opened => {}
-            _ => {
-                if let Some(first) = first_comp(stage) {
-                    s.open_comp(&first);
-                }
-            }
-        }
+    for craft in crafts(app) {
+        craft.project_opened(&project);
     }
 }
 
@@ -179,15 +117,11 @@ pub(crate) fn prepare_project_effects(app: &App, doc: &Document) {
     bae_effects::prepare_project(gpu.clone(), stage, format);
 }
 
-fn first_comp(stage: &Stage) -> Option<PrimPath> {
-    query::comps(stage).into_iter().next()
-}
-
 /// Run a file command with the view saved into the project and, when another
 /// project is open afterwards, restored from it. A script that asked for the
 /// other project goes on.
 pub fn run_file_command(
-    app: &mut App,
+    app: &App,
     doc: &mut Document,
     workspace: &mut crate::ui::Workspace,
     dialogs: &mut dyn FileDialogs,
@@ -212,7 +146,7 @@ pub fn run_file_command(
 }
 
 fn file_command(
-    app: &mut App,
+    app: &App,
     doc: &mut Document,
     workspace: &mut crate::ui::Workspace,
     dialogs: &mut dyn FileDialogs,
@@ -285,16 +219,15 @@ fn script_save(app: &App, inv: &Invocation) -> Option<bae_ui_motion::script_serv
 }
 
 /// Another project is open now: Home goes away, the project's view and
-/// workspace come back, the render queue empties (it belongs to the
-/// project, AE #231), and motion tracking ends.
-pub fn project_opened(app: &mut App, doc: &Document, workspace: &mut crate::ui::Workspace) {
+/// workspace come back, and the render queue empties (it belongs to the
+/// project, AE #231).
+pub fn project_opened(app: &App, doc: &Document, workspace: &mut crate::ui::Workspace) {
     workspace.dismiss_home();
     restore(app, doc);
     workspace.restore_project_workspace(doc);
     if let Some(queue) = app.resource::<bae_ui_motion::SharedRenderQueue>() {
         queue.lock().clear();
     }
-    bae_ui_motion::end_tracking(app.resources());
 }
 
 /// The project to open could not be read, as `error` says. Whether a script
@@ -306,9 +239,9 @@ pub fn script_opens_nothing(app: &App, error: &str) -> bool {
 
 /// Open Project, once the project was read ([`files::read_project`]; the
 /// unsaved-changes question came before the read): it becomes the open
-/// project. An After Effects one (`from_ae`) opens untitled.
+/// project. An After Effects one (`from_ae`) opens untitled, and so does a Premiere one.
 pub fn open_read_project(
-    app: &mut App,
+    app: &App,
     doc: &mut Document,
     workspace: &mut crate::ui::Workspace,
     path: &std::path::Path,
@@ -317,11 +250,7 @@ pub fn open_read_project(
 ) {
     remember(app, doc);
     workspace.remember_project_workspace(doc);
-    if let Some(source) = from_ae {
-        doc.replace_from_ae(opened, source);
-    } else {
-        doc.replace(opened);
-    }
+    doc.replace_read(opened, from_ae);
     if let Some(location) = app.resource::<bae_ui::files::ProjectFile>() {
         location.set(doc.location().map(std::path::Path::to_owned));
     }
@@ -389,13 +318,22 @@ fn stop_rendering(app: &App, dialogs: &mut dyn FileDialogs) -> bool {
 }
 
 fn remember(app: &App, doc: &mut Document) {
-    if let Some(view) = capture(app) {
-        doc.set_manifest_field(MANIFEST_KEY, Some(serde_json::to_value(view).unwrap()));
+    let crafts = crafts(app);
+    if crafts.is_empty() {
+        return;
     }
+    let mut view = saved_view(doc);
+    for craft in crafts {
+        craft.save_view(&mut view);
+    }
+    doc.set_manifest_field(MANIFEST_KEY, Some(Value::Object(view)));
 }
 
 #[cfg(test)]
 mod tests {
+    use bae_model::{PrimPath, Time};
+    use bae_motion::query;
+    use bae_ui_motion::SharedSession;
     use serde_json::json;
 
     use super::*;
@@ -435,7 +373,7 @@ mod tests {
         );
         let (pending, scanner) = bae_app::PendingRegistrations::start();
         app.insert_resource(pending);
-        restore(&mut app, &doc);
+        restore(&app, &doc);
         let (read, reads) = std::sync::mpsc::channel();
         let quit = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (told, wait) = (std::sync::atomic::Ordering::Relaxed, quit.clone());
@@ -482,9 +420,9 @@ mod tests {
         doc.save_as(&path).unwrap();
         assert!(!doc.is_dirty(), "the view is not project data");
 
-        let (mut app2, mut doc2) = app_and_doc();
+        let (app2, mut doc2) = app_and_doc();
         doc2.open(&path).unwrap();
-        restore(&mut app2, &doc2);
+        restore(&app2, &doc2);
         let s = app2.resource::<SharedSession>().unwrap().lock();
         assert_eq!(s.open_comps, [b.clone(), a.clone()]);
         assert_eq!(s.active_comp.as_ref(), Some(&a));
@@ -501,11 +439,11 @@ mod tests {
         run(&mut doc, "comp.create", json!({"name": "Main", "fps": 30}));
         doc.save_as(&path).unwrap();
 
-        let (mut app, mut doc) = app_and_doc();
+        let (app, mut doc) = app_and_doc();
         let held = app.resource::<SharedSession>().unwrap().clone();
         held.lock().preview.profiles[0].repeat = false;
         doc.open(&path).unwrap();
-        restore(&mut app, &doc);
+        restore(&app, &doc);
         let s = held.lock();
         assert_eq!(
             s.active_comp.as_ref().map(ToString::to_string).as_deref(),
@@ -549,9 +487,9 @@ mod tests {
         )
         .unwrap();
 
-        let (mut app2, mut doc2) = app_and_doc();
+        let (app2, mut doc2) = app_and_doc();
         doc2.open(&baez).unwrap();
-        restore(&mut app2, &doc2);
+        restore(&app2, &doc2);
         let s = app2.resource::<SharedSession>().unwrap().lock();
         assert_eq!(s.open_comps, [comp("B"), comp("C"), comp("A")], "tab order");
         assert_eq!(s.active_comp.as_ref(), Some(&comp("C")));
@@ -563,9 +501,9 @@ mod tests {
     #[test]
     fn no_record_or_missing_comps_open_the_first_comp() {
         let dir = tempfile::tempdir().unwrap();
-        let (mut app, mut doc) = app_and_doc();
+        let (app, mut doc) = app_and_doc();
         // Empty project: nothing to open.
-        restore(&mut app, &doc);
+        restore(&app, &doc);
         assert_eq!(active(&app), None);
         run(&mut doc, "comp.create", json!({"name": "First", "fps": 30}));
         run(
@@ -576,9 +514,9 @@ mod tests {
         // Saved without a view (e.g. by an agent or an older build).
         let path = dir.path().join("Plain.bae");
         doc.save_as(&path).unwrap();
-        let (mut app2, mut doc2) = app_and_doc();
+        let (app2, mut doc2) = app_and_doc();
         doc2.open(&path).unwrap();
-        restore(&mut app2, &doc2);
+        restore(&app2, &doc2);
         assert_eq!(active(&app2).as_deref(), Some("/comps/First"));
         // A view naming a comp that no longer exists.
         doc.set_manifest_field(
@@ -587,13 +525,13 @@ mod tests {
         );
         doc.save().unwrap();
         doc2.open(&path).unwrap();
-        restore(&mut app2, &doc2);
+        restore(&app2, &doc2);
         assert_eq!(active(&app2).as_deref(), Some("/comps/First"));
         // A malformed view is ignored the same way.
         doc.set_manifest_field(MANIFEST_KEY, Some(json!("not a view")));
         doc.save().unwrap();
         doc2.open(&path).unwrap();
-        restore(&mut app2, &doc2);
+        restore(&app2, &doc2);
         assert_eq!(active(&app2).as_deref(), Some("/comps/First"));
     }
 }

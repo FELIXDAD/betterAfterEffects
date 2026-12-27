@@ -1,0 +1,30 @@
+[package]
+name = "bae-import"
+description = "What files are, for a project they are imported into: footage, sequences, sound, models, data, drawings"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Chinese of what is said of a file (no interface).
+bae-i18n.workspace = true
+bae-interop-ai.workspace = true
+bae-interop-psd.workspace = true
+bae-media.workspace = true
+bae-model.workspace = true
+bae-motion.workspace = true
+bae-prefs.workspace = true
+# Reads 3D models.
+bae-render = { workspace = true, features = ["media"] }
+# XMP beside a file.
+roxmltree = "0.21.2"
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

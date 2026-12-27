@@ -796,14 +796,20 @@ pub fn open(
 }
 
 /// Reads the project Open Project chose ([`FileOutcome::Read`]): a BAE one,
-/// or an After Effects one with the report of what it could not bring over.
+/// or an After Effects or Premiere one with the report of what it could not bring over.
 pub fn read_project(
     path: &Path,
     effects: bae_interop_ae::EffectLookup<'_>,
-) -> anyhow::Result<(bae_package::OpenedProject, Option<crate::document::AeRead>)> {
+) -> anyhow::Result<(
+    bae_package::OpenedProject,
+    Option<crate::document::ForeignRead>,
+)> {
     if opens_as_ae(path) {
-        let (opened, report) = Document::load_ae(path, effects)?;
-        Ok((opened, Some(report)))
+        let (opened, (source, report)) = Document::load_ae(path, effects)?;
+        Ok((opened, Some((Some(source), report))))
+    } else if opens_as_premiere(path) {
+        let (opened, report) = Document::load_premiere(path, effects)?;
+        Ok((opened, Some((None, report))))
     } else {
         Ok((Document::load(path)?, None))
     }
@@ -829,6 +835,23 @@ pub fn is_ae_project(path: &Path) -> bool {
 /// (opened only; never a place to save to).
 pub fn opens_as_ae(path: &Path) -> bool {
     is_ae_project(path) || bae_interop_ae::mogrt::is_template(path)
+}
+
+/// Whether `path`, dropped where no panel takes it, is opened (it is no footage).
+pub fn opens_on_drop(path: &Path) -> bool {
+    opens_as_ae(path) || bae_model::project::is_named_project_or_package(path)
+}
+
+/// A Premiere project, in the program that has a timeline for it. (BAE imports the sequences
+/// of one as comps, as After Effects does.)
+pub fn opens_as_premiere(path: &Path) -> bool {
+    bae_platform::product().workspace == bae_platform::BPR.workspace && is_premiere_project(path)
+}
+
+pub fn is_premiere_project(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("prproj"))
+        && !path.is_dir()
 }
 
 pub fn template_path(prefs: &bae_prefs::Preferences) -> Option<&Path> {
@@ -1196,22 +1219,25 @@ fn is_foreign_folder(path: &Path) -> bool {
         && std::fs::read_dir(path).is_ok_and(|mut d| d.next().is_some())
 }
 
-/// `MyFilm` → `MyFilm.bae`; `.bae` and `.baez` names are kept (the extension
+/// `MyFilm` → `MyFilm.bae` (in BAI `.bai`, in BPR `.bpr`); names that have one of our
+/// extensions are kept (the extension
 /// lower-cased: the model recognizes exactly `.baez`).
 fn with_project_extension(path: PathBuf) -> PathBuf {
     if is_ae_project(&path) {
         return path;
     }
     let known = path.extension().and_then(|e| e.to_str()).and_then(|e| {
-        ["bae", "baez"]
+        bae_model::project::PROJECT_EXTENSIONS
             .into_iter()
+            .chain([bae_model::project::BAEZ_EXTENSION])
             .find(|k| e.eq_ignore_ascii_case(k))
     });
     match known {
         Some(ext) => path.with_extension(ext),
         None => {
             let mut name = path.into_os_string();
-            name.push(".bae");
+            name.push(".");
+            name.push(bae_platform::product().extension);
             PathBuf::from(name)
         }
     }
@@ -1419,14 +1445,28 @@ mod tests {
             return outcome;
         };
         match read_project(&path, &|_| None) {
-            Ok((opened, Some((source, _)))) => doc.replace_from_ae(opened, source),
-            Ok((opened, None)) => doc.replace(opened),
+            Ok((opened, read)) => doc.replace_read(opened, read.and_then(|(source, _)| source)),
             Err(error) => {
                 d.error(&open_error(&path, &error));
                 return FileOutcome::Failed;
             }
         }
         FileOutcome::Replaced
+    }
+
+    /// A Premiere project becomes a new project with its sequences (in BPR, that is).
+    #[test]
+    fn a_premiere_project_opens_untitled_with_its_sequences() {
+        let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../bae-interop-edit/tests/data/premiere_sample.prproj");
+        assert!(is_premiere_project(&file) && !opens_as_premiere(&file));
+        let (opened, report) = Document::load_premiere(&file, &|_| None).unwrap();
+        assert!(!report.sequences.is_empty());
+        let mut doc = Document::new(None);
+        doc.replace_read(opened, None);
+        assert!(doc.location().is_none() && !doc.is_dirty());
+        let made = doc.stage().prims_of(&bae_model::PrimType::SEQUENCE).len();
+        assert_eq!(made, report.sequences.len());
     }
 
     /// bae-interop-ae's `.aep` fixture `name` written to `path`.
@@ -1921,6 +1961,15 @@ mod tests {
     #[test]
     fn project_extensions() {
         assert_eq!(with_project_extension("a".into()), PathBuf::from("a.bae"));
+        // Another of our programs' project stays what it is.
+        assert_eq!(
+            with_project_extension("a.bai".into()),
+            PathBuf::from("a.bai")
+        );
+        assert_eq!(
+            with_project_extension("a.BPR".into()),
+            PathBuf::from("a.bpr")
+        );
         assert_eq!(
             with_project_extension("a.BAE".into()),
             PathBuf::from("a.bae")

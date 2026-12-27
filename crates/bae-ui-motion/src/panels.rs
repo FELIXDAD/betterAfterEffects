@@ -555,7 +555,7 @@ impl Panel for EffectControlsPanel {
         );
         ui.separator();
         if ui.button(tr("Manage Effects...")).clicked() {
-            crate::effects::manager::open(cx);
+            crate::effects::open_manager(cx);
             ui.close();
         }
     }
@@ -611,7 +611,7 @@ impl EffectControlsPanel {
         {
             crate::drag_feedback::accept(ui.ctx());
             if ui.input(|i| i.pointer.primary_released()) {
-                fx.apply(cx, std::slice::from_ref(&layer));
+                crate::effects::drop_on(cx, std::slice::from_ref(&layer), &fx);
             }
         }
         // AE's rows touch: 17 pt each, a dark rule between them.

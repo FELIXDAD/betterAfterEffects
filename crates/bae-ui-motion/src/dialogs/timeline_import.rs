@@ -167,7 +167,7 @@ impl ImportTimeline {
             params["project_dir"] = json!(dir);
         }
         cx.invoke_with("timeline.import", params);
-        let effects = super::ae_import::ae_effect_lookup(cx.resources);
+        let effects = crate::ae_effect_lookup(cx.resources);
         let (tx, rx) = mpsc::channel();
         let (timeline, file) = (self.timeline.clone(), self.file.clone());
         let report = move || {

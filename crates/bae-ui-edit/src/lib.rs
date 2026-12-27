@@ -6,25 +6,41 @@
 //! layout below.
 
 mod actions;
+mod craft;
+mod effects;
+mod face;
 pub mod habits;
+mod markers;
 mod meters;
 mod monitor;
 mod play;
+mod project;
 mod session;
 #[cfg(test)]
 mod tests;
 mod timecode;
 mod timeline;
+mod times;
 mod tools;
 mod zh;
 
 pub use session::{Deck, EditSession, Marks, Points, SharedEdit, Tool, View};
 
+use std::sync::Arc;
+
 use bae_app::{AppBuilder, AppModule};
 use bae_ui::PanelKind;
+use bae_ui_panels::{ItemKind, ProjectPanel};
 
-/// Id of the workspace.
-pub const WORKSPACE: &str = "edit";
+/// Id of the workspace and of the craft ([`bae_ui::Craft`]) it belongs to.
+pub const WORKSPACE: &str = bae_ui::workspace::EDIT;
+
+/// What a thing in the project is called.
+fn name_of(stage: &bae_model::Stage, path: &bae_model::PrimPath) -> String {
+    let view = stage.prim(path);
+    let own = view.as_ref().and_then(|v| v.value("name")?.as_str());
+    own.unwrap_or(path.name()).to_owned()
+}
 
 /// Registers the workspace, its panels, menus and shortcuts.
 #[derive(Debug, Default)]
@@ -41,6 +57,9 @@ impl AppModule for EditUiModule {
         let habits = session.lock().habits;
         bae_ui::i18n::register(habits.zh);
         bae_ui::i18n::register(zh::ZH);
+        let craft: Arc<dyn bae_ui::Craft> = Arc::new(craft::EditCraft::new(&session));
+        let _ = app.register_arc::<dyn bae_ui::Craft>(WORKSPACE, craft);
+        bae_ui_panels::import::register_text();
         app.insert_resource(session.clone());
         actions::register(app, habits);
         let everywhere = std::sync::Arc::new(actions::Everywhere(session.clone()));
@@ -49,56 +68,122 @@ impl AppModule for EditUiModule {
             debug_assert!(false, "actions: {error}");
         }
         bae_ui::basics::register(app, habits.workspace.0, habits.workspace.1);
+        bae_ui::i18n::register(bae_ui_panels::project::ZH);
+        let sequences = std::sync::Arc::new(project::Sequences);
+        if let Err(error) = app.register_arc::<dyn ItemKind>("Sequence", sequences) {
+            debug_assert!(false, "sequences as items: {error}");
+        }
+        let kinds = app.registry::<dyn ItemKind>();
         let kit = monitor::Kit {
             sources: app.registry::<dyn bae_render::SourceProvider>(),
             effects: app.registry::<dyn bae_render::Effect>(),
         };
+        let lists = effects::Lists {
+            effects: app.registry(),
+            transitions: app.registry(),
+        };
         for (id, title) in habits.panels {
             let (session, source, kit) = (session.clone(), source.clone(), kit.clone());
+            let lists = lists.clone();
+            let kinds = kinds.clone();
             let kind = match *id {
-                // Covers in part: `pr:PR-TL-001`: no meters, no heights of tracks, no thumbnails
-                // Covers in part: `pr:PR-TL-003`: no sync lock, no renaming, one track at a time
-                // Covers in part: `pr:PR-TL-005`: no bar to zoom with, does not follow while it plays
+                // Covers in part: `pr:PR-TL-001`: no meters, no thumbnails, the mix only to be seen
+                // Covers in part: `pr:PR-TL-002`: one at a time from the menu of a head, no window, no submix
+                // Covers in part: `pr:PR-TL-003`: one track at a time, no recording
+                // Covers in part: `pr:PR-TL-004`: names and waveforms only
+                // Covers in part: `pr:PR-TL-005`: does not follow while it plays
                 // Covers in part: `pr:PR-TL-006`: no edit points, no next and previous clip
+                // Covers in part: `pr:PR-TL-013`: all of them with one key not
+                // Covers in part: `pr:PR-TL-014`: not for pasting, lifting and trimming, which are to be made
+                // Covers in part: `pr:PR-TL-015`: one picture and one sound of a source
+                // Covers in part: `pr:PR-TL-016`: one track at a time
                 // Covers in part: `pr:PR-TL-007`: not to markers and in and out points, not measured
-                // Covers in part: `pr:panel/timeline`: heads and switches not as measured, no menu of its own
+                // Covers in part: `pr:panel/timeline`: no menu of its own
                 "edit_timeline" => PanelKind::new(*title, move |_| {
-                    Box::new(timeline::TimelinePanel::new(session.clone()))
+                    Box::new(timeline::TimelinePanel::new(session.clone()).with(lists.clone()))
                 })
                 .edits_project(),
+                // Covers in part: `pr:PR-FX-001`: no bins of one's own, no presets, only one of the filters
+                // Covers in part: `pr:PR-FX-002`: on pictures only, not into Effect Controls and the monitor
+                // Covers in part: `pr:PR-FX-016`: Premiere's zones around a cut are not measured
+                // Covers in part: `pr:PR-FX-017`: how long one is cannot be set, and it is not kept
+                // Covers in part: `pr:panel/effects`: no bins of one's own, no presets
+                "edit_effects" => PanelKind::new(*title, move |_| {
+                    let (session, lists) = (session.clone(), lists.clone());
+                    Box::new(effects::EffectsPanel::new(session, lists))
+                }),
                 // Covers in part: `pr:panel/tools`: ten tools, not in groups
                 "edit_tools" => PanelKind::new(*title, move |_| {
                     Box::new(tools::ToolsPanel::new(session.clone()))
                 }),
                 // Covers in part: `pr:PR-MON-002`: clips are not dragged in the picture
+                // Covers in part: `pr:PR-MON-003`: timecode only, no typing without a click first
                 // Covers in part: `pr:PR-MON-004`: to the end, in to out and in a loop only
-                // Covers in part: `pr:PR-MON-005`: no sound but at once, no slow ones
-                // Covers in part: `pr:PR-MON-006`: all tracks count, no ends of clips, no markers
+                // Covers in part: `pr:PR-MON-005`: no sound but at once
+                // Covers in part: `pr:PR-MON-006`: no ends of clips
+                // Covers in part: `pr:PR-MON-020`: many of its buttons do nothing yet
                 // Covers in part: `pr:PR-MON-014`: one resolution, playing or not
                 // Covers in part: `pr:PR-MON-015`: no keys, a larger picture is not moved
                 // Covers in part: `pr:panel/program-monitor`: no menu of its own, no settings, no rulers and guides
-                "edit_program" => PanelKind::new(*title, move |_| {
+                "edit_program" => PanelKind::new(*title, move |spawn| {
                     let program = session.clone();
                     Box::new(monitor::MonitorPanel::new(
                         program.clone(),
                         program,
                         kit.clone(),
+                        spawn.state,
                     ))
                 }),
                 // Covers in part: `pr:PR-MON-001`: no list of what was open lately, no waveform of a sound
-                // Covers in part: `pr:PR-MON-009`: of four points the source's out point does not count
-                // Covers in part: `pr:PR-MON-011`: not dropped on the program monitor, no patching of tracks
+                // Covers: `pr:PR-MON-009`
+                // Covers in part: `pr:PR-MON-010`: no window that asks what gives way
+                // Covers in part: `pr:PR-MON-011`: not dropped on the program monitor
                 // Covers in part: `pr:PR-MON-022`: its clips do not show
                 // Covers in part: `pr:panel/source-monitor`: no menu of its own, no settings, no waveform of a sound
-                "edit_source" => PanelKind::new(*title, move |_| {
+                "edit_source" => PanelKind::new(*title, move |spawn| {
                     let (source, program) = (source.clone(), session.clone());
-                    Box::new(monitor::MonitorPanel::new(source, program, kit.clone()))
+                    let kit = kit.clone();
+                    Box::new(monitor::MonitorPanel::new(
+                        source,
+                        program,
+                        kit,
+                        spawn.state,
+                    ))
                 }),
-                // Covers in part: `pr:PR-AUD-010`: only stereo, no solo, no choices
-                // Covers in part: `pr:panel/audio-meters`: not laid out as measured, no menu
+                // Covers in part: `pr:PR-MRK-001`: of what is selected those under the playhead, not measured
+                // Covers in part: `pr:PR-MRK-004`: shown, not chosen
+                // Covers in part: `pr:PR-MRK-005`: shown, not made
+                // Covers in part: `pr:PR-MRK-006`: not measured
+                // Covers in part: `pr:PR-MRK-007`: no pictures
+                // Covers in part: `pr:PR-MRK-008`: not moved on the clip
+                // Covers in part: `pr:panel/markers`: no pictures, its rows were not measured
+                "edit_markers" => PanelKind::new(*title, move |_| {
+                    Box::new(markers::MarkersPanel::new(session.clone()))
+                }),
+                // Covers in part: `pr:panel/timecode`: only this size, no presets
+                "edit_timecode" => PanelKind::new(*title, move |_| {
+                    Box::new(times::TimesPanel::new(session.clone()))
+                }),
+                // Covers in part: `pr:PR-AUD-010`: only stereo, no solo, no valleys
+                // Covers in part: `pr:panel/audio-meters`: no solo, no valleys
                 "edit_meters" => PanelKind::new(*title, move |_| {
                     Box::new(meters::MetersPanel::new(session.clone()))
                 }),
+                // Covers in part: `pr:PR-PRJ-007`: opens in place only
+                // Covers in part: `pr:PR-PRJ-008`: no freeform view, no pictures in the icon view
+                // Covers in part: `pr:panel/project`: no freeform view, no pictures
+                "edit_project" => PanelKind::new(*title, move |spawn| {
+                    let side = project::EditSide {
+                        program: session.clone(),
+                        source: source.clone(),
+                    };
+                    Box::new(ProjectPanel::new(
+                        std::sync::Arc::new(side),
+                        kinds.clone(),
+                        spawn.state,
+                    ))
+                })
+                .edits_project(),
                 _ => PanelKind::placeholder(*title),
             };
             if let Err(error) = app.register(*id, kind) {

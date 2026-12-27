@@ -109,11 +109,19 @@ impl ApplyEffect {
 
 #[derive(Deserialize, JsonSchema)]
 pub struct ApplyEffectParams {
-    /// Layers to add the effect to (AE applies it to every selected layer).
+    /// Layers to add the effect to (AE applies it to every selected layer), or clips of a
+    /// sequence.
     pub layers: Vec<PrimPath>,
     /// Effect matchName, e.g. `ADBE Gaussian Blur 2` (built-in effects use AE's
     /// matchNames; plugin effects `<plugin-id>/<effect>`).
     pub match_name: String,
+    /// Parameters that are not to have their defaults, by `param:NNNN`.
+    #[serde(default)]
+    pub values: std::collections::BTreeMap<String, Value>,
+    /// Its parameters, for one that is not among the program's effects (those only Premiere
+    /// has are a list of their own).
+    #[serde(default)]
+    pub definition: Option<EffectDef>,
     /// Position in each layer's effect stack, 0 = top (applied first); none =
     /// at the bottom (AE: Effect menu and double-click in Effects & Presets).
     #[serde(default)]
@@ -125,7 +133,7 @@ impl bae_model::Command for ApplyEffect {
     type Output = EffectsOutput;
     const ID: &'static str = "effect.apply";
     const TITLE: &'static str = "Apply Effect";
-    const DESCRIPTION: &'static str = "Add an effect to layers (AE: Effect menu, Effects & Presets). Point parameters use full-resolution composition pixels on shape and text layers (including 3D), otherwise source pixels. The effect goes to the bottom of each layer's stack unless `index` is given.";
+    const DESCRIPTION: &'static str = "Add an effect to layers or to clips of a sequence (AE: Effect menu, Effects & Presets). Point parameters use full-resolution composition pixels on shape and text layers (including 3D), otherwise source pixels. The effect goes to the bottom of each layer's stack unless `index` is given.";
 
     fn run(
         &self,
@@ -136,17 +144,36 @@ impl bae_model::Command for ApplyEffect {
             return Err(fail("no layers given"));
         }
         let def = find_def(&self.defs, &p.match_name)
+            .or_else(|| p.definition.clone().map(Arc::new))
             .ok_or_else(|| fail(format!("unknown effect `{}`", p.match_name)))?;
         ensure_unlocked(tx.stage(), &p.layers)?;
         let mut out = Vec::new();
         for layer in &p.layers {
-            if !query::is_layer(tx.stage(), layer) {
+            if !query::is_layer(tx.stage(), layer) && !is_clip(tx.stage(), layer)? {
                 return Err(fail(format!("{layer} is not a layer")));
             }
-            out.push(add_instance(tx, layer, &def, p.index)?);
+            let effect = add_instance(tx, layer, &def, p.index)?;
+            for (attr, value) in &p.values {
+                set(tx, &effect, attr, value.clone())?;
+            }
+            out.push(effect);
         }
         Ok(EffectsOutput { effects: out })
     }
+}
+
+/// Whether `path` is a clip of a sequence; an error where its track is locked.
+fn is_clip(stage: &Stage, path: &PrimPath) -> Result<bool, CommandError> {
+    let is = |p: &PrimPath, t: PrimType| stage.prim(p).is_some_and(|v| v.is_a(&t));
+    if !is(path, PrimType::CLIP) {
+        return Ok(false);
+    }
+    let track = path.parent().and_then(|p| stage.prim(&p));
+    let locked = track.and_then(|v| query::static_value(&v, "locked")?.as_bool());
+    if locked == Some(true) {
+        return Err(fail(format!("{path}: its track is locked")));
+    }
+    Ok(true)
 }
 
 /// One effect of an animation preset: its matchName, name and the values of

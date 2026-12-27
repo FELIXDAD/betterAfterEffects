@@ -26,10 +26,11 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use bae_blocks::Blocks;
 use bae_model::asset::{is_absolute, name_of, to_slash};
 use bae_model::{
-    AssetFile, AuthorId, Command as _, CommandRegistry, OpenOptions, PrimPath, PrimTree, Project,
-    ProjectManifest, Stage, Sublayer, Time, Value,
+    AssetFile, AuthorId, BaezAsset, Command as _, CommandRegistry, OpenOptions, PrimPath, PrimTree,
+    Project, ProjectManifest, Stage, Sublayer, Time, Value,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -65,6 +66,9 @@ pub struct PackSource<'a> {
     /// paths resolve against it, embedded assets of a `.baez` are read from it.
     /// `None` for an unsaved project.
     pub location: Option<&'a Path>,
+    /// The pixels of its photo documents, if the project is open: some may not be in its file yet.
+    /// `None`: they are read from the file.
+    pub blocks: Option<&'a Blocks>,
     /// Cuts movies when [`PackOptions::trim`] is set; `None`: the installed one
     /// ([`crate::install_clip_trimmer`]).
     pub trimmer: Option<&'a dyn ClipTrimmer>,
@@ -93,6 +97,7 @@ impl<'a> PackSource<'a> {
             stage: &project.stage,
             manifest: Some(&project.manifest),
             location: project.location(),
+            blocks: None,
             trimmer: None,
             font_finder: None,
             progress: None,
@@ -105,11 +110,57 @@ impl<'a> PackSource<'a> {
             stage,
             manifest: None,
             location,
+            blocks: None,
             trimmer: None,
             font_finder: None,
             progress: None,
             cancel: None,
         }
+    }
+
+    /// Take the pixels of photo documents from there.
+    #[must_use]
+    pub fn with_blocks(mut self, blocks: Option<&'a Blocks>) -> Self {
+        self.blocks = blocks;
+        self
+    }
+
+    /// The pixels that `project`, a copy of this one, needs, in a file in `staging`.
+    fn blocks_of(
+        &self,
+        project: &Project,
+        staging: &StagingDir,
+        warnings: &mut Vec<Warning>,
+    ) -> Result<Vec<BaezAsset>, PackageError> {
+        let needed = bae_blocks::needed(&project.stage);
+        if needed.is_empty() {
+            return Ok(Vec::new());
+        }
+        let folder = staging.path()?;
+        let to = folder.join("pixels");
+        let from_file;
+        let blocks = match self.blocks {
+            Some(blocks) => blocks,
+            None => {
+                from_file = Blocks::new(&folder.join("blocks"), self.location);
+                &from_file
+            }
+        };
+        let copy = blocks.for_copy(needed, &to).map_err(io_err(&to))?;
+        let places = bae_blocks::places_of(&project.stage, &copy.missing);
+        if !places.is_empty() {
+            let mut layers: Vec<&str> = places.iter().map(|(path, ..)| path.as_str()).collect();
+            layers.dedup();
+            warnings.push(Warning::new(
+                WarningCode::MissingPixels,
+                format!(
+                    "{} tile(s) could not be found and are not in the package: {}",
+                    places.len(),
+                    layers.join(", ")
+                ),
+            ));
+        }
+        Ok(copy.embed)
     }
 
     /// Cut movies with `trimmer` instead of the installed one.
@@ -1575,6 +1626,7 @@ pub fn pack(
             source,
         });
     }
+    assets.extend(source.blocks_of(&project, &staging, &mut plan.warnings)?);
     source.check()?;
     source.report(assets.len(), assets.len(), "");
     project.write_baez(output, &assets)?;
@@ -1639,6 +1691,8 @@ pub fn collect_files(
                 .extract_entry(entry, &dest)?,
         }
     }
+    // (Pixels stay in the project's own file.)
+    fonts.extend(source.blocks_of(&project, &staging, &mut plan.warnings)?);
     source.check()?;
     // Last: the project is there only with everything it needs.
     project.write_baez(output, &fonts)?;
@@ -1720,7 +1774,8 @@ pub struct UnpackReport {
 
 /// Unpack a `.baez` into a `.bae` (`output`) with its footage in `assets/`
 /// next to it, as [`collect_files`] writes one, and check that every asset
-/// resolves. Its versions, branches and fonts stay in the project's file.
+/// resolves. Its versions, branches and fonts stay in the project's file, and so do the pixels of
+/// its photo documents.
 pub fn unpack(package: &Path, output: &Path) -> Result<UnpackReport, PackageError> {
     if !package.is_file() || !is_baez(package) {
         return Err(bae_model::ProjectError::NotAProject(package.to_owned()).into());
@@ -1730,7 +1785,7 @@ pub fn unpack(package: &Path, output: &Path) -> Result<UnpackReport, PackageErro
     let reader = PackageReader::open(package)?;
     let footage: Vec<String> = reader
         .entries()
-        .filter(|e| e.name.starts_with(ASSETS_DIR))
+        .filter(|e| e.name.starts_with(ASSETS_DIR) && !bae_blocks::is_of_documents(&e.name))
         .map(|e| e.name.clone())
         .collect();
     for name in &footage {

@@ -455,7 +455,7 @@ impl Gui {
                 };
                 // As `Shell::start_read` and `finish_read`, read at once.
                 if let Some(files::FileOutcome::Read(path)) = outcome {
-                    let lookup = bae_ui_motion::ae_effect_lookup(app.resources());
+                    let lookup = bae_ui_panels::effects::ae_effect_lookup(app.resources());
                     match files::read_project(&path, &lookup) {
                         Ok((opened, report)) => crate::view_state::open_read_project(
                             app,
@@ -463,7 +463,7 @@ impl Gui {
                             workspace,
                             &path,
                             opened,
-                            report.map(|(source, _)| source),
+                            report.and_then(|(source, _)| source),
                         ),
                         Err(error)
                             if crate::view_state::script_opens_nothing(
@@ -532,7 +532,11 @@ impl Gui {
                         // What the step tells its author (a take-over, a
                         // hidden edit), else nothing.
                         let notes = self.doc.take_edit_notes();
-                        self.status.notice = crate::ui::edit_notice(self.doc.stage(), &notes);
+                        self.status.notice = crate::ui::edit_notice(
+                            &self.app.registry::<dyn bae_ui::Craft>(),
+                            self.doc.stage(),
+                            &notes,
+                        );
                         self.status.notice_action = crate::ui::edit_notice_action(
                             self.doc.stage(),
                             &notes,

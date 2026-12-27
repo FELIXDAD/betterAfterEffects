@@ -436,7 +436,7 @@ pub mod ids {
     pub const FIND_MISSING_FOOTAGE: &str = "motion.file.find_missing_footage";
     /// Edit ▸ Purge ▸ … (`{"what": …}`): the memory caches here; the undo
     /// steps and the disk cache in the shell (not handled here).
-    pub const PURGE: &str = "motion.edit.purge";
+    pub use bae_ui::action::ids::PURGE;
     /// File ▸ Dependencies ▸ Find Missing Effects / Fonts: the Project panel
     /// lists the comps that use them.
     pub const FIND_MISSING_EFFECTS: &str = "motion.file.find_missing_effects";
@@ -3740,7 +3740,7 @@ pub(crate) fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedS
             return true;
         }
         ids::MANAGE_EFFECTS => {
-            crate::effects::manager::open(cx);
+            crate::effects::open_manager(cx);
             return true;
         }
         ids::BROWSE_PRESETS => {

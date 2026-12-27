@@ -336,6 +336,33 @@ pub struct PrimTree {
 }
 
 impl PrimTree {
+    /// What is at `path` now with all below it, whatever sublayers it comes from.
+    pub fn of(stage: &crate::Stage, path: &PrimPath) -> Self {
+        let view = stage.prim(path);
+        let mut attrs = AttrMap::new();
+        if let Some(view) = &view {
+            for name in view.attr_names() {
+                if let Some(attr) = view.attr(name) {
+                    attrs.insert(name.into(), attr.clone());
+                }
+            }
+        }
+        let spec = PrimSpec {
+            specifier: Specifier::Def,
+            prim_type: view.as_ref().and_then(|v| v.prim_type().cloned()),
+            attrs,
+            references: view
+                .as_ref()
+                .map_or(Vec::new(), |v| v.references().to_vec()),
+        };
+        let children = stage.children(path);
+        PrimTree {
+            name: path.name().to_owned(),
+            spec,
+            children: children.iter().map(|c| PrimTree::of(stage, c)).collect(),
+        }
+    }
+
     /// Number of prims in this tree.
     pub fn len(&self) -> usize {
         1 + self.children.iter().map(PrimTree::len).sum::<usize>()

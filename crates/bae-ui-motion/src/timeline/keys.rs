@@ -16,56 +16,6 @@ const SNAP_PX: f32 = 8.0;
 /// Snap indicator.
 pub(super) const SNAP: Color32 = Color32::from_rgb(0xff, 0x8c, 0x00);
 
-/// AE keyframe glyph: each half shows its side's interpolation.
-pub(super) fn paint_key(p: &egui::Painter, c: Pos2, k: &Keyframe, selected: bool) {
-    let fill = if selected {
-        color::ACCENT
-    } else {
-        color::KEYFRAME
-    };
-    let stroke = Stroke::new(1.0, Color32::from_gray(20));
-    // Roving keyframes: a small dot (AE).
-    if k.flags.roving {
-        p.circle(c, 2.5, fill, stroke);
-        return;
-    }
-    // AE 26's keyframes are 13 pt tall.
-    let r = 6.5;
-    let half = |left: bool, interp: Interpolation, auto: bool| -> Vec<Pos2> {
-        let s = if left { -1.0 } else { 1.0 };
-        match interp {
-            Interpolation::Hold => vec![
-                c + vec2(0.0, -r),
-                c + vec2(s * r * 0.8, -r),
-                c + vec2(s * r * 0.8, r),
-                c + vec2(0.0, r),
-            ],
-            Interpolation::Bezier if auto => (0..=8)
-                .map(|i| {
-                    let a = std::f32::consts::PI * (i as f32 / 8.0) - std::f32::consts::FRAC_PI_2;
-                    c + vec2(s * a.cos() * r, a.sin() * r)
-                })
-                .collect(),
-            Interpolation::Bezier => vec![
-                c + vec2(0.0, -r),
-                c + vec2(s * r * 0.75, -r),
-                c + vec2(s * r * 0.2, 0.0),
-                c + vec2(s * r * 0.75, r),
-                c + vec2(0.0, r),
-            ],
-            Interpolation::Linear => {
-                vec![c + vec2(0.0, -r), c + vec2(s * r, 0.0), c + vec2(0.0, r)]
-            }
-        }
-    };
-    let auto = k.flags.temporal_auto_bezier;
-    for (left, interp) in [(true, k.interp_in), (false, k.interp_out)] {
-        let pts = half(left, interp, auto);
-        p.add(Shape::convex_polygon(pts.clone(), fill, Stroke::NONE));
-        p.add(Shape::line(pts, stroke));
-    }
-}
-
 /// Cmd/Ctrl-click on a keyframe (AE-ANI-049): Linear → Auto Bezier, any Bezier →
 /// Linear; with Alt (`hold`): Hold ⇄ Linear. The clicked keyframe `k` decides; when
 /// it is selected, every selected keyframe gets the same interpolation (R1 on AE
@@ -262,7 +212,7 @@ impl TimelinePanel {
                     },
                 );
             } else {
-                paint_key(&p, c, k, selected);
+                bae_ui_panels::key_lanes::glyph(&p, c, k, selected);
             }
             #[cfg(test)]
             self.last_keys.push((kr.clone(), c));

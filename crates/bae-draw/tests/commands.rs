@@ -537,6 +537,39 @@ fn groups_and_masks_come_apart_as_they_were() {
     assert!(me.tries("art.ungroup", json!({"groups": [b]})).is_err());
 }
 
+/// Alt while something is dragged, and Copy in the dialogs of the Transform menu.
+#[test]
+fn copies_are_above_their_own_and_go_where_these_would() {
+    let mut me = Person::new("me");
+    let (drawing, layer, [a, b, c]) = abc(&mut me);
+    let within = p(&layer);
+    let group = me.run("art.group", json!({"objects": [a, b], "name": "g"}));
+    let before = me.seen(&drawing);
+    let text = me.text();
+    let one = |me: &Person, path: &PrimPath| {
+        let all = place::in_drawing(&me.stage, &path.parent().unwrap());
+        let r = place::bounds(&me.stage, path, all).unwrap();
+        [r.x0, r.y0].map(|v| v.round() as i64)
+    };
+    me.run(
+        "art.transform",
+        json!({"objects": [group["path"], c], "move": [0.0, 50.0], "copy": true, "prims": ["one"]}),
+    );
+    assert_eq!(me.names(&within), "g(a b) g(a b) c c");
+    // The originals are where they were (and the lower ones), all of it is one step.
+    let copy = within.child("one").unwrap();
+    let [was, is] = [&p(&group["path"]), &copy].map(|path| one(&me, path));
+    assert_eq!([is[0], is[1]], [was[0], was[1] + 50]);
+    let inside = query::artwork(&me.stage, &copy);
+    let own = query::artwork(&me.stage, &p(&group["path"]));
+    let names = |all: &[PrimPath]| all.iter().map(|p| p.name().to_owned()).collect::<Vec<_>>();
+    assert!(names(&inside).iter().all(|n| !names(&own).contains(n)));
+    let taken = json!({"objects": [c], "copy": true, "prims": ["one"]});
+    assert!(me.tries("art.transform", taken).is_err());
+    me.undo();
+    assert_eq!((me.text(), me.seen(&drawing)), (text, before));
+}
+
 #[test]
 fn what_is_locked_stays() {
     let mut me = Person::new("me");

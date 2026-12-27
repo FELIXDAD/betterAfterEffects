@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use bae_app::{App, Resources};
 use bae_gpu::viewport::{ViewportTextureId, ViewportTextureRegistry};
+use bae_ui::shell_part::{OverHome, ShellPart};
 use bae_ui::{
     Invocation, Panel, PanelContext, PanelKind, Workbench, WorkbenchContext, WorkbenchState,
 };
@@ -49,11 +50,7 @@ impl StatusInfo {
 }
 
 /// What a notice offers to do about it: a link after its text.
-#[derive(Debug, Clone)]
-pub struct NoticeAction {
-    pub label: String,
-    pub invocation: Invocation,
-}
+pub use bae_ui::work::Link as NoticeAction;
 
 /// Nothing took a command that something in BAE takes.
 const NOTHING_TO_DO: &str = "There is nothing here for “{name}” to do.";
@@ -127,9 +124,13 @@ pub fn failure_notice(error: &bae_model::CommandError) -> String {
 /// ([`bae_model::EditNote`]): the agent proposal they took over by editing
 /// it, or that a stronger sublayer hides their edit. Empty when it says
 /// nothing.
-pub fn edit_notice(stage: &bae_model::Stage, notes: &[bae_model::EditNote]) -> String {
+pub fn edit_notice(
+    crafts: &bae_ui::craft::Crafts,
+    stage: &bae_model::Stage,
+    notes: &[bae_model::EditNote],
+) -> String {
     use bae_model::EditNote;
-    let name = |path, attr| bae_ui_motion::attr_display_name(stage, path, attr);
+    let name = |path, attr| bae_ui::craft::name_of(crafts, stage, path, attr).1;
     // Notes of one kind about proposals: the first one named, the rest counted.
     let about_proposal = |pick: fn(&EditNote) -> bool, one: &str, more: &str| {
         let picked: Vec<_> = notes
@@ -340,7 +341,10 @@ pub(crate) fn hardware_information(
 /// The workbench plus shell-owned windows.
 pub struct Workspace {
     workbench: Workbench,
+    /// What the programs' own libraries have to do with the window.
+    parts: Vec<Arc<dyn ShellPart>>,
     fullscreen_before_preview: Option<bool>,
+    following: super::follow::Following,
     show_about: bool,
     home: bool,
     /// Preferences (app resource `Arc<PrefsStore>`; in memory when absent).
@@ -389,22 +393,9 @@ impl Workspace {
             .resource::<Arc<bae_prefs::PrefsStore>>()
             .cloned()
             .unwrap_or_default();
-        bae_ui_motion::tools::configure_camera_keys(app, &prefs);
-        if let Some(session) = app.resource::<bae_ui_motion::SharedSession>().cloned() {
-            let apply = move |p: &bae_prefs::Preferences| {
-                session.configure_output(
-                    p.str("audio.audio_default_output"),
-                    p.str("audio.audio_latency_ms")
-                        .parse()
-                        .expect("validated latency"),
-                );
-                session.lock().set_audio_mapping(
-                    p.str("audio.audio_map_left") == "channel_2",
-                    p.str("audio.audio_map_right") == "channel_1",
-                );
-            };
-            apply(&prefs.current());
-            prefs.subscribe(apply);
+        let parts = bae_ui::shell_part::parts(app);
+        for part in &parts {
+            part.started(app);
         }
         let mut workbench = Workbench::new(app, state);
         // Keyboard Shortcuts presets are files in the config folder (AE: aeks/).
@@ -414,7 +405,9 @@ impl Workspace {
         );
         Self {
             workbench,
+            parts,
             fullscreen_before_preview: None,
+            following: super::follow::Following::default(),
             show_about: false,
             home: false,
             audio_page_visible: false,
@@ -612,37 +605,23 @@ impl Workspace {
         self.dismiss_home();
     }
 
-    /// Whether the shortcut of `id` works while Home shows.
-    fn works_over_home(id: &str) -> bool {
+    /// Whether the shortcut of `id` works while Home shows, and whether it opens, starts or
+    /// imports a project ([`Self::project_opening`]).
+    fn over_home(parts: &[Arc<dyn ShellPart>], id: &str) -> OverHome {
         use bae_ui::action::ids;
-        use bae_ui_motion::actions::ids as motion;
-        Self::opens_project(id)
-            || matches!(
-                id,
-                ids::OPEN_RECENT
-                    | ids::KEYBOARD_SHORTCUTS
-                    | ids::QUIT
-                    | motion::NEW_COMP
-                    | motion::PROJECT_SETTINGS
-            )
-    }
-
-    /// Whether `id` opens, starts or imports a project ([`Self::project_opening`]).
-    fn opens_project(id: &str) -> bool {
-        use bae_ui_motion::actions::ids as motion;
-        matches!(
-            id,
-            bae_ui::action::ids::OPEN_PROJECT
-                | bae_ui::action::ids::NEW_PROJECT
-                | motion::IMPORT_FILE
-                | motion::IMPORT_MULTIPLE
-                | motion::IMPORT_AE_PROJECT
-                | motion::IMPORT_PREMIERE_PROJECT
-                | motion::IMPORT_PREMIERE_SEQUENCE
-                | "ae.import"
-                | "timeline.import"
-                | "item.import"
-        )
+        match id {
+            ids::OPEN_PROJECT
+            | ids::NEW_PROJECT
+            | "ae.import"
+            | "timeline.import"
+            | "item.import" => OverHome::OpensProject,
+            ids::OPEN_RECENT | ids::KEYBOARD_SHORTCUTS | ids::QUIT => OverHome::Works,
+            _ => parts
+                .iter()
+                .map(|part| part.over_home(id))
+                .find(|over| *over != OverHome::No)
+                .unwrap_or_default(),
+        }
     }
 
     /// Close the startup Home screen as soon as a command or project takes its place.
@@ -816,49 +795,43 @@ impl Workspace {
                 };
             });
         }
-        let mut fullscreen = false;
-        if let Some(session) = resources.get::<bae_ui_motion::SharedSession>() {
-            let audio_page = self.settings.is_open() && self.settings.page() == "audio";
-            if audio_page && !self.audio_page_visible {
-                session.refresh_output_devices();
-            }
-            self.audio_page_visible = audio_page;
-            let mut s = session.lock();
-            s.sync_playback(doc.stage());
-            let now = std::time::Instant::now();
-            s.tick(now);
-            if let Some(delay) = s.animate_peers(doc.stage(), now) {
+        let now = std::time::Instant::now();
+        for craft in self.workbench.crafts().snapshot().iter() {
+            if let Some(delay) = craft.item().tick(doc.stage(), now) {
                 ui.ctx().request_repaint_after(delay);
             }
-            if audio_page {
-                let devices = s.output_devices();
-                self.settings.set_audio_output(
-                    s.audio_output_info(),
-                    s.audio_buffer_ms(),
-                    &devices.default_name,
-                    devices.outputs.clone(),
-                );
-                if s.audio_device_pending() {
-                    ui.ctx()
-                        .request_repaint_after(std::time::Duration::from_millis(50));
-                }
+        }
+        let audio_page = self.settings.is_open() && self.settings.page() == "audio";
+        let look = audio_page && !self.audio_page_visible;
+        self.audio_page_visible = audio_page;
+        if audio_page && let Some(now) = self.parts.iter().find_map(|p| p.audio_output(look)) {
+            let device = now
+                .device
+                .as_ref()
+                .map(|(name, n, rate)| (name.as_str(), *n, *rate));
+            self.settings
+                .set_audio_output(device, now.buffer_ms, &now.default_name, now.outputs);
+            if now.pending {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(50));
             }
-            if s.fullscreen_preview()
-                && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
-            {
-                s.stop();
-            }
-            fullscreen = s.fullscreen_preview();
-            drop(s);
-            // Follow (Window ▸ Collaborators): the view stays on theirs; Esc
-            // stops it unless a field or a menu takes it.
-            if let Some(collaborators) = resources.get::<bae_ui::presence::Collaborators>() {
-                let escape = collaborators.following().is_some()
-                    && ui.memory(|m| m.focused().is_none())
-                    && !egui::Popup::is_any_open(ui.ctx())
-                    && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-                bae_ui_motion::presence::follow(session, doc.stage(), collaborators, escape);
-            }
+        }
+        let mut fullscreen = self.playback().full_screen;
+        if fullscreen
+            && let Some(craft) = self.craft()
+            && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            craft.stop();
+            fullscreen = self.playback().full_screen;
+        }
+        // Follow (Window ▸ Collaborators): the view stays on theirs; Esc
+        // stops it unless a field or a menu takes it.
+        if let Some(collaborators) = resources.get::<bae_ui::presence::Collaborators>() {
+            let escape = collaborators.following().is_some()
+                && ui.memory(|m| m.focused().is_none())
+                && !egui::Popup::is_any_open(ui.ctx())
+                && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+            (self.following).step(&mut self.workbench, doc.stage(), collaborators, escape);
         }
         if fullscreen && self.fullscreen_before_preview.is_none() {
             self.fullscreen_before_preview =
@@ -898,7 +871,8 @@ impl Workspace {
         let mut over_home = Vec::new();
         if self.home {
             if !self.workbench.modal_open(resources) {
-                let takes = &Self::works_over_home;
+                let parts = &self.parts;
+                let takes = &|id: &str| Self::over_home(parts, id) != OverHome::No;
                 over_home = (self.workbench).shortcuts_over_a_page(ui.ctx(), resources, takes);
             }
             if over_home.is_empty() {
@@ -995,7 +969,7 @@ impl Workspace {
                 super::clear_cache::clear(purge, resources, prefs, root.as_deref());
                 if purge == super::clear_cache::Purge::All {
                     out.push(Invocation::with_params(
-                        bae_ui_motion::actions::ids::PURGE,
+                        bae_ui::action::ids::PURGE,
                         serde_json::json!({"what": "image_cache_memory"}),
                     ));
                 }
@@ -1045,7 +1019,7 @@ impl Workspace {
         doc: &Document,
         resources: &Resources,
     ) -> Option<Invocation> {
-        if Self::opens_project(&inv.id) {
+        if Self::over_home(&self.parts, &inv.id) == OverHome::OpensProject {
             self.project_opening();
         }
         let title = String::new();
@@ -1060,12 +1034,8 @@ impl Workspace {
             return None;
         }
         let mut inv = inv;
-        if matches!(inv.id.as_str(), "attr.set_at" | "attr.set_many")
-            && resources
-                .get::<bae_ui_motion::SharedSession>()
-                .is_some_and(|s| s.lock().auto_key)
-        {
-            inv.params["auto_key"] = true.into();
+        if let Some(craft) = self.craft() {
+            craft.prepare(&mut inv);
         }
         Some(inv)
     }
@@ -1077,7 +1047,7 @@ impl Workspace {
             // Entries AE sorts by name follow the display language.
             Some(registry) => bae_ui::menu::build_menus_localized(
                 &registry.snapshot(),
-                self.workbench.active_workspace(),
+                self.workbench.craft_id(),
                 &|t| bae_ui::tr(t).to_owned(),
             ),
             None => bae_ui::MenuTree::default(),
@@ -1092,7 +1062,8 @@ impl Workspace {
         let panels = app.get_registry::<bae_ui::PanelKind>();
         match (handlers, infos, panels) {
             (Some(h), Some(i), Some(p)) => {
-                bae_ui::menu::handled_actions(&h.snapshot(), &i.snapshot(), &p.snapshot())
+                let craft = self.workbench.craft_id();
+                bae_ui::menu::handled_actions(craft, &h.snapshot(), &i.snapshot(), &p.snapshot())
             }
             _ => Default::default(),
         }
@@ -1101,7 +1072,7 @@ impl Workspace {
     /// What to say when nothing took `inv`; None: that is no surprise. In the UI language, and
     /// for the log.
     pub fn not_taken(&self, app: &App, inv: &Invocation) -> Option<(String, String)> {
-        if bae_ui_motion::why::is_quiet(&inv.id) {
+        if self.parts.iter().any(|part| part.is_quiet(&inv.id)) {
             return None;
         }
         let info = app.get_registry::<bae_ui::ActionInfo>();
@@ -1164,6 +1135,26 @@ impl Workspace {
     /// Id of the active workspace.
     pub fn active_workspace(&self) -> &str {
         self.workbench.active_workspace()
+    }
+
+    /// Whose the active workspace is.
+    pub fn craft(&self) -> Option<Arc<dyn bae_ui::Craft>> {
+        self.workbench.craft()
+    }
+
+    /// Its id.
+    pub fn craft_id(&self) -> &str {
+        self.workbench.craft_id()
+    }
+
+    /// Every craft in the program.
+    pub fn crafts(&self) -> &bae_app::Registry<dyn bae_ui::Craft> {
+        self.workbench.crafts()
+    }
+
+    /// What plays in the active workspace.
+    pub fn playback(&self) -> bae_ui::Playback {
+        self.craft().map(|c| c.playback()).unwrap_or_default()
     }
 
     /// English title of the active workspace.

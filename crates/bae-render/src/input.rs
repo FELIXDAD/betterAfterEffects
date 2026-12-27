@@ -1236,6 +1236,7 @@ pub fn hash_value(value: &Value, h: &mut impl Hasher) {
         Value::Vec3(v) => v.map(f64::to_bits).hash(h),
         Value::Color(v) => v.map(f64::to_bits).hash(h),
         Value::Bezier(b) => hash_bezier(b, h),
+        Value::Tiles(t) => t.places().flatten().for_each(|t| (t.at, t.content).hash(h)),
         Value::Outline(o) => {
             for contour in &o.contours {
                 contour.closed.hash(h);

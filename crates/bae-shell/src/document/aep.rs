@@ -14,6 +14,10 @@ pub struct AepSource {
 
 pub type AeRead = (AepSource, ImportReport);
 
+/// What another program's project was read from, when it can be saved there again, and what
+/// of it BAE does not have.
+pub type ForeignRead = (Option<AepSource>, ImportReport);
+
 impl AepSource {
     /// The project's file.
     pub fn path(&self) -> &Path {
@@ -89,6 +93,22 @@ impl Document {
         ))
     }
 
+    /// Reads a Premiere project as a new one with its sequences: untitled, as nothing is
+    /// saved back into it.
+    pub fn load_premiere(
+        path: &Path,
+        effects: EffectLookup<'_>,
+    ) -> anyhow::Result<(OpenedProject, ImportReport)> {
+        let mut project = Project::new();
+        let report = bae_interop_edit::open_into(path, &mut project.stage, effects)
+            .with_context(|| path.display().to_string())?;
+        for e in &report.entries {
+            tracing::info!("not read: {} — {}: {}", e.location, e.what, e.detail);
+        }
+        let assets = AssetLocator::default();
+        Ok((OpenedProject { project, assets }, report))
+    }
+
     /// Before an AE project is saved as BAE's own: what BAE did not read of it
     /// stays behind in the `.aep`, and the user is told first.
     pub(super) fn leave_ae(&self) -> anyhow::Result<()> {
@@ -117,7 +137,7 @@ impl Document {
         // Effects BAE has are matched by the registries the effect crates
         // published (as when opening an `.aep`).
         let resources = bae_app::Resources::default();
-        self.write_aep_with(path, bae_ui_motion::ae_effect_lookup(&resources))
+        self.write_aep_with(path, bae_ui_panels::effects::ae_effect_lookup(&resources))
     }
 
     fn write_aep_with(
@@ -410,7 +430,7 @@ impl<F: Fn(&str) -> Option<bae_model::EffectDef>> aep::EffectDefs for AppEffects
         (self.0)(match_name)
     }
     fn default_names(&self, match_name: &str) -> Vec<String> {
-        bae_ui_motion::effects::directory()
+        bae_ui_panels::effects::directory()
             .iter()
             .filter(|e| e.match_name == match_name)
             .flat_map(|e| [e.name.to_owned(), e.name_zh.to_owned()])
@@ -686,7 +706,7 @@ fn unwritable_text(what: &aep::Unwritable) -> String {
             id,
             name,
         } => {
-            let shown = bae_ui_motion::effects::param_label_of(match_name, *id);
+            let shown = bae_ui_panels::effects::param_label_of(match_name, *id);
             let shown = shown.filter(|n| !n.trim().is_empty());
             tr("“{parameter}” of the effect “{effect}”")
                 .replace("{effect}", effect)

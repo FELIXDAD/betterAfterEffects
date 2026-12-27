@@ -15,7 +15,12 @@ use crate::stage::{AE_ID, AeIds, Stage, changes_numbers};
 use crate::value::Value;
 
 /// The types [`Stage::prims_of`] keeps: few prims in a project of many layers.
-const TYPES: [PrimType; 3] = [PrimType::PROJECT, PrimType::COMP, PrimType::ASSET];
+const TYPES: [PrimType; 4] = [
+    PrimType::PROJECT,
+    PrimType::COMP,
+    PrimType::ASSET,
+    PrimType::PHOTO,
+];
 
 /// What was found of a stage.
 #[derive(Default)]

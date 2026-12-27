@@ -95,6 +95,27 @@ fn a_layer_shows_where_its_clip_is() {
     });
 }
 
+/// Three colors that meet between two pixels, with nothing below.
+#[test]
+fn what_lies_side_by_side_leaves_no_line_between() {
+    let (x, y) = (20.25, 20.5);
+    let faces = vec![
+        rect(Rect::new(4.0, 4.0, x, 36.0), RED),
+        rect(Rect::new(x, 4.0, 36.0, y), [0.0, 1.0, 0.0, 1.0]),
+        rect(Rect::new(x, y, 36.0, 35.5), [0.0, 0.0, 1.0, 1.0]),
+    ];
+    let mut layer = LayerDraw::new(1.0, BlendMode::Normal, faces);
+    layer.side_by_side = true;
+    drawn(vec![DrawItem::Layer(layer)], |on, at| {
+        near(on, at(20, 10), [64, 191, 0, 255]);
+        near(on, at(30, 20), [0, 128, 128, 255]);
+        near(on, at(20, 20), [64, 96, 96, 255]);
+        // Outside it is as smooth as before.
+        near(on, at(30, 35), [0, 0, 128, 128]);
+        near(on, at(30, 36), [0; 4]);
+    });
+}
+
 #[test]
 fn a_layer_shows_as_much_as_its_mask_says() {
     let left = Rect::new(0.0, 0.0, 20.0, 40.0);

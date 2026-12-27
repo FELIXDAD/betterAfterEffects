@@ -1,6 +1,6 @@
 [package]
 name = "bae-ui-panels"
-description = "Panels the workspaces of BAE, BAI and BPR have in common: the Project panel"
+description = "Panels the workspaces of BAE and its packs have in common: Project, Effects, windows written down as tables"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,24 +8,43 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# What tests of other crates ask the disk cache.
+testing = []
+
 [dependencies]
+bae-aex.workspace = true
+bae-anim.workspace = true
 bae-app.workspace = true
+bae-effects.workspace = true
 bae-gpu.workspace = true
+bae-import.workspace = true
 bae-media.workspace = true
 bae-model.workspace = true
+bae-motion.workspace = true
 bae-platform.workspace = true
+bae-prefs.workspace = true
 bae-render = { workspace = true, features = ["media"] }
+# The text plug-ins draw in their controls.
+bae-text = { workspace = true, features = ["render"] }
 bae-ui.workspace = true
+# Which rows of Roto Brush are gray (bae-effects links it already).
+bae-vision.workspace = true
 # Dates on this computer's clock.
 chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 egui.workspace = true
+# Preview frames on disk.
+flate2.workspace = true
+# What plug-ins draw in their controls.
+kurbo.workspace = true
+parking_lot.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
+vello_cpu.workspace = true
 
 [dev-dependencies]
-# Its commands make the projects of the tests.
-bae-motion.workspace = true
+png.workspace = true
 tempfile.workspace = true
 
 [lints]

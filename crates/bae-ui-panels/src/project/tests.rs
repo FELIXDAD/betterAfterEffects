@@ -22,6 +22,8 @@ struct Side {
     asked: Mutex<Asked>,
     opened: Mutex<Vec<PrimPath>>,
     footer: Mutex<Footer>,
+    /// Where the buttons are.
+    buttons: Mutex<Option<Rect>>,
 }
 
 impl ProjectSide for Side {
@@ -43,7 +45,8 @@ impl ProjectSide for Side {
     fn views(&self) -> &'static [View] {
         &[View::List, View::Icons]
     }
-    fn footer(&self, _: &mut Ui, _: &mut PanelContext<'_>, _: Rect) -> Footer {
+    fn footer(&self, _: &mut Ui, _: &mut PanelContext<'_>, at: Rect) -> Footer {
+        *self.buttons.lock().unwrap() = Some(at);
         std::mem::take(&mut *self.footer.lock().unwrap())
     }
     fn menu(&self, _: &mut Ui, _: &mut PanelContext<'_>, _: On<'_>) -> Option<Chosen> {
@@ -110,6 +113,7 @@ struct Fx {
     ctx: egui::Context,
     side: Arc<Side>,
     panel: ProjectPanel,
+    width: f32,
     time: f64,
 }
 
@@ -135,6 +139,7 @@ impl Fx {
             ctx: bae_ui::testing::ctx_with_fonts(),
             panel: ProjectPanel::new(side.clone(), app.registry(), None),
             side,
+            width: 500.0,
             time: 0.0,
         }
     }
@@ -165,7 +170,7 @@ impl Fx {
         let id = PanelId::new("project");
         self.time += 0.05;
         let raw = RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(500.0, 600.0))),
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(self.width, 600.0))),
             time: Some(self.time),
             events,
             ..Default::default()
@@ -330,6 +335,22 @@ fn a_column_sorts() {
     assert_eq!(fx.panel.sorted, Some(("Name".to_owned(), false)));
     fx.click(name);
     assert_eq!(fx.panel.sorted, Some(("Name".to_owned(), true)));
+}
+
+/// Columns wider than the panel scroll; the buttons below them do not, and stay in it.
+#[test]
+fn the_buttons_are_in_a_narrow_panel() {
+    let mut fx = Fx::new(true);
+    fx.make("/S", "Sequence", Some("Cut"), 0);
+    for width in [500.0, 200.0] {
+        fx.width = width;
+        for _ in 0..3 {
+            fx.frame(Vec::new());
+        }
+        let buttons = fx.side.buttons.lock().unwrap().take().unwrap();
+        assert!(buttons.right() <= width + 0.5, "{width}: {buttons:?}");
+        assert!(buttons.width() > width - 40.0, "{width}: {buttons:?}");
+    }
 }
 
 /// Both views have the same items to click and to drag; the layout keeps which it was.

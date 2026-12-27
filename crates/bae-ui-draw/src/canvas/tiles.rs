@@ -19,18 +19,15 @@ use bae_model::{Change, PrimPath, Stage};
 use bae_render::IRect;
 use bae_vector::kurbo::{Affine, Rect};
 use bae_vector::render::{
-    VELLO_FORMAT, VectorBackend, VectorDraw, VelloRenderer, draw_cpu, encode,
+    ShownTexture, VELLO_FORMAT, VectorBackend, VectorDraw, VelloRenderer, draw_cpu, encode, fits,
 };
-use bae_vector::scene::{DrawItem, VectorScene};
+use bae_vector::scene::VectorScene;
 use parking_lot::{Condvar, Mutex};
 
 /// Pixels of a square each way.
 pub const TILE: u32 = 512;
 /// How many are drawn at once, across and down.
 const AT_ONCE: [i32; 2] = [4, 2];
-/// How much is drawn at once: pieces of outlines, a stroke counts twice. The renderer has buffers of
-/// one size, and draws nothing at all where these are too small.
-const MOST: usize = 100_000;
 /// The zoom has to stay this long before squares are drawn for it, if others stand in.
 const SETTLES: Duration = Duration::from_millis(40);
 /// Memory for squares: 256 MB. Those that are not seen go first; those that are seen always stay.
@@ -104,6 +101,8 @@ struct Shared {
     request: Mutex<Option<Request>>,
     wake: Condvar,
     shown: Mutex<Shown>,
+    /// What is where in what is shown.
+    units: Mutex<Arc<Units>>,
     /// Frames the interface has drawn: a picture that is no longer shown may still be in the last.
     frames: AtomicU64,
     ends: AtomicBool,
@@ -144,11 +143,21 @@ impl Tiles {
         registry: Arc<ViewportTextureRegistry>,
         sources: impl FnOnce() -> Box<dyn Sources> + Send + 'static,
     ) -> std::io::Result<Self> {
+        Self::at_most(gpu, registry, sources, usize::MAX)
+    }
+
+    /// `most`: pieces drawn in one go, even if the renderer has room for more (for tests).
+    pub(super) fn at_most(
+        gpu: Arc<GpuContext>,
+        registry: Arc<ViewportTextureRegistry>,
+        sources: impl FnOnce() -> Box<dyn Sources> + Send + 'static,
+        most: usize,
+    ) -> std::io::Result<Self> {
         let shared = Arc::new(Shared::default());
         let (of_thread, own) = (shared.clone(), registry.clone());
         std::thread::Builder::new()
             .name("bae-draw-canvas".into())
-            .spawn(move || Worker::new(gpu, own, of_thread, sources()).run())?;
+            .spawn(move || Worker::new(gpu, own, of_thread, sources(), most).run())?;
         Ok(Tiles {
             shared,
             registry,
@@ -259,6 +268,11 @@ impl Tiles {
         out
     }
 
+    /// The pieces of the drawing and where they are, as they were a moment ago.
+    pub fn units(&self) -> Arc<Units> {
+        self.shared.units.lock().clone()
+    }
+
     /// Whether all that is seen is there as it is now.
     #[cfg(test)]
     pub fn is_done(&self) -> bool {
@@ -276,7 +290,7 @@ struct Worker {
     units: Units,
     /// What the renderer is told for a piece, by where its display list is in memory (which is
     /// kept with it: nothing else is there as long as it is).
-    encoded: HashMap<usize, (Arc<VectorScene>, vello::Scene, usize)>,
+    encoded: HashMap<usize, (Arc<VectorScene>, vello::Scene)>,
     drawing: Option<PrimPath>,
     view: View,
     /// When the zoom last changed.
@@ -288,15 +302,24 @@ struct Worker {
     /// Not shown any more, and since which frame.
     retired: VecDeque<(u64, Arc<Tile>)>,
     count: usize,
+    /// Pieces drawn in one go.
+    most: usize,
     /// Drawn by the first use.
     draws: Option<Draws>,
 }
 
 struct Draws {
     vello: Arc<VelloRenderer>,
-    work_view: wgpu::TextureView,
+    /// What is drawn in several goes is in one of them and goes into the other with what comes
+    /// next: that can blend with all that is under it.
+    work: [Work; 2],
     pipeline: wgpu::RenderPipeline,
+}
+
+struct Work {
+    view: wgpu::TextureView,
     binding: wgpu::BindGroup,
+    shown: Option<ShownTexture>,
 }
 
 /// Pieces of the drawing for the processor: without a graphics card of its own a computer (a
@@ -346,21 +369,24 @@ impl Draws {
             }
         };
         let device = gpu.device();
-        let work = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("draw.canvas.work"),
-            size: wgpu::Extent3d {
-                width: AT_ONCE[0] as u32 * TILE,
-                height: AT_ONCE[1] as u32 * TILE,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: VELLO_FORMAT,
-            usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        });
-        let work_view = work.create_view(&wgpu::TextureViewDescriptor::default());
+        let texture = || {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("draw.canvas.work"),
+                size: wgpu::Extent3d {
+                    width: AT_ONCE[0] as u32 * TILE,
+                    height: AT_ONCE[1] as u32 * TILE,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: VELLO_FORMAT,
+                usage: wgpu::TextureUsages::STORAGE_BINDING
+                    | wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            })
+        };
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("draw.canvas"),
             source: wgpu::ShaderSource::Wgsl(PUT.into()),
@@ -391,12 +417,21 @@ impl Draws {
             multiview_mask: None,
             cache: None,
         });
-        let binding = bind(device, &pipeline, &work_view);
+        let work = [(); 2].map(|()| {
+            let texture = texture();
+            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+            let binding = bind(device, &pipeline, &view);
+            let shown = vello.shows(texture);
+            Work {
+                view,
+                binding,
+                shown,
+            }
+        });
         Some(Draws {
             vello,
-            work_view,
+            work,
             pipeline,
-            binding,
         })
     }
 }
@@ -429,6 +464,11 @@ impl Batch {
         let [w, h] = self.count;
         (y..y + h).flat_map(move |y| (x..x + w).map(move |x| [x, y]))
     }
+
+    /// In pixels.
+    fn size(self) -> [u32; 2] {
+        self.count.map(|v| v as u32 * TILE)
+    }
 }
 
 impl Worker {
@@ -437,6 +477,7 @@ impl Worker {
         registry: Arc<ViewportTextureRegistry>,
         shared: Arc<Shared>,
         sources: Box<dyn Sources>,
+        most: usize,
     ) -> Self {
         Worker {
             gpu,
@@ -452,6 +493,7 @@ impl Worker {
             held: Vec::new(),
             retired: VecDeque::new(),
             count: 0,
+            most,
             draws: None,
         }
     }
@@ -509,6 +551,9 @@ impl Worker {
             let sources = self.sources.as_ref();
             let changed = (self.units).follow(&stage, &drawing, sources, changes.as_deref());
             self.changed(&changed, other);
+            if changed != Changed::Nothing {
+                *self.shared.units.lock() = Arc::new(self.units.clone());
+            }
             self.drawing = Some(drawing);
             if self.encoded.len() > 2 * self.units.list().len() + 1000 {
                 let live: HashSet<usize> = self.units.list().iter().map(place).collect();
@@ -631,42 +676,50 @@ impl Worker {
         let Some(draws) = self.draws.take() else {
             return false;
         };
-        // No more than fits at once.
+        let on_card = draws.vello.backend() == VectorBackend::Gpu;
+        // No more than the renderer has room for: fewer squares, and if there is too much in one
+        // square alone, several goes. (The processor draws any number of them.)
         let mut inside = self.inside(batch);
-        while self.weight(&inside) > MOST && batch.count != [1, 1] {
+        let mut whole = on_card.then(|| self.scene(&inside, batch, None));
+        let most = self.most;
+        let too_much = |inside: &[usize], scene: &vello::Scene, batch: Batch| {
+            inside.len() > most || !fits(scene, batch.size())
+        };
+        while whole
+            .take_if(|scene| too_much(&inside, scene, batch))
+            .is_some()
+            && batch.count != [1, 1]
+        {
             let k = usize::from(batch.count[0] == 1);
             batch.count[k] = (batch.count[k] / 2).max(1);
             inside = self.inside(batch);
+            whole = Some(self.scene(&inside, batch, None));
         }
-        let side = f64::from(TILE);
-        let [x, y] = batch.first.map(|v| f64::from(v) * side);
-        let to = Affine::translate((-x, -y)) * Affine::scale(self.view.scale);
+        let to = self.to(batch);
         let tiles: Vec<([i32; 2], Arc<Tile>)> = batch.all().map(|at| (at, self.tile())).collect();
-        let size = batch.count.map(|v| v as u32 * TILE);
+        let size = batch.size();
         let mut left = inside.as_slice();
-        let mut first = true;
-        let on_card = draws.vello.backend() == VectorBackend::Gpu;
-        while first || !left.is_empty() {
-            let mut scene = vello::Scene::new();
-            let mut weight = 0;
-            let mut n = 0;
-            for unit in left.iter().filter(|_| on_card) {
-                let (_, encoded, own) = &self.encoded[unit];
-                if n > 0 && weight + own > MOST {
-                    break;
-                }
-                scene.append(encoded, Some(to));
-                weight += own;
-                n += 1;
-            }
-            let mut binding = None;
+        let mut goes = 0;
+        let mut binding = None;
+        while goes == 0 || !left.is_empty() {
+            let [work, before] = [goes, goes + 1].map(|i| &draws.work[i % 2]);
+            let mut n = left.len();
             let drawn = if on_card {
                 let [w, h] = size;
-                let work = &draws.work_view;
-                draws.vello.render_into(&self.gpu, &scene, work, w, h)
+                let below = before.shown.as_ref().filter(|_| goes > 0);
+                let scene = whole.take().unwrap_or_else(|| {
+                    n = n.min(most);
+                    loop {
+                        let scene = self.scene(&left[..n], batch, below);
+                        if n < 2 || fits(&scene, size) {
+                            return scene;
+                        }
+                        n = n.div_ceil(2);
+                    }
+                });
+                let done = draws.vello.render_into(&self.gpu, &scene, &work.view, w, h);
+                done.map(|()| binding = Some(work.binding.clone()))
             } else {
-                // (The processor draws any number of them.)
-                n = left.len();
                 let scenes = left.iter().map(|unit| &*self.encoded[unit].0).collect();
                 let area = IRect::new(0, 0, size[0] as i32, size[1] as i32);
                 let all = Pieces { scenes, to };
@@ -676,18 +729,37 @@ impl Worker {
                 })
             };
             left = &left[n..];
+            goes += 1;
             if let Err(e) = drawn {
                 tracing::warn!("canvas: {e}");
                 self.draws = Some(draws);
                 return false;
             }
-            let binding = binding.as_ref().unwrap_or(&draws.binding);
-            self.put(&draws.pipeline, binding, batch, &tiles, first);
-            first = false;
+        }
+        if let Some(binding) = &binding {
+            self.put(&draws.pipeline, binding, batch, &tiles);
         }
         self.draws = Some(draws);
         self.show(tiles);
         true
+    }
+
+    /// From the drawing to where `batch` is drawn.
+    fn to(&self, batch: Batch) -> Affine {
+        let [x, y] = batch.first.map(|v| f64::from(v) * f64::from(TILE));
+        Affine::translate((-x, -y)) * Affine::scale(self.view.scale)
+    }
+
+    /// `units` as the renderer draws them, on what is there already.
+    fn scene(&self, units: &[usize], batch: Batch, below: Option<&ShownTexture>) -> vello::Scene {
+        let mut scene = vello::Scene::new();
+        if let Some(below) = below {
+            below.draw(&mut scene);
+        }
+        for unit in units {
+            scene.append(&self.encoded[unit].1, Some(self.to(batch)));
+        }
+        scene
     }
 
     /// The pieces in it, the lowest first; each is encoded from then on.
@@ -703,15 +775,11 @@ impl Worker {
             self.encoded.entry(at).or_insert_with(|| {
                 let mut scene = vello::Scene::new();
                 encode(&mut scene, &unit.scene, Affine::IDENTITY, unit.bounds);
-                (unit.scene.clone(), scene, weight(&unit.scene.items))
+                (unit.scene.clone(), scene)
             });
             out.push(at);
         }
         out
-    }
-
-    fn weight(&self, units: &[usize]) -> usize {
-        units.iter().map(|u| self.encoded[u].2).sum()
     }
 
     /// One nobody looks at any more, or a new one.
@@ -802,7 +870,6 @@ impl Worker {
         binding: &wgpu::BindGroup,
         batch: Batch,
         tiles: &[([i32; 2], Arc<Tile>)],
-        first: bool,
     ) {
         let mut encoder = self
             .gpu
@@ -816,10 +883,7 @@ impl Worker {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: match first {
-                            true => wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                            false => wgpu::LoadOp::Load,
-                        },
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -869,19 +933,4 @@ impl Worker {
 
 fn place(unit: &Unit) -> usize {
     Arc::as_ptr(&unit.scene).addr()
-}
-
-/// About how much the renderer has to keep for it.
-fn weight(items: &[DrawItem]) -> usize {
-    let of = |item: &DrawItem| match item {
-        DrawItem::Fill(f) => f.path.elements().len(),
-        DrawItem::Stroke(s) => 2 * s.path.elements().len(),
-        DrawItem::Image(_) => 4,
-        DrawItem::Layer(l) => {
-            let clip = l.clip.as_ref().map_or(0, |c| c.path.elements().len());
-            let mask = l.mask.as_ref().map_or(0, |m| weight(&m.items));
-            8 + clip + mask + weight(&l.items)
-        }
-    };
-    items.iter().map(of).sum()
 }

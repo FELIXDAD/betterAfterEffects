@@ -22,8 +22,8 @@ use egui::{Event, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
 const TRACKS: usize = 20;
 const CLIPS: usize = 250;
 /// Left of it are the names of the tracks, above it the ruler.
-const HEADS: f32 = 176.0;
-const TOP: f32 = 52.0;
+const HEADS: f32 = 206.0;
+const TOP: f32 = 60.0;
 
 fn path(s: &str) -> PrimPath {
     PrimPath::new(s).expect("a path")
@@ -225,10 +225,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         session.selected = half.into_iter().collect();
     }
     // (V1 is the lowest of the pictures, its first clip at the left edge.)
-    let low = TOP + 9.0 * 40.0 + 20.0;
+    let low = TOP + 404.0 - 20.0;
     let first = pos2(HEADS + 2.0, low);
     w.drag("half of them dragged", first, first + vec2(300.0, 0.0));
-    let (from, to) = (pos2(1598.0, 60.0), pos2(HEADS + 1.0, 890.0));
+    let (from, to) = (pos2(1564.0, 62.0), pos2(HEADS + 1.0, 870.0));
     session.lock().selected.clear();
     w.drag("a rectangle over all", from, to);
     println!("{} are selected", session.lock().selected.len());
@@ -244,7 +244,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         let still = (0..60).map(|_| w.frame(Vec::new())).collect();
-        let clips = ((1600.0 - f64::from(HEADS)) / wide) as usize * TRACKS;
+        let clips = ((1566.0 - f64::from(HEADS)) / wide) as usize * TRACKS;
         say(&format!("{clips} clips of {wide} points, waveforms"), still);
     }
     std::fs::remove_dir_all(folder)?;

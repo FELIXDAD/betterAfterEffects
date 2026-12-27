@@ -11,11 +11,14 @@
 //! * [`PrefsStore`] is the app-wide current value (an app resource): cheap
 //!   snapshots, a generation counter to poll and change subscribers.
 //! * With the `file` feature, [`PrefsStore::open`] reads and writes the file with
-//!   `bae_platform::SettingsFile` (atomic writes, corrupt files moved aside).
+//!   `bae_platform::SettingsFile` (atomic writes, corrupt files moved aside), and
+//!   [`common`] keeps what BAE, BAI and BPR have in common.
 //!
 //! The crate has no UI, GPU or platform dependency (without `file`), so domain
 //! command crates can read preferences too.
 
+#[cfg(feature = "file")]
+pub mod common;
 mod expr_themes;
 pub mod i18n;
 pub mod pages;
@@ -505,6 +508,8 @@ pub struct PrefsStore {
     subscribers: Mutex<Vec<Subscriber>>,
     #[cfg(feature = "file")]
     file: Option<bae_platform::SettingsFile<file::PrefsData>>,
+    #[cfg(feature = "file")]
+    common: Option<common::Common>,
 }
 
 impl std::fmt::Debug for PrefsStore {
@@ -531,6 +536,8 @@ impl PrefsStore {
             subscribers: Mutex::new(Vec::new()),
             #[cfg(feature = "file")]
             file: None,
+            #[cfg(feature = "file")]
+            common: None,
         }
     }
 
@@ -565,8 +572,12 @@ impl PrefsStore {
     /// Replaces the values (Preferences dialog OK), saves them when the store has a
     /// file, and notifies subscribers. Unchanged values do nothing.
     pub fn set(&self, prefs: Preferences) -> std::io::Result<()> {
+        #[cfg(feature = "file")]
+        let before = self.current();
         if self.publish(prefs) {
             self.save()?;
+            #[cfg(feature = "file")]
+            self.save_common(&before)?;
         }
         Ok(())
     }

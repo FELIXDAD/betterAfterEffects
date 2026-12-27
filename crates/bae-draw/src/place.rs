@@ -209,8 +209,13 @@ pub fn bez_path(outline: &Outline) -> BezPath {
 /// What `art` covers, without its strokes and effects, after `by`. `None`: nothing, or not known
 /// here (a text needs its fonts).
 pub fn bounds(stage: &Stage, art: &PrimPath, by: Affine) -> Option<Rect> {
+    let own = Placed::of(&stage.prim(art)?).matrix();
+    bounds_with(stage, art, by * own)
+}
+
+/// [`bounds`] with `by` in place of where `art` is itself.
+pub fn bounds_with(stage: &Stage, art: &PrimPath, by: Affine) -> Option<Rect> {
     let view = stage.prim(art)?;
-    let by = by * Placed::of(&view).matrix();
     let prim_type = view.prim_type()?;
     if *prim_type == PrimType::ART_PATH {
         let path = bez_path(&shape::outline(&view)?);

@@ -18,6 +18,11 @@ const fn bytes(n: &'static str) -> AttrDef {
     AttrDef::new(n, ValueType::Bytes, DefaultValue::None, false)
 }
 
+/// Pixels ([`crate::tiles`]).
+const fn tiles(n: &'static str) -> AttrDef {
+    AttrDef::new(n, ValueType::Tiles, DefaultValue::None, false)
+}
+
 const fn number(n: &'static str, v: f64) -> AttrDef {
     float(n, v).fixed()
 }
@@ -180,6 +185,14 @@ pub(super) const PHOTO_LAYER: PrimSchema = PrimSchema {
     attrs: &[
         string("name"),
         choice("kind", "pixels", PHOTO_KINDS),
+        tiles("pixels").doc(
+            "Of a pixel layer, from `position` on: the color channels of the document and how much \
+             is there, not multiplied.",
+        ),
+        boolean("dissolved", false).doc(
+            "It was ungrouped: what somebody else put into it at the same time is beside it, not \
+             in it.",
+        ),
         boolean("visible", true),
         int("label", 0),
         boolean("background", false)
@@ -271,6 +284,7 @@ pub(super) const PHOTO_MASK: PrimSchema = PrimSchema {
     prim_type: PrimType::PHOTO_MASK,
     doc: "Mask of the layer or the smart filters it is in: one channel of pixels.",
     attrs: &[
+        tiles("pixels").doc("One channel: what it shows of the layer."),
         vec2("position", [0.0, 0.0]).doc("Whole pixels."),
         boolean("outside", true).doc("It shows what is where it has no pixels."),
         boolean("enabled", true),
@@ -305,6 +319,7 @@ pub(super) const PHOTO_CHANNEL: PrimSchema = PrimSchema {
         string("name"),
         choice("channel_kind", "masked", &["masked", "selected", "spot"])
             .doc("What its color shows: what is masked, what is selected, or the ink itself."),
+        tiles("pixels").doc("One channel."),
         vec2("position", [0.0, 0.0]).doc("Whole pixels."),
         color("color", [1.0, 0.0, 0.0, 1.0]).fixed(),
         floats("ink").doc("Of a spot color, as `fill:ink`."),

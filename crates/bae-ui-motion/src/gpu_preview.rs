@@ -2049,7 +2049,7 @@ impl GpuPreview {
             if let Some(result) = pending.try_finish() {
                 if let Ok(image) = result {
                     let linear = crate::display_color::extended_display()
-                        == Some(crate::display_color::ExtendedDisplay::LinearSrgb);
+                        == Some(bae_ui::shell_part::ExtendedDisplay::LinearSrgb);
                     let px = display_rgba8(&image, linear);
                     let a = px[3];
                     let straight = |c: u8| {

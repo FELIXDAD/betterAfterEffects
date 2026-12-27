@@ -8,12 +8,23 @@
 //! What a craft adds to the project (compositions, drawings, sequences) it registers for all of
 //! them ([`project::ItemKind`]): with several packs installed each lists the others' items.
 
+pub mod catalog;
 pub mod columns;
 pub mod dates;
+pub mod disk_frames;
+pub mod effect_controls;
+pub mod effects;
 pub mod fields;
+pub mod fonts;
 pub mod footage_status;
+pub mod import;
+pub mod key_lanes;
 pub mod media_library;
 pub mod people;
+pub mod presets;
 pub mod project;
+pub mod rail;
+pub mod table;
+pub mod values;
 
 pub use project::{ItemKind, ProjectPanel, ProjectSide};

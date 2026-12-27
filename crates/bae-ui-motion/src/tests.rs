@@ -7755,9 +7755,18 @@ fn levels_data_keys_interpolate_per_number() {
         .unwrap()
         .registered_def();
     let half = Time::from_flicks(Time::FLICKS_PER_SECOND / 2);
-    let shown =
-        crate::effects::controls::stored_shown(&session, &mut eval, &h.stage, &path, &def, 3, half)
-            .expect("shown from the data");
+    let shown = crate::effects::controls::stored_shown(
+        &mut crate::effects::controls::LayerControls {
+            session: &session,
+            eval: &mut eval,
+        },
+        &h.stage,
+        &path,
+        &def,
+        3,
+        half,
+    )
+    .expect("shown from the data");
     assert!((shown.3[0] * 255.0 - 50.0).abs() < 0.05);
     let edit = crate::common::Edit::Commit(Value::Float(0.25));
     let (attr, edit) = crate::effects::controls::stored_edit(&def, shown, &edit).unwrap();

@@ -138,7 +138,7 @@ fn child(parent: &PrimPath, name: &str) -> Result<PrimPath, CommandError> {
 }
 
 /// A name for a prim that nobody else makes at the same time, also on another computer.
-fn new_name(prefix: &str) -> String {
+pub fn new_name(prefix: &str) -> String {
     use std::hash::{BuildHasher as _, RandomState};
     let mut n = RandomState::new().hash_one(std::time::SystemTime::now());
     let mut out = format!("{prefix}_");

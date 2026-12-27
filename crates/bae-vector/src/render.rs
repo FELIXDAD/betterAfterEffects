@@ -31,11 +31,19 @@ use parking_lot::{Condvar, Mutex};
 use rustc_hash::FxHashMap;
 use vello::peniko::{self, Color, ColorStop, Extend, InterpolationAlphaSpace};
 
+use crate::load::Load;
 use crate::paint::{BlendMode, Brush, FillRule, Gradient, GradientKind};
 use crate::scene::{DrawItem, ImageDraw, LayerDraw, MaskBy, MaskDraw, VectorScene};
 
 /// Texture format Vello renders to.
 pub const VELLO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+
+/// Whether one render of `size` texels has room for `scene`: of what has more in it nothing at
+/// all would be drawn.
+pub fn fits(scene: &vello::Scene, size: [u32; 2]) -> bool {
+    let [w, h] = size.map(f64::from);
+    Load::of(scene.encoding(), [0.0, 0.0, w, h]).fits(size)
+}
 
 /// Appends `vs` to `scene` with `transform` (layer space → target pixels).
 /// `viewport` is the target rectangle in target pixels; isolated layers are
@@ -73,10 +81,28 @@ pub(crate) fn encode_item(
         }
         DrawItem::Layer(l) => {
             begin_layer(scene, l, transform, viewport);
-            for i in &l.items {
-                encode_item(scene, i, transform, viewport);
-            }
+            encode_inside(scene, l, transform, viewport);
             end_layer(scene, l, transform, viewport);
+        }
+    }
+}
+
+/// What is in `l`, between its beginning and its end.
+pub(crate) fn encode_inside(
+    scene: &mut vello::Scene,
+    l: &LayerDraw,
+    transform: Affine,
+    viewport: Rect,
+) {
+    for i in &l.items {
+        if l.side_by_side {
+            // (What each covers of a pixel is added up.)
+            let (rule, at) = (peniko::Fill::NonZero, Affine::IDENTITY);
+            scene.push_layer(rule, peniko::Compose::Plus, 1.0, at, &viewport);
+        }
+        encode_item(scene, i, transform, viewport);
+        if l.side_by_side {
+            scene.pop_layer();
         }
     }
 }
@@ -370,7 +396,14 @@ fn draw_item_cpu(ctx: &mut vello_cpu::RenderContext, item: &DrawItem, transform:
             let clip = clip.map(|(_, c)| &c.path);
             ctx.push_layer(clip, Some(to_blend(l.blend)), Some(l.opacity), mask, None);
             for i in &l.items {
+                if l.side_by_side {
+                    ctx.set_transform(Affine::IDENTITY);
+                    ctx.push_blend_layer(peniko::Compose::Plus.into());
+                }
                 draw_item_cpu(ctx, i, transform);
+                if l.side_by_side {
+                    ctx.pop_layer();
+                }
             }
             ctx.pop_layer();
         }
@@ -678,6 +711,16 @@ impl VelloRenderer {
             .map_err(vello_error)
     }
 
+    /// `texture` ([`VELLO_FORMAT`], which can be copied from) for scenes that this renderer
+    /// draws. `None`: on the CPU.
+    pub fn shows(self: &Arc<Self>, texture: wgpu::Texture) -> Option<ShownTexture> {
+        let image = self.vello()?.lock().register_texture(texture);
+        Some(ShownTexture {
+            renderer: self.clone(),
+            image,
+        })
+    }
+
     /// Rasterizes `width × height` texels with `vello_cpu` and uploads them as a
     /// premultiplied [`VELLO_FORMAT`] texture.
     fn render_cpu(
@@ -767,6 +810,33 @@ impl VelloRenderer {
         };
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         Ok(GpuImage::new(texture, view, roi, alpha, 1.0 / scale))
+    }
+}
+
+/// A texture that is drawn in scenes ([`VelloRenderer::shows`]): what was drawn before, under
+/// what comes now.
+pub struct ShownTexture {
+    renderer: Arc<VelloRenderer>,
+    image: peniko::ImageData,
+}
+
+impl ShownTexture {
+    /// Draws it as it is when `scene` is, texel by texel from the scene's origin on.
+    pub fn draw(&self, scene: &mut vello::Scene) {
+        if let Some(vello) = self.renderer.vello() {
+            vello.lock().mark_override_image_dirty(&self.image);
+        }
+        let image = peniko::ImageBrush::new(self.image.clone());
+        let exact = image.with_quality(peniko::ImageQuality::Low);
+        scene.draw_image(&exact, Affine::IDENTITY);
+    }
+}
+
+impl Drop for ShownTexture {
+    fn drop(&mut self) {
+        if let Some(vello) = self.renderer.vello() {
+            vello.lock().unregister_texture(self.image.clone());
+        }
     }
 }
 

@@ -83,29 +83,3 @@ pub(crate) fn apply_layer_defaults(
         params["duration"] = json!(comp.frame_rate.frame_to_time(frames));
     }
 }
-
-/// Import page: frames per second of image sequences.
-pub(crate) fn sequence_fps(p: &Preferences) -> f64 {
-    p.float("import.sequence_footage_fps")
-}
-
-/// Import page: the duration of still footage when it is fixed (else the
-/// length of the composition: `None`). The timecode counts frames at 30 fps.
-pub(crate) fn still_duration(p: &Preferences) -> Option<Time> {
-    if p.str("import.still_footage_duration_mode") != "fixed_duration" {
-        return None;
-    }
-    let [h, m, s, f] = bae_prefs::parse_timecode(p.str("import.still_footage_duration_timecode"))?;
-    let seconds = f64::from(h * 3600 + m * 60 + s) + f64::from(f) / 30.0;
-    (seconds > 0.0).then(|| Time::from_seconds(seconds))
-}
-
-/// Labels page: the default label of imported footage.
-pub(crate) fn footage_label(p: &Preferences, kind: bae_media::MediaKind) -> i64 {
-    use bae_media::MediaKind;
-    p.int(match kind {
-        MediaKind::Still => "labels.label_default_still",
-        MediaKind::Audio => "labels.label_default_audio",
-        MediaKind::ImageSequence | MediaKind::Movie => "labels.label_default_video",
-    })
-}

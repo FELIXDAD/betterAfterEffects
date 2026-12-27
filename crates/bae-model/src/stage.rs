@@ -963,6 +963,33 @@ impl Stage {
         self.replay(author, false, own)
     }
 
+    /// Takes back all `author` did in `group` and leaves no step of it, to undo or to redo: for
+    /// work of many transactions that fails before its last one. What the author did between
+    /// them stays, with its steps. `None`: nothing of the group is there.
+    pub fn take_back(&mut self, author: &AuthorId, group: UndoGroup) -> Option<StageEvent> {
+        self.end_preview();
+        // (What the user undid of it meanwhile is not to be redone.)
+        if let Some(undone) = self.redo.get_mut(author) {
+            undone.retain(|s| s.group != Some(group));
+        }
+        let steps = self.undo.get_mut(author)?;
+        let ours: Vec<UndoEntry> = steps.extract_if(.., |s| s.group == Some(group)).collect();
+        let label = ours.first()?.label.clone();
+        let edits = ours.into_iter().rev().flat_map(|s| s.edits);
+        let (_, changes, touched) = self.revert(edits);
+        let (origin, none) = (EventOrigin::Undo, Vec::new());
+        Some(self.finish(
+            author,
+            &label,
+            none,
+            changes,
+            touched,
+            origin,
+            None,
+            Vec::new(),
+        ))
+    }
+
     pub fn can_undo(&self, author: &AuthorId) -> bool {
         self.undo.get(author).is_some_and(|s| !s.is_empty())
     }
@@ -1012,11 +1039,30 @@ impl Stage {
                 }));
             }
         };
+        let (inverse, changes, touched) = self.revert(entry.edits);
+        Some(self.finish(
+            author,
+            &entry.label,
+            inverse,
+            changes,
+            touched,
+            origin,
+            entry.group.map(|group| (group, true)),
+            Vec::new(),
+        ))
+    }
+
+    /// Applies `edits`, those that still can be: what reverts them, what changed, and where.
+    #[allow(clippy::type_complexity)]
+    fn revert(
+        &mut self,
+        edits: impl IntoIterator<Item = (SublayerId, Revert)>,
+    ) -> (Vec<(SublayerId, Revert)>, Vec<Change>, Vec<SublayerId>) {
         let mut inverse = Vec::new();
         let mut changes = Vec::new();
         let mut touched: Vec<SublayerId> = Vec::new();
         let mut emptied = FxHashMap::<SublayerId, FxHashSet<PrimPath>>::default();
-        for (sublayer, edit) in entry.edits {
+        for (sublayer, edit) in edits {
             let Some(layer) = self.sublayers.get_mut(&sublayer) else {
                 continue;
             };
@@ -1029,16 +1075,7 @@ impl Stage {
                 inverse.push((sublayer, back));
             }
         }
-        Some(self.finish(
-            author,
-            &entry.label,
-            inverse,
-            changes,
-            touched,
-            origin,
-            None,
-            Vec::new(),
-        ))
+        (inverse, changes, touched)
     }
 
     // ---- sync ----

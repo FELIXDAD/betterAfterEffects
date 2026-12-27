@@ -15,6 +15,9 @@ pub struct Product {
     pub about: &'static str,
     /// The workspace it shows the first time.
     pub workspace: &'static str,
+    /// Extension of the projects it makes. It opens the others' as well: they are the
+    /// same files.
+    pub extension: &'static str,
 }
 
 /// Motion graphics and compositing.
@@ -23,6 +26,7 @@ pub static BAE: Product = Product {
     binary: "bae",
     about: "BAE — GPU-first motion graphics and compositing",
     workspace: "motion",
+    extension: "bae",
 };
 
 /// Drawing: the pack BAI on its own.
@@ -31,6 +35,7 @@ pub static BAI: Product = Product {
     binary: "bai",
     about: "BAI — GPU-first vector drawing",
     workspace: "draw",
+    extension: "bai",
 };
 
 /// Editing: the pack BPR on its own.
@@ -39,6 +44,7 @@ pub static BPR: Product = Product {
     binary: "bpr",
     about: "BPR — GPU-first video editing",
     workspace: "edit",
+    extension: "bpr",
 };
 
 static CURRENT: OnceLock<&'static Product> = OnceLock::new();

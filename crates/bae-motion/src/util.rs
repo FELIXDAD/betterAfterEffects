@@ -3,8 +3,8 @@
 
 use bae_model::schema;
 use bae_model::{
-    AttrSpec, CommandError, ModelError, Op, Place, PrimPath, PrimSpec, PrimTree, PrimType,
-    Specifier, Stage, Transaction, Value,
+    AttrSpec, CommandError, ModelError, Op, Place, PrimPath, PrimTree, PrimType, Specifier, Stage,
+    Transaction, Value,
 };
 
 pub(crate) fn fail(msg: impl Into<String>) -> CommandError {
@@ -166,31 +166,7 @@ pub(crate) fn check_animatable(
 /// The composed subtree at `path` as plain `def` specs (winning opinion of every
 /// attribute), used to duplicate layers.
 pub(crate) fn composed_tree(stage: &Stage, path: &PrimPath) -> PrimTree {
-    let view = stage.prim(path);
-    let mut attrs = bae_model::AttrMap::new();
-    let mut prim_type = None;
-    if let Some(view) = &view {
-        prim_type = view.prim_type().cloned();
-        for name in view.attr_names() {
-            if let Some(a) = view.attr(name) {
-                attrs.insert(name.into(), a.clone());
-            }
-        }
-    }
-    PrimTree {
-        name: path.name().to_owned(),
-        spec: PrimSpec {
-            specifier: Specifier::Def,
-            prim_type,
-            attrs,
-            references: view.map(|v| v.references().to_vec()).unwrap_or_default(),
-        },
-        children: stage
-            .children(path)
-            .iter()
-            .map(|c| composed_tree(stage, c))
-            .collect(),
-    }
+    PrimTree::of(stage, path)
 }
 
 /// Rewrite every `PrimRef`/`AssetRef` value (static and keyframed) inside `tree`

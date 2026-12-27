@@ -20,6 +20,7 @@ use bae_color::{
     WorkingSpace, builtin, primaries,
 };
 use bae_model::Stage;
+use bae_ui::shell_part::ExtendedDisplay;
 
 /// View ▸ Simulate Output: how the composition would look in an output
 /// format (AE's presets; the Kodak film prints need Adobe's film profiles
@@ -96,21 +97,11 @@ impl SimulateOutput {
     }
 }
 
-/// The window's extended (HDR) space, set by the shell.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum ExtendedDisplay {
-    /// Linear Rec.709 primaries (EDR on macOS, scRGB on Windows).
-    LinearSrgb,
-    /// Display P3 primaries with the sRGB curve, extended range (macOS).
-    DisplayP3,
-}
-
-impl ExtendedDisplay {
-    fn space(self) -> ColorSpace {
-        match self {
-            Self::LinearSrgb => builtin::SRGB_LINEAR,
-            Self::DisplayP3 => builtin::DISPLAY_P3,
-        }
+/// The window's own space.
+fn space_of(extended: ExtendedDisplay) -> ColorSpace {
+    match extended {
+        ExtendedDisplay::LinearSrgb => builtin::SRGB_LINEAR,
+        ExtendedDisplay::DisplayP3 => builtin::DISPLAY_P3,
     }
 }
 
@@ -119,7 +110,7 @@ static EXTENDED: Mutex<Option<ExtendedDisplay>> = Mutex::new(None);
 /// The shell's window is in the display's extended range (`Some`) or SDR:
 /// viewers then render float frames in that space
 /// ([`bae_render::Renderer::set_extended_output`]).
-pub fn set_extended_display(space: Option<ExtendedDisplay>) {
+pub(crate) fn set_extended_display(space: Option<ExtendedDisplay>) {
     *EXTENDED.lock().unwrap() = space;
 }
 
@@ -144,7 +135,7 @@ fn transform(
             .then(|| working.buffer_space())
             .flatten()
             .unwrap_or(builtin::SRGB);
-        let target = extended.space();
+        let target = space_of(extended);
         let t = match simulate.output() {
             None => buffer.transform_to(&target).ok()?,
             Some((output, shown_as)) => {

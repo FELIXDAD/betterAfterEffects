@@ -1,0 +1,112 @@
+//! Effects and transitions dragged onto the clips: which clip takes an effect, which end a
+//! transition and how it will lie over the cut.
+
+use bae_edit::query::TrackKind;
+use bae_edit::{Align, Edge, Timeline, Wish, lay};
+use bae_model::PrimPath;
+use bae_ui::PanelContext;
+use bae_ui::theme::color as colors;
+use bae_ui_panels::effects::EffectDrag;
+use egui::{Rect, Stroke, StrokeKind, Ui};
+
+use super::TimelinePanel;
+use super::scale::{Rows, Scale};
+use crate::effects::{is_fade, put_effect, put_transition};
+use crate::session::EditSession;
+
+/// How near to an end of a clip a transition is taken, in points.
+const NEAR: f32 = 48.0;
+
+impl TimelinePanel {
+    /// Something of the Effects panel is over the tracks: where it would go, and there it goes
+    /// when it is let go.
+    pub(super) fn effects_over(
+        &self,
+        ui: &Ui,
+        cx: &mut PanelContext<'_>,
+        session: &EditSession,
+        t: &Timeline,
+        (scale, rows): (&Scale, &Rows),
+    ) {
+        let Some(drag) = egui::DragAndDrop::payload::<EffectDrag>(ui.ctx()) else {
+            return;
+        };
+        let at = ui.input(|i| i.pointer.interact_pos());
+        let at = at.filter(|at| scale.area.contains(*at) && ui.rect_contains_pointer(scale.area));
+        let Some((at, row)) = at.and_then(|at| Some((at, rows.at(at.y)?))) else {
+            return;
+        };
+        let track = &t.tracks[row.track];
+        let time = scale.time(at.x);
+        let clip = track.clips().iter().find(|c| c.place.contains(time));
+        let up = ui.input(|i| i.pointer.any_released());
+        let p = ui.painter_at(rows.halves[row.half]);
+        let sound = track.info.kind == TrackKind::Audio;
+        let line = Stroke::new(2.0, colors::ACCENT);
+        let done = match (&*drag, clip) {
+            _ if track.info.locked => false,
+            (EffectDrag::Effect(name), Some(clip)) if track.info.kind == TrackKind::Video => {
+                let x = scale.x(clip.place.start())..=scale.x(clip.place.end());
+                let rect =
+                    Rect::from_x_y_ranges(x, row.rect.y_range()).shrink2(egui::vec2(0.0, 1.0));
+                p.rect_stroke(rect, 2.0, line, StrokeKind::Inside);
+                if up && let Some(lists) = &self.lists {
+                    // On one that is selected: on all that are.
+                    let clips = match session.selected.contains(&clip.path) {
+                        true => crate::effects::pictures(session),
+                        false => vec![clip.path.clone()],
+                    };
+                    put_effect(lists, name, &clips, cx);
+                }
+                true
+            }
+            (EffectDrag::Transition(name), Some(clip)) if is_fade(name) == sound => {
+                let ends = [clip.place.start(), clip.place.end()].map(|t| scale.x(t));
+                let off = ends.map(|x| (at.x - x).abs());
+                let (edge, cut) = match off[0] <= off[1] {
+                    true => (Edge::In, ends[0]),
+                    false => (Edge::Out, ends[1]),
+                };
+                if off[0].min(off[1]) > NEAR.max((ends[1] - ends[0]) / 4.0) {
+                    return;
+                }
+                let long = session.fade_long;
+                let wide = (long.as_seconds() * scale.scale) as f32;
+                let align = match at.x - cut {
+                    by if by < -(wide / 4.0).max(5.0) => Align::End,
+                    by if by > (wide / 4.0).max(5.0) => Align::Start,
+                    _ => Align::Center,
+                };
+                let wish = Wish {
+                    long,
+                    align,
+                    when_short: Default::default(),
+                    own: false,
+                };
+                let Ok(laid) = lay(cx.stage, t, &clip.path, edge, &wish) else {
+                    return;
+                };
+                let of = t.clip(&laid.clip).map(|(_, c)| c.place);
+                let cut = of.map(|p| if laid.comes { p.start() } else { p.end() });
+                let Some(cut) = cut else { return };
+                let x = scale.x(cut - laid.before)..=scale.x(cut + laid.after);
+                let rect =
+                    Rect::from_x_y_ranges(x, row.rect.y_range()).shrink2(egui::vec2(0.0, 1.0));
+                p.rect_filled(rect, 1.0, colors::ACCENT.gamma_multiply(0.3));
+                p.rect_stroke(rect, 1.0, line, StrokeKind::Inside);
+                if up {
+                    let ends: [(PrimPath, Edge); 1] = [(clip.path.clone(), edge)];
+                    put_transition(name, &ends, long, align, cx);
+                }
+                true
+            }
+            _ => false,
+        };
+        if done {
+            bae_ui::drag::accept(ui.ctx());
+            if up {
+                egui::DragAndDrop::clear_payload(ui.ctx());
+            }
+        }
+    }
+}

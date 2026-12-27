@@ -2,6 +2,7 @@
 //! the apply actions, the Effect Controls panel and drag payloads.
 
 use bae_app::{AppBuilder, Resources};
+use bae_effects::EffectInfo;
 use bae_model::{AuthorId, CommandRegistry, PrimPath, Stage, Value};
 use bae_ui::menu::MenuContext;
 use bae_ui::{ActionHandler, Invocation, Panel, PanelContext, PanelId, PanelRequests};
@@ -843,11 +844,16 @@ fn a_color_picked_for_color_neutralizer_sets_its_sliders() {
     let effect = fx.apply(&layer, "CS Color Neutralizer");
     let at = Time::from_seconds(0.5);
     // What the app adds to the user's edit.
-    let follow = |fx: &mut Fx, id: u32, value: Value| {
+    let follow = |stage: &bae_model::Stage, before| {
+        let own = |p: &PrimPath| (at, bae_motion::query::to_key_time(stage, p, at));
+        let by_plugin = &bae_aex::effect::dialog::renders;
+        bae_effects::picked_colors(stage, before, by_plugin, &|p| Some(own(p)))
+    };
+    let pick = |fx: &mut Fx, id: u32, value: Value| {
         let before = bae_aex::effect::dialog::before(&fx.stage);
         let edit = json!({"path": effect, "attr": param_attr(id), "time": at, "value": value});
         fx.run("attr.set_at", edit);
-        let edits = super::picked_colors(&fx.stage, before, &|_| at);
+        let edits = follow(&fx.stage, before);
         let count = edits.len();
         if count > 0 {
             fx.run("attr.set_many", json!({"edits": edits}));
@@ -859,16 +865,16 @@ fn a_color_picked_for_color_neutralizer_sets_its_sliders() {
         v.and_then(|v| v.as_f64()).unwrap_or(0.0)
     };
     let picked = Value::Color([0.2, 0.4, 0.8, 1.0]);
-    assert_eq!(follow(&mut fx, 7, picked.clone()), 3);
+    assert_eq!(pick(&mut fx, 7, picked.clone()), 3);
     for (id, want) in [(9, 40.0), (10, 10.0), (11, -50.0), (3, 0.0)] {
         let got = number(&fx, id, Time::ZERO);
         assert!((got - want).abs() < 1e-9, "{id}: {got}");
     }
-    assert_eq!(follow(&mut fx, 9, Value::Float(5.0)), 0);
+    assert_eq!(pick(&mut fx, 9, Value::Float(5.0)), 0);
     // A slider with keyframes gets another where the color was picked.
     let keyed = json!({"path": effect, "attr": param_attr(3), "animated": true, "time": 0});
     fx.run("attr.set_animated", keyed);
-    assert_eq!(follow(&mut fx, 1, picked), 3);
+    assert_eq!(pick(&mut fx, 1, picked), 3);
     let slider = [Time::ZERO, at].map(|t| number(&fx, 3, t));
     assert!(
         slider[0] == 0.0 && (slider[1] - 40.0).abs() < 1e-9,
@@ -878,7 +884,7 @@ fn a_color_picked_for_color_neutralizer_sets_its_sliders() {
     let before = bae_aex::effect::dialog::before(&fx.stage);
     let black = json!({"path": tint, "attr": param_attr(1), "value": Value::Color([1.0; 4])});
     fx.run("attr.set", black);
-    assert!(super::picked_colors(&fx.stage, before, &|_| at).is_empty());
+    assert!(follow(&fx.stage, before).is_empty());
 }
 
 /// Selective Color's four sliders show and edit the colour group its menu
@@ -1020,7 +1026,19 @@ fn selective_colors_slider_rows_are_the_selected_groups() {
         .registered_def();
     let rows = |fx: &Fx, at: Time| {
         let mut eval = crate::common::EvalCache::default();
-        [2, 3, 6, 9, 30].map(|id| row_param(&mut eval, &fx.stage, &effect, &def, id, at))
+        [2, 3, 6, 9, 30].map(|id| {
+            row_param(
+                &mut controls::LayerControls {
+                    session: &SharedSession::default(),
+                    eval: &mut eval,
+                },
+                &fx.stage,
+                &effect,
+                &def,
+                id,
+                at,
+            )
+        })
     };
     let set = |fx: &mut Fx, id: u32, v: Value| {
         let attr = param_attr(id);
@@ -2309,14 +2327,14 @@ fn dragged_effects_reorder_as_a_group() {
     session
         .lock()
         .select_effects(vec![fill.clone(), blur.clone()]);
-    let drag = EffectDrag::existing(&fx.stage, &session, &fill);
+    let drag = dragged(&fx.stage, &session, &fill);
     let moved = drag.moved_within(&layer).unwrap().to_vec();
     assert_eq!(
         moved,
         [blur.clone(), fill.clone()],
         "the selected ones, in stack order"
     );
-    let unselected = EffectDrag::existing(&fx.stage, &session, &tint);
+    let unselected = dragged(&fx.stage, &session, &tint);
     assert_eq!(
         unselected.moved_within(&layer).unwrap(),
         std::slice::from_ref(&tint)
@@ -2624,8 +2642,10 @@ fn an_effect_short_of_memory_is_marked() {
         let session = fx.resources.get::<SharedSession>().unwrap().clone();
         let mut eval = Default::default();
         controls::short_of_memory(
-            &session,
-            &mut eval,
+            &mut controls::LayerControls {
+                session: &session,
+                eval: &mut eval,
+            },
             &fx.stage,
             &effect,
             &def,
@@ -2663,7 +2683,16 @@ fn an_effect_that_leaves_particles_out_is_marked() {
         let session = fx.resources.get::<SharedSession>().unwrap().clone();
         let mut eval = Default::default();
         let now = bae_model::Time::ZERO;
-        controls::short_of_memory(&session, &mut eval, &fx.stage, &effect, &def, now)
+        controls::short_of_memory(
+            &mut controls::LayerControls {
+                session: &session,
+                eval: &mut eval,
+            },
+            &fx.stage,
+            &effect,
+            &def,
+            now,
+        )
     };
     assert_eq!(warning(30_000.0), None);
     let instance = bae_render::RenderEffect {

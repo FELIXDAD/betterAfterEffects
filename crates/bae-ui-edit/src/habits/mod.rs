@@ -10,10 +10,11 @@ pub use premiere::PREMIERE;
 use bae_ui::dock::Node;
 use bae_ui::icons::Icon;
 use bae_ui::{Binding, Keymap, WorkspacePreset};
-use egui::{Color32, Modifiers};
+use bae_ui_panels::columns::Column;
+use egui::{Color32, Key, Modifiers};
 use serde_json::Value;
 
-use crate::session::Tool;
+use crate::session::{Deck, Tool};
 
 /// Something that is done, with parameters as JSON (empty: none).
 pub type Doing = (&'static str, &'static str);
@@ -39,11 +40,23 @@ pub struct Habits {
     /// Which of them are there, by their ids, from left to right (empty: a space); for the
     /// program's monitor and for the source's.
     pub under: (&'static [&'static str], &'static [&'static str]),
+    /// How many columns and rows the Button Editor has for each; the last is the space.
+    pub editor: ((usize, usize), (usize, usize)),
+    /// Of the Project panel.
+    pub columns: &'static [Column],
     pub colors: Colors,
+    /// The default transitions, of pictures and of sounds, until the user has others.
+    pub fades: [&'static str; 2],
+    /// The colours of markers and what they are called, by their number.
+    pub markers: [(Color32, &'static str); 8],
     pub ends: Ends,
     pub held: Held,
-    /// The speeds the shuttle goes through forwards; backwards it is the same.
-    pub shuttle: &'static [f64],
+    /// The speeds the shuttle goes through, forwards and backwards.
+    pub shuttle: (&'static [f64], &'static [f64]),
+    /// The keys of it: backwards, stop, forwards. While that in the middle is held the others
+    /// go one frame, and on as slowly as `creep` until they are let go.
+    pub shuttle_keys: [Key; 3],
+    pub creep: f64,
     /// Dragged up or down the picture alone changes its track, not its sound (and the other way
     /// round).
     pub tracks_apart: bool,
@@ -67,6 +80,16 @@ pub enum Monitors {
     Source,
 }
 
+impl Monitors {
+    pub fn has(self, deck: Deck) -> bool {
+        match self {
+            Monitors::Both => true,
+            Monitors::Program => deck == Deck::Program,
+            Monitors::Source => deck == Deck::Source,
+        }
+    }
+}
+
 /// What a button shows.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Face {
@@ -81,6 +104,9 @@ pub enum Face {
         out: bool,
         closes: bool,
     },
+    /// Tracks that stay together.
+    Sync,
+    Microphone,
     /// Two or three letters.
     Text(&'static str),
 }
@@ -106,6 +132,10 @@ pub struct Colors {
     pub picture: usize,
     pub sound: usize,
     pub transition: Color32,
+    /// Tracks that are a target or that a source goes to; one that is muted, and one alone.
+    pub on: Color32,
+    pub mute: Color32,
+    pub solo: Color32,
     /// Ends that are selected; where the rest moves along.
     pub end: Color32,
     pub ripple: Color32,
@@ -194,7 +224,9 @@ impl Habits {
                 Layout::Column(parts) => Node::column(all(parts)),
             }
         }
-        WorkspacePreset::new(self.workspace.1, self.keymap.0, node(&self.layout)).order(0)
+        WorkspacePreset::new(self.workspace.1, self.keymap.0, node(&self.layout))
+            .order(0)
+            .craft(crate::WORKSPACE)
     }
 
     pub(crate) fn keymap(&self) -> Keymap {

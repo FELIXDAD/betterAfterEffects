@@ -222,6 +222,8 @@ const ZH: &[(&str, &str)] = &[
     ("Continue", "继续"),
     ("Save As", "另存为"),
     ("BAE Project", "BAE 项目"),
+    ("BAI Project", "BAI 项目"),
+    ("BPR Project", "BPR 项目"),
     // Windows Explorer: the default verb of `.bae` project folders.
     ("Open in BAE", "用 BAE 打开"),
     ("BAE Package", "BAE 打包项目"),
@@ -270,6 +272,11 @@ const ZH: &[(&str, &str)] = &[
         "清除所有版本的 3D 缓存。",
     ),
     ("Could not open the project.", "无法打开项目。"),
+    (
+        "Not read of the project: {n}. The log says which.",
+        "工程里有 {n} 处没有读懂，是哪些写在日志里。",
+    ),
+    ("Premiere Project (.prproj)", "Premiere 工程（.prproj）"),
     ("Saving project...", "正在保存项目…"),
     (
         "Saving project: {percent}% of {size}...",
@@ -495,19 +502,19 @@ const ZH: &[(&str, &str)] = &[
     (crate::plugin_failures::MORE, "另外还有 {n} 个。"),
     // Artwork from Illustrator that is not as it is there: the line and the box behind it
     (
-        crate::unlike_illustrator::LINE,
+        bae_ui_artwork::unlike::LINE,
         "和 Illustrator 里不一样：{objects}",
     ),
-    (crate::unlike_illustrator::SHOW_ALL, "查看全部"),
+    (bae_ui_artwork::unlike::SHOW_ALL, "查看全部"),
     (
-        crate::unlike_illustrator::INTRO,
+        bae_ui_artwork::unlike::INTRO,
         "从 Illustrator 传来的内容，有些和那边看到的不一样。",
     ),
-    (crate::unlike_illustrator::MORE, "{objects}，还有 {n} 处"),
-    (crate::unlike_illustrator::UNNAMED, "没有名字的对象"),
-    (crate::unlike_illustrator::ALL, "整个文档"),
+    (bae_ui_artwork::unlike::MORE, "{objects}，还有 {n} 处"),
+    (bae_ui_artwork::unlike::UNNAMED, "没有名字的对象"),
+    (bae_ui_artwork::unlike::ALL, "整个文档"),
     (
-        crate::unlike_illustrator::FONTS,
+        bae_ui_artwork::unlike::FONTS,
         "缺少这些字体，先用别的字体显示。",
     ),
     (
@@ -872,7 +879,7 @@ mod tests {
             strings.extend(texts.map(String::from));
         }
         {
-            use crate::unlike_illustrator as u;
+            use bae_ui_artwork::unlike as u;
             let texts = [
                 u::LINE,
                 u::SHOW_ALL,
@@ -924,6 +931,7 @@ mod tests {
     #[test]
     fn edit_notices_name_the_agent_the_property_and_the_layer() {
         use bae_model::{EditNote, PrimPath, SublayerId};
+        let crafts = crate::testing::crafts();
         let stage = bae_model::Stage::new();
         let path = PrimPath::new("/comps/c/layers/a").unwrap();
         let taken = |attr: &str| EditNote::TakenOver {
@@ -931,14 +939,16 @@ mod tests {
             attr: attr.into(),
             proposal: SublayerId::new("agent/claude").unwrap(),
         };
-        let one = crate::ui::edit_notice(&stage, &[taken("transform:position")]);
+        let one = crate::ui::edit_notice(&crafts, &stage, &[taken("transform:position")]);
         assert_eq!(one, "Took over claude’s proposal for “Position”");
         let two = crate::ui::edit_notice(
+            &crafts,
             &stage,
             &[taken("transform:position"), taken("transform:opacity")],
         );
         assert!(two.ends_with("and 1 more"), "{two}");
         let hidden = crate::ui::edit_notice(
+            &crafts,
             &stage,
             &[EditNote::Hidden {
                 path: path.clone(),
@@ -955,17 +965,18 @@ mod tests {
             attr: attr.into(),
             proposal: SublayerId::new("agent/claude").unwrap(),
         };
-        let one = crate::ui::edit_notice(&stage, &[kept("transform:scale")]);
+        let one = crate::ui::edit_notice(&crafts, &stage, &[kept("transform:scale")]);
         assert_eq!(
             one,
             "Kept the current “Scale”: it changed after claude proposed it"
         );
         let two = crate::ui::edit_notice(
+            &crafts,
             &stage,
             &[kept("transform:scale"), kept("transform:opacity")],
         );
         assert!(two.contains("and 1 more"), "{two}");
-        assert!(crate::ui::edit_notice(&stage, &[]).is_empty());
+        assert!(crate::ui::edit_notice(&crafts, &stage, &[]).is_empty());
         for key in [
             "Took over {agent}’s proposal for “{property}”",
             "Took over {agent}’s proposal for “{property}” and {count} more",
@@ -981,6 +992,7 @@ mod tests {
     #[test]
     fn a_hidden_edit_offers_its_layer_only_when_the_user_may_write() {
         use bae_model::{EditNote, PrimPath, SublayerId};
+        let crafts = crate::testing::crafts();
         let mut stage = bae_model::Stage::new();
         let anim = SublayerId::new("anim/shot").unwrap();
         stage.create_sublayer(anim.clone(), 0).unwrap();
@@ -1010,7 +1022,7 @@ mod tests {
             both.invocation.params["moves"].as_array().map(Vec::len),
             Some(2)
         );
-        let text = crate::ui::edit_notice(&stage, &[hidden.clone(), other]);
+        let text = crate::ui::edit_notice(&crafts, &stage, &[hidden.clone(), other]);
         assert!(text.contains("and 1 more"), "{text}");
         assert!(
             crate::ui::edit_notice_action(&stage, std::slice::from_ref(&hidden), false).is_none(),

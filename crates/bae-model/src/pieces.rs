@@ -626,6 +626,32 @@ pub struct Writer {
 }
 
 impl Writer {
+    /// That knows the numbers of these programs, which [`Writer::stamp`] then writes in a byte.
+    pub(crate) fn of(sites: impl Iterator<Item = u64>) -> Self {
+        let mut w = Writer::default();
+        for site in sites {
+            if w.sites.last() != Some(&site) && !w.sites.contains(&site) {
+                w.sites.push(site);
+            }
+        }
+        w
+    }
+
+    pub(crate) fn write_sites(&mut self) {
+        self.number(self.sites.len() as u64);
+        for site in self.sites.clone() {
+            self.out.extend(site.to_le_bytes());
+        }
+    }
+
+    pub(crate) fn bytes(&mut self, bytes: &[u8]) {
+        self.out.extend(bytes);
+    }
+
+    pub(crate) fn done(self) -> Vec<u8> {
+        self.out
+    }
+
     pub fn byte(&mut self, v: u8) {
         self.out.push(v);
     }
@@ -642,7 +668,7 @@ impl Writer {
         self.number(((v << 1) ^ (v >> 63)) as u64);
     }
 
-    fn stamp(&mut self, stamp: Stamp) {
+    pub(crate) fn stamp(&mut self, stamp: Stamp) {
         self.number(stamp.edit.into());
         let site = self.sites.iter().position(|s| *s == stamp.site);
         self.number(site.expect("collected before") as u64);
@@ -672,20 +698,13 @@ impl Writer {
 }
 
 pub(crate) fn encode<P: Pieces>(edition: &Edition<P>) -> Vec<u8> {
-    let mut w = Writer::default();
     let stamps = [edition.by, edition.began, edition.arranged].into_iter();
     let stamps = stamps.chain(edition.pieces().flat_map(|k| [k.id.by, k.last]));
-    for stamp in stamps.chain(edition.gone.iter().flat_map(|(id, last)| [id.by, *last])) {
-        if w.sites.last() != Some(&stamp.site) && !w.sites.contains(&stamp.site) {
-            w.sites.push(stamp.site);
-        }
-    }
+    let gone = edition.gone.iter().flat_map(|(id, last)| [id.by, *last]);
+    let mut w = Writer::of(stamps.chain(gone).map(|s| s.site));
     w.byte(P::KIND);
     w.byte(FORMAT);
-    w.number(w.sites.len() as u64);
-    for site in w.sites.clone() {
-        w.out.extend(site.to_le_bytes());
-    }
+    w.write_sites();
     for stamp in [edition.by, edition.began, edition.arranged] {
         w.stamp(stamp);
     }
@@ -718,7 +737,28 @@ pub struct Reader<'b> {
     sites: Vec<u64>,
 }
 
-impl Reader<'_> {
+impl<'b> Reader<'b> {
+    pub(crate) fn of(bytes: &'b [u8]) -> Self {
+        Reader {
+            rest: bytes,
+            sites: Vec::new(),
+        }
+    }
+
+    pub(crate) fn read_sites(&mut self) -> Option<()> {
+        for _ in 0..self.count()? {
+            let site = self.chunk()?;
+            self.sites.push(u64::from_le_bytes(site));
+        }
+        Some(())
+    }
+
+    pub(crate) fn chunk<const N: usize>(&mut self) -> Option<[u8; N]> {
+        let (chunk, rest) = self.rest.split_first_chunk::<N>()?;
+        self.rest = rest;
+        Some(*chunk)
+    }
+
     pub fn byte(&mut self) -> Option<u8> {
         let (first, rest) = self.rest.split_first()?;
         self.rest = rest;
@@ -747,12 +787,12 @@ impl Reader<'_> {
     }
 
     /// Of things that take a byte each at least: a damaged number is not believed.
-    fn count(&mut self) -> Option<usize> {
+    pub(crate) fn count(&mut self) -> Option<usize> {
         let count = usize::try_from(self.number()?).ok()?;
         (count <= self.rest.len()).then_some(count)
     }
 
-    fn stamp(&mut self) -> Option<Stamp> {
+    pub(crate) fn stamp(&mut self) -> Option<Stamp> {
         let edit = self.small()?;
         let site = usize::try_from(self.number()?).ok()?;
         let site = *self.sites.get(site)?;
@@ -767,18 +807,11 @@ impl Reader<'_> {
 
 /// `None`: it is of something else, or damaged, or of a later version.
 pub(crate) fn decode<P: Pieces>(bytes: &[u8]) -> Option<Edition<P>> {
-    let mut r = Reader {
-        rest: bytes,
-        sites: Vec::new(),
-    };
+    let mut r = Reader::of(bytes);
     if [r.byte()?, r.byte()?] != [P::KIND, FORMAT] {
         return None;
     }
-    for _ in 0..r.count()? {
-        let (site, rest) = r.rest.split_first_chunk::<8>()?;
-        r.sites.push(u64::from_le_bytes(*site));
-        r.rest = rest;
-    }
+    r.read_sites()?;
     let [by, began, arranged] = [r.stamp()?, r.stamp()?, r.stamp()?];
     let part = r.byte()? != 0;
     let mut rows = Vec::new();

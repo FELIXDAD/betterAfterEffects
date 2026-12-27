@@ -180,13 +180,16 @@ fn render_offscreen(
     }
     // `BAE_SMOKE_DEMO=1`: a demo project open in the Motion workspace (screenshots).
     let demo = std::env::var_os("BAE_SMOKE_DEMO").is_some();
+    let parts = bae_ui::shell_part::parts(app);
     if demo {
-        for inv in bae_ui_motion::demo::steps() {
+        for inv in parts.iter().flat_map(|part| part.demo()) {
             if let crate::document::Outcome::Failed(e) = document.run(&inv) {
                 anyhow::bail!("demo step `{}` failed: {e}", inv.id);
             }
         }
-        bae_ui_motion::demo::open(app.resources(), document.stage());
+        for part in &parts {
+            part.show_demo(app.resources(), document.stage());
+        }
     }
     let mut status = StatusInfo {
         size_px: size,
@@ -259,66 +262,12 @@ fn render_offscreen(
                 workspace.show_settings(inv.params.get("page").and_then(|p| p.as_str()));
                 continue;
             }
-            // `smoke.time{"frame":n}`: the active comp's current time at frame
-            // `n` (screenshots of a given moment).
-            if inv.id == "smoke.time" {
-                if let Some(session) = resources.get::<bae_ui_motion::SharedSession>() {
-                    let comp = session.lock().active_comp.clone();
-                    if let Some(comp) = comp
-                        && let Some(info) = bae_motion::query::comp_info(document.stage(), &comp)
-                    {
-                        let f = inv.params["frame"].as_i64().unwrap_or(0);
-                        session
-                            .lock()
-                            .set_time(&info, info.frame_rate.frame_to_time(f));
-                    }
-                }
-                continue;
-            }
-            // `smoke.select{"layers":[...],"keys":"...","items":[...]}`: the selection a
-            // dialog works on (screenshots of Layer Settings and the like).
-            if inv.id == "smoke.select" {
-                if let Some(session) = resources.get::<bae_ui_motion::SharedSession>() {
-                    let paths = |key: &str| -> Vec<bae_model::PrimPath> {
-                        inv.params[key]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .filter_map(|p| p.as_str())
-                            .filter_map(|p| bae_model::PrimPath::new(p).ok())
-                            .collect()
-                    };
-                    let mut layers = paths("layers");
-                    // Or by name, in the active comp ("names": ["Light 1"]).
-                    let comp = session.lock().active_comp.clone();
-                    if let (Some(names), Some(comp)) = (inv.params["names"].as_array(), comp) {
-                        let stage = document.stage();
-                        for layer in bae_motion::query::comp_layers(stage, &comp) {
-                            let name = bae_motion::query::display_name_of(stage, &layer);
-                            if names.iter().any(|n| n.as_str() == Some(name.as_str())) {
-                                layers.push(layer);
-                            }
-                        }
-                    }
-                    // `"keys":"transform:position"`: that property's keyframes
-                    // on the layers (the keyframe dialogs).
-                    let mut keys = Vec::new();
-                    if let Some(attr) = inv.params["keys"].as_str() {
-                        for layer in &layers {
-                            let spec = bae_motion::query::attr_spec(document.stage(), layer, attr);
-                            let times = spec.iter().flat_map(|spec| spec.keyframes.keys());
-                            keys.extend(times.map(|time| bae_motion::KeyRef {
-                                path: layer.clone(),
-                                attr: attr.to_owned(),
-                                time: *time,
-                            }));
-                        }
-                    }
-                    let mut s = session.lock();
-                    s.selected_layers = layers;
-                    s.selected_keys = keys;
-                    s.selected_items = paths("items");
-                }
+            // `smoke.time`, `smoke.select`: what the picture shows (screenshots of a given
+            // moment, of a dialog that works on a selection).
+            if parts
+                .iter()
+                .any(|part| part.pose(resources, document.stage(), &inv))
+            {
                 continue;
             }
             let Some(rest) = workspace.handle(inv, &document, resources) else {
@@ -335,10 +284,11 @@ fn render_offscreen(
                 }
                 // As the shell, read at once (no worker).
                 if let Some(crate::files::FileOutcome::Read(path)) = outcome {
-                    let lookup = bae_ui_motion::ae_effect_lookup(resources);
+                    let lookup = bae_ui_panels::effects::ae_effect_lookup(resources);
                     match crate::files::read_project(&path, &lookup) {
-                        Ok((opened, Some((source, _)))) => document.replace_from_ae(opened, source),
-                        Ok((opened, None)) => document.replace(opened),
+                        Ok((opened, read)) => {
+                            document.replace_read(opened, read.and_then(|(source, _)| source));
+                        }
                         Err(error) => workspace.alert(crate::ui::PendingAlert::new(
                             bae_ui::dialog::Alert::ok(
                                 bae_ui::dialog::AlertKind::Error,

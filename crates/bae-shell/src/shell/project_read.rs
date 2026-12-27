@@ -9,11 +9,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 
-use crate::document::{AeRead, ReadProject};
+use crate::document::{ForeignRead, ReadProject};
 
 use crate::i18n::tr;
 
-type Read = anyhow::Result<(ReadProject, Option<AeRead>)>;
+type Read = anyhow::Result<(ReadProject, Option<ForeignRead>)>;
 
 /// A project being read.
 pub(super) struct ProjectRead {
@@ -34,7 +34,7 @@ impl ProjectRead {
         resources: &bae_app::Resources,
         wake: impl Fn() + Send + 'static,
     ) -> Self {
-        let lookup = bae_ui_motion::ae_effect_lookup(resources);
+        let lookup = bae_ui_panels::effects::ae_effect_lookup(resources);
         let (tx, rx) = mpsc::channel();
         let file = path.clone();
         let failed = tx.clone();

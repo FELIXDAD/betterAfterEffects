@@ -49,7 +49,8 @@ impl Workbench {
                 custom.title.clone(),
                 custom.keymap.clone(),
                 custom.layout.root.clone(),
-            );
+            )
+            .craft(custom.craft.clone());
             preset.layout = custom.layout.clone();
             preset.order = i32::MAX;
             list.push((id.clone(), Arc::new(preset)));
@@ -87,6 +88,7 @@ impl Workbench {
                 title: title.to_owned(),
                 keymap: self.keymap_id(),
                 layout: self.dock.layout.clone(),
+                craft: self.craft_id().to_owned(),
             },
         );
         self.rebuild_workspaces();

@@ -32,6 +32,10 @@ pub(crate) fn create(
         prim_type: Some(prim_type),
         index,
     })?;
+    if let Some(index) = index {
+        // (Among all of them, those of other sublayers too.)
+        tx.place_child(path, bae_model::Place::At(index));
+    }
     Ok(())
 }
 
@@ -104,7 +108,7 @@ pub(crate) fn move_to(tx: &mut Transaction<'_>, from: &PrimPath, to: &PrimPath) 
 }
 
 /// A prim and all below it as they are composed.
-fn tree(stage: &Stage, path: &PrimPath) -> PrimTree {
+pub(crate) fn tree(stage: &Stage, path: &PrimPath) -> PrimTree {
     let view = stage.prim(path);
     let mut spec = PrimSpec {
         specifier: Specifier::Def,
@@ -170,7 +174,7 @@ fn place_of(stage: &Stage, clip: &PrimPath) -> Result<Place, CommandError> {
 }
 
 /// Of a clip without any attribute.
-fn usual() -> Place {
+pub(crate) fn usual() -> Place {
     Place::new(
         bae_model::Time::ZERO,
         bae_model::Time::ZERO,

@@ -67,7 +67,7 @@ impl TimelinePanel {
                 && let Some(fx) =
                     egui::DragAndDrop::take_payload::<crate::effects::EffectDrag>(ui.ctx())
             {
-                fx.apply(cx, std::slice::from_ref(layer));
+                crate::effects::drop_on(cx, std::slice::from_ref(layer), &fx);
             }
         }
         {
@@ -830,7 +830,7 @@ impl TimelinePanel {
                 self.last_groups
                     .push((id.clone(), tw.center(), pos2(x + 30.0, cy)));
                 if let Some(effect) = &effect {
-                    let drag = crate::effects::EffectDrag::existing(stage, session, effect);
+                    let drag = crate::effects::dragged(stage, session, effect);
                     let count = match &drag {
                         crate::effects::EffectDrag::Existing(e) => e.len(),
                         _ => 1,

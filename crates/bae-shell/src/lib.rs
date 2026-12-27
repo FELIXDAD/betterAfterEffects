@@ -50,10 +50,11 @@ mod sharing_read_only;
 mod sharing_safety;
 mod shell;
 mod startup;
+#[cfg(test)]
+mod testing;
 mod ui;
 #[cfg(test)]
 mod ui_text;
-mod unlike_illustrator;
 mod view_state;
 mod windowless;
 
@@ -78,7 +79,7 @@ pub fn main(program: Program) -> ExitCode {
     if let [flag, directory] = std::env::args_os().skip(1).collect::<Vec<_>>().as_slice()
         && flag == "--bake-fxc"
     {
-        return bake_fxc(std::path::Path::new(directory));
+        return bake_fxc(program, std::path::Path::new(directory));
     }
     if let [flag, directory] = std::env::args_os().skip(1).collect::<Vec<_>>().as_slice()
         && flag == "--expr-corpus"
@@ -110,7 +111,7 @@ pub fn main(program: Program) -> ExitCode {
 /// that does not compile here does not on any computer, where only its effect or
 /// the whole picture would be missing: there is no package then.
 #[cfg(windows)]
-fn bake_fxc(directory: &std::path::Path) -> ExitCode {
+fn bake_fxc(program: Program, directory: &std::path::Path) -> ExitCode {
     use bae_gpu::WarmUp;
     let _log = bae_platform::logging::init(&bae_platform::logging::LogOptions {
         filter: Some("warn".into()),
@@ -129,7 +130,12 @@ fn bake_fxc(directory: &std::path::Path) -> ExitCode {
         bae_vector::render::VelloRenderer::prepare_distribution(&gpu)?;
         let effects = bae_effects::prepare_distribution(&gpu);
         bae_aex::gpu_frame::FramePasses::get(&gpu);
-        bae_ui_motion::prepare_distribution(&gpu);
+        let app = assemble(program, AppBuilder::new()).build();
+        if let Some(own) = app.get_registry::<dyn WarmUp>() {
+            for entry in own.snapshot().iter() {
+                entry.item().for_distribution(&gpu);
+            }
+        }
         effects?;
         let errors = gpu.uncaptured_error_count();
         anyhow::ensure!(errors == 0, "{errors} GPU errors");

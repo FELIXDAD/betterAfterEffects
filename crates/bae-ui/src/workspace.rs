@@ -21,7 +21,19 @@ pub struct WorkspacePreset {
     pub order: i32,
     /// One English sentence for the first-launch role picker (empty: not a role).
     pub description: String,
+    /// Whose workspace it is ([`crate::Craft`]'s id): what is selected and plays is
+    /// asked of that one, and only its menus show.
+    pub craft: String,
 }
+
+/// The craft of a workspace that does not say: BAE's own.
+pub const MOTION: &str = "motion";
+/// The craft of BAI's workspaces.
+pub const DRAW: &str = "draw";
+/// The craft of BPR's workspaces.
+pub const EDIT: &str = "edit";
+/// The craft of BPS's workspaces.
+pub const PHOTO: &str = "photo";
 
 impl WorkspacePreset {
     pub fn new(title: impl Into<String>, keymap: impl Into<String>, root: Node) -> Self {
@@ -34,7 +46,13 @@ impl WorkspacePreset {
             },
             order: 0,
             description: String::new(),
+            craft: MOTION.to_owned(),
         }
+    }
+
+    pub fn craft(mut self, id: impl Into<String>) -> Self {
+        self.craft = id.into();
+        self
     }
 
     /// Offer this workspace in the first-launch role picker.

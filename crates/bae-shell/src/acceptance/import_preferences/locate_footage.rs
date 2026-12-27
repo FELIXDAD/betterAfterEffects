@@ -149,7 +149,7 @@ fn open_locate_fixture(source: &std::path::Path) -> Ui {
     let (opened, (ae, _)) = Document::load_ae(source, &|_| None).unwrap();
     let mut gui = Gui::new();
     crate::view_state::open_read_project(
-        &mut gui.app,
+        &gui.app,
         &mut gui.doc,
         &mut gui.workspace,
         source,

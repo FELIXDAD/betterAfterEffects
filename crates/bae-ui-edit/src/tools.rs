@@ -1,13 +1,18 @@
 //! The Tools panel. The pictures are drawn here: what each tool does to two clips at a cut.
 
 use bae_ui::theme::color as colors;
-use bae_ui::{Icon, Panel, PanelContext, icons, tr};
+use bae_ui::{Icon, Panel, PanelContext, TabInfo, icons, tr};
 use egui::{Color32, Painter, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use crate::actions;
 use crate::session::{SharedEdit, Tool};
 
-const CELL: f32 = 30.0;
+/// A tool's plate, and from one to the next.
+const CELL: f32 = 24.67;
+const NEXT: f32 = 32.0;
+
+/// Left of the first where there is a row of them.
+const SIDE: f32 = 13.33;
 
 pub(crate) struct ToolsPanel(SharedEdit);
 
@@ -18,32 +23,42 @@ impl ToolsPanel {
 }
 
 impl Panel for ToolsPanel {
+    fn tab(&self, cx: &PanelContext<'_>) -> TabInfo {
+        TabInfo::new(tr(cx.kind_title)).bare()
+    }
+
     fn ui(&mut self, ui: &mut Ui, _cx: &mut PanelContext<'_>) {
-        ui.spacing_mut().item_spacing = vec2(2.0, 2.0);
-        ui.horizontal_wrapped(|ui| {
-            let mut session = self.0.lock();
-            let tools = session.habits.tools;
-            for (tool, title) in tools {
-                let tool = *tool;
-                let (rect, r) = ui.allocate_exact_size(vec2(CELL, CELL), Sense::click());
-                let on = session.tool == tool;
-                let title = tr(title);
-                r.widget_info(|| {
-                    egui::WidgetInfo::selected(egui::WidgetType::RadioButton, true, on, title)
-                });
-                let back = match (on, r.hovered()) {
-                    (true, _) => colors::TOOL_SELECTED,
-                    (false, true) => colors::HOVER,
-                    _ => Color32::TRANSPARENT,
-                };
-                ui.painter().rect_filled(rect, 3.0, back);
-                let color = if on { colors::ON_ACCENT } else { colors::ICON };
-                picture(ui.painter(), rect.shrink(6.0), tool, color);
-                if r.on_hover_text(title).clicked() {
-                    session.tool = tool;
-                }
+        let whole = ui.available_rect_before_wrap();
+        let mut session = self.0.lock();
+        let tools = session.habits.tools;
+        // A column in the middle; wider they lie in rows from the left.
+        let across = (((whole.width() - 2.0 * SIDE + NEXT - CELL) / NEXT) as usize).max(1);
+        let left = match across {
+            1 => whole.center().x - CELL / 2.0,
+            _ => whole.left() + SIDE,
+        };
+        for (i, (tool, title)) in tools.iter().enumerate() {
+            let (row, column) = (i / across, i % across);
+            let at = pos2(left + NEXT * column as f32, whole.top() + NEXT * row as f32);
+            let rect = Rect::from_min_size(at, vec2(CELL, CELL));
+            let r = ui.interact(rect, ui.id().with(("tool", i)), Sense::click());
+            let on = session.tool == *tool;
+            let title = tr(title);
+            r.widget_info(|| {
+                egui::WidgetInfo::selected(egui::WidgetType::RadioButton, true, on, title)
+            });
+            let back = match (on, r.hovered()) {
+                (true, _) => colors::TOOL_SELECTED,
+                (false, true) => colors::HOVER,
+                _ => Color32::TRANSPARENT,
+            };
+            ui.painter().rect_filled(rect, 3.0, back);
+            let color = if on { colors::ON_ACCENT } else { colors::ICON };
+            picture(ui.painter(), rect.shrink(3.5), *tool, color);
+            if r.on_hover_text(title).clicked() {
+                session.tool = *tool;
             }
-        });
+        }
     }
 
     fn on_action(&mut self, action: &bae_ui::Invocation, cx: &mut PanelContext<'_>) -> bool {

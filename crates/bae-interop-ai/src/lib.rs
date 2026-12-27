@@ -51,7 +51,10 @@ use std::path::Path;
 
 pub use batch::{BatchStep, CommandBatch};
 pub use bridge::{BRIDGE_FORMAT, BridgeOptions, read_bridge, read_bridge_with};
-pub use command::{ImportAi, ImportAiParams, register_commands};
+pub use command::{
+    ImportAi, ImportAiParams, OpenDrawing, OpenDrawingParams, OpenedOutput, read_ahead,
+    register_commands,
+};
 pub use comp::{
     Became, Draw, Exported, Note, Picture, Shot, copied_artwork, copied_contents, frame_artwork,
 };
@@ -70,8 +73,8 @@ pub use pdf::draw::{Lack, Page};
 pub use pdf::{write_pdf, write_plain_pdf};
 
 pub use paste::{
-    Artwork, Copied, Fit, LAYERS_OF_ARTWORK, NestedComp, Pictures, Piece, Placing, artwork_layers,
-    read_clipboard, read_native,
+    Artwork, Copied, Fit, LAYERS_OF_ARTWORK, NestedComp, Pictures, Piece, Placing, Where,
+    artwork_layers, read_clipboard, read_native,
 };
 pub use svg::{outlined_in_svg, write_svg};
 pub use unlike::{Difference, Unlike};
@@ -126,6 +129,15 @@ pub fn read_own_data(path: &Path) -> Result<Copied, String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     let data = pdf::own_data(&bytes).ok_or("it has no data of Illustrator's")?;
     read_native(&data)
+}
+
+/// [`open_drawing`] of a file.
+pub fn open_drawing_file(path: &Path) -> Result<OpenedDrawing, Error> {
+    let bytes = std::fs::read(path).map_err(|source| Error::Io {
+        path: path.to_owned(),
+        source,
+    })?;
+    open_drawing(&bytes)
 }
 
 /// Reads an .ai file to be a drawing of BAI, by Illustrator's own data in it.

@@ -96,6 +96,24 @@ impl ColorMode {
         }
     }
 
+    /// White, 0–1 a channel, as in the pixels (of CMYK 1 is no ink).
+    pub fn white(self) -> Vec<f64> {
+        match self {
+            // (128 of 255, 32768 of 65535.)
+            ColorMode::Lab => vec![1.0, 0.5, 0.5],
+            _ => vec![1.0; self.channels()],
+        }
+    }
+
+    pub fn black(self) -> Vec<f64> {
+        match self {
+            ColorMode::Lab => vec![0.0, 0.5, 0.5],
+            // (Of the black ink alone.)
+            ColorMode::Cmyk => vec![1.0, 1.0, 1.0, 0.0],
+            _ => vec![0.0; self.channels()],
+        }
+    }
+
     /// Whether there can be more than the Background.
     pub fn has_layers(self) -> bool {
         !matches!(
@@ -214,7 +232,8 @@ pub struct Layer {
     pub filters: Vec<PrimPath>,
 }
 
-fn layer(stage: &Stage, path: &PrimPath) -> Option<Layer> {
+/// The layer at `path`; what it is clipped to is not said ([`layers`]).
+pub fn layer(stage: &Stage, path: &PrimPath) -> Option<Layer> {
     let view = stage.prim(path)?;
     if !view.is_a(&PrimType::PHOTO_LAYER) {
         return None;
@@ -254,10 +273,59 @@ pub fn layers(stage: &Stage, within: &PrimPath) -> Vec<Layer> {
         Some(Ok(folder)) => folder,
         _ => within.clone(),
     };
-    let children = stage.children(&within);
-    let mut layers: Vec<Layer> = children.iter().filter_map(|p| layer(stage, p)).collect();
+    layers_in(stage, &within)
+}
+
+/// [`layers`] of the folder of a document's layers, or of a group.
+pub(crate) fn layers_in(stage: &Stage, within: &PrimPath) -> Vec<Layer> {
+    let mut layers = Vec::new();
+    seen_in(stage, within, &mut layers);
     clip(stage, &mut layers);
     layers
+}
+
+/// What is in a group that was ungrouped is seen where the group was.
+fn seen_in(stage: &Stage, within: &PrimPath, to: &mut Vec<Layer>) {
+    for path in stage.children(within) {
+        match is_dissolved(stage, &path) {
+            true => seen_in(stage, &path, to),
+            false => to.extend(layer(stage, &path)),
+        }
+    }
+}
+
+fn is_dissolved(stage: &Stage, path: &PrimPath) -> bool {
+    let view = stage.prim(path).filter(|v| v.is_a(&PrimType::PHOTO_LAYER));
+    view.is_some_and(|v| boolean(&v, "dissolved", false))
+}
+
+/// What the layer `path` is seen in, and what it is there: itself, or a group in it that was
+/// ungrouped.
+pub(crate) fn home(stage: &Stage, path: &PrimPath) -> (PrimPath, PrimPath) {
+    let mut own = path.clone();
+    loop {
+        let within = own.parent().unwrap_or_else(PrimPath::root);
+        if !is_dissolved(stage, &within) {
+            return (within, own);
+        }
+        own = within;
+    }
+}
+
+/// All layers of a photo document, the topmost first, what is in a group after it.
+pub fn all_layers(stage: &Stage, photo: &PrimPath) -> Vec<Layer> {
+    fn add(stage: &Stage, within: &PrimPath, to: &mut Vec<Layer>) {
+        for layer in layers(stage, within) {
+            let group = layer.kind.is_group().then(|| layer.path.clone());
+            to.push(layer);
+            if let Some(group) = group {
+                add(stage, &group, to);
+            }
+        }
+    }
+    let mut all = Vec::new();
+    add(stage, photo, &mut all);
+    all
 }
 
 /// Says of each of these, the topmost first, what it is clipped to: the layer it names, if that is

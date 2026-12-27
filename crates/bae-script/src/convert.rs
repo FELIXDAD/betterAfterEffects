@@ -40,6 +40,7 @@ pub fn to_js(v: &Value) -> Json {
         }),
         // (Scripts have paths of drawings from Illustrator's own objects.)
         Value::Outline(o) => json!(**o),
+        Value::Tiles(_) => Json::Null,
         Value::TextDocument(d) => text_to_js(d),
         Value::Bytes(_) => Json::Null,
     }
@@ -457,7 +458,7 @@ pub fn from_js(template: Option<&Value>, js: &Json) -> Result<Value, String> {
             )
         }
         // (A drawing's path: by Illustrator's own objects, not as a property.)
-        Some(Value::FrameRate(_) | Value::Bytes(_) | Value::Outline(_)) => {
+        Some(Value::FrameRate(_) | Value::Bytes(_) | Value::Outline(_) | Value::Tiles(_)) => {
             return Err("this property cannot be set from a script".into());
         }
         None => match js {

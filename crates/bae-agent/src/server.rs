@@ -1360,9 +1360,16 @@ fn selection_json(stage: &Stage, s: &crate::workspace::Selection) -> Json {
         .comp
         .as_ref()
         .and_then(|c| describe::comp_settings(stage, c))
-        .map(|c| c.frame_rate);
+        .map(|c| c.frame_rate)
+        .or_else(|| {
+            let sequence = stage.prim(s.sequence.as_ref()?.path.as_ref()?)?;
+            match sequence.value("frame_rate") {
+                Some(bae_model::Value::FrameRate(rate)) => Some(*rate),
+                _ => Some(bae_model::FrameRate::FPS_24),
+            }
+        });
     let frame = |t: Time| rate.map(|r| r.time_to_frame(t));
-    json!({
+    let mut out = json!({
         "comp": s.comp,
         "frame": s.time.and_then(frame),
         "time_seconds": s.time.map(Time::as_seconds),
@@ -1375,7 +1382,30 @@ fn selection_json(stage: &Stage, s: &crate::workspace::Selection) -> Json {
             .collect::<Vec<_>>(),
         "effects": s.effects,
         "project_items": s.project_items,
-    })
+    });
+    let mut add = |name: &str, value: Json| {
+        if !value.is_null() && value.as_array().is_none_or(|a| !a.is_empty()) {
+            out[name] = value;
+        }
+    };
+    if let Some(d) = &s.drawing {
+        add("drawing", json!(d.path));
+        add("objects", json!(d.objects));
+        add("artboards", json!(d.artboards));
+        let anchors = d.anchors.iter();
+        let anchor = |(path, outline, point): &(PrimPath, u32, u32)| json!({ "path": path, "outline": outline, "point": point });
+        add("anchors", anchors.map(anchor).collect());
+    }
+    if let Some(q) = &s.sequence {
+        add("sequence", json!(q.path));
+        add("clips", json!(q.clips));
+        let edits = q.edits.iter();
+        let edit = |(clip, end): &(PrimPath, bool)| json!({ "clip": clip, "end": if *end { "out" } else { "in" } });
+        add("edits", edits.map(edit).collect());
+        add("transitions", json!(q.transitions));
+        add("tracks", json!(q.tracks));
+    }
+    out
 }
 
 /// Scale `w`×`h` by `scale`, capping the longer side at `max_side`.

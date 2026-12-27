@@ -191,7 +191,11 @@ impl PackageReport {
 
     /// Whether the package is complete: nothing missing, nothing outside it.
     pub fn is_self_contained(&self) -> bool {
-        self.stats.missing == 0 && self.stats.excluded == 0 && self.external_projects.is_empty()
+        let pixels = (self.warnings.iter()).all(|w| w.code != WarningCode::MissingPixels);
+        self.stats.missing == 0
+            && self.stats.excluded == 0
+            && self.external_projects.is_empty()
+            && pixels
     }
 }
 
@@ -224,6 +228,8 @@ pub enum WarningCode {
     /// or lightly compressed movie re-encoded, or keyframes far apart); the
     /// file was packed whole.
     TrimNotSmaller,
+    /// Pixels of photo documents are nowhere to be found, or damaged.
+    MissingPixels,
 }
 
 impl Warning {

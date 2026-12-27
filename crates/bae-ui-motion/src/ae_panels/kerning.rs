@@ -74,7 +74,7 @@ pub(crate) fn field(
         None => {
             let now = selection.styles().character(|s| (s.auto_kern, s.kerning));
             let shown = match now {
-                Some((_, by)) if by != 0.0 => super::character::trimmed(by, 0),
+                Some((_, by)) if by != 0.0 => bae_ui_panels::values::trimmed(by, 0),
                 Some((kern, _)) => word(kern).to_owned(),
                 None => String::new(),
             };

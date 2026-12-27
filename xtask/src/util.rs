@@ -18,6 +18,48 @@ pub const APP_BIN: &str = "bae";
 /// The process AE plug-ins run in; it ships next to the app binary.
 pub const AEX_RUNNER_BIN: &str = "bae-aex-runner";
 
+/// One of the desktop programs (`bae_platform::Product`), as it is built and packaged.
+#[derive(Debug, PartialEq, Eq)]
+pub struct App {
+    /// Package, executable (without `.exe`), icon files and end of the bundle ID.
+    pub id: &'static str,
+    pub name: &'static str,
+    /// What Finder calls its files.
+    pub project: &'static str,
+    /// Finder's category of the program.
+    pub category: &'static str,
+}
+
+/// BAE, and its packs as programs of their own.
+pub const APPS: [App; 3] = [
+    App {
+        id: APP_PACKAGE,
+        name: "BAE",
+        project: "BAE Project",
+        category: "public.app-category.video",
+    },
+    App {
+        id: "bai",
+        name: "BAI",
+        project: "BAI Project",
+        category: "public.app-category.graphics-design",
+    },
+    App {
+        id: "bpr",
+        name: "BPR",
+        project: "BPR Project",
+        category: "public.app-category.video",
+    },
+];
+
+impl App {
+    pub fn find(id: &str) -> Result<&'static App> {
+        APPS.iter()
+            .find(|app| app.id == id)
+            .with_context(|| format!("no program `{id}`: bae, bai or bpr"))
+    }
+}
+
 const MIB: f64 = 1024.0 * 1024.0;
 
 // ---------------------------------------------------------------------------
@@ -125,13 +167,18 @@ impl Workspace {
 
     /// `cargo build --release -p bae --locked [--target <triple>]`.
     pub fn build_release_app(&self, target: &Target) -> Result<()> {
+        self.build_release(target, APP_PACKAGE)
+    }
+
+    /// [`Self::build_release_app`] of the program `package`.
+    pub fn build_release(&self, target: &Target, package: &str) -> Result<()> {
         let mut cmd = self.cargo();
         cmd.args([
             "build",
             "--release",
             "--locked",
             "-p",
-            APP_PACKAGE,
+            package,
             "-p",
             AEX_RUNNER_BIN,
         ]);

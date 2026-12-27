@@ -332,7 +332,7 @@ fn cadence(a: &mut Document, b: &mut Document, path: &PrimPath, pointer_ms: u64)
                 b.author(),
                 "test",
                 egui::Color32::WHITE,
-                Some(&session),
+                Some(&*session.craft()),
                 None,
                 None,
                 None,

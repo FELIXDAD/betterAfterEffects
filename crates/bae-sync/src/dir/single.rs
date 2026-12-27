@@ -9,11 +9,12 @@
 
 use super::*;
 
+use bae_blocks::FOLDER;
 use bae_model::project::{
     Inode, ProjectDocs, SavingLock, TEAM_SUFFIX, WriteJob, clear_read_only, file_id, files_not_in,
     find_project, folder_of, hide_folder, inode_of, team_folder,
 };
-use bae_model::{OpenOptions as ProjectOpenOptions, Project};
+use bae_model::{BaezAsset, BlockName, OpenOptions as ProjectOpenOptions, Project, Stage};
 
 use crate::history::{HISTORY_FILE, History};
 use crate::lines::{BRANCHES_DIR, Lines};
@@ -489,6 +490,9 @@ pub fn discard(file: &Path, client: &ClientId, job: WriteJob<'_>) -> Result<Fold
     if others_unsaved(&root, base, client)? || lacks_footage(&root, base.unwrap_or(file))? {
         return fold_with(file, job);
     }
+    if let Some(base) = base {
+        put_blocks_in_file(base, &root, job)?;
+    }
     let Some(done) = put_out_of_the_way(file, &root) else {
         return Ok(Folded::Open);
     };
@@ -499,6 +503,62 @@ pub fn discard(file: &Path, client: &ClientId, job: WriteJob<'_>) -> Result<Fold
     }
     remove(&done);
     Ok(Folded::Done { written: false })
+}
+
+/// The blocks (pixels of photo documents) in the team folder `root` that the project needs and its
+/// file does not have, in one file, to be written with the project. `stage`: the project as it
+/// will be in the file; `all`: something else may need them, too (branches).
+fn blocks_for(
+    file: &Path,
+    root: &Path,
+    stage: &Stage,
+    all: bool,
+) -> Result<Option<Taken>, SyncError> {
+    if bae_blocks::team_files(root).is_empty() {
+        return Ok(None);
+    }
+    let needed: std::collections::HashSet<_> = bae_blocks::needed(stage).into_iter().collect();
+    // (Not one of the files of blocks: whoever looks sees that nothing was added.)
+    let to = root.join(format!("blocks{TMP_MARK}{}", new_generation()));
+    let wanted = |name: &BlockName| all || needed.contains(name);
+    match bae_blocks::from_team(root, file, wanted, &to) {
+        Ok(pack) => Ok(pack.map(|pack| Taken { pack, to })),
+        Err(e) => {
+            let _ = fs::remove_file(&to);
+            Err(SyncError::io(root)(e))
+        }
+    }
+}
+
+/// [`blocks_for`]: the file goes when it is written into the project's.
+struct Taken {
+    pack: BaezAsset,
+    to: PathBuf,
+}
+
+impl Drop for Taken {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.to);
+    }
+}
+
+/// Puts what others painted into the project file, as far as it says already where it is: their
+/// blocks came after their edits had been saved. Nothing of the logs.
+fn put_blocks_in_file(file: &Path, root: &Path, job: WriteJob<'_>) -> Result<(), SyncError> {
+    if bae_blocks::team_files(root).is_empty() {
+        return Ok(());
+    }
+    let options = ProjectOpenOptions {
+        load_references: false,
+    };
+    let project = Project::open_with(file, &options).map_err(|e| file_error(file, e))?;
+    if let Some(taken) = blocks_for(file, root, &project.stage, false)? {
+        let contents = project
+            .contents()
+            .also(vec![taken.pack.clone()], Vec::new());
+        contents.write(file, job).map_err(|e| file_error(file, e))?;
+    }
+    Ok(())
 }
 
 /// Whether the logs of others than `client` in `root` hold (or may hold)
@@ -521,10 +581,13 @@ fn others_unsaved(root: &Path, file: Option<&Path>, client: &ClientId) -> Result
         .all(|(doc, claim)| have.get(doc).is_some_and(|v| v.includes_vv(claim))))
 }
 
-/// Footage or fonts in `root` that are not in the file.
+/// Footage or fonts in `root` that are not in the file. (Blocks are in files of other names there:
+/// [`blocks_for`].)
 fn lacks_footage(root: &Path, file: &Path) -> Result<bool, SyncError> {
     let missing = files_not_in(root, file).map_err(|e| file_error(root, e))?;
-    Ok(!missing.is_empty())
+    Ok(missing
+        .iter()
+        .any(|name| !bae_blocks::is_of_documents(name)))
 }
 
 /// Removes a team folder that is out of the way. Nothing in it is needed any
@@ -630,11 +693,10 @@ struct InFile {
 fn put_in_file(file: &Path, root: &Path, job: WriteJob<'_>) -> Result<InFile, SyncError> {
     let claims = read::claims(root, None)?;
     let have = versions_in(file)?;
-    if claims
-        .claimed
-        .iter()
-        .all(|(doc, claim)| have.get(doc).is_some_and(|v| v.includes_vv(claim)))
-    {
+    let has_all = (claims.claimed.iter())
+        .all(|(doc, claim)| have.get(doc).is_some_and(|v| v.includes_vv(claim)));
+    if has_all {
+        put_blocks_in_file(file, root, job)?;
         return Ok(InFile {
             written: false,
             unreadable: claims.unreadable,
@@ -655,9 +717,13 @@ fn put_in_file(file: &Path, root: &Path, job: WriteJob<'_>) -> Result<InFile, Sy
     let written = read.records > 0 || !read.added_sublayers.is_empty();
     if written {
         let side = lines.side_docs(&history, &crate::branch::Line::Main, &project.stage);
+        let branches = !side.docs.is_empty();
+        let taken = blocks_for(file, root, &project.stage, branches)?;
+        let packs = taken.iter().map(|taken| taken.pack.clone());
         project
             .contents()
             .with_side_docs(side)
+            .also(packs.collect(), Vec::new())
             .write(file, job)
             .map_err(|e| file_error(file, e))?;
     }
@@ -670,15 +736,17 @@ fn put_in_file(file: &Path, root: &Path, job: WriteJob<'_>) -> Result<InFile, Sy
     })
 }
 
-/// The logs in `root`, by their place in it, with length and time.
+/// The logs in `root`, by their place in it, with length and time; and the files of blocks.
 fn logs(root: &Path) -> BTreeMap<(String, String), (u64, Option<SystemTime>)> {
-    walk(&root.join(UPDATES), LOG_EXT)
+    let logs = walk(&root.join(UPDATES), LOG_EXT)
         .into_iter()
         .filter_map(|(doc, owner, path)| {
             let meta = fs::metadata(path).ok()?;
             Some(((doc, owner), (meta.len(), meta.modified().ok())))
-        })
-        .collect()
+        });
+    let blocks = bae_blocks::team_files(root).into_iter();
+    let blocks = blocks.map(|(name, len, time)| ((FOLDER.to_owned(), name), (len, time)));
+    logs.chain(blocks).collect()
 }
 
 /// Whether somebody has the project at `project` open, this process included.

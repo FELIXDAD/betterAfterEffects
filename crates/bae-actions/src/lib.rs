@@ -8,6 +8,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 pub mod files;
+pub mod work;
 
 /// Runs invocations from any thread as if they came from the menu, one after the other: a
 /// resource of the app while it has a window. Work done in the background ends with one.
@@ -66,9 +67,14 @@ pub mod ids {
     pub const UNDO: &str = "edit.undo";
     /// Redo the local author's last undone step (`Stage::redo`).
     pub const REDO: &str = "edit.redo";
+    /// Take back what was done in the undo group of the parameters, and only that
+    /// (`Stage::take_back`): work of many commands that failed.
+    pub const TAKE_BACK: &str = "edit.take_back";
     /// Take back a dialog's live preview (`Stage::end_preview`; commands run
     /// as one with the `live_preview` parameter).
     pub const REVERT_PREVIEW: &str = "edit.revert_preview";
+    /// Give memory or disk back (AE Edit > Purge); params `{"what": "image_cache_memory"}`.
+    pub const PURGE: &str = "motion.edit.purge";
     /// Quit the application.
     pub const QUIT: &str = "app.quit";
     /// Show the About window.
@@ -99,6 +105,10 @@ pub mod ids {
     pub const REVEAL_PROJECT: &str = "file.reveal_project";
     /// Switch workspace; params `{"id": "<workspace id>"}`.
     pub const SWITCH_WORKSPACE: &str = "workspace.switch";
+    /// Open what is at `{"path": "<prim>"}` (a composition, a drawing, a sequence, or
+    /// something in one) and bring its workspace to the front; `"time"`: the playhead
+    /// goes there (flicks). See `bae_ui::Craft::show`.
+    pub const SHOW: &str = "view.show";
     /// Restore the active workspace's saved layout.
     pub const RESET_WORKSPACE: &str = "workspace.reset";
     /// Save the current layout as the active workspace's saved layout.
