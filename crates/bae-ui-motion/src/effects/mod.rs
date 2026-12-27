@@ -19,9 +19,8 @@ pub use bae_ui_panels::effects::{
     APPLY, AeEffect, EffectRegistries, param_label_of, same_in_chinese,
 };
 pub(crate) use bae_ui_panels::effects::{
-    EffectDrag, chinese, definition, instance_controls, instance_name, is_missing, layer_of,
-    param_label, param_of, param_position, popup_of, registries, reorder_index, shown_name,
-    slider_range,
+    EffectDrag, chinese, definition, instance_controls, is_missing, layer_of, param_label, param_of,
+    param_position, popup_of, registries, reorder_index, shown_name, slider_range,
 };
 #[cfg(test)]
 pub(crate) use bae_ui_panels::effects::{
