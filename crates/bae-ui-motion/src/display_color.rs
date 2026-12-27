@@ -132,7 +132,7 @@ fn transform(
     if working.ocio.is_some() {
         // A display's numbers: the monitor's own, whatever display it is, as in AE.
         let seen = managed.then(|| through(&working, view)).flatten();
-        let window = extended.map(|e| builtin::SRGB.transform_to(&e.space()));
+        let window = extended.map(|e| builtin::SRGB.transform_to(&space_of(e)));
         let window = window.and_then(Result::ok).unwrap_or_default();
         let t = seen.unwrap_or_default().then(&window);
         return (!t.is_identity()).then_some(t);
