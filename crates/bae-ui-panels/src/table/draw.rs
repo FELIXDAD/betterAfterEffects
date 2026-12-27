@@ -164,10 +164,7 @@ impl Draw<'_, '_> {
             Kind::Line => _ = ui.separator(),
             Kind::Space => ui.add_space(8.0),
             Kind::Note => {
-                let text = match self.side.is(self.cx, part) {
-                    Is::Now(Value::Text(text)) => text,
-                    _ => part.name.get().to_owned(),
-                };
+                let text = self.note(part);
                 let text = egui::RichText::new(text).color(color::TEXT_DIM);
                 ui.add(egui::Label::new(text).wrap());
             }
@@ -246,6 +243,14 @@ impl Draw<'_, '_> {
         }
     }
 
+    /// What a note says: the craft's words, else the table's.
+    fn note(&self, part: &Part) -> String {
+        match self.side.is(self.cx, part) {
+            Is::Now(Value::Text(text)) => text,
+            _ => part.name.get().to_owned(),
+        }
+    }
+
     fn side_by_side(&mut self, ui: &mut Ui, parts: &[Part], can: bool) {
         // (What is higher than a line.)
         let high = |p: &Part| {
@@ -280,7 +285,10 @@ impl Draw<'_, '_> {
                         }
                         self.side_by_side(ui, &part.parts, can);
                     }
-                    Kind::Note => _ = ui.colored_label(color::TEXT_DIM, part.name.get()),
+                    Kind::Note => {
+                        let text = self.note(part);
+                        ui.colored_label(color::TEXT_DIM, text);
+                    }
                     _ => {
                         if is_named(part) {
                             ui.label(part.name.get());
