@@ -267,7 +267,9 @@
       ],
       "visible": false,
       "observations": [
-        "paths"
+        "path-new",
+        "paths",
+        "paths-options"
       ],
       "en": "Paths",
       "enSource": "menu"

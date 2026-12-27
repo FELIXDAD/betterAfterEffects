@@ -1,0 +1,201 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "此处为会话初值。操作坐标用屏幕物理像素。菜单行见 [PS-PATHS-005](paths.md)。界面为简体中文，英文为对照译名。没有可调整大小的系统边框，其他改宽方式没看清。",
+  "cases": [
+    {
+      "id": "PS-PATHOPTIONS-001",
+      "covers": [
+        "ps:panel/static.paths",
+        "ps:menu/window-1065"
+      ],
+      "start": "普通像素层 A 选中，无选区。路径面板在前",
+      "action": "单击面板菜单 (3822, 935)，再点“面板选项” (3752, 1319)",
+      "result": "从上到下为无、小、中、大。选中第一个有图的选项，即小缩览图。",
+      "screenshot": "paths-options.png",
+      "nativeCommand": 1142,
+      "sourceCase": "PS-PATHS-005"
+    },
+    {
+      "id": "PS-PATHOPTIONS-002",
+      "covers": [
+        "ps:panel/static.paths",
+        "ps:menu/window-1065"
+      ],
+      "start": "路径面板选项，初次打开",
+      "action": "单击取消 (2022, 637)",
+      "result": "关闭对话框，文档当前历史项和步数不变。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        361,
+        458
+      ],
+      "size": [
+        240.67,
+        305.33
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "无",
+          "rect": [
+            27.33,
+            62.0,
+            70.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "None",
+          "accessKey": "N",
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "小缩览图",
+          "rect": [
+            27.33,
+            95.33,
+            26.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Small Thumbnail",
+          "checked": true
+        },
+        {
+          "kind": "Button",
+          "label": "中缩览图",
+          "rect": [
+            27.33,
+            148.67,
+            26.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Medium Thumbnail",
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "大缩览图",
+          "rect": [
+            27.33,
+            227.33,
+            26.67,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Large Thumbnail",
+          "checked": false
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            170.0,
+            46.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            170.0,
+            80.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Cancel"
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#FFFFFF",
+        "#F3F3F3",
+        "#171717",
+        "#161616",
+        "#262626",
+        "#868686"
+      ],
+      "screenshot": "paths-options.png",
+      "originPx": [
+        1728,
+        498
+      ],
+      "styleResizable": false,
+      "ink": [
+        {
+          "label": "小缩览图",
+          "rect": [
+            63.33,
+            89.33,
+            32.0,
+            32.0
+          ]
+        },
+        {
+          "label": "中缩览图",
+          "rect": [
+            64.0,
+            130.67,
+            56.0,
+            56.0
+          ]
+        },
+        {
+          "label": "大缩览图",
+          "rect": [
+            64.0,
+            196.67,
+            80.0,
+            80.0
+          ]
+        }
+      ],
+      "case": "PS-PATHOPTIONS-001"
+    }
+  ]
+}

@@ -1,0 +1,147 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "此处为会话初值。操作坐标用屏幕物理像素。菜单行见 [PS-PATHS-005](paths.md)。界面为简体中文，英文为对照译名。没有可调整大小的系统边框，其他改宽方式没看清。",
+  "cases": [
+    {
+      "id": "PS-NEWPATH-001",
+      "covers": [
+        "ps:panel/static.paths",
+        "ps:menu/window-1065"
+      ],
+      "start": "普通像素层 A 选中，无选区。路径面板在前",
+      "action": "单击面板菜单 (3822, 935)，再点“新建路径” (3752, 954)",
+      "result": "名称预填“路径 1”，文字全选。右边从上到下为确定、取消。",
+      "screenshot": "path-new.png",
+      "nativeCommand": 5029,
+      "sourceCase": "PS-PATHS-005"
+    },
+    {
+      "id": "PS-NEWPATH-002",
+      "covers": [
+        "ps:panel/static.paths",
+        "ps:menu/window-1065"
+      ],
+      "start": "新建路径，初次打开",
+      "action": "单击取消 (2095, 722)",
+      "result": "关闭对话框，文档当前历史项和步数不变。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        506,
+        176
+      ],
+      "size": [
+        337.33,
+        117.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "名称",
+          "rect": [
+            17.33,
+            62.67,
+            62.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Name",
+          "accessKey": "N"
+        },
+        {
+          "kind": "Edit",
+          "label": "名称值",
+          "rect": [
+            86.67,
+            62.67,
+            162.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Name",
+          "display": "路径 1"
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            266.67,
+            40.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "OK"
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            266.67,
+            74.0,
+            52.67,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          },
+          "en": "Cancel"
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#3C3C3C",
+        "#0078D4",
+        "#0F64D2",
+        "#171717"
+      ],
+      "screenshot": "path-new.png",
+      "originPx": [
+        1656,
+        592
+      ],
+      "styleResizable": false,
+      "ink": [
+        {
+          "label": "名称焦点框",
+          "rect": [
+            84.0,
+            58.67,
+            168.0,
+            6.67
+          ],
+          "color": "#0F64D2"
+        }
+      ],
+      "case": "PS-NEWPATH-001"
+    }
+  ]
+}

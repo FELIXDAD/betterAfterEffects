@@ -20746,7 +20746,9 @@
         "on"
       ],
       "observations": [
-        "paths"
+        "path-new",
+        "paths",
+        "paths-options"
       ]
     },
     {
