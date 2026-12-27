@@ -33,6 +33,12 @@ pub struct ReorderArtParams {
     /// Objects or layers. They keep their order among each other.
     pub objects: Vec<PrimPath>,
     pub to: To,
+    /// Copies go there; what is, stays.
+    #[serde(default)]
+    pub copy: bool,
+    /// Last segments of the copies' paths, for the topmost first (default random ones).
+    #[serde(default)]
+    pub prims: Vec<String>,
 }
 
 impl Command for ReorderArt {
@@ -40,7 +46,7 @@ impl Command for ReorderArt {
     type Output = ArtOutput;
     const ID: &'static str = "art.reorder";
     const TITLE: &'static str = "Arrange Objects";
-    const DESCRIPTION: &'static str = "Bring objects or layers of a drawing to the front or back, one step forward or backward, above or below another, or into a layer or group. They stay where they are seen. Returns where they are now, topmost first: what goes into something else has another path.";
+    const DESCRIPTION: &'static str = "Bring objects or layers of a drawing to the front or back, one step forward or backward, above or below another, or into a layer or group, or copies of them. They stay where they are seen. Returns where they are now, topmost first: what goes into something else has another path.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<ArtOutput, CommandError> {
         let objects = outermost(&p.objects);
@@ -48,6 +54,10 @@ impl Command for ReorderArt {
             .iter()
             .try_for_each(|o| require_art(tx.stage(), o))?;
         let objects = in_order(tx.stage(), objects);
+        let objects = match p.copy {
+            true => art::copies(tx, &objects, p.prims)?,
+            false => objects,
+        };
         let into = match &p.to {
             To::Into(within) => {
                 let view = tx.stage().require_prim(within)?;
@@ -217,7 +227,7 @@ impl Order {
 }
 
 /// Topmost first, as they are drawn.
-pub(super) fn in_order(stage: &Stage, objects: Vec<PrimPath>) -> Vec<PrimPath> {
+pub fn in_order(stage: &Stage, objects: Vec<PrimPath>) -> Vec<PrimPath> {
     let mut within: HashMap<PrimPath, HashMap<PrimPath, usize>> = HashMap::new();
     let mut key = |path: &PrimPath| {
         let mut key = Vec::new();

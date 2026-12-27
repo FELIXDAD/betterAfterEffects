@@ -283,7 +283,7 @@ panel ai.transparency "Transparency" "透明度"
       - saturation "Saturation" "饱和度"
       - color "Color" "混色"
       - luminosity "Luminosity" "明度"
-    number opacity "Opacity:" "不透明度：" 0..100 in=percent is=100
+    number opacity "Opacity:" "不透明度：" 0..100 in=percent is=100 live
   row
     own thumbnails "Artwork and Mask" "图稿和蒙版" high=64 wide=140
     column

@@ -20,6 +20,7 @@ pub fn new_drawing(stage: &Stage) -> serde_json::Value {
         "name": free("Untitled-{n}", &taken),
         "artboards": [{ "name": free("Artboard {n}", &[]) }],
         "layer": free("Layer {n}", &[]),
+        "swatches": crate::swatches::basic(false),
     })
 }
 

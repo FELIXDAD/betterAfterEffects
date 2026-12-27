@@ -16,6 +16,7 @@ mod image;
 mod look;
 pub(crate) mod mesh;
 mod moved;
+pub(crate) mod palette;
 mod parts;
 pub(crate) mod pattern;
 mod ramps;

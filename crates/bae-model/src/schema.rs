@@ -1382,6 +1382,7 @@ pub static SCHEMAS: &[PrimSchema] = &[
     draw::ART_MASK,
     draw::SYMBOL,
     draw::SWATCH,
+    draw::SWATCH_GROUP,
     draw::PATTERN,
     draw::BRUSH,
     draw::GRAPHIC_STYLE,

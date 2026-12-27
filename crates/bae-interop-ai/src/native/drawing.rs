@@ -17,6 +17,7 @@ use bae_vector::kurbo::{Affine, Point, Shape as _, Vec2};
 use bae_vector::{BlendMode, Gradient, GradientKind, LineCap, LineJoin};
 
 use super::look::{self, Ink, Look, Ramp, Setup};
+use super::palette::{self, Palette, Swatches};
 use super::parts::{self, MaskPart, Part, PartKind, Parts};
 use super::style::Styles;
 use super::text::Texts;
@@ -40,6 +41,8 @@ pub struct OpenedDrawing {
     pub layers: Vec<NewArt>,
     pub symbols: Vec<OpenedSymbol>,
     pub patterns: Vec<OpenedPattern>,
+    /// Those in no group first, then each color group.
+    pub swatches: Vec<Swatches>,
     pub pictures: Vec<AiImage>,
     /// Illustrator's data, unpacked, and what they are known by.
     pub data: Vec<u8>,
@@ -126,6 +129,7 @@ pub(super) fn read(data: &[u8], cut: &Parts) -> (OpenedDrawing, Ranges) {
     out.artboards = said.artboards();
     (out.units, out.bleed, out.resolution) = (said.units(), said.bleed(), said.resolution());
     let mut state = State::default();
+    reader.palette = Palette::read(palette::text(&reader.head), &reader.setup);
     let layers = cut
         .layers
         .iter()
@@ -133,6 +137,22 @@ pub(super) fn read(data: &[u8], cut: &Parts) -> (OpenedDrawing, Ranges) {
     out.layers = layers.collect();
     out.layers.reverse();
     out.cmyk = reader.setup.is_cmyk();
+    out.swatches = std::mem::take(&mut reader.palette.groups);
+    // (What is not read of a pattern that nothing is painted with is nothing that is missing.)
+    let notes = reader.notes.len();
+    for swatch in out.swatches.iter_mut().flat_map(|g| &mut g.all) {
+        if let Some(Value::String(name)) = swatch.set.get("pattern") {
+            let pattern = reader.pattern(&name.clone());
+            match pattern {
+                Some((number, _)) => {
+                    let of = Value::PrimRef(pattern_path(number));
+                    swatch.set.insert("pattern".into(), of);
+                }
+                None => _ = swatch.set.remove("pattern"),
+            }
+        }
+    }
+    reader.notes.truncate(notes);
     out.fingerprint = std::mem::take(&mut reader.fingerprint);
     (out.pictures, out.symbols) = (reader.pictures, reader.symbols);
     out.patterns = reader.patterns;
@@ -174,9 +194,22 @@ impl OpenedDrawing {
         let made = build::drawing(tx, new)?;
         let of = Value::String(self.fingerprint.clone());
         bae_model::making::set(tx, &made.path, "ai:of", of)?;
+        // (What they refer to is said once all of that is there.)
+        let mut swatches = Vec::new();
+        let mut refer = Vec::new();
+        for mut group in std::mem::take(&mut self.swatches) {
+            for (i, swatch) in group.all.iter_mut().enumerate() {
+                for name in ["swatch", "pattern"] {
+                    if let Some(Value::PrimRef(of)) = swatch.set.remove(name) {
+                        refer.push((swatches.len() + i, name, of));
+                    }
+                }
+            }
+            swatches.extend(build::swatches(tx, &made.path, group.group, group.all)?);
+        }
         let mut patterns = Vec::with_capacity(self.patterns.len());
         for i in 0..self.patterns.len() {
-            self.settle(pictures, &[], &patterns);
+            self.settle(pictures, &[], &patterns, &swatches);
             let pattern = &mut self.patterns[i];
             let (name, size) = (pattern.name.clone(), pattern.size);
             let objects = std::mem::take(&mut pattern.objects);
@@ -185,33 +218,51 @@ impl OpenedDrawing {
         // (Those that others show come first.)
         let mut symbols = Vec::with_capacity(self.symbols.len());
         for i in 0..self.symbols.len() {
-            self.settle(pictures, &symbols, &patterns);
+            self.settle(pictures, &symbols, &patterns, &swatches);
             let symbol = &mut self.symbols[i];
             let (name, objects) = (symbol.name.clone(), std::mem::take(&mut symbol.objects));
             symbols.push(build::symbol(tx, &made.path, name, objects)?);
         }
-        self.settle(pictures, &symbols, &patterns);
+        self.settle(pictures, &symbols, &patterns, &swatches);
+        for (number, name, of) in refer {
+            let known = [
+                places(&patterns, pattern_path),
+                places(&swatches, palette::swatch_path),
+            ];
+            let to = known.into_iter().flatten().find(|(from, _)| *from == of);
+            if let Some((_, to)) = to {
+                bae_model::making::set(tx, &swatches[number], name, Value::PrimRef(to))?;
+            }
+        }
         build::artwork(tx, &made.layer, self.layers)?;
         Ok(made)
     }
 
     /// Puts the pictures and symbols where they are now.
-    fn settle(&mut self, pictures: &[PrimPath], symbols: &[PrimPath], patterns: &[PrimPath]) {
-        let known = |all: &[PrimPath], at: fn(usize) -> PrimPath| {
-            let all = all.iter().enumerate();
-            all.map(|(i, path)| (at(i), path.clone()))
-                .collect::<Vec<_>>()
-        };
+    fn settle(
+        &mut self,
+        pictures: &[PrimPath],
+        symbols: &[PrimPath],
+        patterns: &[PrimPath],
+        swatches: &[PrimPath],
+    ) {
         let mut all: HashMap<PrimPath, PrimPath> = HashMap::new();
-        all.extend(known(pictures, picture_path));
-        all.extend(known(symbols, symbol_path));
-        all.extend(known(patterns, pattern_path));
+        all.extend(places(pictures, picture_path));
+        all.extend(places(symbols, symbol_path));
+        all.extend(places(patterns, pattern_path));
+        all.extend(places(swatches, palette::swatch_path));
         let symbols = self.symbols.iter_mut().flat_map(|s| &mut s.objects);
         let patterns = self.patterns.iter_mut().flat_map(|p| &mut p.objects);
         for art in self.layers.iter_mut().chain(symbols).chain(patterns) {
             settle(art, &all);
         }
     }
+}
+
+/// Where each was said to be, and where it is.
+fn places(all: &[PrimPath], at: fn(usize) -> PrimPath) -> Vec<(PrimPath, PrimPath)> {
+    let all = all.iter().enumerate();
+    all.map(|(i, path)| (at(i), path.clone())).collect()
 }
 
 fn settle(art: &mut NewArt, all: &HashMap<PrimPath, PrimPath>) {
@@ -269,6 +320,7 @@ struct Reader<'d> {
     patterns: Vec<OpenedPattern>,
     /// Their numbers, and where the top left corner of the piece is on the page of each.
     known_patterns: HashMap<String, Option<(usize, Vec2)>>,
+    palette: Palette,
     /// A symbol or a pattern is being read: that is not in the drawing itself.
     apart: bool,
     /// Where the origin of the paths of a symbol is on the canvas, while one is read.
@@ -315,6 +367,7 @@ impl<'d> Reader<'d> {
             known: HashMap::new(),
             patterns: Vec::new(),
             known_patterns: HashMap::new(),
+            palette: Palette::default(),
             apart: false,
             to: Affine::IDENTITY,
             notes: Vec::new(),
@@ -605,13 +658,25 @@ impl<'d> Reader<'d> {
                     "pattern"
                 }
                 None => {
-                    let ink = inks.unwrap_or(Ink::Rgb([0.0; 3]));
+                    // A color of the document that has a name: all of it, and how much of that.
+                    let named = look.named[usize::from(stroke)].as_ref();
+                    let swatch = named.and_then(|s| Some((s, self.palette.known.get(&s.name)?)));
+                    let ink = match swatch {
+                        Some((said, _)) => said.ink,
+                        None => inks.unwrap_or(Ink::Rgb([0.0; 3])),
+                    };
                     let [r, g, b] = self.setup.rgb(ink);
                     put("color", Value::Color([r, g, b, 1.0]));
+                    if let Some((said, number)) = swatch {
+                        put("swatch", Value::PrimRef(palette::swatch_path(*number)));
+                        if said.tint < 100.0 {
+                            put("tint", Value::Float(said.tint));
+                        }
+                    }
                     if let (Ink::Cmyk(inks), true) = (ink, self.setup.is_cmyk()) {
                         put("ink", Value::FloatList(inks.to_vec()));
                     }
-                    "color"
+                    if swatch.is_some() { "swatch" } else { "color" }
                 }
             };
             put("kind", Value::Enum(kind.into()));
@@ -666,31 +731,8 @@ impl<'d> Reader<'d> {
                 put("highlight_angle", Value::Float(highlight_angle));
             }
         }
-        // Colours, opacities, and where between two of them it is half of each.
-        let stops = &ramp.stops;
-        let clear = stops.iter().any(|s| s.opacity < 1.0);
-        let even = stops.iter().all(|s| s.middle == 0.5);
-        let mut list = Vec::with_capacity(stops.len() * 8);
-        for s in stops {
-            let [r, g, b] = self.setup.rgb(s.ink);
-            list.extend([s.at, r, g, b]);
-        }
-        if clear || !even {
-            stops.iter().for_each(|s| list.extend([s.at, s.opacity]));
-            let between = stops.len().saturating_sub(1);
-            for _ in 0..2 {
-                list.extend(stops[..between].iter().map(|s| s.middle));
-            }
-            put("opacity_stops", Value::Int(stops.len() as i64));
-        }
-        put("colors", Value::FloatList(list));
-        put("color_stops", Value::Int(stops.len() as i64));
-        let inks = stops.iter().map(|s| match s.ink {
-            Ink::Cmyk(inks) => Some(inks),
-            Ink::Rgb(_) => None,
-        });
-        if let (Some(inks), true) = (inks.collect::<Option<Vec<_>>>(), self.setup.is_cmyk()) {
-            put("color_inks", Value::FloatList(inks.concat()));
+        for (what, value) in ramp.values(&self.setup) {
+            put(what, value);
         }
     }
 

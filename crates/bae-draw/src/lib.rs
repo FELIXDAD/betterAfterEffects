@@ -19,6 +19,7 @@ pub mod place;
 pub mod query;
 pub mod scene;
 pub mod shape;
+pub mod swatches;
 pub mod units;
 
 pub use commands::{

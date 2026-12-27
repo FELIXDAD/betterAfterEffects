@@ -70,6 +70,7 @@ pub use import::{
     TextMode, ae_gradient_colors, blend_token, plan_import, write_vector_contents,
 };
 pub use native::drawing::{Kept, KeptKind, OpenedDrawing, OpenedPattern, OpenedSymbol};
+pub use native::palette::Swatches;
 pub use native::save::{Lost, LostKind, SavedDrawing, count_lost};
 pub use native::{Board, write_native};
 pub use pdf::draw::{Lack, Page};
@@ -133,6 +134,16 @@ pub fn read_own_data(path: &Path) -> Result<Copied, String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     let data = pdf::own_data(&bytes).ok_or("it has no data of Illustrator's")?;
     read_native(&data)
+}
+
+/// How inks (cyan, magenta, yellow, black; 0 to 1) look on a screen where no profile says it.
+pub fn ink_to_rgb(ink: [f64; 4]) -> [f64; 3] {
+    inks::with_black(ink, inks::printed)
+}
+
+/// Inks that look like `rgb`, as near as inks can.
+pub fn rgb_to_ink(rgb: [f64; 3]) -> [f64; 4] {
+    inks::like(rgb)
 }
 
 /// [`open_drawing`] of a file, and Illustrator's own data in it: what [`save_drawing`] needs later.

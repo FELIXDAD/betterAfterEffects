@@ -41,10 +41,10 @@ dialog ai.new_document "New Document" "新建文档" runs=drawing.create wide=64
         number artboards "Artboards:" "画板：" 1..1000 is=1
       group "Bleed" "出血"
         row
-          number bleed_top "Top" "上" 0..72 decimals=4 in=length
-          number bleed_bottom "Bottom" "下" 0..72 decimals=4 in=length
-          number bleed_left "Left" "左" 0..72 decimals=4 in=length
-          number bleed_right "Right" "右" 0..72 decimals=4 in=length
+          number bleed_top "Top" "上" 0..1728 decimals=4 in=length
+          number bleed_bottom "Bottom" "下" 0..1728 decimals=4 in=length
+          number bleed_left "Left" "左" 0..1728 decimals=4 in=length
+          number bleed_right "Right" "右" 0..1728 decimals=4 in=length
           toggle bleed_link "Make all settings the same" "使所有设置相同" icon=Pickwhip is=on
       fold "Advanced Options" "高级选项"
         choice color_mode "Color Mode:" "颜色模式：" is=cmyk
@@ -75,10 +75,10 @@ dialog ai.document_setup "Document Setup" "文档设置" runs=drawing.set wide=4
         - px "Pixels" "像素"
       button edit_artboards "Edit Artboards" "编辑画板"
       row "Bleed:" "出血："
-        number bleed_top "Top" "上" 0..72 decimals=4 in=length
-        number bleed_bottom "Bottom" "下" 0..72 decimals=4 in=length
-        number bleed_left "Left" "左" 0..72 decimals=4 in=length
-        number bleed_right "Right" "右" 0..72 decimals=4 in=length
+        number bleed_top "Top" "上" 0..1728 decimals=4 in=length
+        number bleed_bottom "Bottom" "下" 0..1728 decimals=4 in=length
+        number bleed_left "Left" "左" 0..1728 decimals=4 in=length
+        number bleed_right "Right" "右" 0..1728 decimals=4 in=length
         toggle bleed_link "Make all settings the same" "使所有设置相同" icon=Pickwhip is=on
       check outline_images "Show Images In Outline Mode" "以轮廓模式显示图像"
       check highlight_glyphs "Highlight Substituted Glyphs" "突出显示替代的字形"
@@ -115,12 +115,12 @@ dialog ai.document_setup "Document Setup" "文档设置" runs=drawing.set wide=4
         - angle "‹ ›"
         - low "‚ ‘"
       row "Superscript:" "上标："
-        number super_size "Size:" "大小：" 1..200 in=percent decimals=1 is=58.3
-        number super_position "Position:" "位置：" -100..200 in=percent decimals=1 is=33.3
+        number super_size "Size:" "大小：" 0..100 in=percent decimals=1 is=58.3
+        number super_position "Position:" "位置：" 0..100 in=percent decimals=1 is=33.3
       row "Subscript:" "下标："
-        number sub_size "Size:" "大小：" 1..200 in=percent decimals=1 is=58.3
-        number sub_position "Position:" "位置：" -100..200 in=percent decimals=1 is=33.3
-      number small_caps "Small Caps:" "小型大写字母：" 1..200 in=percent decimals=1 is=70
+        number sub_size "Size:" "大小：" 0..100 in=percent decimals=1 is=58.3
+        number sub_position "Position:" "位置：" 0..100 in=percent decimals=1 is=33.3
+      number small_caps "Small Caps:" "小型大写字母：" 0..100 in=percent decimals=1 is=70
       radio export "Export:" "导出：" is=editability
         - editability "Preserve Text Editability" "保留文本可编辑性"
         - appearance "Preserve Text Appearance" "保留文本外观"
@@ -195,7 +195,7 @@ dialog ai.overprint_black "Overprint Black" "叠印黑色" runs=art.overprint_bl
   choice do "Overprint:" "叠印："
     - add "Add Black" "添加黑色"
     - remove "Remove Black" "移去黑色"
-  number percent "Percentage:" "百分比：" 1..100 in=percent is=100
+  number percent "Percentage:" "百分比：" 0..100 in=percent is=100
   row "Apply To:" "应用于："
     check fill "Fill" "填色" is=on
     check stroke "Stroke" "描边" is=on

@@ -2748,10 +2748,10 @@ fn gradient_editor_previews_and_commits_in_one_step() {
             .expect("a gradient");
         // White to black; a red stop in the middle, its first gap's
         // midpoint at 25 %; radial.
-        ed.add(true, 0.5);
-        ed.g.colors[1].1 = [1.0, 0.0, 0.0];
-        ed.sel = crate::dialogs::gradient_editor::Sel::ColorMid(0);
-        ed.set_location(0.25);
+        ed.ramp.add(true, 0.5);
+        ed.ramp.g.colors[1].1 = [1.0, 0.0, 0.0];
+        ed.ramp.sel = bae_ui_panels::gradient::Sel::ColorMid(0);
+        ed.ramp.set_location(0.25);
         ed.radial = true;
         h.dialogs().lock().open = Some(Dialog::GradientEditor(Box::new(ed)));
     };

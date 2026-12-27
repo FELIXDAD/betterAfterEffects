@@ -5,7 +5,7 @@
 use bae_draw::units::Units;
 use bae_draw::{pick, place, shape};
 use bae_model::outline::Outline;
-use bae_model::{PrimPath, PrimType, Stage};
+use bae_model::{PrimPath, PrimType, Stage, UNDO_GROUP, UndoGroup};
 use bae_ui::PanelContext;
 use bae_ui_panels::view::Screen;
 use bae_vector::kurbo::{Affine, CubicBez, ParamCurve as _, Point, Vec2};
@@ -28,6 +28,8 @@ struct Drawn {
     contour: usize,
     /// New anchors come before the first one.
     from_start: bool,
+    /// All of it was drawn just now.
+    is_new: bool,
 }
 
 #[derive(Debug, Default)]
@@ -180,6 +182,7 @@ impl Pen {
             path,
             contour: 0,
             from_start: false,
+            is_new: true,
         });
     }
 
@@ -252,10 +255,19 @@ impl Pen {
             "out": out,
             "smooth": pulled != Vec2::ZERO,
         });
-        cx.invoke_with(
-            "art.set_path",
-            json!({"path": drawn.path, "changes": [new]}),
-        );
+        let mut params = json!({"path": drawn.path, "changes": [new]});
+        // A gradient is over all of what is drawn, however far that reaches now.
+        let again = drawn
+            .is_new
+            .then(|| crate::gradient::lay_again(cx.stage, &drawn.path, Point::new(own[0], own[1])));
+        let Some(mut again) = again.flatten() else {
+            return cx.invoke_with("art.set_path", params);
+        };
+        let group = UndoGroup::new();
+        params[UNDO_GROUP] = json!(group);
+        again[UNDO_GROUP] = json!(group);
+        cx.invoke_with("art.set_path", params);
+        cx.invoke_with("art.set_look", again);
     }
 
     fn close(&self, cx: &mut PanelContext<'_>, drawn: &Drawn, pulled: Vec2) {
@@ -362,6 +374,7 @@ fn end_at(stage: &Stage, units: &Units, at: Point, reach: f64) -> Option<Drawn> 
                     path,
                     contour,
                     from_start,
+                    is_new: false,
                 });
             }
         }
