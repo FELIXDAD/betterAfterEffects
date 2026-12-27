@@ -322,6 +322,330 @@
       "action": "单击顶条双箭头",
       "result": "面板重新展开。",
       "status": "实测"
+    },
+    {
+      "id": "AI-GLYPHS-007",
+      "covers": [
+        "ai:panel/alternate glyph palette plugin 2",
+        "ai:menu/alternate glyph palette plugin 2"
+      ],
+      "before": "字形，未选图稿",
+      "action": "单击菜单按钮 (394, 27.33)",
+      "result": "227.33 × 306，12 项。10 项灰显，0 项勾选。",
+      "status": "实测",
+      "menuState": "glyphs-panel-menu"
+    },
+    {
+      "id": "AI-GLYPHS-008",
+      "covers": [
+        "ai:panel/alternate glyph palette plugin 2",
+        "ai:menu/alternate glyph palette plugin 2"
+      ],
+      "before": "字形为活动标签，已收起菜单",
+      "action": "右击当前标签 (22, 28)",
+      "result": "185.33 × 174.67，7 项。0 项灰显，1 项勾选。",
+      "status": "实测",
+      "menuState": "glyphs-tab-menu"
     }
-  ]
+  ],
+  "menuMeasurements": {
+    "method": "单画板 RGB，1200 × 720 pt，画布 47.06%，未选图稿。浮窗外框 406 × 224。按系统 150% 实测值除以 1.5，以下单位均为 100% 下的 px。点击位置和菜单起点相对浮窗左上角。行矩形相对各自菜单，依次为左、上、宽、高。",
+    "style": "系统菜单字体 Microsoft YaHei UI，Windows 在 144 dpi 下返回高度 18 物理 px，折合 12 px，字重 400。底色 #F9F9F9，主字 #000000，灰字 #9F9F9F，分隔线 #D7D7D7，外边 #E5E5E5。",
+    "states": {
+      "glyphs-panel-menu": {
+        "screenshot": "glyphs-panel-menu.png",
+        "offset": [403.33, 20.67],
+        "size": [227.33, 306.0],
+        "rows": [
+          {
+            "role": "item",
+            "label": "重置面板",
+            "english": "Reset Panel",
+            "rect": [2.0, 2.0, 223.33, 23.33],
+            "visible": [
+              [37.33, 8.67, 62.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "S",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 25.33, 223.33, 7.33],
+            "visible": [
+              [8.67, 28.67, 210.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "传统格式",
+            "english": "Traditional Forms",
+            "rect": [2.0, 32.67, 223.33, 23.33],
+            "visible": [
+              [37.33, 38.0, 62.0, 12.67]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "T",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "专业格式",
+            "english": "Expert Forms",
+            "rect": [2.0, 56.0, 223.33, 23.33],
+            "visible": [
+              [37.33, 62.0, 62.0, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "E",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "JIS 78 格式",
+            "english": "JIS 78 Forms",
+            "rect": [2.0, 79.33, 223.33, 23.33],
+            "visible": [
+              [37.33, 85.33, 74.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "7",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "JIS 83 格式",
+            "english": "JIS 83 Forms",
+            "rect": [2.0, 102.67, 223.33, 23.33],
+            "visible": [
+              [37.33, 108.67, 74.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "8",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "JIS 90 格式",
+            "english": "JIS 90 Forms",
+            "rect": [2.0, 126.0, 223.33, 23.33],
+            "visible": [
+              [37.33, 132.0, 74.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "9",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "JIS 04 格式",
+            "english": "JIS 04 Forms",
+            "rect": [2.0, 149.33, 223.33, 23.33],
+            "visible": [
+              [37.33, 155.33, 74.67, 12.0]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "0",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 172.67, 223.33, 7.33],
+            "visible": [
+              [8.67, 176.0, 210.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "等宽全角格式",
+            "english": "Full Width",
+            "rect": [2.0, 180.0, 223.33, 23.33],
+            "visible": [
+              [37.33, 185.33, 86.0, 12.67]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "F",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "等宽半角格式",
+            "english": "Half Width",
+            "rect": [2.0, 203.33, 223.33, 23.33],
+            "visible": [
+              [37.33, 208.67, 88.67, 12.67]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "H",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "等宽三分之一宽度格式",
+            "english": "Third Width",
+            "rect": [2.0, 226.67, 223.33, 23.33],
+            "visible": [
+              [37.33, 232.0, 134.0, 12.67]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "T",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "等宽四分之一宽度格式",
+            "english": "Quarter Width",
+            "rect": [2.0, 250.0, 223.33, 23.33],
+            "visible": [
+              [37.33, 255.33, 137.33, 12.67]
+            ],
+            "checked": false,
+            "disabled": true,
+            "mnemonic": "Q",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 273.33, 223.33, 7.33],
+            "visible": [
+              [8.67, 276.67, 210.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "恢复到默认格式",
+            "english": "Revert to Default Forms",
+            "rect": [2.0, 280.67, 223.33, 23.33],
+            "visible": [
+              [37.33, 286.67, 99.33, 12.0]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "R",
+            "shortcut": ""
+          }
+        ],
+        "click": [394.0, 27.33],
+        "title": "面板菜单 / Panel Menu"
+      },
+      "glyphs-tab-menu": {
+        "screenshot": "glyphs-tab-menu.png",
+        "offset": [22.0, 28.0],
+        "size": [185.33, 174.67],
+        "rows": [
+          {
+            "role": "item",
+            "label": "关闭",
+            "english": "Close",
+            "rect": [2.0, 2.0, 181.33, 23.33],
+            "visible": [
+              [37.33, 8.0, 23.33, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "关闭选项卡组",
+            "english": "Close Tab Group",
+            "rect": [2.0, 25.33, 181.33, 23.33],
+            "visible": [
+              [37.33, 31.33, 72.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "最小化",
+            "english": "Minimize",
+            "rect": [2.0, 48.67, 181.33, 23.33],
+            "visible": [
+              [37.33, 54.67, 36.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "separator",
+            "rect": [2.0, 72.0, 181.33, 7.33],
+            "visible": [
+              [8.67, 75.33, 168.0, 0.67]
+            ]
+          },
+          {
+            "role": "item",
+            "label": "折叠为图标",
+            "english": "Collapse to Icons",
+            "rect": [2.0, 79.33, 181.33, 23.33],
+            "visible": [
+              [37.33, 85.33, 60.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "自动折叠图标面板",
+            "english": "Auto-Collapse Iconic Panels",
+            "rect": [2.0, 102.67, 181.33, 23.33],
+            "visible": [
+              [38.67, 108.67, 94.67, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "自动显示隐藏面板",
+            "english": "Auto-Show Hidden Panels",
+            "rect": [2.0, 126.0, 181.33, 23.33],
+            "visible": [
+              [12.67, 134.67, 9.33, 6.0],
+              [38.67, 132.0, 94.67, 12.0]
+            ],
+            "checked": true,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          },
+          {
+            "role": "item",
+            "label": "用户界面首选项...",
+            "english": "User Interface Preferences...",
+            "rect": [2.0, 149.33, 181.33, 23.33],
+            "visible": [
+              [37.33, 155.33, 92.0, 11.33]
+            ],
+            "checked": false,
+            "disabled": false,
+            "mnemonic": "",
+            "shortcut": ""
+          }
+        ],
+        "click": [22.0, 28.0],
+        "title": "标签右键菜单 / Tab Menu"
+      }
+    }
+  }
 }

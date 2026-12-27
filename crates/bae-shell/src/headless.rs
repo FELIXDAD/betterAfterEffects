@@ -409,9 +409,10 @@ fn parse_panels(text: &str) -> Vec<(bae_ui::PanelId, egui::Vec2)> {
 
 /// `a,b{"x":1,"y":2},c` → `a`, `b{"x":1,"y":2}`, `c`: commas inside JSON
 /// parameters do not split.
-/// `BAE_SMOKE_POINTER=<x>,<y>[,down|up][,cmd]|…`: one pointer step per frame
-/// from frame 1 on (screenshots of a drag in progress, e.g. a panel tab
-/// dragged over a drop zone). `cmd` holds Command (macOS) / Ctrl.
+/// `BAE_SMOKE_POINTER=<x>,<y>[,down|up][,right][,cmd]|…`: one pointer step per
+/// frame from frame 1 on (screenshots of a drag in progress, e.g. a panel tab
+/// dragged over a drop zone). `right`: the other button (context menus); `cmd`
+/// holds Command (macOS) / Ctrl.
 fn smoke_pointer(script: &str, frame: u32) -> Vec<egui::Event> {
     let Some(step) = smoke_step(script, frame) else {
         return Vec::new();
@@ -429,6 +430,10 @@ fn smoke_pointer(script: &str, frame: u32) -> Vec<egui::Event> {
     } else {
         egui::Modifiers::NONE
     };
+    let button = match parts.clone().any(|p| p == "right") {
+        true => egui::PointerButton::Secondary,
+        false => egui::PointerButton::Primary,
+    };
     let mut events = vec![
         egui::Event::ModifiersChanged(modifiers),
         egui::Event::PointerMoved(pos),
@@ -437,7 +442,7 @@ fn smoke_pointer(script: &str, frame: u32) -> Vec<egui::Event> {
         if let pressed @ ("down" | "up") = part {
             events.push(egui::Event::PointerButton {
                 pos,
-                button: egui::PointerButton::Primary,
+                button,
                 pressed: pressed == "down",
                 modifiers,
             });

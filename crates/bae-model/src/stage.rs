@@ -932,6 +932,13 @@ impl Stage {
         }
     }
 
+    /// All that an undo or a redo of anybody may do: what it needs is still needed (blocks of
+    /// pixels: `docs/spec/blocks.md`).
+    pub fn undo_ops(&self) -> impl Iterator<Item = &Op> {
+        let steps = self.undo.values().chain(self.redo.values()).flatten();
+        steps.flat_map(|step| step.edits.iter().map(|(_, revert)| &revert.op))
+    }
+
     /// Undo `author`'s most recent step (other authors' changes are untouched).
     /// Edits that no longer apply (e.g. a collaborator deleted the prim) are skipped, and so are
     /// steps of a program's own ([`Stage::push_own_step`]).

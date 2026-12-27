@@ -1,0 +1,1220 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "横排点文字，脚本指定 48 点。实测打开、菜单、拉宽和最窄。文字图层初次刷新时出现前一个图层的残影，普通宽度取恢复该宽度后的稳定画面。未测下方滚动区、混合字体和文字编辑状态。",
+  "cases": [
+    {
+      "id": "PS-PROPTYPE-001",
+      "covers": [
+        "ps:panel/static.properties",
+        "ps:menu/window-6478"
+      ],
+      "start": "RGB 8 位背景副本，未选区",
+      "action": "用脚本创建横排点文字并选中，等待属性面板更新",
+      "result": "页签组 485 × 551 物理像素，折算 [323.33, 367.33] px。变换收起，字符和文字选项展开。",
+      "screenshot": "properties-type.png"
+    },
+    {
+      "id": "PS-PROPTYPE-002",
+      "covers": [
+        "ps:panel/static.properties",
+        "ps:menu/window-6478"
+      ],
+      "start": "文字图层已选",
+      "action": "单击距右边 18、距顶 22 物理像素处的菜单，查看后按 Esc",
+      "result": "菜单 [143.33, 73.33] px。使用可变字体时显示已勾，分隔线后为关闭、关闭选项卡组。三项都可用。",
+      "screenshot": "properties-type-menu.png"
+    },
+    {
+      "id": "PS-PROPTYPE-003",
+      "covers": [
+        "ps:panel/static.properties",
+        "ps:menu/window-6478"
+      ],
+      "start": "菜单已收起",
+      "action": "左边框向左拖 292 物理像素",
+      "result": "页签组 780 × 551 物理像素，折算 [520.0, 367.33] px。变换收起，字符和文字选项展开。",
+      "screenshot": "properties-type-wide.png"
+    },
+    {
+      "id": "PS-PROPTYPE-004",
+      "covers": [
+        "ps:panel/static.properties",
+        "ps:menu/window-6478"
+      ],
+      "start": "拉宽状态",
+      "action": "左边框向右拖 678 物理像素",
+      "result": "页签组 395 × 551 物理像素，折算 [263.33, 367.33] px。变换收起，字符和文字选项展开。",
+      "screenshot": "properties-type-min.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        485,
+        551
+      ],
+      "size": [
+        323.33,
+        367.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            307.33,
+            351.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "颜色",
+          "rect": [
+            130.67,
+            235.33,
+            29.33,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "字符间距 0",
+          "rect": [
+            161.33,
+            210.67,
+            44.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "字偶间距",
+          "rect": [
+            35.33,
+            210.67,
+            44.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "行距",
+          "rect": [
+            161.33,
+            186.0,
+            44.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "字号 48 点",
+          "rect": [
+            35.33,
+            186.0,
+            44.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "样式 -",
+          "rect": [
+            11.33,
+            157.33,
+            194.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "字体",
+          "rect": [
+            11.33,
+            132.0,
+            172.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            306.0,
+            64.0,
+            16.0,
+            276.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "文字图层",
+          "rect": [
+            38.67,
+            40.0,
+            69.33,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#262626",
+        "#212121",
+        "#474747",
+        "#000000",
+        "#E1E1E1"
+      ],
+      "ink": [
+        {
+          "label": "文字图层图标",
+          "rect": [
+            11.33,
+            34.67,
+            23.33,
+            23.33
+          ]
+        },
+        {
+          "label": "变换折叠",
+          "rect": [
+            9.33,
+            74.0,
+            4.0,
+            9.33
+          ]
+        },
+        {
+          "label": "变换标题",
+          "rect": [
+            23.33,
+            72.67,
+            24.67,
+            11.33
+          ]
+        },
+        {
+          "label": "复位变换",
+          "rect": [
+            211.33,
+            70.67,
+            13.33,
+            12.0
+          ]
+        },
+        {
+          "label": "字符展开",
+          "rect": [
+            8.0,
+            107.33,
+            8.0,
+            4.67
+          ]
+        },
+        {
+          "label": "字符标题",
+          "rect": [
+            23.33,
+            104.0,
+            24.67,
+            11.33
+          ]
+        },
+        {
+          "label": "字体框",
+          "rect": [
+            9.33,
+            130.0,
+            193.33,
+            18.67
+          ]
+        },
+        {
+          "label": "样式框",
+          "rect": [
+            9.33,
+            155.33,
+            216.0,
+            18.67
+          ]
+        },
+        {
+          "label": "字号",
+          "rect": [
+            10.67,
+            184.0,
+            88.67,
+            18.67
+          ]
+        },
+        {
+          "label": "行距",
+          "rect": [
+            136.0,
+            184.0,
+            89.33,
+            18.67
+          ]
+        },
+        {
+          "label": "字偶间距",
+          "rect": [
+            10.0,
+            208.67,
+            89.33,
+            18.67
+          ]
+        },
+        {
+          "label": "字符间距",
+          "rect": [
+            136.0,
+            208.67,
+            89.33,
+            18.67
+          ]
+        },
+        {
+          "label": "文字颜色",
+          "rect": [
+            164.67,
+            233.33,
+            62.0,
+            18.0
+          ]
+        },
+        {
+          "label": "更多",
+          "rect": [
+            208.67,
+            269.33,
+            13.33,
+            3.33
+          ]
+        },
+        {
+          "label": "文字选项展开",
+          "rect": [
+            8.0,
+            303.33,
+            8.0,
+            4.67
+          ]
+        },
+        {
+          "label": "文字选项标题",
+          "rect": [
+            23.33,
+            300.0,
+            50.0,
+            11.33
+          ]
+        },
+        {
+          "label": "可见的文字选项",
+          "rect": [
+            12.0,
+            330.67,
+            183.33,
+            9.33
+          ]
+        }
+      ],
+      "screenshot": "properties-type.png",
+      "fields": [
+        {
+          "label": "字体",
+          "display": "Adobe 黑体 Std"
+        },
+        {
+          "label": "样式",
+          "display": "-"
+        },
+        {
+          "label": "字号",
+          "display": "48 点"
+        },
+        {
+          "label": "行距",
+          "display": "(自动)"
+        },
+        {
+          "label": "字偶间距",
+          "display": "度量标准"
+        },
+        {
+          "label": "字符间距",
+          "display": "0"
+        }
+      ],
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 177728
+        },
+        {
+          "color": "#292929",
+          "pixels": 26597
+        },
+        {
+          "color": "#262626",
+          "pixels": 2682
+        },
+        {
+          "color": "#000000",
+          "pixels": 2275
+        },
+        {
+          "color": "#474747",
+          "pixels": 1538
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 1080
+        },
+        {
+          "color": "#2F2F2F",
+          "pixels": 951
+        },
+        {
+          "color": "#1F1F1F",
+          "pixels": 901
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        780,
+        551
+      ],
+      "size": [
+        520.0,
+        367.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            504.0,
+            351.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "颜色",
+          "rect": [
+            130.67,
+            235.33,
+            29.33,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "字符间距 0",
+          "rect": [
+            161.33,
+            210.67,
+            44.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "字偶间距",
+          "rect": [
+            35.33,
+            210.67,
+            44.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "行距",
+          "rect": [
+            161.33,
+            186.0,
+            44.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "字号 48 点",
+          "rect": [
+            35.33,
+            186.0,
+            44.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "样式 -",
+          "rect": [
+            11.33,
+            157.33,
+            194.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "字体",
+          "rect": [
+            11.33,
+            132.0,
+            172.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            502.67,
+            64.0,
+            16.0,
+            276.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "文字图层",
+          "rect": [
+            38.67,
+            40.0,
+            69.33,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#262626",
+        "#292929",
+        "#212121",
+        "#474747",
+        "#000000",
+        "#E1E1E1"
+      ],
+      "ink": [
+        {
+          "label": "文字图层图标",
+          "rect": [
+            11.33,
+            34.67,
+            23.33,
+            23.33
+          ]
+        },
+        {
+          "label": "变换折叠",
+          "rect": [
+            9.33,
+            74.0,
+            4.0,
+            9.33
+          ]
+        },
+        {
+          "label": "变换标题",
+          "rect": [
+            23.33,
+            72.67,
+            24.67,
+            11.33
+          ]
+        },
+        {
+          "label": "复位变换",
+          "rect": [
+            211.33,
+            70.67,
+            13.33,
+            12.0
+          ]
+        },
+        {
+          "label": "字符展开",
+          "rect": [
+            8.0,
+            107.33,
+            8.0,
+            4.67
+          ]
+        },
+        {
+          "label": "字符标题",
+          "rect": [
+            23.33,
+            104.0,
+            24.67,
+            11.33
+          ]
+        },
+        {
+          "label": "字体框",
+          "rect": [
+            9.33,
+            130.0,
+            193.33,
+            18.67
+          ]
+        },
+        {
+          "label": "样式框",
+          "rect": [
+            9.33,
+            155.33,
+            216.0,
+            18.67
+          ]
+        },
+        {
+          "label": "字号",
+          "rect": [
+            10.67,
+            184.0,
+            88.67,
+            18.67
+          ]
+        },
+        {
+          "label": "行距",
+          "rect": [
+            136.0,
+            184.0,
+            89.33,
+            18.67
+          ]
+        },
+        {
+          "label": "字偶间距",
+          "rect": [
+            10.0,
+            208.67,
+            89.33,
+            18.67
+          ]
+        },
+        {
+          "label": "字符间距",
+          "rect": [
+            136.0,
+            208.67,
+            89.33,
+            18.67
+          ]
+        },
+        {
+          "label": "文字颜色",
+          "rect": [
+            164.67,
+            233.33,
+            62.0,
+            18.0
+          ]
+        },
+        {
+          "label": "更多",
+          "rect": [
+            208.67,
+            269.33,
+            13.33,
+            3.33
+          ]
+        },
+        {
+          "label": "文字选项展开",
+          "rect": [
+            8.0,
+            303.33,
+            8.0,
+            4.67
+          ]
+        },
+        {
+          "label": "文字选项标题",
+          "rect": [
+            23.33,
+            300.0,
+            50.0,
+            11.33
+          ]
+        },
+        {
+          "label": "可见的文字选项",
+          "rect": [
+            12.0,
+            330.67,
+            183.33,
+            9.33
+          ]
+        }
+      ],
+      "screenshot": "properties-type-wide.png",
+      "fields": [
+        {
+          "label": "字体",
+          "display": "Adobe 黑体 Std"
+        },
+        {
+          "label": "样式",
+          "display": "-"
+        },
+        {
+          "label": "字号",
+          "display": "48 点"
+        },
+        {
+          "label": "行距",
+          "display": "(自动)"
+        },
+        {
+          "label": "字偶间距",
+          "display": "度量标准"
+        },
+        {
+          "label": "字符间距",
+          "display": "0"
+        }
+      ],
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 320508
+        },
+        {
+          "color": "#292929",
+          "pixels": 26597
+        },
+        {
+          "color": "#262626",
+          "pixels": 4452
+        },
+        {
+          "color": "#000000",
+          "pixels": 2275
+        },
+        {
+          "color": "#474747",
+          "pixels": 1538
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 1080
+        },
+        {
+          "color": "#2F2F2F",
+          "pixels": 951
+        },
+        {
+          "color": "#1F1F1F",
+          "pixels": 901
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        395,
+        551
+      ],
+      "size": [
+        263.33,
+        367.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            247.33,
+            351.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "颜色",
+          "rect": [
+            130.67,
+            235.33,
+            29.33,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "字符间距 0",
+          "rect": [
+            161.33,
+            210.67,
+            44.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "字偶间距",
+          "rect": [
+            35.33,
+            210.67,
+            44.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "行距",
+          "rect": [
+            161.33,
+            186.0,
+            44.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "字号 48 点",
+          "rect": [
+            35.33,
+            186.0,
+            44.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "样式 -",
+          "rect": [
+            11.33,
+            157.33,
+            194.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "字体",
+          "rect": [
+            11.33,
+            132.0,
+            172.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            246.0,
+            64.0,
+            16.0,
+            276.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "文字图层",
+          "rect": [
+            38.67,
+            40.0,
+            69.33,
+            12.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#292929",
+        "#262626",
+        "#474747",
+        "#212121",
+        "#000000",
+        "#E1E1E1"
+      ],
+      "ink": [
+        {
+          "label": "文字图层图标",
+          "rect": [
+            11.33,
+            34.67,
+            23.33,
+            23.33
+          ]
+        },
+        {
+          "label": "变换折叠",
+          "rect": [
+            9.33,
+            74.0,
+            4.0,
+            9.33
+          ]
+        },
+        {
+          "label": "变换标题",
+          "rect": [
+            23.33,
+            72.67,
+            24.67,
+            11.33
+          ]
+        },
+        {
+          "label": "复位变换",
+          "rect": [
+            211.33,
+            70.67,
+            13.33,
+            12.0
+          ]
+        },
+        {
+          "label": "字符展开",
+          "rect": [
+            8.0,
+            107.33,
+            8.0,
+            4.67
+          ]
+        },
+        {
+          "label": "字符标题",
+          "rect": [
+            23.33,
+            104.0,
+            24.67,
+            11.33
+          ]
+        },
+        {
+          "label": "字体框",
+          "rect": [
+            9.33,
+            130.0,
+            193.33,
+            18.67
+          ]
+        },
+        {
+          "label": "样式框",
+          "rect": [
+            9.33,
+            155.33,
+            216.0,
+            18.67
+          ]
+        },
+        {
+          "label": "字号",
+          "rect": [
+            10.67,
+            184.0,
+            88.67,
+            18.67
+          ]
+        },
+        {
+          "label": "行距",
+          "rect": [
+            136.0,
+            184.0,
+            89.33,
+            18.67
+          ]
+        },
+        {
+          "label": "字偶间距",
+          "rect": [
+            10.0,
+            208.67,
+            89.33,
+            18.67
+          ]
+        },
+        {
+          "label": "字符间距",
+          "rect": [
+            136.0,
+            208.67,
+            89.33,
+            18.67
+          ]
+        },
+        {
+          "label": "文字颜色",
+          "rect": [
+            164.67,
+            233.33,
+            62.0,
+            18.0
+          ]
+        },
+        {
+          "label": "更多",
+          "rect": [
+            208.67,
+            269.33,
+            13.33,
+            3.33
+          ]
+        },
+        {
+          "label": "文字选项展开",
+          "rect": [
+            8.0,
+            303.33,
+            8.0,
+            4.67
+          ]
+        },
+        {
+          "label": "文字选项标题",
+          "rect": [
+            23.33,
+            300.0,
+            50.0,
+            11.33
+          ]
+        },
+        {
+          "label": "可见的文字选项",
+          "rect": [
+            12.0,
+            330.67,
+            183.33,
+            9.33
+          ]
+        }
+      ],
+      "screenshot": "properties-type-min.png",
+      "fields": [
+        {
+          "label": "字体",
+          "display": "Adobe 黑体 Std"
+        },
+        {
+          "label": "样式",
+          "display": "-"
+        },
+        {
+          "label": "字号",
+          "display": "48 点"
+        },
+        {
+          "label": "行距",
+          "display": "(自动)"
+        },
+        {
+          "label": "字偶间距",
+          "display": "度量标准"
+        },
+        {
+          "label": "字符间距",
+          "display": "0"
+        }
+      ],
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 134168
+        },
+        {
+          "color": "#292929",
+          "pixels": 26597
+        },
+        {
+          "color": "#000000",
+          "pixels": 2275
+        },
+        {
+          "color": "#262626",
+          "pixels": 2142
+        },
+        {
+          "color": "#474747",
+          "pixels": 1538
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 1080
+        },
+        {
+          "color": "#2F2F2F",
+          "pixels": 951
+        },
+        {
+          "color": "#1F1F1F",
+          "pixels": 901
+        }
+      ]
+    }
+  ],
+  "dpi": 144
+}

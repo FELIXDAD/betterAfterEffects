@@ -38,6 +38,27 @@ pub fn first_pass_installs_fonts(ctx: &egui::Context) -> bool {
     true
 }
 
+/// What egui says in a picture about controls that have the same ID (in red, in debug builds
+/// only): a click would go to the wrong one. Nothing, where all is right. Of a second pass or a
+/// later one: a first one may only find out how large things are.
+pub fn clashes(output: &egui::FullOutput) -> Vec<String> {
+    fn see(shape: &egui::Shape, out: &mut Vec<String>) {
+        match shape {
+            egui::Shape::Vec(all) => all.iter().for_each(|s| see(s, out)),
+            egui::Shape::Text(text) if text.galley.text().contains(" use of ") => {
+                let at = text.pos;
+                out.push(format!("{} at {at:?}", text.galley.text()));
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for shape in &output.shapes {
+        see(&shape.shape, &mut out);
+    }
+    out
+}
+
 /// The lines `draw` puts in a menu, as screen readers get them: each
 /// button, checkbox or radio line's title (a submenu's arrow left out),
 /// whether it can be chosen and its check mark, top to bottom. Separators
@@ -90,6 +111,151 @@ pub fn drawn_menu_lines(
         .collect();
     lines.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
     lines.into_iter().map(|(_, _, l)| l).collect()
+}
+
+/// Pictures of what egui draws, made on the processor: for windows to look at where there is no
+/// graphics card, and for pull requests. (What the program draws on the card itself, a canvas,
+/// is left out.)
+#[derive(Default)]
+pub struct Camera {
+    textures: std::collections::HashMap<egui::TextureId, egui::ColorImage>,
+}
+
+impl Camera {
+    /// A pass nobody wants to see: only its textures are kept, they are said once.
+    pub fn skip(&mut self, mut output: egui::FullOutput) {
+        self.learn(&mut output);
+    }
+
+    /// The pixels of a pass. All passes of the context before have to have been here.
+    pub fn take(&mut self, ctx: &egui::Context, mut output: egui::FullOutput) -> egui::ColorImage {
+        self.learn(&mut output);
+        let scale = output.pixels_per_point;
+        let screen = ctx.content_rect().size() * scale;
+        let size = [screen.x.ceil() as usize, screen.y.ceil() as usize];
+        let mut picture = egui::ColorImage::filled(size, egui::Color32::TRANSPARENT);
+        for part in ctx.tessellate(output.shapes, scale) {
+            let egui::epaint::Primitive::Mesh(mesh) = &part.primitive else {
+                continue;
+            };
+            let Some(texture) = self.textures.get(&mesh.texture_id) else {
+                continue;
+            };
+            let clip = part.clip_rect * scale;
+            for corners in mesh.indices.as_chunks::<3>().0 {
+                let corner = |i: usize| mesh.vertices[corners[i] as usize];
+                triangle(
+                    &mut picture,
+                    texture,
+                    clip,
+                    [corner(0), corner(1), corner(2)],
+                    scale,
+                );
+            }
+        }
+        picture
+    }
+
+    fn learn(&mut self, output: &mut egui::FullOutput) {
+        for (id, deltas) in output.textures_delta.set.drain() {
+            for delta in deltas {
+                let egui::ImageData::Color(new) = delta.image;
+                match (delta.pos, self.textures.get_mut(&id)) {
+                    (Some([x, y]), Some(old)) => {
+                        for (row, line) in new.pixels.chunks(new.size[0]).enumerate() {
+                            let at = (y + row) * old.size[0] + x;
+                            old.pixels[at..at + line.len()].copy_from_slice(line);
+                        }
+                    }
+                    _ => _ = self.textures.insert(id, (*new).clone()),
+                }
+            }
+        }
+    }
+}
+
+/// Fills a triangle: its corners' colors, times the texture, over what is there.
+fn triangle(
+    picture: &mut egui::ColorImage,
+    texture: &egui::ColorImage,
+    clip: egui::Rect,
+    mut corners: [egui::epaint::Vertex; 3],
+    scale: f32,
+) {
+    let cross = |a: egui::Vec2, b: egui::Vec2| a.x * b.y - a.y * b.x;
+    let at = |c: &egui::epaint::Vertex| (c.pos.to_vec2() * scale).to_pos2();
+    let mut whole = cross(
+        at(&corners[1]) - at(&corners[0]),
+        at(&corners[2]) - at(&corners[0]),
+    );
+    if whole < 0.0 {
+        corners.swap(1, 2);
+        whole = -whole;
+    }
+    if whole < 1e-6 {
+        return;
+    }
+    let [a, b, c] = [at(&corners[0]), at(&corners[1]), at(&corners[2])];
+    let bounds = egui::Rect::from_points(&[a, b, c]).intersect(clip);
+    let [wide, high] = picture.size;
+    // (A pixel belongs to a triangle when its middle is in it; on an edge that two share, to one.)
+    let edge = |from: egui::Pos2, to: egui::Pos2, p: egui::Pos2| {
+        let along = to - from;
+        let side = cross(along, p - from);
+        let ours = along.y < 0.0 || (along.y == 0.0 && along.x > 0.0);
+        (side > 0.0 || (side == 0.0 && ours)).then_some(side / whole)
+    };
+    let rows = bounds.top().max(0.0).floor() as usize..(bounds.bottom().max(0.0).ceil() as usize);
+    let columns = bounds.left().max(0.0).floor() as usize..bounds.right().max(0.0).ceil() as usize;
+    for y in rows.start..rows.end.min(high) {
+        for x in columns.start..columns.end.min(wide) {
+            let p = egui::pos2(x as f32 + 0.5, y as f32 + 0.5);
+            if !clip.contains(p) {
+                continue;
+            }
+            let (Some(near_a), Some(near_b), Some(near_c)) =
+                (edge(b, c, p), edge(c, a, p), edge(a, b, p))
+            else {
+                continue;
+            };
+            let near = [near_a, near_b, near_c];
+            let uv = (0..3).fold(egui::Vec2::ZERO, |uv, i| {
+                uv + corners[i].uv.to_vec2() * near[i]
+            });
+            let texel = sample(texture, uv);
+            let under = &mut picture.pixels[y * wide + x];
+            let color: [f32; 4] = std::array::from_fn(|n| {
+                let own: f32 = (0..3)
+                    .map(|i| f32::from(corners[i].color[n]) * near[i])
+                    .sum();
+                own * texel[n] / 255.0
+            });
+            let left = 1.0 - color[3] / 255.0;
+            let [r, g, b, a] =
+                std::array::from_fn(|n| (color[n] + f32::from(under[n]) * left).round() as u8);
+            *under = egui::Color32::from_rgba_premultiplied(r, g, b, a);
+        }
+    }
+}
+
+/// The texture there, between its texels.
+fn sample(texture: &egui::ColorImage, uv: egui::Vec2) -> [f32; 4] {
+    let [wide, high] = texture.size;
+    let (x, y) = (uv.x * wide as f32 - 0.5, uv.y * high as f32 - 0.5);
+    let (left, top) = (x.floor(), y.floor());
+    let (right_part, low_part) = (x - left, y - top);
+    let texel = |x: f32, y: f32| {
+        let x = (x.max(0.0) as usize).min(wide - 1);
+        let y = (y.max(0.0) as usize).min(high - 1);
+        texture.pixels[y * wide + x]
+    };
+    let four = [
+        (texel(left, top), (1.0 - right_part) * (1.0 - low_part)),
+        (texel(left + 1.0, top), right_part * (1.0 - low_part)),
+        (texel(left, top + 1.0), (1.0 - right_part) * low_part),
+        (texel(left + 1.0, top + 1.0), right_part * low_part),
+    ];
+    std::array::from_fn(|n| four.iter().map(|(t, part)| f32::from(t[n]) * part).sum())
 }
 
 #[cfg(test)]

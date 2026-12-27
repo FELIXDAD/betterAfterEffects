@@ -1,0 +1,259 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-PREVIEW32BIT-001",
+      "covers": [
+        "ps:menu/view-6400"
+      ],
+      "start": "RGB 32 位，已拼合的测试文档",
+      "action": "视图 → 32 位预览选项",
+      "result": "窗口 638 × 329 物理像素，折算 425.33 × 219.33 px。方法为曝光度和灰度系数。曝光度 0.00，灰度系数 +1.00。两枚手柄在中部，预览已勾。",
+      "screenshot": "preview-32bit.png"
+    },
+    {
+      "id": "PS-PREVIEW32BIT-002",
+      "covers": [
+        "ps:menu/view-6400"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        638,
+        329
+      ],
+      "size": [
+        425.33,
+        219.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "方法",
+          "rect": [
+            38.0,
+            42.67,
+            35.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -12,
+            "px": 8.0
+          }
+        },
+        {
+          "kind": "ComboBox",
+          "label": "方法",
+          "rect": [
+            77.33,
+            40.0,
+            137.33,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "曝光度",
+          "rect": [
+            42.0,
+            84.67,
+            66.67,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "曝光度 0.00",
+          "rect": [
+            230.67,
+            84.0,
+            54.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "灰度系数",
+          "rect": [
+            42.0,
+            149.33,
+            81.33,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "灰度系数 +1.00",
+          "rect": [
+            230.67,
+            149.33,
+            54.0,
+            14.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            328.0,
+            50.0,
+            80.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "取消",
+          "rect": [
+            328.0,
+            84.67,
+            80.0,
+            26.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "预览",
+          "rect": [
+            328.0,
+            126.0,
+            80.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#575757",
+        "#3C3C3C",
+        "#262626",
+        "#171717"
+      ],
+      "ink": [
+        {
+          "label": "曝光滑轨与手柄",
+          "rect": [
+            45.33,
+            106.67,
+            240.0,
+            10.0
+          ]
+        },
+        {
+          "label": "灰度系数滑轨与手柄",
+          "rect": [
+            45.33,
+            172.0,
+            240.0,
+            10.0
+          ]
+        }
+      ],
+      "screenshot": "preview-32bit.png",
+      "fields": [
+        {
+          "label": "曝光度",
+          "display": "0.00"
+        },
+        {
+          "label": "灰度系数",
+          "display": "+1.00"
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 140488
+        },
+        {
+          "color": "#292929",
+          "pixels": 9128
+        },
+        {
+          "color": "#575757",
+          "pixels": 3503
+        },
+        {
+          "color": "#262626",
+          "pixels": 1044
+        },
+        {
+          "color": "#474747",
+          "pixels": 710
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 632
+        },
+        {
+          "color": "#ADADAD",
+          "pixels": 305
+        },
+        {
+          "color": "#313131",
+          "pixels": 265
+        }
+      ]
+    }
+  ]
+}

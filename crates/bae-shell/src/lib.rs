@@ -75,6 +75,7 @@ pub struct Program {
 /// Runs `program` until its window closes or its command is done.
 pub fn main(program: Program) -> ExitCode {
     bae_platform::set_product(program.product);
+    bae_ui::i18n::set_program(program.product.name);
     #[cfg(windows)]
     if let [flag, directory] = std::env::args_os().skip(1).collect::<Vec<_>>().as_slice()
         && flag == "--bake-fxc"

@@ -1,0 +1,1544 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "15 个输入框，15 个读到范围。RGB 8 位，1280 × 900 px，普通像素层 A 有蓝色矩形，无选区。用菜单命令打开窗口，对应字段依次测试。点输入框，按 Ctrl+A 全选，输入后用 Tab 移走焦点。每项读回并核对原值。整窗用 Esc 取消。未提交到图层。\n\n“提示”表示从越界警告直接读取两端。“双向输入”表示分别输入大正数和大负数，记录移走焦点后自动改写的值。仅测试当前选项组合与单位。初始显示值可能受本次打开状态影响。单位未标明的保留空值。\n\n拼贴数与最大位移均从 1 到 99，只有后者标百分比。凸出的大小至少 2 px，深度至少 1。特殊模糊的半径与阈值都保留一位小数。波纹的数量、旋转扭曲的角度和置换的两项比例均允许 −999 至 999。置换停在参数窗口，未确认载入置换图。",
+  "cases": [
+    {
+      "id": "PS-DISTORTRANGE-001",
+      "covers": [
+        "ps:filter/filter-d498",
+        "ps:menu/filter-d498"
+      ],
+      "start": "拼贴，拼贴数为 10",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 1 至 99，Enter 确认后显示 99。",
+      "field": "拼贴数",
+      "before": "10",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "99",
+      "restored": "10",
+      "screenshot": "range-tiles-1-post.png",
+      "prompt": {
+        "screenshot": "range-tiles-1.png",
+        "rangeText": [
+          "1",
+          "99"
+        ],
+        "integer": false
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-d498",
+        "label": "拼贴数",
+        "minimum": 1,
+        "maximum": 99,
+        "unit": null,
+        "method": "提示",
+        "tests": [
+          "PS-DISTORTRANGE-001"
+        ]
+      }
+    },
+    {
+      "id": "PS-DISTORTRANGE-002",
+      "covers": [
+        "ps:filter/filter-d498",
+        "ps:menu/filter-d498"
+      ],
+      "start": "拼贴，最大位移为 10",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 1 至 99 %，Enter 确认后显示 99。",
+      "field": "最大位移",
+      "before": "10",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "99",
+      "restored": "10",
+      "screenshot": "range-tiles-2-post.png",
+      "prompt": {
+        "screenshot": "range-tiles-2.png",
+        "rangeText": [
+          "1",
+          "99"
+        ],
+        "integer": false
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-d498",
+        "label": "最大位移",
+        "minimum": 1,
+        "maximum": 99,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-DISTORTRANGE-002"
+        ]
+      }
+    },
+    {
+      "id": "PS-DISTORTRANGE-003",
+      "covers": [
+        "ps:filter/filter-d500",
+        "ps:menu/filter-d500"
+      ],
+      "start": "凸出，大小为 30",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 2 至 255 px，Enter 确认后显示 255。",
+      "field": "大小",
+      "before": "30",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "255",
+      "restored": "30",
+      "screenshot": "range-extrude-1-post.png",
+      "prompt": {
+        "screenshot": "range-extrude-1.png",
+        "rangeText": [
+          "2",
+          "255"
+        ],
+        "integer": false
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-d500",
+        "label": "大小",
+        "minimum": 2,
+        "maximum": 255,
+        "unit": "px",
+        "method": "提示",
+        "tests": [
+          "PS-DISTORTRANGE-003"
+        ]
+      }
+    },
+    {
+      "id": "PS-DISTORTRANGE-004",
+      "covers": [
+        "ps:filter/filter-d500",
+        "ps:menu/filter-d500"
+      ],
+      "start": "凸出，深度为 30",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 1 至 255，Enter 确认后显示 255。",
+      "field": "深度",
+      "before": "30",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "255",
+      "restored": "30",
+      "screenshot": "range-extrude-2-post.png",
+      "prompt": {
+        "screenshot": "range-extrude-2.png",
+        "rangeText": [
+          "1",
+          "255"
+        ],
+        "integer": false
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-d500",
+        "label": "深度",
+        "minimum": 1,
+        "maximum": 255,
+        "unit": null,
+        "method": "提示",
+        "tests": [
+          "PS-DISTORTRANGE-004"
+        ]
+      }
+    },
+    {
+      "id": "PS-DISTORTRANGE-005",
+      "covers": [
+        "ps:filter/filter-d518",
+        "ps:menu/filter-d518"
+      ],
+      "start": "径向模糊，数量为 10",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 1 至 100，Enter 确认后显示 100。",
+      "field": "数量",
+      "before": "10",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100",
+      "restored": "10",
+      "screenshot": "range-radial-blur-1-post.png",
+      "prompt": {
+        "screenshot": "range-radial-blur-1.png",
+        "rangeText": [
+          "1",
+          "100"
+        ],
+        "integer": false
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-d518",
+        "label": "数量",
+        "minimum": 1,
+        "maximum": 100,
+        "unit": null,
+        "method": "提示",
+        "tests": [
+          "PS-DISTORTRANGE-005"
+        ]
+      }
+    },
+    {
+      "id": "PS-DISTORTRANGE-006",
+      "covers": [
+        "ps:filter/filter-d522",
+        "ps:menu/filter-d522"
+      ],
+      "start": "特殊模糊，半径为 3.0",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0.1 至 100.0，Enter 确认后显示 100.0。",
+      "field": "半径",
+      "before": "3.0",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100.0",
+      "restored": "3.0",
+      "screenshot": "range-smart-blur-1-post.png",
+      "prompt": {
+        "screenshot": "range-smart-blur-1.png",
+        "rangeText": [
+          "0.1",
+          "100.0"
+        ],
+        "integer": false
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-d522",
+        "label": "半径",
+        "minimum": 0.1,
+        "maximum": 100.0,
+        "unit": null,
+        "method": "提示",
+        "tests": [
+          "PS-DISTORTRANGE-006"
+        ]
+      }
+    },
+    {
+      "id": "PS-DISTORTRANGE-007",
+      "covers": [
+        "ps:filter/filter-d522",
+        "ps:menu/filter-d522"
+      ],
+      "start": "特殊模糊，阈值为 25.0",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0.1 至 100.0，Enter 确认后显示 100.0。",
+      "field": "阈值",
+      "before": "25.0",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100.0",
+      "restored": "25.0",
+      "screenshot": "range-smart-blur-2-post.png",
+      "prompt": {
+        "screenshot": "range-smart-blur-2.png",
+        "rangeText": [
+          "0.1",
+          "100.0"
+        ],
+        "integer": false
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-d522",
+        "label": "阈值",
+        "minimum": 0.1,
+        "maximum": 100.0,
+        "unit": null,
+        "method": "提示",
+        "tests": [
+          "PS-DISTORTRANGE-007"
+        ]
+      }
+    },
+    {
+      "id": "PS-DISTORTRANGE-008",
+      "covers": [
+        "ps:filter/filter-d527",
+        "ps:menu/filter-d527"
+      ],
+      "start": "波纹，数量为 100",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 -999 至 999 %，Enter 确认后显示 999。",
+      "field": "数量",
+      "before": "100",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "999",
+      "restored": "100",
+      "screenshot": "range-ripple-1-post.png",
+      "prompt": {
+        "screenshot": "range-ripple-1.png",
+        "rangeText": [
+          "-999",
+          "999"
+        ],
+        "integer": false
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-d527",
+        "label": "数量",
+        "minimum": -999,
+        "maximum": 999,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-DISTORTRANGE-008"
+        ]
+      }
+    },
+    {
+      "id": "PS-DISTORTRANGE-009",
+      "covers": [
+        "ps:filter/filter-d531",
+        "ps:menu/filter-d531"
+      ],
+      "start": "挤压，数量为 50",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 -100 至 100 %，Enter 确认后显示 100。",
+      "field": "数量",
+      "before": "50",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100",
+      "restored": "50",
+      "screenshot": "range-pinch-1-post.png",
+      "prompt": {
+        "screenshot": "range-pinch-1.png",
+        "rangeText": [
+          "-100",
+          "100"
+        ],
+        "integer": false
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-d531",
+        "label": "数量",
+        "minimum": -100,
+        "maximum": 100,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-DISTORTRANGE-009"
+        ]
+      }
+    },
+    {
+      "id": "PS-DISTORTRANGE-010",
+      "covers": [
+        "ps:filter/filter-d534",
+        "ps:menu/filter-d534"
+      ],
+      "start": "球面化，数量为 100",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 -100 至 100 %，Enter 确认后显示 100。",
+      "field": "数量",
+      "before": "100",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100",
+      "restored": "100",
+      "screenshot": "range-spherize-1-post.png",
+      "prompt": {
+        "screenshot": "range-spherize-1.png",
+        "rangeText": [
+          "-100",
+          "100"
+        ],
+        "integer": false
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-d534",
+        "label": "数量",
+        "minimum": -100,
+        "maximum": 100,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-DISTORTRANGE-010"
+        ]
+      }
+    },
+    {
+      "id": "PS-DISTORTRANGE-011",
+      "covers": [
+        "ps:filter/filter-d535",
+        "ps:menu/filter-d535"
+      ],
+      "start": "水波，数量为 10",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 -100 至 100，Enter 确认后显示 100。",
+      "field": "数量",
+      "before": "10",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100",
+      "restored": "10",
+      "screenshot": "range-zigzag-1-post.png",
+      "prompt": {
+        "screenshot": "range-zigzag-1.png",
+        "rangeText": [
+          "-100",
+          "100"
+        ],
+        "integer": false
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-d535",
+        "label": "数量",
+        "minimum": -100,
+        "maximum": 100,
+        "unit": null,
+        "method": "提示",
+        "tests": [
+          "PS-DISTORTRANGE-011"
+        ]
+      }
+    },
+    {
+      "id": "PS-DISTORTRANGE-012",
+      "covers": [
+        "ps:filter/filter-d535",
+        "ps:menu/filter-d535"
+      ],
+      "start": "水波，起伏为 5",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 20，Enter 确认后显示 20。",
+      "field": "起伏",
+      "before": "5",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "20",
+      "restored": "5",
+      "screenshot": "range-zigzag-2-post.png",
+      "prompt": {
+        "screenshot": "range-zigzag-2.png",
+        "rangeText": [
+          "0",
+          "20"
+        ],
+        "integer": false
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-d535",
+        "label": "起伏",
+        "minimum": 0,
+        "maximum": 20,
+        "unit": null,
+        "method": "提示",
+        "tests": [
+          "PS-DISTORTRANGE-012"
+        ]
+      }
+    },
+    {
+      "id": "PS-DISTORTRANGE-013",
+      "covers": [
+        "ps:filter/filter-d536",
+        "ps:menu/filter-d536"
+      ],
+      "start": "旋转扭曲，角度为 50",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 -999 至 999 °，Enter 确认后显示 999。",
+      "field": "角度",
+      "before": "50",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "999",
+      "restored": "50",
+      "screenshot": "range-twirl-1-post.png",
+      "prompt": {
+        "screenshot": "range-twirl-1.png",
+        "rangeText": [
+          "-999",
+          "999"
+        ],
+        "integer": false
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-d536",
+        "label": "角度",
+        "minimum": -999,
+        "maximum": 999,
+        "unit": "°",
+        "method": "提示",
+        "tests": [
+          "PS-DISTORTRANGE-013"
+        ]
+      }
+    },
+    {
+      "id": "PS-DISTORTRANGE-014",
+      "covers": [
+        "ps:filter/filter-d537",
+        "ps:menu/filter-d537"
+      ],
+      "start": "置换，水平比例为 10",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 -999 至 999，Enter 确认后显示 999。",
+      "field": "水平比例",
+      "before": "10",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "999",
+      "restored": "10",
+      "screenshot": "range-displace-1-post.png",
+      "prompt": {
+        "screenshot": "range-displace-1.png",
+        "rangeText": [
+          "-999",
+          "999"
+        ],
+        "integer": false
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-d537",
+        "label": "水平比例",
+        "minimum": -999,
+        "maximum": 999,
+        "unit": null,
+        "method": "提示",
+        "tests": [
+          "PS-DISTORTRANGE-014"
+        ]
+      }
+    },
+    {
+      "id": "PS-DISTORTRANGE-015",
+      "covers": [
+        "ps:filter/filter-d537",
+        "ps:menu/filter-d537"
+      ],
+      "start": "置换，垂直比例为 10",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 -999 至 999，Enter 确认后显示 999。",
+      "field": "垂直比例",
+      "before": "10",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "999",
+      "restored": "10",
+      "screenshot": "range-displace-2-post.png",
+      "prompt": {
+        "screenshot": "range-displace-2.png",
+        "rangeText": [
+          "-999",
+          "999"
+        ],
+        "integer": false
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-d537",
+        "label": "垂直比例",
+        "minimum": -999,
+        "maximum": 999,
+        "unit": null,
+        "method": "提示",
+        "tests": [
+          "PS-DISTORTRANGE-015"
+        ]
+      }
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        390,
+        260
+      ],
+      "size": [
+        260.0,
+        173.33
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            150.67,
+            126.0,
+            83.33,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            30.67,
+            56.67,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            70.67,
+            56.67,
+            148.67,
+            32.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F0F0F0",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#000000",
+        "#3E6791",
+        "#B5B5B5"
+      ],
+      "case": "PS-DISTORTRANGE-001",
+      "screenshot": "range-tiles-1.png"
+    },
+    {
+      "sizePx": [
+        390,
+        260
+      ],
+      "size": [
+        260.0,
+        173.33
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            150.67,
+            126.0,
+            83.33,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            30.67,
+            56.67,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            70.67,
+            56.67,
+            148.67,
+            32.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F0F0F0",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#000000",
+        "#3E6791",
+        "#B5B5B5"
+      ],
+      "case": "PS-DISTORTRANGE-002",
+      "screenshot": "range-tiles-2.png"
+    },
+    {
+      "sizePx": [
+        400,
+        260
+      ],
+      "size": [
+        266.67,
+        173.33
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            157.33,
+            126.0,
+            83.33,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            30.67,
+            56.67,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            70.67,
+            56.67,
+            155.33,
+            32.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F0F0F0",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#000000",
+        "#B6B6B6",
+        "#B5B5B5"
+      ],
+      "case": "PS-DISTORTRANGE-003",
+      "screenshot": "range-extrude-1.png"
+    },
+    {
+      "sizePx": [
+        400,
+        260
+      ],
+      "size": [
+        266.67,
+        173.33
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            157.33,
+            126.0,
+            83.33,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            30.67,
+            56.67,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            70.67,
+            56.67,
+            155.33,
+            32.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F0F0F0",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#000000",
+        "#B6B6B6",
+        "#B5B5B5"
+      ],
+      "case": "PS-DISTORTRANGE-004",
+      "screenshot": "range-extrude-2.png"
+    },
+    {
+      "sizePx": [
+        400,
+        260
+      ],
+      "size": [
+        266.67,
+        173.33
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            157.33,
+            126.0,
+            83.33,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            30.67,
+            56.67,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            70.67,
+            56.67,
+            155.33,
+            32.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F0F0F0",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#000000",
+        "#4A4A4A",
+        "#3E6791"
+      ],
+      "case": "PS-DISTORTRANGE-005",
+      "screenshot": "range-radial-blur-1.png"
+    },
+    {
+      "sizePx": [
+        427,
+        260
+      ],
+      "size": [
+        284.67,
+        173.33
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            176.0,
+            126.0,
+            83.33,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            30.67,
+            56.67,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            70.67,
+            56.67,
+            173.33,
+            32.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F0F0F0",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#000000",
+        "#2B2B2B",
+        "#4A4A4A"
+      ],
+      "case": "PS-DISTORTRANGE-006",
+      "screenshot": "range-smart-blur-1.png"
+    },
+    {
+      "sizePx": [
+        427,
+        260
+      ],
+      "size": [
+        284.67,
+        173.33
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            176.0,
+            126.0,
+            83.33,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            30.67,
+            56.67,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            70.67,
+            56.67,
+            173.33,
+            32.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F0F0F0",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#2B2B2B",
+        "#2A2A2A",
+        "#2D2D2D"
+      ],
+      "case": "PS-DISTORTRANGE-007",
+      "screenshot": "range-smart-blur-2.png"
+    },
+    {
+      "sizePx": [
+        427,
+        260
+      ],
+      "size": [
+        284.67,
+        173.33
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            174.0,
+            126.0,
+            83.33,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            30.67,
+            56.67,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            70.67,
+            56.67,
+            173.33,
+            32.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F0F0F0",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#000000",
+        "#4A4A4A",
+        "#2D2D2D"
+      ],
+      "case": "PS-DISTORTRANGE-008",
+      "screenshot": "range-ripple-1.png"
+    },
+    {
+      "sizePx": [
+        427,
+        260
+      ],
+      "size": [
+        284.67,
+        173.33
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            174.0,
+            126.0,
+            83.33,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            30.67,
+            56.67,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            70.67,
+            56.67,
+            173.33,
+            32.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F0F0F0",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#000000",
+        "#2D2D2D",
+        "#B9B9B9"
+      ],
+      "case": "PS-DISTORTRANGE-009",
+      "screenshot": "range-pinch-1.png"
+    },
+    {
+      "sizePx": [
+        427,
+        260
+      ],
+      "size": [
+        284.67,
+        173.33
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            174.0,
+            126.0,
+            83.33,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            30.67,
+            56.67,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            70.67,
+            56.67,
+            173.33,
+            32.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F0F0F0",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#000000",
+        "#4A4A4A",
+        "#B9B9B9"
+      ],
+      "case": "PS-DISTORTRANGE-010",
+      "screenshot": "range-spherize-1.png"
+    },
+    {
+      "sizePx": [
+        427,
+        260
+      ],
+      "size": [
+        284.67,
+        173.33
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            174.0,
+            126.0,
+            83.33,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            30.67,
+            56.67,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            70.67,
+            56.67,
+            173.33,
+            32.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F0F0F0",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#000000",
+        "#4A4A4A",
+        "#2D2D2D"
+      ],
+      "case": "PS-DISTORTRANGE-011",
+      "screenshot": "range-zigzag-1.png"
+    },
+    {
+      "sizePx": [
+        390,
+        260
+      ],
+      "size": [
+        260.0,
+        173.33
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            150.67,
+            126.0,
+            83.33,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            30.67,
+            56.67,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            70.67,
+            56.67,
+            148.67,
+            32.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F0F0F0",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#000000",
+        "#4A4A4A",
+        "#2D2D2D"
+      ],
+      "case": "PS-DISTORTRANGE-012",
+      "screenshot": "range-zigzag-2.png"
+    },
+    {
+      "sizePx": [
+        427,
+        260
+      ],
+      "size": [
+        284.67,
+        173.33
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            174.0,
+            126.0,
+            83.33,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            30.67,
+            56.67,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            70.67,
+            56.67,
+            173.33,
+            32.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F0F0F0",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#000000",
+        "#2D2D2D",
+        "#B9B9B9"
+      ],
+      "case": "PS-DISTORTRANGE-013",
+      "screenshot": "range-twirl-1.png"
+    },
+    {
+      "sizePx": [
+        427,
+        260
+      ],
+      "size": [
+        284.67,
+        173.33
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            174.0,
+            126.0,
+            83.33,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            30.67,
+            56.67,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            70.67,
+            56.67,
+            173.33,
+            32.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F0F0F0",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#000000",
+        "#3E6791",
+        "#B9B9B9"
+      ],
+      "case": "PS-DISTORTRANGE-014",
+      "screenshot": "range-displace-1.png"
+    },
+    {
+      "sizePx": [
+        427,
+        260
+      ],
+      "size": [
+        284.67,
+        173.33
+      ],
+      "controls": [
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            174.0,
+            126.0,
+            83.33,
+            26.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          }
+        },
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            30.67,
+            56.67,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            70.67,
+            56.67,
+            173.33,
+            32.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Microsoft YaHei UI",
+            "lfHeight": -17,
+            "px": 11.33
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F0F0F0",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#000000",
+        "#3E6791",
+        "#B9B9B9"
+      ],
+      "case": "PS-DISTORTRANGE-015",
+      "screenshot": "range-displace-2.png"
+    }
+  ]
+}

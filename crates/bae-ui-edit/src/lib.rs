@@ -6,7 +6,9 @@
 //! layout below.
 
 mod actions;
+mod controls;
 mod craft;
+mod dialogs;
 mod effects;
 mod face;
 pub mod habits;
@@ -22,6 +24,7 @@ mod timecode;
 mod timeline;
 mod times;
 mod tools;
+mod windows;
 mod zh;
 
 pub use session::{Deck, EditSession, Marks, Points, SharedEdit, Tool, View};
@@ -67,8 +70,31 @@ impl AppModule for EditUiModule {
         {
             debug_assert!(false, "actions: {error}");
         }
-        bae_ui::basics::register(app, habits.workspace.0, habits.workspace.1);
+        // (Of the menus of every program only the workspaces, and a Mac's own one: the table has
+        // the others.)
+        let owner = app.current_owner();
+        app.registry::<bae_ui::menu::MenuItemSpec>().batch(|tx| {
+            for (id, item) in bae_ui::basics::menu_items(habits.workspace.0, habits.workspace.1) {
+                let path: Vec<&str> = item.path.iter().map(String::as_str).collect();
+                let own = matches!(path[..], [bae_ui::menu::APP_MENU] | ["Window", "Workspace"]);
+                if own && let Err(error) = tx.register(owner.clone(), id.clone(), item) {
+                    debug_assert!(false, "{id}: {error}");
+                }
+            }
+        });
+        let own = habits.panels.iter().map(|(id, _)| *id).collect();
+        windows::register(app, habits, &own, &session);
         bae_ui::i18n::register(bae_ui_panels::project::ZH);
+        bae_ui::i18n::register(bae_ui_panels::values::ZH);
+        // What an effect's parameters are, for Effect Controls.
+        let registries = bae_ui_panels::effects::EffectRegistries {
+            defs: app.registry(),
+            infos: app.registry(),
+        };
+        if !registries.defs.is_empty() {
+            bae_ui_panels::effects::set_global(registries.clone());
+        }
+        app.insert_resource(registries);
         let sequences = std::sync::Arc::new(project::Sequences);
         if let Err(error) = app.register_arc::<dyn ItemKind>("Sequence", sequences) {
             debug_assert!(false, "sequences as items: {error}");
@@ -112,6 +138,14 @@ impl AppModule for EditUiModule {
                     let (session, lists) = (session.clone(), lists.clone());
                     Box::new(effects::EffectsPanel::new(session, lists))
                 }),
+                // Covers in part: `pr:PR-FX-003`: no presets, no masks, only one clip at a time
+                // Covers in part: `pr:PR-FX-004`: not in the picture
+                // Covers in part: `pr:panel/effect-controls`: no menu of its own, no controls of the source
+                "edit_effect_controls" => PanelKind::new(*title, move |_| {
+                    let (session, lists) = (session.clone(), lists.clone());
+                    Box::new(controls::ControlsPanel::new(session, lists))
+                })
+                .edits_project(),
                 // Covers in part: `pr:panel/tools`: ten tools, not in groups
                 "edit_tools" => PanelKind::new(*title, move |_| {
                     Box::new(tools::ToolsPanel::new(session.clone()))

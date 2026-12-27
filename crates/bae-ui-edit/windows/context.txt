@@ -1,0 +1,219 @@
+# The menus a right click opens, and the wrench's, as they were read in Premiere 26.0.2
+# (docs/reference/pr/interaction/timeline.md, PR-TIMELINE-015 to 031). Without what only Adobe's
+# servers and programs can (tools/packs/left_out.txt). What has the id of a line of the menu bar does
+# the same. Effects panel and Project panel have menus of their own in the code.
+
+panel context.clip "Clip" "剪辑"
+  menu clip "Clip" "剪辑"
+    item edit_cut "Cut" "剪切"
+    item edit_copy "Copy" "复制"
+    item edit_paste_attributes "Paste Attributes..." "粘贴属性..."
+    item edit_remove_attributes "Remove Attributes..." "删除属性..."
+    item edit_clear "Clear" "清除"
+    item edit_ripple_delete "Ripple Delete" "波纹删除"
+    line
+    item edit_edit_original "Edit Original" "编辑原始"
+    item file_adobe_dynamic_link_replace_with_after_effects_composition "Replace With BAE Composition" "使用 BAE 合成替换"
+    menu clip_replace_with "Replace With Clip" "使用剪辑替换"
+      item clip_replace_with_clip_from_source_monitor "From Source Monitor" "从源监视器"
+      item clip_replace_with_clip_from_source_monitor_match_frame "From Source Monitor, Match Frame" "从源监视器，匹配帧"
+      item clip_replace_with_clip_from_bin "From Bin" "从素材箱"
+    item clip_render_and_replace "Render and Replace..." "渲染和替换..."
+    item clip_restore_unrendered "Restore Unrendered" "恢复未渲染的内容"
+    item clip_restore_captions_from_source_clip "Restore Captions from Source Clip" "从源剪辑恢复字幕"
+    line
+    item clip_enable "Enable" "启用"
+    item clip_link "Link" "链接"
+    item clip_unlink "Unlink" "取消链接"
+    item clip_group "Group" "编组"
+    item clip_ungroup "Ungroup" "取消编组"
+    item clip_synchronize "Synchronize..." "同步..."
+    item clip_merge_clips "Merge Clips..." "合并剪辑..."
+    item clip_nest "Nest..." "嵌套..."
+    item sequence_make_subsequence "Make Subsequence" "制作子序列"
+    menu clip_multicam "Multi-Camera" "多机位"
+      item clip_multi_camera_enable "Enable" "启用"
+      item clip_multi_camera_flatten "Flatten" "拼合"
+    line
+    menu edit_label "Label" "标签"
+      item edit_label_select_label_group "Select Label Group" "选择标签组"
+      item edit_label_violet "Violet"
+      item edit_label_iris "Iris"
+      item edit_label_caribbean "Caribbean"
+      item edit_label_lavender "Lavender"
+      item edit_label_cerulean "Cerulean"
+      item edit_label_forest "Forest"
+      item edit_label_rose "Rose"
+      item edit_label_mango "Mango"
+      item edit_label_purple "Purple"
+      item edit_label_blue "Blue"
+      item edit_label_teal "Teal"
+      item edit_label_magenta "Magenta"
+      item edit_label_tan "Tan"
+      item edit_label_green "Green"
+      item edit_label_brown "Brown"
+      item edit_label_yellow "Yellow"
+    line
+    item clip_speed_duration "Speed/Duration..." "速度/持续时间..."
+    item clip_scene_edit_detection "Scene Edit Detection..." "场景编辑检测..."
+    line
+    item clip_audio_options_audio_gain "Audio Gain..." "音频增益..."
+    item clip_modify_audio_channels "Audio Channels..." "音频声道..."
+    item clip_auto_tag_audio_types "Auto Tag Audio Types" "自动标记音频类型"
+    item clip_enable_enhance_speech "Enable Enhance Speech" "启用增强语音"
+    line
+    item clip_video_options_frame_hold_options "Frame Hold Options..." "帧定格选项..."
+    item clip_video_options_add_frame_hold "Add Frame Hold" "添加帧定格"
+    item clip_video_options_insert_frame_hold_segment "Insert Frame Hold Segment" "插入帧定格分段"
+    item clip_video_options_field_options "Field Options..." "场选项..."
+    menu clip_video_options_interpolation "Time Interpolation" "时间插值"
+      item clip_video_options_time_interpolation_frame_sampling "Frame Sampling" "帧采样"
+      item clip_video_options_time_interpolation_frame_blending "Frame Blending" "帧混合"
+      item clip_video_options_time_interpolation_optical_flow "Optical Flow" "光流法"
+    item clip_video_options_scale_to_frame_size "Scale to Frame Size" "缩放为帧大小"
+    item clip_video_options_fit_to_frame "Fit to Frame" "贴合帧"
+    item clip_video_options_fill_frame "Fill Frame" "填充帧"
+    item clip_adjustment_layer "Adjustment Layer" "调整图层"
+    line
+    item file_link_media "Link Media..." "链接媒体..."
+    item file_make_offline "Make Offline..." "设为脱机..."
+    item clip_rename "Rename..." "重命名..."
+    item clip_make_subclip "Make Subclip..." "制作子剪辑..."
+    item reveal "Reveal in Project" "在项目中显示"
+    item reveal_file "Reveal in Explorer..." "在资源管理器中显示..." on=windows
+    item reveal_file_mac "Reveal in Finder..." "在访达中显示..." on=mac
+    line
+    menu show_keys "Show Clip Keyframes" "显示剪辑关键帧"
+      item keys_motion "Motion" "运动"
+      item keys_opacity "Opacity" "不透明度"
+      item keys_time "Time Remapping" "时间重映射"
+      item keys_volume "Volume" "音量"
+
+# A gap between clips (PR-TIMELINE-025). Behind the last clip there is no menu (024, 026).
+panel context.gap "Gap" "间隙"
+  menu gap "Gap" "间隙"
+    item edit_ripple_delete "Ripple Delete" "波纹删除"
+
+panel context.point "Edit Point" "编辑点"
+  menu point "Edit Point" "编辑点"
+    item trim_ripple_in "Ripple Trim In" "波纹修剪入点"
+    item trim_ripple_out "Ripple Trim Out" "波纹修剪出点"
+    item trim_roll "Roll Edit" "滚动编辑"
+    item trim_in "Trim In" "修剪入点"
+    item trim_out "Trim Out" "修剪出点"
+    line
+    item sequence_apply_default_transitions_to_selection "Apply Default Transitions" "应用默认过渡"
+    item join_through_edits "Join Through Edits" "通过编辑连接"
+
+# Not measured.
+panel context.fade "Transition" "过渡"
+  menu fade "Transition" "过渡"
+    item fade_duration "Set Transition Duration..." "设置过渡持续时间..."
+    line
+    item edit_clear "Clear" "清除"
+
+panel context.ruler "Time Ruler" "时间标尺"
+  menu ruler "Time Ruler" "时间标尺"
+    item markers_mark_in "Mark In" "标记入点"
+    item markers_mark_out "Mark Out" "标记出点"
+    item markers_mark_clip "Mark Clip" "标记剪辑"
+    item markers_mark_selection "Mark Selection" "标记选择"
+    line
+    item markers_go_to_in "Go to In" "转到入点"
+    item markers_go_to_out "Go to Out" "转到出点"
+    line
+    item markers_clear_in "Clear In" "清除入点"
+    item markers_clear_out "Clear Out" "清除出点"
+    item markers_clear_in_and_out "Clear In and Out" "清除入点和出点"
+    line
+    item markers_add_marker "Add Marker" "添加标记"
+    item markers_go_to_next_marker "Go to Next Marker" "转到下一个标记"
+    item markers_go_to_previous_marker "Go to Previous Marker" "转到上一个标记"
+    line
+    item markers_clear_selected_marker "Clear Selected Markers" "清除所选的标记"
+    item markers_clear_markers "Clear Markers" "清除标记"
+    line
+    item markers_edit_marker "Edit Marker..." "编辑标记..."
+    line
+    item markers_add_chapter_marker "Add Chapter Marker..." "添加章节标记..."
+    item markers_add_flash_cue_marker "Add Flash Cue Marker..." "添加 Flash 提示标记..."
+    line
+    item ruler_audio_units "Show Audio Time Units" "显示音频时间单位"
+    item ruler_numbers "Time Ruler Numbers" "时间标尺数字"
+
+panel context.head "Track Header" "轨道头"
+  menu head "Track Header" "轨道头"
+    item head_rename "Rename" "重命名"
+    line
+    item head_add "Add Track" "添加单个轨道"
+    item head_submix "Add Audio Submix Track" "添加音频子混合轨道"
+    item head_delete "Delete Track" "删除单个轨道"
+    line
+    item sequence_add_tracks "Add Tracks..." "添加轨道..."
+    item sequence_delete_tracks "Delete Tracks..." "删除轨道..."
+    line
+    item head_enabled "Toggle Track Output for All Targeted Video Tracks" "将所有目标视频轨道切换为轨道输出"
+    item head_muted "Toggle Mute for All Targeted Audio Tracks" "将所有目标音轨切换为静音"
+    item head_solo "Toggle Solo for All Targeted Audio Tracks" "将所有目标音轨切换为独奏"
+    line
+    item head_channels "Track Output Channel Assignments..." "轨道输出通道分配..."
+    line
+    item head_record "Voice-Over Record Settings..." "画外音录制设置..."
+    line
+    item head_customize "Customize..." "自定义..."
+
+panel context.patch "Source Patching" "源修补"
+  menu patch "Source Patching" "源修补"
+    item patch_all "Toggle All Sources" "切换所有源"
+    item patch_gap_all "Set All Sources to Gap" "将所有源设置为间隙"
+    item patch_up "Move All Sources Up" "向上移动所有源"
+    item patch_down "Move All Sources Down" "向下移动所有源"
+    line
+    item patch_tracks "Add Tracks to Match Source" "添加轨道以匹配源"
+    line
+    item patch_default "Default Source Assignment" "默认源分配"
+    item patch_save "Save Preset..." "保存预设..."
+    item patch_manage "Manage Presets..." "管理预设..."
+    line
+    item patch_gap "Gap" "间隙"
+    line
+    item patch_nest "Nest Source Sequence" "嵌套源序列"
+
+panel context.target "Track Targeting" "轨道定位"
+  menu target "Track Targeting" "轨道定位"
+    item target_all "Toggle All Targets" "切换所有目标"
+    item target_up "Move All Targets Up" "向上移动所有目标"
+    item target_down "Move All Targets Down" "向下移动所有目标"
+    line
+    item target_follows "Targeting Follows Insert and Overwrite" "目标跟随插入和覆盖"
+
+panel context.settings "Timeline Display Settings" "时间轴显示设置"
+  menu settings "Timeline Display Settings" "时间轴显示设置"
+    item show_source_names "Show Source Clip Name and Label" "显示源剪辑名称和标签"
+    line
+    item show_thumbnails "Show Video Thumbnails" "显示视频缩览图"
+    item show_video_keys "Show Video Keyframes" "显示视频关键帧"
+    item show_video_names "Show Video Names" "显示视频名称"
+    line
+    item show_small_titles "Show Audio Clip Titles on Small Tracks" "在小轨道上显示音频剪辑标题"
+    item show_waves "Show Audio Waveform" "显示音频波形"
+    item show_audio_keys "Show Audio Keyframes" "显示音频关键帧"
+    item show_audio_names "Show Audio Names" "显示音频名称"
+    item show_audio_types "Show Audio Type Badges" "显示音频类型徽章"
+    line
+    item show_clip_markers "Show Clip Markers" "显示剪辑标记"
+    item show_duplicates "Show Duplicate Frame Markers" "显示重复帧标记"
+    item sequence_show_through_edits "Show Through Edits" "显示直通编辑点"
+    item show_fx "Show FX Badges" "显示效果徽章"
+    item show_proxies "Show Proxy Badges" "显示代理徽章"
+    item show_sequence_labels "Show Sequence Label Color" "显示序列标签颜色"
+    line
+    item show_trim_preview "Composite Preview During Trim" "在修剪期间合成预览"
+    line
+    item tracks_smallest "Minimize All Tracks" "最小化所有轨道"
+    item tracks_largest "Expand All Tracks" "展开所有轨道"
+    item tracks_save "Save Preset..." "保存预设..."
+    item tracks_manage "Manage Presets..." "管理预设..."
+    line
+    item customize_video "Customize Video Header..." "自定义视频头..."
+    item customize_audio "Customize Audio Header..." "自定义音频头..."

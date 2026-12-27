@@ -2,7 +2,7 @@
 
 Illustrator 2026 30.1.0（136R） · Windows 11 专业版 26200 x64 · 简体中文 · 3840 × 2160，150% · 2026-12-27
 
-6 条实测。本轮测外观。尚未逐项验证菜单执行、输入边界、快捷键焦点和撤销。
+17 条实测。本轮测外观。尚未逐项验证菜单执行、输入边界、快捷键焦点和撤销。
 
 实机截图量可见边界，原生编辑区按窗口矩形读数。坐标原点在浮窗左上，排除阴影。系统缩放从 150% 换算到 100%，所有尺寸、位置和拖量均为 px，按实测除以 1.5。画布缩放不参与换算。 [结构化数据](brushes.json) 另列各状态的原生输入区、横边线和可见内容分组。
 
@@ -49,3 +49,166 @@ Illustrator 2026 30.1.0（136R） · Windows 11 专业版 26200 x64 · 简体中
 - 缩览图视图（勾选）、列表视图
 - 所选对象的选项...（灰）、画笔选项...（灰）
 - 打开画笔库 ▸、存储画笔库...
+
+## 弹出菜单实测
+
+单画板 RGB，1200 × 720 pt，画布 47.06%，未选图稿。侧边展开面板外框 242 × 152。按系统 150% 实测值除以 1.5，以下单位均为 100% 下的 px。点击位置和菜单起点相对侧边展开面板左上角。行矩形相对各自菜单，依次为左、上、宽、高。
+
+系统菜单字体 Microsoft YaHei UI，Windows 在 144 dpi 下返回高度 18 物理 px，折合 12 px，字重 400。底色 #F9F9F9，主字 #000000，灰字 #9F9F9F，分隔线 #D7D7D7，外边 #E5E5E5。 英文为对照译名。带括号的字母记在助记键列，未按键。JSON 的 visible 另给文字、标记与分隔线的可见边界。
+
+从本面板菜单展开内置库。目录与[窗口菜单](menu-window.md)同名分支逐行核对。用户定义行灰显，未打开其他库，也未选取素材。
+
+| 编号 | 起始状态 | 操作 | 结果 | 清单 ID |
+|---|---|---|---|---|
+| AI-BRUSHES-007 | 画笔，未选图稿 | 单击菜单按钮 (230, 17.33) | 226 × 421.33，16 项。6 项灰显，6 项勾选。 | `ai:panel/Adobe BrushManager Menu Item`、`ai:menu/Adobe BrushManager Menu Item` |
+| AI-BRUSHES-008 | 面板菜单已展开 | 在菜单内移至「打开画笔库」 (212, 384) | 180 × 244.67，10 项。1 项灰显，0 项勾选。 | `ai:panel/Adobe BrushManager Menu Item`、`ai:menu/Adobe BrushManager Menu Item` |
+| AI-BRUSHES-009 | 打开画笔库已展开 | 在菜单内移至「Wacom 6D 画笔」 (166, 13.33) | 180 × 27.33，1 项。0 项灰显，0 项勾选。 | `ai:panel/Adobe BrushManager Menu Item`、`ai:menu/Adobe BrushManager Menu Item` |
+| AI-BRUSHES-010 | 打开画笔库已展开 | 在菜单内移至「图像画笔」 (166, 36.67) | 149.33 × 27.33，1 项。0 项灰显，0 项勾选。 | `ai:panel/Adobe BrushManager Menu Item`、`ai:menu/Adobe BrushManager Menu Item` |
+| AI-BRUSHES-011 | 打开画笔库已展开 | 在菜单内移至「毛刷画笔」 (166, 60) | 149.33 × 27.33，1 项。0 项灰显，0 项勾选。 | `ai:panel/Adobe BrushManager Menu Item`、`ai:menu/Adobe BrushManager Menu Item` |
+| AI-BRUSHES-012 | 打开画笔库已展开 | 在菜单内移至「矢量包」 (166, 83.33) | 173.33 × 50.67，2 项。0 项灰显，0 项勾选。 | `ai:panel/Adobe BrushManager Menu Item`、`ai:menu/Adobe BrushManager Menu Item` |
+| AI-BRUSHES-013 | 打开画笔库已展开 | 在菜单内移至「箭头」 (166, 106.67) | 142.67 × 74，3 项。0 项灰显，0 项勾选。 | `ai:panel/Adobe BrushManager Menu Item`、`ai:menu/Adobe BrushManager Menu Item` |
+| AI-BRUSHES-014 | 打开画笔库已展开 | 在菜单内移至「艺术效果」 (166, 130) | 214.67 × 144，6 项。0 项灰显，0 项勾选。 | `ai:panel/Adobe BrushManager Menu Item`、`ai:menu/Adobe BrushManager Menu Item` |
+| AI-BRUSHES-015 | 打开画笔库已展开 | 在菜单内移至「装饰」 (166, 153.33) | 221.33 × 97.33，4 项。0 项灰显，0 项勾选。 | `ai:panel/Adobe BrushManager Menu Item`、`ai:menu/Adobe BrushManager Menu Item` |
+| AI-BRUSHES-016 | 打开画笔库已展开 | 在菜单内移至「边框」 (166, 176.67) | 166.67 × 167.33，7 项。0 项灰显，0 项勾选。 | `ai:panel/Adobe BrushManager Menu Item`、`ai:menu/Adobe BrushManager Menu Item` |
+| AI-BRUSHES-017 | 画笔为活动标签，已收起菜单 | 右击当前标签 (64.67, 17.33) | 185.33 × 128，5 项。0 项灰显，1 项勾选。 | `ai:panel/Adobe BrushManager Menu Item`、`ai:menu/Adobe BrushManager Menu Item` |
+
+### 面板菜单 / Panel Menu
+
+本机 brushes-panel-menu.png。起点 (-4.67, 10.67)，宽高 226 × 421.33。
+
+| 行 | 中文 | 英文 | 状态 | 助记键 | 左、上、宽、高 |
+|---|---|---|---|---|---|
+| 1 | 新建画笔... | New Brush... | 可用 | N | 2, 2, 222, 23.33 |
+| 2 | 复制画笔 | Duplicate Brush | 灰显 | D | 2, 25.33, 222, 23.33 |
+| 3 | 删除画笔 | Delete Brush | 灰显 | E | 2, 48.67, 222, 23.33 |
+| 4 | — | — | 分隔线 | — | 2, 72, 222, 7.33 |
+| 5 | 移去画笔描边 | Remove Brush Stroke | 灰显 | R | 2, 79.33, 222, 23.33 |
+| 6 | — | — | 分隔线 | — | 2, 102.67, 222, 7.33 |
+| 7 | 选择所有未使用的画笔 | Select All Unused | 可用 | U | 2, 110, 222, 23.33 |
+| 8 | — | — | 分隔线 | — | 2, 133.33, 222, 7.33 |
+| 9 | 显示 书法画笔 | Show Calligraphic Brushes | 可用、勾选 | C | 2, 140.67, 222, 23.33 |
+| 10 | 显示 散点画笔 | Show Scatter Brushes | 灰显、勾选 | S | 2, 164, 222, 23.33 |
+| 11 | 显示 图案画笔 | Show Pattern Brushes | 可用、勾选 | P | 2, 187.33, 222, 23.33 |
+| 12 | 显示 毛刷画笔 | Show Bristle Brushes | 可用、勾选 | B | 2, 210.67, 222, 23.33 |
+| 13 | 显示 艺术画笔 | Show Art Brushes | 可用、勾选 | A | 2, 234, 222, 23.33 |
+| 14 | — | — | 分隔线 | — | 2, 257.33, 222, 7.33 |
+| 15 | 缩览图视图 | Thumbnail View | 可用、勾选 | T | 2, 264.67, 222, 23.33 |
+| 16 | 列表视图 | List View | 可用 | V | 2, 288, 222, 23.33 |
+| 17 | — | — | 分隔线 | — | 2, 311.33, 222, 7.33 |
+| 18 | 所选对象的选项... | Options of Selected Object... | 灰显 | O | 2, 318.67, 222, 23.33 |
+| 19 | 画笔选项... | Brush Options... | 灰显 | B | 2, 342, 222, 23.33 |
+| 20 | — | — | 分隔线 | — | 2, 365.33, 222, 7.33 |
+| 21 | 打开画笔库 | Open Brush Library | 可用、子菜单 | L | 2, 372.67, 222, 23.33 |
+| 22 | 存储画笔库... | Save Brush Library... | 可用 | Y | 2, 396, 222, 23.33 |
+
+### 打开画笔库 / Open Brush Library
+
+本机 brushes-panel-menu-21.png。起点 (-182.67, 381.33)，宽高 180 × 244.67。
+
+| 行 | 中文 | 英文 | 状态 | 助记键 | 左、上、宽、高 |
+|---|---|---|---|---|---|
+| 1 | Wacom 6D 画笔 | Wacom 6D Brushes | 可用、子菜单 | — | 2, 2, 176, 23.33 |
+| 2 | 图像画笔 | Image Brushes | 可用、子菜单 | — | 2, 25.33, 176, 23.33 |
+| 3 | 毛刷画笔 | Bristle Brush | 可用、子菜单 | — | 2, 48.67, 176, 23.33 |
+| 4 | 矢量包 | Vector Packs | 可用、子菜单 | — | 2, 72, 176, 23.33 |
+| 5 | 箭头 | Arrows | 可用、子菜单 | — | 2, 95.33, 176, 23.33 |
+| 6 | 艺术效果 | Artistic | 可用、子菜单 | — | 2, 118.67, 176, 23.33 |
+| 7 | 装饰 | Decorative | 可用、子菜单 | — | 2, 142, 176, 23.33 |
+| 8 | 边框 | Borders | 可用、子菜单 | — | 2, 165.33, 176, 23.33 |
+| 9 | 用户定义 | User Defined | 灰显、子菜单 | — | 2, 188.67, 176, 23.33 |
+| 10 | — | — | 分隔线 | — | 2, 212, 176, 7.33 |
+| 11 | 其它库... | Other Library... | 可用 | O | 2, 219.33, 176, 23.33 |
+
+### Wacom 6D 画笔 / Wacom 6D Brushes
+
+本机 brushes-panel-menu-21-01.png。起点 (-6.67, 381.33)，宽高 180 × 27.33。
+
+| 行 | 中文 | 英文 | 状态 | 助记键 | 左、上、宽、高 |
+|---|---|---|---|---|---|
+| 1 | 6d 艺术钢笔画笔 | 6D Art Pen Brushes | 可用 | — | 2, 2, 176, 23.33 |
+
+### 图像画笔 / Image Brushes
+
+本机 brushes-panel-menu-21-02.png。起点 (-6.67, 404.67)，宽高 149.33 × 27.33。
+
+| 行 | 中文 | 英文 | 状态 | 助记键 | 左、上、宽、高 |
+|---|---|---|---|---|---|
+| 1 | 图像画笔库 | Image Brush Library | 可用 | — | 2, 2, 145.33, 23.33 |
+
+### 毛刷画笔 / Bristle Brush
+
+本机 brushes-panel-menu-21-03.png。起点 (-6.67, 428)，宽高 149.33 × 27.33。
+
+| 行 | 中文 | 英文 | 状态 | 助记键 | 左、上、宽、高 |
+|---|---|---|---|---|---|
+| 1 | 毛刷画笔库 | Bristle Brush Library | 可用 | — | 2, 2, 145.33, 23.33 |
+
+### 矢量包 / Vector Packs
+
+本机 brushes-panel-menu-21-04.png。起点 (-6.67, 451.33)，宽高 173.33 × 50.67。
+
+| 行 | 中文 | 英文 | 状态 | 助记键 | 左、上、宽、高 |
+|---|---|---|---|---|---|
+| 1 | 手绘画笔矢量包 | Hand Drawn Brushes Vector Pack | 可用 | — | 2, 2, 169.33, 23.33 |
+| 2 | 颓废画笔矢量包 | Grunge Brushes Vector Pack | 可用 | — | 2, 25.33, 169.33, 23.33 |
+
+### 箭头 / Arrows
+
+本机 brushes-panel-menu-21-05.png。起点 (-6.67, 474.67)，宽高 142.67 × 74。
+
+| 行 | 中文 | 英文 | 状态 | 助记键 | 左、上、宽、高 |
+|---|---|---|---|---|---|
+| 1 | 图案箭头 | Pattern Arrows | 可用 | — | 2, 2, 138.67, 23.33 |
+| 2 | 箭头_标准 | Arrows Standard | 可用 | — | 2, 25.33, 138.67, 23.33 |
+| 3 | 箭头_特殊 | Arrows Special | 可用 | — | 2, 48.67, 138.67, 23.33 |
+
+### 艺术效果 / Artistic
+
+本机 brushes-panel-menu-21-06.png。起点 (-6.67, 498)，宽高 214.67 × 144。
+
+| 行 | 中文 | 英文 | 状态 | 助记键 | 左、上、宽、高 |
+|---|---|---|---|---|---|
+| 1 | 艺术效果_书法 | Artistic Calligraphic | 可用 | — | 2, 2, 210.67, 23.33 |
+| 2 | 艺术效果_卷轴笔 | Artistic Scroll Pen | 可用 | — | 2, 25.33, 210.67, 23.33 |
+| 3 | 艺术效果_水彩 | Artistic Watercolor | 可用 | — | 2, 48.67, 210.67, 23.33 |
+| 4 | 艺术效果_油墨 | Artistic Ink | 可用 | — | 2, 72, 210.67, 23.33 |
+| 5 | 艺术效果_画笔 | Artistic Paintbrush | 可用 | — | 2, 95.33, 210.67, 23.33 |
+| 6 | 艺术效果_粉笔炭笔铅笔 | Artistic Chalk Charcoal Pencil | 可用 | — | 2, 118.67, 210.67, 23.33 |
+
+### 装饰 / Decorative
+
+本机 brushes-panel-menu-21-07.png。起点 (-6.67, 521.33)，宽高 221.33 × 97.33。
+
+| 行 | 中文 | 英文 | 状态 | 助记键 | 左、上、宽、高 |
+|---|---|---|---|---|---|
+| 1 | 典雅的卷曲和花形画笔组 | Elegant Curl and Floral Brush Set | 可用 | — | 2, 2, 217.33, 23.33 |
+| 2 | 装饰_散布 | Decorative Scatter | 可用 | — | 2, 25.33, 217.33, 23.33 |
+| 3 | 装饰_文本分隔线 | Decorative Text Dividers | 可用 | — | 2, 48.67, 217.33, 23.33 |
+| 4 | 装饰_横幅和封条 | Decorative Banners and Seals | 可用 | — | 2, 72, 217.33, 23.33 |
+
+### 边框 / Borders
+
+本机 brushes-panel-menu-21-08.png。起点 (-6.67, 544.67)，宽高 166.67 × 167.33。
+
+| 行 | 中文 | 英文 | 状态 | 助记键 | 左、上、宽、高 |
+|---|---|---|---|---|---|
+| 1 | 边框_几何图形 | Borders Geometric | 可用 | — | 2, 2, 162.67, 23.33 |
+| 2 | 边框_原始 | Borders Primitive | 可用 | — | 2, 25.33, 162.67, 23.33 |
+| 3 | 边框_新奇 | Borders Novelty | 可用 | — | 2, 48.67, 162.67, 23.33 |
+| 4 | 边框_框架 | Borders Frames | 可用 | — | 2, 72, 162.67, 23.33 |
+| 5 | 边框_线条 | Borders Lines | 可用 | — | 2, 95.33, 162.67, 23.33 |
+| 6 | 边框_虚线 | Borders Dashed | 可用 | — | 2, 118.67, 162.67, 23.33 |
+| 7 | 边框_装饰 | Borders Decorative | 可用 | — | 2, 142, 162.67, 23.33 |
+
+### 标签右键菜单 / Tab Menu
+
+本机 brushes-tab-menu.png。起点 (64.67, 17.33)，宽高 185.33 × 128。
+
+| 行 | 中文 | 英文 | 状态 | 助记键 | 左、上、宽、高 |
+|---|---|---|---|---|---|
+| 1 | 关闭 | Close | 可用 | — | 2, 2, 181.33, 23.33 |
+| 2 | 关闭选项卡组 | Close Tab Group | 可用 | — | 2, 25.33, 181.33, 23.33 |
+| 3 | — | — | 分隔线 | — | 2, 48.67, 181.33, 7.33 |
+| 4 | 自动折叠图标面板 | Auto-Collapse Iconic Panels | 可用 | — | 2, 56, 181.33, 23.33 |
+| 5 | 自动显示隐藏面板 | Auto-Show Hidden Panels | 可用、勾选 | — | 2, 79.33, 181.33, 23.33 |
+| 6 | 用户界面首选项... | User Interface Preferences... | 可用 | — | 2, 102.67, 181.33, 23.33 |

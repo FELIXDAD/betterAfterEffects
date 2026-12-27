@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 
-use bae_model::{PrimPath, Stage};
+use bae_model::PrimPath;
 use bae_motion::query;
 use bae_package::{
     FontPolicy, FontStatus, PackOptions, PackSource, PackageError, PackageReport, TrimMode,
@@ -295,7 +295,11 @@ impl PackageProjectDialog {
     pub(crate) fn ui(&mut self, ctx: &egui::Context, cx: &PanelContext<'_>) -> bool {
         let worker = self
             .worker
-            .get_or_insert_with(|| spawn(cx.stage, self.location.clone(), ctx.clone()))
+            .get_or_insert_with(|| {
+                let open = cx.resources.get::<bae_blocks::OpenBlocks>();
+                let blocks = open.and_then(|open| open.get());
+                spawn(cx.stage, blocks, self.location.clone(), ctx.clone())
+            })
             .clone();
         if !self.poll(cx, &worker) {
             return false;
@@ -559,7 +563,12 @@ fn progress(ctx: &egui::Context, worker: &Worker, done: usize, total: usize, fil
 
 /// Starts the worker: it materializes a copy of the project, then scans and
 /// packages as asked until the dialog goes away.
-fn spawn(stage: &Stage, location: Option<PathBuf>, ui: egui::Context) -> Arc<Worker> {
+fn spawn(
+    stage: &bae_model::Stage,
+    blocks: Option<bae_blocks::Blocks>,
+    location: Option<PathBuf>,
+    ui: egui::Context,
+) -> Arc<Worker> {
     let read = stage.snapshot_reader();
     let (requests, incoming) = mpsc::channel::<Request>();
     let (tx, replies) = mpsc::channel();
@@ -591,7 +600,7 @@ fn spawn(stage: &Stage, location: Option<PathBuf>, ui: egui::Context) -> Arc<Wor
                 }
                 let source = PackSource {
                     manifest: manifest.as_ref(),
-                    ..PackSource::stage(&stage, location.as_deref())
+                    ..PackSource::stage(&stage, location.as_deref()).with_blocks(blocks.as_ref())
                 };
                 match request {
                     Request::Scan(n, options) => {
@@ -755,7 +764,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let clip = dir.path().join("clip.png");
         std::fs::write(&clip, b"not really a png").unwrap();
-        let mut stage = Stage::new();
+        let mut stage = bae_model::Stage::new();
         let mut reg = bae_model::CommandRegistry::with_builtins();
         bae_motion::register_commands(&mut reg);
         let author = bae_model::AuthorId::new("user:test").unwrap();
@@ -766,7 +775,7 @@ mod tests {
             serde_json::json!({"files": [{"path": clip, "name": "clip.png"}]}),
         )
         .unwrap();
-        let worker = spawn(&stage, None, egui::Context::default());
+        let worker = spawn(&stage, None, None, egui::Context::default());
         let out = dir.path().join("Shot.baez");
         let package = || {
             let request = Request::Package(PackOptions::default(), out.clone(), false);

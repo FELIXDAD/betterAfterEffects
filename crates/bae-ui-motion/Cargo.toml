@@ -22,6 +22,7 @@ bae-interop-edit.workspace = true
 bae-interop-psd.workspace = true
 bae-effects.workspace = true
 bae-app.workspace = true
+bae-blocks.workspace = true
 bae-aex.workspace = true
 bae-model.workspace = true
 bae-anim.workspace = true

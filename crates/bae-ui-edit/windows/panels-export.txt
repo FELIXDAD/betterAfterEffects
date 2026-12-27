@@ -1,0 +1,174 @@
+# The export page (docs/reference/pr/interaction/export-media.md, 2026-12-27): destinations,
+# settings, preview. The queue behind it is the one all programs share. Only what a format is called
+# was read, but for H.264 and Waveform Audio. English names of controls were not measured.
+
+panel pr.export "Export" "导出"
+  row
+    column wide=304
+      note "Destinations" "目标"
+      row
+        note "Media File" "媒体文件"
+        toggle media_file "Media File" "媒体文件" is=on
+      button add_destination "Add Media File Destination" "添加媒体文件目标" icon=Add
+    column wide=480
+      note "Settings" "设置"
+      text file_name "File Name" "文件名" wide=295
+      row "Location" "位置"
+        button location "Choose Location..." "选择位置..."
+      row "Preset" "预设"
+        choice preset "Preset" "预设" bare wide=295
+          - match_high "Match Source - Adaptive High Bitrate" "匹配源 - 自适应高比特率"
+          - match_medium "Match Source - Adaptive Medium Bitrate" "匹配源 - 自适应中比特率"
+          - match_low "Match Source - Adaptive Low Bitrate" "匹配源 - 自适应低比特率"
+          - prores_422 "Apple ProRes 422"
+          - custom "Custom" "自定义"
+        button more_presets "More" "更多"
+      choice format "Format" "格式" is=h264 wide=295
+        - aac "AAC Audio" "AAC 音频"
+        - aiff "AIFF"
+        - bmp "BMP"
+        - dpx "DPX"
+        - h264 "H.264"
+        - hevc "HEVC (H.265)"
+        - jpeg "JPEG"
+        - mp3 "MP3"
+        - mxf "MXF OP1a"
+        - exr "OpenEXR"
+        - png "PNG"
+        - quicktime "QuickTime"
+        - targa "Targa"
+        - tiff "TIFF"
+        - webm "WebM"
+        - gif "Animated GIF" "动画 GIF"
+        - wave "Waveform Audio" "波形音频"
+      fold "Video" "视频" closed
+        check video_on "Export Video" "导出视频" is=on
+        button match_source "Match Source" "匹配源"
+        row "Frame Size:" "帧大小:"
+          check match_size "Match" "匹配" is=on
+          number width "Width" "宽度" 1..30000 is=960 bare wide=60 when=!match_size
+          number height "Height" "高度" 1..30000 is=540 bare wide=60 when=!match_size
+        row "Frame Rate:" "帧速率:"
+          check match_rate "Match" "匹配" is=on
+          number rate "Frame Rate" "帧速率" 1..240 decimals=3 is=25 bare wide=60 when=!match_rate
+        row "Field Order:" "场序:"
+          check match_fields "Match" "匹配" is=on
+          choice fields "Field Order" "场序" bare wide=160 when=!match_fields
+            - progressive "Progressive" "逐行"
+            - upper "Upper First" "高场优先"
+            - lower "Lower First" "低场优先"
+        row "Aspect:" "长宽比:"
+          check match_aspect "Match" "匹配" is=on
+          choice aspect "Aspect" "长宽比" bare wide=160 when=!match_aspect
+            - square "Square Pixels (1.0)" "方形像素 (1.0)"
+        check max_depth "Render at Maximum Depth" "以最大深度渲染"
+        check max_quality "Use Maximum Render Quality" "使用最高渲染质量"
+        check alpha "Render Alpha Channel Only" "仅渲染 Alpha 通道"
+        choice performance "Performance:" "性能:" wide=200
+          - hardware "Hardware Encoding" "硬件编码"
+          - software "Software Encoding" "软件编码"
+        choice profile "Profile:" "配置文件:" is=high wide=200
+          - baseline "Baseline" "基线"
+          - main "Main" "主要"
+          - high "High" "高"
+        choice bitrate_kind "Bitrate Encoding:" "比特率编码:" wide=200
+          - vbr1 "VBR, 1 pass" "VBR，1 次"
+          - vbr2 "VBR, 2 pass" "VBR，2 次"
+          - cbr "CBR"
+        number bitrate "Target Bitrate [Mbps]:" "目标比特率 [Mbps]:" 0.19..300 decimals=2 is=10 slider
+        number bitrate_max "Maximum Bitrate [Mbps]:" "最大比特率 [Mbps]:" 0.19..300 decimals=2 is=12 slider when=bitrate_kind:vbr2
+        check keyframes "Key Frame Distance:" "关键帧距离:"
+        number keyframe_distance "Key Frame Distance" "关键帧距离" 1..300 is=72 bare wide=60 when=keyframes
+      fold "Audio" "音频" closed
+        check audio_on "Export Audio" "导出音频" is=on
+        choice audio_format "Audio Format:" "音频格式:" wide=200
+          - aac "AAC"
+        choice audio_codec "Audio Codec:" "音频编解码器:" wide=200
+          - aac "AAC"
+        choice sample_rate "Sample Rate:" "采样率:" is=48000 wide=200
+          - 32000 "32000 Hz"
+          - 44100 "44100 Hz"
+          - 48000 "48000 Hz"
+          - 96000 "96000 Hz"
+        choice channels "Channels:" "声道:" wide=200
+          - stereo "Stereo" "立体声"
+          - mono "Mono" "单声道"
+          - 51 "5.1"
+        choice sample_size "Sample Size:" "样本大小:" is=16 wide=200 when=format:wave|aiff
+          - 8 "8 bit" "8 位"
+          - 16 "16 bit" "16 位"
+          - 24 "24 bit" "24 位"
+          - 32 "32 bit" "32 位"
+          - float "32 bit float" "32 位浮点"
+        choice audio_bitrate "Bitrate [kbps]:" "比特率 [kbps]:" is=320 wide=200 when=format:h264|hevc|aac|mp3
+          - 128 "128"
+          - 192 "192"
+          - 256 "256"
+          - 320 "320"
+        check channel_files "Export each channel to its own file" "将各声道分别导出为文件" when=format:wave
+      fold "Multiplexer" "多路复用器" closed
+        choice multiplexer "Multiplexer:" "多路复用器:" wide=200
+          - mp4 "MP4"
+          - none "None" "无"
+        choice compatibility "Stream Compatibility:" "流兼容性:" wide=200
+          - standard "Standard" "标准"
+      fold "Captions" "字幕" closed
+        check captions_on "Export Captions" "导出字幕"
+        choice captions "Export Options:" "导出选项:" wide=200 when=captions_on
+          - burn "Burn Captions Into Video" "将字幕烧录到视频"
+          - sidecar "Create Sidecar File" "创建 Sidecar 文件"
+          - none "None" "无"
+        choice caption_format "File Format:" "文件格式:" wide=200 when=captions:sidecar
+          - ttml "Timed Text XML" "定时文本 XML"
+          - srt "SubRip Subtitle Format (.srt)" "SubRip 字幕格式（.srt）"
+        choice caption_rate "Frame Rate:" "帧速率:" wide=200 when=captions:sidecar
+          - 24 "24 fps"
+          - 25 "25 fps"
+      fold "Effects" "效果" closed
+        check effects_on "Effects" "效果" is=on
+        check tone_map "Tone Mapping" "色调映射"
+        check lut "Lumetri Look / LUT" "Lumetri Look/LUT"
+        check sdr "SDR Conform" "SDR 遵从情况"
+        check image_overlay "Image Overlay" "图像叠加"
+        check name_overlay "Name Overlay" "文本叠加"
+        check timecode_overlay "Timecode Overlay" "时间码叠加"
+        check time_tuner "Time Tuner" "时间调谐器"
+        check limiter "Video Limiter" "视频限制器"
+        check loudness "Loudness Normalization" "响度标准化"
+      fold "Metadata" "元数据" closed
+        choice metadata "Export Options:" "导出选项:" wide=200
+          - embed "Embed in Output File" "嵌入输出文件"
+          - sidecar "Create Sidecar File" "创建 Sidecar 文件"
+          - none "None" "无"
+        check markers "Include Markers" "包括标记" is=on
+        check set_start "Set Start Timecode" "设置开始时间码"
+        text start "Start Timecode" "开始时间码" bare is=00:00:00:00 wide=96 when=set_start
+        button metadata_more "Metadata..." "元数据..."
+      fold "General" "常规" closed
+        check import "Import into Project" "导入项目中"
+        check previews "Use Previews" "使用预览"
+        check proxies "Use Proxies" "使用代理"
+    column
+      note "Preview" "预览"
+      own picture "Preview" "预览" high=440
+      row
+        choice range "Range" "范围" wide=192
+          - source "Entire Source" "整个源"
+          - marks "Source In/Out" "源入点/出点"
+          - work_area "Work Area" "工作区域"
+          - custom "Custom" "自定义"
+        button mark_in "Set In" "标记入点"
+        button step_back "Step Back" "后退" icon=PrevFrame
+        button play "Play" "播放" icon=Play
+        button step_forward "Step Forward" "前进" icon=NextFrame
+        button mark_out "Set Out" "标记出点"
+        choice scale "Scale" "缩放" wide=192
+          - fit "Scale to Fit" "缩放以适合"
+          - fill "Scale to Fill" "缩放以填充"
+          - stretch "Stretch to Fill" "拉伸以填充"
+      row
+        own source_summary "Source" "源" high=110 wide=300
+        own output_summary "Output" "输出" high=110 wide=300
+      row
+        button queue "Add to Queue" "添加到队列" wide=100
+        button export "Export" "导出" wide=72

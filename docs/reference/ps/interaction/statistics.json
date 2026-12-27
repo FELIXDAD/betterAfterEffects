@@ -1,0 +1,212 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-STATISTICS-001",
+      "covers": [
+        "ps:menu/file-d743"
+      ],
+      "start": "两层测试文档，RGB 8 位，1280 × 900 px，选中背景的像素副本，无选区",
+      "action": "文件 → 脚本 → 统计",
+      "result": "窗口 846 × 583 物理像素，折算 564.0 × 388.67 px。堆栈模式为平均值。源为文件，列表为空，移去和按名称排序变灰。自动对齐未勾且变灰。",
+      "screenshot": "statistics.png"
+    },
+    {
+      "id": "PS-STATISTICS-002",
+      "covers": [
+        "ps:menu/file-d743"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        846,
+        583
+      ],
+      "size": [
+        564.0,
+        388.67
+      ],
+      "controls": [
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            86.67,
+            310.67,
+            196.0,
+            16.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            282.67,
+            176.67,
+            16.0,
+            134.0
+          ],
+          "enabled": false
+        },
+        {
+          "kind": "Button",
+          "label": "尝试自动对齐源图像",
+          "rect": [
+            39.33,
+            337.33,
+            151.33,
+            17.33
+          ],
+          "enabled": false,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#2B2B2B",
+        "#292929",
+        "#F3F3F3",
+        "#2C2C2C",
+        "#282828",
+        "#262626"
+      ],
+      "ink": [
+        {
+          "label": "源类型",
+          "rect": [
+            86.0,
+            144.0,
+            213.33,
+            21.33
+          ]
+        },
+        {
+          "label": "空列表",
+          "rect": [
+            85.33,
+            175.33,
+            214.0,
+            152.0
+          ]
+        },
+        {
+          "label": "浏览",
+          "rect": [
+            309.33,
+            175.33,
+            140.0,
+            24.67
+          ]
+        },
+        {
+          "label": "移去",
+          "rect": [
+            309.33,
+            210.67,
+            140.0,
+            24.67
+          ]
+        },
+        {
+          "label": "添加打开文件",
+          "rect": [
+            309.33,
+            245.33,
+            140.0,
+            24.67
+          ]
+        },
+        {
+          "label": "确定",
+          "rect": [
+            482.0,
+            50.67,
+            55.33,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            482.0,
+            86.0,
+            55.33,
+            24.0
+          ]
+        },
+        {
+          "label": "堆栈模式",
+          "rect": [
+            178.0,
+            46.0,
+            231.33,
+            21.33
+          ]
+        },
+        {
+          "label": "按名称排序",
+          "rect": [
+            309.33,
+            280.67,
+            140.0,
+            24.67
+          ]
+        }
+      ],
+      "screenshot": "statistics.png",
+      "fields": [],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 291505
+        },
+        {
+          "color": "#2B2B2B",
+          "pixels": 59098
+        },
+        {
+          "color": "#292929",
+          "pixels": 36492
+        },
+        {
+          "color": "#2C2C2C",
+          "pixels": 11880
+        },
+        {
+          "color": "#282828",
+          "pixels": 7209
+        },
+        {
+          "color": "#262626",
+          "pixels": 3183
+        },
+        {
+          "color": "#474747",
+          "pixels": 1861
+        },
+        {
+          "color": "#3E3E3E",
+          "pixels": 1648
+        }
+      ]
+    }
+  ]
+}

@@ -401,13 +401,21 @@ impl Preferences {
 
     /// Directory owned by BAE below the selected or system cache root.
     pub fn preview_cache_dir(&self, default_root: &std::path::Path) -> std::path::PathBuf {
-        let chosen = self.str("disk.disk_cache_folder");
-        let root = if chosen.is_empty() {
-            default_root
-        } else {
-            std::path::Path::new(chosen)
-        };
-        root.join("BAE Preview Frames")
+        self.disk_cache_root(default_root)
+            .join("BAE Preview Frames")
+    }
+
+    /// What is painted in photo documents until it is saved, beside the preview's: emptying the
+    /// disk cache leaves it alone.
+    pub fn scratch_dir(&self, default_root: &std::path::Path) -> std::path::PathBuf {
+        self.disk_cache_root(default_root).join("BAE Scratch")
+    }
+
+    fn disk_cache_root<'a>(&'a self, default_root: &'a std::path::Path) -> &'a std::path::Path {
+        match self.str("disk.disk_cache_folder") {
+            "" => default_root,
+            chosen => std::path::Path::new(chosen),
+        }
     }
 
     /// Auto-save interval in minutes, or `None` when auto-save is off.

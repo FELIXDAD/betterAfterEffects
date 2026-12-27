@@ -1,0 +1,2037 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "18 个输入框，18 个读到范围。RGB 8 位，1280 × 900 px，普通像素层 A 有蓝色矩形，无选区。用菜单命令打开窗口，对应字段依次测试。点输入框，按 Ctrl+A 全选，输入后用 Tab 移走焦点。每项读回并核对原值。整窗用 Esc 取消。未提交到图层。\n\n“提示”表示从越界警告直接读取两端。“双向输入”表示分别输入大正数和大负数，记录移走焦点后自动改写的值。仅测试当前选项组合与单位。初始显示值可能受本次打开状态影响。单位未标明的保留空值。\n\nUSM 锐化与智能锐化都可到 500%，前者数量从 1% 开始，后者从 0% 开始。智能锐化的角度只在“移去”选动感模糊后输入。展开阴影和高光后的六个附加框另见[智能锐化](smart-sharpen.md)。位移上限随测试画布改变，不能把一组绝对像素值用于全部文档。",
+  "cases": [
+    {
+      "id": "PS-NOISERANGE-001",
+      "covers": [
+        "ps:filter/filter-d539",
+        "ps:menu/filter-d539"
+      ],
+      "start": "USM 锐化，数量为 50",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 1 至 500 %，Enter 确认后显示 500。",
+      "field": "数量",
+      "before": "50",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "500",
+      "restored": "50",
+      "screenshot": "range-unsharp-mask-1-post.png",
+      "prompt": {
+        "screenshot": "range-unsharp-mask-1.png",
+        "rangeText": [
+          "1",
+          "500"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-d539",
+        "label": "数量",
+        "minimum": 1,
+        "maximum": 500,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-NOISERANGE-001"
+        ]
+      }
+    },
+    {
+      "id": "PS-NOISERANGE-002",
+      "covers": [
+        "ps:filter/filter-d539",
+        "ps:menu/filter-d539"
+      ],
+      "start": "USM 锐化，半径为 1.0",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0.1 至 1000.0 px，Enter 确认后显示 1000.0。",
+      "field": "半径",
+      "before": "1.0",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "1000.0",
+      "restored": "1.0",
+      "screenshot": "range-unsharp-mask-2-post.png",
+      "prompt": {
+        "screenshot": "range-unsharp-mask-2.png",
+        "rangeText": [
+          "0.1",
+          "1000.0"
+        ],
+        "integer": false
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-d539",
+        "label": "半径",
+        "minimum": 0.1,
+        "maximum": 1000.0,
+        "unit": "px",
+        "method": "提示",
+        "tests": [
+          "PS-NOISERANGE-002"
+        ]
+      }
+    },
+    {
+      "id": "PS-NOISERANGE-003",
+      "covers": [
+        "ps:filter/filter-d539",
+        "ps:menu/filter-d539"
+      ],
+      "start": "USM 锐化，阈值为 0",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 255 levels，Enter 确认后显示 255。",
+      "field": "阈值",
+      "before": "0",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "255",
+      "restored": "0",
+      "screenshot": "range-unsharp-mask-3-post.png",
+      "prompt": {
+        "screenshot": "range-unsharp-mask-3.png",
+        "rangeText": [
+          "0",
+          "255"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-d539",
+        "label": "阈值",
+        "minimum": 0,
+        "maximum": 255,
+        "unit": "levels",
+        "method": "提示",
+        "tests": [
+          "PS-NOISERANGE-003"
+        ]
+      }
+    },
+    {
+      "id": "PS-NOISERANGE-004",
+      "covers": [
+        "ps:filter/filter-d543",
+        "ps:menu/filter-d543"
+      ],
+      "start": "智能锐化，数量为 200",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 500 %，Enter 确认后显示 500。",
+      "field": "数量",
+      "before": "200",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "500",
+      "restored": "200",
+      "screenshot": "range-smart-sharpen-1-post.png",
+      "prompt": {
+        "screenshot": "range-smart-sharpen-1.png",
+        "rangeText": [
+          "0",
+          "500"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-d543",
+        "label": "数量",
+        "minimum": 0,
+        "maximum": 500,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-NOISERANGE-004"
+        ]
+      }
+    },
+    {
+      "id": "PS-NOISERANGE-005",
+      "covers": [
+        "ps:filter/filter-d543",
+        "ps:menu/filter-d543"
+      ],
+      "start": "智能锐化，半径为 1.0",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0.0 至 64.0 px，Enter 确认后显示 64.0。",
+      "field": "半径",
+      "before": "1.0",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "64.0",
+      "restored": "1.0",
+      "screenshot": "range-smart-sharpen-2-post.png",
+      "prompt": {
+        "screenshot": "range-smart-sharpen-2.png",
+        "rangeText": [
+          "0.0",
+          "64.0"
+        ],
+        "integer": false
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-d543",
+        "label": "半径",
+        "minimum": 0.0,
+        "maximum": 64.0,
+        "unit": "px",
+        "method": "提示",
+        "tests": [
+          "PS-NOISERANGE-005"
+        ]
+      }
+    },
+    {
+      "id": "PS-NOISERANGE-006",
+      "covers": [
+        "ps:filter/filter-d543",
+        "ps:menu/filter-d543"
+      ],
+      "start": "智能锐化，减少杂色为 10",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 100 %，Enter 确认后显示 100。",
+      "field": "减少杂色",
+      "before": "10",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100",
+      "restored": "10",
+      "screenshot": "range-smart-sharpen-3-post.png",
+      "prompt": {
+        "screenshot": "range-smart-sharpen-3.png",
+        "rangeText": [
+          "0",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-d543",
+        "label": "减少杂色",
+        "minimum": 0,
+        "maximum": 100,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-NOISERANGE-006"
+        ]
+      }
+    },
+    {
+      "id": "PS-NOISERANGE-007",
+      "covers": [
+        "ps:filter/filter-d543",
+        "ps:menu/filter-d543"
+      ],
+      "start": "智能锐化，角度为 0",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 -360 至 360 °，Enter 确认后显示 360。",
+      "field": "角度",
+      "before": "0",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "360",
+      "restored": "0",
+      "screenshot": "range-smart-sharpen-4-post.png",
+      "prompt": {
+        "screenshot": "range-smart-sharpen-4.png",
+        "rangeText": [
+          "-360",
+          "360"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-d543",
+        "label": "角度",
+        "minimum": -360,
+        "maximum": 360,
+        "unit": "°",
+        "method": "提示",
+        "tests": [
+          "PS-NOISERANGE-007"
+        ],
+        "when": "移去选择动感模糊"
+      }
+    },
+    {
+      "id": "PS-NOISERANGE-008",
+      "covers": [
+        "ps:filter/filter-d599",
+        "ps:menu/filter-d599"
+      ],
+      "start": "减少杂色，强度为 6",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 10，Enter 确认后显示 10。",
+      "field": "强度",
+      "before": "6",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "10",
+      "restored": "6",
+      "screenshot": "range-reduce-noise-1-post.png",
+      "prompt": {
+        "screenshot": "range-reduce-noise-1.png",
+        "rangeText": [
+          "0",
+          "10"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-d599",
+        "label": "强度",
+        "minimum": 0,
+        "maximum": 10,
+        "unit": null,
+        "method": "提示",
+        "tests": [
+          "PS-NOISERANGE-008"
+        ]
+      }
+    },
+    {
+      "id": "PS-NOISERANGE-009",
+      "covers": [
+        "ps:filter/filter-d599",
+        "ps:menu/filter-d599"
+      ],
+      "start": "减少杂色，保留细节为 60",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 100 %，Enter 确认后显示 100。",
+      "field": "保留细节",
+      "before": "60",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100",
+      "restored": "60",
+      "screenshot": "range-reduce-noise-2-post.png",
+      "prompt": {
+        "screenshot": "range-reduce-noise-2.png",
+        "rangeText": [
+          "0",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-d599",
+        "label": "保留细节",
+        "minimum": 0,
+        "maximum": 100,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-NOISERANGE-009"
+        ]
+      }
+    },
+    {
+      "id": "PS-NOISERANGE-010",
+      "covers": [
+        "ps:filter/filter-d599",
+        "ps:menu/filter-d599"
+      ],
+      "start": "减少杂色，减少杂色为 45",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 100 %，Enter 确认后显示 100。",
+      "field": "减少杂色",
+      "before": "45",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100",
+      "restored": "45",
+      "screenshot": "range-reduce-noise-3-post.png",
+      "prompt": {
+        "screenshot": "range-reduce-noise-3.png",
+        "rangeText": [
+          "0",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-d599",
+        "label": "减少杂色",
+        "minimum": 0,
+        "maximum": 100,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-NOISERANGE-010"
+        ]
+      }
+    },
+    {
+      "id": "PS-NOISERANGE-011",
+      "covers": [
+        "ps:filter/filter-d599",
+        "ps:menu/filter-d599"
+      ],
+      "start": "减少杂色，锐化细节为 25",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 100 %，Enter 确认后显示 100。",
+      "field": "锐化细节",
+      "before": "25",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "100",
+      "restored": "25",
+      "screenshot": "range-reduce-noise-4-post.png",
+      "prompt": {
+        "screenshot": "range-reduce-noise-4.png",
+        "rangeText": [
+          "0",
+          "100"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-d599",
+        "label": "锐化细节",
+        "minimum": 0,
+        "maximum": 100,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-NOISERANGE-011"
+        ]
+      }
+    },
+    {
+      "id": "PS-NOISERANGE-012",
+      "covers": [
+        "ps:filter/filter-d600",
+        "ps:menu/filter-d600"
+      ],
+      "start": "蒙尘与划痕，半径为 1",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 1 至 500 px，Enter 确认后显示 500。",
+      "field": "半径",
+      "before": "1",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "500",
+      "restored": "1",
+      "screenshot": "range-dust-scratches-1-post.png",
+      "prompt": {
+        "screenshot": "range-dust-scratches-1.png",
+        "rangeText": [
+          "1",
+          "500"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-d600",
+        "label": "半径",
+        "minimum": 1,
+        "maximum": 500,
+        "unit": "px",
+        "method": "提示",
+        "tests": [
+          "PS-NOISERANGE-012"
+        ]
+      }
+    },
+    {
+      "id": "PS-NOISERANGE-013",
+      "covers": [
+        "ps:filter/filter-d600",
+        "ps:menu/filter-d600"
+      ],
+      "start": "蒙尘与划痕，阈值为 0",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0 至 255 levels，Enter 确认后显示 255。",
+      "field": "阈值",
+      "before": "0",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "255",
+      "restored": "0",
+      "screenshot": "range-dust-scratches-2-post.png",
+      "prompt": {
+        "screenshot": "range-dust-scratches-2.png",
+        "rangeText": [
+          "0",
+          "255"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-d600",
+        "label": "阈值",
+        "minimum": 0,
+        "maximum": 255,
+        "unit": "levels",
+        "method": "提示",
+        "tests": [
+          "PS-NOISERANGE-013"
+        ]
+      }
+    },
+    {
+      "id": "PS-NOISERANGE-014",
+      "covers": [
+        "ps:filter/filter-d602",
+        "ps:menu/filter-d602"
+      ],
+      "start": "添加杂色，数量为 12.5",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 0.10 至 400.00 %，Enter 确认后显示 400。",
+      "field": "数量",
+      "before": "12.5",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "400",
+      "restored": "12.5",
+      "screenshot": "range-add-noise-1-post.png",
+      "prompt": {
+        "screenshot": "range-add-noise-1.png",
+        "rangeText": [
+          "0.10",
+          "400.00"
+        ],
+        "integer": false
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-d602",
+        "label": "数量",
+        "minimum": 0.1,
+        "maximum": 400.0,
+        "unit": "%",
+        "method": "提示",
+        "tests": [
+          "PS-NOISERANGE-014"
+        ]
+      }
+    },
+    {
+      "id": "PS-NOISERANGE-015",
+      "covers": [
+        "ps:filter/filter-d607",
+        "ps:menu/filter-d607"
+      ],
+      "start": "位移，水平为 0",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 -2560 至 2560 px，Enter 确认后显示 +2560。",
+      "field": "水平",
+      "before": "0",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "+2560",
+      "restored": "0",
+      "screenshot": "range-offset-1-post.png",
+      "prompt": {
+        "screenshot": "range-offset-1.png",
+        "rangeText": [
+          "-2560",
+          "2560"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-d607",
+        "label": "水平",
+        "minimum": -2560,
+        "maximum": 2560,
+        "unit": "px",
+        "method": "提示",
+        "tests": [
+          "PS-NOISERANGE-015"
+        ],
+        "fixturePx": [
+          1280,
+          900
+        ]
+      }
+    },
+    {
+      "id": "PS-NOISERANGE-016",
+      "covers": [
+        "ps:filter/filter-d607",
+        "ps:menu/filter-d607"
+      ],
+      "start": "位移，垂直为 0",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 -1800 至 1800 px，Enter 确认后显示 +1800。",
+      "field": "垂直",
+      "before": "0",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "+1800",
+      "restored": "0",
+      "screenshot": "range-offset-2-post.png",
+      "prompt": {
+        "screenshot": "range-offset-2.png",
+        "rangeText": [
+          "-1800",
+          "1800"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-d607",
+        "label": "垂直",
+        "minimum": -1800,
+        "maximum": 1800,
+        "unit": "px",
+        "method": "提示",
+        "tests": [
+          "PS-NOISERANGE-016"
+        ],
+        "fixturePx": [
+          1280,
+          900
+        ]
+      }
+    },
+    {
+      "id": "PS-NOISERANGE-017",
+      "covers": [
+        "ps:filter/filter-d609",
+        "ps:menu/filter-d609"
+      ],
+      "start": "最大值，半径为 1",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 1 至 500 px，Enter 确认后显示 500。",
+      "field": "半径",
+      "before": "1",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "500",
+      "restored": "1",
+      "screenshot": "range-maximum-1-post.png",
+      "prompt": {
+        "screenshot": "range-maximum-1.png",
+        "rangeText": [
+          "1",
+          "500"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-d609",
+        "label": "半径",
+        "minimum": 1,
+        "maximum": 500,
+        "unit": "px",
+        "method": "提示",
+        "tests": [
+          "PS-NOISERANGE-017"
+        ]
+      }
+    },
+    {
+      "id": "PS-NOISERANGE-018",
+      "covers": [
+        "ps:filter/filter-d610",
+        "ps:menu/filter-d610"
+      ],
+      "start": "最小值，半径为 1",
+      "action": "框内全选，键入 9999，按 Tab",
+      "result": "提示 1 至 500 px，Enter 确认后显示 500。",
+      "field": "半径",
+      "before": "1",
+      "keys": "9999",
+      "echo": "9999",
+      "after": "500",
+      "restored": "1",
+      "screenshot": "range-minimum-1-post.png",
+      "prompt": {
+        "screenshot": "range-minimum-1.png",
+        "rangeText": [
+          "1",
+          "500"
+        ],
+        "integer": true
+      },
+      "filterRange": {
+        "filterId": "ps:filter/filter-d610",
+        "label": "半径",
+        "minimum": 1,
+        "maximum": 500,
+        "unit": "px",
+        "method": "提示",
+        "tests": [
+          "PS-NOISERANGE-018"
+        ]
+      }
+    },
+    {
+      "id": "PS-NOISERANGE-019",
+      "covers": [
+        "ps:filter/filter-d607",
+        "ps:menu/filter-d607"
+      ],
+      "start": "左上角锚定，把画布扩大到 1505 × 1024 px",
+      "action": "滤镜 → 其它 → 位移，在水平框输入 9999，按 Tab",
+      "result": "提示 −3010 至 3010，确认后显示 +3010。",
+      "fixturePx": [
+        1505,
+        1024
+      ],
+      "interval": [
+        -3010,
+        3010
+      ],
+      "unit": "px",
+      "screenshot": "range-offset-wide-1-post.png",
+      "prompt": {
+        "screenshot": "range-offset-wide-1.png"
+      }
+    },
+    {
+      "id": "PS-NOISERANGE-020",
+      "covers": [
+        "ps:filter/filter-d607",
+        "ps:menu/filter-d607"
+      ],
+      "start": "左上角锚定，把画布扩大到 1505 × 1024 px",
+      "action": "滤镜 → 其它 → 位移，在垂直框输入 9999，按 Tab",
+      "result": "提示 −2048 至 2048，确认后显示 +2048。",
+      "fixturePx": [
+        1505,
+        1024
+      ],
+      "interval": [
+        -2048,
+        2048
+      ],
+      "unit": "px",
+      "screenshot": "range-offset-wide-2-post.png",
+      "prompt": {
+        "screenshot": "range-offset-wide-2.png"
+      }
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        512,
+        191
+      ],
+      "size": [
+        341.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            260.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            132.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#252525",
+        "#232323",
+        "#444444"
+      ],
+      "case": "PS-NOISERANGE-001",
+      "screenshot": "range-unsharp-mask-1.png"
+    },
+    {
+      "sizePx": [
+        538,
+        191
+      ],
+      "size": [
+        358.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            276.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            141.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#232323",
+        "#252525",
+        "#444444"
+      ],
+      "case": "PS-NOISERANGE-002",
+      "screenshot": "range-unsharp-mask-2.png"
+    },
+    {
+      "sizePx": [
+        512,
+        191
+      ],
+      "size": [
+        341.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            260.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            132.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#252525",
+        "#232323",
+        "#444444"
+      ],
+      "case": "PS-NOISERANGE-003",
+      "screenshot": "range-unsharp-mask-3.png"
+    },
+    {
+      "sizePx": [
+        512,
+        191
+      ],
+      "size": [
+        341.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            260.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            132.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#232323",
+        "#252525",
+        "#4A4A4A"
+      ],
+      "case": "PS-NOISERANGE-004",
+      "screenshot": "range-smart-sharpen-1.png"
+    },
+    {
+      "sizePx": [
+        517,
+        191
+      ],
+      "size": [
+        344.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            262.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            134.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#232323",
+        "#252525",
+        "#4A4A4A"
+      ],
+      "case": "PS-NOISERANGE-005",
+      "screenshot": "range-smart-sharpen-2.png"
+    },
+    {
+      "sizePx": [
+        512,
+        191
+      ],
+      "size": [
+        341.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            260.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            132.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#232323",
+        "#252525",
+        "#4A4A4A"
+      ],
+      "case": "PS-NOISERANGE-006",
+      "screenshot": "range-smart-sharpen-3.png"
+    },
+    {
+      "sizePx": [
+        539,
+        191
+      ],
+      "size": [
+        359.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            278.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            141.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#232323",
+        "#252525",
+        "#4A4A4A"
+      ],
+      "case": "PS-NOISERANGE-007",
+      "screenshot": "range-smart-sharpen-4.png"
+    },
+    {
+      "sizePx": [
+        502,
+        191
+      ],
+      "size": [
+        334.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            252.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            129.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#B6B6B6",
+        "#252525",
+        "#242424",
+        "#4A4A4A"
+      ],
+      "case": "PS-NOISERANGE-008",
+      "screenshot": "range-reduce-noise-1.png"
+    },
+    {
+      "sizePx": [
+        512,
+        191
+      ],
+      "size": [
+        341.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            260.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            132.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#252525",
+        "#B6B6B6",
+        "#242424",
+        "#4A4A4A"
+      ],
+      "case": "PS-NOISERANGE-009",
+      "screenshot": "range-reduce-noise-2.png"
+    },
+    {
+      "sizePx": [
+        512,
+        191
+      ],
+      "size": [
+        341.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            260.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            132.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#252525",
+        "#B6B6B6",
+        "#242424",
+        "#4A4A4A"
+      ],
+      "case": "PS-NOISERANGE-010",
+      "screenshot": "range-reduce-noise-3.png"
+    },
+    {
+      "sizePx": [
+        512,
+        191
+      ],
+      "size": [
+        341.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            260.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            132.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#252525",
+        "#B6B6B6",
+        "#242424",
+        "#4A4A4A"
+      ],
+      "case": "PS-NOISERANGE-011",
+      "screenshot": "range-reduce-noise-4.png"
+    },
+    {
+      "sizePx": [
+        512,
+        191
+      ],
+      "size": [
+        341.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            260.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            132.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#232323",
+        "#252525",
+        "#444444"
+      ],
+      "case": "PS-NOISERANGE-012",
+      "screenshot": "range-dust-scratches-1.png"
+    },
+    {
+      "sizePx": [
+        512,
+        191
+      ],
+      "size": [
+        341.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            260.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            132.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#232323",
+        "#252525",
+        "#444444"
+      ],
+      "case": "PS-NOISERANGE-013",
+      "screenshot": "range-dust-scratches-2.png"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#232323",
+        "#252525",
+        "#F2F2F2"
+      ],
+      "case": "PS-NOISERANGE-014",
+      "screenshot": "range-add-noise-1.png"
+    },
+    {
+      "sizePx": [
+        524,
+        191
+      ],
+      "size": [
+        349.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            268.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            136.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#232323",
+        "#252525",
+        "#4A4A4A"
+      ],
+      "case": "PS-NOISERANGE-015",
+      "screenshot": "range-offset-1.png"
+    },
+    {
+      "sizePx": [
+        524,
+        191
+      ],
+      "size": [
+        349.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            268.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            136.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#232323",
+        "#252525",
+        "#4A4A4A"
+      ],
+      "case": "PS-NOISERANGE-016",
+      "screenshot": "range-offset-2.png"
+    },
+    {
+      "sizePx": [
+        512,
+        191
+      ],
+      "size": [
+        341.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            260.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            132.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#252525",
+        "#232323",
+        "#B6B6B6"
+      ],
+      "case": "PS-NOISERANGE-017",
+      "screenshot": "range-maximum-1.png"
+    },
+    {
+      "sizePx": [
+        512,
+        191
+      ],
+      "size": [
+        341.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            260.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            132.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#252525",
+        "#232323",
+        "#B6B6B6"
+      ],
+      "case": "PS-NOISERANGE-018",
+      "screenshot": "range-minimum-1.png"
+    },
+    {
+      "sizePx": [
+        524,
+        191
+      ],
+      "size": [
+        349.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            268.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            136.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#232323",
+        "#252525",
+        "#4A4A4A"
+      ],
+      "case": "PS-NOISERANGE-019",
+      "screenshot": "range-offset-wide-1.png"
+    },
+    {
+      "sizePx": [
+        524,
+        191
+      ],
+      "size": [
+        349.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            268.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            136.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#242424",
+        "#232323",
+        "#252525",
+        "#4A4A4A"
+      ],
+      "case": "PS-NOISERANGE-020",
+      "screenshot": "range-offset-wide-2.png"
+    }
+  ]
+}

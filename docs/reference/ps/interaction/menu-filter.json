@@ -1,0 +1,3207 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "像素层上展开“渲染”时，火焰、图片框、树均显示为黑字。Windows 也读到可用。动作管理器同期返回禁用，见 actionManagerEnabled。未执行。画笔描边、素描、纹理、艺术效果这四个组在当前菜单不显示，未改首选项。\n\n菜单栏单击点 (341.33, 11.33)。对能打开的子菜单，指针停在父行右端向左 11.33 px、行高中点，等 860 ms 后量。用 Esc 逐层收起。只记录展开状态，未执行命令或按对应快捷键。\n\n144 DPI。矩形以弹窗左上角为原点，尺寸换算为 100%。命令行高 20.67 px，分隔区高 7.33 px，四边留 2 px。整组菜单测得浅底 #F0F0F0，边框 #A0A0A0，正常文字 #000000，禁用文字 #6D6D6D，分隔线 #C0C0C0。系统菜单字体 Microsoft YaHei UI，lfHeight 为 −18，折合 12 px。自绘行实际字体没看清。JSON 的 ink 是各行可见内容外框，含勾、键位与箭头，按控件下标从 0 起算。\n\n行位置和状态取自 Windows 菜单。短名、键位来自 Photoshop 菜单接口，英文标“译”的是工作译名。菜单项编号见 controls 中的 menu。accessKey 只记接口明确标出的助记键。修饰键统一按 Ctrl、Alt、Shift 排列。被其他程序占用的组合见 [菜单清单](../menus.json) 的 occupied，没有真按过。",
+  "cases": [
+    {
+      "id": "PS-MENUFILTER-001",
+      "covers": [
+        "ps:menu/filter"
+      ],
+      "start": "无文档",
+      "action": "单击“滤镜”",
+      "result": "248.67 × 467.33 px。21 项，4 条分隔线，10 个箭头，21 项灰显，0 项打勾。",
+      "screenshot": "menu-filter-empty.png"
+    },
+    {
+      "id": "PS-MENUFILTER-002",
+      "covers": [
+        "ps:menu/filter"
+      ],
+      "start": "普通像素层 A，无选区",
+      "action": "单击“滤镜”",
+      "result": "248.67 × 467.33 px。21 项，4 条分隔线，10 个箭头，2 项灰显，0 项打勾。",
+      "screenshot": "menu-filter.png"
+    },
+    {
+      "id": "PS-MENUFILTER-003",
+      "covers": [
+        "ps:menu/filter",
+        "ps:menu/filter-group-d492"
+      ],
+      "start": "普通像素层 A，无选区",
+      "action": "单击“滤镜”，逐级悬停到“风格化”",
+      "result": "92.67 × 190 px。9 项，0 条分隔线，0 个箭头，0 项灰显，0 项打勾。",
+      "screenshot": "menu-filter-d492.png"
+    },
+    {
+      "id": "PS-MENUFILTER-004",
+      "covers": [
+        "ps:menu/filter",
+        "ps:menu/filter-group-d512"
+      ],
+      "start": "普通像素层 A，无选区",
+      "action": "单击“滤镜”，逐级悬停到“模糊”",
+      "result": "95.33 × 231.33 px。11 项，0 条分隔线，0 个箭头，0 项灰显，0 项打勾。",
+      "screenshot": "menu-filter-d512.png"
+    },
+    {
+      "id": "PS-MENUFILTER-005",
+      "covers": [
+        "ps:menu/filter",
+        "ps:menu/filter-group-d524"
+      ],
+      "start": "普通像素层 A，无选区",
+      "action": "单击“滤镜”，逐级悬停到“模糊画廊”",
+      "result": "92.67 × 107.33 px。5 项，0 条分隔线，0 个箭头，0 项灰显，0 项打勾。",
+      "screenshot": "menu-filter-d524.png"
+    },
+    {
+      "id": "PS-MENUFILTER-006",
+      "covers": [
+        "ps:menu/filter",
+        "ps:menu/filter-group-d525"
+      ],
+      "start": "普通像素层 A，无选区",
+      "action": "单击“滤镜”，逐级悬停到“扭曲”",
+      "result": "92.67 × 190 px。9 项，0 条分隔线，0 个箭头，0 项灰显，0 项打勾。",
+      "screenshot": "menu-filter-d525.png"
+    },
+    {
+      "id": "PS-MENUFILTER-007",
+      "covers": [
+        "ps:menu/filter",
+        "ps:menu/filter-group-d538"
+      ],
+      "start": "普通像素层 A，无选区",
+      "action": "单击“滤镜”，逐级悬停到“锐化”",
+      "result": "100.67 × 107.33 px。5 项，0 条分隔线，0 个箭头，0 项灰显，0 项打勾。",
+      "screenshot": "menu-filter-d538.png"
+    },
+    {
+      "id": "PS-MENUFILTER-008",
+      "covers": [
+        "ps:menu/filter",
+        "ps:menu/filter-group-d544"
+      ],
+      "start": "普通像素层 A，无选区",
+      "action": "单击“滤镜”，逐级悬停到“视频”",
+      "result": "95.33 × 45.33 px。2 项，0 条分隔线，0 个箭头，0 项灰显，0 项打勾。",
+      "screenshot": "menu-filter-d544.png"
+    },
+    {
+      "id": "PS-MENUFILTER-009",
+      "covers": [
+        "ps:menu/filter",
+        "ps:menu/filter-group-d569"
+      ],
+      "start": "普通像素层 A，无选区",
+      "action": "单击“滤镜”，逐级悬停到“像素化”",
+      "result": "92.67 × 148.67 px。7 项，0 条分隔线，0 个箭头，0 项灰显，0 项打勾。",
+      "screenshot": "menu-filter-d569.png"
+    },
+    {
+      "id": "PS-MENUFILTER-010",
+      "covers": [
+        "ps:menu/filter",
+        "ps:menu/filter-group-d577"
+      ],
+      "start": "普通像素层 A，无选区",
+      "action": "单击“滤镜”，逐级悬停到“渲染”",
+      "result": "92.67 × 156 px。7 项，1 条分隔线，0 个箭头，0 项灰显，0 项打勾。",
+      "screenshot": "menu-filter-d577.png"
+    },
+    {
+      "id": "PS-MENUFILTER-011",
+      "covers": [
+        "ps:menu/filter",
+        "ps:menu/filter-group-d598"
+      ],
+      "start": "普通像素层 A，无选区",
+      "action": "单击“滤镜”，逐级悬停到“杂色”",
+      "result": "104.67 × 107.33 px。5 项，0 条分隔线，0 个箭头，0 项灰显，0 项打勾。",
+      "screenshot": "menu-filter-d598.png"
+    },
+    {
+      "id": "PS-MENUFILTER-012",
+      "covers": [
+        "ps:menu/filter",
+        "ps:menu/filter-group-d604"
+      ],
+      "start": "普通像素层 A，无选区",
+      "action": "单击“滤镜”，逐级悬停到“其它”",
+      "result": "104.67 × 128 px。6 项，0 条分隔线，0 个箭头，0 项灰显，0 项打勾。",
+      "screenshot": "menu-filter-d604.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        373,
+        701
+      ],
+      "size": [
+        248.67,
+        467.33
+      ],
+      "origin": [
+        322.67,
+        22.67
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            244.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/filter-1019",
+          "label": "上次滤镜操作",
+          "en": "Last Filter",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Alt+F"
+          ],
+          "accessKey": "F"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            22.67,
+            244.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            30.0,
+            244.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/filter-6440",
+          "label": "转换为智能滤镜",
+          "en": "Convert for Smart Filters",
+          "submenu": false,
+          "accessKey": "S"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            50.67,
+            244.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            58.0,
+            244.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/filter-8820",
+          "label": "Neural Filters...",
+          "en": "Neural Filters",
+          "submenu": false,
+          "scope": "excluded"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            78.67,
+            244.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            86.0,
+            244.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/filter-d486",
+          "label": "滤镜库...",
+          "en": "Filter Gallery",
+          "submenu": false,
+          "accessKey": "G"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            106.67,
+            244.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/filter-d487",
+          "label": "自适应广角...",
+          "en": "Adaptive Wide Angle",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Alt+Shift+A"
+          ],
+          "accessKey": "A"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            127.33,
+            244.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/filter-d488",
+          "label": "Camera Raw 滤镜...",
+          "en": "Camera Raw Filter",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Shift+A"
+          ],
+          "accessKey": "C"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            148.0,
+            244.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/filter-1777",
+          "label": "AI 降噪…",
+          "en": "AI Denoise",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            168.67,
+            244.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/filter-1778",
+          "label": "AI 锐化…",
+          "en": "AI Sharpen",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            189.33,
+            244.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/filter-d489",
+          "label": "镜头校正...",
+          "en": "Lens Correction",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Shift+R"
+          ],
+          "accessKey": "R"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            210.0,
+            244.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/filter-d490",
+          "label": "液化...",
+          "en": "Liquify",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Shift+X"
+          ],
+          "accessKey": "L"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            230.67,
+            244.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/filter-d491",
+          "label": "消失点...",
+          "en": "Vanishing Point",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Alt+V"
+          ],
+          "accessKey": "V"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            251.33,
+            244.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            258.67,
+            244.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/filter-group-d492",
+          "label": "风格化",
+          "en": "Stylize",
+          "submenu": true
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            279.33,
+            244.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/filter-group-d512",
+          "label": "模糊",
+          "en": "Blur",
+          "submenu": true
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            300.0,
+            244.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/filter-group-d524",
+          "label": "模糊画廊",
+          "en": "Blur Gallery",
+          "submenu": true
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            320.67,
+            244.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/filter-group-d525",
+          "label": "扭曲",
+          "en": "Distort",
+          "submenu": true
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            341.33,
+            244.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/filter-group-d538",
+          "label": "锐化",
+          "en": "Sharpen",
+          "submenu": true
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            362.0,
+            244.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/filter-group-d544",
+          "label": "视频",
+          "en": "Video",
+          "submenu": true
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            382.67,
+            244.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/filter-group-d569",
+          "label": "像素化",
+          "en": "Pixelate",
+          "submenu": true
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            403.33,
+            244.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/filter-group-d577",
+          "label": "渲染",
+          "en": "Render",
+          "submenu": true
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            424.0,
+            244.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/filter-group-d598",
+          "label": "杂色",
+          "en": "Noise",
+          "submenu": true
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            444.67,
+            244.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/filter-group-d604",
+          "label": "其它",
+          "en": "Other",
+          "submenu": true
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            6.0,
+            210.67,
+            12.0
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            2.0,
+            26.0,
+            244.0,
+            1.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            19.33,
+            33.33,
+            97.33,
+            12.67
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            2.0,
+            54.0,
+            244.0,
+            1.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            20.0,
+            62.67,
+            84.0,
+            9.33
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            2.0,
+            82.0,
+            244.0,
+            1.33
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            19.33,
+            90.0,
+            58.67,
+            12.0
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            20.0,
+            110.67,
+            210.0,
+            12.67
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            19.33,
+            132.0,
+            210.67,
+            12.0
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            19.33,
+            152.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            19.33,
+            173.33,
+            47.33,
+            12.0
+          ]
+        },
+        {
+          "index": 11,
+          "rect": [
+            18.67,
+            194.0,
+            211.33,
+            12.0
+          ]
+        },
+        {
+          "index": 12,
+          "rect": [
+            19.33,
+            214.0,
+            210.67,
+            12.0
+          ]
+        },
+        {
+          "index": 13,
+          "rect": [
+            19.33,
+            235.33,
+            210.67,
+            12.0
+          ]
+        },
+        {
+          "index": 14,
+          "rect": [
+            2.0,
+            254.0,
+            244.0,
+            1.33
+          ]
+        },
+        {
+          "index": 15,
+          "rect": [
+            19.33,
+            262.67,
+            222.0,
+            14.0
+          ]
+        },
+        {
+          "index": 16,
+          "rect": [
+            19.33,
+            283.33,
+            222.0,
+            14.0
+          ]
+        },
+        {
+          "index": 17,
+          "rect": [
+            19.33,
+            304.67,
+            222.0,
+            12.67
+          ]
+        },
+        {
+          "index": 18,
+          "rect": [
+            19.33,
+            324.67,
+            222.0,
+            14.0
+          ]
+        },
+        {
+          "index": 19,
+          "rect": [
+            18.67,
+            345.33,
+            222.67,
+            14.67
+          ]
+        },
+        {
+          "index": 20,
+          "rect": [
+            19.33,
+            366.67,
+            222.0,
+            13.33
+          ]
+        },
+        {
+          "index": 21,
+          "rect": [
+            19.33,
+            386.67,
+            222.0,
+            14.0
+          ]
+        },
+        {
+          "index": 22,
+          "rect": [
+            19.33,
+            407.33,
+            222.0,
+            14.67
+          ]
+        },
+        {
+          "index": 23,
+          "rect": [
+            19.33,
+            428.67,
+            222.0,
+            12.67
+          ]
+        },
+        {
+          "index": 24,
+          "rect": [
+            19.33,
+            448.67,
+            222.0,
+            14.0
+          ]
+        }
+      ],
+      "screenshot": "menu-filter-empty.png",
+      "menu": "ps:menu/filter",
+      "fixture": "empty"
+    },
+    {
+      "sizePx": [
+        373,
+        701
+      ],
+      "size": [
+        248.67,
+        467.33
+      ],
+      "origin": [
+        322.67,
+        22.67
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            244.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/filter-1019",
+          "label": "上次滤镜操作",
+          "en": "Last Filter",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Alt+F"
+          ],
+          "accessKey": "F"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            22.67,
+            244.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            30.0,
+            244.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-6440",
+          "label": "转换为智能滤镜",
+          "en": "Convert for Smart Filters",
+          "submenu": false,
+          "accessKey": "S"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            50.67,
+            244.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            58.0,
+            244.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/filter-8820",
+          "label": "Neural Filters...",
+          "en": "Neural Filters",
+          "submenu": false,
+          "scope": "excluded"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            78.67,
+            244.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            86.0,
+            244.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d486",
+          "label": "滤镜库...",
+          "en": "Filter Gallery",
+          "submenu": false,
+          "accessKey": "G"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            106.67,
+            244.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d487",
+          "label": "自适应广角...",
+          "en": "Adaptive Wide Angle",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Alt+Shift+A"
+          ],
+          "accessKey": "A"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            127.33,
+            244.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d488",
+          "label": "Camera Raw 滤镜...",
+          "en": "Camera Raw Filter",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Shift+A"
+          ],
+          "accessKey": "C"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            148.0,
+            244.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-1777",
+          "label": "AI 降噪…",
+          "en": "AI Denoise",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            168.67,
+            244.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-1778",
+          "label": "AI 锐化…",
+          "en": "AI Sharpen",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            189.33,
+            244.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d489",
+          "label": "镜头校正...",
+          "en": "Lens Correction",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Shift+R"
+          ],
+          "accessKey": "R"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            210.0,
+            244.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d490",
+          "label": "液化...",
+          "en": "Liquify",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Shift+X"
+          ],
+          "accessKey": "L"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            230.67,
+            244.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d491",
+          "label": "消失点...",
+          "en": "Vanishing Point",
+          "submenu": false,
+          "keys": [
+            "Ctrl+Alt+V"
+          ],
+          "accessKey": "V"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            251.33,
+            244.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            258.67,
+            244.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-group-d492",
+          "label": "风格化",
+          "en": "Stylize",
+          "submenu": true
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            279.33,
+            244.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-group-d512",
+          "label": "模糊",
+          "en": "Blur",
+          "submenu": true
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            300.0,
+            244.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-group-d524",
+          "label": "模糊画廊",
+          "en": "Blur Gallery",
+          "submenu": true
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            320.67,
+            244.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-group-d525",
+          "label": "扭曲",
+          "en": "Distort",
+          "submenu": true
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            341.33,
+            244.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-group-d538",
+          "label": "锐化",
+          "en": "Sharpen",
+          "submenu": true
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            362.0,
+            244.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-group-d544",
+          "label": "视频",
+          "en": "Video",
+          "submenu": true
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            382.67,
+            244.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-group-d569",
+          "label": "像素化",
+          "en": "Pixelate",
+          "submenu": true
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            403.33,
+            244.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-group-d577",
+          "label": "渲染",
+          "en": "Render",
+          "submenu": true
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            424.0,
+            244.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-group-d598",
+          "label": "杂色",
+          "en": "Noise",
+          "submenu": true
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            444.67,
+            244.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-group-d604",
+          "label": "其它",
+          "en": "Other",
+          "submenu": true
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            6.0,
+            210.67,
+            12.0
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            2.0,
+            26.0,
+            244.0,
+            1.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            19.33,
+            33.33,
+            97.33,
+            12.67
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            2.0,
+            54.0,
+            244.0,
+            1.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            20.0,
+            62.67,
+            84.0,
+            9.33
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            2.0,
+            82.0,
+            244.0,
+            1.33
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            19.33,
+            90.0,
+            58.67,
+            12.0
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            20.0,
+            110.67,
+            210.0,
+            12.67
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            19.33,
+            132.0,
+            210.67,
+            12.0
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            19.33,
+            152.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            19.33,
+            173.33,
+            47.33,
+            12.0
+          ]
+        },
+        {
+          "index": 11,
+          "rect": [
+            18.67,
+            194.0,
+            211.33,
+            12.0
+          ]
+        },
+        {
+          "index": 12,
+          "rect": [
+            19.33,
+            214.0,
+            210.67,
+            12.0
+          ]
+        },
+        {
+          "index": 13,
+          "rect": [
+            19.33,
+            235.33,
+            210.67,
+            12.0
+          ]
+        },
+        {
+          "index": 14,
+          "rect": [
+            2.0,
+            254.0,
+            244.0,
+            1.33
+          ]
+        },
+        {
+          "index": 15,
+          "rect": [
+            19.33,
+            262.67,
+            222.0,
+            14.0
+          ]
+        },
+        {
+          "index": 16,
+          "rect": [
+            19.33,
+            283.33,
+            222.0,
+            14.0
+          ]
+        },
+        {
+          "index": 17,
+          "rect": [
+            19.33,
+            304.67,
+            222.0,
+            12.67
+          ]
+        },
+        {
+          "index": 18,
+          "rect": [
+            19.33,
+            324.67,
+            222.0,
+            14.0
+          ]
+        },
+        {
+          "index": 19,
+          "rect": [
+            18.67,
+            345.33,
+            222.67,
+            14.67
+          ]
+        },
+        {
+          "index": 20,
+          "rect": [
+            19.33,
+            366.67,
+            222.0,
+            13.33
+          ]
+        },
+        {
+          "index": 21,
+          "rect": [
+            19.33,
+            386.67,
+            222.0,
+            14.0
+          ]
+        },
+        {
+          "index": 22,
+          "rect": [
+            19.33,
+            407.33,
+            222.0,
+            14.67
+          ]
+        },
+        {
+          "index": 23,
+          "rect": [
+            19.33,
+            428.67,
+            222.0,
+            12.67
+          ]
+        },
+        {
+          "index": 24,
+          "rect": [
+            19.33,
+            448.67,
+            222.0,
+            14.0
+          ]
+        }
+      ],
+      "screenshot": "menu-filter.png",
+      "menu": "ps:menu/filter",
+      "fixture": "pixel"
+    },
+    {
+      "sizePx": [
+        139,
+        285
+      ],
+      "size": [
+        92.67,
+        190.0
+      ],
+      "origin": [
+        567.33,
+        279.33
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d493",
+          "label": "查找边缘",
+          "en": "Find Edges",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d494",
+          "label": "等高线...",
+          "en": "Trace Contour",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            43.33,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d495",
+          "label": "风...",
+          "en": "Wind",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            64.0,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d496",
+          "label": "浮雕效果...",
+          "en": "Emboss",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            84.67,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d497",
+          "label": "扩散...",
+          "en": "Diffuse",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            105.33,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d498",
+          "label": "拼贴...",
+          "en": "Tiles",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            126.0,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d499",
+          "label": "曝光过度",
+          "en": "Solarize",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            146.67,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d500",
+          "label": "凸出...",
+          "en": "Extrude",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            167.33,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d501",
+          "label": "油画...",
+          "en": "Oil Paint",
+          "submenu": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            5.33,
+            48.0,
+            12.0
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            18.67,
+            26.67,
+            43.33,
+            12.0
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            19.33,
+            48.67,
+            18.67,
+            10.67
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            19.33,
+            67.33,
+            54.67,
+            12.0
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            19.33,
+            89.33,
+            30.67,
+            10.67
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            19.33,
+            110.0,
+            30.67,
+            11.33
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            19.33,
+            130.0,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            20.0,
+            151.33,
+            30.0,
+            11.33
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            19.33,
+            172.0,
+            30.67,
+            11.33
+          ]
+        }
+      ],
+      "screenshot": "menu-filter-d492.png",
+      "menu": "ps:menu/filter-group-d492",
+      "fixture": "pixel"
+    },
+    {
+      "sizePx": [
+        143,
+        347
+      ],
+      "size": [
+        95.33,
+        231.33
+      ],
+      "origin": [
+        567.33,
+        300.0
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            91.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d513",
+          "label": "表面模糊...",
+          "en": "Surface Blur",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            91.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d514",
+          "label": "动感模糊...",
+          "en": "Motion Blur",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            43.33,
+            91.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d515",
+          "label": "方框模糊...",
+          "en": "Box Blur",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            64.0,
+            91.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d516",
+          "label": "高斯模糊...",
+          "en": "Gaussian Blur",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            84.67,
+            91.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d517",
+          "label": "进一步模糊",
+          "en": "Blur More",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            105.33,
+            91.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d518",
+          "label": "径向模糊...",
+          "en": "Radial Blur",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            126.0,
+            91.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d519",
+          "label": "镜头模糊...",
+          "en": "Lens Blur",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            146.67,
+            91.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d520",
+          "label": "模糊",
+          "en": "Blur",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            167.33,
+            91.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d521",
+          "label": "平均",
+          "en": "Average",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            188.0,
+            91.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d522",
+          "label": "特殊模糊...",
+          "en": "Smart Blur",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            208.67,
+            91.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d523",
+          "label": "形状模糊...",
+          "en": "Shape Blur",
+          "submenu": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            6.0,
+            54.67,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            27.33,
+            54.67,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            19.33,
+            47.33,
+            54.67,
+            12.0
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            19.33,
+            68.0,
+            54.67,
+            11.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            19.33,
+            89.33,
+            60.0,
+            11.33
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            19.33,
+            110.0,
+            54.67,
+            11.33
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            18.67,
+            130.0,
+            55.33,
+            11.33
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            19.33,
+            151.33,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            19.33,
+            172.0,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            18.67,
+            192.0,
+            55.33,
+            11.33
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            19.33,
+            213.33,
+            54.67,
+            11.33
+          ]
+        }
+      ],
+      "screenshot": "menu-filter-d512.png",
+      "menu": "ps:menu/filter-group-d512",
+      "fixture": "pixel"
+    },
+    {
+      "sizePx": [
+        139,
+        161
+      ],
+      "size": [
+        92.67,
+        107.33
+      ],
+      "origin": [
+        567.33,
+        320.67
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-2225",
+          "label": "场景模糊...",
+          "en": "Field Blur",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-2224",
+          "label": "光圈模糊...",
+          "en": "Iris Blur",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            43.33,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-2226",
+          "label": "移轴模糊...",
+          "en": "Tilt-Shift",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            64.0,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-2227",
+          "label": "路径模糊...",
+          "en": "Path Blur",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            84.67,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-2229",
+          "label": "旋转模糊...",
+          "en": "Spin Blur",
+          "submenu": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            6.0,
+            54.67,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            27.33,
+            54.67,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            19.33,
+            48.0,
+            54.67,
+            12.0
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            19.33,
+            68.0,
+            54.67,
+            11.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            19.33,
+            89.33,
+            54.67,
+            11.33
+          ]
+        }
+      ],
+      "screenshot": "menu-filter-d524.png",
+      "menu": "ps:menu/filter-group-d524",
+      "fixture": "pixel"
+    },
+    {
+      "sizePx": [
+        139,
+        285
+      ],
+      "size": [
+        92.67,
+        190.0
+      ],
+      "origin": [
+        567.33,
+        341.33
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d526",
+          "label": "波浪...",
+          "en": "Wave",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d527",
+          "label": "波纹...",
+          "en": "Ripple",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            43.33,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d530",
+          "label": "极坐标...",
+          "en": "Polar Coordinates",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            64.0,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d531",
+          "label": "挤压...",
+          "en": "Pinch",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            84.67,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d533",
+          "label": "切变...",
+          "en": "Shear",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            105.33,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d534",
+          "label": "球面化...",
+          "en": "Spherize",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            126.0,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d535",
+          "label": "水波...",
+          "en": "ZigZag",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            146.67,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d536",
+          "label": "旋转扭曲...",
+          "en": "Twirl",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            167.33,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d537",
+          "label": "置换...",
+          "en": "Displace",
+          "submenu": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            6.0,
+            30.67,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            26.67,
+            30.67,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            19.33,
+            48.0,
+            42.67,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            19.33,
+            68.0,
+            30.67,
+            11.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            19.33,
+            89.33,
+            30.67,
+            11.33
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            19.33,
+            110.0,
+            42.67,
+            11.33
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            19.33,
+            130.0,
+            30.67,
+            10.67
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            19.33,
+            151.33,
+            54.67,
+            11.33
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            19.33,
+            172.0,
+            30.67,
+            11.33
+          ]
+        }
+      ],
+      "screenshot": "menu-filter-d525.png",
+      "menu": "ps:menu/filter-group-d525",
+      "fixture": "pixel"
+    },
+    {
+      "sizePx": [
+        151,
+        161
+      ],
+      "size": [
+        100.67,
+        107.33
+      ],
+      "origin": [
+        567.33,
+        362.0
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            96.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d539",
+          "label": "USM 锐化...",
+          "en": "Unsharp Mask",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            96.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d540",
+          "label": "进一步锐化",
+          "en": "Sharpen More",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            43.33,
+            96.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d541",
+          "label": "锐化",
+          "en": "Sharpen",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            64.0,
+            96.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d542",
+          "label": "锐化边缘",
+          "en": "Sharpen Edges",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            84.67,
+            96.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d543",
+          "label": "智能锐化...",
+          "en": "Smart Sharpen",
+          "submenu": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            20.0,
+            6.0,
+            58.67,
+            12.0
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            27.33,
+            60.0,
+            12.0
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            18.67,
+            48.0,
+            24.67,
+            12.0
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            18.67,
+            68.0,
+            48.67,
+            12.0
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            19.33,
+            88.67,
+            54.67,
+            12.67
+          ]
+        }
+      ],
+      "screenshot": "menu-filter-d538.png",
+      "menu": "ps:menu/filter-group-d538",
+      "fixture": "pixel"
+    },
+    {
+      "sizePx": [
+        143,
+        68
+      ],
+      "size": [
+        95.33,
+        45.33
+      ],
+      "origin": [
+        567.33,
+        382.67
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            91.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d545",
+          "label": "NTSC 颜色",
+          "en": "NTSC Colors",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            91.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d546",
+          "label": "逐行...",
+          "en": "De-Interlace",
+          "submenu": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            20.0,
+            5.33,
+            56.0,
+            12.0
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            27.33,
+            30.67,
+            11.33
+          ]
+        }
+      ],
+      "screenshot": "menu-filter-d544.png",
+      "menu": "ps:menu/filter-group-d544",
+      "fixture": "pixel"
+    },
+    {
+      "sizePx": [
+        139,
+        223
+      ],
+      "size": [
+        92.67,
+        148.67
+      ],
+      "origin": [
+        567.33,
+        403.33
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d570",
+          "label": "彩块化",
+          "en": "Facet",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d571",
+          "label": "彩色半调...",
+          "en": "Color Halftone",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            43.33,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d572",
+          "label": "点状化...",
+          "en": "Pointillize",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            64.0,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d573",
+          "label": "晶格化...",
+          "en": "Crystallize",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            84.67,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d574",
+          "label": "马赛克...",
+          "en": "Mosaic",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            105.33,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d575",
+          "label": "碎片",
+          "en": "Fragment",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            126.0,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d576",
+          "label": "铜版雕刻...",
+          "en": "Mezzotint",
+          "submenu": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            6.0,
+            36.0,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            26.67,
+            54.67,
+            12.0
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            19.33,
+            48.0,
+            42.67,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            19.33,
+            68.0,
+            42.67,
+            11.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            18.67,
+            89.33,
+            43.33,
+            11.33
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            19.33,
+            109.33,
+            24.0,
+            12.0
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            18.67,
+            130.0,
+            55.33,
+            11.33
+          ]
+        }
+      ],
+      "screenshot": "menu-filter-d569.png",
+      "menu": "ps:menu/filter-group-d569",
+      "fixture": "pixel"
+    },
+    {
+      "sizePx": [
+        139,
+        234
+      ],
+      "size": [
+        92.67,
+        156.0
+      ],
+      "origin": [
+        567.33,
+        424.0
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-2231",
+          "label": "火焰...",
+          "en": "Flame",
+          "submenu": false,
+          "actionManagerEnabled": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-2232",
+          "label": "图片框...",
+          "en": "Picture Frame",
+          "submenu": false,
+          "actionManagerEnabled": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            43.33,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-2233",
+          "label": "树...",
+          "en": "Tree",
+          "submenu": false,
+          "actionManagerEnabled": false
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            64.0,
+            88.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            71.33,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d578",
+          "label": "分层云彩",
+          "en": "Difference Clouds",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            92.0,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d579",
+          "label": "镜头光晕...",
+          "en": "Lens Flare",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            112.67,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d580",
+          "label": "纤维...",
+          "en": "Fibers",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            133.33,
+            88.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d581",
+          "label": "云彩",
+          "en": "Clouds",
+          "submenu": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            6.0,
+            30.67,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            27.33,
+            42.67,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            19.33,
+            48.0,
+            18.67,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            2.0,
+            67.33,
+            88.0,
+            0.67
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            19.33,
+            76.0,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            18.67,
+            96.0,
+            55.33,
+            12.0
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            19.33,
+            117.33,
+            30.67,
+            11.33
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            19.33,
+            138.0,
+            24.0,
+            11.33
+          ]
+        }
+      ],
+      "screenshot": "menu-filter-d577.png",
+      "menu": "ps:menu/filter-group-d577",
+      "fixture": "pixel"
+    },
+    {
+      "sizePx": [
+        157,
+        161
+      ],
+      "size": [
+        104.67,
+        107.33
+      ],
+      "origin": [
+        567.33,
+        444.67
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            100.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d599",
+          "label": "减少杂色...",
+          "en": "Reduce Noise",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            100.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d600",
+          "label": "蒙尘与划痕...",
+          "en": "Dust  Scratches",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            43.33,
+            100.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d601",
+          "label": "去斑",
+          "en": "Despeckle",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            64.0,
+            100.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d602",
+          "label": "添加杂色...",
+          "en": "Add Noise",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            84.67,
+            100.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d603",
+          "label": "中间值...",
+          "en": "Median",
+          "submenu": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            5.33,
+            54.67,
+            12.0
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            26.67,
+            66.67,
+            12.0
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            19.33,
+            48.0,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            19.33,
+            67.33,
+            54.67,
+            12.0
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            20.0,
+            89.33,
+            42.0,
+            11.33
+          ]
+        }
+      ],
+      "screenshot": "menu-filter-d598.png",
+      "menu": "ps:menu/filter-group-d598",
+      "fixture": "pixel"
+    },
+    {
+      "sizePx": [
+        157,
+        192
+      ],
+      "size": [
+        104.67,
+        128.0
+      ],
+      "origin": [
+        567.33,
+        465.33
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            100.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d605",
+          "label": "HSB/HSL",
+          "en": "HSB/HSL",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            100.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d606",
+          "label": "高反差保留...",
+          "en": "High Pass",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            43.33,
+            100.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d607",
+          "label": "位移...",
+          "en": "Offset",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            64.0,
+            100.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d608",
+          "label": "自定...",
+          "en": "Custom",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            84.67,
+            100.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d609",
+          "label": "最大值...",
+          "en": "Maximum",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            105.33,
+            100.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/filter-d610",
+          "label": "最小值...",
+          "en": "Minimum",
+          "submenu": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            20.0,
+            6.67,
+            50.0,
+            10.67
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            27.33,
+            66.67,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            19.33,
+            48.0,
+            30.67,
+            12.0
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            20.0,
+            68.0,
+            30.0,
+            11.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            18.67,
+            89.33,
+            43.33,
+            11.33
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            18.67,
+            110.0,
+            43.33,
+            11.33
+          ]
+        }
+      ],
+      "screenshot": "menu-filter-d604.png",
+      "menu": "ps:menu/filter-group-d604",
+      "fixture": "pixel"
+    }
+  ]
+}

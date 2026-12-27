@@ -1,0 +1,245 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "系统窗口无可调大小边框。折叠状态、输入上下限和焦点操作未测。初值来自本次打开窗口时的状态。",
+  "cases": [
+    {
+      "id": "PS-COMPSTOPDF-001",
+      "covers": [
+        "ps:menu/file-d748"
+      ],
+      "start": "本地测试文档有两个图层复合。未改导出设置",
+      "action": "文件 → 导出 → 将图层复合导出到 PDF",
+      "result": "窗口 570 × 484 物理像素，折算 380.0 × 322.67 px。打开已保存的本地测试副本后出现导出设置。上面是目标输入、浏览按钮和右侧运行、取消。仅限选中的图层复合未勾。换片间隔已勾，显示 5 秒。末页后循环未勾。",
+      "screenshot": "comps-to-pdf.png"
+    },
+    {
+      "id": "PS-COMPSTOPDF-002",
+      "covers": [
+        "ps:menu/file-d748"
+      ],
+      "start": "已读初始值，未执行确认",
+      "action": "按 Esc",
+      "result": "关闭窗口并返回 Photoshop 主窗口。"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        570,
+        484
+      ],
+      "size": [
+        380.0,
+        322.67
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "目标",
+          "rect": [
+            24.67,
+            79.33,
+            156.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "仅限选中的图层复合",
+          "rect": [
+            22.67,
+            111.33,
+            150.67,
+            16.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "换片间隔",
+          "rect": [
+            39.33,
+            158.67,
+            91.33,
+            16.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": "换片间隔",
+          "rect": [
+            142.67,
+            158.67,
+            26.0,
+            18.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "在最后一页之后循环",
+          "rect": [
+            39.33,
+            188.67,
+            150.0,
+            16.67
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#323232",
+        "#F3F3F3",
+        "#292929",
+        "#262626",
+        "#474747",
+        "#282828",
+        "#E1E1E1"
+      ],
+      "ink": [
+        {
+          "label": "目标标签",
+          "rect": [
+            24.67,
+            47.33,
+            25.33,
+            11.33
+          ]
+        },
+        {
+          "label": "浏览",
+          "rect": [
+            192.67,
+            76.0,
+            90.67,
+            24.67
+          ]
+        },
+        {
+          "label": "运行",
+          "rect": [
+            298.67,
+            76.67,
+            55.33,
+            24.0
+          ]
+        },
+        {
+          "label": "取消",
+          "rect": [
+            298.67,
+            112.0,
+            55.33,
+            24.0
+          ]
+        },
+        {
+          "label": "幻灯片放映选项标题",
+          "rect": [
+            34.0,
+            139.33,
+            120.67,
+            11.33
+          ]
+        },
+        {
+          "label": "秒",
+          "rect": [
+            180.67,
+            162.0,
+            12.0,
+            11.33
+          ]
+        },
+        {
+          "label": "说明区",
+          "rect": [
+            22.67,
+            232.0,
+            336.0,
+            69.33
+          ]
+        }
+      ],
+      "screenshot": "comps-to-pdf.png",
+      "fields": [
+        {
+          "label": "目标",
+          "display": null
+        },
+        {
+          "label": "换片间隔",
+          "display": null
+        }
+      ],
+      "styleResizable": false,
+      "colorCounts": [
+        {
+          "color": "#323232",
+          "pixels": 198074
+        },
+        {
+          "color": "#292929",
+          "pixels": 9467
+        },
+        {
+          "color": "#262626",
+          "pixels": 2049
+        },
+        {
+          "color": "#474747",
+          "pixels": 1093
+        },
+        {
+          "color": "#282828",
+          "pixels": 1090
+        },
+        {
+          "color": "#E1E1E1",
+          "pixels": 730
+        },
+        {
+          "color": "#5E5E5E",
+          "pixels": 719
+        },
+        {
+          "color": "#727272",
+          "pixels": 492
+        }
+      ]
+    }
+  ]
+}

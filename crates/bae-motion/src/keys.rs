@@ -414,6 +414,49 @@ impl Command for SetMany {
 
 // ---------------------------------------------------------------------------
 
+pub struct ResetMany;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct ResetManyParams {
+    /// `value`: the usual one, for what has keyframes and for what somebody else says too.
+    pub edits: Vec<ValueEdit>,
+}
+
+impl Command for ResetMany {
+    type Params = ResetManyParams;
+    type Output = ();
+    const ID: &'static str = "attr.reset_many";
+    const TITLE: &'static str = "Reset";
+    const DESCRIPTION: &'static str = "Take values back: what was said of them is gone, so that they follow what they usually follow (a position: the middle of the frame, however large that is). One with keyframes gets the usual value at the time.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
+        for e in p.edits {
+            let said = |tx: &Transaction<'_>| tx.stage().prim(&e.path)?.attr(&e.attr).cloned();
+            let animated = said(tx).is_some_and(|s| s.is_animated());
+            if !animated {
+                let (path, attr) = (e.path.clone(), e.attr.clone());
+                let clear = bae_model::commands::ClearAttrParams { path, attr };
+                bae_model::commands::ClearAttr.run(tx, clear)?;
+            }
+            // (A colleague's word is not taken back with one's own.)
+            let still = said(tx).is_some_and(|s| s.value.as_ref() != Some(&e.value));
+            if animated || still {
+                let edit = SetAtParams {
+                    auto_key: false,
+                    path: e.path,
+                    attr: e.attr,
+                    time: e.time,
+                    value: e.value,
+                };
+                SetAt.run(tx, edit)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+// ---------------------------------------------------------------------------
+
 pub struct Constrain;
 
 #[derive(Deserialize, JsonSchema)]

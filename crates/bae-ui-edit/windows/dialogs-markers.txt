@@ -1,0 +1,34 @@
+# The window of a marker: Add Chapter Marker and Add Flash Cue Marker open the same with another kind
+# (docs/reference/pr/interaction/edit-marker.md, chapter-marker.md, flash-marker.md).
+
+dialog pr.marker "Marker" "标记" runs=marker.edit wide=533
+  row
+    column wide=460
+      text name "Name:" "名称:" wide=425
+      row "Time:" "时间:"
+        note "00:00:00:00"
+        text duration "Duration:" "持续时间:" is=00:00:00:00 wide=96
+      own comments "Comments:" "注释:" high=100
+    column wide=61
+      button previous "Prev" "上一个" wide=61
+      button next "Next" "下一个" wide=61
+      button delete "Delete" "删除" wide=61
+  group "Options" "选项"
+    # Green, red, purple, orange, yellow, white, blue, cyan.
+    own color "Marker Color:" "标记颜色:" high=28
+    radio kind down
+      - comment "Comment Marker" "注释标记"
+      - chapter "Chapter Marker" "章节标记"
+      - segmentation "Segmentation Marker" "分段标记"
+      - web_link "Web Link" "网页链接"
+      - flash "Flash Cue Point" "Flash 提示点"
+    text url "URL:" "URL:" wide=367 when=kind:web_link
+    text frame_target "Frame Target:" "帧目标:" wide=367 when=kind:web_link
+    radio flash_kind "Type:" "类型:" when=kind:flash
+      - event "Event" "事件"
+      - navigation "Navigation" "导航"
+    own parameters "Name and Value" "名称和值" high=84
+    row
+      button add_parameter "Add" "添加" icon=Add when=kind:flash
+      button remove_parameter "Remove" "移除" icon=Trash when=kind:flash
+  note "Marker comments, chapters and web links work only with certain output types and authoring programs." "标记注释、章节和网页链接仅适用于某些输出类型和创作程序。"

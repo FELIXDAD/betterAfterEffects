@@ -1,0 +1,579 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "基本功能副本，右侧图标栏弹出面板。从窗口菜单调出后向左展开。顶部是标签、收回箭头、分隔线和菜单。自绘控件的精确字高、独立浮窗尺寸和焦点操作尚未测。",
+  "cases": [
+    {
+      "id": "PS-GLYPHS-001",
+      "covers": [
+        "ps:panel/static.textglyphspanel",
+        "ps:menu/window-9068"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板",
+      "action": "打开字形",
+      "result": "461 × 386 物理像素。折算 307.33 × 257.33 px。上部是最近字形栏。下方有字体、字形样式和字形范围三个选择框。当前范围为完整字体。网格右侧可滚动，底部有缩放和两个字号按钮。",
+      "screenshot": "glyphs.png"
+    },
+    {
+      "id": "PS-GLYPHS-002",
+      "covers": [
+        "ps:panel/static.textglyphspanel",
+        "ps:menu/window-9068"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板",
+      "action": "向右拖左边缘到最窄，使面板组宽度达到 461 物理像素",
+      "result": "461 × 386 物理像素。折算 307.33 × 257.33 px。",
+      "screenshot": "glyphs-min.png"
+    },
+    {
+      "id": "PS-GLYPHS-003",
+      "covers": [
+        "ps:panel/static.textglyphspanel",
+        "ps:menu/window-9068"
+      ],
+      "start": "白色背景层，移动工具。基本功能副本，右侧图标栏弹出面板",
+      "action": "向左拖左边缘拉宽，使面板组宽度达到 783 物理像素",
+      "result": "783 × 386 物理像素。折算 522.0 × 257.33 px。",
+      "screenshot": "glyphs-wide.png"
+    },
+    {
+      "id": "PS-GLYPHS-004",
+      "covers": [
+        "ps:panel/static.textglyphspanel",
+        "ps:menu/window-9068"
+      ],
+      "start": "前述文档，字形在前",
+      "action": "单击组右边缘向左 12 px、顶边向下 14.67 px 处",
+      "result": "显示 5 项。弹层折算 151.33 × 122.0 px。按 Esc 收起。",
+      "screenshot": "glyphs-menu.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        461,
+        386
+      ],
+      "size": [
+        307.33,
+        257.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            291.33,
+            241.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            290.0,
+            120.0,
+            16.0,
+            110.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": null,
+          "rect": [
+            4.67,
+            95.33,
+            204.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "-",
+          "rect": [
+            157.33,
+            73.33,
+            124.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": null,
+          "rect": [
+            7.33,
+            73.33,
+            120.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        }
+      ],
+      "frequentColors": [
+        "#E2E2E2",
+        "#323232",
+        "#292929",
+        "#262626",
+        "#8F8F8F",
+        "#212121",
+        "#000000"
+      ],
+      "rules": [
+        {
+          "top": 66.0,
+          "thickness": 1.33,
+          "color": "#262626"
+        },
+        {
+          "top": 118.0,
+          "thickness": 1.33,
+          "color": "#262626"
+        },
+        {
+          "top": 230.67,
+          "thickness": 1.33,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "glyphs.png",
+      "originPx": [
+        2834,
+        632
+      ],
+      "body": [
+        0.67,
+        30.0,
+        305.33,
+        226.0
+      ],
+      "footerInk": [
+        {
+          "label": "缩小",
+          "rect": [
+            7.33,
+            242.0,
+            10.0,
+            5.33
+          ]
+        },
+        {
+          "label": "滑块",
+          "rect": [
+            32.67,
+            238.0,
+            98.67,
+            12.67
+          ]
+        },
+        {
+          "label": "放大",
+          "rect": [
+            144.67,
+            239.33,
+            16.67,
+            7.33
+          ]
+        },
+        {
+          "label": "减小字号",
+          "rect": [
+            178.67,
+            238.67,
+            13.33,
+            9.33
+          ]
+        },
+        {
+          "label": "增大字号",
+          "rect": [
+            202.67,
+            238.67,
+            13.33,
+            9.33
+          ]
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        461,
+        386
+      ],
+      "size": [
+        307.33,
+        257.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            291.33,
+            241.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            290.0,
+            120.0,
+            16.0,
+            110.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": null,
+          "rect": [
+            4.67,
+            95.33,
+            204.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "-",
+          "rect": [
+            157.33,
+            73.33,
+            124.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": null,
+          "rect": [
+            7.33,
+            73.33,
+            120.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        }
+      ],
+      "frequentColors": [
+        "#E2E2E2",
+        "#323232",
+        "#292929",
+        "#262626",
+        "#8F8F8F",
+        "#212121",
+        "#000000"
+      ],
+      "rules": [
+        {
+          "top": 66.0,
+          "thickness": 1.33,
+          "color": "#262626"
+        },
+        {
+          "top": 118.0,
+          "thickness": 1.33,
+          "color": "#262626"
+        },
+        {
+          "top": 230.67,
+          "thickness": 1.33,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "glyphs-min.png",
+      "originPx": [
+        2834,
+        920
+      ],
+      "body": [
+        0.67,
+        30.0,
+        305.33,
+        226.0
+      ],
+      "footerInk": [
+        {
+          "label": "缩小",
+          "rect": [
+            7.33,
+            242.0,
+            10.0,
+            5.33
+          ]
+        },
+        {
+          "label": "滑块",
+          "rect": [
+            32.67,
+            238.0,
+            98.67,
+            12.67
+          ]
+        },
+        {
+          "label": "放大",
+          "rect": [
+            144.67,
+            239.33,
+            16.67,
+            7.33
+          ]
+        },
+        {
+          "label": "减小字号",
+          "rect": [
+            178.67,
+            238.67,
+            13.33,
+            9.33
+          ]
+        },
+        {
+          "label": "增大字号",
+          "rect": [
+            202.67,
+            238.67,
+            13.33,
+            9.33
+          ]
+        }
+      ]
+    },
+    {
+      "sizePx": [
+        783,
+        386
+      ],
+      "size": [
+        522.0,
+        257.33
+      ],
+      "controls": [
+        {
+          "kind": "OWL.ResizeGripper",
+          "label": null,
+          "rect": [
+            506.0,
+            241.33,
+            15.33,
+            15.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ScrollBar",
+          "label": null,
+          "rect": [
+            504.67,
+            120.0,
+            16.0,
+            110.67
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "ComboBox",
+          "label": null,
+          "rect": [
+            4.67,
+            95.33,
+            204.67,
+            21.33
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Edit",
+          "label": "-",
+          "rect": [
+            157.33,
+            73.33,
+            124.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        },
+        {
+          "kind": "Edit",
+          "label": null,
+          "rect": [
+            7.33,
+            73.33,
+            120.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          }
+        }
+      ],
+      "frequentColors": [
+        "#E2E2E2",
+        "#323232",
+        "#262626",
+        "#292929",
+        "#8F8F8F",
+        "#212121",
+        "#000000"
+      ],
+      "rules": [
+        {
+          "top": 66.0,
+          "thickness": 1.33,
+          "color": "#262626"
+        },
+        {
+          "top": 118.0,
+          "thickness": 1.33,
+          "color": "#262626"
+        },
+        {
+          "top": 230.67,
+          "thickness": 1.33,
+          "color": "#262626"
+        }
+      ],
+      "screenshot": "glyphs-wide.png",
+      "originPx": [
+        2512,
+        920
+      ],
+      "body": [
+        0.67,
+        30.0,
+        520.0,
+        226.0
+      ],
+      "footerInk": [
+        {
+          "label": "缩小",
+          "rect": [
+            7.33,
+            242.0,
+            10.0,
+            5.33
+          ]
+        },
+        {
+          "label": "滑块",
+          "rect": [
+            32.67,
+            238.0,
+            98.67,
+            12.67
+          ]
+        },
+        {
+          "label": "放大",
+          "rect": [
+            144.67,
+            239.33,
+            16.67,
+            7.33
+          ]
+        },
+        {
+          "label": "减小字号",
+          "rect": [
+            178.67,
+            238.67,
+            13.33,
+            9.33
+          ]
+        },
+        {
+          "label": "增大字号",
+          "rect": [
+            202.67,
+            238.67,
+            13.33,
+            9.33
+          ]
+        }
+      ]
+    }
+  ],
+  "menuGroups": [
+    [
+      {
+        "label": "按GID/CID排列字形",
+        "enabled": true,
+        "checked": true,
+        "submenu": false
+      },
+      {
+        "label": "按Unicode排列字形",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "清除近期字形",
+        "enabled": false,
+        "checked": false,
+        "submenu": false
+      }
+    ],
+    [
+      {
+        "label": "关闭",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      },
+      {
+        "label": "关闭选项卡组",
+        "enabled": true,
+        "checked": false,
+        "submenu": false
+      }
+    ]
+  ]
+}

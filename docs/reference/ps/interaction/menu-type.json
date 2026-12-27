@@ -1,0 +1,3717 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "普通像素层时“转换文本形状类型”灰显。点文字提交后原位置变成“转换为段落文本”。本次展开“转换为动态文本”只看到“块”。\n\n菜单栏单击点 (242.00, 11.33)。对能打开的子菜单，指针停在父行右端向左 11.33 px、行高中点，等 860 ms 后量。用 Esc 逐层收起。只记录展开状态，未执行命令或按对应快捷键。\n\n144 DPI。矩形以弹窗左上角为原点，尺寸换算为 100%。命令行高 20.67 px，分隔区高 7.33 px，四边留 2 px。整组菜单测得浅底 #F0F0F0，边框 #A0A0A0，正常文字 #000000，禁用文字 #6D6D6D，分隔线 #C0C0C0。系统菜单字体 Microsoft YaHei UI，lfHeight 为 −18，折合 12 px。自绘行实际字体没看清。JSON 的 ink 是各行可见内容外框，含勾、键位与箭头，按控件下标从 0 起算。\n\n行位置和状态取自 Windows 菜单。短名、键位来自 Photoshop 菜单接口，英文标“译”的是工作译名。菜单项编号见 controls 中的 menu。accessKey 只记接口明确标出的助记键。修饰键统一按 Ctrl、Alt、Shift 排列。被其他程序占用的组合见 [菜单清单](../menus.json) 的 occupied，没有真按过。",
+  "cases": [
+    {
+      "id": "PS-MENUTYPE-001",
+      "covers": [
+        "ps:menu/type"
+      ],
+      "start": "无文档",
+      "action": "单击“文字”",
+      "result": "230.67 × 470 px。19 项，10 条分隔线，7 个箭头，16 项灰显，0 项打勾。",
+      "screenshot": "menu-type-empty.png"
+    },
+    {
+      "id": "PS-MENUTYPE-002",
+      "covers": [
+        "ps:menu/type"
+      ],
+      "start": "普通像素层 A，无选区",
+      "action": "单击“文字”",
+      "result": "230.67 × 470 px。19 项，10 条分隔线，7 个箭头，11 项灰显，0 项打勾。",
+      "screenshot": "menu-type.png"
+    },
+    {
+      "id": "PS-MENUTYPE-003",
+      "covers": [
+        "ps:menu/type",
+        "ps:menu/type-group-9116"
+      ],
+      "start": "普通像素层 A，无选区",
+      "action": "单击“文字”，逐级悬停到“面板”",
+      "result": "107.33 × 122 px。5 项，2 条分隔线，0 个箭头，0 项灰显，0 项打勾。",
+      "screenshot": "menu-type-9116.png"
+    },
+    {
+      "id": "PS-MENUTYPE-004",
+      "covers": [
+        "ps:menu/type",
+        "ps:menu/type-group-9115"
+      ],
+      "start": "普通像素层 A，无选区",
+      "action": "单击“文字”，逐级悬停到“字体预览大小”",
+      "result": "59.33 × 128 px。6 项，0 条分隔线，0 个箭头，0 项灰显，1 项打勾。",
+      "screenshot": "menu-type-9115.png"
+    },
+    {
+      "id": "PS-MENUTYPE-005",
+      "covers": [
+        "ps:menu/type",
+        "ps:menu/type-group-9118"
+      ],
+      "start": "普通像素层 A，无选区",
+      "action": "单击“文字”，逐级悬停到“语言选项”",
+      "result": "212.67 × 350.67 px。15 项，5 条分隔线，0 个箭头，12 项灰显，3 项打勾。",
+      "screenshot": "menu-type-9118.png"
+    },
+    {
+      "id": "PS-MENUTYPE-006",
+      "covers": [
+        "ps:menu/type"
+      ],
+      "start": "新增 36 pt 点文字，选中文字层，已退出编辑",
+      "action": "单击“文字”",
+      "result": "230.67 × 470 px。19 项，10 条分隔线，7 个箭头，2 项灰显，0 项打勾。",
+      "screenshot": "menu-type-text.png"
+    },
+    {
+      "id": "PS-MENUTYPE-007",
+      "covers": [
+        "ps:menu/type",
+        "ps:menu/type-group-9081"
+      ],
+      "start": "新增 36 pt 点文字，选中文字层，已退出编辑",
+      "action": "单击“文字”，逐级悬停到“消除锯齿”",
+      "result": "115.33 × 156 px。7 项，1 条分隔线，0 个箭头，0 项灰显，1 项打勾。",
+      "screenshot": "menu-type-9081.png"
+    },
+    {
+      "id": "PS-MENUTYPE-008",
+      "covers": [
+        "ps:menu/type",
+        "ps:menu/type-group-9117"
+      ],
+      "start": "新增 36 pt 点文字，选中文字层，已退出编辑",
+      "action": "单击“文字”，逐级悬停到“文本排列方向”",
+      "result": "76.67 × 45.33 px。2 项，0 条分隔线，0 个箭头，0 项灰显，1 项打勾。",
+      "screenshot": "menu-type-9117.png"
+    },
+    {
+      "id": "PS-MENUTYPE-009",
+      "covers": [
+        "ps:menu/type",
+        "ps:menu/type-group-9070"
+      ],
+      "start": "新增 36 pt 点文字，选中文字层，已退出编辑",
+      "action": "单击“文字”，逐级悬停到“OpenType”",
+      "result": "107.33 × 362.67 px。17 项，1 条分隔线，0 个箭头，15 项灰显，2 项打勾。",
+      "screenshot": "menu-type-9070.png"
+    },
+    {
+      "id": "PS-MENUTYPE-010",
+      "covers": [
+        "ps:menu/type",
+        "ps:menu/type-group-22117"
+      ],
+      "start": "新增 36 pt 点文字，选中文字层，已退出编辑",
+      "action": "单击“文字”，逐级悬停到“转换为动态文本”",
+      "result": "47.33 × 24.67 px。1 项，0 条分隔线，0 个箭头，0 项灰显，0 项打勾。",
+      "screenshot": "menu-type-22117.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        346,
+        705
+      ],
+      "size": [
+        230.67,
+        470.0
+      ],
+      "origin": [
+        222.67,
+        22.67
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            226.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-1522",
+          "label": "来自 Adobe Fonts 的更多字体...",
+          "en": "More from Adobe Fonts",
+          "submenu": false,
+          "scope": "excluded",
+          "accessKey": "M"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            22.67,
+            226.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            30.0,
+            226.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-group-9116",
+          "label": "面板",
+          "en": "Panels",
+          "submenu": true
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            50.67,
+            226.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            58.0,
+            226.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-group-9081",
+          "label": "消除锯齿",
+          "en": "Anti-Alias",
+          "submenu": true
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            78.67,
+            226.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            86.0,
+            226.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-group-9117",
+          "label": "文本排列方向",
+          "en": "Orientation",
+          "submenu": true
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            106.67,
+            226.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-group-9070",
+          "label": "OpenType",
+          "en": "OpenType",
+          "submenu": true
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            127.33,
+            226.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            134.67,
+            226.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-1228",
+          "label": "创建工作路径",
+          "en": "Create Work Path",
+          "submenu": false,
+          "accessKey": "C"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            155.33,
+            226.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-1229",
+          "label": "转换为形状",
+          "en": "Convert to Shape",
+          "submenu": false,
+          "accessKey": "S"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            176.0,
+            226.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            183.33,
+            226.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-3542",
+          "label": "栅格化文字图层",
+          "en": "Rasterize Type Layer",
+          "submenu": false,
+          "accessKey": "R"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            204.0,
+            226.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-3382",
+          "label": "转换文本形状类型",
+          "en": "Convert Text Shape Type",
+          "submenu": false,
+          "accessKey": "T"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            224.67,
+            226.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-group-22117",
+          "label": "转换为动态文本",
+          "en": "Convert to Dynamic Text",
+          "submenu": true,
+          "accessKey": "D"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            245.33,
+            226.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-2218",
+          "label": "文字变形...",
+          "en": "Warp Text",
+          "submenu": false,
+          "accessKey": "W"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            266.0,
+            226.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-9123",
+          "label": "匹配字体...",
+          "en": "Match Font",
+          "submenu": false
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            286.67,
+            226.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            294.0,
+            226.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-group-9115",
+          "label": "字体预览大小",
+          "en": "Font Preview Size",
+          "submenu": true
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            314.67,
+            226.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            322.0,
+            226.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-group-9118",
+          "label": "语言选项",
+          "en": "Language Options",
+          "submenu": true
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            342.67,
+            226.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            350.0,
+            226.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-3390",
+          "label": "更新所有文字图层",
+          "en": "Update All Text Layers",
+          "submenu": false,
+          "accessKey": "U"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            370.67,
+            226.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-9087",
+          "label": "管理缺失字体",
+          "en": "Manage Missing Fonts",
+          "submenu": false,
+          "accessKey": "F"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            391.33,
+            226.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            398.67,
+            226.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-9119",
+          "label": "粘贴 Lorem Ipsum",
+          "en": "Paste Lorem Ipsum",
+          "submenu": false,
+          "accessKey": "P"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            419.33,
+            226.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            426.67,
+            226.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-9121",
+          "label": "载入默认文字样式",
+          "en": "Load Default Type Styles",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            447.33,
+            226.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-9122",
+          "label": "存储默认文字样式",
+          "en": "Save Default Type Styles",
+          "submenu": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            5.33,
+            185.33,
+            12.67
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            2.0,
+            26.0,
+            226.0,
+            1.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            19.33,
+            34.67,
+            204.0,
+            12.67
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            2.0,
+            54.0,
+            226.0,
+            1.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            19.33,
+            62.67,
+            204.0,
+            12.67
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            2.0,
+            82.0,
+            226.0,
+            1.33
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            19.33,
+            90.67,
+            204.0,
+            13.33
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            19.33,
+            110.67,
+            204.0,
+            15.33
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            2.0,
+            130.0,
+            226.0,
+            1.33
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            19.33,
+            139.33,
+            87.33,
+            12.0
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            19.33,
+            160.0,
+            73.33,
+            12.0
+          ]
+        },
+        {
+          "index": 11,
+          "rect": [
+            2.0,
+            179.33,
+            226.0,
+            0.67
+          ]
+        },
+        {
+          "index": 12,
+          "rect": [
+            19.33,
+            187.33,
+            99.33,
+            12.67
+          ]
+        },
+        {
+          "index": 13,
+          "rect": [
+            19.33,
+            207.33,
+            109.33,
+            12.67
+          ]
+        },
+        {
+          "index": 14,
+          "rect": [
+            19.33,
+            228.67,
+            204.0,
+            14.67
+          ]
+        },
+        {
+          "index": 15,
+          "rect": [
+            19.33,
+            249.33,
+            74.67,
+            12.67
+          ]
+        },
+        {
+          "index": 16,
+          "rect": [
+            20.0,
+            269.33,
+            54.0,
+            12.0
+          ]
+        },
+        {
+          "index": 17,
+          "rect": [
+            2.0,
+            290.0,
+            226.0,
+            1.33
+          ]
+        },
+        {
+          "index": 18,
+          "rect": [
+            19.33,
+            298.67,
+            204.0,
+            12.67
+          ]
+        },
+        {
+          "index": 19,
+          "rect": [
+            2.0,
+            318.0,
+            226.0,
+            1.33
+          ]
+        },
+        {
+          "index": 20,
+          "rect": [
+            19.33,
+            326.67,
+            204.0,
+            12.67
+          ]
+        },
+        {
+          "index": 21,
+          "rect": [
+            2.0,
+            346.0,
+            226.0,
+            1.33
+          ]
+        },
+        {
+          "index": 22,
+          "rect": [
+            19.33,
+            353.33,
+            111.33,
+            12.67
+          ]
+        },
+        {
+          "index": 23,
+          "rect": [
+            19.33,
+            374.67,
+            85.33,
+            12.67
+          ]
+        },
+        {
+          "index": 24,
+          "rect": [
+            2.0,
+            394.0,
+            226.0,
+            1.33
+          ]
+        },
+        {
+          "index": 25,
+          "rect": [
+            19.33,
+            403.33,
+            112.0,
+            12.67
+          ]
+        },
+        {
+          "index": 26,
+          "rect": [
+            2.0,
+            422.0,
+            226.0,
+            1.33
+          ]
+        },
+        {
+          "index": 27,
+          "rect": [
+            19.33,
+            430.67,
+            96.0,
+            12.67
+          ]
+        },
+        {
+          "index": 28,
+          "rect": [
+            19.33,
+            451.33,
+            96.0,
+            12.67
+          ]
+        }
+      ],
+      "screenshot": "menu-type-empty.png",
+      "menu": "ps:menu/type",
+      "fixture": "empty"
+    },
+    {
+      "sizePx": [
+        346,
+        705
+      ],
+      "size": [
+        230.67,
+        470.0
+      ],
+      "origin": [
+        222.67,
+        22.67
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            226.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-1522",
+          "label": "来自 Adobe Fonts 的更多字体...",
+          "en": "More from Adobe Fonts",
+          "submenu": false,
+          "scope": "excluded",
+          "accessKey": "M"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            22.67,
+            226.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            30.0,
+            226.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-group-9116",
+          "label": "面板",
+          "en": "Panels",
+          "submenu": true
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            50.67,
+            226.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            58.0,
+            226.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-group-9081",
+          "label": "消除锯齿",
+          "en": "Anti-Alias",
+          "submenu": true
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            78.67,
+            226.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            86.0,
+            226.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-group-9117",
+          "label": "文本排列方向",
+          "en": "Orientation",
+          "submenu": true
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            106.67,
+            226.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-group-9070",
+          "label": "OpenType",
+          "en": "OpenType",
+          "submenu": true
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            127.33,
+            226.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            134.67,
+            226.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-1228",
+          "label": "创建工作路径",
+          "en": "Create Work Path",
+          "submenu": false,
+          "accessKey": "C"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            155.33,
+            226.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-1229",
+          "label": "转换为形状",
+          "en": "Convert to Shape",
+          "submenu": false,
+          "accessKey": "S"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            176.0,
+            226.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            183.33,
+            226.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-3542",
+          "label": "栅格化文字图层",
+          "en": "Rasterize Type Layer",
+          "submenu": false,
+          "accessKey": "R"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            204.0,
+            226.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-3382",
+          "label": "转换文本形状类型",
+          "en": "Convert Text Shape Type",
+          "submenu": false,
+          "accessKey": "T"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            224.67,
+            226.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-group-22117",
+          "label": "转换为动态文本",
+          "en": "Convert to Dynamic Text",
+          "submenu": true,
+          "accessKey": "D"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            245.33,
+            226.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-2218",
+          "label": "文字变形...",
+          "en": "Warp Text",
+          "submenu": false,
+          "accessKey": "W"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            266.0,
+            226.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-9123",
+          "label": "匹配字体...",
+          "en": "Match Font",
+          "submenu": false
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            286.67,
+            226.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            294.0,
+            226.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-group-9115",
+          "label": "字体预览大小",
+          "en": "Font Preview Size",
+          "submenu": true
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            314.67,
+            226.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            322.0,
+            226.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-group-9118",
+          "label": "语言选项",
+          "en": "Language Options",
+          "submenu": true
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            342.67,
+            226.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            350.0,
+            226.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-3390",
+          "label": "更新所有文字图层",
+          "en": "Update All Text Layers",
+          "submenu": false,
+          "accessKey": "U"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            370.67,
+            226.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-9087",
+          "label": "管理缺失字体",
+          "en": "Manage Missing Fonts",
+          "submenu": false,
+          "accessKey": "F"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            391.33,
+            226.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            398.67,
+            226.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-9119",
+          "label": "粘贴 Lorem Ipsum",
+          "en": "Paste Lorem Ipsum",
+          "submenu": false,
+          "accessKey": "P"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            419.33,
+            226.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            426.67,
+            226.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-9121",
+          "label": "载入默认文字样式",
+          "en": "Load Default Type Styles",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            447.33,
+            226.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-9122",
+          "label": "存储默认文字样式",
+          "en": "Save Default Type Styles",
+          "submenu": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            5.33,
+            185.33,
+            12.67
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            2.0,
+            26.0,
+            226.0,
+            1.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            19.33,
+            34.67,
+            204.0,
+            12.67
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            2.0,
+            54.0,
+            226.0,
+            1.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            19.33,
+            62.67,
+            204.0,
+            12.67
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            2.0,
+            82.0,
+            226.0,
+            1.33
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            19.33,
+            90.67,
+            204.0,
+            13.33
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            19.33,
+            110.67,
+            204.0,
+            15.33
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            2.0,
+            130.0,
+            226.0,
+            1.33
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            19.33,
+            139.33,
+            87.33,
+            12.0
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            19.33,
+            160.0,
+            73.33,
+            12.0
+          ]
+        },
+        {
+          "index": 11,
+          "rect": [
+            2.0,
+            179.33,
+            226.0,
+            0.67
+          ]
+        },
+        {
+          "index": 12,
+          "rect": [
+            19.33,
+            187.33,
+            99.33,
+            12.67
+          ]
+        },
+        {
+          "index": 13,
+          "rect": [
+            19.33,
+            207.33,
+            109.33,
+            12.67
+          ]
+        },
+        {
+          "index": 14,
+          "rect": [
+            19.33,
+            228.67,
+            204.0,
+            14.67
+          ]
+        },
+        {
+          "index": 15,
+          "rect": [
+            19.33,
+            249.33,
+            74.67,
+            12.67
+          ]
+        },
+        {
+          "index": 16,
+          "rect": [
+            20.0,
+            269.33,
+            54.0,
+            12.0
+          ]
+        },
+        {
+          "index": 17,
+          "rect": [
+            2.0,
+            290.0,
+            226.0,
+            1.33
+          ]
+        },
+        {
+          "index": 18,
+          "rect": [
+            19.33,
+            298.67,
+            204.0,
+            12.67
+          ]
+        },
+        {
+          "index": 19,
+          "rect": [
+            2.0,
+            318.0,
+            226.0,
+            1.33
+          ]
+        },
+        {
+          "index": 20,
+          "rect": [
+            19.33,
+            326.67,
+            204.0,
+            12.67
+          ]
+        },
+        {
+          "index": 21,
+          "rect": [
+            2.0,
+            346.0,
+            226.0,
+            1.33
+          ]
+        },
+        {
+          "index": 22,
+          "rect": [
+            19.33,
+            353.33,
+            111.33,
+            12.67
+          ]
+        },
+        {
+          "index": 23,
+          "rect": [
+            19.33,
+            374.67,
+            85.33,
+            12.67
+          ]
+        },
+        {
+          "index": 24,
+          "rect": [
+            2.0,
+            394.0,
+            226.0,
+            1.33
+          ]
+        },
+        {
+          "index": 25,
+          "rect": [
+            19.33,
+            403.33,
+            112.0,
+            12.67
+          ]
+        },
+        {
+          "index": 26,
+          "rect": [
+            2.0,
+            422.0,
+            226.0,
+            1.33
+          ]
+        },
+        {
+          "index": 27,
+          "rect": [
+            19.33,
+            430.67,
+            96.0,
+            12.67
+          ]
+        },
+        {
+          "index": 28,
+          "rect": [
+            19.33,
+            451.33,
+            96.0,
+            12.67
+          ]
+        }
+      ],
+      "screenshot": "menu-type.png",
+      "menu": "ps:menu/type",
+      "fixture": "pixel"
+    },
+    {
+      "sizePx": [
+        161,
+        183
+      ],
+      "size": [
+        107.33,
+        122.0
+      ],
+      "origin": [
+        449.33,
+        50.67
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            103.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-3300",
+          "label": "字符面板",
+          "en": "Character Panel",
+          "submenu": false,
+          "accessKey": "A"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            103.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-3350",
+          "label": "段落面板",
+          "en": "Paragraph Panel",
+          "submenu": false,
+          "accessKey": "G"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            43.33,
+            103.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            50.67,
+            103.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-9068",
+          "label": "字形面板",
+          "en": "Glyphs Panel",
+          "submenu": false
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            71.33,
+            103.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            78.67,
+            103.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-9066",
+          "label": "字符样式面板",
+          "en": "Character Styles Panel",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            99.33,
+            103.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-9067",
+          "label": "段落样式面板",
+          "en": "Paragraph Styles Panel",
+          "submenu": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            5.33,
+            63.33,
+            12.67
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            27.33,
+            63.33,
+            12.0
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            2.0,
+            46.0,
+            103.33,
+            1.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            19.33,
+            54.67,
+            48.0,
+            12.0
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            2.0,
+            74.0,
+            103.33,
+            1.33
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            19.33,
+            82.67,
+            72.0,
+            12.67
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            19.33,
+            104.0,
+            72.0,
+            12.0
+          ]
+        }
+      ],
+      "screenshot": "menu-type-9116.png",
+      "menu": "ps:menu/type-group-9116",
+      "fixture": "pixel"
+    },
+    {
+      "sizePx": [
+        89,
+        192
+      ],
+      "size": [
+        59.33,
+        128.0
+      ],
+      "origin": [
+        449.33,
+        314.67
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            55.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-9109",
+          "label": "无",
+          "en": "None",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            55.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-9110",
+          "label": "小",
+          "en": "Small",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            43.33,
+            55.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-9111",
+          "label": "中",
+          "en": "Medium",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            64.0,
+            55.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "menu": "ps:menu/type-9112",
+          "label": "大",
+          "en": "Large",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            84.67,
+            55.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-9113",
+          "label": "特大",
+          "en": "Extra Large",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            105.33,
+            55.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-9114",
+          "label": "超大",
+          "en": "Huge",
+          "submenu": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            6.67,
+            12.67,
+            10.67
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            27.33,
+            12.0,
+            10.67
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            20.0,
+            48.0,
+            10.67,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            7.33,
+            68.0,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            18.67,
+            89.33,
+            24.67,
+            11.33
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            19.33,
+            110.0,
+            24.0,
+            11.33
+          ]
+        }
+      ],
+      "screenshot": "menu-type-9115.png",
+      "menu": "ps:menu/type-group-9115",
+      "fixture": "pixel"
+    },
+    {
+      "sizePx": [
+        319,
+        526
+      ],
+      "size": [
+        212.67,
+        350.67
+      ],
+      "origin": [
+        449.33,
+        342.67
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            208.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-9100",
+          "label": "默认功能",
+          "en": "Default Features",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            208.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "menu": "ps:menu/type-9101",
+          "label": "东亚语言功能",
+          "en": "East Asian Features",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            43.33,
+            208.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-9102",
+          "label": "中东语言功能",
+          "en": "Middle Eastern Features",
+          "submenu": false
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            64.0,
+            208.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            71.33,
+            208.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-9130",
+          "label": "标准垂直罗马对齐方式",
+          "en": "Standard Vertical Roman Alignment",
+          "submenu": false,
+          "accessKey": "R"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            92.0,
+            208.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-9131",
+          "label": "直排内横排",
+          "en": "Tate-chu-yoko",
+          "submenu": false,
+          "accessKey": "T"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            112.67,
+            208.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            120.0,
+            208.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": true,
+          "menu": "ps:menu/type-9132",
+          "label": "顶到顶行距",
+          "en": "Top-to-Top Leading",
+          "submenu": false,
+          "accessKey": "T"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            140.67,
+            208.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-9133",
+          "label": "底到底行距",
+          "en": "Bottom-to-Bottom Leading",
+          "submenu": false,
+          "accessKey": "B"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            161.33,
+            208.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            168.67,
+            208.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": true,
+          "menu": "ps:menu/type-3451",
+          "label": "阿拉伯语数字 (从左到右) - 123%",
+          "en": "LTR Arabic Digits - 123%",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            189.33,
+            208.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-3459",
+          "label": "阿拉伯语数字 (从右到左) - %123",
+          "en": "RTL Arabic Digits - %123",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            210.0,
+            208.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-3453",
+          "label": "印地语数字",
+          "en": "Hindi Digits",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            230.67,
+            208.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-3452",
+          "label": "波斯语数字",
+          "en": "Farsi Digits",
+          "submenu": false
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            251.33,
+            208.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            258.67,
+            208.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-9137",
+          "label": "Kashidas",
+          "en": "Kashidas",
+          "submenu": false
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            279.33,
+            208.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            286.67,
+            208.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-9138",
+          "label": "默认方向",
+          "en": "Default Direction",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            307.33,
+            208.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-9139",
+          "label": "自左向右字符方向",
+          "en": "Left-to-Right Character Direction",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            328.0,
+            208.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-9140",
+          "label": "自右向左字符方向",
+          "en": "Right-to-Left Character Direction",
+          "submenu": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            6.0,
+            48.0,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            7.33,
+            27.33,
+            84.0,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            20.0,
+            48.0,
+            71.33,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            2.0,
+            67.33,
+            208.0,
+            0.67
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            19.33,
+            75.33,
+            135.33,
+            12.67
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            19.33,
+            96.0,
+            73.33,
+            12.0
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            2.0,
+            116.0,
+            208.0,
+            1.33
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            7.33,
+            124.0,
+            85.33,
+            12.0
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            19.33,
+            145.33,
+            74.0,
+            12.0
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            2.0,
+            164.0,
+            208.0,
+            1.33
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            7.33,
+            172.67,
+            185.33,
+            12.67
+          ]
+        },
+        {
+          "index": 11,
+          "rect": [
+            19.33,
+            193.33,
+            172.67,
+            12.67
+          ]
+        },
+        {
+          "index": 12,
+          "rect": [
+            19.33,
+            213.33,
+            60.0,
+            12.67
+          ]
+        },
+        {
+          "index": 13,
+          "rect": [
+            19.33,
+            234.67,
+            60.0,
+            12.67
+          ]
+        },
+        {
+          "index": 14,
+          "rect": [
+            2.0,
+            254.0,
+            208.0,
+            1.33
+          ]
+        },
+        {
+          "index": 15,
+          "rect": [
+            20.0,
+            264.0,
+            49.33,
+            9.33
+          ]
+        },
+        {
+          "index": 16,
+          "rect": [
+            2.0,
+            282.0,
+            208.0,
+            1.33
+          ]
+        },
+        {
+          "index": 17,
+          "rect": [
+            19.33,
+            290.67,
+            47.33,
+            12.0
+          ]
+        },
+        {
+          "index": 18,
+          "rect": [
+            20.0,
+            311.33,
+            94.67,
+            12.67
+          ]
+        },
+        {
+          "index": 19,
+          "rect": [
+            20.0,
+            331.33,
+            94.67,
+            12.67
+          ]
+        }
+      ],
+      "screenshot": "menu-type-9118.png",
+      "menu": "ps:menu/type-group-9118",
+      "fixture": "pixel"
+    },
+    {
+      "sizePx": [
+        346,
+        705
+      ],
+      "size": [
+        230.67,
+        470.0
+      ],
+      "origin": [
+        222.67,
+        22.67
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            226.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-1522",
+          "label": "来自 Adobe Fonts 的更多字体...",
+          "en": "More from Adobe Fonts",
+          "submenu": false,
+          "scope": "excluded",
+          "accessKey": "M"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            22.67,
+            226.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            30.0,
+            226.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-group-9116",
+          "label": "面板",
+          "en": "Panels",
+          "submenu": true
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            50.67,
+            226.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            58.0,
+            226.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-group-9081",
+          "label": "消除锯齿",
+          "en": "Anti-Alias",
+          "submenu": true
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            78.67,
+            226.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            86.0,
+            226.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-group-9117",
+          "label": "文本排列方向",
+          "en": "Orientation",
+          "submenu": true
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            106.67,
+            226.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-group-9070",
+          "label": "OpenType",
+          "en": "OpenType",
+          "submenu": true
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            127.33,
+            226.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            134.67,
+            226.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-1228",
+          "label": "创建工作路径",
+          "en": "Create Work Path",
+          "submenu": false,
+          "accessKey": "C"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            155.33,
+            226.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-1229",
+          "label": "转换为形状",
+          "en": "Convert to Shape",
+          "submenu": false,
+          "accessKey": "S"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            176.0,
+            226.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            183.33,
+            226.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-3542",
+          "label": "栅格化文字图层",
+          "en": "Rasterize Type Layer",
+          "submenu": false,
+          "accessKey": "R"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            204.0,
+            226.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-3382",
+          "label": "转换为段落文本",
+          "en": "Convert to Paragraph Text",
+          "submenu": false,
+          "accessKey": "T"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            224.67,
+            226.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-group-22117",
+          "label": "转换为动态文本",
+          "en": "Convert to Dynamic Text",
+          "submenu": true,
+          "accessKey": "D"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            245.33,
+            226.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-2218",
+          "label": "文字变形...",
+          "en": "Warp Text",
+          "submenu": false,
+          "accessKey": "W"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            266.0,
+            226.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-9123",
+          "label": "匹配字体...",
+          "en": "Match Font",
+          "submenu": false
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            286.67,
+            226.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            294.0,
+            226.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-group-9115",
+          "label": "字体预览大小",
+          "en": "Font Preview Size",
+          "submenu": true
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            314.67,
+            226.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            322.0,
+            226.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-group-9118",
+          "label": "语言选项",
+          "en": "Language Options",
+          "submenu": true
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            342.67,
+            226.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            350.0,
+            226.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-3390",
+          "label": "更新所有文字图层",
+          "en": "Update All Text Layers",
+          "submenu": false,
+          "accessKey": "U"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            370.67,
+            226.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-9087",
+          "label": "管理缺失字体",
+          "en": "Manage Missing Fonts",
+          "submenu": false,
+          "accessKey": "F"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            391.33,
+            226.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            398.67,
+            226.67,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-9119",
+          "label": "粘贴 Lorem Ipsum",
+          "en": "Paste Lorem Ipsum",
+          "submenu": false,
+          "accessKey": "P"
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            419.33,
+            226.67,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            426.67,
+            226.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-9121",
+          "label": "载入默认文字样式",
+          "en": "Load Default Type Styles",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            447.33,
+            226.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-9122",
+          "label": "存储默认文字样式",
+          "en": "Save Default Type Styles",
+          "submenu": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            5.33,
+            185.33,
+            12.67
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            2.0,
+            26.0,
+            226.0,
+            1.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            19.33,
+            34.67,
+            204.0,
+            12.67
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            2.0,
+            54.0,
+            226.0,
+            1.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            19.33,
+            62.67,
+            204.0,
+            12.67
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            2.0,
+            82.0,
+            226.0,
+            1.33
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            19.33,
+            90.67,
+            204.0,
+            13.33
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            19.33,
+            110.67,
+            204.0,
+            15.33
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            2.0,
+            130.0,
+            226.0,
+            1.33
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            19.33,
+            139.33,
+            87.33,
+            12.0
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            19.33,
+            160.0,
+            73.33,
+            12.0
+          ]
+        },
+        {
+          "index": 11,
+          "rect": [
+            2.0,
+            179.33,
+            226.0,
+            0.67
+          ]
+        },
+        {
+          "index": 12,
+          "rect": [
+            19.33,
+            187.33,
+            99.33,
+            12.67
+          ]
+        },
+        {
+          "index": 13,
+          "rect": [
+            19.33,
+            207.33,
+            97.33,
+            12.67
+          ]
+        },
+        {
+          "index": 14,
+          "rect": [
+            19.33,
+            228.67,
+            204.0,
+            14.67
+          ]
+        },
+        {
+          "index": 15,
+          "rect": [
+            19.33,
+            249.33,
+            74.67,
+            12.67
+          ]
+        },
+        {
+          "index": 16,
+          "rect": [
+            20.0,
+            269.33,
+            54.0,
+            12.0
+          ]
+        },
+        {
+          "index": 17,
+          "rect": [
+            2.0,
+            290.0,
+            226.0,
+            1.33
+          ]
+        },
+        {
+          "index": 18,
+          "rect": [
+            19.33,
+            298.67,
+            204.0,
+            12.67
+          ]
+        },
+        {
+          "index": 19,
+          "rect": [
+            2.0,
+            318.0,
+            226.0,
+            1.33
+          ]
+        },
+        {
+          "index": 20,
+          "rect": [
+            19.33,
+            326.67,
+            204.0,
+            12.67
+          ]
+        },
+        {
+          "index": 21,
+          "rect": [
+            2.0,
+            346.0,
+            226.0,
+            1.33
+          ]
+        },
+        {
+          "index": 22,
+          "rect": [
+            19.33,
+            353.33,
+            111.33,
+            12.67
+          ]
+        },
+        {
+          "index": 23,
+          "rect": [
+            19.33,
+            374.67,
+            85.33,
+            12.67
+          ]
+        },
+        {
+          "index": 24,
+          "rect": [
+            2.0,
+            394.0,
+            226.0,
+            1.33
+          ]
+        },
+        {
+          "index": 25,
+          "rect": [
+            19.33,
+            403.33,
+            112.0,
+            12.67
+          ]
+        },
+        {
+          "index": 26,
+          "rect": [
+            2.0,
+            422.0,
+            226.0,
+            1.33
+          ]
+        },
+        {
+          "index": 27,
+          "rect": [
+            19.33,
+            430.67,
+            96.0,
+            12.67
+          ]
+        },
+        {
+          "index": 28,
+          "rect": [
+            19.33,
+            451.33,
+            96.0,
+            12.67
+          ]
+        }
+      ],
+      "screenshot": "menu-type-text.png",
+      "menu": "ps:menu/type",
+      "fixture": "text"
+    },
+    {
+      "sizePx": [
+        173,
+        234
+      ],
+      "size": [
+        115.33,
+        156.0
+      ],
+      "origin": [
+        449.33,
+        78.67
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            111.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-3370",
+          "label": "无",
+          "en": "None",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            111.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-3374",
+          "label": "锐利",
+          "en": "Sharp",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            43.33,
+            111.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "menu": "ps:menu/type-3371",
+          "label": "犀利",
+          "en": "Crisp",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            64.0,
+            111.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-3372",
+          "label": "浑厚",
+          "en": "Strong",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            84.67,
+            111.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-3373",
+          "label": "平滑",
+          "en": "Smooth",
+          "submenu": false
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            105.33,
+            111.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            112.67,
+            111.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-3375",
+          "label": "Windows LCD",
+          "en": "Windows LCD",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            133.33,
+            111.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-3376",
+          "label": "Windows",
+          "en": "Windows",
+          "submenu": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            6.67,
+            12.67,
+            10.67
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            18.67,
+            27.33,
+            24.0,
+            12.0
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            7.33,
+            48.0,
+            35.33,
+            11.33
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            19.33,
+            68.0,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            19.33,
+            89.33,
+            24.0,
+            11.33
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            2.0,
+            108.0,
+            111.33,
+            1.33
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            19.33,
+            118.0,
+            79.33,
+            9.33
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            19.33,
+            138.67,
+            52.67,
+            9.33
+          ]
+        }
+      ],
+      "screenshot": "menu-type-9081.png",
+      "menu": "ps:menu/type-group-9081",
+      "fixture": "text"
+    },
+    {
+      "sizePx": [
+        115,
+        68
+      ],
+      "size": [
+        76.67,
+        45.33
+      ],
+      "origin": [
+        449.33,
+        106.67
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            72.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": true,
+          "menu": "ps:menu/type-1223",
+          "label": "横排",
+          "en": "Horizontal",
+          "submenu": false,
+          "accessKey": "H"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            72.67,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-1224",
+          "label": "竖排",
+          "en": "Vertical",
+          "submenu": false,
+          "accessKey": "V"
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            7.33,
+            6.0,
+            52.0,
+            12.0
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            27.33,
+            39.33,
+            12.0
+          ]
+        }
+      ],
+      "screenshot": "menu-type-9117.png",
+      "menu": "ps:menu/type-group-9117",
+      "fixture": "text"
+    },
+    {
+      "sizePx": [
+        161,
+        544
+      ],
+      "size": [
+        107.33,
+        362.67
+      ],
+      "origin": [
+        449.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            103.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": true,
+          "menu": "ps:menu/type-3309",
+          "label": "标准连字",
+          "en": "Standard Ligatures",
+          "submenu": false,
+          "accessKey": "L"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            22.67,
+            103.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-3338",
+          "label": "上下文替代字",
+          "en": "Contextual Alternates",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            43.33,
+            103.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-3339",
+          "label": "自由连字",
+          "en": "Discretionary Ligatures",
+          "submenu": false,
+          "accessKey": "D"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            64.0,
+            103.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-3334",
+          "label": "花饰字",
+          "en": "Swash",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            84.67,
+            103.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-3310",
+          "label": "旧样式",
+          "en": "Oldstyle",
+          "submenu": false,
+          "accessKey": "Y"
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            105.33,
+            103.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-3340",
+          "label": "文体替代字",
+          "en": "Stylistic Alternates",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            126.0,
+            103.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-3341",
+          "label": "标题替代字",
+          "en": "Titling Alternates",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            146.67,
+            103.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-3342",
+          "label": "装饰字",
+          "en": "Ornaments",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            167.33,
+            103.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-3343",
+          "label": "序数字",
+          "en": "Ordinals",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            188.0,
+            103.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-3344",
+          "label": "分数字",
+          "en": "Fractions",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            208.67,
+            103.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-9086",
+          "label": "对齐替代字",
+          "en": "Justification Alternates",
+          "submenu": false
+        },
+        {
+          "kind": "Separator",
+          "rect": [
+            2.0,
+            229.33,
+            103.33,
+            7.33
+          ]
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            236.67,
+            103.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-3345",
+          "label": "日语 78",
+          "en": "Japanese 78",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            257.33,
+            103.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-3346",
+          "label": "日语专家",
+          "en": "Japanese Expert",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            278.0,
+            103.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-3347",
+          "label": "传统日语",
+          "en": "Japanese Traditional",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            298.67,
+            103.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": true,
+          "menu": "ps:menu/type-3327",
+          "label": "等比公制字",
+          "en": "Proportional Metrics",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            319.33,
+            103.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-3348",
+          "label": "假名",
+          "en": "Kana",
+          "submenu": false
+        },
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            340.0,
+            103.33,
+            20.67
+          ],
+          "enabled": false,
+          "checked": false,
+          "menu": "ps:menu/type-3349",
+          "label": "罗马斜体字",
+          "en": "Roman Italics",
+          "submenu": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            7.33,
+            5.33,
+            73.33,
+            12.67
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            19.33,
+            26.67,
+            72.0,
+            12.0
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            20.0,
+            47.33,
+            63.33,
+            12.67
+          ]
+        },
+        {
+          "index": 3,
+          "rect": [
+            19.33,
+            67.33,
+            36.0,
+            12.67
+          ]
+        },
+        {
+          "index": 4,
+          "rect": [
+            20.0,
+            89.33,
+            49.33,
+            12.0
+          ]
+        },
+        {
+          "index": 5,
+          "rect": [
+            19.33,
+            109.33,
+            60.0,
+            12.0
+          ]
+        },
+        {
+          "index": 6,
+          "rect": [
+            19.33,
+            129.33,
+            60.0,
+            12.67
+          ]
+        },
+        {
+          "index": 7,
+          "rect": [
+            19.33,
+            150.67,
+            36.0,
+            12.67
+          ]
+        },
+        {
+          "index": 8,
+          "rect": [
+            19.33,
+            171.33,
+            36.0,
+            12.67
+          ]
+        },
+        {
+          "index": 9,
+          "rect": [
+            19.33,
+            191.33,
+            36.0,
+            12.67
+          ]
+        },
+        {
+          "index": 10,
+          "rect": [
+            19.33,
+            212.67,
+            60.0,
+            12.0
+          ]
+        },
+        {
+          "index": 11,
+          "rect": [
+            2.0,
+            232.0,
+            103.33,
+            1.33
+          ]
+        },
+        {
+          "index": 12,
+          "rect": [
+            20.67,
+            241.33,
+            40.0,
+            11.33
+          ]
+        },
+        {
+          "index": 13,
+          "rect": [
+            20.67,
+            262.0,
+            46.67,
+            11.33
+          ]
+        },
+        {
+          "index": 14,
+          "rect": [
+            19.33,
+            281.33,
+            48.0,
+            12.0
+          ]
+        },
+        {
+          "index": 15,
+          "rect": [
+            7.33,
+            302.67,
+            72.0,
+            12.0
+          ]
+        },
+        {
+          "index": 16,
+          "rect": [
+            19.33,
+            324.0,
+            23.33,
+            11.33
+          ]
+        },
+        {
+          "index": 17,
+          "rect": [
+            19.33,
+            343.33,
+            60.0,
+            12.67
+          ]
+        }
+      ],
+      "screenshot": "menu-type-9070.png",
+      "menu": "ps:menu/type-group-9070",
+      "fixture": "text"
+    },
+    {
+      "sizePx": [
+        71,
+        37
+      ],
+      "size": [
+        47.33,
+        24.67
+      ],
+      "origin": [
+        449.33,
+        245.33
+      ],
+      "controls": [
+        {
+          "kind": "MenuItem",
+          "rect": [
+            2.0,
+            2.0,
+            43.33,
+            20.67
+          ],
+          "enabled": true,
+          "checked": false,
+          "menu": "ps:menu/type-22102",
+          "label": "块",
+          "en": "Block",
+          "submenu": false
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            19.33,
+            6.0,
+            12.0,
+            11.33
+          ]
+        }
+      ],
+      "screenshot": "menu-type-22117.png",
+      "menu": "ps:menu/type-group-22117",
+      "fixture": "text"
+    }
+  ]
+}

@@ -1,0 +1,130 @@
+# The panels of sound (docs/reference/pr/interaction/essential-sound.md, audio-track-mixer.md,
+# audio-clip-mixer.md, audio-clip-effect-editor.md, audio-track-effect-editor.md, 2026-12-27). Of
+# Essential Sound only the page before a kind was chosen was seen; the kinds' controls are as they are
+# known. English names of controls were not measured.
+
+panel pr.essential_sound "Essential Sound" "基本声音"
+  tabs page
+    tab "Browse" "浏览"
+      text find "Search" "搜索" bare wide=282
+      own sounds "Sounds" "声音" high=0
+    tab "Edit" "编辑"
+      note "No clip is selected" "未选择剪辑"
+      choice preset "Preset:" "预设:" wide=282
+        - default "(Default)" "（默认）"
+      radio kind "Audio Type" "音频类型" down bare
+        - none "Assign an audio type to the selection" "为所选剪辑分配一个音频类型"
+        - dialogue "Dialogue" "对话"
+        - music "Music" "音乐"
+        - sfx "SFX" "SFX"
+        - ambience "Ambience" "环境"
+      button auto_tag "Auto Tag" "自动标记" wide=87
+      button clear_kind "Clear Audio Type" "清除音频类型" shown=!kind:none
+      fold "Loudness" "响度" closed
+        button auto_match "Auto-Match" "自动匹配" wide=87
+      fold "Repair" "修复" closed
+        check noise "Reduce Noise" "减少杂色"
+        number noise_by "Reduce Noise" "减少杂色" 0..10 decimals=1 is=5 slider bare when=noise
+        check rumble "Reduce Rumble" "降低隆隆声"
+        number rumble_by "Reduce Rumble" "降低隆隆声" 0..10 decimals=1 is=5 slider bare when=rumble
+        check hum "DeHum" "消除嗡嗡声"
+        number hum_by "DeHum" "消除嗡嗡声" 0..10 decimals=1 is=5 slider bare when=hum
+        check ess "DeEss" "消除齿音"
+        number ess_by "DeEss" "消除齿音" 0..10 decimals=1 is=5 slider bare when=ess
+        check reverb "Reduce Reverb" "减少混响"
+        number reverb_by "Reduce Reverb" "减少混响" 0..10 decimals=1 is=5 slider bare when=reverb
+      fold "Clarity" "透明度" closed
+        check dynamics "Dynamics" "动态"
+        number dynamics_by "Dynamics" "动态" 0..10 decimals=1 is=5 slider bare when=dynamics
+        check eq "EQ" "EQ"
+        choice eq_preset "Preset" "预设" bare wide=200 when=eq
+          - podcast "Podcast Voice" "播客语音"
+          - radio "Old Radio" "旧电台"
+          - warmth "Vocal Presence" "人声增强"
+        check vocal "Vocal Enhancer" "增强语音"
+        radio vocal_as down when=vocal
+          - low "Low Tone" "低音"
+          - high "High Tone" "高音"
+      fold "Creative" "创意" closed
+        check creative_reverb "Reverb" "混响"
+        choice reverb_preset "Preset" "预设" bare wide=200 when=creative_reverb
+          - small "Small Dry Room" "小型干燥房间"
+          - large "Large Room" "大型房间"
+          - outside "Outside Club" "俱乐部外部"
+      fold "Ducking" "回避" closed
+        check ducking "Ducking" "回避"
+        icons duck_against "Duck against" "回避依据" when=ducking
+          - dialogue "Dialogue" "对话"
+          - music "Music" "音乐"
+          - sfx "SFX" "SFX"
+          - ambience "Ambience" "环境"
+        number sensitivity "Sensitivity" "敏感度" 0..10 decimals=1 is=6 slider when=ducking
+        number duck_by "Duck Amount" "闪避量" -30..0 decimals=1 is=-18 slider when=ducking
+        number fades "Fades" "淡入淡出" 0..2000 is=800 slider when=ducking
+        button keyframes "Generate Keyframes" "生成关键帧" when=ducking
+    # The volume is under all of them.
+  number volume "Clip Volume" "剪辑音量" -96..15 decimals=1 slider
+  check mute "Mute" "静音"
+
+# Each track is a strip: the program draws them, and as many as the sequence has.
+panel pr.track_mixer "Audio Track Mixer" "音轨混合器"
+  own strips "Input, Output, Pan, Automation, M S R, Volume" "输入、输出、声像、自动化、M S R、音量" high=0
+  row
+    note "00:00:00:00"
+    button go_in "Go to In" "转到入点" icon=FirstFrame
+    button go_out "Go to Out" "转到出点" icon=LastFrame
+    button play "Play" "播放" icon=Play
+    button play_marked "Play In to Out" "从入点到出点播放" icon=PlayCircle
+    toggle loop "Loop" "循环" icon=Loop
+    button record "Record" "录制"
+  menu more "Menu" "菜单"
+    item show_tracks "Show/Hide Tracks..." "显示/隐藏轨道..." opens=pr.show_tracks
+    item audio_units "Show Audio Time Units" "显示音频时间单位"
+    item loop_play "Loop" "循环"
+    item meter_input "Meter Input(s) Only" "仅计量表输入"
+    item touch "Switch to Touch after Write" "写入后切换到触动"
+
+panel pr.clip_mixer "Audio Clip Mixer" "音频剪辑混合器"
+  own strips "Pan, M S Keyframe, Volume" "声像、M S 关键帧、音量" high=0
+  menu more "Menu" "菜单"
+    menu mode "Keyframe Mode" "关键帧模式"
+      item latch "Latch" "闭锁"
+      item touch "Touch" "触动"
+      item write "Write" "写入"
+
+# The equalizer was what was looked at; other effects have their own pictures here.
+panel pr.clip_effect_editor "Audio Clip Effect Editor" "音频剪辑效果编辑器"
+  row
+    toggle on "Power" "电源" is=on
+    choice preset "Presets:" "预设:" wide=300
+      - default "(Default)" "（默认）"
+  row
+    number gain "Gain" "增益" -48..48 decimals=1
+    own picture "Frequency response" "频率响应" high=230
+  own bands "Frequency, Gain, Q / Width, Band" "频率、增益、Q/宽度、频段" high=100
+  row
+    radio constant "Constant" "常量" down
+      - q "Q"
+      - width "Width" "宽度"
+    check quiet "Ultra-Quiet" "超静音"
+    radio range "Range" "范围" down
+      - 30 "30 dB"
+      - 96 "96 dB"
+
+panel pr.track_effect_editor "Audio Track Effect Editor" "音频轨道效果编辑器"
+  row
+    toggle on "Power" "电源" is=on
+    choice preset "Presets:" "预设:" wide=300
+      - default "(Default)" "（默认）"
+  row
+    number gain "Gain" "增益" -48..48 decimals=1
+    own picture "Frequency response" "频率响应" high=230
+  own bands "Frequency, Gain, Q / Width, Band" "频率、增益、Q/宽度、频段" high=100
+  row
+    radio constant "Constant" "常量" down
+      - q "Q"
+      - width "Width" "宽度"
+    check quiet "Ultra-Quiet" "超静音"
+    radio range "Range" "范围" down
+      - 30 "30 dB"
+      - 96 "96 dB"

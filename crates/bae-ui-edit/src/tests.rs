@@ -2,16 +2,18 @@
 
 use bae_app::Resources;
 use bae_edit::Timeline;
-use bae_edit::query::TrackKind;
+use bae_edit::query::{self, TrackKind};
 use bae_model::{AuthorId, CommandRegistry, PrimPath, Stage, Time};
 use bae_ui::panel::PanelRequests;
 use bae_ui::{Invocation, Panel, PanelContext, PanelId};
 use egui::{Event, Modifiers, PointerButton, Pos2, Rect, pos2};
 use serde_json::{Value, json};
 
+use bae_ui_panels::table::{DialogSide as _, Value as Said, Values};
+
 use crate::session::{SharedEdit, Tool};
 use crate::timeline::TimelinePanel;
-use crate::{actions, session};
+use crate::{actions, dialogs, session, windows};
 
 const SCREEN: Rect = Rect {
     min: Pos2::ZERO,
@@ -173,7 +175,9 @@ impl Bench {
         for Invocation { id, params } in requests.invocations {
             self.said.push(id.clone());
             let own = [
+                "attr.",
                 "clip.",
+                "gap.",
                 "track.",
                 "sequence.",
                 "marker.",
@@ -1029,6 +1033,210 @@ fn clips_are_cut_and_pasted() {
         .iter()
         .position(|t| t.info.kind == TrackKind::Audio);
     assert_eq!(places(&b, audio.unwrap()), places(&b, 0));
+}
+
+/// What a menu is about is selected when it opens: a clip with what it is linked with, unless it is
+/// selected already, or an edit point.
+#[test]
+fn a_right_click_selects_what_it_is_on() {
+    let mut b = Bench::new();
+    b.film(0.0, 3.0);
+    b.film(3.0, 6.0);
+    b.plain();
+    let right = |b: &mut Bench, at: Pos2| {
+        b.frame(vec![Event::PointerMoved(at)]);
+        for pressed in [true, false] {
+            let (button, modifiers) = (PointerButton::Secondary, Modifiers::NONE);
+            b.frame(vec![Event::PointerButton {
+                pos: at,
+                button,
+                pressed,
+                modifiers,
+            }]);
+        }
+        b.frame(Vec::new());
+    };
+    right(&mut b, at("V1", 1.0));
+    assert_eq!(b.selected(), 2);
+    // The menu is there: a click beside it closes it, and does nothing else.
+    assert!(egui::Popup::is_any_open(&b.ctx));
+    b.action("edit.select_all", Value::Null);
+    b.click(at("V1", 5.9));
+    b.action("edit.select_all", Value::Null);
+    right(&mut b, at("V1", 1.0));
+    assert_eq!(b.selected(), 4);
+    b.click(at("V1", 5.9));
+    right(&mut b, at("V1", 3.03));
+    assert!(b.session.lock().points.is_some());
+    assert_eq!(b.selected(), 0);
+}
+
+/// A clip has its source's label until it gets one of its own; those of one label are found.
+#[test]
+fn labels_of_clips() {
+    let mut b = Bench::new();
+    bae_motion::register_commands(&mut b.commands);
+    b.film(0.0, 3.0);
+    b.film(3.0, 6.0);
+    b.plain();
+    let labels = |b: &Bench| -> Vec<usize> {
+        let t = b.timeline();
+        let clips = t.tracks.iter().flat_map(|t| t.clips());
+        clips.map(|c| query::label(&b.stage, c)).collect()
+    };
+    let of_source = labels(&b)[0];
+    assert_eq!(labels(&b), [of_source; 4]);
+    b.click(at("V1", 1.0));
+    let violet = json!({"attr": "label", "to": 1});
+    b.action("edit.clip_set", violet);
+    assert_eq!(labels(&b), [1, of_source, 1, of_source]);
+    let teal = bae_model::Value::Int(11);
+    let teal = json!({"path": "/film", "attr": "label", "time": Time::ZERO, "value": teal});
+    b.run("attr.set", teal);
+    assert_eq!(labels(&b), [1, 11, 1, 11]);
+    b.film(6.0, 9.0);
+    b.click(at("V1", 4.0));
+    b.action("edit.select_label_group", Value::Null);
+    assert_eq!(b.selected(), 4);
+}
+
+impl Bench {
+    /// A dialog is opened, `set` typed into it, and OK pressed: what that runs is run.
+    fn dialog(&mut self, id: &str, set: &[(&'static str, Said)]) -> Option<String> {
+        let window = windows::tables().get(id).unwrap();
+        let side = dialogs::Dialogs::new(self.session.clone());
+        let mut requests = PanelRequests::default();
+        let mut cx = PanelContext::new(
+            &self.id,
+            "Timeline",
+            &self.stage,
+            &self.author,
+            &self.resources,
+            &mut requests,
+        );
+        let mut values = Values::new();
+        window.each(&mut |part| {
+            values.extend(part.is.clone().map(|v| (part.id, v)));
+        });
+        side.opens(&cx, window, &mut values);
+        for (control, value) in set {
+            let part = window.part(control).unwrap();
+            assert!(side.has(window, part), "{id} {control}");
+            values.insert(part.id, value.clone());
+            side.changed(&cx, window, part, &mut values);
+        }
+        let all = values.iter().map(|(id, v)| ((*id).to_owned(), v.json()));
+        let done = side.runs(&cx, window, window.runs.unwrap(), all.collect())?;
+        side.ran(&mut cx, &done);
+        self.run(&done.id, done.params);
+        self.session.lock().sync(&self.stage);
+        Some(done.id)
+    }
+}
+
+/// What they say is what the project has afterwards.
+#[test]
+fn dialogs_do_what_they_say() {
+    let text = |t: &str| Said::Text(t.into());
+    let mut b = Bench::new();
+    bae_motion::register_commands(&mut b.commands);
+    b.film(0.0, 4.0);
+    // Nothing is selected: there is nothing to do it to.
+    assert_eq!(b.dialog("pr.speed", &[]), None);
+    b.click(at("V1", 1.0));
+    // The duration follows from the speed, and the speed from the duration.
+    b.dialog("pr.speed", &[("speed", Said::Number(200.0))])
+        .unwrap();
+    assert_eq!(b.picture(), ["V1 0-2@4", "A1 0-2@4"]);
+    b.dialog("pr.speed", &[("duration", text("00:00:08:00"))])
+        .unwrap();
+    assert_eq!(b.picture(), ["V1 0-8@4", "A1 0-8@4"]);
+    b.dialog("pr.speed", &[("speed", Said::Number(100.0))])
+        .unwrap();
+    b.dialog(
+        "pr.gain",
+        &[("how", text("set")), ("set", Said::Number(-6.0))],
+    )
+    .unwrap();
+    b.dialog(
+        "pr.gain",
+        &[("how", text("adjust")), ("adjust", Said::Number(2.0))],
+    )
+    .unwrap();
+    let gain = |b: &Bench, kind| {
+        let t = b.timeline();
+        let track = t.tracks.iter().find(|t| t.info.kind == kind).unwrap();
+        let clip = b.stage.prim(&track.clips()[0].path).unwrap();
+        clip.value("audio:gain").and_then(bae_model::Value::as_f64)
+    };
+    assert_eq!(gain(&b, TrackKind::Audio), Some(-4.0));
+    assert_eq!(gain(&b, TrackKind::Video), None);
+
+    let of = |b: &Bench, kind| {
+        b.timeline()
+            .tracks
+            .iter()
+            .filter(|t| t.info.kind == kind)
+            .count()
+    };
+    let three = [("video", Said::Number(3.0)), ("video_at", text("0"))];
+    b.dialog("pr.add_tracks", &three).unwrap();
+    assert_eq!((of(&b, TrackKind::Video), of(&b, TrackKind::Audio)), (5, 3));
+    // (They went below the others.)
+    assert_eq!(b.picture()[0], "V4 0-4@4");
+    b.dialog("pr.delete_tracks", &[("video", Said::On(true))])
+        .unwrap();
+    assert_eq!((of(&b, TrackKind::Video), of(&b, TrackKind::Audio)), (1, 3));
+
+    b.dialog("pr.start_time", &[("start", text("01:00:00:00"))])
+        .unwrap();
+    assert_eq!(b.timeline().sequence.start_timecode, s(3600.0));
+    let size = [("width", Said::Number(1080.0)), ("rate", text("29.97"))];
+    b.dialog("pr.sequence_settings", &size).unwrap();
+    let now = b.timeline().sequence;
+    assert_eq!(
+        (now.size[0], now.frame_rate.num, now.frame_rate.den),
+        (1080, 30_000, 1001)
+    );
+
+    // A new one is the one that is shown.
+    let uhd = [
+        ("mode", text("uhd")),
+        ("name", text("Second")),
+        ("audio_tracks", Said::Number(1.0)),
+    ];
+    b.dialog("pr.new_sequence", &uhd).unwrap();
+    let new = b.session.lock().active.clone().unwrap();
+    assert_eq!(
+        bae_edit::query::sequence(&b.stage, &new).unwrap().size,
+        [3840, 2160]
+    );
+    assert_eq!(b.dialog("pr.new_sequence", &[("name", text("  "))]), None);
+}
+
+/// A click on a gap selects it, and Delete closes it as far as the other tracks have room; behind
+/// the last clip there is none.
+#[test]
+fn a_gap_is_picked_and_closed() {
+    let mut b = Bench::new();
+    b.film(0.0, 2.0);
+    b.film(4.0, 6.0);
+    b.plain();
+    b.click(at("V1", 3.0));
+    assert_eq!(b.selected(), 0);
+    let gap = b.session.lock().gap().map(|(_, g)| (g.start, g.end));
+    assert_eq!(gap, Some((s(2.0), s(4.0))));
+    b.action("edit.clear", Value::Null);
+    assert_eq!(b.picture(), ["V1 0-2@4 2-4@4", "A1 0-2@4 2-4@4"]);
+    assert!(b.stage.undo(&b.author).is_some());
+    b.frame(Vec::new());
+    b.click(at("V1", 7.0));
+    assert!(b.session.lock().gap().is_none());
+    b.session.lock().go_to(s(1.0));
+    b.action("edit.go_to_gap", json!({"to": "next"}));
+    assert_eq!(b.session.lock().playhead(), s(2.0));
+    b.action("edit.close_gap", Value::Null);
+    assert_eq!(b.picture()[0], "V1 0-2@4 2-4@4");
 }
 
 /// Where no sequence is open yet, what is dragged onto the timeline makes one and is in it.

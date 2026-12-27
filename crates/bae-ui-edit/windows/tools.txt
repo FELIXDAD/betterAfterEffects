@@ -1,0 +1,36 @@
+# The tools, in the slots of Premiere 26 (docs/reference/pr/interaction/tools.md). Generative Extend is
+# left out: it needs Adobe's servers.
+
+panel edit_tools "Tools" "工具" cell=32
+  slot
+    tool selection "Selection Tool" "选择工具" key=V icon=Selection
+  slot
+    tool track_select_forward "Track Select Forward Tool" "向前选择轨道工具" key=A icon=forward
+    tool track_select_backward "Track Select Backward Tool" "向后选择轨道工具" key=Shift+A icon=backward
+  slot
+    tool ripple "Ripple Edit Tool" "波纹编辑工具" key=B icon=ripple
+    tool roll "Rolling Edit Tool" "滚动编辑工具" key=N icon=roll
+    tool stretch "Rate Stretch Tool" "比率拉伸工具" key=R icon=stretch
+    tool remix "Remix Tool" "重新混合工具" icon=remix
+  slot
+    tool razor "Razor Tool" "剃刀工具" key=C icon=razor
+  slot
+    tool slip "Slip Tool" "外滑工具" key=Y icon=slip
+    tool slide "Slide Tool" "内滑工具" key=U icon=slide
+  slot
+    tool pen "Pen Tool" "钢笔工具" key=P icon=Pen
+  slot
+    tool rectangle "Rectangle Tool" "矩形工具" icon=Rectangle
+    tool ellipse "Ellipse Tool" "椭圆工具" icon=Ellipse
+    tool polygon "Polygon Tool" "多边形工具" icon=Polygon
+  slot
+    tool object_mask "Object Mask Tool" "对象蒙版工具" icon=QuickSelection
+    tool ellipse_mask "Ellipse Mask Tool" "椭圆蒙版工具" icon=Ellipse
+    tool rectangle_mask "Rectangle Mask Tool" "矩形蒙版工具" icon=Rectangle
+    tool pen_mask "Pen Mask Tool" "钢笔蒙版工具" icon=Pen
+  slot
+    tool hand "Hand Tool" "手形工具" key=H icon=Hand
+    tool zoom "Zoom Tool" "缩放工具" key=Z icon=Zoom
+  slot
+    tool type "Type Tool" "文字工具" key=T icon=Type
+    tool vertical_type "Vertical Type Tool" "垂直文字工具" icon=TypeVertical

@@ -536,6 +536,12 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     }
     // The Version History panel reads the open project's versions.
     app.insert_resource(document.versions().clone());
+    if let Some(dirs) = app.resource::<AppDirs>() {
+        document.set_blocks_folder(prefs.current().scratch_dir(&dirs.cache));
+    }
+    if app.resource::<bae_blocks::OpenBlocks>().is_none() {
+        app.insert_resource(document.open_blocks());
+    }
     apply_version_prefs(&document, &prefs.current());
     // `bae <project>`: open it now. One project at a time, like AE.
     let mut startup_error = None;
@@ -5080,6 +5086,7 @@ impl ApplicationHandler<UserEvent> for Shell {
         let autosave_at = self.run_autosave();
         let snapshot_at = self.document.tick_versions(Instant::now());
         self.document.prepare_versions();
+        self.document.poll_blocks();
         self.poll_restore();
         if let Some(emergency) = self.emergency.as_mut() {
             emergency.track(&self.document, &self.prefs.current());

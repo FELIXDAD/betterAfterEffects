@@ -24,6 +24,7 @@ use super::image;
 use super::look::BLENDS;
 use super::moved::Move;
 use super::parts::{self, Part, PartKind};
+use super::setup::Setup;
 use super::write::{Ids, number, string};
 use crate::import::blend_token;
 
@@ -73,12 +74,17 @@ pub(crate) fn save(
     let ids = text.split("/XMLUID : (").skip(1);
     ids.filter_map(|after| Some(after.split_once(')')?.0))
         .for_each(|id| names.taken(id));
+    let setup = |stage: &Stage, drawing: &PrimPath| {
+        Setup::of(stage, drawing).ok_or("there is no such drawing")
+    };
+    let before = setup(&was.stage, &was.drawing)?;
+    let head = setup(stage, drawing)?.write(&before, &data[cut.head.clone()]);
     let mut out = Save {
         stage,
         cmyk: was.cmyk,
         data: &data,
         was: Rc::new(was),
-        out: data[cut.head.clone()].to_vec(),
+        out: head,
         now: Lines::default(),
         names,
         lost: Vec::new(),
@@ -202,6 +208,7 @@ struct Own<'p> {
 struct Was<'p> {
     /// The file opened again.
     stage: Stage,
+    drawing: PrimPath,
     fingerprint: String,
     cmyk: bool,
     /// By their numbers.
@@ -252,6 +259,7 @@ impl<'p> Was<'p> {
         }
         Some(Was {
             stage,
+            drawing,
             fingerprint,
             cmyk,
             objects,
