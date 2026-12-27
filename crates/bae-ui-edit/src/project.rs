@@ -162,6 +162,36 @@ fn folder(program: &SharedEdit, cx: &PanelContext<'_>) -> Option<PrimPath> {
     }
 }
 
+/// A new bin with `items` in it; `None`: beside the first of them.
+fn bin(
+    program: &SharedEdit,
+    cx: &mut PanelContext<'_>,
+    into: Option<&PrimPath>,
+    items: &[PrimPath],
+) {
+    let label = program.lock().habits.colors.folder;
+    let mut params = json!({ "name": tr("Bin"), "label": label, "items": items });
+    let beside = items.first().and_then(PrimPath::parent);
+    if let Some(folder) = into.cloned().or(beside).filter(|f| !f.is_root()) {
+        params["parent"] = json!(folder);
+    }
+    cx.invoke_with("folder.create", params);
+}
+
+/// New Bin, or with `selected` what is selected goes into it. That is on purpose one step to
+/// undo; Premiere has two (PR-PROJECT-183 and 184).
+pub(crate) fn new_bin(program: &SharedEdit, cx: &mut PanelContext<'_>, selected: bool) {
+    let items = program.lock().items.clone();
+    match selected {
+        true if items.is_empty() => cx.notice("Nothing is selected in the project panel."),
+        true => bin(program, cx, None, &items),
+        false => {
+            let into = folder(program, cx);
+            bin(program, cx, into.as_ref(), &[]);
+        }
+    }
+}
+
 impl EditSide {
     /// A menu, of an item or not: what its lines do that are of the project.
     fn lines(
@@ -202,15 +232,8 @@ impl EditSide {
         };
         let done = windows::menu_with(ui, cx, (habits, name), &state, &own)?;
         match (done.line, item) {
-            ("file_new_bin", _) => {
-                let into = folder(&self.program, cx);
-                self.new_folder(cx, into.as_ref());
-            }
-            // (On purpose one step to undo; Premiere has two: PR-PROJECT-183 and 184.)
-            ("file_new_bin_from_selection", _) => {
-                let items = self.selected(cx);
-                self.bin(cx, None, &items);
-            }
+            ("file_new_bin", _) => new_bin(&self.program, cx, false),
+            ("file_new_bin_from_selection", _) => new_bin(&self.program, cx, true),
             ("file_new_sequence", _) => cx.invoke(dialogs::NEW_SEQUENCE),
             ("file_import", _) => cx.invoke(actions::IMPORT),
             ("edit_clear", _) => {
@@ -250,17 +273,6 @@ impl EditSide {
         if !edits.is_empty() {
             cx.invoke_with("attr.set_many", json!({ "edits": edits }));
         }
-    }
-
-    /// A new bin with `items` in it; `None`: beside the first of them.
-    fn bin(&self, cx: &mut PanelContext<'_>, into: Option<&PrimPath>, items: &[PrimPath]) {
-        let label = self.program.lock().habits.colors.folder;
-        let mut params = json!({ "name": tr("Bin"), "label": label, "items": items });
-        let beside = items.first().and_then(PrimPath::parent);
-        if let Some(folder) = into.cloned().or(beside).filter(|f| !f.is_root()) {
-            params["parent"] = json!(folder);
-        }
-        cx.invoke_with("folder.create", params);
     }
 
     /// A sequence with `items` in it, one behind the other.
@@ -333,7 +345,7 @@ impl ProjectSide for EditSide {
     }
 
     fn new_folder(&self, cx: &mut PanelContext<'_>, into: Option<&PrimPath>) {
-        self.bin(cx, into, &[]);
+        bin(&self.program, cx, into, &[]);
     }
 
     /// What a file shows first; the rest have their icon.

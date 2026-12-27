@@ -65,6 +65,7 @@ const LIFT: &str = "edit.lift";
 const TO_PLAYHEAD: &str = "edit.trim_to_playhead";
 const EXTEND: &str = "edit.extend_edit";
 const MATCH_FRAME: &str = "edit.match_frame";
+pub(crate) const NEW_BIN: &str = "edit.new_bin";
 const LINKED: &str = "edit.linked";
 const MARKERS_ALONG: &str = "edit.markers_along";
 const SELECT_LABEL: &str = "edit.select_label_group";
@@ -160,6 +161,11 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
         // (The window that asks waits for the user: nothing is held meanwhile.)
         drop(session);
         project::ask(shared, cx);
+        return true;
+    }
+    if action.id == NEW_BIN {
+        drop(session);
+        project::new_bin(shared, cx, action.params["with"] == "selection");
         return true;
     }
     session.sync(cx.stage);
