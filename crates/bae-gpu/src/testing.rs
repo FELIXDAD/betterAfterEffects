@@ -72,6 +72,7 @@ mod tests {
 
     #[test]
     fn shared_context_is_one_device() {
+        // (Where BAE has no way to draw, too: Linux.)
         let Some(a) = shared_context() else { return };
         let b = shared_context().unwrap();
         assert!(Arc::ptr_eq(&a, &b));

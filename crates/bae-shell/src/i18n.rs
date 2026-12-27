@@ -24,6 +24,16 @@ const ZH: &[(&str, &str)] = &[
         "工程里还有没存的改动，随这次运行一起丢掉了。脚本可以存盘：app.project.save(new File(路径))。",
     ),
     ("Plug-in dialog failed.", "插件对话框调用失败。"),
+    (
+        crate::elsewhere::SAVE_FIRST,
+        "请先把工程存成 BAE 工程。{name} 会打开同一个工程，一边改了，另一边马上看得到。",
+    ),
+    (
+        crate::elsewhere::NOT_HERE,
+        "这个要在 {name} 里改，但这台电脑上没找到 {name}。不管它放在哪，启动它一次，以后就找得到。",
+    ),
+    (crate::elsewhere::NOT_STARTED, "没能启动 {name}：{error}"),
+    (crate::elsewhere::NOT_THERE, "要看的内容不在这个工程里。"),
     ("Opening plug-in dialog…", "正在打开插件窗口…"),
     (
         "A plug-in dialog is already open.",
@@ -633,6 +643,10 @@ mod tests {
                 crate::files::STOP_RENDERING,
                 crate::files::SHARED_TARGET,
                 crate::collab::UNSENT_AFTER_STOP,
+                crate::elsewhere::SAVE_FIRST,
+                crate::elsewhere::NOT_HERE,
+                crate::elsewhere::NOT_STARTED,
+                crate::elsewhere::NOT_THERE,
                 crate::collab::CLOSE_FAILED,
                 crate::collab::LEFT_FOLDER,
                 crate::collab::LEFT_FOLDER_UNSENT,
