@@ -15,7 +15,8 @@ Photoshop 27.3.1，Windows 11 专业版 26200，简体中文，3840 × 2160，14
 | 窗口与工具栏 | [无文档主屏幕](interaction/home.md)、[文档标签与排列](interaction/document-tabs.md)、[右击工具组](interaction/tool-groups.md)、[选项栏](interaction/options.md)、[变换选项栏](interaction/transform-options.md) |
 | 菜单弹窗 | [文件](interaction/menu-file.md)、[编辑](interaction/menu-edit.md)、[图像](interaction/menu-image.md)、[图层](interaction/menu-layer.md)、[文字](interaction/menu-type.md)、[选择](interaction/menu-select.md)、[滤镜](interaction/menu-filter.md)、[视图](interaction/menu-view.md)、[增效工具](interaction/menu-plugins.md)、[窗口](interaction/menu-window.md)、[帮助](interaction/menu-help.md) |
 | 图层与属性 | [图层面板](interaction/layers.md)、[行内重命名](interaction/rename-layer.md)、[图层样式](interaction/layer-style.md)、[像素](interaction/properties-pixel.md)、[形状](interaction/properties-shape.md)、[画板](interaction/properties-artboard.md)、[蒙版](interaction/properties-mask.md)、[18 种调整](interaction/properties-adjustments.md) |
-| 图像处理 | [滤镜库 47 项](interaction/gallery-effects.md)、[直接生成历史项的 16 个命令](interaction/direct-filters.md)、[渐变编辑器](interaction/gradient-editor.md)、[颜色净化](interaction/decontaminate.md)、[色调均化](interaction/equalize.md) |
+| 图像处理 | [滤镜库 47 项](interaction/gallery-effects.md)、[液化网格与消失点平面](interaction/filter-states.md)、[直接生成历史项的 16 个命令](interaction/direct-filters.md)、[渐变编辑器](interaction/gradient-editor.md)、[颜色净化](interaction/decontaminate.md)、[色调均化](interaction/equalize.md) |
+| 系统文件窗口 | [17 个入口的尺寸与排列](file-windows.md)对照初开、拉宽、最小三档，标明首屏绘制不全与控件重叠的位置 |
 | 文件与输出 | [存储副本](interaction/save-copy.md)、[PNG](interaction/png-options.md)、[TIFF](interaction/tiff-options.md)、[GIF](interaction/gif-options.md)、[WebP](interaction/webp-options.md)、[JPEG 2000](interaction/jpeg2000-options.md)、[渲染视频](interaction/render-video.md)、[数据组](interaction/data-sets.md) |
 
 ### 已知缺口
