@@ -413,3 +413,83 @@ Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。�
 | --- | --- | --- |
 | 模糊类型 | choices-path-blur-noise-1.png | 206.0 × 39.33 |
 | 杂色类型 | choices-path-blur-noise-2.png | 200.67 × 56.67 |
+
+## 画布控制点与模糊工具开关
+
+沿用同一张 1280 × 900 像素测试图和 100% 视图。矩形的左、上、宽、高从截图左上角量。按 B 大于 225、R 小于 158 且 B 比 R 大 80 级以上的像素量蓝边，手柄内部白色不单计。所列为可见边界，拖动命中范围尚未测。
+
+从左至右可见起点、第一段、中点、箭头和终点。端点被选中后的单独截图中，末端圆心出现蓝色实点，终点速度启用并显示 51 像素。
+
+| 样本 | 标记 | 英文对照 | 折算到 100% | 物理像素 |
+| --- | --- | --- | --- | --- |
+| path-blur.png | 起点 | Start Point | 1138.0, 727.33, 13.33, 13.33 | 1707, 1091, 20, 20 |
+| path-blur.png | 第一段 | First Segment | 1152.67, 732.67, 20.67, 2.67 | 1729, 1099, 31, 4 |
+| path-blur.png | 中点 | Midpoint | 1174.67, 730.0, 8.0, 8.0 | 1762, 1095, 12, 12 |
+| path-blur.png | 箭头 | Arrow | 1184.0, 725.33, 21.33, 17.33 | 1776, 1088, 32, 26 |
+| path-blur.png | 终点 | End Point | 1206.67, 727.33, 12.67, 13.33 | 1810, 1091, 19, 20 |
+| path-blur-wide.png | 起点 | Start Point | 1001.33, 727.33, 13.33, 13.33 | 1502, 1091, 20, 20 |
+| path-blur-wide.png | 第一段 | First Segment | 1016.0, 732.67, 20.67, 2.67 | 1524, 1099, 31, 4 |
+| path-blur-wide.png | 中点 | Midpoint | 1038.0, 730.0, 8.0, 8.0 | 1557, 1095, 12, 12 |
+| path-blur-wide.png | 箭头 | Arrow | 1047.33, 725.33, 21.33, 17.33 | 1571, 1088, 32, 26 |
+| path-blur-wide.png | 终点 | End Point | 1070.0, 727.33, 12.67, 13.33 | 1605, 1091, 19, 20 |
+| path-blur-min.png | 起点 | Start Point | 1138.0, 727.33, 13.33, 13.33 | 1707, 1091, 20, 20 |
+| path-blur-min.png | 第一段 | First Segment | 1152.67, 732.67, 20.67, 2.67 | 1729, 1099, 31, 4 |
+| path-blur-min.png | 中点 | Midpoint | 1174.67, 730.0, 8.0, 8.0 | 1762, 1095, 12, 12 |
+| path-blur-min.png | 箭头 | Arrow | 1184.0, 725.33, 21.33, 17.33 | 1776, 1088, 32, 26 |
+| path-blur-min.png | 终点 | End Point | 1206.67, 727.33, 12.67, 13.33 | 1810, 1091, 19, 20 |
+| path-blur-end.png | 起点 | Start Point | 1138.67, 728.0, 12.67, 12.0 | 1708, 1092, 19, 18 |
+| path-blur-end.png | 第一段 | First Segment | 1152.67, 732.67, 20.67, 2.67 | 1729, 1099, 31, 4 |
+| path-blur-end.png | 中点 | Midpoint | 1174.67, 730.0, 8.0, 8.0 | 1762, 1095, 12, 12 |
+| path-blur-end.png | 箭头 | Arrow | 1184.0, 725.33, 21.33, 17.33 | 1776, 1088, 32, 26 |
+| path-blur-end.png | 终点 | End Point | 1206.67, 728.0, 12.67, 12.0 | 1810, 1092, 19, 18 |
+| path-blur-end.png | 已选终点实点 | Selected End Point Dot | 1211.33, 732.0, 3.33, 4.0 | 1817, 1098, 5, 6 |
+
+### 模糊工具开关
+
+每档均量到五行右侧的方框。仅当前工具勾选且展开。效果页有散景时，其勾选单独列出。开关矩形为 100% px。
+
+| 样本 | 项目 | 方框 | 状态 |
+| --- | --- | --- | --- |
+| path-blur.png | 旋转模糊 | 2532.0, 427.33, 13.33, 12.67 | 未勾选 |
+| path-blur.png | 路径模糊 | 2532.0, 193.33, 13.33, 13.33 | 勾选 |
+| path-blur.png | 倾斜偏移 | 2532.0, 166.67, 13.33, 12.67 | 未勾选 |
+| path-blur.png | 光圈模糊 | 2532.0, 139.33, 13.33, 12.67 | 未勾选 |
+| path-blur.png | 场景模糊 | 2532.0, 112.0, 13.33, 12.67 | 未勾选 |
+| path-blur-wide.png | 旋转模糊 | 2256.67, 427.33, 13.33, 12.67 | 未勾选 |
+| path-blur-wide.png | 路径模糊 | 2256.67, 193.33, 13.33, 13.33 | 勾选 |
+| path-blur-wide.png | 倾斜偏移 | 2256.67, 166.67, 13.33, 12.67 | 未勾选 |
+| path-blur-wide.png | 光圈模糊 | 2256.67, 139.33, 13.33, 12.67 | 未勾选 |
+| path-blur-wide.png | 场景模糊 | 2256.67, 112.0, 13.33, 12.67 | 未勾选 |
+| path-blur-min.png | 旋转模糊 | 2532.0, 427.33, 13.33, 12.67 | 未勾选 |
+| path-blur-min.png | 路径模糊 | 2532.0, 193.33, 13.33, 13.33 | 勾选 |
+| path-blur-min.png | 倾斜偏移 | 2532.0, 166.67, 13.33, 12.67 | 未勾选 |
+| path-blur-min.png | 光圈模糊 | 2532.0, 139.33, 13.33, 12.67 | 未勾选 |
+| path-blur-min.png | 场景模糊 | 2532.0, 112.0, 13.33, 12.67 | 未勾选 |
+
+### 数值、下拉框和开关
+
+保留首次读到每种值和启用状态的截图名。英文为对照译名。范围用例只适用于对应的启用条件。
+
+| 控件 | 英文对照 | 读数 | 启用 | 范围用例 | 样本 |
+| --- | --- | --- | --- | --- | --- |
+| 旋转模糊 | Spin Blur | 未勾选 | 是 | — | path-blur.png |
+| 终点速度 | End Point Speed | 空白 | 否 | PS-BLURGALLERYRANGE-030 | path-blur.png |
+| 锥度 | Taper | 0% | 是 | PS-BLURGALLERYRANGE-029 | path-blur.png |
+| 速度 | Speed | 50% | 是 | PS-BLURGALLERYRANGE-028 | path-blur.png |
+| 模糊类型 | Blur Type | 基本模糊 | 是 | — | path-blur.png |
+| 路径模糊 | Path Blur | 勾选 | 是 | — | path-blur.png |
+| 倾斜偏移 | Tilt-Shift | 未勾选 | 是 | — | path-blur.png |
+| 光圈模糊 | Iris Blur | 未勾选 | 是 | — | path-blur.png |
+| 场景模糊 | Field Blur | 未勾选 | 是 | — | path-blur.png |
+| 聚焦 | Focus | 空白 | 否 | — | path-blur.png |
+| 选区出血 | Selection Bleed | 0% | 是 | PS-BLURGALLERYRANGE-027 | path-blur.png |
+| 视图缩放 | View Zoom | 100% | 是 | — | path-blur.png |
+| 闪光灯闪光 | Strobe Flashes | 4 | 是 | PS-BLURGALLERYRANGE-032 | path-blur-motion.png |
+| 闪光灯强度 | Strobe Strength | 0% | 是 | PS-BLURGALLERYRANGE-031 | path-blur-motion.png |
+| 高光 | Highlights | 100% | 是 | PS-BLURGALLERYRANGE-037 | path-blur-noise.png |
+| 颜色 | Color | 0% | 是 | PS-BLURGALLERYRANGE-036 | path-blur-noise.png |
+| 粗糙度 | Roughness | 50% | 是 | PS-BLURGALLERYRANGE-035 | path-blur-noise.png |
+| 大小 | Size | 25% | 是 | PS-BLURGALLERYRANGE-034 | path-blur-noise.png |
+| 数量 | Amount | 0.00% | 是 | PS-BLURGALLERYRANGE-033 | path-blur-noise.png |
+| 杂色类型 | Noise Type | 颗粒 | 是 | — | path-blur-noise.png |
+| 终点速度 | End Point Speed | 51 像素 | 是 | PS-BLURGALLERYRANGE-030 | path-blur-end.png |
