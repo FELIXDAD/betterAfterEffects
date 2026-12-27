@@ -363,7 +363,7 @@ fn transitions_are_pulled() {
 }
 
 impl Bench {
-    fn take(&mut self, tool: Tool) {
+    fn take(&self, tool: Tool) {
         self.session.lock().tool = tool;
     }
 }
