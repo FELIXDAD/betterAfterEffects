@@ -985,7 +985,8 @@
       "shortcuts": [],
       "visible": false,
       "observations": [
-        "select-and-mask"
+        "select-and-mask",
+        "select-and-mask-limits"
       ],
       "en": "Properties",
       "enSource": "translation"

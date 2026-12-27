@@ -2,7 +2,7 @@
 
 Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图像素除以 1.5 换算到 100%。
 
-共 328 对记录、2073 条用例。319 对包含 layout 数组，共 1332 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
+共 329 对记录、2082 条用例。320 对包含 layout 数组，共 1341 张已量布局。面板清单 49 项，其中 8 项属服务或联网入口。其余 41 项中，37 项已有实测关联。关联数不表示操作已全部覆盖。
 
 顶层位置和取色见 [工作区](interaction/workspace.md)，此记录用 areas 存放矩形。
 
@@ -56,7 +56,7 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 | 画笔设置 | `static.brushstyler` | 可用 | [brush-profile](interaction/brush-profile.md)、[brush-settings](interaction/brush-settings.md) |
 | 画笔 | `static.brushpresets` | 可用 | [brushes](interaction/brushes.md) |
 | OpenColorIO | `static.ocio` | 隐藏 | 未测 |
-| 属性 | `static.smartbrush` | 未对应 | [select-and-mask](interaction/select-and-mask.md) |
+| 属性 | `static.smartbrush` | 未对应 | [select-and-mask](interaction/select-and-mask.md)、[select-and-mask-limits](interaction/select-and-mask-limits.md) |
 | 内容识别填充 | `static.patchmatch` | 未对应 | [content-aware-fill](interaction/content-aware-fill.md) |
 | 库 | `dynamic.swf.csxs.com.adobe.DesignLibraries.angular` | 可用 | 仅记入口 |
 | 上下文任务栏 | `contextual-task-bar` | 可用 | [contextual-task-bar](interaction/contextual-task-bar.md)、[transform-options](interaction/transform-options.md) |
@@ -341,6 +341,7 @@ Photoshop 27.3.1，Windows 11，简体中文，144 DPI。所有坐标以原图�
 | [缩放图层效果](interaction/scale-effects.md) | 2 | 1 | 0 | 0 | — |
 | [测量比例标记](interaction/scale-marker.md) | 2 | 1 | 0 | 0 | — |
 | [脚本事件管理器](interaction/script-events.md) | 2 | 1 | 0 | 0 | — |
+| [选择并遮住](interaction/select-and-mask-limits.md) | 9 | 9 | 0 | 0 | — |
 | [选择并遮住](interaction/select-and-mask.md) | 3 | 2 | 0 | 0 | — |
 | [可选颜色](interaction/selective-color.md) | 2 | 1 | 0 | 0 | — |
 | [阴影/高光](interaction/shadows-highlights.md) | 2 | 1 | 0 | 0 | — |

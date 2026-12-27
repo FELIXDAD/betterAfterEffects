@@ -5812,7 +5812,8 @@
       "group": null,
       "options": null,
       "observations": [
-        "select-and-mask"
+        "select-and-mask",
+        "select-and-mask-limits"
       ],
       "en": "Quick Selection Tool",
       "enSource": "translation"

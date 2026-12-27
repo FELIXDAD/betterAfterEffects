@@ -1,0 +1,850 @@
+{
+  "source": {
+    "application": "Photoshop",
+    "version": "27.3.1",
+    "platform": "Windows 11 Pro 26200",
+    "locale": "zh_CN",
+    "date": "2026-12-27"
+  },
+  "summary": "RGB 8 位，1280 × 900，普通像素层 A，有蓝色矩形，矩形选区 (120, 120) 至 (700, 460)。打开专用工作区，点可用数值框。原值逐个读回，最后点取消，不把结果应用到图层。下限、上限来自越界提示。JSON 的截图名分别对应提示和回车后的界面。英文为对照译名。\n\n笔尖大小初始为 13。这次按 Ctrl+A 后再键入 99999，失焦前读到 1399999。另一次 Home 后按 Shift+End，系统回报起止位置均为 2。两次均未观测到全选。其他数值框用系统消息 EM_SETSEL 选择全部输入内容，并由 EM_GETSEL 核对后再键入。不能用这些数据判断其他框按 Ctrl+A 的效果。",
+  "cases": [
+    {
+      "id": "PS-SELECTANDMASKLIMIT-001",
+      "covers": [
+        "ps:menu/select-1115",
+        "ps:panel/static.smartbrush",
+        "ps:tool/selectionLabSmartBrushTool"
+      ],
+      "start": "笔尖大小为 13",
+      "action": "单击输入框，按 Ctrl+A，输入 99999，按 Tab",
+      "result": "移焦前读数为 1399999。提示 1 至 5000，Enter 后为 5000。",
+      "field": "笔尖大小",
+      "en": "Brush Size",
+      "before": "13",
+      "echo": "1399999",
+      "after": "5000",
+      "screenshot": "range-select-and-mask-1-post.png",
+      "prompt": {
+        "screenshot": "range-select-and-mask-1.png",
+        "rangeText": [
+          "1",
+          "5000"
+        ]
+      },
+      "range": {
+        "minimum": 1.0,
+        "maximum": 5000.0,
+        "unit": null
+      }
+    },
+    {
+      "id": "PS-SELECTANDMASKLIMIT-002",
+      "covers": [
+        "ps:menu/select-1115",
+        "ps:panel/static.smartbrush"
+      ],
+      "start": "透明度为 20%",
+      "action": "单击输入框，通过系统编辑框消息全选并核对选区，输入 99999，按 Tab",
+      "result": "提示 0 至 100，Enter 后为 100%。",
+      "field": "透明度",
+      "en": "Transparency",
+      "before": "20%",
+      "echo": "99999",
+      "after": "100%",
+      "screenshot": "range-select-and-mask-2-post.png",
+      "prompt": {
+        "screenshot": "range-select-and-mask-2.png",
+        "rangeText": [
+          "0",
+          "100"
+        ]
+      },
+      "range": {
+        "minimum": 0.0,
+        "maximum": 100.0,
+        "unit": "%"
+      }
+    },
+    {
+      "id": "PS-SELECTANDMASKLIMIT-003",
+      "covers": [
+        "ps:menu/select-1115",
+        "ps:panel/static.smartbrush"
+      ],
+      "start": "半径为 0 像素",
+      "action": "单击输入框，通过系统编辑框消息全选并核对选区，输入 99999，按 Tab",
+      "result": "提示 0 至 250，Enter 后为 250 像素。",
+      "field": "半径",
+      "en": "Radius",
+      "before": "0 像素",
+      "echo": "99999",
+      "after": "250 像素",
+      "screenshot": "range-select-and-mask-3-post.png",
+      "prompt": {
+        "screenshot": "range-select-and-mask-3.png",
+        "rangeText": [
+          "0",
+          "250"
+        ]
+      },
+      "range": {
+        "minimum": 0.0,
+        "maximum": 250.0,
+        "unit": "px"
+      }
+    },
+    {
+      "id": "PS-SELECTANDMASKLIMIT-004",
+      "covers": [
+        "ps:menu/select-1115",
+        "ps:panel/static.smartbrush"
+      ],
+      "start": "平滑为 0",
+      "action": "单击输入框，通过系统编辑框消息全选并核对选区，输入 99999，按 Tab",
+      "result": "提示 0 至 100，Enter 后为 100。",
+      "field": "平滑",
+      "en": "Smooth",
+      "before": "0",
+      "echo": "99999",
+      "after": "100",
+      "screenshot": "range-select-and-mask-4-post.png",
+      "prompt": {
+        "screenshot": "range-select-and-mask-4.png",
+        "rangeText": [
+          "0",
+          "100"
+        ]
+      },
+      "range": {
+        "minimum": 0.0,
+        "maximum": 100.0,
+        "unit": null
+      }
+    },
+    {
+      "id": "PS-SELECTANDMASKLIMIT-005",
+      "covers": [
+        "ps:menu/select-1115",
+        "ps:panel/static.smartbrush"
+      ],
+      "start": "羽化为 0.0 像素",
+      "action": "单击输入框，通过系统编辑框消息全选并核对选区，输入 99999，按 Tab",
+      "result": "提示 0.0 至 1000.0，Enter 后为 1000.0 像素。",
+      "field": "羽化",
+      "en": "Feather",
+      "before": "0.0 像素",
+      "echo": "99999",
+      "after": "1000.0 像素",
+      "screenshot": "range-select-and-mask-5-post.png",
+      "prompt": {
+        "screenshot": "range-select-and-mask-5.png",
+        "rangeText": [
+          "0.0",
+          "1000.0"
+        ]
+      },
+      "range": {
+        "minimum": 0.0,
+        "maximum": 1000.0,
+        "unit": "px"
+      }
+    },
+    {
+      "id": "PS-SELECTANDMASKLIMIT-006",
+      "covers": [
+        "ps:menu/select-1115",
+        "ps:panel/static.smartbrush"
+      ],
+      "start": "对比度为 0%",
+      "action": "单击输入框，通过系统编辑框消息全选并核对选区，输入 99999，按 Tab",
+      "result": "提示 0 至 100，Enter 后为 100%。",
+      "field": "对比度",
+      "en": "Contrast",
+      "before": "0%",
+      "echo": "99999",
+      "after": "100%",
+      "screenshot": "range-select-and-mask-6-post.png",
+      "prompt": {
+        "screenshot": "range-select-and-mask-6.png",
+        "rangeText": [
+          "0",
+          "100"
+        ]
+      },
+      "range": {
+        "minimum": 0.0,
+        "maximum": 100.0,
+        "unit": "%"
+      }
+    },
+    {
+      "id": "PS-SELECTANDMASKLIMIT-007",
+      "covers": [
+        "ps:menu/select-1115",
+        "ps:panel/static.smartbrush"
+      ],
+      "start": "移动边缘为 0%",
+      "action": "单击输入框，通过系统编辑框消息全选并核对选区，输入 99999，按 Tab",
+      "result": "提示 -100 至 100，Enter 后为 +100%。",
+      "field": "移动边缘",
+      "en": "Shift Edge",
+      "before": "0%",
+      "echo": "99999",
+      "after": "+100%",
+      "screenshot": "range-select-and-mask-7-post.png",
+      "prompt": {
+        "screenshot": "range-select-and-mask-7.png",
+        "rangeText": [
+          "-100",
+          "100"
+        ]
+      },
+      "range": {
+        "minimum": -100.0,
+        "maximum": 100.0,
+        "unit": "%"
+      }
+    },
+    {
+      "id": "PS-SELECTANDMASKLIMIT-008",
+      "covers": [
+        "ps:menu/select-1115",
+        "ps:panel/static.smartbrush"
+      ],
+      "start": "展开输出设置并勾选净化颜色，数量为 100%",
+      "action": "单击输入框，通过系统编辑框消息全选并核对选区，输入 9999，按 Tab",
+      "result": "提示 0 至 100，Enter 后为 100%。",
+      "field": "数量",
+      "en": "Amount",
+      "before": "100%",
+      "echo": "9999",
+      "after": "100%",
+      "screenshot": "range-select-and-mask-output-8-post.png",
+      "prompt": {
+        "screenshot": "range-select-and-mask-output-8.png",
+        "rangeText": [
+          "0",
+          "100"
+        ]
+      },
+      "range": {
+        "minimum": 0.0,
+        "maximum": 100.0,
+        "unit": "%"
+      }
+    },
+    {
+      "id": "PS-SELECTANDMASKLIMIT-009",
+      "covers": [
+        "ps:menu/select-1115",
+        "ps:panel/static.smartbrush"
+      ],
+      "start": "输出设置展开，净化颜色未勾，数量为空且灰显，输出到选区",
+      "action": "单击屏幕物理位置 (3460, 1386) 的净化颜色",
+      "result": "数量启用并显示 100%，输出到变成新建带有图层蒙版的图层。两控件位置不变。",
+      "screenshot": "select-mask-clean.png"
+    }
+  ],
+  "layout": [
+    {
+      "sizePx": [
+        523,
+        191
+      ],
+      "size": [
+        348.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            266.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            136.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "case": "PS-SELECTANDMASKLIMIT-001",
+      "screenshot": "range-select-and-mask-1.png"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "case": "PS-SELECTANDMASKLIMIT-002",
+      "screenshot": "range-select-and-mask-2.png"
+    },
+    {
+      "sizePx": [
+        506,
+        191
+      ],
+      "size": [
+        337.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            256.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            130.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#AEAEAE",
+        "#2D2D2D",
+        "#B9B9B9",
+        "#F4F4F4"
+      ],
+      "case": "PS-SELECTANDMASKLIMIT-003",
+      "screenshot": "range-select-and-mask-3.png"
+    },
+    {
+      "sizePx": [
+        512,
+        191
+      ],
+      "size": [
+        341.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            260.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            132.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#FCFCFC",
+        "#F1F1F1",
+        "#B6B6B6"
+      ],
+      "case": "PS-SELECTANDMASKLIMIT-004",
+      "screenshot": "range-select-and-mask-4.png"
+    },
+    {
+      "sizePx": [
+        532,
+        191
+      ],
+      "size": [
+        354.67,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            272.67,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            139.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#181818",
+        "#BFBFBF",
+        "#4C4C4C",
+        "#B9B9B9"
+      ],
+      "case": "PS-SELECTANDMASKLIMIT-005",
+      "screenshot": "range-select-and-mask-5.png"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "case": "PS-SELECTANDMASKLIMIT-006",
+      "screenshot": "range-select-and-mask-6.png"
+    },
+    {
+      "sizePx": [
+        539,
+        191
+      ],
+      "size": [
+        359.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            278.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            141.33,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#B6B6B6",
+        "#B9B9B9",
+        "#B5B5B5"
+      ],
+      "case": "PS-SELECTANDMASKLIMIT-007",
+      "screenshot": "range-select-and-mask-7.png"
+    },
+    {
+      "sizePx": [
+        548,
+        191
+      ],
+      "size": [
+        365.33,
+        127.33
+      ],
+      "controls": [
+        {
+          "kind": "Static",
+          "label": "警告图标",
+          "rect": [
+            17.33,
+            40.0,
+            32.0,
+            32.0
+          ],
+          "enabled": true
+        },
+        {
+          "kind": "Static",
+          "label": "范围说明",
+          "rect": [
+            64.0,
+            40.0,
+            284.0,
+            30.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        },
+        {
+          "kind": "Button",
+          "label": "确定",
+          "rect": [
+            144.0,
+            88.0,
+            84.0,
+            22.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -18,
+            "px": 12.0
+          }
+        }
+      ],
+      "frequentColors": [
+        "#FFFFFF",
+        "#F3F3F3",
+        "#FDFDFD",
+        "#3C3C3C",
+        "#F2F2F2",
+        "#B6B6B6",
+        "#B9B9B9"
+      ],
+      "case": "PS-SELECTANDMASKLIMIT-008",
+      "screenshot": "range-select-and-mask-output-8.png"
+    },
+    {
+      "case": "PS-SELECTANDMASKLIMIT-009",
+      "screenshot": "select-mask-clean.png",
+      "sizePx": [
+        3840,
+        2088
+      ],
+      "size": [
+        2560.0,
+        1392.0
+      ],
+      "controls": [
+        {
+          "kind": "Edit",
+          "label": "数量",
+          "rect": [
+            2458.0,
+            948.0,
+            54.0,
+            14.0
+          ],
+          "enabled": true,
+          "font": {
+            "face": "Tahoma",
+            "lfHeight": -16,
+            "px": 10.67
+          },
+          "display": "100%"
+        },
+        {
+          "kind": "ComboBox",
+          "label": "输出到",
+          "rect": [
+            2344.67,
+            994.0,
+            164.67,
+            21.33
+          ],
+          "enabled": true,
+          "display": "新建带有图层蒙版的图层"
+        }
+      ],
+      "ink": [
+        {
+          "label": "净化颜色勾选框",
+          "rect": [
+            2300.67,
+            918.67,
+            11.33,
+            11.33
+          ]
+        },
+        {
+          "label": "净化颜色文本",
+          "rect": [
+            2319.33,
+            918.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "label": "数量滑轨与手柄",
+          "rect": [
+            2313.33,
+            970.0,
+            206.67,
+            10.0
+          ]
+        }
+      ]
+    }
+  ]
+}
