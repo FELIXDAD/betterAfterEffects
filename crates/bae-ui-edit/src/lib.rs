@@ -21,6 +21,7 @@ mod monitor;
 mod pictures;
 mod play;
 mod project;
+mod properties;
 mod session;
 mod still;
 #[cfg(test)]
@@ -228,6 +229,13 @@ impl AppModule for EditUiModule {
                 captions::TEXT => PanelKind::new(*title, move |_| {
                     let side = text::Text::new(session.clone());
                     let window = windows::table(captions::TEXT);
+                    Box::new(bae_ui_panels::table::TablePanel::new(window, side))
+                })
+                .edits_project(),
+                // Covers in part: `pr:PR-GFX-004`, `pr:panel/properties`: of captions only
+                properties::PANEL => PanelKind::new(*title, move |_| {
+                    let side = properties::Properties::new(session.clone());
+                    let window = windows::table(properties::PANEL);
                     Box::new(bae_ui_panels::table::TablePanel::new(window, side))
                 })
                 .edits_project(),

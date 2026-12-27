@@ -255,3 +255,111 @@ fn many_captions() {
         1
     );
 }
+
+/// The Properties panel says how the captions look that are selected, and changes them.
+#[test]
+fn how_captions_look_is_in_properties() {
+    use bae_edit::captions::Look;
+    use bae_ui_panels::table::{Is, Side, Step};
+
+    use crate::properties::{PANEL, Properties};
+
+    let mut b = Bench::new();
+    b.plain();
+    file(&mut b);
+    b.captions();
+    let mut panel = Properties::new(b.session.clone());
+    let window = windows::table(PANEL);
+    let part = |id: &str| window.part(id).unwrap_or_else(|| panic!("{id}"));
+    let mut tell = |b: &mut Bench, id: &str, value: Option<Said>| -> Is {
+        let mut requests = PanelRequests::default();
+        let mut cx = PanelContext::new(
+            &b.id,
+            "Properties",
+            &b.stage,
+            &b.author,
+            &b.resources,
+            &mut requests,
+        );
+        match value {
+            Some(value) => panel.set(&mut cx, part(id), value, Step::Done),
+            None if id == "to_track" => panel.press(&mut cx, part(id)),
+            None => {}
+        }
+        let is = panel.is(&cx, part(id));
+        b.apply(requests);
+        is
+    };
+    let clips = |b: &Bench| -> Vec<PrimPath> {
+        let t = b.timeline();
+        let own = captions::tracks(&t).flat_map(|t| t.clips());
+        own.map(|c| c.path.clone()).collect()
+    };
+    let number = |n: f64| Is::Now(Said::Number(n));
+    // Nothing is selected: it is what it was, only to be seen.
+    assert_eq!(tell(&mut b, "caption", None), Is::NotDone);
+    let all = clips(&b);
+    b.session.lock().select(&all[0], false, true);
+    assert_eq!(tell(&mut b, "size", None), number(48.0));
+    assert_eq!(tell(&mut b, "stroke", None), Is::Now(Said::On(false)));
+    assert_eq!(tell(&mut b, "shadow_distance", None), number(3.0));
+    assert_eq!(tell(&mut b, "kerning", None), Is::NotDone);
+
+    tell(&mut b, "size", Some(Said::Number(60.0)));
+    tell(&mut b, "stroke", Some(Said::On(true)));
+    tell(&mut b, "align", Some(Said::Text("left".into())));
+    tell(&mut b, "vertical", Some(Said::Text("top".into())));
+    tell(&mut b, "offset_y", Some(Said::Number(12.0)));
+    let look = |b: &Bench, i: usize| Look::of(&b.stage, &all[i], &b.timeline().sequence);
+    let own = look(&b, 0);
+    assert_eq!(own.text.style.font_size, 60.0);
+    assert_eq!(own.text.style.stroke_width, 4.0);
+    assert!(own.text.style.stroke_color.is_some());
+    assert_eq!((own.area.as_str(), own.offset), ("top_left", [0.0, 12.0]));
+    assert_eq!(look(&b, 1).text.style.font_size, 48.0);
+    // Two that look otherwise; what is set is set for both.
+    b.session.lock().select(&all[1], true, true);
+    assert_eq!(tell(&mut b, "size", None), Is::Mixed);
+    assert_eq!(tell(&mut b, "tracking", None), number(0.0));
+    tell(&mut b, "tracking", Some(Said::Number(55.0)));
+    assert_eq!(look(&b, 0).text.style.tracking, 55.0);
+    assert_eq!(look(&b, 1).text.style.tracking, 55.0);
+    assert_eq!(look(&b, 1).text.style.font_size, 48.0);
+    // All of the track as the first one.
+    let wanted = look(&b, 0);
+    tell(&mut b, "to_track", None);
+    for i in 0..3 {
+        assert_eq!(look(&b, i), wanted, "{i}");
+    }
+
+    // It can be drawn, with what it says and which one it is.
+    b.session.lock().select(&all[2], false, true);
+    let input = egui::RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(420.0, 900.0))),
+        ..Default::default()
+    };
+    let mut requests = PanelRequests::default();
+    let ctx = b.ctx.clone();
+    let mut output = ctx.run_ui(input, |ui| {
+        let mut cx = PanelContext::new(
+            &b.id,
+            "Properties",
+            &b.stage,
+            &b.author,
+            &b.resources,
+            &mut requests,
+        );
+        egui::CentralPanel::default().show(ui, |ui| {
+            bae_ui_panels::table::show(ui, &mut cx, window, &mut panel);
+        });
+    });
+    output.textures_delta.clear();
+    let mut said = Vec::new();
+    for shape in &output.shapes {
+        words(&shape.shape, &mut said);
+    }
+    for word in ["C1: Subtitle", "3/3", "and one more"] {
+        assert!(said.iter().any(|w| w == word), "{word}: {said:?}");
+    }
+    assert!(said.iter().all(|w| w != "Crop"), "{said:?}");
+}

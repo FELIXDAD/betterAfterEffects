@@ -27,7 +27,7 @@ use crate::session::SharedEdit;
 use crate::still;
 
 // Covers in part: `pr:panel/audio-clip-effect-editor`, `pr:panel/audio-track-effect-editor`, `pr:panel/search`: only to be seen
-// Covers in part: `pr:panel/properties`, `pr:panel/metadata`, `pr:panel/lumetri-scopes`: only to be seen
+// Covers in part: `pr:panel/metadata`, `pr:panel/lumetri-scopes`: only to be seen
 // Covers in part: `pr:panel/lumetri-color`, `pr:panel/events`, `pr:panel/graphics-templates`: only to be seen
 // Covers in part: `pr:panel/essential-sound`, `pr:panel/media-browser`: only to be seen
 // Covers in part: `pr:panel/progress`: only to be seen

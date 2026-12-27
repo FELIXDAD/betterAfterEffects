@@ -800,7 +800,8 @@ impl TimelinePanel {
             && let Some(h) = &hit
             && t.tracks[h.track].info.kind == TrackKind::Caption
         {
-            let params = json!({"what": "write", "clip": h.clip});
+            // (PR-TEXT-112.)
+            let params = json!({ "what": "properties" });
             actions::later(ui.ctx(), captions::CAPTION, params);
         }
         // The line of a clip, where its ends are not: with the pen all of it, with the pointer its

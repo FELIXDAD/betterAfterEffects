@@ -33,14 +33,17 @@ panel pr.text "Text" "文本"
       item spelling_settings "Spelling Settings..." "拼写设置..." opens=pr.spelling_settings
 
 # What it has depends on what is selected: a clip, a graphic, a layer of one, a caption.
+# (`caption` is what a selected caption says; while there is one the rows are its own.)
 panel pr.properties "Properties" "属性"
-  list layers "Layers" "图层" high=80
+  own caption "Caption" "字幕" high=88
+  list layers "Layers" "图层" high=80 shown=!caption
     - shown "Visible" "可见" wide=28 icon=Eye bare
     - name "Name" "名称" bare
   fold "Text" "文本"
-    choice font "Font" "字体" bare wide=300
+    own caption_font "Font" "字体" high=52 shown=caption
+    choice font "Font" "字体" bare wide=300 shown=!caption
       - lucida "Lucida Console"
-    choice style "Font Style" "字形" bare wide=244
+    choice style "Font Style" "字形" bare wide=244 shown=!caption
       - regular "Regular"
     number size "Font Size" "字体大小" 1..1000 is=100 slider bare
     row
@@ -100,55 +103,62 @@ panel pr.properties "Properties" "属性"
     check invert_mask "Invert" "反转" deep=1 when=mask
     button graphics_settings "Graphics Properties" "图形属性" icon=Settings
   fold "Align and Transform" "对齐并变换"
-    row
+    row "Zone" "区域" shown=caption
+      own area "Zone" "区域" high=42
+    row "Offset" "偏移" shown=caption
+      number offset_x "X" -30000..30000 decimals=1
+      number offset_y "Y" -30000..30000 decimals=1
+    row shown=!caption
       button align_left "Align Left" "左对齐" icon=AlignLeft
       button align_center "Align Center Horizontally" "水平居中对齐" icon=AlignCenter
       button align_right "Align Right" "右对齐" icon=AlignRight
       button align_top "Align Top" "顶对齐" icon=AlignTop
       button align_middle "Align Center Vertically" "垂直居中对齐" icon=AlignMiddle
       button align_bottom "Align Bottom" "底对齐" icon=AlignBottom
-    row
+    row shown=!caption
       button fill_frame "Fill" "填充"
       button fit_frame "Fit" "适合"
-    row "Position" "位置"
+    row "Position" "位置" shown=!caption
       number x "X" -30000..30000 decimals=1 is=480
       number y "Y" -30000..30000 decimals=1 is=270
-    row "Anchor Point" "锚点"
+    row "Anchor Point" "锚点" shown=!caption
       number anchor_x "X" -30000..30000 decimals=1 is=480
       number anchor_y "Y" -30000..30000 decimals=1 is=270
-    row "Scale" "比例"
+    row "Scale" "比例" shown=!caption
       number scale "Scale" "比例" 0..10000 in=percent decimals=1 is=100 bare
       toggle uniform "Uniform Scale" "等比缩放" icon=Link is=on
       number scale_width "Width" "宽度" 0..10000 in=percent decimals=1 is=100 bare when=!uniform
-    number rotation "Rotation" "旋转" -36000..36000 in=angle decimals=1
-    number opacity "Opacity" "不透明度" 0..100 in=percent decimals=1 is=100
-  fold "Crop" "裁剪"
+    number rotation "Rotation" "旋转" -36000..36000 in=angle decimals=1 shown=!caption
+    number opacity "Opacity" "不透明度" 0..100 in=percent decimals=1 is=100 shown=!caption
+  button to_track "Apply to Whole Track" "应用到整条轨道" shown=caption
+  fold "Crop" "裁剪" shown=!caption
     number crop_left "Left" "左侧" 0..100 in=percent decimals=1
     number crop_top "Top" "顶部" 0..100 in=percent decimals=1
     number crop_right "Right" "右侧" 0..100 in=percent decimals=1
     number crop_bottom "Bottom" "底部" 0..100 in=percent decimals=1
-  fold "Audio" "音频"
+  fold "Audio" "音频" shown=!caption
     number volume "Volume" "音量" -96..15 decimals=1 slider
     check mute "Mute" "静音"
-  fold "Linked Style" "链接样式"
+  fold "Linked Style" "链接样式" shown=!caption
     row
       choice linked_style "Linked Style" "链接样式" bare wide=240
         - none "None" "无"
       button new_style "Create Style..." "创建样式..." icon=Add
-  fold "Responsive Design - Position" "响应式设计 – 位置" closed
+  fold "Responsive Design - Position" "响应式设计 – 位置" closed shown=!caption
     choice pin_to "Pin To:" "固定到:" wide=250
       - frame "Video Frame" "视频帧"
     own pins "Pinned edges" "固定的边" high=51
-  fold "Responsive Design - Time" "响应式设计 – 时间" closed
+  fold "Responsive Design - Time" "响应式设计 – 时间" closed shown=!caption
     text intro "Intro Duration:" "开场持续时间:" is=00:00:00:00 wide=96
     text outro "Outro Duration:" "结尾持续时间:" is=00:00:00:00 wide=96
     check roll "Roll" "滚动"
-  button speed "Adjust Speed..." "调整速度..."
+  button speed "Adjust Speed..." "调整速度..." shown=!caption
   menu more "More" "更多"
-    item open_text "Open Text Panel" "打开“文本”面板" opens=pr.text
-    item open_controls "Open Advanced Effect Controls" "打开高级效果控件" opens=panel:edit_effect_controls
-    line
-    item browse_templates "Browse Graphics Templates" "浏览图形模板" opens=pr.graphics_templates
+    item edit_caption "Add or Edit Captions" "添加或编辑字幕" shown=caption
+    item open_text "Open Text Panel" "打开“文本”面板" opens=pr.text shown=!caption
+    item open_controls "Open Advanced Effect Controls" "打开高级效果控件" opens=panel:edit_effect_controls shown=!caption
+    line shown=!caption
+    item browse_templates "Browse Graphics Templates" "浏览图形模板" opens=pr.graphics_templates shown=!caption
 
 panel pr.graphics_templates "Graphics Templates" "图形模板"
   choice source "Source" "来源" bare wide=275

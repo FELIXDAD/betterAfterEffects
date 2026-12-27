@@ -13,6 +13,7 @@ use bae_ui::{PanelContext, tr};
 use serde_json::{Value, json};
 
 use crate::export::{file_name, usual_folder};
+use crate::properties::PANEL as PROPERTIES;
 use crate::session::{EditSession, SharedEdit};
 use crate::timecode::timecode;
 
@@ -83,6 +84,7 @@ pub(crate) fn run(shared: &SharedEdit, cx: &mut PanelContext<'_>, params: &Value
     let track = active(&session, &t);
     match what {
         "panel" => cx.open_panel(TEXT),
+        "properties" => cx.open_panel(PROPERTIES),
         "write" => {
             let clip = word("clip").and_then(|c| PrimPath::new(c).ok());
             if let Some(clip) = clip.filter(|c| t.clip(c).is_some()) {

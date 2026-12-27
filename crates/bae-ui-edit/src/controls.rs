@@ -77,7 +77,12 @@ fn shown(session: &EditSession) -> Option<[Option<Clip>; 2]> {
     let mut out = [None, None];
     for path in &session.selected {
         let (track, clip) = t.clip(path)?;
-        let half = usize::from(t.tracks[track].info.kind == TrackKind::Audio);
+        let half = match t.tracks[track].info.kind {
+            TrackKind::Audio => 1,
+            // (What a caption has is in Properties.)
+            TrackKind::Caption => continue,
+            _ => 0,
+        };
         if out[half].replace(clip.clone()).is_some() {
             return None;
         }
