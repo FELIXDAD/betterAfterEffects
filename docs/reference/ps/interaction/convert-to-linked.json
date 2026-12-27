@@ -68,7 +68,8 @@
             829.33,
             46.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Address Bar"
         },
         {
           "kind": "UpBand",
@@ -79,7 +80,8 @@
             36.67,
             36.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Up One Level"
         },
         {
           "kind": "TravelBand",
@@ -90,7 +92,8 @@
             101.33,
             34.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Back and Forward"
         },
         {
           "kind": "Search Box",
@@ -101,7 +104,8 @@
             204.0,
             36.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Search Box"
         },
         {
           "kind": "SysTreeView32",
@@ -112,7 +116,8 @@
             154.0,
             580.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Navigation Tree"
         },
         {
           "kind": "SHELLDLL_DefView",
@@ -123,7 +128,8 @@
             1025.33,
             580.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "File List"
         },
         {
           "kind": "ScrollBar",
@@ -134,7 +140,8 @@
             17.33,
             580.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Scroll Bar or Resize Handle"
         },
         {
           "kind": "ComboBox",
@@ -145,7 +152,8 @@
             1054.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "File Name"
         },
         {
           "kind": "Edit",
@@ -161,7 +169,8 @@
             "face": "Microsoft YaHei UI",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "File Name Text"
         },
         {
           "kind": "ComboBox",
@@ -172,7 +181,8 @@
             1054.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Save as Type"
         },
         {
           "kind": "Button",
@@ -188,7 +198,15 @@
             "face": "Microsoft YaHei UI",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Save",
+          "textRect": [
+            1011.33,
+            820.67,
+            38.0,
+            12.0
+          ],
+          "fill": "#333333"
         },
         {
           "kind": "Button",
@@ -204,7 +222,15 @@
             "face": "Microsoft YaHei UI",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel",
+          "textRect": [
+            1118.67,
+            820.67,
+            23.33,
+            11.33
+          ],
+          "fill": "#333333"
         },
         {
           "kind": "ToolbarWindow32",
@@ -215,7 +241,8 @@
             86.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Folder Pane Toggle"
         },
         {
           "kind": "ScrollBar",
@@ -226,7 +253,8 @@
             17.33,
             17.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Scroll Bar or Resize Handle"
         }
       ],
       "screenshot": "convert-to-linked.png",
@@ -238,7 +266,16 @@
         "#337FC1",
         "#E5E5E5",
         "#8B8B8B"
-      ]
+      ],
+      "buttonLayout": {
+        "accept": "保存",
+        "buttonGap": 12.0,
+        "cancelRightInset": 25.33,
+        "cancelBottomInset": 24.67,
+        "nameTypeGapPx": 3,
+        "nameTypeAxis": "vertical",
+        "showFileList": true
+      }
     },
     {
       "sizePx": [
@@ -259,7 +296,8 @@
             1082.67,
             46.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Address Bar"
         },
         {
           "kind": "UpBand",
@@ -270,7 +308,8 @@
             36.67,
             36.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Up One Level"
         },
         {
           "kind": "TravelBand",
@@ -281,7 +320,8 @@
             101.33,
             34.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Back and Forward"
         },
         {
           "kind": "Search Box",
@@ -292,7 +332,8 @@
             204.0,
             36.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Search Box"
         },
         {
           "kind": "SysTreeView32",
@@ -303,7 +344,8 @@
             154.0,
             726.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Navigation Tree"
         },
         {
           "kind": "SHELLDLL_DefView",
@@ -314,7 +356,8 @@
             1278.67,
             726.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "File List"
         },
         {
           "kind": "ScrollBar",
@@ -325,7 +368,8 @@
             17.33,
             726.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Scroll Bar or Resize Handle"
         },
         {
           "kind": "ComboBox",
@@ -336,7 +380,8 @@
             1308.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "File Name"
         },
         {
           "kind": "Edit",
@@ -352,7 +397,8 @@
             "face": "Microsoft YaHei UI",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "File Name Text"
         },
         {
           "kind": "ComboBox",
@@ -363,7 +409,8 @@
             1308.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Save as Type"
         },
         {
           "kind": "Button",
@@ -379,7 +426,15 @@
             "face": "Microsoft YaHei UI",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Save",
+          "textRect": [
+            1264.67,
+            967.33,
+            38.0,
+            12.0
+          ],
+          "fill": "#333333"
         },
         {
           "kind": "Button",
@@ -395,7 +450,15 @@
             "face": "Microsoft YaHei UI",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel",
+          "textRect": [
+            1372.0,
+            967.33,
+            23.33,
+            11.33
+          ],
+          "fill": "#333333"
         },
         {
           "kind": "ToolbarWindow32",
@@ -406,7 +469,8 @@
             86.67,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Folder Pane Toggle"
         },
         {
           "kind": "ScrollBar",
@@ -417,7 +481,8 @@
             17.33,
             17.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Scroll Bar or Resize Handle"
         }
       ],
       "screenshot": "convert-to-linked-wide.png",
@@ -429,7 +494,16 @@
         "#337FC1",
         "#E5E5E5",
         "#8B8B8B"
-      ]
+      ],
+      "buttonLayout": {
+        "accept": "保存",
+        "buttonGap": 12.0,
+        "cancelRightInset": 25.33,
+        "cancelBottomInset": 24.67,
+        "nameTypeGapPx": 3,
+        "nameTypeAxis": "vertical",
+        "showFileList": true
+      }
     },
     {
       "sizePx": [
@@ -450,7 +524,8 @@
             254.67,
             46.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Address Bar"
         },
         {
           "kind": "UpBand",
@@ -461,7 +536,8 @@
             36.67,
             36.67
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Up One Level"
         },
         {
           "kind": "TravelBand",
@@ -472,7 +548,8 @@
             101.33,
             34.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Back and Forward"
         },
         {
           "kind": "Search Box",
@@ -483,7 +560,8 @@
             204.0,
             36.0
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Search Box"
         },
         {
           "kind": "ComboBox",
@@ -494,7 +572,8 @@
             480.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "File Name"
         },
         {
           "kind": "Edit",
@@ -510,7 +589,8 @@
             "face": "Microsoft YaHei UI",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "File Name Text"
         },
         {
           "kind": "ComboBox",
@@ -521,7 +601,8 @@
             480.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Save as Type"
         },
         {
           "kind": "Button",
@@ -537,7 +618,15 @@
             "face": "Microsoft YaHei UI",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Save",
+          "textRect": [
+            436.67,
+            152.67,
+            38.0,
+            12.0
+          ],
+          "fill": "#333333"
         },
         {
           "kind": "Button",
@@ -553,7 +642,15 @@
             "face": "Microsoft YaHei UI",
             "lfHeight": -18,
             "px": 12.0
-          }
+          },
+          "en": "Cancel",
+          "textRect": [
+            544.0,
+            152.67,
+            23.33,
+            11.33
+          ],
+          "fill": "#333333"
         },
         {
           "kind": "ToolbarWindow32",
@@ -564,7 +661,8 @@
             102.0,
             21.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Folder Pane Toggle"
         },
         {
           "kind": "ScrollBar",
@@ -575,7 +673,8 @@
             17.33,
             17.33
           ],
-          "enabled": true
+          "enabled": true,
+          "en": "Scroll Bar or Resize Handle"
         }
       ],
       "screenshot": "convert-to-linked-min.png",
@@ -587,7 +686,16 @@
         "#9B9B9B",
         "#0078D4",
         "#535353"
-      ]
+      ],
+      "buttonLayout": {
+        "accept": "保存",
+        "buttonGap": 12.0,
+        "cancelRightInset": 25.33,
+        "cancelBottomInset": 24.67,
+        "nameTypeGapPx": -9,
+        "nameTypeAxis": "vertical",
+        "showFileList": false
+      }
     }
   ]
 }
