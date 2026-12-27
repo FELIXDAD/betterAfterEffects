@@ -212,7 +212,14 @@
           ],
           "label": "全文档",
           "en": "Full Document",
-          "selected": true
+          "selected": true,
+          "background": "#0078D4",
+          "highlightRect": [
+            0.67,
+            0.67,
+            95.33,
+            16.0
+          ]
         },
         {
           "kind": "ListItem",
@@ -224,7 +231,8 @@
           ],
           "label": "合并的图层",
           "en": "Merged Layers",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         },
         {
           "kind": "ListItem",
@@ -236,7 +244,8 @@
           ],
           "label": "当前图层",
           "en": "Current Layer",
-          "selected": false
+          "selected": false,
+          "background": "#FFFFFF"
         }
       ],
       "ink": [
