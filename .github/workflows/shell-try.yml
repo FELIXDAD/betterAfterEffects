@@ -1,0 +1,45 @@
+name: shell try
+on:
+  push:
+    branches: ['tmp/shell-*']
+concurrency:
+  group: shell-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  RUST_BACKTRACE: 1
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  BAE_GPU_VALIDATION: '0'
+jobs:
+  try:
+    name: windows
+    runs-on: windows-latest
+    timeout-minutes: 200
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: x86_64-pc-windows-msvc-build
+          save-if: false
+      - if: always()
+        run: |
+          cargo check --locked --workspace --all-targets --keep-going
+      - if: always()
+        run: |
+          cargo test --no-fail-fast -p bae-aex --lib -- dialog
+      - if: always()
+        run: |
+          cargo test --no-fail-fast -p bae-ui-motion --lib -- craft effects::tests
+      - if: always()
+        run: |
+          cargo test --no-fail-fast -p bae-shell --lib -- aex_dialog plugin layout
+      - if: always()
+        run: |
+          cargo clippy -p bae-aex -p bae-effects -p bae-ui -p bae-ui-motion -p bae-shell --all-targets --no-deps -- -D warnings
