@@ -145,6 +145,7 @@
       ],
       "visible": false,
       "observations": [
+        "style-group-new",
         "styles"
       ],
       "en": "Styles",
