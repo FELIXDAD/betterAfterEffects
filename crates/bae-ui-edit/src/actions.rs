@@ -68,6 +68,7 @@ const MATCH_FRAME: &str = "edit.match_frame";
 pub(crate) const NEW_BIN: &str = "edit.new_bin";
 const LINKED: &str = "edit.linked";
 const MARKERS_ALONG: &str = "edit.markers_along";
+const FOLLOW: &str = "edit.follow";
 const SELECT_LABEL: &str = "edit.select_label_group";
 const SELECT_MATCHING: &str = "edit.select_matching";
 pub(crate) const CLIP_SET: &str = "edit.clip_set";
@@ -526,6 +527,10 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
         }
         LINKED => session.linked = !session.linked,
         MARKERS_ALONG => session.markers_along = !session.markers_along,
+        FOLLOW => {
+            session.follows = !session.follows;
+            session.follow();
+        }
         CLIP_SET | REVEAL if chosen.is_empty() => cx.notice("No clip is selected."),
         CLIP_SET => {
             let value = json!(set_to(params));

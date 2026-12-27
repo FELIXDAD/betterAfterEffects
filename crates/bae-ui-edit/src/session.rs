@@ -331,6 +331,10 @@ pub struct EditSession {
     pub linked: bool,
     /// Where something ripples the markers of the sequence go along (Ripple Sequence Markers).
     pub markers_along: bool,
+    /// What is under the playhead is selected (Selection Follows Playhead); and where that was
+    /// looked at last.
+    pub follows: bool,
+    followed: Option<(PrimPath, Time)>,
     pub shows: Shows,
     /// The default transition of pictures and that of sounds, and how long one is.
     pub(crate) fades: [String; 2],
@@ -381,6 +385,8 @@ impl Default for EditSession {
             snap: true,
             linked: true,
             markers_along: true,
+            follows: false,
+            followed: None,
             shows: Shows::default(),
             fades: PREMIERE.fades.map(str::to_owned),
             fade_long: Time::from_seconds(1.0),
@@ -760,6 +766,7 @@ impl EditSession {
             "edit.linked" => self.linked,
             "edit.markers_along" => self.markers_along,
             "edit.loop" => self.repeat,
+            "edit.follow" => self.follows,
             _ => return None,
         })
     }
@@ -859,6 +866,33 @@ impl EditSession {
         });
         let all = all.filter(|(track, _)| !t.tracks[*track].info.locked);
         all.map(|(_, c)| c.path.clone()).collect()
+    }
+
+    /// Selection Follows Playhead: once the playhead is somewhere else, what is under it is
+    /// selected; where there is nothing the selection stays. (While it plays it waits: that was not
+    /// measured. PR-TIMELINE-252 to 264.)
+    pub(crate) fn follow(&mut self) {
+        if !self.follows {
+            self.followed = None;
+            return;
+        }
+        let Some(sequence) = self.active.clone().filter(|_| self.plays().is_none()) else {
+            return;
+        };
+        let now = Some((sequence, self.playhead()));
+        if self.followed == now {
+            return;
+        }
+        self.followed = now;
+        let at = self.playhead();
+        let here = self.aimed(false).into_iter().flatten();
+        let here = here.filter(|(_, c)| c.place.contains(at));
+        let here: Vec<_> = here.map(|(_, c)| c.path.clone()).collect();
+        let all: HashSet<_> = here.iter().flat_map(|c| self.with_all(c, false)).collect();
+        if !all.is_empty() {
+            self.pick_fade(None);
+            (self.key, self.points, self.selected) = (None, None, all);
+        }
     }
 
     /// Selects a clip with what goes along with it, or takes it out again (`more`: the

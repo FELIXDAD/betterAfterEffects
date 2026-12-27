@@ -248,6 +248,7 @@ impl Panel for TimelinePanel {
         let mut session = shared.lock();
         session.tick(cx.stage, cx.resources, ui.ctx());
         self.files_came(cx, &session);
+        session.follow();
         let whole = ui.available_rect_before_wrap();
         ui.painter().rect_filled(whole, 0.0, colors::PANEL);
         let Some(t) = session.timeline().cloned() else {
