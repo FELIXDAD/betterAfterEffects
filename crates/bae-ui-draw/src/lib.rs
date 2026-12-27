@@ -18,6 +18,7 @@ mod state;
 #[cfg(test)]
 mod testing;
 mod tools;
+mod type_panels;
 mod windows;
 
 use std::sync::Arc;
@@ -47,6 +48,11 @@ impl AppModule for DrawUiModule {
         app.add_module(bae_draw::DrawModule);
         i18n::register();
         register_opening(app);
+        // (The first text and the menu of fonts do not wait for them.)
+        let read = std::thread::Builder::new().name("bae-draw-fonts".into());
+        if let Err(error) = read.spawn(bae_ui_panels::fonts::read) {
+            tracing::warn!(%error, "the fonts are not read");
+        }
         let state = state::SharedDraw::default();
         let craft = Arc::new(craft::DrawCraft::new(state.clone()));
         if let Err(error) = app.register_arc::<dyn bae_ui::Craft>(WORKSPACE, craft) {

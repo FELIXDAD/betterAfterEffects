@@ -1,0 +1,28 @@
+[package]
+name = "bae-ui-photo"
+description = "BPS's workspace: canvas, tools and panels for photo documents"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+bae-app.workspace = true
+bae-blocks.workspace = true
+bae-model.workspace = true
+bae-photo.workspace = true
+bae-ui.workspace = true
+bae-ui-panels.workspace = true
+bae-vector.workspace = true
+egui.workspace = true
+parking_lot.workspace = true
+serde_json.workspace = true
+
+[build-dependencies]
+# build.rs packs the tables of the windows into $OUT_DIR/windows.bin.
+flate2.workspace = true
+
+[lints]
+workspace = true

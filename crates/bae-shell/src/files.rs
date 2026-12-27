@@ -1214,7 +1214,7 @@ fn is_foreign_folder(path: &Path) -> bool {
         && std::fs::read_dir(path).is_ok_and(|mut d| d.next().is_some())
 }
 
-/// `MyFilm` → `MyFilm.bae` (in BAI `.bai`, in BPR `.bpr`); names that have one of our
+/// `MyFilm` → `MyFilm.bae` (in BAI `.bai`, in BPR `.bpr`, in BPS `.bps`); names that have one of our
 /// extensions are kept (the extension
 /// lower-cased: the model recognizes exactly `.baez`).
 fn with_project_extension(path: PathBuf) -> PathBuf {

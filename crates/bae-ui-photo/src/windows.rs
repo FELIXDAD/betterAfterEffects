@@ -1,0 +1,195 @@
+//! All panels, dialogs and menus of Photoshop, as `windows/*.txt` has them: each is there and can
+//! be looked at, and what nobody has made yet is grey. (What only Adobe's servers can is left out:
+//! tools/packs/left_out.txt.)
+
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use bae_app::AppBuilder;
+use bae_model::CommandRegistry;
+use bae_ui::dialog::DialogHost;
+use bae_ui::i18n;
+use bae_ui::{Invocation, Panel, PanelContext, PanelKind};
+use bae_ui_panels::table::{
+    DialogSide, Is, Menus, Part, Place, Side, Step, TableDialogs, TablePanel, Unit, Value, Window,
+};
+use serde_json::{Map, Value as Json};
+
+use crate::{WORKSPACE, layers, properties, tools};
+
+bae_ui_panels::tables!(tables);
+
+pub fn menus() -> Menus {
+    Menus {
+        tables: tables(),
+        id: "ps.menus",
+        workspace: WORKSPACE,
+        prefix: "photo.",
+    }
+}
+
+pub fn tool_keys() -> Vec<bae_ui::Binding> {
+    let window = tables().get(tools::TOOLS);
+    window.map(tools::keys).unwrap_or_default()
+}
+
+/// The controls of a window that is still to be made.
+pub struct NotYet;
+
+impl Side for NotYet {
+    fn is(&self, _: &PanelContext<'_>, _: &Part) -> Is {
+        Is::NotDone
+    }
+
+    fn set(&mut self, _: &mut PanelContext<'_>, _: &Part, _: Value, _: Step) {}
+
+    fn unit(&self, _: &PanelContext<'_>, name: &str) -> Unit {
+        unit(name)
+    }
+}
+
+/// Lengths are pixels, as long as a document has no other unit.
+pub fn unit(name: &str) -> Unit {
+    match name {
+        "length" => Unit::of("px"),
+        other => Unit::of(other),
+    }
+}
+
+struct Dialogs {
+    commands: HashSet<String>,
+}
+
+impl DialogSide for Dialogs {
+    fn knows(&self, command: &str) -> bool {
+        self.commands.contains(command)
+    }
+
+    fn runs(
+        &self,
+        _: &PanelContext<'_>,
+        _: &Window,
+        command: &str,
+        values: Map<String, Json>,
+    ) -> Option<Invocation> {
+        Some(Invocation::with_params(command, Json::Object(values)))
+    }
+
+    fn unit(&self, _: &PanelContext<'_>, name: &str) -> Unit {
+        unit(name)
+    }
+}
+
+/// What Properties shows for one kind of layer: not a panel of its own.
+fn is_part_of_properties(window: &Window) -> bool {
+    window.id.starts_with("ps.properties_")
+}
+
+/// The dialogs, which open with an action of their own name.
+struct Opens(Arc<TableDialogs>);
+
+impl bae_ui::ActionHandler for Opens {
+    fn actions(&self) -> Vec<String> {
+        let all = tables().all().iter();
+        all.filter(|w| w.place == Place::Dialog)
+            .map(|w| w.id.to_owned())
+            .collect()
+    }
+
+    fn workspace(&self) -> Option<&str> {
+        Some(WORKSPACE)
+    }
+
+    fn handle(&self, action: &Invocation, _: &mut PanelContext<'_>) -> bool {
+        self.0.open(&action.id)
+    }
+}
+
+pub fn register(app: &mut AppBuilder) {
+    let mut commands = CommandRegistry::new();
+    let known = bae_photo::register_commands(&mut commands, &bae_blocks::OpenBlocks::default());
+    debug_assert!(known.is_ok(), "their names are different");
+    let commands = commands.infos().map(|i| i.id.clone()).collect();
+    let dialogs = Arc::new(TableDialogs::new(tables(), Dialogs { commands }));
+    let registered = app
+        .register_arc::<dyn DialogHost>(WORKSPACE, dialogs.clone())
+        .and_then(|()| {
+            app.register_arc::<dyn bae_ui::ActionHandler>("photo.windows", Arc::new(Opens(dialogs)))
+        });
+    debug_assert!(registered.is_ok(), "{registered:?}");
+    for window in tables().all() {
+        if window.place != Place::Panel || is_part_of_properties(window) {
+            continue;
+        }
+        if !i18n::has_translation(window.title.en) {
+            i18n::register(&[(window.title.en, window.title.zh)]);
+        }
+        let kind = PanelKind::new(window.title.en, move |spawn| match window.id {
+            tools::TOOLS => {
+                Box::new(TablePanel::new(window, tools::Tools::new(spawn))) as Box<dyn Panel>
+            }
+            layers::LAYERS => Box::new(TablePanel::new(window, layers::Layers::new(spawn))),
+            properties::PROPERTIES => Box::new(properties::Properties::new(spawn)),
+            _ => Box::new(TablePanel::new(window, NotYet)),
+        });
+        // (The menus say where it is in the Window menu.)
+        let kind = kind.edits_project().hidden_from_window_menu();
+        if let Err(error) = app.register(window.id, kind) {
+            debug_assert!(false, "{}: {error}", window.id);
+        }
+    }
+    menus().register(app, &|_, item| item);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_tables_are_right() {
+        assert_eq!(menus().check(), Vec::<String>::new());
+        let all = tables().all();
+        let mut opened: HashSet<&str> = HashSet::new();
+        for window in all {
+            window.each(&mut |p| {
+                let opens = p.runs.opens;
+                opened.extend(opens.map(|o| o.strip_prefix("panel:").unwrap_or(o)));
+            });
+        }
+        // Every panel can be opened from somewhere, and whatever is to be opened is there.
+        for window in all.iter().filter(|w| w.place == Place::Panel) {
+            let shown = window.id == tools::TOOLS || is_part_of_properties(window);
+            assert!(shown || opened.contains(window.id), "{}", window.id);
+        }
+        let missing: Vec<&&str> = (opened.iter())
+            .filter(|id| id.starts_with("ps.") && tables().get(id).is_none())
+            .collect();
+        assert!(missing.is_empty(), "{missing:?}");
+    }
+
+    /// `BAE_PICTURES=<folder>` makes pictures of all windows in it, or of those that
+    /// `BAE_PICTURES_OF=ps.layers,ps.levels` names.
+    #[test]
+    fn pictures() {
+        use bae_ui_panels::table::pictures;
+        let Some(folder) = pictures::wanted() else {
+            return;
+        };
+        let of = std::env::var("BAE_PICTURES_OF").unwrap_or_default();
+        let ids: Vec<&str> = of.split(',').filter(|id| !id.is_empty()).collect();
+        let sides = || {
+            let commands = HashSet::new();
+            let dialogs = TableDialogs::new(tables(), Dialogs { commands });
+            (dialogs, Box::new(NotYet) as Box<dyn Side>)
+        };
+        let made = pictures::sheets(tables(), &sides, &ids, &folder);
+        assert!(!made.expect("pictures").is_empty());
+    }
+
+    /// In both languages, in wide and in narrow panels: none is empty, no control is there twice.
+    #[test]
+    fn every_window_can_be_drawn() {
+        let wrong = bae_ui_panels::table::once::wrong(tables(), &mut NotYet);
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+}

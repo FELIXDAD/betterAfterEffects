@@ -125,7 +125,8 @@ impl<'a> PackSource<'a> {
         self
     }
 
-    /// The pixels that `project`, a copy of this one, needs, in a file in `staging`.
+    /// The pixels that `project`, a copy of this one, needs, in a file in `staging`; and the files
+    /// its documents were opened from.
     fn blocks_of(
         &self,
         project: &Project,
@@ -133,7 +134,8 @@ impl<'a> PackSource<'a> {
         warnings: &mut Vec<Warning>,
     ) -> Result<Vec<BaezAsset>, PackageError> {
         let needed = bae_blocks::needed(&project.stage);
-        if needed.is_empty() {
+        let originals = bae_blocks::originals_in(&project.stage, false);
+        if needed.is_empty() && originals.is_empty() {
             return Ok(Vec::new());
         }
         let folder = staging.path()?;
@@ -160,7 +162,21 @@ impl<'a> PackSource<'a> {
                 ),
             ));
         }
-        Ok(copy.embed)
+        let mut files = copy.embed;
+        let copy = (blocks.originals().for_copy(&originals)).map_err(io_err(&to))?;
+        if !copy.missing.is_empty() {
+            warnings.push(Warning::new(
+                WarningCode::MissingOriginals,
+                format!(
+                    "{} original file(s) of documents could not be found and are not in the \
+                     package: {}",
+                    copy.missing.len(),
+                    copy.missing.join(", ")
+                ),
+            ));
+        }
+        files.extend(copy.embed);
+        Ok(files)
     }
 
     /// Cut movies with `trimmer` instead of the installed one.

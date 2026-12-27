@@ -1,0 +1,1633 @@
+# Files: new ones, what is written about them, how they are written, and work on many of them.
+# First values and units as Photoshop 27.3.1 has them (docs/reference/ps/interaction). Not measured:
+# how far a number goes (as the handbook says) and what a menu has beside what it is at first.
+
+dialog ps.new_document "New Document" "新建文档" runs=photo.new_document wide=920
+  row
+    column
+      row
+        text search "Find more templates" "模板搜索" bare
+      tabs kind
+        tab "Recent" "最近使用项"
+          own recent "Recent" "最近使用项" high=360
+        tab "Saved" "已保存"
+          own saved "Saved" "已保存" high=360
+        tab "Photo" "照片"
+          own photo "Photo" "照片" high=360
+        tab "Print" "打印"
+          own print "Print" "打印" high=360
+        tab "Art & Illustration" "图稿和插图"
+          own art "Art & Illustration" "图稿和插图" high=360
+        tab "Web" "Web"
+          own web "Web" "Web" high=360
+        tab "Mobile" "移动设备"
+          own mobile "Mobile" "移动设备" high=360
+        tab "Film & Video" "胶片和视频"
+          own film "Film & Video" "胶片和视频" high=360
+    column wide=330
+      group "Preset Details" "预设详细信息"
+        row
+          text name "Name" "文档名称" bare
+          button save_preset "Save Preset" "保存文档预设" icon=Save
+        row "Width:" "宽度："
+          number width "Width" "宽度" 0.001..300000 decimals=2 is=37.57 bare
+          choice unit "Unit" "单位" bare is=cm
+            - px "Pixels" "像素"
+            - in "Inches" "英寸"
+            - cm "Centimeters" "厘米"
+            - mm "Millimeters" "毫米"
+            - pt "Points" "点"
+            - pc "Picas" "派卡"
+        row
+          number height "Height:" "高度：" 0.001..300000 decimals=2 is=37.57
+          icons orientation "Orientation" "方向" bare
+            - portrait "Portrait" "纵向" icon=page_portrait
+            - landscape "Landscape" "横向" icon=page_landscape
+        check artboards "Artboards" "画板"
+        row "Resolution:" "分辨率："
+          number resolution "Resolution" "分辨率" 1..29999 decimals=3 is=72 bare
+          choice resolution_unit "Unit" "分辨率单位" bare
+            - ppi "Pixels/Inch" "像素/英寸"
+            - ppcm "Pixels/Centimeter" "像素/厘米"
+        row "Color Mode:" "颜色模式："
+          choice mode "Color Mode" "颜色模式" bare is=rgb
+            - bitmap "Bitmap" "位图"
+            - gray "Grayscale" "灰度"
+            - rgb "RGB Color" "RGB 颜色"
+            - cmyk "CMYK Color" "CMYK 颜色"
+            - lab "Lab Color" "Lab 颜色"
+          choice depth "Bit Depth" "位深度" bare is=16
+            - 8 "8 bit" "8 bit"
+            - 16 "16 bit" "16 bit"
+            - 32 "32 bit" "32 bit"
+        row "Background Contents:" "背景内容："
+          choice background "Background Contents" "背景内容" bare
+            - white "White" "白色"
+            - black "Black" "黑色"
+            - background "Background Color" "背景色"
+            - transparent "Transparent" "透明"
+            - custom "Custom..." "自定义..."
+          color background_color "Color" "背景颜色" bare
+      fold "Advanced Options" "高级选项"
+        choice profile "Color Profile:" "颜色配置文件："
+          - none "Don't Color Manage" "不使用色彩管理"
+          line
+          - srgb "sRGB IEC61966-2.1" "sRGB IEC61966-2.1"
+          - p3 "Display P3" "Display P3"
+          - wide "Wide RGB (compatible with Adobe RGB 1998)" "宽 RGB（兼容 Adobe RGB 1998）"
+          - prophoto "ProPhoto RGB" "ProPhoto RGB"
+          - rec709 "Rec. 709" "Rec. 709"
+          - rec2020 "Rec. 2020" "Rec. 2020"
+        choice aspect "Pixel Aspect Ratio:" "像素长宽比："
+          - 1 "Square Pixels" "方形像素"
+          - 0.91 "D1/DV NTSC (0.91)" "D1/DV NTSC (0.91)"
+          - 1.09 "D1/DV PAL (1.09)" "D1/DV PAL (1.09)"
+          - 1.21 "D1/DV NTSC Widescreen (1.21)" "D1/DV NTSC 宽银幕 (1.21)"
+          - 1.33 "HDV 1080/DVCPRO HD 720 (1.33)" "HDV 1080/DVCPRO HD 720 (1.33)"
+          - 1.46 "D1/DV PAL Widescreen (1.46)" "D1/DV PAL 宽银幕 (1.46)"
+          - 2 "Anamorphic 2:1 (2)" "变形 2:1 (2)"
+          - 1.5 "DVCPRO HD 1080 (1.5)" "DVCPRO HD 1080 (1.5)"
+
+dialog ps.file_info "File Info" "文件简介" runs=photo.set_file_info wide=620
+  tabs page wide=130
+    tab "Basic" "基本"
+      text title "Document Title:" "文档标题："
+      text author "Author:" "作者："
+      text author_title "Author Title:" "作者头衔："
+      text description "Description:" "描述："
+      choice rating "Rating:" "评级："
+        - 0 "No Rating" "无评级"
+        - 1 "1" "1"
+        - 2 "2" "2"
+        - 3 "3" "3"
+        - 4 "4" "4"
+        - 5 "5" "5"
+      text description_writer "Description Writer:" "描述编写者："
+      text keywords "Keywords:" "关键词："
+      note "Several of them: a comma or a semicolon between." "多个关键词用逗号或分号隔开。"
+      choice copyright_status "Copyright Status:" "版权状态："
+        - unknown "Unknown" "未知"
+        - copyrighted "Copyrighted" "受版权保护"
+        - public "Public Domain" "公共域"
+      text copyright "Copyright Notice:" "版权声明："
+      text copyright_url "Copyright Info URL:" "版权网址："
+      own dates "Created, changed" "创建和修改日期" high=60
+    tab "Camera Data" "摄像机数据"
+      own camera "Camera Data" "摄像机数据" high=380
+    tab "Origin" "原点"
+      text date_created "Date Created:" "创建日期："
+      text city "City:" "城市："
+      text state "State/Province:" "省州："
+      text country "Country:" "国家："
+      text credit "Credit:" "署名："
+      text source "Source:" "来源："
+      text headline "Headline:" "标题："
+      text instructions "Instructions:" "说明："
+      text transmission "Transmission Reference:" "传输参考："
+      choice urgency "Urgency:" "优先级："
+        - none "None" "无"
+        - high "High" "高"
+        - normal "Normal" "正常"
+        - low "Low" "低"
+    tab "IPTC" "IPTC"
+      text creator "Creator:" "创建者："
+      text job_title "Creator's Job Title:" "创建者职务："
+      text address "Address:" "地址："
+      text postcode "Postal Code:" "邮编："
+      text phone "Phone:" "电话："
+      text email "E-mail:" "邮箱："
+      text website "Website:" "网站："
+      text content_type "Intellectual Genre:" "内容类型："
+    tab "IPTC Extension" "IPTC 扩展"
+      text persons "Person Shown:" "图中人物："
+      text organisation "Organisation Name:" "组织名称："
+      text organisation_code "Organisation Code:" "组织代码："
+      text event "Event:" "事件："
+      text event_id "Event ID:" "事件 ID："
+    tab "Video Data" "视频数据"
+      text tape "Tape Name:" "磁带名称："
+      text scene "Scene:" "场景："
+      text shot "Shot/Take:" "拍摄/拍照："
+      text shot_date "Shot Date:" "拍摄日期："
+      text log_comment "Log Comment:" "日志注释："
+      text alternative_tape "Alternate Tape Name:" "备用磁带名称："
+      text alternative_timecode "Alternate Timecode:" "备用时间码："
+    tab "Audio Data" "音频数据"
+      text artist "Artist:" "艺术家："
+      text album "Album:" "专辑："
+      text genre "Genre:" "流派："
+      text composer "Composer:" "作曲："
+      text engineer "Engineer:" "录音师："
+      text release_date "Release Date:" "发布日期："
+      text comment "Comment:" "注释："
+    tab "DICOM" "DICOM"
+      text patient "Patient Name:" "姓名："
+      text patient_id "Patient ID:" "ID："
+      text birth_date "Date of Birth:" "出生日期："
+      text study_id "Study ID:" "研究 ID："
+      text physician "Referring Physician:" "转诊医生："
+      text study_date "Study Date:" "研究日期："
+      text study "Study Description:" "研究说明："
+      text series_number "Series Number:" "序列号："
+      text modality "Modality:" "模式："
+      text series_date "Series Date:" "序列日期："
+      text series "Series Description:" "序列说明："
+      text institution "Institution:" "设备机构："
+      text manufacturer "Manufacturer:" "制造商："
+    tab "History" "历史记录"
+      own history "History" "历史记录" high=380
+    tab "Raw Data" "原始数据"
+      text search "Search" "搜索" bare
+      own raw "Raw Data" "原始数据区" high=360
+
+# Writing files
+
+dialog ps.export_as "Export As" "导出为" runs=photo.export_as wide=780
+  row
+    column wide=170
+      own scales "Scale All" "全部缩放" high=60
+      row
+        choice size "Size" "大小" bare is=1
+          - 0.5 "0.5x" "0.5x"
+          - 0.75 "0.75x" "0.75x"
+          - 1 "1x" "1x"
+          - 1.25 "1.25x" "1.25x"
+          - 1.5 "1.5x" "1.5x"
+          - 2 "2x" "2x"
+          - 3 "3x" "3x"
+        text suffix "Suffix" "后缀" bare
+      own files "Files" "文件" high=280
+    column
+      own view "Preview" "预览" high=400
+    column wide=220
+      group "File Settings" "文件设置"
+        choice format "Format:" "格式："
+          - png "PNG" "PNG"
+          - jpg "JPG" "JPG"
+          - gif "GIF" "GIF"
+          - webp "WebP" "WebP"
+        check transparency "Transparency" "透明度" is=on shown=format:png
+        check small "Smaller File (8-bit)" "较小文件（8 位）" shown=format:png
+        number quality "Quality:" "品质：" 1..7 is=6 slider shown=format:jpg
+      group "Image Size" "图像大小"
+        number width "Width:" "图像宽度：" 1..300000 in=px is=1280
+        number height "Height:" "图像高度：" 1..300000 in=px is=900
+        number scale "Scale:" "缩放：" 1..1000 in=percent decimals=2 is=100
+        choice resample "Resample:" "重新采样："
+          - auto "Bicubic Automatic" "两次立方（自动）"
+          - bilinear "Bilinear" "两次线性"
+          - bicubic "Bicubic" "两次立方"
+          - smoother "Bicubic Smoother" "两次立方（较平滑）"
+          - sharper "Bicubic Sharper" "两次立方（较锐利）"
+          - nearest "Nearest Neighbor" "邻近"
+          - details "Preserve Details" "保留细节"
+      group "Canvas Size" "画布大小"
+        number canvas_width "Width:" "画布宽度：" 1..300000 in=px is=1280
+        number canvas_height "Height:" "画布高度：" 1..300000 in=px is=900
+        button reset "Reset" "复位"
+      group "Metadata" "元数据"
+        radio metadata "Metadata" "元数据" bare
+          - none "None" "无"
+          - copyright "Copyright and Contact Info" "版权和联系信息"
+      group "Color Space" "色彩空间"
+        check srgb "Convert to sRGB" "转换为 sRGB" is=on
+        check embed "Embed Color Profile" "嵌入颜色配置文件"
+
+dialog ps.save_for_web "Save for Web" "存储为 Web 所用格式" runs=photo.save_for_web wide=1020
+  row
+    column wide=30
+      icons tool "Tool" "工具" bare
+        - hand "Hand Tool" "抓手工具" icon=Hand
+        - slice "Slice Select Tool" "切片选择工具" icon=slice_select
+        - zoom "Zoom Tool" "缩放工具" icon=Zoom
+        - eyedropper "Eyedropper Tool" "吸管工具" icon=Eyedropper
+      color eyedropper_color "Eyedropper Color" "吸管颜色" bare
+      toggle slices "Toggle Slices Visibility" "切换切片可见性" icon=slice is=on
+    column
+      tabs shows
+        tab "Original" "原稿"
+          own original "Original" "原稿" high=520
+        tab "Optimized" "优化"
+          own optimized "Optimized" "优化" high=520
+        tab "2-Up" "双联"
+          own two "2-Up" "双联" high=520
+        tab "4-Up" "四联"
+          own four "4-Up" "四联" high=520
+      button learn "Learn more..." "了解更多..." runs=help.manual
+    column wide=290
+      choice preset "Preset:" "预设："
+        - custom "[Unnamed]" "[未命名]"
+        - gif128 "GIF 128 Dithered" "GIF 128 仿色"
+        - gif64 "GIF 64 Dithered" "GIF 64 仿色"
+        - gif32 "GIF 32 Dithered" "GIF 32 仿色"
+        - jpeg_high "JPEG High" "JPEG 高"
+        - jpeg_medium "JPEG Medium" "JPEG 中"
+        - jpeg_low "JPEG Low" "JPEG 低"
+        - png8 "PNG-8 128 Dithered" "PNG-8 128 仿色"
+        - png24 "PNG-24" "PNG-24"
+      choice format "Format:" "格式："
+        - gif "GIF" "GIF"
+        - jpeg "JPEG" "JPEG"
+        - png8 "PNG-8" "PNG-8"
+        - png24 "PNG-24" "PNG-24"
+        - wbmp "WBMP" "WBMP"
+      row shown=format:gif|png8
+        choice palette "Palette" "调板" bare is=selective
+          - perceptual "Perceptual" "可感知"
+          - selective "Selective" "可选择"
+          - adaptive "Adaptive" "随样性"
+          - web "Restrictive (Web)" "受限 (Web)"
+          - custom "Custom" "自定"
+          - black_white "Black - White" "黑白"
+          - grayscale "Grayscale" "灰度"
+          - mac "Mac OS" "Mac OS"
+          - windows "Windows" "Windows"
+        number colors "Colors:" "颜色：" 2..256 is=256
+      row shown=format:gif|png8|wbmp
+        choice dither "Dither" "仿色" bare is=diffusion
+          - none "No Dither" "无仿色"
+          - diffusion "Diffusion" "扩散"
+          - pattern "Pattern" "图案"
+          - noise "Noise" "杂色"
+        number dither_amount "Dither:" "仿色百分比：" 0..100 in=percent is=100 when=dither:diffusion
+      row shown=format:gif|png8|png24
+        check transparency "Transparency" "透明度" is=on
+        choice matte "Matte:" "杂边："
+          - none "None" "无"
+          - eyedropper "Eyedropper Color" "吸管颜色"
+          - white "White" "白色"
+          - black "Black" "黑色"
+          - other "Other..." "其它..."
+      row shown=format:gif|png8
+        choice transparency_dither "Transparency Dither" "透明度仿色" bare
+          - none "No Transparency Dither" "无透明度仿色"
+          - diffusion "Diffusion Transparency Dither" "扩散透明度仿色"
+          - pattern "Pattern Transparency Dither" "图案透明度仿色"
+          - noise "Noise Transparency Dither" "杂色透明度仿色"
+        number transparency_amount "Amount:" "数量：" 0..100 in=percent is=100 when=transparency_dither:diffusion
+      row shown=format:gif|png8|png24
+        check interlaced "Interlaced" "交错"
+        number web_snap "Web Snap:" "Web 靠色百分比：" 0..100 in=percent is=0 shown=format:gif|png8
+      number lossy "Lossy:" "损耗：" 0..100 is=0 slider shown=format:gif
+      row shown=format:jpeg
+        choice quality_name "Quality" "品质名称" bare is=high
+          - low "Low" "低"
+          - medium "Medium" "中"
+          - high "High" "高"
+          - very_high "Very High" "非常高"
+          - maximum "Maximum" "最佳"
+        number quality "Quality:" "品质：" 0..100 is=60
+      row shown=format:jpeg
+        check progressive "Progressive" "连续"
+        number blur "Blur:" "模糊：" 0..2 decimals=2 is=0
+      check optimized_file "Optimized" "优化文件" is=on shown=format:jpeg
+      check embed "Embed Color Profile" "嵌入颜色配置文件" shown=format:jpeg
+      line
+      check srgb "Convert to sRGB" "转换为 sRGB" is=on
+      choice preview_color "Preview:" "预览："
+        - monitor "Monitor Color" "显示器颜色"
+        - mac "Legacy Macintosh (No Color Management)" "旧版 Macintosh（无色彩管理）"
+        - windows "Internet Standard RGB (No Color Management)" "Internet 标准 RGB（无色彩管理）"
+        - profile "Use Document Profile" "使用文档配置文件"
+      choice metadata "Metadata:" "元数据："
+        - none "None" "无"
+        - copyright "Copyright" "版权"
+        - contact "Copyright and Contact Info" "版权和联系信息"
+        - no_camera "All Except Camera Info" "除相机信息外的所有信息"
+        - all "All" "全部"
+      group "Color Table" "颜色表"
+        own table "Color Table" "颜色表" high=90
+      group "Image Size" "图像大小"
+        row
+          number width "W:" "宽度：" 1..16383 in=px is=1280
+          number percent "Percent:" "百分比：" 0.01..1000 in=percent decimals=2 is=100
+        row
+          number height "H:" "高度：" 1..16383 in=px is=900
+          choice resample "Quality:" "重新采样品质："
+            - bicubic "Bicubic" "两次立方"
+            - nearest "Nearest Neighbor" "邻近"
+            - bilinear "Bilinear" "两次线性"
+            - smoother "Bicubic Smoother" "两次立方（较平滑）"
+            - sharper "Bicubic Sharper" "两次立方（较锐利）"
+      group "Animation" "动画"
+        choice loop "Looping Options:" "循环选项："
+          - once "Once" "一次"
+          - forever "Forever" "永远"
+          - other "Other..." "其它..."
+  row
+    button browse "Preview..." "预览..."
+    space
+    button save "Save..." "存储..."
+    button done "Done" "完成"
+
+dialog ps.psd_options "PSD Options" "Photoshop 格式选项" runs=photo.set_psd_options wide=480
+  check compatible "Maximize Compatibility" "最大兼容" is=on
+  note "Other programs, and other versions, can then show the picture without reading its layers. The file is larger." "其他程序和其他版本不读图层也能显示画面，文件会大一些。"
+  check dont_show "Don't show again" "不再显示"
+
+dialog ps.png_options "PNG Options" "PNG 格式选项" runs=photo.set_png_options wide=330
+  # What is on at first was not to be read.
+  radio size "File Size" "模式" bare down
+    - large "Large file size (fastest saving)" "大型文件"
+    - medium "Medium file size" "中等文件"
+    - small "Smallest file size (slowest saving)" "最小文件"
+  check interlaced "Interlaced" "交错"
+
+dialog ps.jpeg_options "JPEG Options" "JPEG 选项" runs=photo.set_jpeg_options preview wide=330
+  # Not measured yet: as the handbook has it.
+  choice matte "Matte:" "杂边："
+    - none "None" "无"
+    - white "White" "白色"
+    - black "Black" "黑色"
+    - custom "Custom..." "自定..."
+  group "Image Options" "图像选项"
+    row
+      number quality "Quality:" "品质：" 0..12 is=8 slider
+      choice quality_name "Quality" "品质档位" bare is=high
+        - low "Low" "低"
+        - medium "Medium" "中"
+        - high "High" "高"
+        - maximum "Maximum" "最佳"
+  group "Format Options" "格式选项"
+    radio format "Format Options" "格式选项" bare down
+      - baseline "Baseline (“Standard”)" "基线（“标准”）"
+      - optimized "Baseline Optimized" "基线已优化"
+      - progressive "Progressive" "连续"
+    number scans "Scans:" "扫描：" 3..5 is=3 when=format:progressive
+
+dialog ps.tiff_options "TIFF Options" "TIFF 选项" runs=photo.set_tiff_options wide=560
+  row
+    column
+      group "Image Compression" "图像压缩"
+        radio compression "Image Compression" "图像压缩" bare down
+          - none "None" "无"
+          - lzw "LZW" "LZW"
+          - zip "ZIP" "ZIP"
+          - jpeg "JPEG" "JPEG"
+        row
+          number quality "Quality:" "品质：" 0..12 is=12 slider when=compression:jpeg
+          choice quality_name "Quality" "品质档位" bare is=maximum when=compression:jpeg
+            - low "Low" "低"
+            - medium "Medium" "中"
+            - high "High" "高"
+            - maximum "Maximum" "最佳"
+      check pyramid "Save Image Pyramid" "存储图像金字塔"
+      check transparency "Save Transparency" "存储透明度"
+      check big "Use BigTIFF Format" "使用 BigTIFF 格式"
+    column
+      group "Pixel Order" "像素顺序"
+        radio order "Pixel Order" "像素顺序" bare down
+          - interleaved "Interleaved (RGBRGB)" "隔行 (RGBRGB)"
+          - planar "Per Channel (RRGGBB)" "每通道 (RRGGBB)"
+      group "Byte Order" "字节顺序"
+        radio bytes "Byte Order" "字节顺序" bare down
+          - pc "IBM PC" "IBM PC"
+          - mac "Macintosh" "Macintosh"
+      group "Layer Compression" "图层压缩"
+        radio layers "Layer Compression" "图层压缩" bare
+          - rle "RLE (faster saves, bigger files)" "RLE"
+          - zip "ZIP (slower saves, smaller files)" "ZIP"
+          - discard "Discard Layers and Save a Copy" "扔掉图层并存储拷贝"
+
+dialog ps.gif_options "GIF Save Options" "GIF 存储选项" runs=photo.set_gif_options preview wide=340
+  choice palette "Palette:" "调板：" is=selective
+    - exact "Exact" "实际"
+    - mac "System (Mac OS)" "系统（Mac OS）"
+    - windows "System (Windows)" "系统（Windows）"
+    - web "Web" "Web"
+    - uniform "Uniform" "平均"
+    - perceptual "Local (Perceptual)" "局部（可感知）"
+    - selective "Local (Selective)" "局部（可选择）"
+    - adaptive "Local (Adaptive)" "局部（随样性）"
+    - custom "Custom..." "自定..."
+  number colors "Colors:" "颜色：" 2..256 is=256
+  choice forced "Forced:" "强制：" is=black_white
+    - none "None" "无"
+    - black_white "Black and White" "黑白"
+    - primaries "Primaries" "三原色"
+    - web "Web" "Web"
+    - custom "Custom..." "自定..."
+  check transparency "Transparency" "透明度"
+  group "Options" "选项"
+    choice matte "Matte:" "杂边：" when=transparency
+      - none "None" "无"
+      - white "White" "白色"
+      - black "Black" "黑色"
+      - custom "Custom..." "自定..."
+    choice dither "Dither:" "仿色："
+      - none "None" "无"
+      - diffusion "Diffusion" "扩散"
+      - pattern "Pattern" "图案"
+      - noise "Noise" "杂色"
+    number amount "Amount:" "数量：" 1..100 in=percent is=75 when=dither:diffusion
+    check exact "Preserve Exact Colors" "保留实际颜色" when=dither:diffusion
+  check interlaced "Interlaced" "交错"
+
+dialog ps.bmp_options "BMP Options" "BMP 选项" runs=photo.set_bmp_options wide=320
+  radio system "File Format" "文件格式" down
+    - windows "Windows" "Windows"
+    - os2 "OS/2" "OS/2"
+  group "Depth" "深度"
+    radio depth "Depth" "深度" bare is=24 down
+      - 1 "1 Bit" "1 位"
+      - 4 "4 Bit" "4 位"
+      - 8 "8 Bit" "8 位"
+      - 16 "16 Bit" "16 位"
+      - 24 "24 Bit" "24 位"
+      - 32 "32 Bit" "32 位"
+  check compress "Compress (RLE)" "压缩 (RLE)" when=depth:4|8
+  check flip "Flip row order" "翻转行序"
+  button advanced "Advanced Modes..." "高级模式"
+
+dialog ps.targa_options "Targa Options" "Targa 选项" runs=photo.set_targa_options wide=220
+  # What is on at first was not to be read.
+  radio depth "Resolution" "分辨率" is=24 down
+    - 16 "16 bits/pixel" "16 位/像素"
+    - 24 "24 bits/pixel" "24 位/像素"
+    - 32 "32 bits/pixel" "32 位/像素"
+  check compress "Compress (RLE)" "压缩 (RLE)"
+
+dialog ps.raw_options "Raw Options" "Photoshop Raw 选项" runs=photo.set_raw_options wide=310
+  text type "File Type:" "文件类型："
+  text creator "File Creator:" "文件创建程序："
+  number header "Header:" "标题：" 0..2147483647 is=0
+  check transparency "Save Alpha Channels" "存储透明度"
+  radio order "Save Channels In:" "通道存储方式：" down
+    - interleaved "Interleaved Order" "隔行顺序"
+    - planar "Non-interleaved Order" "非隔行顺序"
+  note "Whoever opens the file has to know its size, depth and channels." "打开这个文件时要知道尺寸、位深和通道数。"
+
+dialog ps.eps_options "EPS Options" "EPS 选项" runs=photo.set_eps_options wide=330
+  choice view "Preview:" "预览：" is=tiff8
+    - none "None" "无"
+    - tiff1 "TIFF (1 bit/pixel)" "TIFF（1 位/像素）"
+    - tiff8 "TIFF (8 bits/pixel)" "TIFF（8 位/像素）"
+  choice encoding "Encoding:" "编码：" is=ascii85
+    - ascii "ASCII" "ASCII"
+    - ascii85 "ASCII85" "ASCII85"
+    - binary "Binary" "二进制"
+    - jpeg_low "JPEG (low quality)" "JPEG（低品质）"
+    - jpeg_medium "JPEG (medium quality)" "JPEG（中等品质）"
+    - jpeg_high "JPEG (high quality)" "JPEG（高品质）"
+    - jpeg_maximum "JPEG (maximum quality)" "JPEG（最佳品质）"
+  check screen "Include Halftone Screen" "包含半调网屏"
+  check transfer "Include Transfer Function" "包含传递函数"
+  check color "PostScript Color Management" "PostScript 色彩管理"
+  check vector "Include Vector Data" "包含矢量数据"
+  check interpolate "Image Interpolation" "图像插值方法"
+
+dialog ps.jpeg2000_options "JPEG 2000 Options" "JPEG 2000 选项" runs=photo.set_jpeg2000_options preview wide=1000
+  row
+    column
+      own view "Image" "图像" high=600
+    column wide=290
+      number size "File Size (K):" "文件大小（K）：" 1..10000000 is=1 when=!lossless
+      check lossless "Lossless" "无损"
+      check fast "Fast Mode" "快速模式"
+      number quality "Quality:" "品质：" 0..100 is=50 slider when=!lossless
+      check metadata "Include Metadata" "包括元数据"
+      group "Metadata" "元数据"
+        check xml "JPEG 2000 XML" "JPEG 2000 XML" when=metadata
+        check xmp "XMP" "XMP" when=metadata
+        check exif "EXIF" "EXIF" when=metadata
+      check color "Include Color Settings" "包括颜色设置"
+      group "Color Settings" "颜色设置"
+        check icc "ICC Profile" "ICC 配置文件" when=color
+        check restricted "Restricted ICC Profile" "受限制的 ICC 配置文件" when=color
+      check transparency "Include Transparency" "包含透明度"
+      check compatible "JP2 Compatible" "JP2 兼容"
+      choice wavelet "Wavelet Filter:" "小波滤镜：" when=!lossless
+        - integer "Integer" "整数"
+        - float "Float" "浮点"
+      choice tile "Tile Size:" "拼贴大小：" is=1024
+        - 128 "128 x 128" "128 x 128"
+        - 256 "256 x 256" "256 x 256"
+        - 1024 "1024 x 1024" "1024 x 1024"
+      choice order "Order:" "顺序："
+        - resolution "Growing Thumbnail" "缩览图逐渐变大"
+        - quality "Progressive" "逐渐清晰"
+        - color "Color" "颜色"
+      choice region "Region of Interest:" "目标区域："
+        - none "None" "无"
+      number enhance "Enhance:" "增强：" 0..100 is=0 slider
+
+dialog ps.webp_options "WebP Options" "WebP 选项" runs=photo.set_webp_options wide=360
+  group "Image Compression" "图像压缩"
+    radio compression "Image Compression" "图像压缩" bare is=lossy down
+      - lossless "Lossless" "无损"
+      - lossy "Lossy" "有损"
+    row
+      number quality "Quality:" "品质：" 0..100 is=100 slider when=compression:lossy
+      choice quality_name "Quality" "品质档位" bare is=maximum when=compression:lossy
+        - low "Low" "低"
+        - medium "Medium" "中"
+        - high "High" "高"
+        - maximum "Maximum" "最佳"
+  group "Metadata" "元数据"
+    check xmp "Include XMP Data" "包括 XMP 元数据"
+    check exif "Include EXIF Data" "包括 EXIF 元数据"
+    check extras "Include Editing Extras" "Photoshop 附加功能"
+
+dialog ps.avif_options "AVIF Options" "AVIF 选项" runs=photo.set_avif_options wide=290
+  group "Image Compression" "图像压缩"
+    radio compression "Image Compression" "图像压缩" bare is=lossy down
+      - lossless "Lossless" "无损"
+      - lossy "Lossy" "有损"
+    row
+      # What it is at first was not to be read.
+      number quality "Quality:" "质量：" 0..100 is=75 slider when=compression:lossy
+      choice quality_name "Quality" "质量档位" bare is=high when=compression:lossy
+        - low "Low" "低"
+        - medium "Medium" "中"
+        - high "High" "高"
+        - maximum "Maximum" "最佳"
+  choice fidelity "Format:" "格式：" is=420
+    - 420 "YUV 4:2:0" "YUV 4:2:0"
+    - 422 "YUV 4:2:2" "YUV 4:2:2"
+    - 444 "YUV 4:4:4" "YUV 4:4:4"
+  group "Metadata" "元数据"
+    check xmp "Include XMP Data" "包括 XMP 元数据"
+    check exif "Include EXIF Data" "包括 EXIF 元数据"
+    check extras "Include Editing Extras" "Photoshop 附加功能"
+  choice speed "Speed:" "速度：" is=medium
+    - slow "Slow (smallest)" "慢（最小）"
+    - medium "Medium" "中"
+    - fast "Fast" "快"
+
+dialog ps.jxl_options "JPEG XL Options" "JPEGXL 选项" runs=photo.set_jxl_options wide=290
+  group "Image Compression" "图像压缩"
+    radio compression "Image Compression" "图像压缩" bare is=lossy down
+      - lossless "Lossless" "无损"
+      - lossy "Lossy" "有损"
+    row
+      number quality "Quality:" "质量：" 0..100 is=75 slider when=compression:lossy
+      choice quality_name "Quality" "质量档位" bare is=high when=compression:lossy
+        - low "Low" "低"
+        - medium "Medium" "中"
+        - high "High" "高"
+        - maximum "Maximum" "最佳"
+  group "Metadata" "元数据"
+    check xmp "Include XMP Data" "包括 XMP 元数据"
+    check exif "Include EXIF Data" "包括 EXIF 元数据"
+    check extras "Include Editing Extras" "Photoshop 附加功能"
+  choice speed "Speed:" "速度：" is=medium
+    - slow "Slow (smallest)" "慢（最小）"
+    - medium "Medium" "中"
+    - fast "Fast" "快"
+
+# Exports of a document's parts
+
+dialog ps.artboards_to_files "Artboards to Files" "画板至文件" runs=photo.export_artboards wide=390
+  row "Destination:" "目标："
+    text folder "Folder" "目标" bare
+    button browse "Browse..." "浏览..."
+  text prefix "File Name Prefix:" "文件名前缀："
+  group "Artboard Content Area:" "画板内容区域："
+    radio area "Area" "区域" bare down
+      - overlap "Include Overlapping Areas" "包括重叠区域"
+      - content "Artboard Content Only" "仅限画板内容"
+    check selected "Export Selected Artboards" "导出选定的画板"
+    check background "Include Background in Export" "在导出中包括背景" is=on
+  group "File Type:" "文件类型："
+    choice format "File Type" "文件类型" bare
+      - psd "PSD" "PSD"
+      - jpeg "JPEG" "JPEG"
+      - pdf "PDF" "PDF"
+      - tiff "TIFF" "TIFF"
+      - targa "Targa" "Targa"
+      - bmp "BMP" "BMP"
+      - png8 "PNG-8" "PNG-8"
+      - png24 "PNG-24" "PNG-24"
+    check profile "Include ICC Profile" "包含 ICC 配置文件" is=on
+    check compatible "Maximize Compatibility" "最大兼容" is=on shown=format:psd
+    number quality "Quality:" "品质：" 0..12 is=8 slider shown=format:jpeg|pdf
+  check options "Export Options" "导出选项"
+
+dialog ps.artboards_to_pdf "Artboards to PDF" "将画板导出到 PDF" runs=photo.export_artboards_pdf wide=390
+  row "Destination:" "目标："
+    text folder "Folder" "目标" bare
+    button browse "Browse..." "浏览..."
+  text prefix "File Name Prefix:" "文件名前缀："
+  group "Artboard Content Area:" "画板内容区域："
+    radio area "Area" "区域" bare down
+      - overlap "Include Overlapping Areas" "包括重叠区域"
+      - content "Artboard Content Only" "仅限画板内容"
+    check selected "Export Selected Artboards" "导出选定的画板" is=on
+    check background "Include Background in Export" "在导出中包括背景" is=on
+  group "Options:" "选项："
+    radio pages "Pages" "页面" bare
+      - one "Multi-page Document" "多页面文档"
+      - each "Document per Artboard" "依照画板的文档"
+    radio encoding "Encoding:" "编码：" is=jpeg
+      - zip "ZIP" "ZIP"
+      - jpeg "JPEG" "JPEG"
+    number quality "Quality:" "品质：" 0..12 is=8 when=encoding:jpeg
+    check profile "Include ICC Profile" "包含 ICC 配置文件" is=on
+    check names "Include Artboard Name" "包含画板名称"
+    check reverse "Reverse Page Order" "反转页面顺序"
+
+dialog ps.comps_to_files "Layer Comps to Files" "图层复合导出到文件" runs=photo.export_comps wide=440
+  row "Destination:" "目标："
+    text folder "Folder" "目标" bare
+    button browse "Browse..." "浏览..."
+  text prefix "File Name Prefix:" "文件名前缀："
+  check selected "Selected Layer Comps Only" "仅限选中的图层复合"
+  group "File Type:" "文件类型："
+    choice format "File Type" "文件类型" bare
+      - psd "PSD" "PSD"
+      - jpeg "JPEG" "JPEG"
+      - pdf "PDF" "PDF"
+      - tiff "TIFF" "TIFF"
+      - targa "Targa" "Targa"
+      - bmp "BMP" "BMP"
+      - png8 "PNG-8" "PNG-8"
+      - png24 "PNG-24" "PNG-24"
+    check profile "Include ICC Profile" "包含 ICC 配置文件" is=on
+    check compatible "Maximize Compatibility" "最大兼容" is=on shown=format:psd
+    number quality "Quality:" "品质：" 0..12 is=8 slider shown=format:jpeg|pdf
+
+dialog ps.comps_to_pdf "Layer Comps to PDF" "将图层复合导出到 PDF" runs=photo.export_comps_pdf wide=350
+  row "Destination:" "目标："
+    text folder "Folder" "目标" bare
+    button browse "Browse..." "浏览..."
+  check selected "Selected Layer Comps Only" "仅限选中的图层复合"
+  group "Slideshow Options:" "幻灯片选项："
+    row
+      check advance "Advance Every" "换片间隔"
+      number seconds "Seconds" "秒" 1..60 is=5 bare when=advance
+    check loop "Loop After Last Page" "在最后一页之后循环"
+
+dialog ps.export_layers "Export Layers to Files" "将图层导出到文件" runs=photo.export_layers wide=390
+  row "Destination:" "目标："
+    text folder "Folder" "目标" bare
+    button browse "Browse..." "浏览..."
+  text prefix "File Name Prefix:" "文件名前缀："
+  check visible "Visible Layers Only" "仅限可见图层"
+  group "File Type:" "文件类型："
+    choice format "File Type" "文件类型" bare
+      - psd "PSD" "PSD"
+      - jpeg "JPEG" "JPEG"
+      - pdf "PDF" "PDF"
+      - tiff "TIFF" "TIFF"
+      - targa "Targa" "Targa"
+      - bmp "BMP" "BMP"
+      - png8 "PNG-8" "PNG-8"
+      - png24 "PNG-24" "PNG-24"
+    check profile "Include ICC Profile" "包含 ICC 配置文件" is=on
+    check compatible "Maximize Compatibility" "最大兼容" is=on shown=format:psd
+    number quality "Quality:" "品质：" 0..12 is=8 slider shown=format:jpeg|pdf
+
+dialog ps.export_lookup "Export Color Lookup Tables" "颜色查找表" runs=photo.export_lookup wide=440
+  text description "Description:" "说明："
+  text copyright "Copyright:" "版权："
+  check lowercase "Use Lower Case File Extension" "使用小写的文件扩展名" is=on
+  group "Quality" "品质"
+    number points "Grid Points:" "网格点：" 2..256 is=32
+  group "Formats" "格式"
+    check 3dl "3DL" "3DL"
+    check cube "CUBE" "CUBE"
+    check csp "CSP" "CSP"
+    check icc "ICC Profile" "ICC 配置文件"
+
+dialog ps.paths_to_illustrator "Export Paths to File" "路径到 Illustrator" runs=photo.export_paths wide=370
+  # And each path of the document.
+  choice paths "Paths:" "路径："
+    - all "All Paths" "所有路径"
+    - bounds "Document Bounds" "文档范围"
+    - work "Work Path" "工作路径"
+
+dialog ps.data_sets_to_files "Export Data Sets as Files" "数据组作为文件" runs=photo.export_data_sets wide=620
+  group "Save Options" "存储选项"
+    button folder "Select Folder..." "选择文件夹..."
+    choice set "Data Set:" "数据组："
+      - all "All Data Sets" "所有数据组"
+  group "File Naming" "文件命名"
+    note example "Example:" "名称示例："
+    row
+      text name1 "Name 1" "命名 1" bare
+      choice token1 "Name 1" "选项 1" bare
+        - document "Document Name" "文档名称"
+        - underscore "Underscore" "下划线"
+        - set "Data Set Name" "数据组名称"
+        - none "None" "无"
+      text name2 "Name 2" "命名 2" bare
+      choice token2 "Name 2" "选项 2" bare is=underscore
+        - document "Document Name" "文档名称"
+        - underscore "Underscore" "下划线"
+        - set "Data Set Name" "数据组名称"
+        - none "None" "无"
+    row
+      text name3 "Name 3" "命名 3" bare
+      choice token3 "Name 3" "选项 3" bare is=set
+        - document "Document Name" "文档名称"
+        - underscore "Underscore" "下划线"
+        - set "Data Set Name" "数据组名称"
+        - none "None" "无"
+      text name4 "Name 4" "命名 4" bare
+      choice token4 "Name 4" "选项 4" bare is=none
+        - document "Document Name" "文档名称"
+        - underscore "Underscore" "下划线"
+        - set "Data Set Name" "数据组名称"
+        - none "None" "无"
+    row
+      text name5 "Name 5" "命名 5" bare
+      choice token5 "Name 5" "选项 5" bare is=none
+        - document "Document Name" "文档名称"
+        - underscore "Underscore" "下划线"
+        - set "Data Set Name" "数据组名称"
+        - none "None" "无"
+      text name6 "Name 6" "命名 6" bare
+      choice token6 "Name 6" "选项 6" bare is=none
+        - document "Document Name" "文档名称"
+        - underscore "Underscore" "下划线"
+        - set "Data Set Name" "数据组名称"
+        - none "None" "无"
+    choice extension "File Extension:" "文件扩展名："
+      - lower ".psd" ".psd"
+      - upper ".PSD" ".PSD"
+    row "Compatibility:" "兼容性："
+      check windows "Windows" "Windows" is=on
+      check mac "Mac OS" "Mac OS"
+      check unix "Unix" "Unix"
+
+dialog ps.render_video "Render Video" "渲染视频" runs=photo.render_video wide=750
+  group "Location" "位置"
+    text name "Name:" "名称："
+    row
+      button folder "Select Folder..." "选择文件夹..."
+      note folder_name "Folder" "目标文件夹"
+    row
+      check subfolder "Create New Subfolder:" "创建新的子文件夹："
+      text subfolder_name "Subfolder" "子文件夹" bare when=subfolder
+  group "Output" "输出"
+    choice way "Render As" "输出方式" bare
+      - video "Video" "视频"
+      - sequence "Image Sequence" "图像序列"
+    row
+      choice format "Format:" "格式："
+        - h264 "H.264" "H.264"
+        - quicktime "QuickTime" "QuickTime"
+        - dpx "DPX" "DPX"
+      choice preset "Preset:" "预设："
+        - high "High Quality" "高品质"
+        - medium "Medium Quality" "中等品质"
+        - low "Low Quality" "低品质"
+    row
+      choice size "Size:" "大小："
+        - document "Document Size" "文档大小"
+        - hd "HD 1920 x 1080" "HD 1920 x 1080"
+        - uhd "UHD 3840 x 2160" "UHD 3840 x 2160"
+        - custom "Custom" "自定"
+      number width "Width" "宽度" 1..16384 is=1280 bare
+      number height "Height" "高度" 1..16384 is=900 bare
+    row
+      choice rate "Frame Rate:" "帧速率："
+        - document "Document Frame Rate" "文档帧速率"
+        - 24 "24" "24"
+        - 25 "25" "25"
+        - 30 "30" "30"
+        - 50 "50" "50"
+        - 60 "60" "60"
+        - custom "Custom" "自定"
+      number fps "fps" "fps" 1..960 decimals=3 is=30 bare
+    row
+      choice fields "Field Order:" "场顺序："
+        - preset "Preset (Progressive)" "预设（逐行）"
+        - upper "Upper First" "高场优先"
+        - lower "Lower First" "低场优先"
+      choice aspect "Aspect:" "长宽比："
+        - document "Document (1.0)" "文档 (1.0)"
+        - square "Square Pixels" "方形像素"
+    check color_manage "Color Manage" "色彩管理" is=on
+  group "Range" "范围"
+    radio range "Range" "范围" bare down
+      - all "All Frames" "所有帧"
+      - part "Start Frame to End Frame" "开始帧到结束帧"
+      - work "Work Area" "工作区域"
+    row
+      number first "Start Frame:" "开始帧：" 0..1000000 is=0 when=range:part
+      number last "End Frame:" "结束帧：" 0..1000000 is=0 when=range:part
+      note work_frames "Work area" "工作区域帧号"
+  group "Render Options" "渲染选项"
+    choice alpha "Alpha Channel:" "Alpha 通道："
+      - none "None" "无"
+      - straight "Straight - Unmatted" "直接 - 无杂边"
+      - black "Premultiplied with Black" "预先正片叠加黑色"
+      - white "Premultiplied with White" "预先正片叠加白色"
+      - color "Premultiplied with Color..." "预先正片叠加颜色..."
+
+# Work on many files
+
+dialog ps.batch "Batch" "批处理" runs=photo.batch wide=900
+  row
+    column
+      group "Play" "播放"
+        choice set "Set:" "组："
+          - default "Default Actions" "默认动作"
+        choice action "Action:" "动作："
+          - first "First Action" "第一个动作"
+      group "Source" "源"
+        choice source "Source:" "源："
+          - folder "Folder" "文件夹"
+          - import "Import" "导入"
+          - open "Opened Files" "打开的文件"
+          - browser "File Browser" "文件浏览器"
+        button source_folder "Choose..." "选择..." when=source:folder
+        check override_open "Override Action “Open” Commands" "覆盖动作中的“打开”命令"
+        check subfolders "Include All Subfolders" "包含所有子文件夹"
+        check no_dialogs "Suppress File Open Options Dialogs" "禁止显示文件打开选项对话框"
+        check no_warnings "Suppress Color Profile Warnings" "禁止颜色配置文件警告"
+      group "Errors" "错误"
+        choice errors "Errors:" "错误："
+          - stop "Stop For Errors" "由于错误而停止"
+          - log "Log Errors To File" "将错误记录到文件"
+        button log_file "Save As..." "存储为..." when=errors:log
+    column
+      group "Destination" "目标"
+        choice target "Destination:" "目标："
+          - none "None" "无"
+          - save "Save and Close" "存储并关闭"
+          - folder "Folder" "文件夹"
+        button target_folder "Choose..." "选择..." when=target:folder
+        check override_save "Override Action “Save As” Commands" "覆盖动作中的“存储为”命令" when=target:folder
+      group "File Naming" "文件命名"
+        note example "Example:" "命名示例："
+        row
+          text name1 "Name 1" "命名 一" bare when=target:folder
+          choice token1 "Name 1" "命名 一" bare when=target:folder is=name
+            - none "None" "无"
+            line
+            - name "Document Name" "文档名称"
+            - lower "document name" "文档名称（小写）"
+            - upper "DOCUMENT NAME" "文档名称（大写）"
+            line
+            - serial1 "1 Digit Serial Number" "1 位数序号"
+            - serial2 "2 Digit Serial Number" "2 位数序号"
+            - serial3 "3 Digit Serial Number" "3 位数序号"
+            - serial4 "4 Digit Serial Number" "4 位数序号"
+            - letter "Serial Letter (a, b, c...)" "连续字母（a, b, c...）"
+            - letter_upper "Serial Letter (A, B, C...)" "连续字母（A, B, C...）"
+            line
+            - mmddyy "mmddyy (date)" "月日年（两位年份）"
+            - mmdd "mmdd (date)" "月日"
+            - yyyymmdd "yyyymmdd (date)" "年月日"
+            - yymmdd "yymmdd (date)" "年月日（两位年份）"
+            - ddmmyy "ddmmyy (date)" "日月年（两位年份）"
+            - ddmm "ddmm (date)" "日月"
+            line
+            - extension "extension" "扩展名"
+            - extension_upper "EXTENSION" "扩展名（大写）"
+        row
+          text name2 "Name 2" "命名 二" bare when=target:folder
+          choice token2 "Name 2" "命名 二" bare when=target:folder is=extension
+            - none "None" "无"
+            line
+            - name "Document Name" "文档名称"
+            - lower "document name" "文档名称（小写）"
+            - upper "DOCUMENT NAME" "文档名称（大写）"
+            line
+            - serial1 "1 Digit Serial Number" "1 位数序号"
+            - serial2 "2 Digit Serial Number" "2 位数序号"
+            - serial3 "3 Digit Serial Number" "3 位数序号"
+            - serial4 "4 Digit Serial Number" "4 位数序号"
+            - letter "Serial Letter (a, b, c...)" "连续字母（a, b, c...）"
+            - letter_upper "Serial Letter (A, B, C...)" "连续字母（A, B, C...）"
+            line
+            - mmddyy "mmddyy (date)" "月日年（两位年份）"
+            - mmdd "mmdd (date)" "月日"
+            - yyyymmdd "yyyymmdd (date)" "年月日"
+            - yymmdd "yymmdd (date)" "年月日（两位年份）"
+            - ddmmyy "ddmmyy (date)" "日月年（两位年份）"
+            - ddmm "ddmm (date)" "日月"
+            line
+            - extension "extension" "扩展名"
+            - extension_upper "EXTENSION" "扩展名（大写）"
+        row
+          text name3 "Name 3" "命名 三" bare when=target:folder
+          choice token3 "Name 3" "命名 三" bare when=target:folder
+            - none "None" "无"
+            line
+            - name "Document Name" "文档名称"
+            - lower "document name" "文档名称（小写）"
+            - upper "DOCUMENT NAME" "文档名称（大写）"
+            line
+            - serial1 "1 Digit Serial Number" "1 位数序号"
+            - serial2 "2 Digit Serial Number" "2 位数序号"
+            - serial3 "3 Digit Serial Number" "3 位数序号"
+            - serial4 "4 Digit Serial Number" "4 位数序号"
+            - letter "Serial Letter (a, b, c...)" "连续字母（a, b, c...）"
+            - letter_upper "Serial Letter (A, B, C...)" "连续字母（A, B, C...）"
+            line
+            - mmddyy "mmddyy (date)" "月日年（两位年份）"
+            - mmdd "mmdd (date)" "月日"
+            - yyyymmdd "yyyymmdd (date)" "年月日"
+            - yymmdd "yymmdd (date)" "年月日（两位年份）"
+            - ddmmyy "ddmmyy (date)" "日月年（两位年份）"
+            - ddmm "ddmm (date)" "日月"
+            line
+            - extension "extension" "扩展名"
+            - extension_upper "EXTENSION" "扩展名（大写）"
+        row
+          text name4 "Name 4" "命名 四" bare when=target:folder
+          choice token4 "Name 4" "命名 四" bare when=target:folder
+            - none "None" "无"
+            line
+            - name "Document Name" "文档名称"
+            - lower "document name" "文档名称（小写）"
+            - upper "DOCUMENT NAME" "文档名称（大写）"
+            line
+            - serial1 "1 Digit Serial Number" "1 位数序号"
+            - serial2 "2 Digit Serial Number" "2 位数序号"
+            - serial3 "3 Digit Serial Number" "3 位数序号"
+            - serial4 "4 Digit Serial Number" "4 位数序号"
+            - letter "Serial Letter (a, b, c...)" "连续字母（a, b, c...）"
+            - letter_upper "Serial Letter (A, B, C...)" "连续字母（A, B, C...）"
+            line
+            - mmddyy "mmddyy (date)" "月日年（两位年份）"
+            - mmdd "mmdd (date)" "月日"
+            - yyyymmdd "yyyymmdd (date)" "年月日"
+            - yymmdd "yymmdd (date)" "年月日（两位年份）"
+            - ddmmyy "ddmmyy (date)" "日月年（两位年份）"
+            - ddmm "ddmm (date)" "日月"
+            line
+            - extension "extension" "扩展名"
+            - extension_upper "EXTENSION" "扩展名（大写）"
+        row
+          text name5 "Name 5" "命名 五" bare when=target:folder
+          choice token5 "Name 5" "命名 五" bare when=target:folder
+            - none "None" "无"
+            line
+            - name "Document Name" "文档名称"
+            - lower "document name" "文档名称（小写）"
+            - upper "DOCUMENT NAME" "文档名称（大写）"
+            line
+            - serial1 "1 Digit Serial Number" "1 位数序号"
+            - serial2 "2 Digit Serial Number" "2 位数序号"
+            - serial3 "3 Digit Serial Number" "3 位数序号"
+            - serial4 "4 Digit Serial Number" "4 位数序号"
+            - letter "Serial Letter (a, b, c...)" "连续字母（a, b, c...）"
+            - letter_upper "Serial Letter (A, B, C...)" "连续字母（A, B, C...）"
+            line
+            - mmddyy "mmddyy (date)" "月日年（两位年份）"
+            - mmdd "mmdd (date)" "月日"
+            - yyyymmdd "yyyymmdd (date)" "年月日"
+            - yymmdd "yymmdd (date)" "年月日（两位年份）"
+            - ddmmyy "ddmmyy (date)" "日月年（两位年份）"
+            - ddmm "ddmm (date)" "日月"
+            line
+            - extension "extension" "扩展名"
+            - extension_upper "EXTENSION" "扩展名（大写）"
+        row
+          text name6 "Name 6" "命名 六" bare when=target:folder
+          choice token6 "Name 6" "命名 六" bare when=target:folder
+            - none "None" "无"
+            line
+            - name "Document Name" "文档名称"
+            - lower "document name" "文档名称（小写）"
+            - upper "DOCUMENT NAME" "文档名称（大写）"
+            line
+            - serial1 "1 Digit Serial Number" "1 位数序号"
+            - serial2 "2 Digit Serial Number" "2 位数序号"
+            - serial3 "3 Digit Serial Number" "3 位数序号"
+            - serial4 "4 Digit Serial Number" "4 位数序号"
+            - letter "Serial Letter (a, b, c...)" "连续字母（a, b, c...）"
+            - letter_upper "Serial Letter (A, B, C...)" "连续字母（A, B, C...）"
+            line
+            - mmddyy "mmddyy (date)" "月日年（两位年份）"
+            - mmdd "mmdd (date)" "月日"
+            - yyyymmdd "yyyymmdd (date)" "年月日"
+            - yymmdd "yymmdd (date)" "年月日（两位年份）"
+            - ddmmyy "ddmmyy (date)" "日月年（两位年份）"
+            - ddmm "ddmm (date)" "日月"
+            line
+            - extension "extension" "扩展名"
+            - extension_upper "EXTENSION" "扩展名（大写）"
+        number serial "Starting serial#:" "起始序列号：" 0..9999 is=1 when=target:folder
+        row "Compatibility:" "兼容性："
+          check windows "Windows" "Windows" is=on when=target:folder
+          check mac "Mac OS" "Mac OS" when=target:folder
+          check unix "Unix" "Unix" when=target:folder
+
+dialog ps.create_droplet "Create Droplet" "创建快捷批处理" runs=photo.create_droplet wide=900
+  row
+    column
+      group "Save Droplet In" "将快捷批处理存储为"
+        button droplet "Choose..." "选择..."
+      group "Play" "播放"
+        choice set "Set:" "组："
+          - default "Default Actions" "默认动作"
+        choice action "Action:" "动作："
+          - first "First Action" "第一个动作"
+        check override_open "Override Action “Open” Commands" "覆盖动作中的“打开”命令"
+        check subfolders "Include All Subfolders" "包含所有子文件夹"
+        check no_dialogs "Suppress File Open Options Dialogs" "禁止显示文件打开选项对话框"
+        check no_warnings "Suppress Color Profile Warnings" "禁止颜色配置文件警告"
+      group "Errors" "错误"
+        choice errors "Errors:" "错误："
+          - stop "Stop For Errors" "由于错误而停止"
+          - log "Log Errors To File" "将错误记录到文件"
+        button log_file "Save As..." "存储为..." when=errors:log
+    column
+      group "Destination" "目标"
+        choice target "Destination:" "目标："
+          - none "None" "无"
+          - save "Save and Close" "存储并关闭"
+          - folder "Folder" "文件夹"
+        button target_folder "Choose..." "选择..." when=target:folder
+        check override_save "Override Action “Save As” Commands" "覆盖动作中的“存储为”命令" when=target:folder
+      group "File Naming" "文件命名"
+        note example "Example:" "命名示例："
+        row
+          text name1 "Name 1" "命名 一" bare when=target:folder
+          choice token1 "Name 1" "命名 一" bare when=target:folder is=name
+            - none "None" "无"
+            line
+            - name "Document Name" "文档名称"
+            - lower "document name" "文档名称（小写）"
+            - upper "DOCUMENT NAME" "文档名称（大写）"
+            line
+            - serial1 "1 Digit Serial Number" "1 位数序号"
+            - serial2 "2 Digit Serial Number" "2 位数序号"
+            - serial3 "3 Digit Serial Number" "3 位数序号"
+            - serial4 "4 Digit Serial Number" "4 位数序号"
+            - letter "Serial Letter (a, b, c...)" "连续字母（a, b, c...）"
+            - letter_upper "Serial Letter (A, B, C...)" "连续字母（A, B, C...）"
+            line
+            - mmddyy "mmddyy (date)" "月日年（两位年份）"
+            - mmdd "mmdd (date)" "月日"
+            - yyyymmdd "yyyymmdd (date)" "年月日"
+            - yymmdd "yymmdd (date)" "年月日（两位年份）"
+            - ddmmyy "ddmmyy (date)" "日月年（两位年份）"
+            - ddmm "ddmm (date)" "日月"
+            line
+            - extension "extension" "扩展名"
+            - extension_upper "EXTENSION" "扩展名（大写）"
+        row
+          text name2 "Name 2" "命名 二" bare when=target:folder
+          choice token2 "Name 2" "命名 二" bare when=target:folder is=extension
+            - none "None" "无"
+            line
+            - name "Document Name" "文档名称"
+            - lower "document name" "文档名称（小写）"
+            - upper "DOCUMENT NAME" "文档名称（大写）"
+            line
+            - serial1 "1 Digit Serial Number" "1 位数序号"
+            - serial2 "2 Digit Serial Number" "2 位数序号"
+            - serial3 "3 Digit Serial Number" "3 位数序号"
+            - serial4 "4 Digit Serial Number" "4 位数序号"
+            - letter "Serial Letter (a, b, c...)" "连续字母（a, b, c...）"
+            - letter_upper "Serial Letter (A, B, C...)" "连续字母（A, B, C...）"
+            line
+            - mmddyy "mmddyy (date)" "月日年（两位年份）"
+            - mmdd "mmdd (date)" "月日"
+            - yyyymmdd "yyyymmdd (date)" "年月日"
+            - yymmdd "yymmdd (date)" "年月日（两位年份）"
+            - ddmmyy "ddmmyy (date)" "日月年（两位年份）"
+            - ddmm "ddmm (date)" "日月"
+            line
+            - extension "extension" "扩展名"
+            - extension_upper "EXTENSION" "扩展名（大写）"
+        row
+          text name3 "Name 3" "命名 三" bare when=target:folder
+          choice token3 "Name 3" "命名 三" bare when=target:folder
+            - none "None" "无"
+            line
+            - name "Document Name" "文档名称"
+            - lower "document name" "文档名称（小写）"
+            - upper "DOCUMENT NAME" "文档名称（大写）"
+            line
+            - serial1 "1 Digit Serial Number" "1 位数序号"
+            - serial2 "2 Digit Serial Number" "2 位数序号"
+            - serial3 "3 Digit Serial Number" "3 位数序号"
+            - serial4 "4 Digit Serial Number" "4 位数序号"
+            - letter "Serial Letter (a, b, c...)" "连续字母（a, b, c...）"
+            - letter_upper "Serial Letter (A, B, C...)" "连续字母（A, B, C...）"
+            line
+            - mmddyy "mmddyy (date)" "月日年（两位年份）"
+            - mmdd "mmdd (date)" "月日"
+            - yyyymmdd "yyyymmdd (date)" "年月日"
+            - yymmdd "yymmdd (date)" "年月日（两位年份）"
+            - ddmmyy "ddmmyy (date)" "日月年（两位年份）"
+            - ddmm "ddmm (date)" "日月"
+            line
+            - extension "extension" "扩展名"
+            - extension_upper "EXTENSION" "扩展名（大写）"
+        row
+          text name4 "Name 4" "命名 四" bare when=target:folder
+          choice token4 "Name 4" "命名 四" bare when=target:folder
+            - none "None" "无"
+            line
+            - name "Document Name" "文档名称"
+            - lower "document name" "文档名称（小写）"
+            - upper "DOCUMENT NAME" "文档名称（大写）"
+            line
+            - serial1 "1 Digit Serial Number" "1 位数序号"
+            - serial2 "2 Digit Serial Number" "2 位数序号"
+            - serial3 "3 Digit Serial Number" "3 位数序号"
+            - serial4 "4 Digit Serial Number" "4 位数序号"
+            - letter "Serial Letter (a, b, c...)" "连续字母（a, b, c...）"
+            - letter_upper "Serial Letter (A, B, C...)" "连续字母（A, B, C...）"
+            line
+            - mmddyy "mmddyy (date)" "月日年（两位年份）"
+            - mmdd "mmdd (date)" "月日"
+            - yyyymmdd "yyyymmdd (date)" "年月日"
+            - yymmdd "yymmdd (date)" "年月日（两位年份）"
+            - ddmmyy "ddmmyy (date)" "日月年（两位年份）"
+            - ddmm "ddmm (date)" "日月"
+            line
+            - extension "extension" "扩展名"
+            - extension_upper "EXTENSION" "扩展名（大写）"
+        row
+          text name5 "Name 5" "命名 五" bare when=target:folder
+          choice token5 "Name 5" "命名 五" bare when=target:folder
+            - none "None" "无"
+            line
+            - name "Document Name" "文档名称"
+            - lower "document name" "文档名称（小写）"
+            - upper "DOCUMENT NAME" "文档名称（大写）"
+            line
+            - serial1 "1 Digit Serial Number" "1 位数序号"
+            - serial2 "2 Digit Serial Number" "2 位数序号"
+            - serial3 "3 Digit Serial Number" "3 位数序号"
+            - serial4 "4 Digit Serial Number" "4 位数序号"
+            - letter "Serial Letter (a, b, c...)" "连续字母（a, b, c...）"
+            - letter_upper "Serial Letter (A, B, C...)" "连续字母（A, B, C...）"
+            line
+            - mmddyy "mmddyy (date)" "月日年（两位年份）"
+            - mmdd "mmdd (date)" "月日"
+            - yyyymmdd "yyyymmdd (date)" "年月日"
+            - yymmdd "yymmdd (date)" "年月日（两位年份）"
+            - ddmmyy "ddmmyy (date)" "日月年（两位年份）"
+            - ddmm "ddmm (date)" "日月"
+            line
+            - extension "extension" "扩展名"
+            - extension_upper "EXTENSION" "扩展名（大写）"
+        row
+          text name6 "Name 6" "命名 六" bare when=target:folder
+          choice token6 "Name 6" "命名 六" bare when=target:folder
+            - none "None" "无"
+            line
+            - name "Document Name" "文档名称"
+            - lower "document name" "文档名称（小写）"
+            - upper "DOCUMENT NAME" "文档名称（大写）"
+            line
+            - serial1 "1 Digit Serial Number" "1 位数序号"
+            - serial2 "2 Digit Serial Number" "2 位数序号"
+            - serial3 "3 Digit Serial Number" "3 位数序号"
+            - serial4 "4 Digit Serial Number" "4 位数序号"
+            - letter "Serial Letter (a, b, c...)" "连续字母（a, b, c...）"
+            - letter_upper "Serial Letter (A, B, C...)" "连续字母（A, B, C...）"
+            line
+            - mmddyy "mmddyy (date)" "月日年（两位年份）"
+            - mmdd "mmdd (date)" "月日"
+            - yyyymmdd "yyyymmdd (date)" "年月日"
+            - yymmdd "yymmdd (date)" "年月日（两位年份）"
+            - ddmmyy "ddmmyy (date)" "日月年（两位年份）"
+            - ddmm "ddmm (date)" "日月"
+            line
+            - extension "extension" "扩展名"
+            - extension_upper "EXTENSION" "扩展名（大写）"
+        number serial "Starting serial#:" "起始序列号：" 0..9999 is=1 when=target:folder
+        row "Compatibility:" "兼容性："
+          check windows "Windows" "Windows" is=on when=target:folder
+          check mac "Mac OS" "Mac OS" when=target:folder
+          check unix "Unix" "Unix" when=target:folder
+
+dialog ps.contact_sheet "Contact Sheet II" "联系表 II" runs=photo.contact_sheet wide=580
+  group "Source Images" "源图像"
+    choice source "Use:" "使用："
+      - files "Files" "文件"
+      - folder "Folder" "文件夹"
+      - open "Current Open Documents" "当前打开的文档"
+    row
+      button choose "Choose..." "选取..."
+      text folder "Folder" "源目录" bare
+    check subfolders "Include Subfolders" "包含子文件夹"
+    check by_folder "Group Images by Folder" "按文件夹编组图像"
+  row
+    column
+      group "Document" "文档"
+        choice unit "Units:" "单位：" is=cm
+          - px "Pixels" "像素"
+          - in "Inches" "英寸"
+          - cm "Centimeters" "厘米"
+          - mm "Millimeters" "毫米"
+          - pt "Points" "点"
+          - pc "Picas" "派卡"
+        number width "Width:" "宽度：" 0.001..300000 decimals=3 is=20.32
+        number height "Height:" "高度：" 0.001..300000 decimals=3 is=25.4
+        number resolution "Resolution:" "分辨率：" 1..29999 decimals=3 is=118.11
+        choice mode "Mode:" "模式：" is=rgb
+          - gray "Grayscale" "灰度"
+          - rgb "RGB Color" "RGB 颜色"
+          - cmyk "CMYK Color" "CMYK 颜色"
+          - lab "Lab Color" "Lab 颜色"
+        choice depth "Bit Depth:" "位深度："
+          - 8 "8-bit" "8 位"
+          - 16 "16-bit" "16 位"
+        check flatten "Flatten All Layers" "拼合所有图层" is=on
+    column
+      group "Thumbnails" "缩览图"
+        choice place "Place:" "位置："
+          - across "across first" "先横向"
+          - down "down first" "先纵向"
+        check auto_spacing "Use Auto-Spacing" "使用自动间距" is=on
+        row
+          number columns "Columns:" "列数：" 1..100 is=5
+          number vertical "Vertical:" "垂直间距：" 0..1000 decimals=3 is=0 when=!auto_spacing
+        row
+          number rows "Rows:" "行数：" 1..100 is=6
+          number horizontal "Horizontal:" "水平间距：" 0..1000 decimals=3 is=0 when=!auto_spacing
+        check rotate "Rotate For Best Fit" "旋转以调整到最佳位置"
+  group "Caption" "题注"
+    row
+      check caption "Use Filename as Caption" "使用文件名作题注" is=on
+      choice font "Font:" "字体："
+      number size "Font Size:" "字号：" 1..1296 in=pt is=12
+
+dialog ps.pdf_presentation "PDF Presentation" "PDF 演示文稿" runs=photo.pdf_presentation wide=770
+  row
+    column
+      group "Source Files" "源文件"
+        check add_open "Add Open Files" "添加打开的文件"
+        own files "Files" "文件" high=180
+        row
+          button browse "Browse..." "浏览..."
+          button duplicate "Duplicate" "复制"
+          button remove "Remove" "移去"
+          button sort "Sort by Name" "按名称排序"
+    column
+      group "Output Options" "输出选项"
+        radio save_as "Save as:" "存储为："
+          - multi "Multi-Page Document" "多页面文档"
+          - presentation "Presentation" "演示文稿"
+        row
+          choice background "Background:" "背景："
+            - white "White" "白色"
+            - gray "Gray" "灰色"
+            - black "Black" "黑色"
+          choice font_size "Font Size:" "字体大小：" is=12
+            - 9 "9" "9"
+            - 10 "10" "10"
+            - 12 "12" "12"
+            - 14 "14" "14"
+            - 18 "18" "18"
+            - 24 "24" "24"
+        group "Include:" "包含："
+          row
+            column
+              check filename "Filename" "文件名"
+              check title "Title" "标题"
+              check author "Author" "作者"
+              check exif "EXIF Info" "EXIF 信息"
+            column
+              check extension "Extension" "扩展名" when=filename
+              check description "Description" "说明"
+              check copyright "Copyright" "版权"
+              check annotation "Annotation" "注释"
+      group "Presentation Options" "演示文稿选项"
+        row
+          check advance "Advance Every" "换片间隔" is=on when=save_as:presentation
+          number seconds "Seconds" "秒" 1..60 is=5 bare when=save_as:presentation
+        check loop "Loop after Last Page" "在最后一页之后循环" when=save_as:presentation
+        choice transition "Transition:" "过渡效果：" when=save_as:presentation
+          - none "None" "无"
+          - blinds "Blinds" "百叶窗"
+          - box "Box" "盒状"
+          - comb "Comb" "梳状"
+          - cover "Cover" "遮盖"
+          - dissolve "Dissolve" "溶解"
+          - fade "Fade" "渐隐"
+          - push "Push" "推出"
+          - split "Split" "拆分"
+          - uncover "Uncover" "展开"
+          - wipe "Wipe" "擦除"
+          - random "Random Transition" "随机过渡"
+
+dialog ps.pdf_presets "PDF Presets" "Adobe PDF 预设" runs=photo.set_pdf_presets wide=640
+  row
+    column
+      own presets "Presets:" "预设：" high=130
+      own description "Preset Description:" "预设说明：" high=70
+      own summary "Preset Settings Summary:" "预设设置小结：" high=130
+    column wide=110
+      button new "New..." "新建..."
+      button edit "Edit..." "编辑..."
+      button delete "Delete" "删除"
+      button load "Load..." "载入..."
+      button save_as "Save As..." "存储为..."
+
+dialog ps.photomerge "Photomerge" "Photomerge" runs=photo.photomerge wide=700
+  row
+    column wide=180
+      group "Layout" "版面"
+        radio layout "Layout" "版面" bare down
+          - auto "Auto" "自动"
+          - perspective "Perspective" "透视"
+          - cylindrical "Cylindrical" "圆柱"
+          - spherical "Spherical" "球面"
+          - collage "Collage" "拼贴"
+          - reposition "Reposition" "调整位置"
+    column
+      group "Source Files" "源文件"
+        choice use "Use:" "使用："
+          - files "Files" "文件"
+          - folder "Folder" "文件夹"
+        row
+          own files "Files" "文件" high=260
+          column wide=120
+            button browse "Browse..." "浏览..."
+            button remove "Remove" "移去"
+            button add_open "Add Open Files" "添加打开的文件"
+      check blend "Blend Images Together" "混合图像" is=on
+      check vignette "Vignette Removal" "晕影去除"
+      check geometric "Geometric Distortion Correction" "几何扭曲校正"
+      check fill "Content Aware Fill Transparent Areas" "内容识别填充透明区域"
+
+dialog ps.auto_lens_correction "Lens Correction" "镜头校正（自动）" runs=photo.auto_lens_correction wide=670
+  group "Source Files" "源文件"
+    choice use "Use:" "使用："
+      - files "Files" "文件"
+      - folder "Folder" "文件夹"
+    row
+      own files "Files" "文件" high=150
+      column wide=120
+        button browse "Browse..." "浏览..."
+        button remove "Remove" "移去"
+        button add_open "Add Open Files" "添加打开的文件"
+  group "Destination Folder" "目标文件夹"
+    row
+      text folder "Folder" "目标文件夹" bare
+      button choose "Choose..." "选择..."
+    choice type "File Type:" "文件类型："
+      - psd "PSD" "PSD"
+      - tiff "TIFF" "TIFF"
+      - jpeg "JPEG" "JPEG"
+      - png "PNG" "PNG"
+  group "Lens Correction Profiles" "镜头校正配置文件"
+    check matching "Match Best Profile" "匹配最佳配置文件" is=on
+    own profiles "Profiles" "配置文件" high=70
+  group "Correction Options" "校正选项"
+    check geometric "Correct Geometric Distortion" "几何扭曲" is=on
+    check chromatic "Correct Chromatic Aberration" "色差"
+    check vignette "Correct Vignette" "晕影"
+    row
+      check scale "Auto Scale Images" "自动缩放图像" is=on
+      choice edge "Edge:" "边缘：" is=transparency
+        - extension "Edge Extension" "边缘扩展"
+        - transparency "Transparency" "透明度"
+        - black "Black Color" "黑色"
+        - white "White Color" "白色"
+
+dialog ps.merge_hdr "Merge to HDR Pro" "合并到 HDR Pro" runs=photo.merge_hdr wide=530
+  group "Source Files" "源文件"
+    choice use "Use:" "使用："
+      - files "Files" "文件"
+      - folder "Folder" "文件夹"
+    row
+      own files "Files" "文件" high=170
+      column wide=120
+        button browse "Browse..." "浏览..."
+        button remove "Remove" "移去"
+        button add_open "Add Open Files" "添加打开的文件"
+  check align "Attempt to Automatically Align Source Images" "尝试自动对齐源图像" is=on
+
+dialog ps.load_stack "Load Layers" "载入图层" runs=photo.load_stack wide=530
+  group "Source Files" "源文件"
+    choice use "Use:" "使用："
+      - files "Files" "文件"
+      - folder "Folder" "文件夹"
+    row
+      own files "Files" "文件" high=170
+      column wide=120
+        button browse "Browse..." "浏览..."
+        button remove "Remove" "移去"
+        button sort "Sort by Name" "按名称排序"
+        button add_open "Add Open Files" "添加打开的文件"
+  check align "Attempt to Automatically Align Source Images" "尝试自动对齐源图像"
+  check smart "Create Smart Object after Loading Layers" "载入图层后创建智能对象"
+
+dialog ps.statistics "Image Statistics" "图像统计" runs=photo.statistics wide=530
+  choice mode "Choose Stack Mode:" "堆栈模式：" is=mean
+    - entropy "Entropy" "熵"
+    - kurtosis "Kurtosis" "峰度"
+    - maximum "Maximum" "最大值"
+    - mean "Mean" "平均值"
+    - median "Median" "中间值"
+    - minimum "Minimum" "最小值"
+    - range "Range" "范围"
+    - skewness "Skewness" "偏度"
+    - deviation "Standard Deviation" "标准偏差"
+    - summation "Summation" "总和"
+    - variance "Variance" "方差"
+  group "Source Files" "源文件"
+    choice use "Use:" "使用："
+      - files "Files" "文件"
+      - folder "Folder" "文件夹"
+    row
+      own files "Files" "文件" high=150
+      column wide=120
+        button browse "Browse..." "浏览..."
+        button remove "Remove" "移去"
+        button sort "Sort by Name" "按名称排序"
+        button add_open "Add Open Files" "添加打开的文件"
+  check align "Attempt to Automatically Align Source Images" "尝试自动对齐源图像"
+
+dialog ps.image_processor "Image Processor" "图像处理器" runs=photo.image_processor wide=610
+  group "1  Select the images to process" "1  选择要处理的图像"
+    radio source "Source" "源" bare is=folder
+      - open "Use Open Images" "使用打开的图像"
+      - folder "Select Folder..." "选择文件夹..."
+    check subfolders "Include All sub-folders" "包含所有子文件夹"
+    check first "Open first image to apply settings" "用第一张图像设置参数"
+  group "2  Select location to save processed images" "2  选择位置以存储处理的图像"
+    radio target "Target" "位置" bare
+      - same "Save in Same Location" "在相同位置存储"
+      - folder "Select Folder..." "选择文件夹..."
+    check keep_folders "Keep folder structure" "保持文件夹结构" when=target:folder
+  group "3  File Type" "3  文件类型"
+    row
+      column
+        check jpeg "Save as JPEG" "存储为 JPEG" is=on
+        number jpeg_quality "Quality:" "JPEG 品质：" 0..12 is=5 when=jpeg
+        check srgb "Convert Profile to sRGB" "转换为 sRGB" when=jpeg
+      column
+        check jpeg_fit "Resize to Fit (JPEG)" "调整大小以适合（JPEG）" when=jpeg
+        number jpeg_w "W:" "JPEG 宽度：" 1..300000 in=px is=1 when=jpeg_fit
+        number jpeg_h "H:" "JPEG 高度：" 1..300000 in=px is=1 when=jpeg_fit
+    line
+    row
+      column
+        check psd "Save as PSD" "存储为 PSD"
+        check compatible "Maximize Compatibility" "最大兼容" is=on when=psd
+      column
+        check psd_fit "Resize to Fit (PSD)" "调整大小以适合（PSD）" when=psd
+        number psd_w "W:" "PSD 宽度：" 1..300000 in=px is=1 when=psd_fit
+        number psd_h "H:" "PSD 高度：" 1..300000 in=px is=1 when=psd_fit
+    line
+    row
+      column
+        check tiff "Save as TIFF" "存储为 TIFF"
+        check lzw "LZW Compression" "LZW 压缩" when=tiff
+      column
+        check tiff_fit "Resize to Fit (TIFF)" "调整大小以适合（TIFF）" when=tiff
+        number tiff_w "W:" "TIFF 宽度：" 1..300000 in=px is=1 when=tiff_fit
+        number tiff_h "H:" "TIFF 高度：" 1..300000 in=px is=1 when=tiff_fit
+  group "4  Preferences" "4  首选项"
+    row
+      check action "Run Action:" "运行动作："
+      choice set "Set" "动作组" bare when=action
+      choice action_name "Action" "动作" bare when=action
+    text copyright "Copyright Info:" "版权信息："
+    check profile "Include ICC Profile" "包含 ICC 配置文件" is=on
+  row
+    button load "Load..." "载入..."
+    button save "Save..." "存储..."
+
+dialog ps.script_events "Script Events Manager" "脚本事件管理器" runs=photo.set_script_events wide=610
+  check on "Enable Events to Run Scripts/Actions" "启用事件运行脚本或动作"
+  own events "Events" "事件列表" high=130
+  row
+    column
+      choice event "Event:" "事件："
+        - start "Start Application" "启动程序"
+        - new "New Document" "新建文档"
+        - open "Open Document" "打开文档"
+        - save "Save Document" "存储文档"
+        - close "Close Document" "关闭文档"
+        - print "Print Document" "打印文档"
+        - export "Export Document" "导出文档"
+        - all "Everything" "一切"
+        - add "Add an Event..." "添加事件..."
+      radio does "Does" "执行" bare down
+        - script "Script:" "脚本："
+        - action "Action:" "动作："
+      choice script "Script" "脚本列表" bare when=does:script
+      own about "Description" "脚本说明" high=44
+      row
+        choice set "Set" "动作组" bare when=does:action
+        choice action "Action" "动作" bare when=does:action
+    column wide=120
+      button add "Add" "添加"
+      button remove "Remove" "移去"
+      button remove_all "Remove All" "移去全部"
+
+# Printing
+
+dialog ps.print "Print Settings" "打印" runs=photo.print wide=1120
+  row
+    column
+      own view "Page" "页面预览" high=560
+      row
+        check match "Match Print Colors" "匹配打印颜色"
+        check gamut "Gamut Warning" "色域警告" when=match
+        check paper "Show Paper White" "显示纸张白" when=match
+    column wide=370
+      group "Printer Setup" "打印机设置"
+        # Those of this computer.
+        choice printer "Printer:" "打印机："
+        row
+          number copies "Copies:" "份数：" 1..9999 is=1
+          button settings "Print Settings..." "打印设置..."
+        icons layout "Layout:" "版面："
+          - portrait "Print paper in portrait orientation" "纵向打印纸张" icon=page_portrait
+          - landscape "Print paper in landscape orientation" "横向打印纸张" icon=page_landscape
+      fold "Color Management" "色彩管理"
+        note "Turn off the color management of the printer in its own settings." "请在打印机自己的设置里关掉色彩管理。"
+        note document_profile "Document Profile:" "文档配置文件："
+        choice handling "Color Handling:" "颜色处理："
+          - printer "Printer Manages Colors" "打印机管理颜色"
+          - ours "This Program Manages Colors" "本程序管理颜色"
+          - separations "Separations" "分色"
+        choice profile "Printer Profile:" "打印机配置文件：" when=handling:ours
+          - srgb "sRGB IEC61966-2.1" "sRGB IEC61966-2.1"
+          - p3 "Display P3" "Display P3"
+          - wide "Wide RGB (compatible with Adobe RGB 1998)" "宽 RGB（兼容 Adobe RGB 1998）"
+          - prophoto "ProPhoto RGB" "ProPhoto RGB"
+          - rec709 "Rec. 709" "Rec. 709"
+          - rec2020 "Rec. 2020" "Rec. 2020"
+        choice kind "Kind of Printing" "打印类型" bare
+          - normal "Normal Printing" "正常打印"
+          - proof "Hard Proofing" "印刷校样"
+        choice intent "Rendering Intent:" "渲染方法："
+          - perceptual "Perceptual" "可感知"
+          - saturation "Saturation" "饱和度"
+          - relative "Relative Colorimetric" "相对比色"
+          - absolute "Absolute Colorimetric" "绝对比色"
+        check black_point "Black Point Compensation" "黑场补偿" is=on when=handling:ours
+      fold "Position and Size" "位置和大小"
+        row "Position" "位置"
+          check center "Center" "居中" is=on
+          number top "Top:" "顶：" -1000..1000 decimals=3 is=-1.04 when=!center
+          number left "Left:" "左：" -1000..1000 decimals=3 is=-12.082 when=!center
+        row "Scaled Print Size" "缩放后的打印尺寸"
+          check fit "Scale to Fit Media" "缩放以适合介质"
+          number scale "Scale:" "缩放：" 0.01..10000 in=percent decimals=2 is=100 when=!fit
+        row
+          number height "Height:" "高度：" 0.001..10000 decimals=2 is=31.75 when=!fit
+          number width "Width:" "宽度：" 0.001..10000 decimals=2 is=45.16 when=!fit
+        check selected "Print Selected Area" "打印选定区域"
+        choice unit "Units:" "单位：" is=cm
+          - px "Pixels" "像素"
+          - in "Inches" "英寸"
+          - cm "Centimeters" "厘米"
+          - mm "Millimeters" "毫米"
+          - pt "Points" "点"
+          - pc "Picas" "派卡"
+      fold "Printing Marks" "打印标记" closed
+        check corners "Corner Crop Marks" "角裁剪标志"
+        check centers "Center Crop Marks" "中心裁剪标志"
+        check registration "Registration Marks" "套准标记"
+        check description "Description" "说明"
+        check labels "Labels" "标签"
+      fold "Functions" "函数" closed
+        check emulsion "Emulsion Down" "药膜朝下"
+        check negative "Negative" "负片"
+        button background "Background..." "背景..."
+        button border "Border..." "边界..."
+        button bleed "Bleed..." "出血..."
+  row
+    button reset "Reset" "复位"
+    space
+    button done "Done" "完成"
+    button print "Print" "打印" ends

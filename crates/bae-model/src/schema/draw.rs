@@ -190,6 +190,7 @@ pub(super) const DRAWING: PrimSchema = PrimSchema {
         float("bleed_right", 0.0).fixed().at_least(0.0),
         float("bleed_bottom", 0.0).fixed().at_least(0.0),
         choice("units", "pt", UNITS).doc("Of rulers and panels; every number here is in points."),
+        string("ai:of").doc("The .ai file it was opened from: the fingerprint of its data."),
         bytes("ai:setup")
             .doc("Settings of the .ai file it was opened from that BAE does not know."),
     ],

@@ -75,8 +75,8 @@ use pdf::write_pdf_with;
 pub use pdf::{write_pdf, write_plain_pdf};
 
 pub use paste::{
-    Artwork, Copied, Fit, LAYERS_OF_ARTWORK, NestedComp, Pictures, Piece, Placing, artwork_layers,
-    read_clipboard, read_native,
+    Artwork, Copied, Fit, LAYERS_OF_ARTWORK, NestedComp, Pictures, Piece, Placing, Where,
+    artwork_layers, read_clipboard, read_native,
 };
 pub use svg::{outlined_in_svg, write_svg};
 pub use unlike::{Difference, Unlike};

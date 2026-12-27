@@ -5,11 +5,11 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use bae_artwork::Packed;
 use bae_interop_ai::{Copied, read_native};
 use parking_lot::{Condvar, Mutex};
 
-use super::Source;
-use super::pictures::Packed;
+use crate::clipboard::Source;
 
 /// The window is in front this long before anything is fetched: it may only be passed on the way to
 /// another one (Alt+Tab).
@@ -17,7 +17,7 @@ const SETTLED: Duration = Duration::from_millis(150);
 
 /// The copy that is fetched, or was, and which copy is the last one.
 #[derive(Default)]
-pub(super) struct Ahead {
+pub(crate) struct Ahead {
     state: Mutex<State>,
     changed: Condvar,
 }
@@ -53,7 +53,7 @@ struct Fetched {
 }
 
 /// What was made of them.
-pub(super) struct Read {
+pub(crate) struct Read {
     /// By [`read_native`].
     pub copied: Result<Copied, String>,
     pub packed: Packed,
@@ -271,7 +271,6 @@ impl Ahead {
         fetched.map(|f| (f.data, f.read))
     }
 
-    #[cfg(test)]
     pub fn is_read(&self) -> bool {
         let state = self.state.lock();
         state.fetched.as_ref().is_some_and(|f| f.read.is_some())

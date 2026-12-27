@@ -1621,6 +1621,9 @@ pub const UNFINISHED: &str =
 pub const PIXELS_MISSING: &str = "Some pixels could not be found: {places} places in {layers}. They are shown as missing, and are not taken for empty.";
 pub const SAVED_WITHOUT: &str = "Saved, but without some pixels that could not be found: {places} places in {layers}. The next save looks for them again.";
 
+/// Files that documents were opened from are gone.
+pub const ORIGINALS_MISSING: &str = "The original files of {count} documents could not be found. The documents are all here, but saved as .ai or .psd again they lose what only the original files have. Open the original file again to have it back.";
+
 /// The disk with the cache is full, or away.
 pub const PIXELS_NOT_WRITTEN: &str = "What you paint cannot be written to the disk cache: {why}. It is only in memory now. Save the project, and make room on that disk.";
 
@@ -1675,6 +1678,9 @@ pub fn notice_text(notice: &crate::document::SharingNotice, file: &str) -> Strin
                 .replace("{places}", &places.to_string())
                 .replace("{layers}", &layers)
         }
+        SharingNotice::MissingOriginals { count } => {
+            tr(ORIGINALS_MISSING).replace("{count}", &count.to_string())
+        }
         SharingNotice::PixelsNotWritten { why } => tr(PIXELS_NOT_WRITTEN).replace("{why}", why),
     }
 }
@@ -1703,6 +1709,10 @@ pub const ZH: &[(&str, &str)] = &[
     (
         SAVED_WITHOUT,
         "已经保存，但有些像素找不到，没存进去：{layers}里一共 {places} 处。下次保存会再找一遍。",
+    ),
+    (
+        ORIGINALS_MISSING,
+        "有 {count} 个文档找不到打开时的原文件。文档都在，但存回 .ai、.psd 时会少掉只有原文件里才有的东西。重新打开一次原文件就能接上。",
     ),
     (
         PIXELS_NOT_WRITTEN,

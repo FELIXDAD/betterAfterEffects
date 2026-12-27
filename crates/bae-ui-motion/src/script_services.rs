@@ -232,9 +232,7 @@ fn call_system(command: &str) -> Result<Value> {
         c.arg("-c").arg(command);
         c
     };
-    // A panel that asks something of the system every few seconds would flash a black window
-    // over whatever is in front each time.
-    let out = bae_platform::process::without_console(&mut cmd)
+    let out = cmd
         .stdin(std::process::Stdio::null())
         .output()
         .map_err(|e| e.to_string())?;

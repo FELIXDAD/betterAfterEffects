@@ -48,6 +48,32 @@ fn rows_are_as_high_as_asked_for() {
     }
 }
 
+/// What does not fit in a row makes none of those below it wider: their values start where the
+/// others' do.
+#[test]
+fn a_row_too_wide_leaves_the_columns_where_they_are() {
+    let ctx = egui::Context::default();
+    let look = Look::default();
+    let screen_rect = Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(320.0, 200.0)));
+    let raw = RawInput {
+        screen_rect,
+        ..Default::default()
+    };
+    let mut starts = Vec::new();
+    let mut output = ctx.run_ui(raw, |ui| {
+        starts.clear();
+        for wide in [10.0, 900.0, 10.0] {
+            let row = ae_row(ui, &look, |ui, _| {
+                starts.push(value_x(ui, &look));
+                ui.allocate_space(vec2(wide, 10.0));
+            });
+            assert!(row.response.rect.width() >= wide);
+        }
+    });
+    output.textures_delta.clear();
+    assert_eq!(starts, [starts[0]; 3]);
+}
+
 /// What is fixed on a clip is one prim: each part opens and closes for itself, and its
 /// parameters are the clip's attributes.
 #[test]

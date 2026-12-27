@@ -1186,7 +1186,7 @@ pub fn list_dropdown<S: AsRef<str>>(
 /// AE's closed dropdown: the field box with `text` and a chevron, 18 points
 /// tall, or as tall as the other controls where `ui` makes them taller (a
 /// form's rows).
-fn dropdown_field(ui: &mut Ui, width: f32, text: &str, label: &str) -> Response {
+pub fn dropdown_field(ui: &mut Ui, width: f32, text: &str, label: &str) -> Response {
     let height = ui.spacing().interact_size.y.clamp(18.0, 24.0);
     let (rect, resp) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     let resp = resp.labeled_value(egui::WidgetType::ComboBox, label, text);

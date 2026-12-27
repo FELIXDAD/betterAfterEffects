@@ -70,6 +70,8 @@ effectcraft-psd = "0.9.2" # Photoshop Type Tool EngineData reader
 rust-motion-psd = { version = "1.1.0", default-features = false }
 # ---- internal crates (path deps; add one line per crate as it lands) ----
 bae-actions = { path = "crates/bae-actions" }
+bae-artwork = { path = "crates/bae-artwork" }
+bae-ui-artwork = { path = "crates/bae-ui-artwork" }
 bae-app = { path = "crates/bae-app" }
 bae-catalog = { path = "crates/bae-catalog" }
 bae-i18n = { path = "crates/bae-i18n" }
@@ -88,6 +90,7 @@ bae-shell = { path = "crates/bae-shell" }
 bae-ui-draw = { path = "crates/bae-ui-draw" }
 bae-ui-edit = { path = "crates/bae-ui-edit" }
 bae-ui-panels = { path = "crates/bae-ui-panels" }
+bae-ui-photo = { path = "crates/bae-ui-photo" }
 bae-render = { path = "crates/bae-render", default-features = false }
 bae-ui = { path = "crates/bae-ui" }
 bae-color = { path = "crates/bae-color" }
@@ -361,15 +364,25 @@ strip = true
 [profile.release.package.bpr]
 opt-level = 2
 strip = true
+[profile.release.package.bps]
+opt-level = 2
+strip = true
 [profile.release.package.bae-ui]
 opt-level = "s"
 [profile.release.package.bae-ui-draw]
 opt-level = "s"
 [profile.release.package.bae-ui-edit]
 opt-level = "s"
+[profile.release.package.bae-ui-photo]
+opt-level = "s"
 [profile.release.package.bae-agent]
 opt-level = "s"
 [profile.release.package.bae-ui-motion]
+opt-level = "s"
+[profile.release.package.bae-ui-artwork]
+opt-level = "s"
+# A paste is a job done once; the layers it makes are drawn elsewhere.
+[profile.release.package.bae-artwork]
 opt-level = "s"
 [profile.release.package.bae-ui-panels]
 opt-level = "s"

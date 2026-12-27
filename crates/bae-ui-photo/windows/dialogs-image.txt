@@ -1,0 +1,984 @@
+# The image menu: modes, adjustments, sizes, variables. First values and units as Photoshop 27.3.1
+# has them (docs/reference/ps/interaction). Not measured: how far a number goes (as the handbook
+# says) and what a menu has beside what it is at first.
+
+# Mode
+
+dialog ps.bitmap "Bitmap" "位图" runs=photo.to_bitmap wide=320
+  # Beside it the document's own is said.
+  note input "Input:" "输入："
+  row "Output:" "输出："
+    number resolution "Resolution" "输出分辨率" 1..29999 is=72 bare
+    choice unit "Unit" "分辨率单位" bare
+      - ppi "Pixels/Inch" "像素/英寸"
+      - ppcm "Pixels/Centimeter" "像素/厘米"
+  # What it is at first was not to be read.
+  choice method "Use:" "使用：" is=diffusion
+    - threshold "50% Threshold" "50% 阈值"
+    - pattern "Pattern Dither" "图案仿色"
+    - diffusion "Diffusion Dither" "扩散仿色"
+    - halftone "Halftone Screen..." "半调网屏..."
+    - custom "Custom Pattern" "自定图案"
+  own pattern "Custom Pattern:" "自定图案：" high=44
+
+dialog ps.duotone "Duotone Options" "双色调选项" runs=photo.to_duotone preview wide=470
+  row
+    choice preset "Preset:" "预设："
+      - custom "Custom" "自定"
+    menu options "Preset Options" "预设选项"
+      item load "Load Preset..." "载入预设..."
+      item save "Save Preset..." "存储预设..."
+      item delete "Delete Current Preset" "删除当前预设"
+  choice kind "Type:" "类型："
+    - monotone "Monotone" "单色调"
+    - duotone "Duotone" "双色调"
+    - tritone "Tritone" "三色调"
+    - quadtone "Quadtone" "四色调"
+  row "Ink 1:" "油墨 1："
+    own curve1 "Curve" "曲线" high=30 wide=30
+    color ink1 "Ink" "油墨" bare
+    text name1 "Name" "油墨名称" bare
+  row "Ink 2:" "油墨 2：" when=kind:duotone|tritone|quadtone
+    own curve2 "Curve" "曲线" high=30 wide=30
+    color ink2 "Ink" "油墨" bare
+    text name2 "Name" "油墨名称" bare
+  row "Ink 3:" "油墨 3：" when=kind:tritone|quadtone
+    own curve3 "Curve" "曲线" high=30 wide=30
+    color ink3 "Ink" "油墨" bare
+    text name3 "Name" "油墨名称" bare
+  row "Ink 4:" "油墨 4：" when=kind:quadtone
+    own curve4 "Curve" "曲线" high=30 wide=30
+    color ink4 "Ink" "油墨" bare
+    text name4 "Name" "油墨名称" bare
+  button overprint "Overprint Colors..." "压印颜色..." when=kind:duotone|tritone|quadtone
+
+dialog ps.indexed_color "Indexed Color" "索引颜色" runs=photo.to_indexed preview wide=340
+  choice palette "Palette:" "调板：" is=selective
+    - exact "Exact" "实际"
+    - mac "System (Mac OS)" "系统（Mac OS）"
+    - windows "System (Windows)" "系统（Windows）"
+    - web "Web" "Web"
+    - uniform "Uniform" "平均"
+    - perceptual "Local (Perceptual)" "局部（可感知）"
+    - selective "Local (Selective)" "局部（可选择）"
+    - adaptive "Local (Adaptive)" "局部（随样性）"
+    - custom "Custom..." "自定..."
+    - previous "Previous" "上一个"
+  number colors "Colors:" "颜色：" 2..256 is=256
+  choice forced "Forced:" "强制：" is=black_white
+    - none "None" "无"
+    - black_white "Black and White" "黑白"
+    - primaries "Primaries" "三原色"
+    - web "Web" "Web"
+    - custom "Custom..." "自定..."
+  check transparency "Transparency" "透明度" is=on
+  group "Options" "选项"
+    choice matte "Matte:" "杂边："
+      - none "None" "无"
+      - foreground "Foreground Color" "前景色"
+      - background "Background Color" "背景色"
+      - white "White" "白色"
+      - black "Black" "黑色"
+      - gray "50% Gray" "50% 灰色"
+      - custom "Custom..." "自定..."
+    choice dither "Dither:" "仿色：" is=diffusion
+      - none "None" "无"
+      - diffusion "Diffusion" "扩散"
+      - pattern "Pattern" "图案"
+      - noise "Noise" "杂色"
+    number amount "Amount:" "数量：" 1..100 in=percent is=75 when=dither:diffusion
+    check exact "Preserve Exact Colors" "保留实际颜色"
+
+dialog ps.color_table "Color Table" "颜色表" runs=photo.color_table preview wide=360
+  choice table "Table:" "颜色表：" is=custom
+    - custom "Custom" "自定"
+    - black_body "Black Body" "黑体"
+    - grayscale "Grayscale" "灰度"
+    - mac "System (Mac OS)" "系统（Mac OS）"
+    - windows "System (Windows)" "系统（Windows）"
+    - spectrum "Spectrum" "色谱"
+  own colors "Colors" "颜色" high=260
+  row
+    button load "Load..." "载入..."
+    button save "Save..." "存储..."
+
+dialog ps.conditional_mode_change "Conditional Mode Change" "条件模式更改" runs=photo.conditional_mode wide=390
+  group "Source Mode" "源模式"
+    row
+      column
+        check bitmap "Bitmap" "位图"
+        check grayscale "Grayscale" "灰度"
+        check duotone "Duotone" "双色调"
+        check indexed "Indexed Color" "索引颜色"
+      column
+        check rgb "RGB Color" "RGB 颜色"
+        check cmyk "CMYK Color" "CMYK 颜色"
+        check lab "Lab Color" "Lab 颜色"
+        check multichannel "Multichannel" "多通道"
+    row
+      button all "All" "全部"
+      button none "None" "无"
+  group "Target Mode" "目标模式"
+    choice mode "Mode:" "模式：" is=rgb
+      - bitmap "Bitmap" "位图"
+      - grayscale "Grayscale" "灰度"
+      - duotone "Duotone" "双色调"
+      - indexed "Indexed Color" "索引颜色"
+      - rgb "RGB Color" "RGB 颜色"
+      - cmyk "CMYK Color" "CMYK 颜色"
+      - lab "Lab Color" "Lab 颜色"
+      - multichannel "Multichannel" "多通道"
+
+dialog ps.hdr_conversion "HDR Toning on 16-bit Conversion" "从 32 位转为 16 位时的 HDR 色调" runs=photo.from_32_bits preview wide=440
+  choice preset "Preset:" "预设："
+    - default "Default" "默认值"
+    - custom "Custom" "自定"
+  choice method "Method:" "方法：" is=local
+    - exposure "Exposure and Gamma" "曝光度和灰度系数"
+    - compress "Highlight Compression" "高光压缩"
+    - equalize "Equalize Histogram" "色调均化直方图"
+    - local "Local Adaptation" "局部适应"
+  group "Edge Glow" "边缘光"
+    number radius "Radius:" "半径：" 1..500 in=px is=27 slider when=method:local
+    number strength "Strength:" "强度：" 0.1..4 decimals=2 is=0.52 slider when=method:local
+    check smooth "Smooth Edges" "平滑边缘" when=method:local
+  group "Tone and Detail" "色调和细节"
+    number gamma "Gamma:" "灰度系数：" 0.01..9.99 decimals=2 is=1 slider when=method:exposure|local
+    number exposure "Exposure:" "曝光度：" -20..20 decimals=2 is=0 slider when=method:exposure|local
+    number detail "Detail:" "细节：" -300..300 in=percent is=30 slider when=method:local
+  tabs page
+    tab "Advanced" "高级"
+      number shadow "Shadow:" "阴影：" -100..100 in=percent is=0 slider when=method:local
+      number highlight "Highlight:" "高光：" -100..100 in=percent is=0 slider when=method:local
+      number vibrance "Vibrance:" "自然饱和度：" -100..100 in=percent is=0 slider when=method:local
+      number saturation "Saturation:" "饱和度：" -100..100 in=percent is=20 slider when=method:local
+    tab "Curve" "曲线"
+      own curve "Toning Curve and Histogram" "色调曲线和直方图" high=180
+      button reset_curve "Reset Curve" "复位曲线"
+
+# Adjustments
+
+dialog ps.brightness_contrast "Brightness/Contrast" "亮度/对比度" runs=photo.brightness_contrast preview wide=340
+  number brightness "Brightness:" "亮度：" -150..150 is=0 slider
+  number contrast "Contrast:" "对比度：" -50..100 is=0 slider
+  row
+    button auto "Auto" "自动"
+    space
+    check legacy "Use Legacy" "使用旧版"
+
+dialog ps.levels "Levels" "色阶" runs=photo.levels preview wide=390
+  row
+    choice preset "Preset:" "预设："
+      - default "Default" "默认值"
+      - darker "Darker" "较暗"
+      - contrast1 "Increase Contrast 1" "增加对比度 1"
+      - contrast2 "Increase Contrast 2" "增加对比度 2"
+      - contrast3 "Increase Contrast 3" "增加对比度 3"
+      - shadows "Lighten Shadows" "加亮阴影"
+      - lighter "Lighter" "较亮"
+      - mid_bright "Midtones Brighter" "中间调较亮"
+      - mid_dark "Midtones Darker" "中间调较暗"
+      - custom "Custom" "自定"
+    menu options "Preset Options" "预设选项"
+      item load "Load Preset..." "载入预设..."
+      item save "Save Preset..." "存储预设..."
+      item delete "Delete Current Preset" "删除当前预设"
+  choice channel "Channel:" "通道："
+    - rgb "RGB" "RGB"
+    - red "Red" "红"
+    - green "Green" "绿"
+    - blue "Blue" "蓝"
+  group "Input Levels:" "输入色阶："
+    own histogram "Histogram" "直方图" high=120
+    row
+      number in_black "Black" "输入黑点" 0..253 is=0 bare
+      number in_gamma "Midtones" "输入中间调" 0.01..9.99 decimals=2 is=1 bare
+      number in_white "White" "输入白点" 2..255 is=255 bare
+  group "Output Levels:" "输出色阶："
+    own ramp "Output" "输出" high=22
+    row
+      number out_black "Black" "输出黑点" 0..255 is=0 bare
+      space
+      number out_white "White" "输出白点" 0..255 is=255 bare
+  row
+    button auto "Auto" "自动"
+    button options "Options..." "选项..." opens=ps.auto_color
+    space
+    toggle pick_black "Set Black Point" "设置黑场" icon=Eyedropper
+    toggle pick_gray "Set Gray Point" "设置灰场" icon=Eyedropper
+    toggle pick_white "Set White Point" "设置白场" icon=Eyedropper
+
+dialog ps.curves "Curves" "曲线" runs=photo.curves preview wide=640
+  row
+    column
+      row
+        choice preset "Preset:" "预设："
+          - default "Default" "默认值"
+          - negative_color "Color Negative" "彩色负片"
+          - cross "Cross Process" "反冲"
+          - darker "Darker" "较暗"
+          - contrast "Increase Contrast" "增加对比度"
+          - lighter "Lighter" "较亮"
+          - linear "Linear Contrast" "线性对比度"
+          - medium "Medium Contrast" "中对比度"
+          - negative "Negative" "负片"
+          - strong "Strong Contrast" "强对比度"
+          - custom "Custom" "自定"
+        menu options_menu "Preset Options" "预设选项"
+          item load "Load Preset..." "载入预设..."
+          item save "Save Preset..." "存储预设..."
+          item delete "Delete Current Preset" "删除当前预设"
+      choice channel "Channel:" "通道："
+        - rgb "RGB" "RGB"
+        - red "Red" "红"
+        - green "Green" "绿"
+        - blue "Blue" "蓝"
+      row
+        column wide=26
+          icons draw "Draw" "绘制方式" bare
+            - points "Edit points" "编辑点" icon=CurveTool
+            - pencil "Draw curve" "绘制曲线" icon=CurvePencil
+          toggle pick_black "Set Black Point" "设置黑场" icon=Eyedropper
+          toggle pick_gray "Set Gray Point" "设置灰场" icon=Eyedropper
+          toggle pick_white "Set White Point" "设置白场" icon=Eyedropper
+        column
+          own curve "Curve" "曲线" high=290
+      row
+        number output "Output:" "输出：" 0..255
+        number input "Input:" "输入：" 0..255
+      check clipping "Show Clipping" "显示修剪"
+    column wide=250
+      group "Show Amount of:" "显示数量："
+        radio amount "Amount" "数量" bare down
+          - light "Light (0-255)" "光 (0-255)"
+          - ink "Pigment/Ink %" "颜料/油墨 %"
+      group "Show:" "显示："
+        check overlays "Channel Overlays" "通道叠加" is=on
+        check histogram "Histogram" "直方图" is=on
+        check baseline "Baseline" "基线" is=on
+        check intersection "Intersection Line" "交叉线" is=on
+      icons grid "Grid" "网格"
+        - quarters "Quarter tone grid" "四分之一色调网格" icon=grid4
+        - tenths "10% grid" "10% 网格" icon=TransparencyGrid
+      row
+        button smooth "Smooth" "平滑" when=draw:pencil
+        button auto "Auto" "自动"
+        button options "Options..." "选项..." opens=ps.auto_color
+
+dialog ps.auto_color "Auto Color Correction Options" "自动颜色校正选项" wide=400
+  # Not measured yet: as the handbook has it.
+  group "Algorithms" "算法"
+    radio algorithm "Algorithm" "算法" bare is=brightness down
+      - mono "Enhance Monochromatic Contrast" "增强单色对比度"
+      - channel "Enhance Per Channel Contrast" "增强每通道的对比度"
+      - dark_light "Find Dark & Light Colors" "查找深色与浅色"
+      - brightness "Enhance Brightness and Contrast" "增强亮度和对比度"
+    check neutral "Snap Neutral Midtones" "对齐中性中间调"
+  group "Target Colors & Clipping" "目标颜色和修剪"
+    row "Shadows:" "阴影："
+      color shadows "Color" "颜色" bare
+      number clip_shadows "Clip:" "修剪：" 0..9.99 in=percent decimals=2 is=0.1
+    color midtones "Midtones:" "中间调："
+    row "Highlights:" "高光："
+      color highlights "Color" "颜色" bare
+      number clip_highlights "Clip:" "修剪：" 0..9.99 in=percent decimals=2 is=0.1
+  check save "Save as defaults" "存储为默认值"
+
+dialog ps.exposure "Exposure" "曝光度" runs=photo.exposure preview wide=360
+  row
+    choice preset "Preset:" "预设："
+      - default "Default" "默认值"
+      - minus1 "Minus 1.0" "减 1.0"
+      - minus2 "Minus 2.0" "减 2.0"
+      - plus1 "Plus 1.0" "加 1.0"
+      - plus2 "Plus 2.0" "加 2.0"
+      - custom "Custom" "自定"
+    menu options "Preset Options" "预设选项"
+      item load "Load Preset..." "载入预设..."
+      item save "Save Preset..." "存储预设..."
+      item delete "Delete Current Preset" "删除当前预设"
+  number exposure "Exposure:" "曝光度：" -20..20 decimals=2 is=0 slider
+  number offset "Offset:" "位移：" -0.5..0.5 decimals=4 is=0 slider
+  number gamma "Gamma Correction:" "灰度系数校正：" 0.01..9.99 decimals=2 is=1 slider
+  row
+    toggle pick_black "Set Black Point" "设置黑场" icon=Eyedropper
+    toggle pick_gray "Set Gray Point" "设置灰场" icon=Eyedropper
+    toggle pick_white "Set White Point" "设置白场" icon=Eyedropper
+
+dialog ps.vibrance "Vibrance" "自然饱和度" runs=photo.vibrance preview wide=340
+  number vibrance "Vibrance:" "自然饱和度：" -100..100 is=0 slider
+  number saturation "Saturation:" "饱和度：" -100..100 is=0 slider
+
+dialog ps.hue_saturation "Hue/Saturation" "色相/饱和度" runs=photo.hue_saturation preview wide=400
+  row
+    choice preset "Preset:" "预设："
+      - default "Default" "默认值"
+      - cyanotype "Cyanotype" "氰版照相"
+      - boost_more "Increase Saturation More" "进一步增加饱和度"
+      - boost "Increase Saturation" "增加饱和度"
+      - old "Old Style" "旧样式"
+      - red_boost "Red Boost" "红色提升"
+      - sepia "Sepia" "深褐"
+      - strong "Strong Saturation" "强饱和度"
+      - yellow_boost "Yellow Boost" "黄色提升"
+      - custom "Custom" "自定"
+    menu options "Preset Options" "预设选项"
+      item load "Load Preset..." "载入预设..."
+      item save "Save Preset..." "存储预设..."
+      item delete "Delete Current Preset" "删除当前预设"
+  choice range "Range:" "范围："
+    - master "Master" "全图"
+    - reds "Reds" "红色"
+    - yellows "Yellows" "黄色"
+    - greens "Greens" "绿色"
+    - cyans "Cyans" "青色"
+    - blues "Blues" "蓝色"
+    - magentas "Magentas" "洋红"
+  number hue "Hue:" "色相：" -180..180 is=0 slider
+  number saturation "Saturation:" "饱和度：" -100..100 is=0 slider
+  number lightness "Lightness:" "明度：" -100..100 is=0 slider
+  row
+    toggle on_image "On-image adjustment" "图像调整工具" icon=Hand
+    toggle pick "Eyedropper" "吸管工具" icon=Eyedropper
+    toggle pick_add "Add to Sample" "添加到取样" icon=Eyedropper
+    toggle pick_less "Subtract from Sample" "从取样中减去" icon=Eyedropper
+    space
+    check colorize "Colorize" "着色"
+  own ranges "Ranges" "颜色范围" high=44
+
+dialog ps.color_balance "Color Balance" "色彩平衡" runs=photo.color_balance preview wide=430
+  group "Color Balance" "色彩平衡"
+    number cyan_red "Cyan - Red:" "青转红：" -100..100 is=0 slider
+    number magenta_green "Magenta - Green:" "洋红转绿：" -100..100 is=0 slider
+    number yellow_blue "Yellow - Blue:" "黄转蓝：" -100..100 is=0 slider
+  group "Tone Balance" "色调平衡"
+    radio tone "Tone" "色调" bare is=midtones down
+      - shadows "Shadows" "阴影"
+      - midtones "Midtones" "中间调"
+      - highlights "Highlights" "高光"
+    check luminosity "Preserve Luminosity" "保持明度" is=on
+
+dialog ps.black_white "Black & White" "黑白" runs=photo.black_white preview wide=360
+  row
+    choice preset "Preset:" "预设："
+      - default "Default" "默认值"
+      - blue "Blue Filter" "蓝色滤镜"
+      - darker "Darker" "较暗"
+      - green "Green Filter" "绿色滤镜"
+      - high_blue "High Contrast Blue Filter" "高对比度蓝色滤镜"
+      - high_red "High Contrast Red Filter" "高对比度红色滤镜"
+      - infrared "Infrared" "红外线"
+      - lighter "Lighter" "较亮"
+      - black "Maximum Black" "最黑"
+      - white "Maximum White" "最白"
+      - neutral "Neutral Density" "中灰密度"
+      - red "Red Filter" "红色滤镜"
+      - yellow "Yellow Filter" "黄色滤镜"
+      - custom "Custom" "自定"
+    menu options "Preset Options" "预设选项"
+      item load "Load Preset..." "载入预设..."
+      item save "Save Preset..." "存储预设..."
+      item delete "Delete Current Preset" "删除当前预设"
+  number reds "Reds:" "红：" -200..300 in=percent is=40 slider
+  number yellows "Yellows:" "黄：" -200..300 in=percent is=60 slider
+  number greens "Greens:" "绿：" -200..300 in=percent is=40 slider
+  number cyans "Cyans:" "青：" -200..300 in=percent is=60 slider
+  number blues "Blues:" "蓝：" -200..300 in=percent is=20 slider
+  number magentas "Magentas:" "洋红：" -200..300 in=percent is=80 slider
+  check tint "Tint" "色调"
+  row
+    number hue "Hue:" "色相：" 0..360 in=angle is=42 when=tint
+    color tint_color "Tint Color" "色调颜色" bare when=tint
+  number saturation "Saturation:" "饱和度：" 0..100 in=percent is=20 slider when=tint
+  button auto "Auto" "自动"
+
+dialog ps.photo_filter "Photo Filter" "照片滤镜" runs=photo.photo_filter preview wide=360
+  radio use "Use" "使用" bare
+    - filter "Filter" "滤镜"
+    - color "Color" "颜色"
+  choice filter "Filter:" "滤镜：" when=use:filter
+    - warm85 "Warming Filter (85)" "加温滤镜 (85)"
+    - warmlba "Warming Filter (LBA)" "加温滤镜 (LBA)"
+    - warm81 "Warming Filter (81)" "加温滤镜 (81)"
+    - cool80 "Cooling Filter (80)" "冷却滤镜 (80)"
+    - coollbb "Cooling Filter (LBB)" "冷却滤镜 (LBB)"
+    - cool82 "Cooling Filter (82)" "冷却滤镜 (82)"
+    - red "Red" "红"
+    - orange "Orange" "橙"
+    - yellow "Yellow" "黄"
+    - green "Green" "绿"
+    - cyan "Cyan" "青"
+    - blue "Blue" "蓝"
+    - violet "Violet" "紫"
+    - magenta "Magenta" "洋红"
+    - sepia "Sepia" "深褐"
+    - deep_red "Deep Red" "深红"
+    - deep_blue "Deep Blue" "深蓝"
+    - deep_emerald "Deep Emerald" "深祖母绿"
+    - deep_yellow "Deep Yellow" "深黄"
+    - underwater "Underwater" "水下"
+  color color "Color:" "颜色：" when=use:color
+  number density "Density:" "浓度：" 1..100 in=percent is=25 slider
+  check luminosity "Preserve Luminosity" "保留明度" is=on
+
+dialog ps.channel_mixer "Channel Mixer" "通道混合器" runs=photo.channel_mixer preview wide=360
+  row
+    choice preset "Preset:" "预设："
+      - default "Default" "默认值"
+      - infrared "Black & White Infrared (RGB)" "红外线的黑白 (RGB)"
+      - blue "Black & White with Blue Filter (RGB)" "使用蓝色滤镜的黑白 (RGB)"
+      - green "Black & White with Green Filter (RGB)" "使用绿色滤镜的黑白 (RGB)"
+      - orange "Black & White with Orange Filter (RGB)" "使用橙色滤镜的黑白 (RGB)"
+      - red "Black & White with Red Filter (RGB)" "使用红色滤镜的黑白 (RGB)"
+      - yellow "Black & White with Yellow Filter (RGB)" "使用黄色滤镜的黑白 (RGB)"
+      - custom "Custom" "自定"
+    menu options "Preset Options" "预设选项"
+      item load "Load Preset..." "载入预设..."
+      item save "Save Preset..." "存储预设..."
+      item delete "Delete Current Preset" "删除当前预设"
+  choice channel "Output Channel:" "输出通道："
+    - red "Red" "红"
+    - green "Green" "绿"
+    - blue "Blue" "蓝"
+  group "Source Channels" "源通道"
+    number red "Red:" "红：" -200..200 in=percent is=100 slider
+    number green "Green:" "绿：" -200..200 in=percent is=0 slider
+    number blue "Blue:" "蓝：" -200..200 in=percent is=0 slider
+    note total "Total:" "总计："
+    number constant "Constant:" "常量：" -200..200 in=percent is=0 slider
+  check monochrome "Monochrome" "单色"
+
+dialog ps.color_lookup "Color Lookup" "颜色查找" runs=photo.color_lookup preview wide=360
+  # The lists are what is in the folders of looks.
+  radio kind "Kind" "种类" bare down
+    - file "3DLUT File" "3DLUT 文件"
+    - abstract "Abstract" "摘要"
+    - link "Device Link" "设备链接"
+  choice table "Look:" "查找表："
+    - load "Load 3D LUT..." "载入 3D LUT..."
+  check dither "Dither" "仿色" is=on
+  radio format "Data Order" "数据顺序"
+    - rgb "RGB" "RGB"
+    - bgr "BGR" "BGR"
+  radio order "Table Order" "表顺序" is=bgr
+    - rgb "RGB" "RGB"
+    - bgr "BGR" "BGR"
+
+dialog ps.posterize "Posterize" "色调分离" runs=photo.posterize preview wide=340
+  number levels "Levels:" "色阶：" 2..255 is=4 slider
+
+dialog ps.threshold "Threshold" "阈值" runs=photo.threshold preview wide=360
+  number level "Threshold Level:" "阈值色阶：" 1..255 is=128
+  own histogram "Histogram" "直方图" high=110
+
+dialog ps.gradient_map "Gradient Map" "渐变映射" runs=photo.gradient_map preview wide=390
+  group "Gradient Used for Grayscale Mapping" "灰度映射所用的渐变"
+    row
+      own gradient "Gradient" "渐变" high=26
+      button edit "Edit..." "编辑..." opens=ps.gradient_editor
+  group "Gradient Options" "渐变选项"
+    check dither "Dither" "仿色"
+    check reverse "Reverse" "反向"
+  choice method "Method:" "方法：" is=smooth
+    - perceptual "Perceptual" "可感知"
+    - linear "Linear" "线性"
+    - classic "Classic" "古典"
+    - smooth "Smooth" "平滑"
+    - stripes "Stripes" "条纹"
+
+dialog ps.selective_color "Selective Color" "可选颜色" runs=photo.selective_color preview wide=430
+  row
+    choice preset "Preset:" "预设："
+      - default "Default" "默认值"
+      - custom "Custom" "自定"
+    menu options "Preset Options" "预设选项"
+      item load "Load Preset..." "载入预设..."
+      item save "Save Preset..." "存储预设..."
+      item delete "Delete Current Preset" "删除当前预设"
+  choice colors "Colors:" "颜色："
+    - reds "Reds" "红色"
+    - yellows "Yellows" "黄色"
+    - greens "Greens" "绿色"
+    - cyans "Cyans" "青色"
+    - blues "Blues" "蓝色"
+    - magentas "Magentas" "洋红"
+    line
+    - whites "Whites" "白色"
+    - neutrals "Neutrals" "中性色"
+    - blacks "Blacks" "黑色"
+  number cyan "Cyan:" "青：" -100..100 in=percent is=0 slider
+  number magenta "Magenta:" "洋红：" -100..100 in=percent is=0 slider
+  number yellow "Yellow:" "黄：" -100..100 in=percent is=0 slider
+  number black "Black:" "黑：" -100..100 in=percent is=0 slider
+  radio method "Method:" "方法："
+    - relative "Relative" "相对"
+    - absolute "Absolute" "绝对"
+
+dialog ps.shadows_highlights "Shadows/Highlights" "阴影/高光" runs=photo.shadows_highlights preview wide=420
+  group "Shadows" "阴影"
+    number shadow "Amount:" "阴影数量：" 0..100 in=percent is=35 slider
+    # What "Show More Options" shows was not measured.
+    number shadow_tone "Tone:" "色调：" 0..100 in=percent is=50 slider shown=more
+    number shadow_radius "Radius:" "半径：" 0..2500 in=px is=30 slider shown=more
+  group "Highlights" "高光"
+    number highlight "Amount:" "高光数量：" 0..100 in=percent is=0 slider
+    number highlight_tone "Tone:" "色调：" 0..100 in=percent is=50 slider shown=more
+    number highlight_radius "Radius:" "半径：" 0..2500 in=px is=30 slider shown=more
+  group "Adjustments" "调整" shown=more
+    number color "Color:" "颜色：" -100..100 is=20 slider shown=more
+    number midtone "Midtone:" "中间调：" -100..100 is=0 slider shown=more
+    number black_clip "Black Clip:" "修剪黑色：" 0..50 in=percent decimals=2 is=0.01 shown=more
+    number white_clip "White Clip:" "修剪白色：" 0..50 in=percent decimals=2 is=0.01 shown=more
+  row
+    button load "Load..." "载入..."
+    button save "Save..." "存储..."
+    button save_defaults "Save Defaults" "存储为默认值" shown=more
+  check more "Show More Options" "显示更多选项"
+
+dialog ps.hdr_toning "HDR Toning" "HDR 色调" runs=photo.hdr_toning preview wide=440
+  choice preset "Preset:" "预设："
+    - default "Default" "默认值"
+    - custom "Custom" "自定"
+  choice method "Method:" "方法：" is=local
+    - exposure "Exposure and Gamma" "曝光度和灰度系数"
+    - compress "Highlight Compression" "高光压缩"
+    - equalize "Equalize Histogram" "色调均化直方图"
+    - local "Local Adaptation" "局部适应"
+  group "Edge Glow" "边缘光"
+    number radius "Radius:" "半径：" 1..500 in=px is=27 slider when=method:local
+    number strength "Strength:" "强度：" 0.1..4 decimals=2 is=0.52 slider when=method:local
+    check smooth "Smooth Edges" "平滑边缘" when=method:local
+  group "Tone and Detail" "色调和细节"
+    number gamma "Gamma:" "灰度系数：" 0.01..9.99 decimals=2 is=1 slider when=method:exposure|local
+    number exposure "Exposure:" "曝光度：" -20..20 decimals=2 is=0 slider when=method:exposure|local
+    number detail "Detail:" "细节：" -300..300 in=percent is=30 slider when=method:local
+  tabs page
+    tab "Advanced" "高级"
+      number shadow "Shadow:" "阴影：" -100..100 in=percent is=0 slider when=method:local
+      number highlight "Highlight:" "高光：" -100..100 in=percent is=0 slider when=method:local
+      number vibrance "Vibrance:" "自然饱和度：" -100..100 in=percent is=0 slider when=method:local
+      number saturation "Saturation:" "饱和度：" -100..100 in=percent is=20 slider when=method:local
+    tab "Curve" "曲线"
+      own curve "Toning Curve and Histogram" "色调曲线和直方图" high=180
+      button reset_curve "Reset Curve" "复位曲线"
+
+dialog ps.match_color "Match Color" "匹配颜色" runs=photo.match_color preview wide=460
+  group "Destination Image" "目标图像"
+    note target "Target:" "目标："
+    check ignore_selection "Ignore Selection when Applying Adjustment" "应用调整时忽略选区"
+    group "Image Options" "图像选项"
+      number luminance "Luminance" "明亮度" 1..200 is=100 slider
+      number intensity "Color Intensity" "颜色强度" 1..200 is=100 slider
+      number fade "Fade" "渐隐" 0..100 is=0 slider
+      check neutralize "Neutralize" "中和"
+  group "Image Statistics" "图像统计"
+    check source_selection "Use Selection in Source to Calculate Colors" "使用源选区计算颜色"
+    check target_selection "Use Selection in Target to Calculate Adjustment" "使用目标选区计算调整"
+    # Of the documents that are open.
+    choice source "Source:" "源："
+      - none "None" "无"
+    choice layer "Layer:" "图层："
+      - background "Background" "背景"
+    own picture "Source Image" "源图像" high=110
+    row
+      button load "Load Statistics..." "载入统计数据..."
+      button save "Save Statistics..." "存储统计数据..."
+
+dialog ps.replace_color "Replace Color" "替换颜色" runs=photo.replace_color preview wide=430
+  group "Selection" "选区"
+    row
+      toggle pick "Eyedropper" "吸管工具" icon=Eyedropper
+      toggle pick_add "Add to Sample" "添加到取样" icon=Eyedropper
+      toggle pick_less "Subtract from Sample" "从取样中减去" icon=Eyedropper
+      check localized "Localized Color Clusters" "本地化颜色簇"
+      space
+      color picked "Color:" "颜色："
+    number fuzziness "Fuzziness:" "颜色容差：" 0..200 is=40 slider
+    own view "Image" "图像预览" high=140
+    radio shows "Shows" "显示" bare
+      - selection "Selection" "选区"
+      - image "Image" "图像"
+  group "Replacement" "替换"
+    number hue "Hue:" "色相：" -180..180 is=0 slider
+    number saturation "Saturation:" "饱和度：" -100..100 is=0 slider
+    number lightness "Lightness:" "明度：" -100..100 is=0 slider
+    color result "Result:" "结果："
+  row
+    button load "Load..." "载入..."
+    button save "Save..." "存储..."
+
+dialog ps.equalize "Equalize" "色调均化" runs=photo.equalize wide=340
+  radio area "Options" "选项" bare down
+    - selection "Equalize selected area only" "仅所选区域"
+    - image "Equalize entire image based on selected area" "基于选区处理整图"
+
+# Sizes
+
+dialog ps.image_size "Image Size" "图像大小" runs=photo.image_size wide=620
+  row
+    column
+      own view "Image" "图像" high=330
+    column wide=300
+      note bytes "Image Size:" "图像大小："
+      note size "Dimensions:" "尺寸："
+      choice fit "Fit To:" "调整为："
+        - original "Original Size" "原稿大小"
+        - auto "Auto Resolution..." "自动分辨率..."
+        line
+        - 960x640 "960 x 640 px 144 ppi" "960 x 640 像素 144 ppi"
+        - 1024x768 "1024 x 768 px 72 ppi" "1024 x 768 像素 72 ppi"
+        - 1136x640 "1136 x 640 px 72 ppi" "1136 x 640 像素 72 ppi"
+        - 1366x768 "1366 x 768 px 72 ppi" "1366 x 768 像素 72 ppi"
+        line
+        - letter "US Letter 300 dpi" "美国信纸 300 dpi"
+        - legal "US Legal 300 dpi" "美国法律用纸 300 dpi"
+        - a4 "A4 210 x 297 mm 300 dpi" "A4 210 x 297 毫米 300 dpi"
+        line
+        - custom "Custom" "自定"
+        - load "Load Preset..." "载入预设..."
+        - save "Save Preset..." "存储预设..."
+      row "Width:" "宽度："
+        number width "Width" "宽度" 0.001..300000 decimals=2 is=45.16 bare
+        choice width_unit "Unit" "宽度单位" bare is=cm
+          - percent "Percent" "百分比"
+          - px "Pixels" "像素"
+          - in "Inches" "英寸"
+          - cm "Centimeters" "厘米"
+          - mm "Millimeters" "毫米"
+          - pt "Points" "点"
+          - pc "Picas" "派卡"
+          - columns "Columns" "列"
+      row "Height:" "高度："
+        number height "Height" "高度" 0.001..300000 decimals=2 is=31.75 bare
+        choice height_unit "Unit" "高度单位" bare is=cm
+          - percent "Percent" "百分比"
+          - px "Pixels" "像素"
+          - in "Inches" "英寸"
+          - cm "Centimeters" "厘米"
+          - mm "Millimeters" "毫米"
+          - pt "Points" "点"
+          - pc "Picas" "派卡"
+      toggle linked "Constrain Aspect Ratio" "约束长宽比" icon=chain is=on
+      row "Resolution:" "分辨率："
+        number resolution "Resolution" "分辨率" 1..29999 decimals=3 is=72 bare
+        choice resolution_unit "Unit" "分辨率单位" bare
+          - ppi "Pixels/Inch" "像素/英寸"
+          - ppcm "Pixels/Centimeter" "像素/厘米"
+      check resample "Resample" "重新采样" is=on
+      choice method "Method" "重新采样方法" bare when=resample
+        - auto "Automatic" "自动"
+        - details "Preserve Details (enlargement)" "保留细节（扩大）"
+        - details2 "Preserve Details 2.0" "保留细节 2.0"
+        - smoother "Bicubic Smoother (enlargement)" "两次立方（较平滑）（扩大）"
+        - sharper "Bicubic Sharper (reduction)" "两次立方（较锐利）（缩减）"
+        - bicubic "Bicubic (smooth gradients)" "两次立方（平滑渐变）"
+        - nearest "Nearest Neighbor (hard edges)" "邻近（硬边缘）"
+        - bilinear "Bilinear" "两次线性"
+      number noise "Reduce Noise:" "减少杂色：" 0..100 in=percent is=0 slider shown=method:details|details2
+      check scale_styles "Scale Styles" "缩放样式" is=on
+
+dialog ps.canvas_size "Canvas Size" "画布大小" runs=photo.canvas_size wide=330
+  group "Current Size:" "当前大小："
+    note width_now "Width:" "宽度："
+    note height_now "Height:" "高度："
+  group "New Size:" "新建大小："
+    row "Width:" "宽度："
+      number width "Width" "宽度" 0.001..300000 decimals=2 is=1280 bare
+      choice width_unit "Unit" "宽度单位" bare is=px
+        - percent "Percent" "百分比"
+        - px "Pixels" "像素"
+        - in "Inches" "英寸"
+        - cm "Centimeters" "厘米"
+        - mm "Millimeters" "毫米"
+        - pt "Points" "点"
+        - pc "Picas" "派卡"
+        - columns "Columns" "列"
+    row "Height:" "高度："
+      number height "Height" "高度" 0.001..300000 decimals=2 is=900 bare
+      choice height_unit "Unit" "高度单位" bare is=px
+        - percent "Percent" "百分比"
+        - px "Pixels" "像素"
+        - in "Inches" "英寸"
+        - cm "Centimeters" "厘米"
+        - mm "Millimeters" "毫米"
+        - pt "Points" "点"
+        - pc "Picas" "派卡"
+    check relative "Relative" "相对"
+    own anchor "Anchor:" "定位：" high=84 wide=84
+  row
+    choice extension "Canvas extension color:" "画布扩展颜色："
+      - background "Background" "背景"
+      - foreground "Foreground" "前景"
+      - white "White" "白色"
+      - black "Black" "黑色"
+      - gray "Gray" "灰色"
+      - other "Other..." "其它..."
+    color color "Color" "颜色" bare
+
+dialog ps.rotate_canvas "Rotate Canvas" "旋转画布" runs=photo.rotate_canvas wide=330
+  number angle "Angle:" "角度：" -359.99..359.99 decimals=2 is=0
+  radio way "Way" "方向" bare down
+    - cw "Clockwise" "度顺时针"
+    - ccw "Counterclockwise" "度逆时针"
+
+dialog ps.trim "Trim" "裁切" runs=photo.trim wide=250
+  group "Based On" "基于"
+    # Transparent pixels can be chosen only where there are some.
+    radio by "Based On" "基于" bare is=top_left down
+      - transparent "Transparent Pixels" "透明像素"
+      - top_left "Top Left Pixel Color" "左上角像素颜色"
+      - bottom_right "Bottom Right Pixel Color" "右下角像素颜色"
+  group "Trim Away" "裁切"
+    row
+      column
+        check top "Top" "顶" is=on
+        check bottom "Bottom" "底" is=on
+      column
+        check left "Left" "左" is=on
+        check right "Right" "右" is=on
+
+dialog ps.fit_image "Fit Image" "限制图像" runs=photo.fit_image wide=300
+  group "Constrain Within" "限制在范围内"
+    number width "Width:" "宽度：" 1..300000 in=px is=1280
+    number height "Height:" "高度：" 1..300000 in=px is=900
+  check no_enlarge "Don't Enlarge" "不放大"
+
+dialog ps.custom_aspect "Custom Pixel Aspect Ratio" "存储像素长宽比" runs=photo.new_pixel_aspect wide=320
+  text name "Name:" "名称："
+  number factor "Factor:" "因子：" 0.1..10 decimals=3 is=1
+
+# Whole images
+
+dialog ps.duplicate_image "Duplicate Image" "复制图像" runs=photo.duplicate_image wide=430
+  # It is called after the document, with "copy".
+  text name "As:" "新图像名称："
+  check merged "Duplicate Merged Layers Only" "仅复制合并的图层"
+
+dialog ps.apply_image "Apply Image" "应用图像" runs=photo.apply_image preview wide=470
+  group "Source" "源"
+    # Documents of the same size, their layers and channels.
+    choice source "Source:" "源："
+      - current "This image" "当前图像"
+    choice layer "Layer:" "图层："
+      - merged "Merged" "合并图层"
+      - background "Background" "背景"
+    row
+      choice channel "Channel:" "通道："
+        - rgb "RGB" "RGB"
+        - red "Red" "红"
+        - green "Green" "绿"
+        - blue "Blue" "蓝"
+        - transparency "Transparency" "透明"
+      check invert "Invert" "反相"
+  note target "Target:" "目标："
+  choice blending "Blending:" "混合：" is=multiply
+    - normal "Normal" "正常"
+    line
+    - darken "Darken" "变暗"
+    - multiply "Multiply" "正片叠底"
+    - color_burn "Color Burn" "颜色加深"
+    - linear_burn "Linear Burn" "线性加深"
+    - darker_color "Darker Color" "深色"
+    line
+    - lighten "Lighten" "变亮"
+    - screen "Screen" "滤色"
+    - color_dodge "Color Dodge" "颜色减淡"
+    - linear_dodge "Linear Dodge (Add)" "线性减淡（添加）"
+    - lighter_color "Lighter Color" "浅色"
+    line
+    - overlay "Overlay" "叠加"
+    - soft_light "Soft Light" "柔光"
+    - hard_light "Hard Light" "强光"
+    - vivid_light "Vivid Light" "亮光"
+    - linear_light "Linear Light" "线性光"
+    - pin_light "Pin Light" "点光"
+    - hard_mix "Hard Mix" "实色混合"
+    line
+    - add "Add" "相加"
+    - subtract "Subtract" "减去"
+    - difference "Difference" "差值"
+    - exclusion "Exclusion" "排除"
+    - divide "Divide" "划分"
+  number opacity "Opacity:" "不透明度：" 0..100 in=percent is=100
+  row shown=blending:add|subtract
+    number scale "Scale:" "缩放：" 1..2 decimals=3 is=1
+    number offset "Offset:" "补偿值：" -255..255 is=0
+  check keep "Preserve Transparency" "保留透明区域"
+  check mask "Mask..." "蒙版..."
+  group "Mask" "蒙版"
+    choice mask_image "Image:" "图像：" when=mask
+      - current "This image" "当前图像"
+    choice mask_layer "Layer:" "图层：" when=mask
+      - merged "Merged" "合并图层"
+    row
+      choice mask_channel "Channel:" "通道：" when=mask
+        - gray "Gray" "灰色"
+        - red "Red" "红"
+        - green "Green" "绿"
+        - blue "Blue" "蓝"
+      check mask_invert "Invert" "反相" when=mask
+
+dialog ps.calculations "Calculations" "计算" runs=photo.calculations preview wide=520
+  group "Source 1:" "源 1："
+    choice source1 "Source 1" "源 1" bare
+      - current "This image" "当前图像"
+    choice layer1 "Layer:" "图层："
+      - background "Background" "背景"
+      - merged "Merged" "合并图层"
+    row
+      choice channel1 "Channel:" "通道："
+        - red "Red" "红"
+        - green "Green" "绿"
+        - blue "Blue" "蓝"
+        - gray "Gray" "灰色"
+        - selection "Selection" "选区"
+        - transparency "Transparency" "透明"
+      check invert1 "Invert" "反相"
+  group "Source 2:" "源 2："
+    choice source2 "Source 2" "源 2" bare
+      - current "This image" "当前图像"
+    choice layer2 "Layer:" "图层："
+      - background "Background" "背景"
+      - merged "Merged" "合并图层"
+    row
+      choice channel2 "Channel:" "通道："
+        - red "Red" "红"
+        - green "Green" "绿"
+        - blue "Blue" "蓝"
+        - gray "Gray" "灰色"
+        - selection "Selection" "选区"
+        - transparency "Transparency" "透明"
+      check invert2 "Invert" "反相"
+  choice blending "Blending:" "混合：" is=multiply
+    - normal "Normal" "正常"
+    line
+    - darken "Darken" "变暗"
+    - multiply "Multiply" "正片叠底"
+    - color_burn "Color Burn" "颜色加深"
+    - linear_burn "Linear Burn" "线性加深"
+    line
+    - lighten "Lighten" "变亮"
+    - screen "Screen" "滤色"
+    - color_dodge "Color Dodge" "颜色减淡"
+    - linear_dodge "Linear Dodge (Add)" "线性减淡（添加）"
+    line
+    - overlay "Overlay" "叠加"
+    - soft_light "Soft Light" "柔光"
+    - hard_light "Hard Light" "强光"
+    - vivid_light "Vivid Light" "亮光"
+    - linear_light "Linear Light" "线性光"
+    - pin_light "Pin Light" "点光"
+    - hard_mix "Hard Mix" "实色混合"
+    line
+    - add "Add" "相加"
+    - subtract "Subtract" "减去"
+    - difference "Difference" "差值"
+    - exclusion "Exclusion" "排除"
+    - divide "Divide" "划分"
+  number opacity "Opacity:" "不透明度：" 0..100 in=percent is=100
+  row shown=blending:add|subtract
+    number scale "Scale:" "缩放：" 1..2 decimals=3 is=1
+    number offset "Offset:" "补偿值：" -255..255 is=0
+  check mask "Mask..." "蒙版..."
+  group "Mask" "蒙版"
+    choice mask_image "Image:" "图像：" when=mask
+      - current "This image" "当前图像"
+    choice mask_layer "Layer:" "图层：" when=mask
+      - merged "Merged" "合并图层"
+    row
+      choice mask_channel "Channel:" "通道：" when=mask
+        - gray "Gray" "灰色"
+        - red "Red" "红"
+        - green "Green" "绿"
+        - blue "Blue" "蓝"
+      check mask_invert "Invert" "反相" when=mask
+  choice result "Result:" "结果："
+    - channel "New Channel" "新建通道"
+    - document "New Document" "新建文档"
+    - selection "Selection" "选区"
+
+dialog ps.trap "Trap" "陷印" runs=photo.trap wide=310
+  row
+    number width "Width:" "宽度：" 1..10 is=1
+    choice unit "Trap Units" "陷印单位" bare
+      - px "Pixels" "像素"
+      - pt "Points" "点"
+      - mm "Millimeters" "毫米"
+
+dialog ps.preview_32bit "32-bit Preview Options" "32 位预览选项" runs=photo.preview_32_bits preview wide=390
+  choice method "Method:" "方法："
+    - exposure "Exposure and Gamma" "曝光度和灰度系数"
+    - compress "Highlight Compression" "高光压缩"
+  number exposure "Exposure:" "曝光度：" -20..20 decimals=2 is=0 slider when=method:exposure
+  number gamma "Gamma:" "灰度系数：" 0.01..9.99 decimals=2 is=1 slider when=method:exposure
+
+# Variables and data sets: three pages of one window.
+
+dialog ps.variables "Variables" "变量" runs=photo.set_variables wide=600
+  choice page "Page" "页" bare
+    - define "Define" "定义"
+    - sets "Data Sets" "数据组"
+  # Of the document.
+  choice layer "Layer:" "图层："
+    - none "None" "无"
+  group "Variable Type" "变量类型"
+    check visibility "Visibility" "可见性"
+    row "Name:" "可见性名称：" when=visibility
+      text visibility_name "Name" "可见性名称" bare
+      choice visibility_names "Names" "可见性变量" bare
+        - none "None" "无"
+    check replacement "Pixel Replacement" "像素替换"
+    row "Name:" "像素替换名称：" when=replacement
+      text replacement_name "Name" "像素替换名称" bare
+      choice replacement_names "Names" "像素替换变量" bare
+        - none "None" "无"
+    row when=replacement
+      choice method "Method:" "方法："
+        - fit "Fit" "限制"
+        - fill "Fill" "填充"
+        - as_is "As Is" "保持原样"
+        - conform "Conform" "一致"
+      own alignment "Alignment:" "对齐方式：" high=44 wide=44
+    check clip "Clip to Bounding Box" "剪切到定界框" when=replacement
+    check text "Text Replacement" "文本替换"
+  note "A name begins with a letter, an underscore or a colon." "名称以字母、下划线或冒号开头。"
+  row
+    button previous "Previous" "上一个"
+    button next "Next" "下一个"
+
+dialog ps.data_sets "Data Sets" "数据组" runs=photo.set_data_sets preview wide=600
+  choice page "Page" "页面" bare is=sets
+    - define "Define" "定义"
+    - sets "Data Sets" "数据组"
+  group "Data Sets" "数据组"
+    row
+      text name "Data Set:" "数据组：" wide=200
+      choice set "Data Set" "数据组列表" bare
+        - none "None" "无"
+      toggle save "Save data set" "存储数据组" icon=Save
+      toggle new "New data set" "新建数据组" icon=Add
+      toggle delete "Delete data set" "删除数据组" icon=Trash
+  group "Variables" "变量"
+    choice variable "Name:" "变量名称："
+      - none "None" "无"
+    radio value "Value:" "值："
+      - visible "Visible" "可见"
+      - invisible "Invisible" "不可见"
+    own list "Variables" "变量列表" high=150
+  row
+    button import "Import..." "导入..." opens=ps.import_data_sets
+    button apply "Apply" "应用"
+    button previous "Previous" "上一个"
+    button next "Next" "下一个"
+
+dialog ps.import_data_sets "Import Data Set" "导入数据组" runs=photo.import_data_sets wide=490
+  button file "Select File..." "选择文件..."
+  choice encoding "Encoding:" "编码："
+    - auto "Automatic" "自动"
+    - utf8 "Unicode (UTF-8)" "Unicode（UTF-8）"
+    - utf16 "Unicode (UTF-16)" "Unicode（UTF-16）"
+  check first_column "Use First Column For Data Set Names" "将第一列用作数据组名称"
+  check replace "Replace Existing Data Sets" "替换现有的数据组"
+
+dialog ps.apply_data_set "Apply Data Set" "应用数据组" runs=photo.apply_data_set preview wide=420
+  own sets "Data Set" "数据组" high=220

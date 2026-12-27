@@ -24,7 +24,7 @@ dialog ai.rotate "Rotate" "旋转" runs=art.rotate preview
 
 dialog ai.reflect "Reflect" "镜像" runs=art.reflect preview
   group "Axis" "轴"
-    radio axis "Axis:" "轴：" is=vertical
+    radio axis "Axis:" "轴：" is=vertical down
       - horizontal "Horizontal" "水平"
       - vertical "Vertical" "垂直"
       - angle "Angle" "角度"
@@ -54,7 +54,7 @@ dialog ai.scale "Scale" "比例缩放" runs=art.scale preview
 dialog ai.shear "Shear" "倾斜" runs=art.shear preview
   number angle "Shear Angle:" "倾斜角度：" -360..360 in=angle decimals=2
   group "Axis" "轴"
-    radio axis "Axis:" "轴："
+    radio axis "Axis:" "轴：" down
       - horizontal "Horizontal" "水平"
       - vertical "Vertical" "垂直"
       - angle "Angle" "角度"
@@ -91,7 +91,7 @@ dialog ai.expand "Expand" "扩展" runs=art.expand
     check fill "Fill" "填充" is=on
     check stroke "Stroke" "描边" is=on
   group "Expand Gradient To" "将渐变扩展为"
-    radio gradient "Gradient:" "渐变：" is=steps
+    radio gradient "Gradient:" "渐变：" is=steps down
       - mesh "Gradient Mesh" "渐变网格"
       - steps "Specify Objects" "指定对象"
     number steps "Specify:" "指定：" 1..256 is=255 when=gradient:steps
@@ -110,7 +110,7 @@ dialog ai.rasterize "Rasterize" "栅格化" runs=art.rasterize
     - other "Other" "其它"
   number other_ppi "Other:" "其它：" 1..2400 in=ppi is=300 when=ppi:other
   group "Background" "背景"
-    radio background "Background:" "背景："
+    radio background "Background:" "背景：" down
       - white "White" "白色"
       - transparent "Transparent" "透明"
   group "Options" "选项"
@@ -210,7 +210,7 @@ dialog ai.slice_options "Slice Options" "切片选项" runs=slice.set
     - other "Other..." "其它..."
 
 dialog ai.average "Average" "平均" runs=path.average
-  radio axis "Axis:" "轴：" is=both
+  radio axis "Axis:" "轴：" is=both down
     - horizontal "Horizontal" "水平"
     - vertical "Vertical" "垂直"
     - both "Both" "两者兼有"
@@ -326,7 +326,7 @@ dialog ai.warp "Warp Options" "变形选项" runs=envelope.warp preview
     - inflate "Inflate" "膨胀"
     - squeeze "Squeeze" "挤压"
     - twist "Twist" "扭转"
-  radio axis "Axis:" "轴："
+  radio axis "Axis:" "轴：" down
     - horizontal "Horizontal" "水平"
     - vertical "Vertical" "垂直"
   number bend "Bend:" "弯曲：" -100..100 in=percent slider is=50

@@ -47,6 +47,7 @@ pub mod theme;
 pub mod titlebar;
 pub mod toolbar;
 pub mod widgets;
+pub mod work;
 pub mod workbench;
 pub mod workspace;
 

@@ -15,8 +15,10 @@
 //! Users see "document"; in code that word is the open project.
 
 pub mod blend;
+pub mod brush;
 pub mod commands;
 pub mod compose;
+pub mod paint;
 pub mod query;
 pub mod stack;
 pub mod tiles;

@@ -1,0 +1,791 @@
+# Preferences, shortcuts, menus, the toolbar, workspaces. First values and units as Photoshop
+# 27.3.1 has them (docs/reference/ps/interaction). Not measured: how far a number goes (as the
+# handbook says) and what a menu has beside what it is at first. What only the maker's servers do
+# (its account, its cloud) is left out.
+
+dialog ps.preferences "Preferences" "首选项" runs=photo.set_preferences wide=960
+  text search "Search" "搜索" bare
+  tabs page wide=170
+    tab "General" "常规"
+      choice picker "Color Picker:" "拾色器："
+        - ours "Built in" "Adobe"
+        - system "System" "系统"
+      choice hud_picker "HUD Color Picker:" "HUD 拾色器："
+        - strip_small "Hue Strip (Small)" "色相条（小）"
+        - strip_medium "Hue Strip (Medium)" "色相条（中）"
+        - strip_large "Hue Strip (Large)" "色相条（大）"
+        - wheel_small "Hue Wheel (Small)" "色相轮（小）"
+        - wheel "Hue Wheel" "色相轮"
+        - wheel_medium "Hue Wheel (Medium)" "色相轮（中）"
+        - wheel_large "Hue Wheel (Large)" "色相轮（大）"
+      choice interpolation "Image Interpolation:" "图像插值："
+        - auto "Bicubic Automatic" "两次立方（自动）"
+        - nearest "Nearest Neighbor (preserve hard edges)" "邻近（保留硬边缘）"
+        - bilinear "Bilinear" "两次线性"
+        - bicubic "Bicubic (best for smooth gradients)" "两次立方（适用于平滑渐变）"
+        - smoother "Bicubic Smoother (best for enlargement)" "两次立方较平滑（适用于扩大）"
+        - sharper "Bicubic Sharper (best for reduction)" "两次立方较锐利（适用于缩小）"
+        - details "Preserve Details (enlargement)" "保留细节（扩大）"
+      group "Options" "选项"
+        row
+          column
+            check update "Auto-Update Open Documents" "自动更新打开的文档"
+            check home "Auto show the Home Screen" "自动显示主屏幕" is=on
+            check legacy_new "Use Legacy “New Document” Interface" "使用旧版“新建文档”界面"
+            check skip_transform "Skip Transform when Placing" "置入时跳过变换"
+            check legacy_transform "Use Legacy Free Transform" "使用旧版自由变换"
+          column
+            check beep "Beep When Done" "完成后用声音提示"
+            check clipboard "Export Clipboard" "导出剪贴板" is=on
+            check resize_place "Resize Image During Place" "在置入时调整图像大小" is=on
+            check smart_place "Always Create Smart Objects when Placing" "在置入时始终创建智能对象" is=on
+            check wet_layer "New Layer for Smudging" "涂抹时新建图层"
+      row
+        button reset_warnings "Reset All Warning Dialogs" "复位所有警告对话框"
+        button reset_quit "Reset Preferences On Quit" "在退出时重置首选项"
+    tab "Interface" "界面"
+      group "Appearance" "外观"
+        icons theme "Color Theme:" "颜色方案："
+          - darkest "Darkest" "最暗" icon=theme1
+          - dark "Dark" "暗" icon=theme2
+          - light "Light" "亮" icon=theme3
+          - lightest "Lightest" "最亮" icon=theme4
+        choice highlight "Highlight Color:" "高光颜色："
+          - default "Default" "默认值"
+          - blue "Blue" "蓝色"
+        check neutral "Neutral Color Mode" "中性颜色模式"
+        row "Standard Screen Mode:" "标准屏幕模式："
+          choice standard "Color" "标准屏幕颜色" bare
+            - default "Default" "默认"
+            - black "Black" "黑色"
+            - dark "Dark Gray" "深灰"
+            - medium "Medium Gray" "中灰"
+            - light "Light Gray" "浅灰"
+            - custom "Select Custom Color..." "选择自定颜色..."
+          choice standard_edge "Border" "标准屏幕边界" bare
+            - shadow "Drop Shadow" "投影"
+            - line "Line" "直线"
+            - none "None" "无"
+        row "Full Screen with Menus:" "全屏（带菜单）："
+          choice menus "Color" "带菜单全屏颜色" bare
+            - default "Default" "默认"
+            - black "Black" "黑色"
+            - dark "Dark Gray" "深灰"
+            - medium "Medium Gray" "中灰"
+            - light "Light Gray" "浅灰"
+            - custom "Select Custom Color..." "选择自定颜色..."
+          choice menus_edge "Border" "带菜单全屏边界" bare
+            - shadow "Drop Shadow" "投影"
+            - line "Line" "直线"
+            - none "None" "无"
+        row "Full Screen:" "全屏："
+          choice full "Color" "全屏颜色" bare is=black
+            - default "Default" "默认"
+            - black "Black" "黑色"
+            - dark "Dark Gray" "深灰"
+            - medium "Medium Gray" "中灰"
+            - light "Light Gray" "浅灰"
+            - custom "Select Custom Color..." "选择自定颜色..."
+          choice full_edge "Border" "全屏边界" bare is=none
+            - shadow "Drop Shadow" "投影"
+            - line "Line" "直线"
+            - none "None" "无"
+        row "Artboards:" "画板："
+          choice boards "Color" "画板颜色" bare
+            - default "Default" "默认"
+            - black "Black" "黑色"
+            - dark "Dark Gray" "深灰"
+            - medium "Medium Gray" "中灰"
+            - light "Light Gray" "浅灰"
+            - custom "Select Custom Color..." "选择自定颜色..."
+          choice boards_edge "Border" "画板边界" bare is=line
+            - shadow "Drop Shadow" "投影"
+            - line "Line" "直线"
+            - none "None" "无"
+        note "Artboards have their own when they are not the whole canvas." "有画板时，画板外面用这里的颜色。"
+      group "Presentation" "呈现"
+        choice language "UI Language:" "用户界面语言："
+          - zh "简体中文" "简体中文"
+          - en "English" "English"
+        choice font_size "UI Font Size:" "用户界面字体大小：" is=medium
+          - tiny "Tiny" "超小"
+          - small "Small" "小"
+          - medium "Medium" "中"
+          - large "Large" "大"
+        choice scaling "UI Scaling:" "UI 缩放："
+          - auto "Auto" "自动"
+          - 100 "100%" "100%"
+          - 200 "200%" "200%"
+        check scale_to_font "Scale UI To Font" "按字体调整界面"
+        note "After the next start." "重新启动后生效。"
+      group "Options" "选项"
+        row
+          column
+            check color_channels "Show Channels in Color" "用彩色显示通道"
+            check menu_colors "Show Menu Colors" "显示菜单颜色" is=on
+          column
+            check sliders "Dynamic Color Sliders" "动态颜色滑块" is=on
+            check short_menus "Shortened Menus" "简化菜单" is=on
+    tab "Workspace" "工作区"
+      check collapse "Auto-Collapse Iconic Panels" "自动折叠图标面板"
+      check reveal "Auto-Show Hidden Panels" "自动显示隐藏面板" is=on
+      check tabs "Open Documents as Tabs" "以选项卡方式打开文档" is=on
+      check dock "Enable Floating Document Window Docking" "启用浮动文档窗口停放" is=on
+      check large_tabs "Large Tabs" "大选项卡" is=on
+      check system_align "Align UI According To OS Settings" "随系统设置对齐界面"
+      check narrow "Enable Narrow Options Bar" "启用窄选项栏"
+      note "After the next start." "重新启动后生效。"
+      button restore "Restore Default Workspaces" "恢复默认工作区"
+    tab "Tools" "工具"
+      row
+        column
+          check gestures "Enable Gestures" "启用手势" is=on
+          check shift "Use Shift Key for Tool Switch" "使用 Shift 键切换工具" is=on
+          check overscroll "Overscroll" "过界" is=on
+          check flick "Enable Flick Panning" "启用轻击平移" is=on
+          check mask_double "Double Click Layer Mask Launches Select and Mask" "双击图层蒙版可启动“选择并遮住”工作区" is=on
+          check hardness "Vary Round Brush Hardness based on HUD vertical movement" "根据 HUD 垂直移动来改变圆形画笔硬度" is=on
+          check arrows "Arrow Keys Rotate Brush Tip" "使用箭头键旋转画笔笔尖" is=on
+          check pen_eraser "Pen Eraser Options" "触控笔橡皮擦选项"
+          check snap "Snap Vector Tools and Transforms to Pixel Grid" "将矢量工具与变换和像素网格对齐" is=on
+          check reference "Show Reference Point when using Transform" "在使用“变换”时显示参考点"
+          check spring "Spring-Loaded Keyboard Shortcuts" "弹簧加载键盘快捷键" is=on
+        column wide=280
+          check wheel "Zoom with Scroll Wheel" "用滚轮缩放"
+          check animated "Animated Zoom" "带动画效果的缩放" is=on
+          check resize "Zoom Resizes Windows" "缩放时调整窗口大小"
+          check center "Zoom Clicked Point to Center" "将单击点缩放至中心"
+      number timing "Timing Sensitivity:" "计时敏感度：" 1..2000 is=200
+      choice values "Show Transform Values:" "显示变换值：" is=top_right
+        - never "Never" "总不"
+        - top_left "Top Left" "左上"
+        - top_right "Top Right" "右上"
+        - bottom_left "Bottom Left" "左下"
+        - bottom_right "Bottom Right" "右下"
+    tab "History Log" "历史记录"
+      check on "History Log" "历史记录"
+      radio log_to "Save Log Items To:" "将记录项目存储到：" down
+        - metadata "Metadata" "元数据"
+        - file "Text File" "文本文件"
+        - both "Both" "两者兼有"
+      button log_file "Choose..." "选取..." when=log_to:file|both
+      choice log_items "Edit Log Items:" "编辑记录项目：" when=on
+        - sessions "Sessions Only" "仅限工作阶段"
+        - concise "Concise" "简明"
+        - detailed "Detailed" "详细"
+    tab "File Handling" "文件处理"
+      group "File Saving Options" "文件存储选项"
+        choice previews "Image Previews:" "图像预览：" is=always
+          - never "Never Save" "总不存储"
+          - always "Always Save" "总是存储"
+          - ask "Ask When Saving" "存储时询问"
+        choice extension "File Extension:" "文件扩展名：" is=lower
+          - upper "Use Upper Case" "使用大写"
+          - lower "Use Lower Case" "使用小写"
+        check original_folder "Save As to Original Folder" "存储至原始文件夹" is=on
+        check background "Save in Background" "后台存储" is=on
+        row
+          check recovery "Automatically Save Recovery Information Every:" "自动存储恢复信息的间隔：" is=on
+          choice recovery_every "Every" "恢复间隔" bare is=10 when=recovery
+            - 5 "5 Minutes" "5 分钟"
+            - 10 "10 Minutes" "10 分钟"
+            - 15 "15 Minutes" "15 分钟"
+            - 30 "30 Minutes" "30 分钟"
+            - 60 "1 Hour" "1 小时"
+        check legacy_save "Enable legacy “Save As”" "启用旧版“存储为”"
+        check no_copy "Do not append “copy” to filename when saving a copy" "存储副本时不向文件名添加“拷贝”"
+      group "File Compatibility" "文件兼容性"
+        button raw "Camera Raw Preferences..." "Camera Raw 首选项..." opens=ps.camera_raw_preferences
+        check prefer_raw "Prefer Camera Raw for Supported Raw Files" "对支持的原始数据文件优先使用 Camera Raw" is=on
+        check raw_32 "Use Camera Raw to Convert Documents from 32 bit to 16/8 bit" "使用 Camera Raw 将文档从 32 位转换到 16/8 位"
+        check ignore_exif "Ignore EXIF profile tag" "忽略 EXIF 配置文件标记"
+        check ignore_rotation "Ignore Rotation Metadata" "忽略旋转元数据"
+        check ask_tiff "Ask Before Saving Layered TIFF Files" "存储分层的 TIFF 文件之前进行询问" is=on
+        check no_compression "Disable Compression of PSD and PSB Files" "停用 PSD 和 PSB 文件压缩"
+        choice compatible "Maximize PSD and PSB File Compatibility:" "最大兼容 PSD 和 PSB 文件：" is=ask
+          - never "Never" "总不"
+          - always "Always" "总是"
+          - ask "Ask" "询问"
+      number recent "Recent file list contains (files):" "近期文件列表包含（个文件）：" 0..100 is=20
+    tab "Export" "导出"
+      group "Quick Export Format" "快速导出格式"
+        row
+          choice format "Format" "快速导出格式" bare
+            - png "PNG" "PNG"
+            - jpg "JPG" "JPG"
+            - gif "GIF" "GIF"
+          check transparency "Transparency" "透明度" is=on shown=format:png
+          check small "Smaller File (8-bit)" "较小文件（8 位）" shown=format:png
+          number quality "Quality:" "品质：" 1..7 is=6 shown=format:jpg
+      group "Quick Export Location" "快速导出位置"
+        radio where "Location" "位置" bare
+          - ask "Ask where to export each time" "询问每次导出的位置"
+          - assets "Export files to an assets folder next to the current document" "将文件导出到当前文档旁的资源文件夹"
+      group "Quick Export Metadata" "快速导出元数据"
+        choice metadata "Metadata" "元数据" bare
+          - none "None" "无"
+          - copyright "Copyright and Contact Info" "版权和联系信息"
+      group "Quick Export Color Space" "快速导出色彩空间"
+        check srgb "Convert to sRGB" "转换为 sRGB" is=on
+      group "Export As Location" "“导出为”位置"
+        radio as_where "Location" "位置" bare is=last
+          - current "Export assets to the location of the current document" "将资源导出到当前文档的位置"
+          - last "Export assets to the last specified location" "将资源导出到上一个指定的位置"
+      check legacy_export "Use legacy “Export As”" "使用旧版“导出为”"
+    tab "Performance" "性能"
+      row
+        column
+          group "Memory Usage" "内存使用情况"
+            note memory "Available RAM:" "可用内存："
+            note ideal "Ideal Range:" "理想范围："
+            number use "Let the program use (MB):" "让程序使用（MB）：" 100..1000000 is=8000 slider
+        column
+          group "Graphics Processor Settings" "图形处理器设置"
+            note card "Detected Graphics Processor:" "检测到图形处理器："
+            check gpu "Use Graphics Processor" "使用图形处理器" is=on
+            button advanced "Advanced Settings..." "高级设置..." opens=ps.gpu_compatibility
+      group "History & Cache" "历史记录与高速缓存"
+        row
+          column
+            note "Optimize Cache Levels and Tile Size for:" "优化高速缓存级别和拼贴大小："
+            button for_web "Web / UI Design" "Web / 用户界面设计"
+            button for_photos "Default / Photos" "默认 / 照片"
+            button for_huge "Huge Pixel Dimensions" "超大像素大小"
+          column
+            number history "History States:" "历史记录状态：" 1..1000 is=50
+            number cache_levels "Cache Levels:" "高速缓存级别：" 1..8 is=4
+            choice tile "Cache Tile Size:" "高速缓存拼贴大小：" is=1024
+              - 128 "128K" "128K"
+              - 132 "132K" "132K"
+              - 1024 "1024K" "1024K"
+              - 1028 "1028K" "1028K"
+            note "Two levels or more are quicker." "级别设为 2 或更高时显示更快。"
+      check threads "Multithreaded Compositing" "多线程合成" is=on
+    tab "Image Processing" "图像处理"
+      choice subject "Select Subject and Remove Background:" "选择主体与移除背景："
+        - device "Device" "设备"
+        - cloud "Cloud" "云"
+      choice selections "Selections:" "选区："
+        - faster "Faster" "更快"
+        - better "More Accurate" "更准确"
+      choice remove "Remove Tool:" "移除工具："
+        - faster "Faster" "更快"
+        - better "Better" "更好"
+      choice detail "Enhance Details:" "增强细节："
+        - faster "Faster" "更快"
+        - better "Better" "更好"
+    tab "Scratch Disks" "暂存盘"
+      # Those of this computer, in the order they are used.
+      own disks "Scratch Disks" "暂存盘" high=200
+      note "The first one is used until it is full." "从上往下依次使用，前一个满了才用下一个。"
+    tab "Cursors" "光标"
+      row
+        column
+          group "Painting Cursors" "绘画光标"
+            own cursor_view "Painting Cursors" "绘画光标" high=70
+            radio painting "Painting Cursors" "绘画光标" bare is=normal down
+              - standard "Standard" "标准"
+              - precise "Precise" "精确"
+              - normal "Normal Brush Tip" "正常画笔笔尖"
+              - full "Full Size Brush Tip" "全尺寸画笔笔尖"
+            choice outline "Brush Tip Outline:" "画笔笔尖轮廓：" is=bold
+              - thin "Thin" "细体"
+              - bold "Bold" "粗体"
+            check crosshair "Show Crosshair in Brush Tip" "在画笔笔尖显示十字线"
+            check only_crosshair "Show Only Crosshair While Painting" "绘画时仅显示十字线"
+            check hide "Hide Cursor While Painting" "绘画时隐藏光标"
+        column
+          group "Other Cursors" "其它光标"
+            own other_view "Other Cursors" "其它光标" high=70
+            radio others "Other Cursors" "其它光标" bare down
+              - standard "Standard" "标准"
+              - precise "Precise" "精确"
+      group "Brush Preview" "画笔预览"
+        color preview_color "Color:" "颜色："
+      check leash "Show Brush Leash While Smoothing" "平滑时显示画笔带" is=on
+      color leash_color "Leash Color:" "画笔带颜色："
+    tab "Transparency & Gamut" "透明度与色域"
+      group "Transparency Settings" "透明区域设置"
+        choice grid "Grid Size:" "网格大小：" is=medium
+          - none "None" "无"
+          - small "Small" "小"
+          - medium "Medium" "中"
+          - large "Large" "大"
+        choice grid_colors "Grid Colors:" "网格颜色："
+          - light "Light" "淡"
+          - medium "Medium" "中"
+          - dark "Dark" "深"
+          - red "Red" "红色"
+          - orange "Orange" "橙色"
+          - green "Green" "绿色"
+          - blue "Blue" "蓝色"
+          - purple "Purple" "紫色"
+          - custom "Custom..." "自定..."
+        own grid_view "Grid" "网格预览" high=60
+      group "Gamut Warning" "色域警告"
+        color gamut "Color:" "颜色："
+        number gamut_opacity "Opacity:" "不透明度：" 0..100 in=percent is=100
+    tab "Units & Rulers" "单位与标尺"
+      group "Units" "单位"
+        row
+          choice rulers "Rulers:" "标尺："
+            - px "Pixels" "像素"
+            - in "Inches" "英寸"
+            - cm "Centimeters" "厘米"
+            - mm "Millimeters" "毫米"
+            - pt "Points" "点"
+            - pc "Picas" "派卡"
+            - percent "Percent" "百分比"
+          choice type "Type:" "文字："
+            - pt "Points" "点"
+            - px "Pixels" "像素"
+            - mm "Millimeters" "毫米"
+      group "Column Size" "列尺寸"
+        number column "Width:" "列宽：" 0.01..10000 in=pt is=180
+        number gutter "Gutter:" "装订线：" 0..10000 in=pt is=12
+      group "New Document Preset Resolutions" "新文档预设分辨率"
+        number print_ppi "Print Resolution:" "打印分辨率：" 1..29999 in=ppi is=300
+        number screen_ppi "Screen Resolution:" "屏幕分辨率：" 1..29999 in=ppi is=72
+      group "Point/Pica Size" "点/派卡大小"
+        radio point "Point/Pica Size" "点/派卡大小" bare
+          - postscript "PostScript (72 points/inch)" "PostScript（72 点/英寸）"
+          - traditional "Traditional (72.27 points/inch)" "传统（72.27 点/英寸）"
+    tab "Guides, Grid & Slices" "参考线、网格和切片"
+      group "Guides" "参考线"
+        row "Canvas:" "画布："
+          choice canvas_guides "Color" "画布参考线颜色" bare
+            - cyan "Cyan" "青色"
+            - light_blue "Light Blue" "浅蓝色"
+            - light_red "Light Red" "浅红色"
+            - green "Green" "绿色"
+            - medium_blue "Medium Blue" "中度蓝色"
+            - yellow "Yellow" "黄色"
+            - magenta "Magenta" "洋红"
+            - gray "Gray" "灰色"
+            - black "Black" "黑色"
+            - custom "Custom..." "自定..."
+          choice canvas_guide_lines "Style" "画布参考线样式" bare
+            - lines "Lines" "实线"
+            - dashed "Dashed Lines" "虚线"
+        row "Artboard:" "画板："
+          choice board_guides "Color" "画板参考线颜色" bare is=light_blue
+            - cyan "Cyan" "青色"
+            - light_blue "Light Blue" "浅蓝色"
+            - light_red "Light Red" "浅红色"
+            - green "Green" "绿色"
+            - medium_blue "Medium Blue" "中度蓝色"
+            - yellow "Yellow" "黄色"
+            - magenta "Magenta" "洋红"
+            - gray "Gray" "灰色"
+            - black "Black" "黑色"
+            - custom "Custom..." "自定..."
+          choice board_guide_lines "Style" "画板参考线样式" bare
+            - lines "Lines" "实线"
+            - dashed "Dashed Lines" "虚线"
+        check inactive "Show Inactive Artboard Guides" "显示非现用画板参考线"
+        row "Inactive Artboards:" "非现用画板："
+          choice inactive_guides "Color" "非现用画板参考线颜色" bare is=light_blue when=inactive
+            - cyan "Cyan" "青色"
+            - light_blue "Light Blue" "浅蓝色"
+            - light_red "Light Red" "浅红色"
+            - green "Green" "绿色"
+            - medium_blue "Medium Blue" "中度蓝色"
+            - yellow "Yellow" "黄色"
+            - magenta "Magenta" "洋红"
+            - gray "Gray" "灰色"
+            - black "Black" "黑色"
+            - custom "Custom..." "自定..."
+          choice inactive_guide_lines "Style" "非现用画板参考线样式" bare is=dashed when=inactive
+            - lines "Lines" "实线"
+            - dashed "Dashed Lines" "虚线"
+        choice smart_guides "Smart Guides:" "智能参考线：" is=magenta
+          - cyan "Cyan" "青色"
+          - light_blue "Light Blue" "浅蓝色"
+          - light_red "Light Red" "浅红色"
+          - green "Green" "绿色"
+          - medium_blue "Medium Blue" "中度蓝色"
+          - yellow "Yellow" "黄色"
+          - magenta "Magenta" "洋红"
+          - gray "Gray" "灰色"
+          - black "Black" "黑色"
+          - custom "Custom..." "自定..."
+      group "Artboards" "画板边框"
+        row "Line Color:" "线条颜色："
+          choice board_line "Color" "画板线条颜色" bare is=light_blue
+            - cyan "Cyan" "青色"
+            - light_blue "Light Blue" "浅蓝色"
+            - light_red "Light Red" "浅红色"
+            - green "Green" "绿色"
+            - medium_blue "Medium Blue" "中度蓝色"
+            - yellow "Yellow" "黄色"
+            - magenta "Magenta" "洋红"
+            - gray "Gray" "灰色"
+            - black "Black" "黑色"
+            - custom "Custom..." "自定..."
+          number board_line_width "Width" "图层边界线宽" 1..10 in=px is=1 bare
+      group "Layers" "图层"
+        choice layer_bounds "Layer Bounds:" "面板颜色：" is=light_blue
+          - cyan "Cyan" "青色"
+          - light_blue "Light Blue" "浅蓝色"
+          - light_red "Light Red" "浅红色"
+          - green "Green" "绿色"
+          - medium_blue "Medium Blue" "中度蓝色"
+          - yellow "Yellow" "黄色"
+          - magenta "Magenta" "洋红"
+          - gray "Gray" "灰色"
+          - black "Black" "黑色"
+          - custom "Custom..." "自定..."
+      group "Grid" "网格"
+        row "Color:" "颜色："
+          choice grid_color "Color" "网格线颜色" bare is=custom
+            - cyan "Cyan" "青色"
+            - light_blue "Light Blue" "浅蓝色"
+            - light_red "Light Red" "浅红色"
+            - green "Green" "绿色"
+            - medium_blue "Medium Blue" "中度蓝色"
+            - yellow "Yellow" "黄色"
+            - magenta "Magenta" "洋红"
+            - gray "Gray" "灰色"
+            - black "Black" "黑色"
+            - custom "Custom..." "自定..."
+          choice grid_lines "Style" "网格线样式" bare
+            - lines "Lines" "实线"
+            - dashed "Dashed Lines" "虚线"
+            - dots "Dots" "网点"
+        row
+          number gridline "Gridline Every:" "网格线间隔：" 0.01..10000 decimals=2 is=25
+          choice gridline_unit "Unit" "网格线单位" bare is=mm
+            - px "Pixels" "像素"
+            - in "Inches" "英寸"
+            - cm "Centimeters" "厘米"
+            - mm "Millimeters" "毫米"
+            - pt "Points" "点"
+            - pc "Picas" "派卡"
+            - percent "Percent" "百分比"
+          number subdivisions "Subdivisions:" "子网格：" 1..100 is=4
+      group "Slices" "切片"
+        row
+          choice slice_line "Line Color:" "切片线条颜色：" is=light_blue
+            - cyan "Cyan" "青色"
+            - light_blue "Light Blue" "浅蓝色"
+            - light_red "Light Red" "浅红色"
+            - green "Green" "绿色"
+            - medium_blue "Medium Blue" "中度蓝色"
+            - yellow "Yellow" "黄色"
+            - magenta "Magenta" "洋红"
+            - gray "Gray" "灰色"
+            - black "Black" "黑色"
+            - custom "Custom..." "自定..."
+          check slice_numbers "Show Slice Numbers" "显示切片编号" is=on
+      group "Path Options" "路径选项"
+        row "Path:" "路径："
+          choice path_color "Color" "路径颜色" bare
+            - default "Default" "默认值"
+            - black "Black" "黑色"
+            - blue "Blue" "蓝色"
+            - green "Green" "绿色"
+            - magenta "Magenta" "洋红"
+            - custom "Custom..." "自定..."
+          number path_width "Width" "路径线宽" 0.5..10 in=px decimals=1 is=1 bare
+      group "Controls" "控件"
+        choice controls "Controls Color:" "控件颜色："
+          - default "Default" "默认值"
+          - blue "Blue" "蓝色"
+          - custom "Custom..." "自定..."
+    tab "Plug-Ins" "增效工具"
+      group "Filters" "滤镜"
+        check gallery "Show all Filter Gallery groups and names" "显示滤镜库的所有组和名称"
+      group "Developer" "开发"
+        check developer "Enable Developer Mode" "启用开发人员模式"
+        check generator "Enable Generator" "启用生成器"
+        check remote "Enable Remote Connections" "启用远程连接"
+        text service "Service Name:" "服务名：" when=remote
+        text password "Password:" "密码：" when=remote
+        # What this computer is called, and where it is.
+        note host "Hostname:" "主机名："
+        note address "IP Address:" "地址："
+      group "Extensions" "扩展"
+        check extensions_online "Allow Extensions to Connect to the Internet" "允许扩展连接到 Internet" is=on
+        check extensions "Load Extension Panels" "载入扩展面板" is=on
+      note "After the next start." "重新启动后生效。"
+    tab "Type" "文字"
+      group "Type Options" "文字选项"
+        check quotes "Use Smart Quotes" "使用智能引号" is=on
+        check missing "Enable Missing Glyph Protection" "启用丢失字形保护" is=on
+        check english "Show Font Names in English" "以英文显示字体名称"
+        check escape "Use Esc key to commit text" "使用 Esc 键来提交文本" is=on
+        check default_size "Scale the default size of type to the document" "默认字号随文档大小" is=on
+        check alternates "Enable Type layer Glyph Alternates" "启用文字图层替代字形"
+        check placeholder "Fill new type layers with placeholder text" "使用占位符文本填充新文字图层"
+        check lists "Detect bullets and numbering automatically" "自动检测项目符号和编号" is=on
+        number recent_fonts "Number of Recent Fonts to Display:" "要显示的近期字体数量：" 0..100 is=10
+    tab "Notifications" "通知"
+      group "System alerts" "系统警报"
+        check tooltips "Tool tips" "工具提示" is=on
+        note "Say what a control does when the pointer rests on it." "鼠标停在控件上时说明它的用途。"
+        check silent "Turn on silent mode" "启用静音模式"
+        check rich_tips "Rich tool tips" "丰富的工具提示" is=on
+        note "With a picture that shows how a tool works." "带图说明工具怎么用。"
+        check new_features "What's new" "新增功能" is=on
+        note "What an update brought." "更新以后说明多了什么。"
+        check guides "Feature guides" "功能入门指南" is=on
+        note "The first steps in a feature." "第一次用一个功能时带着走一遍。"
+    tab "Technology Previews" "技术预览"
+      check details2 "Enable Preserve Details 2.0 Upscale" "启用保留细节 2.0 放大" is=on
+      check tracing "Enable Content-Aware Tracing Tool" "启用内容感知描摹工具"
+      check hdr "Precise color management for HDR display" "HDR 显示屏的精确颜色管理"
+      check precise16 "Precise previews for 16-bit documents" "对 16 位文档使用精确预览" is=on
+      check jpeg "Save JPEGs without a background layer" "存储 JPEG 时不要求背景图层"
+      check old_gpu "Use the older GPU mode (pre-2016)" "使用旧版 GPU 模式"
+      check modern "Modern User Interface" "现代用户界面" is=on
+      note "After the next start." "重新启动后生效。"
+      button learn "Learn more..." "了解更多..." runs=help.manual
+
+dialog ps.gpu_compatibility "GPU Compatibility" "GPU 兼容性" wide=640
+  note card "Graphics Processor" "图形处理器"
+  note api "Interface" "DirectX"
+  note level "Feature Level" "功能级别"
+  note memory "Memory" "显存"
+  own report "Report" "报告" high=110
+  button copy "Copy" "拷贝"
+
+dialog ps.keyboard_shortcuts "Keyboard Shortcuts and Menus" "键盘快捷键和菜单" runs=photo.set_shortcuts wide=830
+  tabs page
+    tab "Keyboard Shortcuts" "键盘快捷键"
+      row
+        choice for "Shortcuts For:" "快捷键用于："
+          - menus "Application Menus" "应用程序菜单"
+          - panels "Panel Menus" "面板菜单"
+          - tools "Tools" "工具"
+          - taskspaces "Taskspaces" "任务空间"
+        choice set "Set:" "组："
+          - default "Defaults" "Photoshop 默认值"
+          - custom "Custom" "自定"
+        toggle save "Save all changes to the current set" "存储对当前快捷键组的所有更改" icon=Save
+        toggle new "Create a new set based on the current one" "根据当前的快捷键组创建新组" icon=Add
+        toggle delete "Delete the current set" "删除当前快捷键组" icon=Trash
+      check legacy_undo "Use Legacy Undo Shortcuts" "使用旧版还原快捷键"
+      check legacy_channels "Use Legacy Channel Shortcuts" "使用旧版通道快捷键"
+      row
+        column
+          row
+            text search "Search" "搜索" bare
+            check case "Match case" "区分大小写"
+          own commands "Commands and Shortcuts" "命令和快捷键" high=360
+        column wide=170
+          button accept "Accept" "接受"
+          button undo "Undo" "还原"
+          button use_default "Use Default" "使用默认值"
+          button add "Add Shortcut" "添加快捷键"
+          button delete_key "Delete Shortcut" "删除快捷键"
+          button summarize "Summarize..." "摘要..."
+      own help "What to do" "帮助区" high=60
+    tab "Menus" "菜单"
+      row
+        choice menus_for "Menu For:" "菜单类型："
+          - menus "Application Menus" "应用程序菜单"
+          - panels "Panel Menus" "面板菜单"
+        choice menus_set "Set:" "菜单组："
+          - default "Defaults" "Photoshop 默认值"
+          - custom "Custom" "自定"
+      own menu_items "Menus, Visibility and Color" "菜单、可见性和颜色" high=420
+      check all "Show All Menu Items" "显示所有菜单项目"
+
+dialog ps.customize_toolbar "Customize Toolbar" "自定义工具栏" runs=photo.set_toolbar wide=760
+  note "Drag tools to order them, or to the right to have them in the last place of the toolbar." "拖动工具可调整顺序；拖到右边，就收进工具栏最后一格。"
+  row
+    own toolbar "Toolbar" "工具栏" high=430
+    own extra "Extra Tools" "附加工具" high=430
+    column wide=150
+      button restore "Restore Defaults" "恢复默认值"
+      button clear "Clear Tools" "清除工具"
+      button save "Save Preset..." "存储预设..."
+      button load "Load Preset..." "载入预设..."
+  row "Show:" "显示："
+    toggle more "Edit Toolbar" "编辑工具栏" icon=Menu is=on
+    toggle colors "Foreground and Background Color" "前景色和背景色" icon=default_colors is=on
+    toggle quick_mask "Quick Mask Mode" "快速蒙版模式" icon=quick_mask is=on
+    toggle screen "Screen Mode" "屏幕模式" icon=board is=on
+    toggle images "Pictures" "图像" icon=frame is=on
+  check no_keys "Disable Shortcuts for Hidden Extra Tools" "禁用隐藏工具快捷键"
+
+dialog ps.new_workspace "New Workspace" "新建工作区" runs=photo.new_workspace wide=400
+  text name "Name:" "名称："
+  note "Where the panels are is saved. What is chosen here can be, too." "面板位置会存下来，下面选中的也会一起存。"
+  group "Capture" "捕捉"
+    check keys "Keyboard Shortcuts" "键盘快捷键"
+    check menus "Menus" "菜单"
+    check toolbar "Toolbar" "工具栏"
+
+# Raw pictures of cameras. The names of the maker's own looks are not in the program.
+
+dialog ps.camera_raw_filter "Camera Raw Filter" "Camera Raw 滤镜" runs=photo.camera_raw wide=1100
+  row
+    column
+      own view "Image" "预览区" high=660
+    column wide=300
+      own histogram "Histogram" "直方图" high=90
+      choice profile "Profile:" "配置文件："
+        - color "Color" "颜色"
+        - monochrome "Monochrome" "单色"
+      button auto "Auto" "自动"
+      fold "Light" "亮"
+        number exposure "Exposure" "曝光" -5..5 decimals=2 is=0 slider
+        number contrast "Contrast" "对比度" -100..100 is=0 slider
+        number highlights "Highlights" "高光" -100..100 is=0 slider
+        number shadows "Shadows" "阴影" -100..100 is=0 slider
+        number whites "Whites" "白色" -100..100 is=0 slider
+        number blacks "Blacks" "黑色" -100..100 is=0 slider
+      fold "Color" "颜色"
+        choice white_balance "White balance:" "白平衡："
+          - as_shot "As Shot" "原照设置"
+          - auto "Auto" "自动"
+          - custom "Custom" "自定"
+        number temperature "Temperature" "色温" -100..100 is=0 slider
+        number tint "Tint" "色调" -100..100 is=0 slider
+        number vibrance "Vibrance" "自然饱和度" -100..100 is=0 slider
+        number saturation "Saturation" "饱和度" -100..100 is=0 slider
+      fold "Effects" "效果"
+        number texture "Texture" "纹理" -100..100 is=0 slider
+        number clarity "Clarity" "清晰度" -100..100 is=0 slider
+        number dehaze "Dehaze" "去除薄雾" -100..100 is=0 slider
+        number vignetting "Vignetting" "晕影" -100..100 is=0 slider
+        number grain "Grain" "颗粒" 0..100 is=0 slider
+      fold "Curve" "曲线" closed
+        own curve "Curve" "曲线" high=220
+      fold "Color Mixer" "混色器" closed
+        choice adjust "Adjust:" "调整："
+          - hue "Hue" "色相"
+          - saturation "Saturation" "饱和度"
+          - luminance "Luminance" "明亮度"
+        number reds "Reds" "红色" -100..100 is=0 slider
+        number oranges "Oranges" "橙色" -100..100 is=0 slider
+        number yellows "Yellows" "黄色" -100..100 is=0 slider
+        number greens "Greens" "绿色" -100..100 is=0 slider
+        number aquas "Aquas" "浅绿色" -100..100 is=0 slider
+        number blues "Blues" "蓝色" -100..100 is=0 slider
+        number purples "Purples" "紫色" -100..100 is=0 slider
+        number magentas "Magentas" "洋红" -100..100 is=0 slider
+      fold "Color Grading" "颜色分级" closed
+        own wheels "Color Grading" "颜色分级" high=220
+        number blending "Blending" "混合" 0..100 is=50 slider
+        number balance "Balance" "平衡" -100..100 is=0 slider
+      fold "Detail" "细节" closed
+        number sharpening "Sharpening" "锐化" 0..150 is=0 slider
+        number noise_reduction "Noise Reduction" "减少杂色" 0..100 is=0 slider
+        number color_noise "Color Noise Reduction" "杂色深度减低" 0..100 is=0 slider
+      fold "Optics" "光学" closed
+        check chromatic "Remove chromatic aberration" "删除色差"
+        check lens "Use profile corrections" "使用配置文件校正"
+      fold "Geometry" "几何" closed
+        number vertical "Vertical" "垂直" -100..100 is=0 slider
+        number horizontal "Horizontal" "水平" -100..100 is=0 slider
+        number rotate "Rotate" "旋转" -10..10 decimals=1 is=0 slider
+        number aspect "Aspect" "长宽比" -100..100 is=0 slider
+        number scale "Scale" "缩放" 50..150 is=100 slider
+      fold "Calibration" "校准" closed
+        number shadow_tint "Shadows Tint" "阴影色调" -100..100 is=0 slider
+        number red_hue "Red Hue" "红原色色相" -100..100 is=0 slider
+        number red_saturation "Red Saturation" "红原色饱和度" -100..100 is=0 slider
+        number green_hue "Green Hue" "绿原色色相" -100..100 is=0 slider
+        number green_saturation "Green Saturation" "绿原色饱和度" -100..100 is=0 slider
+        number blue_hue "Blue Hue" "蓝原色色相" -100..100 is=0 slider
+        number blue_saturation "Blue Saturation" "蓝原色饱和度" -100..100 is=0 slider
+
+dialog ps.camera_raw_preferences "Camera Raw Preferences" "Camera Raw 首选项" runs=photo.set_camera_raw wide=960
+  # What the menus are at first was not to be read.
+  tabs page wide=150
+    tab "General" "常规"
+      choice panels "Edit panels:" "编辑面板："
+        - single "Single-panel mode" "单面板模式"
+        - several "Several panels" "多个面板"
+      choice filmstrip "Filmstrip orientation:" "胶片带方向："
+        - vertical "Vertical" "垂直"
+        - horizontal "Horizontal" "水平"
+      choice zoom "Zoom and pan:" "单击缩放："
+        - fit "Click to fit" "单击以适合"
+        - 100 "Click to 100%" "单击到 100%"
+    tab "File Handling" "文件处理"
+      choice sidecar "DNG sidecar files:" "DNG 附加文件："
+        - ignore "Ignore sidecar “.xmp” files" "忽略附属的“.xmp”文件"
+        - use "Use sidecar files" "使用附属文件"
+      choice embedded "Embedded previews:" "嵌入预览："
+        - medium "Medium size" "中等大小"
+        - full "Full size" "全尺寸"
+        - none "None" "无"
+      choice jpeg "JPEG:" "JPEG："
+        - settings "Automatically open those with settings" "自动打开设置的 JPEG"
+        - all "Automatically open all supported" "自动打开所有受支持的 JPEG"
+        - off "Disable support" "停用支持"
+      choice tiff "TIFF:" "TIFF："
+        - settings "Automatically open those with settings" "自动打开设置的 TIFF"
+        - all "Automatically open all supported" "自动打开所有受支持的 TIFF"
+        - off "Disable support" "停用支持"
+      choice avif "AVIF:" "AVIF："
+        - settings "Automatically open those with settings" "自动打开设置的 AVIF"
+        - all "Automatically open all supported" "自动打开所有受支持的 AVIF"
+        - off "Disable support" "停用支持"
+      choice jxl "JPEG XL:" "JPEGXL："
+        - settings "Automatically open those with settings" "自动打开设置的 JPEG XL"
+        - all "Automatically open all supported" "自动打开所有受支持的 JPEG XL"
+        - off "Disable support" "停用支持"
+    tab "Performance" "性能"
+      choice gpu "Use graphics processor:" "图形处理器："
+        - auto "Auto" "自动"
+        - custom "Custom" "自定"
+        - off "Off" "关"
+    tab "Raw Defaults" "默认值"
+      check hdr "Edit in HDR by default" "默认在 HDR 中编辑"
+      choice global "Global:" "全局："
+        - ours "Default" "Adobe Default"
+        - camera "Camera Settings" "相机设置"
+        - preset "Choose Preset..." "选取预设..."
+      check by_camera "Override global setting for specific cameras" "覆盖特定相机的全局设置"
+      choice camera "Camera:" "可用相机：" when=by_camera
+      check serial "Show serial number" "显示序列号" when=by_camera
+      own cameras "Cameras" "相机" high=180
+    tab "Workflow" "工作流程"
+      choice preset "Preset:" "预设："
+        - custom "Custom" "自定"
+      row
+        choice space "Space:" "空间："
+          - srgb "sRGB IEC61966-2.1" "sRGB IEC61966-2.1"
+          - p3 "Display P3" "Display P3"
+          - wide "Wide RGB (compatible with Adobe RGB 1998)" "宽 RGB（兼容 Adobe RGB 1998）"
+          - prophoto "ProPhoto RGB" "ProPhoto RGB"
+          - rec709 "Rec. 709" "Rec. 709"
+          - rec2020 "Rec. 2020" "Rec. 2020"
+        choice depth "Depth:" "位深："
+          - 8 "8 Bits/Channel" "8 位/通道"
+          - 16 "16 Bits/Channel" "16 位/通道"
+          - 32 "32 Bits/Channel" "32 位/通道"
+      choice intent "Intent:" "意图："
+        - perceptual "Perceptual" "可感知"
+        - saturation "Saturation" "饱和度"
+        - relative "Relative Colorimetric" "相对比色"
+        - absolute "Absolute Colorimetric" "绝对比色"
+      group "Image Sizing" "调整图像大小"
+        choice fit "Resize to Fit:" "图像大小："
+          - original "Default" "默认值"
+          - size "Width & Height" "宽度和高度"
+          - long "Long Side" "长边"
+          - short "Short Side" "短边"
+          - percent "Percentage" "百分比"
+        choice size_unit "Unit" "尺寸单位"
+          - px "pixels" "像素"
+          - in "inches" "英寸"
+          - cm "cm" "厘米"
+        choice ppi_unit "Resolution" "分辨率单位"
+          - ppi "pixels/inch" "像素/英寸"
+          - ppcm "pixels/cm" "像素/厘米"
+      row "Output Sharpening" "输出锐化"
+        choice sharpen_for "Sharpen For:" "锐化目标："
+          - none "None" "无"
+          - screen "Screen" "屏幕"
+          - glossy "Glossy Paper" "光面纸"
+          - matte "Matte Paper" "粗面纸"
+        choice sharpen "Amount:" "数量："
+          - low "Low" "低"
+          - standard "Standard" "标准"
+          - high "High" "高"
+      check as_smart "Open as Smart Objects" "以智能对象形式打开"

@@ -1,0 +1,364 @@
+# The filter gallery: a list of filters that lie over each other, each with controls of its own.
+# First values and units as Photoshop 27.3.1 has them (docs/reference/ps/interaction/gallery-effects.md).
+# Not measured: how far a number goes (as the handbook says).
+
+dialog ps.filter_gallery "Filter Gallery" "滤镜库" runs=photo.filter_gallery wide=1120
+  row
+    column
+      own view "Image" "图像" high=640
+      number zoom "Zoom" "视图缩放" 1..3200 in=percent is=100 bare
+    column wide=230
+      own thumbnails "Filters" "滤镜" high=660
+    column wide=290
+      choice filter "Filter" "滤镜" bare
+        - colored_pencil "Colored Pencil" "彩色铅笔"
+        - cutout "Cutout" "木刻"
+        - dry_brush "Dry Brush" "干画笔"
+        - film_grain "Film Grain" "胶片颗粒"
+        - fresco "Fresco" "壁画"
+        - neon_glow "Neon Glow" "霓虹灯光"
+        - paint_daubs "Paint Daubs" "绘画涂抹"
+        - palette_knife "Palette Knife" "调色刀"
+        - plastic_wrap "Plastic Wrap" "塑料包装"
+        - poster_edges "Poster Edges" "海报边缘"
+        - rough_pastels "Rough Pastels" "粗糙蜡笔"
+        - smudge_stick "Smudge Stick" "涂抹棒"
+        - sponge "Sponge" "海绵"
+        - underpainting "Underpainting" "底纹效果"
+        - watercolor "Watercolor" "水彩"
+        line
+        - accented_edges "Accented Edges" "强化的边缘"
+        - angled_strokes "Angled Strokes" "成角的线条"
+        - crosshatch "Crosshatch" "阴影线"
+        - dark_strokes "Dark Strokes" "深色线条"
+        - ink_outlines "Ink Outlines" "墨水轮廓"
+        - spatter "Spatter" "喷溅"
+        - sprayed_strokes "Sprayed Strokes" "喷色描边"
+        - sumi_e "Sumi-e" "烟灰墨"
+        line
+        - diffuse_glow "Diffuse Glow" "扩散亮光"
+        - glass "Glass" "玻璃"
+        - ocean_ripple "Ocean Ripple" "海洋波纹"
+        line
+        - bas_relief "Bas Relief" "基底凸现"
+        - chalk_charcoal "Chalk & Charcoal" "粉笔和炭笔"
+        - charcoal "Charcoal" "炭笔"
+        - chrome "Chrome" "铬黄渐变"
+        - conte_crayon "Conté Crayon" "炭精笔"
+        - graphic_pen "Graphic Pen" "绘图笔"
+        - halftone "Halftone Pattern" "半调图案"
+        - note_paper "Note Paper" "便条纸"
+        - photocopy "Photocopy" "影印"
+        - plaster "Plaster" "石膏效果"
+        - reticulation "Reticulation" "网状"
+        - stamp "Stamp" "图章"
+        - torn_edges "Torn Edges" "撕边"
+        - water_paper "Water Paper" "水彩画纸"
+        line
+        - glowing_edges "Glowing Edges" "照亮边缘"
+        line
+        - craquelure "Craquelure" "龟裂缝"
+        - grain "Grain" "颗粒"
+        - mosaic_tiles "Mosaic Tiles" "马赛克拼贴"
+        - patchwork "Patchwork" "拼缀图"
+        - stained_glass "Stained Glass" "染色玻璃"
+        - texturizer "Texturizer" "纹理化"
+      # Colored Pencil
+      number colored_pencil_width "Pencil Width" "铅笔宽度" 1..24 is=4 slider shown=filter:colored_pencil
+      number colored_pencil_pressure "Stroke Pressure" "描边压力" 0..15 is=8 slider shown=filter:colored_pencil
+      number colored_pencil_paper "Paper Brightness" "纸张亮度" 0..50 is=25 slider shown=filter:colored_pencil
+      # Cutout
+      number cutout_levels "Number of Levels" "色阶数" 2..8 is=4 slider shown=filter:cutout
+      number cutout_simplicity "Edge Simplicity" "边缘简化度" 0..10 is=4 slider shown=filter:cutout
+      number cutout_fidelity "Edge Fidelity" "边缘逼真度" 1..3 is=2 slider shown=filter:cutout
+      # Dry Brush
+      number dry_brush_size "Brush Size" "画笔大小" 0..10 is=2 slider shown=filter:dry_brush
+      number dry_brush_detail "Brush Detail" "画笔细节" 0..10 is=8 slider shown=filter:dry_brush
+      number dry_brush_texture "Texture" "纹理" 1..3 is=1 slider shown=filter:dry_brush
+      # Film Grain
+      number film_grain_grain "Grain" "颗粒" 0..20 is=4 slider shown=filter:film_grain
+      number film_grain_highlight "Highlight Area" "高光区域" 0..20 is=0 slider shown=filter:film_grain
+      number film_grain_intensity "Intensity" "强度" 0..10 is=10 slider shown=filter:film_grain
+      # Fresco
+      number fresco_size "Brush Size" "画笔大小" 0..10 is=2 slider shown=filter:fresco
+      number fresco_detail "Brush Detail" "画笔细节" 0..10 is=8 slider shown=filter:fresco
+      number fresco_texture "Texture" "纹理" 1..3 is=1 slider shown=filter:fresco
+      # Neon Glow
+      number neon_glow_size "Glow Size" "发光大小" -24..24 is=5 slider shown=filter:neon_glow
+      number neon_glow_brightness "Glow Brightness" "发光亮度" 0..50 is=15 slider shown=filter:neon_glow
+      color neon_glow_color "Glow Color" "发光颜色" shown=filter:neon_glow
+      # Paint Daubs
+      number paint_daubs_size "Brush Size" "画笔大小" 1..50 is=8 slider shown=filter:paint_daubs
+      number paint_daubs_sharpness "Sharpness" "锐化程度" 0..40 is=7 slider shown=filter:paint_daubs
+      choice paint_daubs_brush "Brush Type" "画笔类型" is=simple shown=filter:paint_daubs
+        - simple "Simple" "简单"
+        - light_rough "Light Rough" "未处理光照"
+        - dark_rough "Dark Rough" "未处理深色"
+        - wide_sharp "Wide Sharp" "宽锐化"
+        - wide_blurry "Wide Blurry" "宽模糊"
+        - sparkle "Sparkle" "火花"
+      # Palette Knife
+      number palette_knife_size "Stroke Size" "描边大小" 1..50 is=25 slider shown=filter:palette_knife
+      number palette_knife_detail "Stroke Detail" "描边细节" 1..3 is=3 slider shown=filter:palette_knife
+      number palette_knife_softness "Softness" "软化度" 0..10 is=0 slider shown=filter:palette_knife
+      # Plastic Wrap
+      number plastic_wrap_highlight "Highlight Strength" "高光强度" 0..20 is=15 slider shown=filter:plastic_wrap
+      number plastic_wrap_detail "Detail" "细节" 1..15 is=9 slider shown=filter:plastic_wrap
+      number plastic_wrap_smoothness "Smoothness" "平滑度" 1..15 is=7 slider shown=filter:plastic_wrap
+      # Poster Edges
+      number poster_edges_thickness "Edge Thickness" "边缘厚度" 0..10 is=2 slider shown=filter:poster_edges
+      number poster_edges_intensity "Edge Intensity" "边缘强度" 0..10 is=1 slider shown=filter:poster_edges
+      number poster_edges_posterization "Posterization" "海报化" 0..6 is=2 slider shown=filter:poster_edges
+      # Rough Pastels
+      number rough_pastels_length "Stroke Length" "描边长度" 0..40 is=6 slider shown=filter:rough_pastels
+      number rough_pastels_detail "Stroke Detail" "描边细节" 1..20 is=4 slider shown=filter:rough_pastels
+      choice rough_pastels_texture "Texture" "纹理" is=canvas shown=filter:rough_pastels
+        - brick "Brick" "砖形"
+        - burlap "Burlap" "粗麻布"
+        - canvas "Canvas" "画布"
+        - sandstone "Sandstone" "砂岩"
+      number rough_pastels_scaling "Scaling" "缩放" 50..200 in=percent is=100 slider shown=filter:rough_pastels
+      number rough_pastels_relief "Relief" "凸现" 0..50 is=20 slider shown=filter:rough_pastels
+      choice rough_pastels_light "Light" "光照" is=bottom shown=filter:rough_pastels
+        - bottom "Bottom" "下"
+        - bottom_left "Bottom Left" "左下"
+        - left "Left" "左"
+        - top_left "Top Left" "左上"
+        - top "Top" "上"
+        - top_right "Top Right" "右上"
+        - right "Right" "右"
+        - bottom_right "Bottom Right" "右下"
+      check rough_pastels_invert "Invert" "反相" shown=filter:rough_pastels
+      # Smudge Stick
+      number smudge_stick_length "Stroke Length" "描边长度" 0..10 is=2 slider shown=filter:smudge_stick
+      number smudge_stick_highlight "Highlight Area" "高光区域" 0..20 is=0 slider shown=filter:smudge_stick
+      number smudge_stick_intensity "Intensity" "强度" 0..10 is=10 slider shown=filter:smudge_stick
+      # Sponge
+      number sponge_size "Brush Size" "画笔大小" 0..10 is=2 slider shown=filter:sponge
+      number sponge_definition "Definition" "清晰度" 0..25 is=12 slider shown=filter:sponge
+      number sponge_smoothness "Smoothness" "平滑度" 1..15 is=5 slider shown=filter:sponge
+      # Underpainting
+      number underpainting_size "Brush Size" "画笔大小" 0..40 is=6 slider shown=filter:underpainting
+      number underpainting_coverage "Texture Coverage" "纹理覆盖" 0..40 is=16 slider shown=filter:underpainting
+      choice underpainting_texture "Texture" "纹理" is=canvas shown=filter:underpainting
+        - brick "Brick" "砖形"
+        - burlap "Burlap" "粗麻布"
+        - canvas "Canvas" "画布"
+        - sandstone "Sandstone" "砂岩"
+      number underpainting_scaling "Scaling" "缩放" 50..200 in=percent is=100 slider shown=filter:underpainting
+      number underpainting_relief "Relief" "凸现" 0..50 is=4 slider shown=filter:underpainting
+      choice underpainting_light "Light" "光照" is=top shown=filter:underpainting
+        - bottom "Bottom" "下"
+        - bottom_left "Bottom Left" "左下"
+        - left "Left" "左"
+        - top_left "Top Left" "左上"
+        - top "Top" "上"
+        - top_right "Top Right" "右上"
+        - right "Right" "右"
+        - bottom_right "Bottom Right" "右下"
+      check underpainting_invert "Invert" "反相" shown=filter:underpainting
+      # Watercolor
+      number watercolor_detail "Brush Detail" "画笔细节" 1..14 is=9 slider shown=filter:watercolor
+      number watercolor_shadow "Shadow Intensity" "阴影强度" 0..10 is=1 slider shown=filter:watercolor
+      number watercolor_texture "Texture" "纹理" 1..3 is=1 slider shown=filter:watercolor
+      # Accented Edges
+      number accented_edges_width "Edge Width" "边缘宽度" 1..14 is=2 slider shown=filter:accented_edges
+      number accented_edges_brightness "Edge Brightness" "边缘亮度" 0..50 is=38 slider shown=filter:accented_edges
+      number accented_edges_smoothness "Smoothness" "平滑度" 1..15 is=5 slider shown=filter:accented_edges
+      # Angled Strokes
+      number angled_strokes_balance "Direction Balance" "方向平衡" 0..100 is=50 slider shown=filter:angled_strokes
+      number angled_strokes_length "Stroke Length" "描边长度" 3..50 is=15 slider shown=filter:angled_strokes
+      number angled_strokes_sharpness "Sharpness" "锐化程度" 0..10 is=3 slider shown=filter:angled_strokes
+      # Crosshatch
+      number crosshatch_length "Stroke Length" "描边长度" 3..50 is=9 slider shown=filter:crosshatch
+      number crosshatch_sharpness "Sharpness" "锐化程度" 0..20 is=6 slider shown=filter:crosshatch
+      number crosshatch_strength "Strength" "强度" 1..3 is=1 slider shown=filter:crosshatch
+      # Dark Strokes
+      number dark_strokes_balance "Balance" "平衡" 0..10 is=5 slider shown=filter:dark_strokes
+      number dark_strokes_black "Black Intensity" "黑色强度" 0..10 is=6 slider shown=filter:dark_strokes
+      number dark_strokes_white "White Intensity" "白色强度" 0..10 is=2 slider shown=filter:dark_strokes
+      # Ink Outlines
+      number ink_outlines_length "Stroke Length" "描边长度" 1..50 is=4 slider shown=filter:ink_outlines
+      number ink_outlines_dark "Dark Intensity" "深色强度" 0..50 is=20 slider shown=filter:ink_outlines
+      number ink_outlines_light "Light Intensity" "光照强度" 0..50 is=10 slider shown=filter:ink_outlines
+      # Spatter
+      number spatter_radius "Spray Radius" "喷色半径" 0..25 is=10 slider shown=filter:spatter
+      number spatter_smoothness "Smoothness" "平滑度" 1..15 is=5 slider shown=filter:spatter
+      # Sprayed Strokes
+      number sprayed_strokes_length "Stroke Length" "描边长度" 0..20 is=12 slider shown=filter:sprayed_strokes
+      number sprayed_strokes_radius "Spray Radius" "喷色半径" 0..25 is=7 slider shown=filter:sprayed_strokes
+      choice sprayed_strokes_direction "Stroke Direction" "描边方向" is=right shown=filter:sprayed_strokes
+        - right "Right Diagonal" "右对角线"
+        - horizontal "Horizontal" "水平"
+        - left "Left Diagonal" "左对角线"
+        - vertical "Vertical" "垂直"
+      # Sumi-e
+      number sumi_e_width "Stroke Width" "描边宽度" 3..15 is=10 slider shown=filter:sumi_e
+      number sumi_e_pressure "Stroke Pressure" "描边压力" 0..15 is=2 slider shown=filter:sumi_e
+      number sumi_e_contrast "Contrast" "对比度" 0..40 is=16 slider shown=filter:sumi_e
+      # Diffuse Glow
+      number diffuse_glow_grain "Graininess" "粒度" 0..10 is=6 slider shown=filter:diffuse_glow
+      number diffuse_glow_glow "Glow Amount" "发光量" 0..20 is=10 slider shown=filter:diffuse_glow
+      number diffuse_glow_clear "Clear Amount" "清除数量" 0..20 is=15 slider shown=filter:diffuse_glow
+      # Glass
+      number glass_distortion "Distortion" "扭曲度" 0..20 is=5 slider shown=filter:glass
+      number glass_smoothness "Smoothness" "平滑度" 1..15 is=3 slider shown=filter:glass
+      choice glass_texture "Texture" "纹理" is=frosted shown=filter:glass
+        - blocks "Blocks" "块状"
+        - canvas "Canvas" "画布"
+        - frosted "Frosted" "磨砂"
+        - tiny_lens "Tiny Lens" "小镜头"
+      number glass_scaling "Scaling" "缩放" 50..200 in=percent is=100 slider shown=filter:glass
+      check glass_invert "Invert" "反相" shown=filter:glass
+      # Ocean Ripple
+      number ocean_ripple_size "Ripple Size" "波纹大小" 1..15 is=9 slider shown=filter:ocean_ripple
+      number ocean_ripple_magnitude "Ripple Magnitude" "波纹幅度" 0..20 is=9 slider shown=filter:ocean_ripple
+      # Bas Relief
+      number bas_relief_detail "Detail" "细节" 1..15 is=13 slider shown=filter:bas_relief
+      number bas_relief_smoothness "Smoothness" "平滑度" 1..15 is=3 slider shown=filter:bas_relief
+      choice bas_relief_light "Light" "光照" is=bottom shown=filter:bas_relief
+        - bottom "Bottom" "下"
+        - bottom_left "Bottom Left" "左下"
+        - left "Left" "左"
+        - top_left "Top Left" "左上"
+        - top "Top" "上"
+        - top_right "Top Right" "右上"
+        - right "Right" "右"
+        - bottom_right "Bottom Right" "右下"
+      # Chalk & Charcoal
+      number chalk_charcoal_charcoal "Charcoal Area" "炭笔区" 0..20 is=6 slider shown=filter:chalk_charcoal
+      number chalk_charcoal_chalk "Chalk Area" "粉笔区" 0..20 is=6 slider shown=filter:chalk_charcoal
+      number chalk_charcoal_pressure "Stroke Pressure" "描边压力" 0..5 is=1 slider shown=filter:chalk_charcoal
+      # Charcoal
+      number charcoal_thickness "Charcoal Thickness" "炭笔粗细" 1..7 is=1 slider shown=filter:charcoal
+      number charcoal_detail "Detail" "细节" 0..5 is=5 slider shown=filter:charcoal
+      number charcoal_balance "Light/Dark Balance" "明/暗平衡" 0..100 is=50 slider shown=filter:charcoal
+      # Chrome
+      number chrome_detail "Detail" "细节" 0..10 is=4 slider shown=filter:chrome
+      number chrome_smoothness "Smoothness" "平滑度" 0..10 is=7 slider shown=filter:chrome
+      # Conté Crayon
+      number conte_crayon_foreground "Foreground Level" "前景色阶" 1..15 is=11 slider shown=filter:conte_crayon
+      number conte_crayon_background "Background Level" "背景色阶" 1..15 is=7 slider shown=filter:conte_crayon
+      choice conte_crayon_texture "Texture" "纹理" is=canvas shown=filter:conte_crayon
+        - brick "Brick" "砖形"
+        - burlap "Burlap" "粗麻布"
+        - canvas "Canvas" "画布"
+        - sandstone "Sandstone" "砂岩"
+      number conte_crayon_scaling "Scaling" "缩放" 50..200 in=percent is=100 slider shown=filter:conte_crayon
+      number conte_crayon_relief "Relief" "凸现" 0..50 is=4 slider shown=filter:conte_crayon
+      choice conte_crayon_light "Light" "光照" is=top shown=filter:conte_crayon
+        - bottom "Bottom" "下"
+        - bottom_left "Bottom Left" "左下"
+        - left "Left" "左"
+        - top_left "Top Left" "左上"
+        - top "Top" "上"
+        - top_right "Top Right" "右上"
+        - right "Right" "右"
+        - bottom_right "Bottom Right" "右下"
+      check conte_crayon_invert "Invert" "反相" shown=filter:conte_crayon
+      # Graphic Pen
+      number graphic_pen_length "Stroke Length" "描边长度" 1..15 is=15 slider shown=filter:graphic_pen
+      number graphic_pen_balance "Light/Dark Balance" "明/暗平衡" 0..100 is=50 slider shown=filter:graphic_pen
+      choice graphic_pen_direction "Stroke Direction" "描边方向" is=right shown=filter:graphic_pen
+        - right "Right Diagonal" "右对角线"
+        - horizontal "Horizontal" "水平"
+        - left "Left Diagonal" "左对角线"
+        - vertical "Vertical" "垂直"
+      # Halftone Pattern
+      number halftone_size "Size" "大小" 1..12 is=1 slider shown=filter:halftone
+      number halftone_contrast "Contrast" "对比度" 0..50 is=5 slider shown=filter:halftone
+      choice halftone_pattern "Pattern Type" "图案类型" is=dot shown=filter:halftone
+        - circle "Circle" "圆形"
+        - dot "Dot" "网点"
+        - line "Line" "直线"
+      # Note Paper
+      number note_paper_balance "Image Balance" "图像平衡" 0..50 is=25 slider shown=filter:note_paper
+      number note_paper_grain "Graininess" "粒度" 0..20 is=10 slider shown=filter:note_paper
+      number note_paper_relief "Relief" "凸现" 0..25 is=11 slider shown=filter:note_paper
+      # Photocopy
+      number photocopy_detail "Detail" "细节" 1..24 is=7 slider shown=filter:photocopy
+      number photocopy_darkness "Darkness" "暗度" 1..50 is=8 slider shown=filter:photocopy
+      # Plaster
+      number plaster_balance "Image Balance" "图像平衡" 0..50 is=20 slider shown=filter:plaster
+      number plaster_smoothness "Smoothness" "平滑度" 1..15 is=2 slider shown=filter:plaster
+      choice plaster_light "Light" "光照" is=top shown=filter:plaster
+        - bottom "Bottom" "下"
+        - bottom_left "Bottom Left" "左下"
+        - left "Left" "左"
+        - top_left "Top Left" "左上"
+        - top "Top" "上"
+        - top_right "Top Right" "右上"
+        - right "Right" "右"
+        - bottom_right "Bottom Right" "右下"
+      # Reticulation
+      number reticulation_density "Density" "密度" 0..50 is=12 slider shown=filter:reticulation
+      number reticulation_foreground "Foreground Level" "前景色阶" 0..50 is=40 slider shown=filter:reticulation
+      number reticulation_background "Background Level" "背景色阶" 0..50 is=5 slider shown=filter:reticulation
+      # Stamp
+      number stamp_balance "Light/Dark Balance" "明/暗平衡" 0..50 is=25 slider shown=filter:stamp
+      number stamp_smoothness "Smoothness" "平滑度" 1..50 is=5 slider shown=filter:stamp
+      # Torn Edges
+      number torn_edges_balance "Image Balance" "图像平衡" 0..50 is=25 slider shown=filter:torn_edges
+      number torn_edges_smoothness "Smoothness" "平滑度" 1..15 is=11 slider shown=filter:torn_edges
+      number torn_edges_contrast "Contrast" "对比度" 1..25 is=17 slider shown=filter:torn_edges
+      # Water Paper
+      number water_paper_fiber "Fiber Length" "纤维长度" 3..50 is=15 slider shown=filter:water_paper
+      number water_paper_brightness "Brightness" "亮度" 0..100 is=60 slider shown=filter:water_paper
+      number water_paper_contrast "Contrast" "对比度" 0..100 is=80 slider shown=filter:water_paper
+      # Glowing Edges
+      number glowing_edges_width "Edge Width" "边缘宽度" 1..14 is=2 slider shown=filter:glowing_edges
+      number glowing_edges_brightness "Edge Brightness" "边缘亮度" 0..20 is=6 slider shown=filter:glowing_edges
+      number glowing_edges_smoothness "Smoothness" "平滑度" 1..15 is=5 slider shown=filter:glowing_edges
+      # Craquelure
+      number craquelure_spacing "Crack Spacing" "裂缝间距" 2..100 is=15 slider shown=filter:craquelure
+      number craquelure_depth "Crack Depth" "裂缝深度" 0..10 is=6 slider shown=filter:craquelure
+      number craquelure_brightness "Crack Brightness" "裂缝亮度" 0..10 is=9 slider shown=filter:craquelure
+      # Grain
+      number grain_intensity "Intensity" "强度" 0..100 is=40 slider shown=filter:grain
+      number grain_contrast "Contrast" "对比度" 0..100 is=50 slider shown=filter:grain
+      choice grain_type "Grain Type" "颗粒类型" is=regular shown=filter:grain
+        - regular "Regular" "常规"
+        - soft "Soft" "柔和"
+        - sprinkles "Sprinkles" "喷洒"
+        - clumped "Clumped" "结块"
+        - contrasty "Contrasty" "强反差"
+        - enlarged "Enlarged" "扩大"
+        - stippled "Stippled" "点刻"
+        - horizontal "Horizontal" "水平"
+        - vertical "Vertical" "垂直"
+        - speckle "Speckle" "斑点"
+      # Mosaic Tiles
+      number mosaic_tiles_size "Tile Size" "拼贴大小" 2..100 is=12 slider shown=filter:mosaic_tiles
+      number mosaic_tiles_grout "Grout Width" "缝隙宽度" 1..15 is=3 slider shown=filter:mosaic_tiles
+      number mosaic_tiles_lighten "Lighten Grout" "加亮缝隙" 0..10 is=9 slider shown=filter:mosaic_tiles
+      # Patchwork
+      number patchwork_size "Square Size" "方形大小" 0..10 is=4 slider shown=filter:patchwork
+      number patchwork_relief "Relief" "凸现" 0..25 is=8 slider shown=filter:patchwork
+      # Stained Glass
+      number stained_glass_cell "Cell Size" "单元格大小" 2..50 is=10 slider shown=filter:stained_glass
+      number stained_glass_border "Border Thickness" "边框粗细" 1..20 is=4 slider shown=filter:stained_glass
+      number stained_glass_light "Light Intensity" "光照强度" 0..10 is=3 slider shown=filter:stained_glass
+      # Texturizer
+      choice texturizer_texture "Texture" "纹理" is=canvas shown=filter:texturizer
+        - brick "Brick" "砖形"
+        - burlap "Burlap" "粗麻布"
+        - canvas "Canvas" "画布"
+        - sandstone "Sandstone" "砂岩"
+      number texturizer_scaling "Scaling" "缩放" 50..200 in=percent is=100 slider shown=filter:texturizer
+      number texturizer_relief "Relief" "凸现" 0..50 is=4 slider shown=filter:texturizer
+      choice texturizer_light "Light" "光照" is=top shown=filter:texturizer
+        - bottom "Bottom" "下"
+        - bottom_left "Bottom Left" "左下"
+        - left "Left" "左"
+        - top_left "Top Left" "左上"
+        - top "Top" "上"
+        - top_right "Top Right" "右上"
+        - right "Right" "右"
+        - bottom_right "Bottom Right" "右下"
+      check texturizer_invert "Invert" "反相" shown=filter:texturizer
+      line
+      own stack "Filters in use" "用到的滤镜" high=120
+      row
+        space
+        button new_effect "New effect layer" "新建效果图层" icon=new_layer bare
+        button delete_effect "Delete effect layer" "删除效果图层" icon=Trash bare

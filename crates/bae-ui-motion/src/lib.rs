@@ -103,10 +103,10 @@ mod workspaces;
 use bae_app::{AppBuilder, AppModule};
 use bae_ui::{ActionHandler, ActionInfo, KeymapBindings, MenuItemSpec, PanelKind};
 
-pub use ae_panels::character::installed_fonts_changed;
 pub use bae_effects::registries::ae_effect_lookup;
 pub(crate) use bae_ui::drag as drag_feedback;
 pub use bae_ui_panels::dates;
+pub use bae_ui_panels::fonts::installed_fonts_changed;
 use bae_ui_panels::{columns as panel_columns, footage_status, media_library};
 pub use dialogs::ae_import::text as ae_import_text;
 pub use dialogs::{MotionDialogs, SharedDialogs};
@@ -250,6 +250,10 @@ impl AppModule for MotionUiModule {
             .expect("motion session")
             .clone();
         let _ = app.register_arc::<dyn bae_ui::Craft>(bae_ui::workspace::MOTION, session.craft());
+        let _ = app.register_arc::<dyn bae_ui_artwork::TakesArtwork>(
+            bae_ui::workspace::MOTION,
+            session.takes_artwork(),
+        );
         // Weak: `script.run` keeps it, and the session owns the audio output.
         app.insert_resource::<std::sync::Arc<dyn bae_script::ScriptView>>(std::sync::Arc::new(
             session.downgrade(),

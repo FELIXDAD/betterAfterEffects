@@ -49,11 +49,7 @@ impl StatusInfo {
 }
 
 /// What a notice offers to do about it: a link after its text.
-#[derive(Debug, Clone)]
-pub struct NoticeAction {
-    pub label: String,
-    pub invocation: Invocation,
-}
+pub use bae_ui::work::Link as NoticeAction;
 
 /// Nothing took a command that something in BAE takes.
 const NOTHING_TO_DO: &str = "There is nothing here for “{name}” to do.";
