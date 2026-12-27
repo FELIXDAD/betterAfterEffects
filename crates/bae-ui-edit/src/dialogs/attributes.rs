@@ -54,7 +54,7 @@ struct Listing {
 
 /// What a window is about.
 #[derive(Default)]
-pub(super) struct About {
+pub(crate) struct About {
     clips: [Vec<PrimPath>; 2],
     lists: [Vec<Listing>; 2],
     from: [Option<PrimTree>; 2],
