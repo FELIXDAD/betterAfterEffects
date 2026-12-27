@@ -552,8 +552,8 @@ struct Deps {
     of: FxHashSet<PrimPath>,
     /// Everything they are in.
     above: FxHashSet<PrimPath>,
-    /// Of these only what they say themselves, not what is in them.
-    own: FxHashSet<PrimPath>,
+    /// Of these only some of what they say themselves.
+    own: FxHashMap<PrimPath, &'static [&'static str]>,
 }
 
 impl Deps {
@@ -576,10 +576,18 @@ impl Deps {
         }
         let below = |p: &PrimPath| p.self_and_ancestors().any(|a| self.of.contains(a));
         let near = |p: &PrimPath| below(p) || self.above.contains(p);
+        if let Change::AttrChanged { path, attr, .. } = change
+            && self
+                .own
+                .get(path)
+                .is_some_and(|own| own.contains(&attr.as_str()))
+        {
+            return true;
+        }
         match change {
             Change::PrimMoved { from, to } => near(from) || near(to),
             Change::PrimRemoved { path } | Change::Resynced { path } => near(path),
-            other => below(other.path()) || self.own.contains(other.path()),
+            other => below(other.path()),
         }
     }
 }
@@ -1055,7 +1063,7 @@ fn compile_comp(stage: &Stage, path: &PrimPath) -> Result<CompiledComp, EvalErro
     for path in &paths {
         layers.push(compile_layer_at(stage, path, &places, duration, None)?);
     }
-    let deps = comp_deps(path, &layers);
+    let deps = comp_deps(stage, path, &layers);
     let (has_expressions, has_js_expressions) = expression_flags(&layers);
     Ok(CompiledComp {
         name: view
@@ -1166,7 +1174,7 @@ fn settle(layer: &mut CompiledLayer) {
 /// What invalidates a compiled comp: the comp, and its layers' source items
 /// (their settings, such as solid color, size and footage interpretation,
 /// are compiled into the layers).
-fn comp_deps(comp: &PrimPath, layers: &[Arc<CompiledLayer>]) -> Deps {
+fn comp_deps(stage: &Stage, comp: &PrimPath, layers: &[Arc<CompiledLayer>]) -> Deps {
     let mut deps = Deps::default();
     deps.add(comp.clone());
     for layer in layers {
@@ -1180,9 +1188,18 @@ fn comp_deps(comp: &PrimPath, layers: &[Arc<CompiledLayer>]) -> Deps {
             && let Some(drawing) = &info.drawing
         {
             deps.above.extend(path.ancestors().chain([path.clone()]));
-            // (Of a photo document its canvas; an artboard says that itself.)
+            // (Of a photo document its canvas; an artboard has one itself. Not what is painted, or
+            // where a layer is moved.)
             if info.kind == PHOTO {
-                deps.own.extend([drawing.clone(), path.clone()]);
+                let kind = stage.prim(path).and_then(|v| v.value("kind").cloned());
+                let is_board = kind.as_ref().and_then(Value::as_str) == Some("artboard");
+                let of_layer: &[&str] = match is_board {
+                    true => &["kind", "position", "board:size"],
+                    false => &["kind"],
+                };
+                deps.own.insert(path.clone(), of_layer);
+                let canvas = &["width", "height", "origin"];
+                deps.own.insert(drawing.clone(), canvas);
             } else if let Ok(boards) = drawing.child(bae_model::document::BOARDS) {
                 deps.add(boards);
             }
@@ -1293,7 +1310,7 @@ fn recompile_layers(stage: &Stage, comp: &CompiledComp, dirty: &[Dirty]) -> Opti
         epoch: next_epoch(),
         compiled_at: stage.revision(),
         right_at: stage.revision().into(),
-        deps: comp_deps(&comp.path, &layers),
+        deps: comp_deps(stage, &comp.path, &layers),
         layers,
         places: now,
         markers: comp.markers.clone(),
@@ -4812,6 +4829,68 @@ mod sharing {
         };
         let done = stage.transact(&author, "set", |tx| tx.apply(op));
         done.map_err(|e: bae_model::ModelError| e).unwrap().1
+    }
+
+    /// What is painted in a photo document compiles nothing again, whether a layer shows all of it
+    /// or one of its layers; another canvas does.
+    #[test]
+    fn painting_compiles_nothing_again() {
+        let mut stage = Stage::new();
+        let author = AuthorId::new("user:test").unwrap();
+        let made = stage.transact(&author, "build", |tx| {
+            for (path, kind) in [
+                ("/c", PrimType::COMP),
+                ("/c/layers", PrimType::FOLDER),
+                ("/c/layers/whole", PrimType::LAYER),
+                ("/c/layers/part", PrimType::LAYER),
+                ("/photos", PrimType::FOLDER),
+                ("/photos/p", PrimType::PHOTO),
+                ("/photos/p/layers", PrimType::FOLDER),
+                ("/photos/p/layers/a", PrimType::PHOTO_LAYER),
+            ] {
+                tx.apply(Op::CreatePrim {
+                    path: PrimPath::new(path)?,
+                    specifier: Default::default(),
+                    prim_type: Some(kind),
+                    index: None,
+                })?;
+            }
+            Ok::<_, bae_model::ModelError>(())
+        });
+        made.unwrap();
+        let of = |v: Value| bae_model::AttrSpec::with_value(v);
+        let source = |path: &str| of(Value::PrimRef(PrimPath::new(path).unwrap()));
+        let inside = "/photos/p/layers/a";
+        set(&mut stage, "/c/layers/whole", "source", source("/photos/p"));
+        set(&mut stage, "/c/layers/part", "source", source(inside));
+        let comp = PrimPath::new("/c").unwrap();
+        let mut evaluator = Evaluator::default();
+        let before = evaluator.compiled(&stage, &comp).unwrap();
+        let mut now = |stage: &Stage, event: StageEvent| {
+            evaluator.invalidate(&event);
+            evaluator.compiled(stage, &comp).unwrap()
+        };
+        for (attr, value) in [
+            ("opacity", Value::Float(50.0)),
+            ("position", Value::Vec2([5.0, 5.0])),
+        ] {
+            let event = set(&mut stage, inside, attr, of(value));
+            assert!(Arc::ptr_eq(&before, &now(&stage, event)), "{attr}");
+        }
+        let event = set(&mut stage, "/photos/p", "width", of(Value::Int(300)));
+        let after = now(&stage, event);
+        let sizes: Vec<_> = after
+            .layers
+            .iter()
+            .map(|l| match &l.source {
+                CompiledSource::Asset(_, info) => (info.width, info.kind.clone()),
+                _ => (0, String::new()),
+            })
+            .collect();
+        assert_eq!(
+            sizes,
+            [(300, "photo".to_owned()), (300, "photo".to_owned())]
+        );
     }
 
     /// One compilation for all; after an edit of one layer the others are still the same ones.
