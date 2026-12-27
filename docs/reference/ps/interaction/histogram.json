@@ -106,6 +106,136 @@
         30.0,
         206.0,
         95.33
+      ],
+      "warningVisible": false,
+      "edgeSamples": [
+        {
+          "pointPx": [
+            296,
+            99
+          ],
+          "rgb": "#474747"
+        },
+        {
+          "pointPx": [
+            297,
+            99
+          ],
+          "rgb": "#474747"
+        },
+        {
+          "pointPx": [
+            298,
+            99
+          ],
+          "rgb": "#474747"
+        },
+        {
+          "pointPx": [
+            299,
+            99
+          ],
+          "rgb": "#525B52"
+        },
+        {
+          "pointPx": [
+            300,
+            99
+          ],
+          "rgb": "#525B52"
+        },
+        {
+          "pointPx": [
+            301,
+            99
+          ],
+          "rgb": "#323232"
+        },
+        {
+          "pointPx": [
+            302,
+            99
+          ],
+          "rgb": "#323232"
+        }
+      ],
+      "containers": [
+        {
+          "label": "直方图边框",
+          "en": "Plot Border",
+          "rect": [
+            4.67,
+            34.0,
+            198.0,
+            87.33
+          ],
+          "border": "#262626"
+        },
+        {
+          "label": "绘图区",
+          "en": "Plot Interior",
+          "rect": [
+            6.67,
+            36.0,
+            194.0,
+            83.33
+          ],
+          "background": "#474747"
+        }
+      ],
+      "ink": [
+        {
+          "label": "导航器文字",
+          "en": "Navigator Label",
+          "rect": [
+            10.0,
+            7.33,
+            33.33,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "直方图文字",
+          "en": "Histogram Label",
+          "rect": [
+            60.67,
+            6.67,
+            33.33,
+            11.33
+          ],
+          "selected": true
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            161.33,
+            11.33,
+            9.33,
+            7.33
+          ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            180.0,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            191.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        }
       ]
     },
     {
@@ -149,6 +279,147 @@
         30.0,
         206.0,
         95.33
+      ],
+      "warningVisible": true,
+      "edgeSamples": [
+        {
+          "pointPx": [
+            296,
+            99
+          ],
+          "rgb": "#474747"
+        },
+        {
+          "pointPx": [
+            297,
+            99
+          ],
+          "rgb": "#474747"
+        },
+        {
+          "pointPx": [
+            298,
+            99
+          ],
+          "rgb": "#474747"
+        },
+        {
+          "pointPx": [
+            299,
+            99
+          ],
+          "rgb": "#525B52"
+        },
+        {
+          "pointPx": [
+            300,
+            99
+          ],
+          "rgb": "#525B52"
+        },
+        {
+          "pointPx": [
+            301,
+            99
+          ],
+          "rgb": "#323232"
+        },
+        {
+          "pointPx": [
+            302,
+            99
+          ],
+          "rgb": "#323232"
+        }
+      ],
+      "containers": [
+        {
+          "label": "直方图边框",
+          "en": "Plot Border",
+          "rect": [
+            4.67,
+            34.0,
+            198.0,
+            87.33
+          ],
+          "border": "#262626"
+        },
+        {
+          "label": "绘图区",
+          "en": "Plot Interior",
+          "rect": [
+            6.67,
+            36.0,
+            194.0,
+            83.33
+          ],
+          "background": "#474747"
+        }
+      ],
+      "ink": [
+        {
+          "label": "导航器文字",
+          "en": "Navigator Label",
+          "rect": [
+            10.0,
+            7.33,
+            33.33,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "直方图文字",
+          "en": "Histogram Label",
+          "rect": [
+            60.67,
+            6.67,
+            33.33,
+            11.33
+          ],
+          "selected": true
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            161.33,
+            11.33,
+            9.33,
+            7.33
+          ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            180.0,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            191.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "警告标记",
+          "en": "Warning Indicator",
+          "rect": [
+            184.67,
+            43.33,
+            12.0,
+            12.0
+          ],
+          "minRed": 101
+        }
       ]
     },
     {
@@ -192,6 +463,147 @@
         30.0,
         520.0,
         95.33
+      ],
+      "warningVisible": true,
+      "edgeSamples": [
+        {
+          "pointPx": [
+            767,
+            99
+          ],
+          "rgb": "#525B52"
+        },
+        {
+          "pointPx": [
+            768,
+            99
+          ],
+          "rgb": "#586558"
+        },
+        {
+          "pointPx": [
+            769,
+            99
+          ],
+          "rgb": "#586558"
+        },
+        {
+          "pointPx": [
+            770,
+            99
+          ],
+          "rgb": "#586558"
+        },
+        {
+          "pointPx": [
+            771,
+            99
+          ],
+          "rgb": "#525B52"
+        },
+        {
+          "pointPx": [
+            772,
+            99
+          ],
+          "rgb": "#323232"
+        },
+        {
+          "pointPx": [
+            773,
+            99
+          ],
+          "rgb": "#323232"
+        }
+      ],
+      "containers": [
+        {
+          "label": "直方图边框",
+          "en": "Plot Border",
+          "rect": [
+            4.67,
+            34.0,
+            512.0,
+            87.33
+          ],
+          "border": "#262626"
+        },
+        {
+          "label": "绘图区",
+          "en": "Plot Interior",
+          "rect": [
+            6.67,
+            36.0,
+            508.0,
+            83.33
+          ],
+          "background": "#474747"
+        }
+      ],
+      "ink": [
+        {
+          "label": "导航器文字",
+          "en": "Navigator Label",
+          "rect": [
+            10.0,
+            7.33,
+            33.33,
+            10.67
+          ],
+          "selected": false
+        },
+        {
+          "label": "直方图文字",
+          "en": "Histogram Label",
+          "rect": [
+            60.67,
+            6.67,
+            33.33,
+            11.33
+          ],
+          "selected": true
+        },
+        {
+          "label": "收回箭头",
+          "en": "Collapse Arrows",
+          "rect": [
+            476.0,
+            11.33,
+            9.33,
+            7.33
+          ]
+        },
+        {
+          "label": "竖分隔线",
+          "en": "Vertical Divider",
+          "rect": [
+            494.67,
+            8.67,
+            1.33,
+            13.33
+          ]
+        },
+        {
+          "label": "面板菜单",
+          "en": "Panel Menu",
+          "rect": [
+            505.33,
+            11.33,
+            10.0,
+            7.33
+          ]
+        },
+        {
+          "label": "警告标记",
+          "en": "Warning Indicator",
+          "rect": [
+            498.67,
+            43.33,
+            12.0,
+            12.0
+          ],
+          "minRed": 101
+        }
       ]
     },
     {
