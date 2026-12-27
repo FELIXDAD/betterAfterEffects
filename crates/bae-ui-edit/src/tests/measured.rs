@@ -686,3 +686,147 @@ fn a_click_within_a_frame() {
     assert_eq!(b.picked(), "V1 4 A1 4");
     assert!(egui::Popup::is_any_open(&b.ctx));
 }
+
+/// PR-REMOVE-ATTRIBUTES-102 to 117: which boxes there are and what a click on them does, and what
+/// is gone afterwards. What is pasted comes with its keyframes, at the same part of the clip.
+#[test]
+fn attributes_are_taken_and_given() {
+    use crate::dialogs::attributes::{About, PASTE, REMOVE};
+    use bae_ui_panels::table::Cell;
+
+    let mut app = bae_app::AppBuilder::new();
+    app.add_module(bae_effects::EffectsModule);
+    let mut b = four();
+    bae_motion::effect::register_effect_commands(&mut b.commands, app.registry());
+    let clip = |b: &Bench, i: usize| b.timeline().tracks[0].clips()[i].path.clone();
+    let (third, fourth) = (clip(&b, 2), clip(&b, 3));
+    for name in ["ADBE Echo", "ADBE Invert"] {
+        b.run(
+            "effect.apply",
+            json!({"match_name": name, "layers": [third]}),
+        );
+    }
+    let opacity = "transform:opacity";
+    for (at, value) in [(4.5, 55.0), (5.5, 85.0)] {
+        let value = bae_model::Value::Float(value);
+        b.run(
+            "attr.set_at",
+            json!({"path": third, "attr": opacity, "time": s(at), "value": value, "auto_key": true}),
+        );
+    }
+    b.frame(Vec::new());
+    let effects = |b: &Bench, clip: &PrimPath| bae_motion::effect::effects_of(&b.stage, clip).len();
+    let keys = |b: &Bench, clip: &PrimPath| -> Vec<f64> {
+        let view = b.stage.prim(clip).unwrap();
+        let spec = view.attr(opacity).cloned().unwrap_or_default();
+        spec.keyframes.keys().map(|t| t.as_seconds()).collect()
+    };
+    let opened = |b: &Bench, window: &str| {
+        let about = About::of(&b.stage, &b.session.lock(), window);
+        let mut values = Values::new();
+        about.opens(window, &mut values);
+        (about, values)
+    };
+    let list = "video_list";
+    let ticks = |about: &About, values: &Values| -> String {
+        let all = (0..about.rows(list)).map(|i| match &about.row(list, i, values).cells[0] {
+            Cell::On(true) => '1',
+            Cell::On(false) => '0',
+            _ => '-',
+        });
+        // Then the box over them.
+        let over = match values.get("video_effects") {
+            Some(Said::On(true)) => '1',
+            Some(_) => '0',
+            None => '-',
+        };
+        all.chain([' ', over]).collect()
+    };
+    let click = |about: &About, values: &mut Values, row: usize| {
+        let (row, column, on) = (row.to_string(), "on", true);
+        about.listed(list, &Listed::Switch { row, column, on }, values);
+    };
+    let over = |about: &About, values: &mut Values, on: bool| {
+        values.insert("video_effects", Said::On(on));
+        about.changed("video_effects", values);
+    };
+    let run = |b: &mut Bench, about: &About, window: &str, values: &Values| {
+        let all = values.iter().map(|(id, v)| ((*id).to_owned(), v.json()));
+        let done = about.runs(&b.stage, &b.session.lock(), window, &all.collect());
+        let (id, params) = done.unwrap();
+        b.run(id, params);
+        b.frame(Vec::new());
+    };
+
+    // 102 to 105, and only the first one goes (106).
+    b.click(at("V1", 5.0));
+    let (about, mut values) = opened(&b, REMOVE);
+    assert_eq!(ticks(&about, &values), "11 1");
+    over(&about, &mut values, false);
+    assert_eq!(ticks(&about, &values), "00 0");
+    over(&about, &mut values, true);
+    assert_eq!(ticks(&about, &values), "11 1");
+    click(&about, &mut values, 1);
+    assert_eq!(ticks(&about, &values), "10 -");
+    assert!(!about.is_off(REMOVE, "motion") && about.is_off(REMOVE, "audio_effects"));
+    let groups = [
+        "motion",
+        "opacity",
+        "time",
+        "volume",
+        "channel_volume",
+        "panner",
+    ];
+    for group in groups {
+        assert_eq!(values.insert(group, Said::On(false)), Some(Said::On(true)));
+    }
+    run(&mut b, &about, REMOVE, &values);
+    assert_eq!((effects(&b, &third), keys(&b, &third).len()), (1, 2));
+    b.undo();
+    assert_eq!(effects(&b, &third), 2);
+    // Nothing is ticked: nothing happens (111). All of it (112).
+    over(&about, &mut values, false);
+    run(&mut b, &about, REMOVE, &values);
+    assert_eq!((effects(&b, &third), keys(&b, &third).len()), (2, 2));
+    let (about, values) = opened(&b, REMOVE);
+    run(&mut b, &about, REMOVE, &values);
+    assert_eq!((effects(&b, &third), keys(&b, &third).len()), (0, 0));
+    b.undo();
+
+    // Only its sound, only its picture (108, 109).
+    b.click(at("V2", 1.0));
+    b.with(Modifiers::ALT, |b| b.click(at("A1", 5.0)));
+    let (about, values) = opened(&b, REMOVE);
+    assert!(about.is_off(REMOVE, "motion") && about.is_off(REMOVE, "video_effects"));
+    assert!(values["motion"] == Said::On(false) && values["volume"] == Said::On(true));
+    assert_eq!(about.rows(list), 0);
+
+    // One of two clips has them (110, 113 to 117).
+    b.click(at("V1", 5.0));
+    b.with(Modifiers::SHIFT, |b| b.click(at("V1", 7.0)));
+    let (about, mut values) = opened(&b, REMOVE);
+    assert_eq!(ticks(&about, &values), "-- 1");
+    for is in ["0- -", "-- 1", "0- -"] {
+        click(&about, &mut values, 0);
+        assert_eq!(ticks(&about, &values), is);
+    }
+    over(&about, &mut values, true);
+    assert_eq!(ticks(&about, &values), "11 1");
+    over(&about, &mut values, false);
+    assert_eq!(ticks(&about, &values), "00 0");
+
+    // Copied from the third and pasted on the fourth, both from their fourth second on.
+    b.click(at("V1", 5.0));
+    b.action("edit.copy", Value::Null);
+    b.click(at("V1", 7.0));
+    let (about, mut values) = opened(&b, PASTE);
+    assert_eq!(ticks(&about, &values), "11 1");
+    values.insert("scale_times", Said::On(true));
+    run(&mut b, &about, PASTE, &values);
+    assert_eq!(
+        (effects(&b, &fourth), keys(&b, &fourth)),
+        (2, vec![4.5, 5.5])
+    );
+    b.undo();
+    assert_eq!((effects(&b, &fourth), keys(&b, &fourth).len()), (0, 0));
+}

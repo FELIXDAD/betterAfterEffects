@@ -11,6 +11,7 @@ use bae_model::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::attributes::{ClearAttributes, PasteAttributes};
 use crate::draft::{Draft, Edge, Refused, refuse};
 use crate::edits::{Fit, Guest, Move, Put, Retime, STILL, Trim, Way, part_of, three_points};
 use crate::groups::{GroupClips, regroup};
@@ -63,6 +64,9 @@ pub fn register_commands(r: &mut CommandRegistry) -> Result<(), CommandError> {
     r.register(GroupClips)?;
     r.register(ResolveOverlaps)?;
     r.register(PasteClips)?;
+    // Covers in part: `pr:PR-TL-033`: no masks, no Vector Motion, no types of sounds
+    r.register(ClearAttributes)?;
+    r.register(PasteAttributes)?;
     // Covers in part: `pr:PR-FX-016`, `pr:PR-FX-019`: the command only, nobody is asked
     r.register(AddTransition)?;
     // Covers in part: `pr:PR-FX-018`, `pr:PR-FX-020`: the command only
@@ -140,7 +144,7 @@ pub(crate) fn child(parent: &PrimPath, name: &str) -> Result<PrimPath, CommandEr
 }
 
 /// `base`, `base_2` …, the first no sublayer has under `parent`.
-fn free_name(tx: &Transaction<'_>, parent: &PrimPath, base: &str) -> String {
+pub(crate) fn free_name(tx: &Transaction<'_>, parent: &PrimPath, base: &str) -> String {
     let stage = tx.stage();
     let mut base: String = base
         .chars()

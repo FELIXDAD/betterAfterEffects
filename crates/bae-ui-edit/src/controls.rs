@@ -240,6 +240,28 @@ fn of_sound() -> Vec<Arc<EffectDef>> {
     ]
 }
 
+/// The attributes of a clip that a group of its controls has: `motion`, `opacity`, `time`,
+/// `volume`, `channel_volume` and `panner`.
+pub(crate) fn attrs_of(session: &EditSession, group: &str) -> Vec<String> {
+    let group = match group {
+        "time" => {
+            return ["time:remap_enabled", "time:remap"]
+                .map(str::to_owned)
+                .into();
+        }
+        "channel_volume" => "channels",
+        group => group,
+    };
+    let all = of_picture(session, [[0.0; 2]; 2], true);
+    let all = all.into_iter().chain(of_sound());
+    let own = all.filter(|def| def.match_name == group);
+    let own = own
+        .flat_map(|def| def.params.clone())
+        .filter_map(|p| p.match_name);
+    let own: std::collections::BTreeSet<String> = own.collect();
+    own.into_iter().collect()
+}
+
 /// The clip `prim` is, or is of.
 fn clip_of<'t>(t: &'t Timeline, prim: &PrimPath) -> Option<&'t Clip> {
     let above = std::iter::successors(Some(prim.clone()), PrimPath::parent);

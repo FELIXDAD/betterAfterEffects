@@ -38,6 +38,11 @@ pub trait DialogSide: Send + Sync + 'static {
         false
     }
 
+    /// Whether nothing can be done with this one now, though it is made: it is grey.
+    fn is_off(&self, _: &Window, _: &Part) -> bool {
+        false
+    }
+
     /// `control` got another value: what goes with it (the other sides, while they are linked).
     fn changed(&self, _: &PanelContext<'_>, _: &Window, _: &Part, _: &mut Values) {}
 
@@ -60,7 +65,8 @@ pub trait DialogSide: Send + Sync + 'static {
     /// A button of the dialog that does not end it, if it [takes](DialogSide::takes) it.
     fn press(&self, _: &mut PanelContext<'_>, _: &Part, _: &mut Values) {}
 
-    /// Whether [`DialogSide::press`] takes this button.
+    /// Whether [`DialogSide::press`] takes this button, or [`DialogSide::listed`] what is done
+    /// with this list.
     fn takes(&self, _: &Part) -> bool {
         false
     }
@@ -158,6 +164,8 @@ impl Side for Draft<'_> {
     fn is(&self, _: &PanelContext<'_>, control: &Part) -> Is {
         match (self.values.get(control.id), control.kind) {
             _ if !self.works || !self.side.has(self.window, control) => Is::NotDone,
+            (value, _) if self.side.is_off(self.window, control) => Is::Idle(value.cloned()),
+            (None, Kind::List(_)) if self.side.takes(control) => Is::Now(Value::On(false)),
             (Some(value), _) => Is::Now(value.clone()),
             _ if self.side.is_mixed(self.window, control) => Is::Mixed,
             (_, Kind::Button)

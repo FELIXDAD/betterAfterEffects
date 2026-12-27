@@ -1,6 +1,8 @@
 //! What the dialogs of the tables (`windows/dialogs-*.txt`) do: what they say when they open, and
 //! the one command OK runs. What a dialog has and nobody has made yet is grey ([`missing`]).
 
+pub(crate) mod attributes;
+
 use std::sync::{Mutex, PoisonError};
 
 use bae_edit::query::{Clip, TrackKind};
@@ -53,6 +55,9 @@ fn missing(window: &str) -> &'static [&'static str] {
         "pr.marker" => &["parameters", "add_parameter", "remove_parameter"],
         "pr.fit" => &["always"],
         "pr.mismatch" => &["*"],
+        attributes::PASTE | attributes::REMOVE => {
+            &["vector_motion", "masks", "sound_types", "sound_list"]
+        }
         _ => &[],
     }
 }
@@ -77,6 +82,8 @@ struct About {
     marker: Option<PrimPath>,
     /// Where what is placed ends.
     end: Option<Time>,
+    /// What of clips is pasted or removed.
+    attributes: attributes::About,
 }
 
 impl Default for About {
@@ -88,6 +95,7 @@ impl Default for About {
             mixed: Vec::new(),
             marker: None,
             end: None,
+            attributes: attributes::About::default(),
         }
     }
 }
@@ -95,6 +103,15 @@ impl Default for About {
 pub(crate) struct Dialogs {
     program: SharedEdit,
     about: Mutex<About>,
+}
+
+/// The lists of effects of those two windows.
+fn is_attributes(part: &Part) -> bool {
+    matches!(part.id, "video_list" | "audio_list")
+}
+
+fn is_of_attributes(window: &Window) -> bool {
+    matches!(window.id, attributes::PASTE | attributes::REMOVE)
 }
 
 /// `23.976` as it is meant. `None`: it is none of the list's; what has it keeps it.
@@ -297,8 +314,14 @@ impl DialogSide for Dialogs {
         !is_missing(window.id, control.id)
     }
 
-    fn is_mixed(&self, _: &Window, control: &Part) -> bool {
-        self.about().mixed.contains(&control.id)
+    fn is_mixed(&self, window: &Window, control: &Part) -> bool {
+        let about = self.about();
+        about.mixed.contains(&control.id)
+            || is_of_attributes(window) && about.attributes.is_partly(control.id)
+    }
+
+    fn is_off(&self, window: &Window, control: &Part) -> bool {
+        is_of_attributes(window) && self.about().attributes.is_off(window.id, control.id)
     }
 
     fn opens(&self, cx: &PanelContext<'_>, window: &Window, values: &mut Values) {
@@ -341,6 +364,10 @@ impl DialogSide for Dialogs {
                         }
                     }
                 }
+            }
+            attributes::PASTE | attributes::REMOVE => {
+                about.attributes = attributes::About::of(cx.stage, &session, window.id);
+                about.attributes.opens(window.id, values);
             }
             "pr.nest" => _ = values.insert("name", numbered("Nested Sequence")),
             "pr.new_sequence" => {
@@ -389,6 +416,9 @@ impl DialogSide for Dialogs {
 
     fn changed(&self, _: &PanelContext<'_>, window: &Window, control: &Part, values: &mut Values) {
         let mut about = self.about();
+        if is_of_attributes(window) {
+            return about.attributes.changed(control.id, values);
+        }
         let long = about.long.map(|l| l.0 as f64);
         let number = |values: &Values, id| values.get(id).and_then(Value::number);
         match (window.id, control.id) {
@@ -456,6 +486,12 @@ impl DialogSide for Dialogs {
         let session = self.program.lock();
         let mut about = self.about();
         let does = |params| Some(Invocation::with_params(command, params));
+        if is_of_attributes(window) {
+            let own = about
+                .attributes
+                .runs(cx.stage, &session, window.id, &values);
+            return own.map(|(id, params)| Invocation::with_params(id, params));
+        }
         let time = |id: &str| typed(about.rate, said.text(id), Time::ZERO, Time::ZERO);
         let chosen = session.chosen();
         match window.id {
@@ -624,7 +660,7 @@ impl DialogSide for Dialogs {
     }
 
     fn takes(&self, control: &Part) -> bool {
-        matches!(control.id, "previous" | "next" | "delete")
+        matches!(control.id, "previous" | "next" | "delete") || is_attributes(control)
     }
 
     fn press(&self, cx: &mut PanelContext<'_>, control: &Part, values: &mut Values) {
@@ -692,6 +728,9 @@ impl DialogSide for Dialogs {
     }
 
     fn rows(&self, _: &PanelContext<'_>, part: &Part, values: &Values) -> usize {
+        if is_attributes(part) {
+            return self.about().attributes.rows(part.id);
+        }
         match is_presets(part) {
             true => presets(values).len(),
             false => still::rows(part).len(),
@@ -699,6 +738,9 @@ impl DialogSide for Dialogs {
     }
 
     fn row(&self, _: &PanelContext<'_>, part: &Part, i: usize, values: &Values) -> Row {
+        if is_attributes(part) {
+            return self.about().attributes.row(part.id, i, values);
+        }
         match is_presets(part) {
             true => presets(values).swap_remove(i),
             false => still::rows(part).swap_remove(i),
@@ -706,6 +748,9 @@ impl DialogSide for Dialogs {
     }
 
     fn listed(&self, _: &mut PanelContext<'_>, part: &Part, did: Listed, values: &mut Values) {
+        if is_attributes(part) {
+            return self.about().attributes.listed(part.id, &did, values);
+        }
         if !is_presets(part) {
             return;
         }

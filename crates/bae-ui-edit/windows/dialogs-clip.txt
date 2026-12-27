@@ -296,28 +296,9 @@ dialog pr.scene_edit "Scene Edit Detection" "场景编辑检测" wide=244
   check markers "Generate clip markers at each detected cut point" "在每个检测到的剪切点生成剪辑标记"
 
 # The names of the effects come from the clips.
-dialog pr.paste_attributes "Paste Attributes" "粘贴属性" wide=346
-  group "Video Attributes" "视频属性"
-    check motion "Motion" "运动" is=on
-    check vector_motion "Vector Motion" "矢量运动"
-    check opacity "Opacity" "不透明度" is=on
-    check time "Time Remapping" "时间重映射" is=on
-    check masks "Unassigned Masks" "未分配的蒙版"
-    check video_effects "Effects" "效果"
-    list video_list "Video Effects" "视频效果" high=100
-      - on "Paste" "粘贴" wide=28 bare
-      - name "Name" "名称" bare
-  group "Audio Attributes" "音频属性"
-    check volume "Volume" "音量" is=on
-    check channel_volume "Channel Volume" "声道音量" is=on
-    check panner "Panner" "声像器" is=on
-    check audio_effects "Effects" "效果"
-    list audio_list "Audio Effects" "音频效果" high=100
-      - on "Paste" "粘贴" wide=28 bare
-      - name "Name" "名称" bare
+# (docs/reference/pr/interaction/paste-attributes.md and remove-attributes.md, 2026-12-27.)
+dialog pr.paste_attributes "Paste Attributes" "粘贴属性" runs=clip.paste_attributes wide=346
   check scale_times "Scale Attribute Times" "缩放属性时间" is=on
-
-dialog pr.remove_attributes "Remove Attributes" "删除属性" wide=346
   group "Video Attributes" "视频属性"
     check motion "Motion" "运动" is=on
     check vector_motion "Vector Motion" "矢量运动"
@@ -325,7 +306,7 @@ dialog pr.remove_attributes "Remove Attributes" "删除属性" wide=346
     check time "Time Remapping" "时间重映射" is=on
     check masks "Unassigned Masks" "未分配的蒙版"
     check video_effects "Effects" "效果"
-    list video_list "Video Effects" "视频效果" high=100
+    list video_list "Video Effects" "视频效果" high=88
       - on "Paste" "粘贴" wide=28 bare
       - name "Name" "名称" bare
   group "Audio Attributes" "音频属性"
@@ -333,8 +314,32 @@ dialog pr.remove_attributes "Remove Attributes" "删除属性" wide=346
     check channel_volume "Channel Volume" "声道音量" is=on
     check panner "Panner" "声像器" is=on
     check audio_effects "Effects" "效果"
-    list audio_list "Audio Effects" "音频效果" high=100
+    list audio_list "Audio Effects" "音频效果" high=88
       - on "Paste" "粘贴" wide=28 bare
+      - name "Name" "名称" bare
+    check sound_types "Essential Sound" "基本声音"
+    list sound_list "Essential Sound Types" "基本声音类型" high=88
+      - on "Paste" "粘贴" wide=28 bare
+      - name "Name" "名称" bare
+
+dialog pr.remove_attributes "Remove Attributes" "删除属性" runs=clip.clear_attributes wide=346
+  group "Video Attributes" "视频属性"
+    check motion "Motion" "运动" is=on
+    check vector_motion "Vector Motion" "矢量运动"
+    check opacity "Opacity" "不透明度" is=on
+    check time "Time Remapping" "时间重映射" is=on
+    check masks "Unassigned Masks" "未分配的蒙版"
+    check video_effects "Effects" "效果"
+    list video_list "Video Effects" "视频效果" high=88
+      - on "Remove" "删除" wide=28 bare
+      - name "Name" "名称" bare
+  group "Audio Attributes" "音频属性"
+    check volume "Volume" "音量" is=on
+    check channel_volume "Channel Volume" "声道音量" is=on
+    check panner "Panner" "声像器" is=on
+    check audio_effects "Effects" "效果"
+    list audio_list "Audio Effects" "音频效果" high=88
+      - on "Remove" "删除" wide=28 bare
       - name "Name" "名称" bare
 
 dialog pr.find "Find" "查找" wide=690
