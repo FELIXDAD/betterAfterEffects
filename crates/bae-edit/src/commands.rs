@@ -691,6 +691,9 @@ pub struct MoveParams {
     /// Leave them and move copies.
     #[serde(default)]
     pub copy: bool,
+    /// Take them out first: what follows moves up.
+    #[serde(default)]
+    pub extract: bool,
     /// What they are linked with goes along.
     #[serde(default = "yes")]
     pub linked: bool,
@@ -719,6 +722,7 @@ impl Command for MoveClips {
             of,
             way: p.mode,
             copies: p.copy,
+            extract: p.extract,
         };
         let first = first(&p.clips)?.clone();
         if p.new_tracks {

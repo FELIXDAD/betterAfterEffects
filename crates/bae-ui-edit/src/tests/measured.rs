@@ -1163,65 +1163,169 @@ fn files_from_outside() {
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
-/// PR-TIMELINE-211 to 219: the second pair is dragged to the right, close to the playhead. Which
-/// keys are down when it is let go decides; which it was taken with, whether its sound comes too.
+impl Bench {
+    /// The second pair is dragged by `to`, close to the playhead at 2.4 s; `keys`: those down when
+    /// it is taken, on the way and when it is let go. What there is then and what is selected;
+    /// and one step back brings all of it back.
+    fn dragged(&mut self, to: egui::Vec2, keys: [Modifiers; 3]) -> (Vec<String>, String) {
+        {
+            let mut session = self.session.lock();
+            session.selected.clear();
+            session.snap = true;
+        }
+        let from = at("V1", 2.7);
+        self.keys = keys[0];
+        let press = self.button(from, true);
+        self.frame(vec![Event::PointerMoved(from)]);
+        self.frame(vec![press]);
+        self.keys = keys[1];
+        self.frame(vec![Event::PointerMoved(from + egui::vec2(10.0, 0.0))]);
+        self.frame(vec![Event::PointerMoved(from + to)]);
+        self.keys = keys[2];
+        self.frame(vec![Event::PointerMoved(from + to)]);
+        let release = self.button(from + to, false);
+        self.frame(vec![release]);
+        self.frame(Vec::new());
+        self.keys = Modifiers::NONE;
+        let is = (self.picture(), self.picked());
+        if is.0 != four().picture() {
+            self.undo();
+            assert_eq!(self.picture(), four().picture());
+        }
+        is
+    }
+}
+
+const NONE: Modifiers = Modifiers::NONE;
+const SHIFT: Modifiers = Modifiers::SHIFT;
+const ALT: Modifiers = Modifiers::ALT;
+const CTRL: Modifiers = Modifiers::COMMAND;
+
+fn lines(all: &[&str], picked: &str) -> (Vec<String>, String) {
+    (
+        all.iter().map(|l| (*l).to_owned()).collect(),
+        picked.to_owned(),
+    )
+}
+
+/// PR-TIMELINE-211 to 227 and 239: along its track. The keys that are down when it is let go
+/// decide; with which it was taken, whether its sound comes too and what follows moves up.
 #[test]
 fn dragged_along_its_track() {
     let mut b = four();
     b.look_at(2.4);
-    let go = |b: &mut Bench, keys: [Modifiers; 3]| {
-        b.session.lock().selected.clear();
-        b.session.lock().snap = true;
-        // (Ten points before the playhead it is on it already.)
-        let (from, to) = (at("V1", 2.7), at("V1", 3.0));
-        b.keys = keys[0];
-        let press = b.button(from, true);
-        b.frame(vec![Event::PointerMoved(from)]);
-        b.frame(vec![press]);
-        b.keys = keys[1];
-        b.frame(vec![Event::PointerMoved(from + egui::vec2(10.0, 0.0))]);
-        b.frame(vec![Event::PointerMoved(to)]);
-        b.keys = keys[2];
-        b.frame(vec![Event::PointerMoved(to)]);
-        let release = b.button(to, false);
-        b.frame(vec![release]);
-        b.frame(Vec::new());
-        b.keys = Modifiers::NONE;
-        let is = (b.picture(), b.picked());
-        if is.0 != four().picture() {
-            b.undo();
-            assert_eq!(b.picture(), four().picture());
-        }
-        is
-    };
-    let (none, shift, alt, ctrl) = (
-        Modifiers::NONE,
-        Modifiers::SHIFT,
-        Modifiers::ALT,
-        Modifiers::COMMAND,
-    );
-    let (v, a) = (
+    let mut go = |keys| b.dragged(egui::vec2(30.0, 0.0), keys);
+    let there = [
         "V1 0-2@4 2.4-4.4@4 4.4-6@4.4 6-8@4",
         "A1 0-2@4 2.4-4.4@4 4.4-6@4.4 6-8@4",
-    );
-    let both = (
-        [v, a].map(String::from).to_vec(),
-        "V1 2.4 A1 2.4".to_owned(),
-    );
-    assert_eq!(go(&mut b, [none; 3]), both);
+    ];
+    let both = lines(&there, "V1 2.4 A1 2.4");
+    assert_eq!(go([NONE; 3]), both);
     // A key that is up again changed nothing.
-    for key in [shift, alt, ctrl] {
-        assert_eq!(go(&mut b, [none, key, none]), both, "{key:?}");
+    for key in [SHIFT, ALT, CTRL] {
+        assert_eq!(go([NONE, key, NONE]), both, "{key:?}");
     }
+    // With Shift it does not go to the side. Taken with Ctrl it is taken out first: into where it
+    // was it comes back to where it was.
     let stays = (four().picture(), "V1 2 A1 2".to_owned());
-    for keys in [[shift; 3], [none, shift, shift], [ctrl; 3]] {
-        assert_eq!(go(&mut b, keys), stays, "{keys:?}");
+    for keys in [[SHIFT; 3], [NONE, SHIFT, SHIFT], [CTRL; 3]] {
+        assert_eq!(go(keys), stays, "{keys:?}");
     }
-    // The picture alone: a copy of it, or, once the key is up, itself.
-    let copy = "V1 0-2@4 2-2.4@4 2.4-4.4@4 4.4-6@4.4 6-8@4";
+    // The same, and let go without the key: it covers what has moved up.
+    let there = ["V1 0-2@4 2-4@4 4-6@4", "A1 0-2@4 2-4@4 4-6@4"];
+    assert_eq!(go([CTRL, CTRL, NONE]), lines(&there, "V1 2 A1 2"));
+    // Ctrl on the way: what follows makes room, and where it was there is nothing.
+    let there = [
+        "V1 0-2@4 2.4-4.4@4 6-8@4 8-10@4",
+        "A1 0-2@4 2.4-4.4@4 6-8@4 8-10@4",
+    ];
+    assert_eq!(go([NONE, CTRL, CTRL]), lines(&there, "V1 2.4 A1 2.4"));
+    // Taken with Alt the picture alone: a copy of it, or, once the key is up, itself.
     let sound = "A1 0-2@4 2-4@4 4-6@4 6-8@4";
-    let copied = [copy, sound].map(String::from).to_vec();
-    assert_eq!(go(&mut b, [alt; 3]), (copied, "V1 2".to_owned()));
-    let alone = [v, sound].map(String::from).to_vec();
-    assert_eq!(go(&mut b, [alt, alt, none]), (alone, "V1 2.4".to_owned()));
+    let copy = "V1 0-2@4 2-2.4@4 2.4-4.4@4 4.4-6@4.4 6-8@4";
+    assert_eq!(go([ALT; 3]), lines(&[copy, sound], "V1 2"));
+    let alone = "V1 0-2@4 2.4-4.4@4 4.4-6@4.4 6-8@4";
+    assert_eq!(go([ALT, ALT, NONE]), lines(&[alone, sound], "V1 2.4"));
+    // Alt on the way: a copy of both; what was selected stays it.
+    let sounds = copy.replace('V', "A");
+    assert_eq!(go([NONE, ALT, ALT]), lines(&[copy, &sounds], "V1 2 A1 2"));
+}
+
+/// PR-TIMELINE-228 to 238: the same up to V2, where only the picture goes.
+#[test]
+fn dragged_to_another_track() {
+    let mut b = four();
+    b.look_at(2.4);
+    let up = at("V2", 3.0) - at("V1", 2.7);
+    let mut go = |keys| b.dragged(up, keys);
+    let there = [
+        "V1 0-2@4 4-6@4 6-8@4",
+        "V2 2.4-4.4@4",
+        "A1 0-2@4 2.4-4.4@4 4.4-6@4.4 6-8@4",
+    ];
+    let both = lines(&there, "V2 2.4 A1 2.4");
+    assert_eq!(go([NONE; 3]), both);
+    for key in [SHIFT, ALT, CTRL] {
+        assert_eq!(go([NONE, key, NONE]), both, "{key:?}");
+    }
+    let sound = "A1 0-2@4 2-4@4 4-6@4 6-8@4";
+    let above = lines(&["V1 0-2@4 4-6@4 6-8@4", "V2 2-4@4", sound], "V2 2 A1 2");
+    for keys in [[SHIFT; 3], [NONE, SHIFT, SHIFT], [CTRL; 3]] {
+        assert_eq!(go(keys), above, "{keys:?}");
+    }
+    let there = [
+        "V1 0-2@4 6-8@4 8-10@4",
+        "V2 2.4-4.4@4",
+        "A1 0-2@4 2.4-4.4@4 6-8@4 8-10@4",
+    ];
+    assert_eq!(go([NONE, CTRL, CTRL]), lines(&there, "V2 2.4 A1 2.4"));
+    let pictures = "V1 0-2@4 2-4@4 4-6@4 6-8@4";
+    let copy = "V2 2.4-4.4@4";
+    assert_eq!(go([ALT; 3]), lines(&[pictures, copy, sound], "V1 2"));
+    let sounds = "A1 0-2@4 2-2.4@4 2.4-4.4@4 4.4-6@4.4 6-8@4";
+    let copies = lines(&[pictures, copy, sounds], "V1 2 A1 2");
+    assert_eq!(go([NONE, ALT, ALT]), copies);
+}
+
+/// PR-TIMELINE-237: copies of a picture and its sound are linked with each other alone.
+#[test]
+fn a_copied_pair_is_a_pair() {
+    let mut b = four();
+    let clips = b.timeline().tracks[0].clips()[1].path.clone();
+    let own = json!({"clips": [clips], "by": s(20.0), "copy": true});
+    b.run("clip.move", own);
+    let t = b.timeline();
+    let copy = t.tracks[0].clips().last().unwrap();
+    assert_eq!(t.linked(&copy.path).len(), 2);
+    assert_eq!(t.linked(&clips).len(), 2);
+}
+
+/// PR-TIMELINE-239 to 241: from 11.33 points before the playhead to 12 behind it a clip sticks to
+/// it, whichever way it comes; not where snapping is off.
+#[test]
+fn how_near_it_sticks() {
+    let mut b = four();
+    let from = at("V1", 2.7);
+    // (Forty points to the right of where the second pair begins.)
+    b.look_at(2.4);
+    for (by, snap, is) in [
+        (28.0, true, "2.28"),
+        (29.0, true, "2.4"),
+        (40.0, true, "2.4"),
+        (51.0, true, "2.4"),
+        (52.0, true, "2.4"),
+        (53.0, true, "2.52"),
+        (29.0, false, "2.28"),
+        (51.0, false, "2.52"),
+    ] {
+        b.session.lock().snap = snap;
+        b.drag(from, from + egui::vec2(by, 0.0));
+        let there = format!("V1 0-2@4 {is}-");
+        assert!(
+            b.picture()[0].starts_with(&there),
+            "{by}: {:?}",
+            b.picture()
+        );
+        b.undo();
+    }
 }
