@@ -1,0 +1,37 @@
+name: shell try
+on:
+  push:
+    branches: ['tmp/shell-*']
+concurrency:
+  group: shell-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  RUST_BACKTRACE: 1
+  CARGO_INCREMENTAL: 0
+  BAE_GPU_VALIDATION: '0'
+jobs:
+  try:
+    name: windows
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: x86_64-pc-windows-msvc-build
+          save-if: false
+      - run: cargo xtask dist --app bpr
+      - run: ls -la target/dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bpr-windows
+          path: target/dist/*.zip
+          if-no-files-found: error
+          retention-days: 7
