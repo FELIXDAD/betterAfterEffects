@@ -139,6 +139,8 @@ mod tests {
         let craft = DrawCraft::new(desk.state.clone());
         let open = |view: &Map<String, Value>| {
             craft.project_opened(&Opened {
+                resources: &bae_app::Resources::new(),
+                place: None,
                 stage: &desk.stage,
                 view,
                 from: None,
