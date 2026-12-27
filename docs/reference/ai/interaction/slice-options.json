@@ -73,46 +73,55 @@
       "controls": [
         {
           "label": "切片类型",
+          "english": "Slice Type",
           "rect": [92.67, 40.0, 96.67, 21.33],
           "value": "图像"
         },
         {
           "label": "名称",
+          "english": "Name",
           "rect": [112.0, 70.67, 182.0, 21.33],
           "value": "自动生成，末尾为 03，全选"
         },
         {
           "label": "URL",
+          "english": "URL",
           "rect": [112.0, 102.0, 182.0, 19.33],
           "value": "空，右边下拉"
         },
         {
           "label": "目标",
+          "english": "Target",
           "rect": [112.0, 130.67, 182.0, 21.33],
           "value": "空，灰显"
         },
         {
           "label": "信息",
+          "english": "Information",
           "rect": [112.0, 162.0, 182.0, 21.33],
           "value": "空"
         },
         {
           "label": "替代文本",
+          "english": "Alt Text",
           "rect": [112.0, 192.67, 182.0, 21.33],
           "value": "空"
         },
         {
           "label": "背景",
+          "english": "Background",
           "rect": [131.33, 280.0, 90.0, 21.33],
           "value": "无"
         },
         {
           "label": "确定",
+          "english": "OK",
           "rect": [150.0, 320.0, 92.67, 26.0],
           "value": "粗框"
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "rect": [247.33, 320.0, 92.67, 26.0],
           "value": "可用"
         }
@@ -178,5 +187,6 @@
       "result": "还原建立切片变为重做建立切片。两个取消操作没有插入新的撤销项。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和控件读数来自简体中文版。"
 }

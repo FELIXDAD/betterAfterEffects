@@ -77,6 +77,30 @@ fn notice_hover_id() -> egui::Id {
 
 /// The About window's version line: [`bae_platform::version_line`] with the
 /// build kind translated (the line itself stays English for logs).
+/// The program as its windows call it: a package to try says so, and of which day it is.
+pub fn program_name() -> String {
+    let name = bae_platform::product().name;
+    match bae_platform::trial() {
+        Some(day) => tr("{name} Trial {day}")
+            .replace("{name}", name)
+            .replace("{day}", day),
+        None => name.to_owned(),
+    }
+}
+
+/// What it is for, in a line.
+pub fn about() -> &'static str {
+    use bae_platform::{BAI, BPR, BPS};
+    let product = bae_platform::product();
+    let text = [
+        (&BAI, "GPU-first vector drawing."),
+        (&BPR, "GPU-first video editing."),
+        (&BPS, "GPU-first painting and photo editing."),
+    ];
+    let text = text.into_iter().find(|(of, _)| *of == product);
+    tr(text.map_or("GPU-first motion graphics and compositing.", |(_, t)| t))
+}
+
 fn about_version() -> String {
     let build = if cfg!(debug_assertions) {
         tr("debug")
@@ -960,14 +984,16 @@ impl Workspace {
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs());
-            if let Some(choice) = home::show(ui.ctx(), area, rows, now) {
+            let craft = self.workbench.craft_id();
+            let own = self.parts.iter().find_map(|part| part.home(craft));
+            if let Some(choice) = home::show(ui.ctx(), area, rows, now, own.is_some()) {
+                let [new, open] = own.unwrap_or_else(|| {
+                    use bae_ui::action::ids::{NEW_PROJECT, OPEN_PROJECT};
+                    [NEW_PROJECT, OPEN_PROJECT].map(Invocation::new)
+                });
                 match choice {
-                    Choice::NewProject => {
-                        out.push(Invocation::new(bae_ui::action::ids::NEW_PROJECT))
-                    }
-                    Choice::OpenProject => {
-                        out.push(Invocation::new(bae_ui::action::ids::OPEN_PROJECT))
-                    }
+                    Choice::NewProject => out.push(new),
+                    Choice::OpenProject => out.push(open),
                     Choice::Open(path) => out.push(Invocation::with_params(
                         bae_ui::action::ids::OPEN_PROJECT,
                         serde_json::json!({ "path": path }),
@@ -1036,9 +1062,9 @@ impl Workspace {
                 .collapsible(false)
                 .resizable(false)
                 .show(ui.ctx(), |ui| {
-                    ui.heading(bae_platform::product().name);
+                    ui.heading(program_name());
                     ui.label(about_version());
-                    ui.label(tr("GPU-first motion graphics and compositing."));
+                    ui.label(about());
                     ui.label(tr("License: {license}").replace("{license}", "Apache-2.0"));
                 });
             self.show_about = open;

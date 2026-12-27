@@ -101,7 +101,7 @@ fn cuts(timeline: &Timeline, clip: &PrimPath, clips: &[PrimPath]) -> Vec<&'stati
 }
 
 /// Where a clip was that is no longer there.
-fn place_in(clip: &PrimTree) -> Place {
+pub(crate) fn place_in(clip: &PrimTree) -> Place {
     let value = |attr: &str| clip.spec.attrs.get(attr)?.value.as_ref();
     let time = |attr: &str| value(attr).and_then(Value::as_time);
     let usual = usual();

@@ -64,32 +64,38 @@
     {
       "label": "位移",
       "rect": [107.33, 52.0, 96.67, 21.33],
-      "value": "10 pt，全选"
+      "value": "10 pt，全选",
+      "english": "Offset"
     },
     {
       "label": "连接",
       "rect": [107.33, 83.33, 96.67, 20.67],
-      "value": "斜接"
+      "value": "斜接",
+      "english": "Joins"
     },
     {
       "label": "斜接限制",
       "rect": [107.33, 114.0, 96.67, 21.33],
-      "value": "4"
+      "value": "4",
+      "english": "Miter Limit"
     },
     {
       "label": "预览",
       "rect": [23.33, 163.33, 12.0, 12.0],
-      "value": "开"
+      "value": "开",
+      "english": "Preview"
     },
     {
       "label": "确定",
       "rect": [109.33, 157.33, 92.0, 26.0],
-      "value": "粗描边"
+      "value": "粗描边",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [206.0, 157.33, 92.67, 26.0],
-      "value": "细描边"
+      "value": "细描边",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -120,5 +126,6 @@
       "result": "对话框关闭，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

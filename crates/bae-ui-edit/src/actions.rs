@@ -58,6 +58,9 @@ const LINK: &str = "edit.link";
 const GROUP: &str = "edit.group";
 const TRIM: &str = "edit.trim";
 const TRIM_BY: &str = "edit.trim_by";
+const TRIM_TYPE: &str = "edit.trim_type";
+const SHOW: &str = "timeline.show";
+const JOIN: &str = "edit.join";
 const LIFT: &str = "edit.lift";
 const TO_PLAYHEAD: &str = "edit.trim_to_playhead";
 const EXTEND: &str = "edit.extend_edit";
@@ -68,6 +71,9 @@ pub(crate) const CLIP_SET: &str = "edit.clip_set";
 const REVEAL: &str = "edit.reveal";
 const NUDGE: &str = "edit.nudge";
 const NEST: &str = "edit.nest";
+const HOLD: &str = "edit.hold_frame";
+/// How long a segment is that goes in.
+const HELD: Time = Time(2 * Time::FLICKS_PER_SECOND);
 
 /// What [`CLIP_SET`] gives an attribute: one of its words, or a number.
 pub(crate) fn set_to(params: &Value) -> bae_model::Value {
@@ -305,6 +311,12 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             }
         }
         SNAP => session.snap = !session.snap,
+        SHOW => {
+            let what = word("what").unwrap_or_default();
+            if let Some(on) = crate::timeline::shown(&mut session.shows, what) {
+                *on = !*on;
+            }
+        }
         SELECT_ALL => {
             session.selected = session.free().map(|(_, c)| c.path.clone()).collect();
         }
@@ -643,9 +655,10 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             if let Some(item) = &clip.source {
                 let mut source = source.lock();
                 source.show(item);
-                let (from, to) = clip.place.source_range(frame.unwrap_or_default());
+                let frame = frame.unwrap_or_default();
+                let (from, to) = clip.place.source_range(frame);
                 source.mark((Some(from), Some(to)));
-                source.look_at(clip.place.clip_time(now));
+                source.look_at(clip.shows(now, frame));
                 cx.open_panel("edit_source");
             }
         }
@@ -670,6 +683,53 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             session.go_to(cut);
             cx.open_panel("edit_program");
         }
+        TRIM_TYPE => {
+            // Regular, ripple, roll, and again. (That there is such a key is known; in which
+            // order, and which side is left after rolling, was not measured.)
+            let points = session.points.clone();
+            let cut = session.timeline().zip(points.as_ref());
+            let cut = cut.and_then(|(t, points)| cut_of(t, points));
+            let (Some(points), Some(cut)) = (points, cut) else {
+                cx.notice("No edit point is selected.");
+                return true;
+            };
+            let tracks: BTreeSet<_> = points.ends.iter().filter_map(|e| e.0.parent()).collect();
+            let all = session.timeline().into_iter().flat_map(|t| t.clips());
+            let all = all.filter(|(_, c)| c.path.parent().is_some_and(|p| tracks.contains(&p)));
+            let both = all.flat_map(|(_, c)| {
+                let own = [(c.place.end(), Edge::Out), (c.place.start(), Edge::In)];
+                let here = own.into_iter().filter(|(at, _)| *at == cut);
+                here.map(|(_, edge)| (c.path.clone(), edge))
+            });
+            let both: Vec<_> = both.collect();
+            let has = |edge| both.iter().any(|e| e.1 == edge);
+            session.points = Some(match points.how {
+                Trim::Ripple if has(Edge::In) && has(Edge::Out) => Points {
+                    ends: both,
+                    how: Trim::Roll,
+                },
+                Trim::Roll => Points {
+                    ends: both.into_iter().filter(|e| e.1 == Edge::Out).collect(),
+                    how: Trim::Regular,
+                },
+                Trim::Ripple => Points {
+                    how: Trim::Regular,
+                    ..points
+                },
+                _ => Points {
+                    how: Trim::Ripple,
+                    ..points
+                },
+            });
+        }
+        JOIN => {
+            let Some(points) = &session.points else {
+                cx.notice("No edit point is selected.");
+                return true;
+            };
+            let ends = trim(points, Time::ZERO)["ends"].clone();
+            cx.invoke_with("clip.join", json!({ "ends": ends }));
+        }
         TRIM_BY => {
             let Some(points) = session.points.clone() else {
                 cx.notice("No edit point is selected.");
@@ -683,6 +743,41 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
         GROUP => {
             let on = params.get("on").and_then(Value::as_bool).unwrap_or(true);
             cx.invoke_with("clip.group", json!({"clips": chosen, "on": on}));
+        }
+        HOLD => {
+            // Of what is selected, else on the tracks that are targeted, as in Add Edit (that was
+            // not measured).
+            let at = session.playhead();
+            let Some(t) = session.timeline() else {
+                return true;
+            };
+            let here = |(track, clip): &(usize, &Clip)| {
+                let info = &t.tracks[*track].info;
+                info.kind == TrackKind::Video && !info.locked && clip.place.contains(at)
+            };
+            let own: Vec<_> = match chosen.is_empty() {
+                true => session
+                    .aimed(false)
+                    .into_iter()
+                    .flatten()
+                    .filter(here)
+                    .collect(),
+                false => chosen
+                    .iter()
+                    .filter_map(|c| t.clip(c))
+                    .filter(here)
+                    .collect(),
+            };
+            if own.is_empty() {
+                cx.notice("There is no picture at the playhead to hold.");
+                return true;
+            }
+            let own: Vec<_> = own.into_iter().map(|(_, c)| &c.path).collect();
+            let mut own = json!({"clips": own, "at": at});
+            if params.get("insert").and_then(Value::as_bool) == Some(true) {
+                own["insert"] = json!(HELD);
+            }
+            cx.invoke_with("clip.hold_frame", own);
         }
         NEST if chosen.is_empty() => cx.notice("No clip is selected."),
         NEST => {

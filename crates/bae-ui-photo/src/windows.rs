@@ -11,11 +11,13 @@ use bae_ui::dialog::DialogHost;
 use bae_ui::i18n;
 use bae_ui::{Invocation, Panel, PanelContext, PanelKind};
 use bae_ui_panels::table::{
-    DialogSide, Is, Menus, Part, Place, Side, Step, TableDialogs, TablePanel, Unit, Value, Window,
+    DialogSide, Is, Menus, Part, Place, Side, Step, TableDialogs, TablePanel, Unit, Value, Values,
+    Window,
 };
+use egui::Ui;
 use serde_json::{Map, Value as Json};
 
-use crate::{WORKSPACE, brushes, layers, properties, tools};
+use crate::{WORKSPACE, brushes, dialogs, history, layers, properties, tools};
 
 bae_ui_panels::tables!(tables);
 
@@ -62,17 +64,46 @@ struct Dialogs {
 
 impl DialogSide for Dialogs {
     fn knows(&self, command: &str) -> bool {
-        self.commands.contains(command)
+        dialogs::COMMANDS.contains(&command) || self.commands.contains(command)
+    }
+
+    fn has(&self, window: &Window, control: &Part) -> bool {
+        !dialogs::is_missing(window.id, control.id)
+    }
+
+    fn has_choice(&self, window: &Window, control: &Part, choice: &str) -> bool {
+        !dialogs::is_choice_missing(window.id, control.id, choice)
+    }
+
+    fn opens(&self, cx: &PanelContext<'_>, window: &Window, values: &mut Values) {
+        dialogs::opens(cx, window, values);
+    }
+
+    fn changed(&self, cx: &PanelContext<'_>, window: &Window, control: &Part, values: &mut Values) {
+        dialogs::changed(cx, window, control, values);
+    }
+
+    fn own(
+        &self,
+        ui: &mut Ui,
+        _: &mut PanelContext<'_>,
+        control: &Part,
+        values: &mut Values,
+    ) -> bool {
+        dialogs::own(ui, control, values)
     }
 
     fn runs(
         &self,
-        _: &PanelContext<'_>,
-        _: &Window,
+        cx: &PanelContext<'_>,
+        window: &Window,
         command: &str,
         values: Map<String, Json>,
     ) -> Option<Invocation> {
-        Some(Invocation::with_params(command, Json::Object(values)))
+        match dialogs::COMMANDS.contains(&command) {
+            true => dialogs::runs(cx, window.id, &values),
+            false => Some(Invocation::with_params(command, Json::Object(values))),
+        }
     }
 
     fn unit(&self, _: &PanelContext<'_>, name: &str) -> Unit {
@@ -131,6 +162,7 @@ pub fn register(app: &mut AppBuilder) {
             }
             layers::LAYERS => Box::new(TablePanel::new(window, layers::Layers::new(spawn))),
             properties::PROPERTIES => Box::new(properties::Properties::new(spawn)),
+            history::HISTORY => Box::new(TablePanel::new(window, history::History::new(spawn))),
             "ps.brush_settings" => {
                 let state = crate::state::of(spawn.resources);
                 Box::new(TablePanel::new(window, brushes::Settings(state)))

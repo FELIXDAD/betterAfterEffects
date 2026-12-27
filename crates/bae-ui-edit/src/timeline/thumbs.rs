@@ -2,7 +2,7 @@
 //! (Show Video Thumbnails, Video Head Thumbnails). From which height on was not measured.
 
 use bae_app::Resources;
-use bae_edit::query::TrackKind;
+use bae_edit::query::{Clip, TrackKind};
 use bae_model::Stage;
 use egui::{Color32, Painter, Rect, pos2, vec2};
 
@@ -10,19 +10,22 @@ use super::waves::Shown;
 use crate::pictures::Pictures;
 
 /// Below the name of a clip, and over its lower edge.
-const TOP: f32 = 17.0;
+const TOP: f32 = 20.0;
 const BOTTOM: f32 = 3.0;
 /// Lower ones have none, nor have narrower clips.
 const LEAST: f32 = 24.0;
 const NARROW: f32 = 26.0;
 
+/// `over`: draws what lies over the pictures (the clip's transitions).
 pub(super) fn draw(
     pictures: &mut Pictures,
     p: &Painter,
     (stage, resources): (&Stage, &Resources),
     shown: &Shown<'_>,
+    over: impl Fn(&Clip, Rect),
 ) {
     let (scale, area) = (&shown.scale, shown.scale.area);
+    let frame = shown.timeline.sequence.frame_rate.frame_duration();
     for row in shown.rows.seen() {
         let rect = row.rect;
         let high = rect.height() - TOP - BOTTOM;
@@ -41,7 +44,7 @@ pub(super) fn draw(
                 continue;
             }
             let Some(source) = &clip.source else { continue };
-            let t = clip.place.clip_time(clip.place.start());
+            let t = clip.shows(clip.place.start(), frame);
             let of = pictures.of(p.ctx(), (stage, resources), source, t);
             let Some(picture) = of else { continue };
             let size = picture.size_vec2();
@@ -55,6 +58,7 @@ pub(super) fn draw(
                 false => Color32::from_gray(0x80),
             };
             p.image(picture.id(), at, whole, ink);
+            over(clip, Rect::from_x_y_ranges(x.start..=x.end, rect.y_range()));
         }
     }
 }

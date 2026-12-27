@@ -84,6 +84,13 @@ pub trait ShellPart: Send + Sync + 'static {
         None
     }
 
+    /// What New and Open on the Home screen do in `workspace`, where that is not a project of
+    /// BAE's own.
+    fn home(&self, workspace: &str) -> Option<[Invocation; 2]> {
+        let _ = workspace;
+        None
+    }
+
     /// Whether `command` works while Home shows.
     fn over_home(&self, command: &str) -> OverHome {
         let _ = command;

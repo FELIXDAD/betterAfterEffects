@@ -13,12 +13,12 @@ use parking_lot::Mutex;
 use serde_json::{Map, Value, json};
 
 use crate::brushes::Set;
+use crate::selecting::{Chosen, Marquee};
 
 /// An app resource.
 pub type SharedPhoto = Arc<Mutex<PhotoState>>;
 
 /// What is in front, and what of it is selected.
-#[derive(Debug)]
 pub struct PhotoState {
     photo: Option<PrimPath>,
     /// Those with a tab, in their order.
@@ -29,6 +29,11 @@ pub struct PhotoState {
     selected: BTreeMap<PrimPath, Vec<PrimPath>>,
     /// The tool in use, by its name in the table; and the one before.
     pub tool: &'static str,
+    /// What is selected of each document, and what was before there was nothing.
+    chosen: BTreeMap<PrimPath, Arc<Chosen>>,
+    pub chosen_before: BTreeMap<PrimPath, Arc<Chosen>>,
+    /// How the tools that select are set.
+    pub marquee: Marquee,
     /// How the tools that paint are set, by their names.
     pub sets: BTreeMap<&'static str, Set>,
     /// The digit that was pressed last, and when.
@@ -55,6 +60,9 @@ impl Default for PhotoState {
             closed: Vec::new(),
             selected: BTreeMap::new(),
             tool: "move",
+            chosen: BTreeMap::new(),
+            chosen_before: BTreeMap::new(),
+            marquee: Marquee::default(),
             sets: BTreeMap::new(),
             digit: None,
             foreground: [0.0; 3],
@@ -152,6 +160,51 @@ impl PhotoState {
         }
     }
 
+    /// What is selected of a document is this now.
+    pub fn choose(&mut self, photo: &PrimPath, now: Option<Arc<Chosen>>) {
+        let was = match now {
+            Some(now) => {
+                now.used();
+                self.chosen.insert(photo.clone(), now)
+            }
+            None => self.chosen.remove(photo),
+        };
+        if let Some(was) = was {
+            if self
+                .chosen
+                .get(photo)
+                .is_none_or(|now| !Arc::ptr_eq(now, &was))
+            {
+                was.unused();
+            }
+            self.chosen_before.insert(photo.clone(), was);
+        }
+    }
+
+    /// What is selected of a document: known, or still being worked out.
+    pub fn seen(&self, photo: &PrimPath) -> Option<Arc<Chosen>> {
+        self.chosen.get(photo).cloned()
+    }
+
+    /// What is selected of a document, for whoever does something with it: waits until it is known.
+    pub fn chosen(&mut self, photo: &PrimPath) -> Option<Arc<Chosen>> {
+        let now = self.seen(photo)?;
+        now.pixels();
+        self.settle(photo);
+        self.seen(photo)
+    }
+
+    /// Where nothing came of it nothing is selected. The reason, if that is an error.
+    pub fn settle(&mut self, photo: &PrimPath) -> Option<String> {
+        let why = match self.chosen.get(photo)?.is_something()? {
+            Ok(true) => return None,
+            Ok(false) => None,
+            Err(why) => Some(why.to_owned()),
+        };
+        self.chosen.remove(photo);
+        why
+    }
+
     pub fn ask(&mut self, action: &str) {
         self.asked.push(action.to_owned());
     }
@@ -167,6 +220,7 @@ impl PhotoState {
         *self = PhotoState {
             tool,
             sets,
+            marquee: self.marquee.clone(),
             foreground: colors.0,
             background: colors.1,
             fine: self.fine,

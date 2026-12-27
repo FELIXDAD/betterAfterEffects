@@ -128,6 +128,8 @@ pub struct Document {
     /// What [`Document::watch_history`] subscribed to the stage being edited.
     watching: Vec<bae_model::SubscriptionId>,
     history: Option<Arc<HistoryLog>>,
+    /// Steps of panels that are to be undone among the others.
+    own_steps: bae_ui::own_steps::OwnSteps,
     /// Names of command variants ("New Solid" for `layer.create` with a solid), which
     /// label undo steps and History entries (#140).
     variants: Option<Arc<bae_app::Registry<bae_ui::CommandVariant>>>,
@@ -715,6 +717,7 @@ impl Document {
             author: local_author(),
             module_commands: None,
             history,
+            own_steps: Default::default(),
             variants: None,
             undo_limit: bae_model::DEFAULT_UNDO_LIMIT,
             display_name: String::new(),
@@ -759,6 +762,9 @@ impl Document {
         self.module_commands = app.get_registry::<dyn bae_model::DynCommand>();
         if let Some(open) = app.resource::<bae_blocks::OpenBlocks>() {
             self.blocks_go_to(open.clone());
+        }
+        if let Some(steps) = app.resource::<bae_ui::own_steps::OwnSteps>() {
+            self.own_steps = steps.clone();
         }
     }
 
@@ -1057,7 +1063,7 @@ impl Document {
         });
         format!(
             "{} - {}{mark}{branch}{viewing}",
-            bae_platform::product().name,
+            crate::ui::program_name(),
             self.display_name()
         )
     }
@@ -1108,15 +1114,23 @@ impl Document {
         let changed = match inv.id.as_str() {
             ids::UNDO => {
                 label(stage.undo_label(&self.author));
-                stage.undo(&self.author).is_some()
+                let own = &mut |step: &_| bae_ui::own_steps::swap(step, true);
+                stage.undo_with(&self.author, own).is_some()
             }
             ids::REDO => {
                 label(stage.redo_label(&self.author));
-                stage.redo(&self.author).is_some()
+                let own = &mut |step: &_| bae_ui::own_steps::swap(step, false);
+                stage.redo_with(&self.author, own).is_some()
             }
             ids::TAKE_BACK => {
                 let group = bae_model::take_undo_group(&mut inv.params.clone());
                 group.is_some_and(|group| stage.take_back(&self.author, group).is_some())
+            }
+            ids::OWN_STEP => {
+                if let Some((label, step)) = self.own_steps.take(&inv.params) {
+                    stage.push_own_step(&self.author, &label, step);
+                }
+                false
             }
             ids::REVERT_PREVIEW => stage.end_preview().is_some(),
             id => {
@@ -1917,8 +1931,12 @@ impl Document {
     /// Read a project without replacing the open one (so a broken file is reported
     /// before anything is asked or discarded). `path` is its file, a `.bae`
     /// folder, or the `project.json` inside one.
+    /// A package to try has a copy of another program's project ([`bae_host::files::leaves_alone`]).
     pub fn load(path: &Path) -> anyhow::Result<OpenedProject> {
         let opened = bae_host::files::load(path)?;
+        if bae_host::files::leaves_alone(path) {
+            return Self::copy_of(opened);
+        }
         let path = project_path(path);
         if path.is_dir() {
             crate::file_association::mark_project_folder(&path);
@@ -2096,7 +2114,11 @@ impl Document {
 
     /// Keep the template's stage, manifest and asset locator in an untitled document.
     pub fn load_template(path: &Path) -> anyhow::Result<OpenedProject> {
-        let opened = Self::load(path)?;
+        Self::copy_of(Self::load(path)?)
+    }
+
+    /// `opened` in no place of its own: the first save asks where.
+    fn copy_of(opened: OpenedProject) -> anyhow::Result<OpenedProject> {
         let mut project = Project::from_stage(opened.project.stage);
         project.manifest = opened.project.manifest;
         // The new document has no base directory. Point loose media at the

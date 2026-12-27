@@ -24,6 +24,8 @@ pub struct WorkspacePreset {
     /// Whose workspace it is ([`crate::Craft`]'s id): what is selected and plays is
     /// asked of that one, and only its menus show.
     pub craft: String,
+    /// Panels that have no place in the layout open beside this one.
+    pub beside: Option<crate::dock::PanelId>,
 }
 
 /// The craft of a workspace that does not say: BAE's own.
@@ -47,7 +49,13 @@ impl WorkspacePreset {
             order: 0,
             description: String::new(),
             craft: MOTION.to_owned(),
+            beside: None,
         }
+    }
+
+    pub fn beside(mut self, panel: &str) -> Self {
+        self.beside = Some(crate::dock::PanelId::new(panel));
+        self
     }
 
     pub fn craft(mut self, id: impl Into<String>) -> Self {

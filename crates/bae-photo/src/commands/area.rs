@@ -13,6 +13,7 @@ use bae_blocks::{Blocks, Record};
 use bae_model::tiles::Content;
 use bae_model::{TileFormat, Tiles};
 use rayon::prelude::*;
+use std::sync::Arc;
 
 /// The canvas of a document, as its layers count.
 pub(super) fn canvas_of(info: &PhotoInfo) -> Area {
@@ -22,7 +23,7 @@ pub(super) fn canvas_of(info: &PhotoInfo) -> Area {
     }
 }
 
-fn photo_of(stage: &Stage, path: &PrimPath) -> Result<PhotoInfo, CommandError> {
+pub(super) fn photo_of(stage: &Stage, path: &PrimPath) -> Result<PhotoInfo, CommandError> {
     let photo = query::photo_of(stage, path);
     let info = photo.and_then(|p| query::photo_info(stage, &p));
     info.ok_or_else(|| fail(format!("{path} is in no photo document")))
@@ -33,7 +34,7 @@ fn selected(
     parts: Option<Vec<Part>>,
     info: &PhotoInfo,
     blocks: &Blocks,
-) -> Result<Selection, CommandError> {
+) -> Result<Arc<Selection>, CommandError> {
     let parts = parts.unwrap_or_else(|| {
         vec![Part {
             shape: Shape::All,

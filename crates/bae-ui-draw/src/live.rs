@@ -5,7 +5,7 @@ use bae_model::{PREVIEW, PrimPath, Stage, Value};
 use bae_ui::PanelContext;
 use bae_ui::action::ids::REVERT_PREVIEW;
 use bae_ui::theme::color;
-use bae_ui::widgets::{self, HotNumber};
+use bae_ui::widgets::{self, HotNumber, NumberKeys};
 use bae_ui_panels::table::{Step, Unit};
 use egui::{PointerButton, Ui};
 use serde_json::{Map, Value as Json, json};
@@ -189,6 +189,7 @@ impl Live {
             .decimals(if field.whole { 0 } else { 2 })
             .suffix(unit.sign)
             .field_width(58.0)
+            .keys(NumberKeys::Illustrator)
             .mixed(mixed)
             .label(tr(field.name));
         let response = ui.add(hot);

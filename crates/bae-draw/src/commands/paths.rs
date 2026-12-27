@@ -491,6 +491,8 @@ impl Command for MakeCompound {
             order::ReorderArtParams {
                 objects: vec![low.clone()],
                 to: To::Above(top),
+                copy: false,
+                prims: Vec::new(),
             },
         )?;
         let one = out.paths.first().cloned().unwrap_or(low);

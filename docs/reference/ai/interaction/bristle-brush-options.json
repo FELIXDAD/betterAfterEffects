@@ -157,86 +157,103 @@
       "controls": [
         {
           "label": "名称",
+          "english": "Name",
           "rect": [81.33, 52.0, 322.0, 21.33],
           "value": "毛刷画笔 1"
         },
         {
           "label": "形状",
+          "english": "Shape",
           "rect": [81.33, 83.33, 322.0, 20.67],
           "value": "圆点，左有笔头预览"
         },
         {
           "label": "预览",
+          "english": "Preview",
           "rect": [48.67, 144.0, 319.33, 70.0],
           "value": "左侧笔头，右侧灰黑波形"
         },
         {
           "label": "大小滑杆",
+          "english": "Size slider",
           "rect": [144.0, 228.0, 198.67, 12.0],
           "value": "未标端点"
         },
         {
           "label": "大小",
+          "english": "Size",
           "rect": [348.67, 224.0, 44.67, 20.0],
           "value": "3 mm"
         },
         {
           "label": "毛刷长度滑杆",
+          "english": "Bristle length slider",
           "rect": [144.0, 258.0, 198.67, 12.0],
           "value": "短至长"
         },
         {
           "label": "毛刷长度",
+          "english": "Bristle Length",
           "rect": [348.67, 254.0, 44.67, 20.0],
           "value": "100%"
         },
         {
           "label": "毛刷密度滑杆",
+          "english": "Bristle density slider",
           "rect": [144.0, 298.0, 198.67, 12.0],
           "value": "低至高"
         },
         {
           "label": "毛刷密度",
+          "english": "Bristle Density",
           "rect": [348.67, 294.0, 44.67, 20.0],
           "value": "33%"
         },
         {
           "label": "毛刷粗细滑杆",
+          "english": "Bristle thickness slider",
           "rect": [144.0, 338.0, 198.67, 12.0],
           "value": "细至粗"
         },
         {
           "label": "毛刷粗细",
+          "english": "Bristle Thickness",
           "rect": [348.67, 334.0, 44.67, 20.0],
           "value": "50%"
         },
         {
           "label": "上色不透明度滑杆",
+          "english": "Paint opacity slider",
           "rect": [144.0, 378.0, 198.67, 12.0],
           "value": "半透明至不透明"
         },
         {
           "label": "上色不透明度",
+          "english": "Paint Opacity",
           "rect": [348.67, 374.0, 44.67, 20.0],
           "value": "75%"
         },
         {
           "label": "硬度滑杆",
+          "english": "Stiffness slider",
           "rect": [144.0, 418.0, 198.67, 12.0],
           "value": "柔性至刚性"
         },
         {
           "label": "硬度",
+          "english": "Stiffness",
           "rect": [348.67, 414.0, 44.67, 20.0],
           "value": "50%"
         },
         {
           "label": "确定",
+          "english": "OK",
           "rect": [215.33, 480.67, 92.67, 26.0],
           "value": "粗框"
         },
         {
           "label": "取消",
+          "english": "Cancel",
           "rect": [312.0, 480.67, 92.67, 26.0],
           "value": "可用"
         }
@@ -282,5 +299,6 @@
       "result": "退回文档，画笔面板仍在，未创建画笔。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和控件读数来自简体中文版。"
 }

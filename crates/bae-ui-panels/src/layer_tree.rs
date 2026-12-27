@@ -94,6 +94,25 @@ pub trait LayerSide {
 
     fn drop_at(&mut self, _: &mut PanelContext<'_>, _: Vec<PrimPath>, _: Target) {}
 
+    /// Let go of while these keys are down.
+    fn drop_with(
+        &mut self,
+        cx: &mut PanelContext<'_>,
+        dragged: Vec<PrimPath>,
+        to: Target,
+        _: Modifiers,
+    ) {
+        self.drop_at(cx, dragged, to);
+    }
+
+    /// How much of a row's right end is the craft's: a circle to select it with, a mark that it is.
+    fn tail(&self) -> f32 {
+        0.0
+    }
+
+    /// Draws that, and does what a click there does.
+    fn draw_tail(&mut self, _: &Ui, _: &mut PanelContext<'_>, _: &Row, _: Rect) {}
+
     /// Draws its `n`th picture.
     fn picture(&mut self, _: &Ui, _: &mut PanelContext<'_>, _: &Row, _n: usize, _: Rect) {}
 
@@ -152,6 +171,9 @@ impl LayerTree {
         }
         let high = side.row_height();
         let mut target = None;
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.dragged.clear();
+        }
         ui.scope_builder(egui::UiBuilder::new().max_rect(at), |ui| {
             ui.spacing_mut().item_spacing = Vec2::ZERO;
             let rows = std::mem::take(&mut self.rows);
@@ -173,7 +195,7 @@ impl LayerTree {
         if !self.dragged.is_empty() && !down {
             let dragged = std::mem::take(&mut self.dragged);
             if let Some(target) = target {
-                side.drop_at(cx, dragged, target);
+                side.drop_with(cx, dragged, target, ui.input(|i| i.modifiers));
             }
         }
     }
@@ -291,8 +313,12 @@ impl LayerTree {
             side.picture(ui, cx, row, n, at);
         }
         let mut rest = Rect::from_min_max(pos2(x + 2.0, at.min.y), at.max);
+        rest.max.x -= side.tail();
+        if side.tail() > 0.0 {
+            side.draw_tail(ui, cx, row, at.with_min_x(rest.max.x));
+        }
         if let Some(lacks) = &row.lacks {
-            let mark = Rect::from_min_max(pos2(at.max.x - 22.0, at.min.y), at.max);
+            let mark = Rect::from_min_max(pos2(rest.max.x - 22.0, at.min.y), rest.max);
             rest.max.x = mark.min.x;
             let id = ui.id().with(("lacks", row.path.as_str()));
             let response = ui.interact(mark, id, Sense::hover()).on_hover_text(lacks);

@@ -326,36 +326,111 @@ pub fn load(
         };
     } else {
         out.resize(PIXELS, [0.0; 4]);
-        for (at, [i, j]) in inside(tile, level) {
-            let Some(laid) = laid(tiles, at, !is_mask, blocks, &mut lacks) else {
+        // (Of large squares sixteen pixels are enough.)
+        let step = (every / 4).max(1);
+        let count = (every / step).pow(2) as f32;
+        let mut less = |at: [i32; 2]| -> Option<Vec<Pixel>> {
+            let laid = laid(tiles, at, !is_mask, blocks, &mut lacks)?;
+            let of = |i: usize| {
+                let [x, y] = [i % small, i / small];
+                let mut sum = [0.0f32; 4];
+                for row in (0..every).step_by(step) {
+                    for column in (0..every).step_by(step) {
+                        let p = (y * every + row) * SIDE_ + x * every + column;
+                        let pixel = one(&laid[p * size..(p + 1) * size]);
+                        (0..4).for_each(|c| sum[c] += pixel[c]);
+                    }
+                }
+                sum.map(|v| v / count)
+            };
+            Some((0..small * small).map(of).collect())
+        };
+        let mut put = |[i, j]: [usize; 2], less: &mut dyn Iterator<Item = Pixel>| {
+            for y in 0..small {
+                let to = (j * small + y) * SIDE_ + i * small;
+                out[to..to + small]
+                    .iter_mut()
+                    .zip(&mut *less)
+                    .for_each(|(to, p)| *to = p);
+            }
+        };
+        // From afar a tile is of very many: each that has been made small is known so.
+        let key = |at: [i32; 2]| match tiles.stack(at) {
+            [one] if level >= smalls::FROM => match one.content {
+                Content::Block(name) => Some((name, level, mode, is_mask)),
+                _ => None,
+            },
+            _ => None,
+        };
+        let known = smalls::known(inside(tile, level).map(|(at, _)| key(at)));
+        let mut new = Vec::new();
+        for ((at, to), known) in inside(tile, level).zip(known) {
+            if let Some(known) = known {
+                put(to, &mut known.iter().map(|p| p.map(f32::from)));
+                continue;
+            }
+            let Some(less) = less(at) else {
                 continue;
             };
-            // (Of large squares sixteen pixels are enough.)
-            let step = (every / 4).max(1);
-            let count = (every / step).pow(2) as f32;
-            for y in 0..small {
-                for x in 0..small {
-                    let mut sum = [0.0f32; 4];
-                    for row in (0..every).step_by(step) {
-                        for column in (0..every).step_by(step) {
-                            let p = (y * every + row) * SIDE_ + x * every + column;
-                            let pixel = one(&laid[p * size..(p + 1) * size]);
-                            (0..4).for_each(|c| sum[c] += pixel[c]);
-                        }
-                    }
-                    let to = (j * small + y) * SIDE_ + i * small + x;
-                    out[to] = sum.map(|v| v / count);
-                }
+            put(to, &mut less.iter().copied());
+            if let Some(key) = key(at) {
+                let half = less.iter().map(|p| p.map(half::f16::from_f32));
+                new.push((key, half.collect()));
             }
         }
+        smalls::keep(new);
     }
     let straight = |p: Pixel| match p[3] > 0.0 {
         true => [p[0] / p[3], p[1] / p[3], p[2] / p[3], p[3]],
         false => [0.0; 4],
     };
-    let out = out.into_iter().map(straight);
+    let bytes = written(out.into_iter().map(straight), channel);
+    (bytes, lacks.missing)
+}
+
+/// How much of a tile of a layer, whose pixels begin at `at`, is selected: in the first channel.
+pub fn load_selected(
+    selection: &crate::select::Selection,
+    at: [i32; 2],
+    tile: [i32; 2],
+    level: u32,
+    channel: Channel,
+) -> Vec<u8> {
+    let every = 1usize << level;
+    let small = SIDE_ / every;
+    let mut out = vec![[0.0, 0.0, 0.0, 1.0]; PIXELS];
+    for (tile, [i, j]) in inside(tile, level) {
+        if selection.is_whole(tile, at) {
+            for y in 0..small {
+                let to = (j * small + y) * SIDE_ + i * small;
+                out[to..to + small].iter_mut().for_each(|p| p[0] = 1.0);
+            }
+            continue;
+        }
+        let Some(ink) = selection.ink(tile, at) else {
+            continue;
+        };
+        for y in 0..small {
+            for x in 0..small {
+                let row = |row: usize| {
+                    let from = (y * every + row) * SIDE_ + x * every;
+                    ink[from..from + every]
+                        .iter()
+                        .map(|v| f32::from(*v))
+                        .sum::<f32>()
+                };
+                let sum: f32 = (0..every).map(row).sum();
+                let to = (j * small + y) * SIDE_ + i * small + x;
+                out[to][0] = sum / ((every * every) as f32 * 65535.0);
+            }
+        }
+    }
+    written(out.into_iter(), channel)
+}
+
+fn written(out: impl Iterator<Item = Pixel>, channel: Channel) -> Vec<u8> {
     let one = |v: f32| v.clamp(0.0, 1.0);
-    let bytes = match channel {
+    match channel {
         Channel::Byte => out
             .flat_map(|p| p.map(|v| (one(v) * 255.0 + 0.5) as u8))
             .collect(),
@@ -367,6 +442,96 @@ pub fn load(
             .flat_map(|p| p.map(|v| half::f16::from_f32(v).to_le_bytes()))
             .flatten()
             .collect(),
-    };
-    (bytes, lacks.missing)
+    }
+}
+
+/// Blocks made small, as they are seen from afar, where one tile of the screen is of hundreds or
+/// thousands: after a stroke only those it changed are read again.
+mod smalls {
+    use super::*;
+    use half::f16;
+    use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
+
+    /// At this level there are 256 in a tile of the screen; one takes 2 KB, and less farther away.
+    pub const FROM: u32 = 4;
+    /// Bytes.
+    const MOST: usize = 32 << 20;
+
+    pub type Key = (BlockName, u32, ColorMode, bool);
+    pub type Small = Arc<[[f16; 4]]>;
+
+    #[derive(Default)]
+    struct Smalls {
+        all: rustc_hash::FxHashMap<Key, (Small, u64)>,
+        bytes: usize,
+        /// How often it was asked: those that were not for the longest time go first.
+        asked: u64,
+    }
+
+    impl Smalls {
+        fn known(&mut self, key: Key) -> Option<Small> {
+            let (small, asked) = self.all.get_mut(&key)?;
+            *asked = self.asked;
+            Some(small.clone())
+        }
+
+        fn keep(&mut self, new: Vec<(Key, Small)>) {
+            for (key, small) in new {
+                self.bytes += size(&small);
+                if let Some((was, _)) = self.all.insert(key, (small, self.asked)) {
+                    self.bytes -= size(&was);
+                }
+            }
+            if self.bytes > MOST {
+                let mut ages: Vec<u64> = self.all.values().map(|(_, asked)| *asked).collect();
+                let middle = ages.len() / 2;
+                let middle = *ages.select_nth_unstable(middle).1;
+                self.all.retain(|_, (_, asked)| *asked > middle);
+                self.bytes = self.all.values().map(|(small, _)| size(small)).sum();
+            }
+        }
+    }
+
+    fn size(small: &Small) -> usize {
+        // (With what it takes to find it.)
+        small.len() * size_of::<[f16; 4]>() + 64
+    }
+
+    fn all() -> MutexGuard<'static, Smalls> {
+        static ALL: LazyLock<Mutex<Smalls>> = LazyLock::new(Mutex::default);
+        ALL.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn known(keys: impl Iterator<Item = Option<Key>>) -> Vec<Option<Small>> {
+        let mut all = all();
+        all.asked += 1;
+        keys.map(|key| all.known(key?)).collect()
+    }
+
+    pub fn keep(new: Vec<(Key, Small)>) {
+        if !new.is_empty() {
+            all().keep(new);
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn those_nobody_asks_for_go_first_and_it_stays_small() {
+            let name = |n: u32| format!("{n:032x}").parse::<BlockName>().unwrap();
+            let key = |n: u32| (name(n), FROM, ColorMode::Rgb, false);
+            let small = || Small::from(vec![[f16::ONE; 4]; 256]);
+            let count = (MOST / size(&small())) as u32;
+            let mut all = Smalls::default();
+            all.keep((0..count).map(|n| (key(n), small())).collect());
+            all.asked += 1;
+            assert!(all.known(key(7)).is_some());
+            all.keep((count..count + 9).map(|n| (key(n), small())).collect());
+            let there = [7, 8, count + 3].map(|n| all.known(key(n)).is_some());
+            assert_eq!(there, [true, false, true]);
+            assert_eq!(all.bytes, 10 * size(&small()));
+        }
+    }
 }

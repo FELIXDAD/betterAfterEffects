@@ -21,6 +21,12 @@ pub fn register(pairs: &[(&'static str, &'static str)]) {
     bae_i18n::register(pairs);
 }
 
+/// [`bae_i18n::register_base`].
+pub fn register_base(pairs: impl IntoIterator<Item = (&'static str, &'static str)>) {
+    with_shell_strings();
+    bae_i18n::register_base(pairs);
+}
+
 /// [`bae_i18n::tr`].
 pub fn tr(en: &str) -> &str {
     if lang() == Lang::En {
@@ -80,6 +86,7 @@ const ZH: &[(&str, &str)] = &[
         "拖动时间指示器可预览对应帧。",
     ),
     ("Got it", "知道了"),
+    ("Not done yet", "还没做"),
     // Numpad keys in shortcuts (AE: 数字小键盘).
     ("Num Clear", "数字小键盘 清除"),
     ("Num *", "数字小键盘 *"),

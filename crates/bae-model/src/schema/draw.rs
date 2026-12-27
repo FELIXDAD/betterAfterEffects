@@ -328,14 +328,35 @@ pub(super) const SYMBOL: PrimSchema = PrimSchema {
 
 pub(super) const SWATCH: PrimSchema = PrimSchema {
     prim_type: PrimType::SWATCH,
-    doc: "Color swatch of a drawing.",
+    doc: "Swatch of a drawing: a color, a gradient or a pattern of its Swatches panel.",
     attrs: &[
         string("name"),
-        choice("swatch_kind", "process", &["process", "spot"]),
-        boolean("global", false).doc("What uses it has kind `swatch` and changes with it."),
+        choice(
+            "swatch_kind",
+            "process",
+            &["process", "spot", "gradient", "pattern"],
+        ),
+        boolean("global", false).doc(
+            "What uses it has kind `swatch` and changes with it; of a spot color always so. What \
+             uses another one has its color, gradient or pattern itself.",
+        ),
         color("color", BLACK),
         floats("ink").doc("Cyan, magenta, yellow, black, 0–1."),
+        choice("gradient_type", "linear", GRADIENT).doc("Of a gradient: as `fill:colors` …"),
+        floats("colors"),
+        int("color_stops", 2),
+        int("opacity_stops", 0),
+        floats("color_inks"),
+        prim_ref("pattern"),
+        prim_ref("swatch").doc("It is a tint of this global or spot color, and changes with it."),
+        float("tint", 100.0).within(0.0, 100.0),
     ],
+};
+
+pub(super) const SWATCH_GROUP: PrimSchema = PrimSchema {
+    prim_type: PrimType::SWATCH_GROUP,
+    doc: "Color group of the Swatches panel: its swatches are in it.",
+    attrs: &[string("name")],
 };
 
 /// Kept, and not more than that yet (`docs/spec/draw-model.md` §10).

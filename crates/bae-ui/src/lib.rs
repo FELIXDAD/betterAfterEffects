@@ -36,6 +36,7 @@ pub mod keylocks;
 pub mod keymap;
 pub mod menu;
 pub mod native_menu;
+pub mod own_steps;
 pub mod panel;
 pub mod pointers;
 pub mod presence;

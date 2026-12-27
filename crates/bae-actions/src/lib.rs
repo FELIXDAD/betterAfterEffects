@@ -70,6 +70,8 @@ pub mod ids {
     /// Take back what was done in the undo group of the parameters, and only that
     /// (`Stage::take_back`): work of many commands that failed.
     pub const TAKE_BACK: &str = "edit.take_back";
+    /// A step to undo that changed nothing in the project (`bae_ui::own_steps`).
+    pub const OWN_STEP: &str = "edit.own_step";
     /// Take back a dialog's live preview (`Stage::end_preview`; commands run
     /// as one with the `live_preview` parameter).
     pub const REVERT_PREVIEW: &str = "edit.revert_preview";

@@ -10,6 +10,8 @@ use std::time::Duration;
 
 pub(super) enum Command {
     Prepare(AudioMix),
+    /// Goes on with this one, from one block to the next.
+    Swap(AudioMix),
     Seek {
         epoch: u64,
         at: Time,
@@ -33,6 +35,9 @@ pub(super) fn run(
 ) {
     let mut mix = AudioMix::default();
     let mut cursor: Option<Cursor> = None;
+    // The mix that comes next, once it can be heard.
+    let mut coming: Option<AudioMix> = None;
+    let mut old = [[0.0_f32; 2]; BLOCK_FRAMES];
     loop {
         let message = if cursor.is_none() {
             match messages.recv() {
@@ -58,8 +63,23 @@ pub(super) fn run(
                     mix = new_mix;
                     mix.prepare_sources(rate);
                     cursor = None;
+                    coming = None;
+                    monitor.coming.store(false, Ordering::Release);
+                }
+                Command::Swap(mut new_mix) => {
+                    new_mix.prepare_sources(rate);
+                    if cursor.is_some() {
+                        coming = Some(new_mix);
+                    } else {
+                        mix = new_mix;
+                        monitor.coming.store(false, Ordering::Release);
+                    }
                 }
                 Command::Seek { epoch, at, range } => {
+                    if let Some(new) = coming.take() {
+                        mix = new;
+                        monitor.coming.store(false, Ordering::Release);
+                    }
                     let first = time_to_sample(range.start, rate);
                     let end = time_to_sample(range.end, rate).max(first);
                     let next = time_to_sample(at, rate).clamp(first, end);
@@ -85,9 +105,31 @@ pub(super) fn run(
         }
         let count = (play.end - play.next).min(BLOCK_FRAMES as i64) as usize;
         block.len = count;
+        // The old mix plays on until all of the new one can be read; then, within a block, one
+        // comes as the other goes.
+        let mut before = None;
+        if count > 0
+            && coming
+                .as_mut()
+                .is_some_and(|c| c.is_ready_at(play.next, rate))
+        {
+            let new = coming.take().expect("it is there");
+            before = Some(std::mem::replace(&mut mix, new));
+            monitor.coming.store(false, Ordering::Release);
+        }
         if let Err(error) = mix.render(play.next, rate, &mut block.samples[..count]) {
             tracing::warn!(%error, "Audio preview decode failed");
             block.len = 0;
+        }
+        if let Some(mut before) = before
+            && before.render(play.next, rate, &mut old[..count]).is_ok()
+        {
+            for (i, (new, old)) in block.samples[..count].iter_mut().zip(&old).enumerate() {
+                let t = (i + 1) as f32 / count as f32;
+                for (new, old) in new.iter_mut().zip(old) {
+                    *new = old + (*new - old) * t;
+                }
+            }
         }
         play.next += block.len as i64;
         // A zero-length block marks the precise end for the consumer.

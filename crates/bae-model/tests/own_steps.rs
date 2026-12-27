@@ -175,3 +175,20 @@ fn the_oldest_go_with_what_they_have() {
     p.create("/a");
     assert_eq!(Arc::strong_count(&step), 1);
 }
+
+/// A list of all steps, for whoever goes back several at once.
+#[test]
+fn all_steps_are_listed_with_where_one_is() {
+    let mut stage = Stage::new();
+    for label in ["a", "b", "c"] {
+        let step = OwnStep(Arc::new(()));
+        stage.push_own_step(&me(), label, step);
+    }
+    assert_eq!(stage.steps(&me()), [vec!["a", "b", "c"], vec![]]);
+    let mut own = |_: &OwnStep| true;
+    stage.undo_with(&me(), &mut own);
+    stage.undo_with(&me(), &mut own);
+    assert_eq!(stage.steps(&me()), [vec!["a"], vec!["b", "c"]]);
+    let other = AuthorId::new("user:other").unwrap();
+    assert_eq!(stage.steps(&other), [Vec::<&str>::new(), vec![]]);
+}

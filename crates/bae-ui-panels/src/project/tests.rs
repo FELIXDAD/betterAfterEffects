@@ -404,6 +404,31 @@ fn a_craft_says_how_the_list_looks() {
     assert_eq!(fx.panel.tab(&cx).title, "Project: Rough cut");
 }
 
+/// What this program has no workspace for is an item, too; it is shown where it can be.
+#[test]
+fn items_of_other_programs_are_listed_and_opened_there() {
+    let mut app = AppBuilder::new();
+    let own: Arc<dyn ItemKind> = Arc::new(Timed("Cut", "sequences", 25.0));
+    app.register_arc("Sequence", own).unwrap();
+    elsewhere::register(&mut app);
+    let mut fx = Fx::new(true);
+    fx.panel = ProjectPanel::new(fx.side.clone(), app.registry(), None);
+    fx.make("/S", "Sequence", Some("Cut 1"), 0);
+    fx.make("/C", "Comp", Some("Title"), 0);
+    let drawing = fx.make("/D", "Drawing", Some("Logo"), 0);
+    assert_eq!(fx.names(), ["Cut 1", "Title", "Logo"]);
+    let kinds = app.registry::<dyn ItemKind>();
+    assert_eq!(kinds.get("Sequence").unwrap().type_name(), "Cut");
+    assert_eq!(kinds.get("Drawing").unwrap().type_name(), "BAI Document");
+    *fx.side.selected.lock().unwrap() = vec![drawing.clone()];
+    let shown = fx.act("open").invocations;
+    assert_eq!(shown.len(), 1);
+    assert_eq!(
+        (shown[0].id.as_str(), &shown[0].params["path"]),
+        (bae_ui::action::ids::SHOW, &json!(drawing))
+    );
+}
+
 /// Columns wider than the panel scroll; the buttons below them do not, and stay in it.
 #[test]
 fn the_buttons_are_in_a_narrow_panel() {

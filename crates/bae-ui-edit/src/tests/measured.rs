@@ -686,3 +686,309 @@ fn a_click_within_a_frame() {
     assert_eq!(b.picked(), "V1 4 A1 4");
     assert!(egui::Popup::is_any_open(&b.ctx));
 }
+
+/// PR-REMOVE-ATTRIBUTES-102 to 117: which boxes there are and what a click on them does, and what
+/// is gone afterwards. What is pasted comes with its keyframes, at the same part of the clip.
+#[test]
+fn attributes_are_taken_and_given() {
+    use crate::dialogs::attributes::{About, PASTE, REMOVE};
+    use bae_ui_panels::table::Cell;
+
+    let mut app = bae_app::AppBuilder::new();
+    app.add_module(bae_effects::EffectsModule);
+    let mut b = four();
+    bae_motion::effect::register_effect_commands(&mut b.commands, app.registry());
+    let clip = |b: &Bench, i: usize| b.timeline().tracks[0].clips()[i].path.clone();
+    let (third, fourth) = (clip(&b, 2), clip(&b, 3));
+    for name in ["ADBE Echo", "ADBE Invert"] {
+        b.run(
+            "effect.apply",
+            json!({"match_name": name, "layers": [third]}),
+        );
+    }
+    let opacity = "transform:opacity";
+    for (at, value) in [(4.5, 55.0), (5.5, 85.0)] {
+        let value = bae_model::Value::Float(value);
+        b.run(
+            "attr.set_at",
+            json!({"path": third, "attr": opacity, "time": s(at), "value": value, "auto_key": true}),
+        );
+    }
+    b.frame(Vec::new());
+    let effects = |b: &Bench, clip: &PrimPath| bae_motion::effect::effects_of(&b.stage, clip).len();
+    let keys = |b: &Bench, clip: &PrimPath| -> Vec<f64> {
+        let view = b.stage.prim(clip).unwrap();
+        let spec = view.attr(opacity).cloned().unwrap_or_default();
+        spec.keyframes.keys().map(|t| t.as_seconds()).collect()
+    };
+    let opened = |b: &Bench, window: &str| {
+        let about = About::of(&b.stage, &b.session.lock(), window);
+        let mut values = Values::new();
+        about.opens(window, &mut values);
+        (about, values)
+    };
+    let list = "video_list";
+    let ticks = |about: &About, values: &Values| -> String {
+        let all = (0..about.rows(list)).map(|i| match &about.row(list, i, values).cells[0] {
+            Cell::On(true) => '1',
+            Cell::On(false) => '0',
+            _ => '-',
+        });
+        // Then the box over them.
+        let over = match values.get("video_effects") {
+            Some(Said::On(true)) => '1',
+            Some(_) => '0',
+            None => '-',
+        };
+        all.chain([' ', over]).collect()
+    };
+    let click = |about: &About, values: &mut Values, row: usize| {
+        let (row, column, on) = (row.to_string(), "on", true);
+        about.listed(list, &Listed::Switch { row, column, on }, values);
+    };
+    let over = |about: &About, values: &mut Values, on: bool| {
+        values.insert("video_effects", Said::On(on));
+        about.changed("video_effects", values);
+    };
+    let run = |b: &mut Bench, about: &About, window: &str, values: &Values| {
+        let all = values.iter().map(|(id, v)| ((*id).to_owned(), v.json()));
+        let done = about.runs(&b.stage, &b.session.lock(), window, &all.collect());
+        let (id, params) = done.unwrap();
+        b.run(id, params);
+        b.frame(Vec::new());
+    };
+
+    // 102 to 105, and only the first one goes (106).
+    b.click(at("V1", 5.0));
+    let (about, mut values) = opened(&b, REMOVE);
+    assert_eq!(ticks(&about, &values), "11 1");
+    over(&about, &mut values, false);
+    assert_eq!(ticks(&about, &values), "00 0");
+    over(&about, &mut values, true);
+    assert_eq!(ticks(&about, &values), "11 1");
+    click(&about, &mut values, 1);
+    assert_eq!(ticks(&about, &values), "10 -");
+    assert!(!about.is_off(REMOVE, "motion") && about.is_off(REMOVE, "audio_effects"));
+    let groups = [
+        "motion",
+        "opacity",
+        "time",
+        "volume",
+        "channel_volume",
+        "panner",
+    ];
+    for group in groups {
+        assert_eq!(values.insert(group, Said::On(false)), Some(Said::On(true)));
+    }
+    run(&mut b, &about, REMOVE, &values);
+    assert_eq!((effects(&b, &third), keys(&b, &third).len()), (1, 2));
+    b.undo();
+    assert_eq!(effects(&b, &third), 2);
+    // Nothing is ticked: nothing happens (111). All of it (112).
+    over(&about, &mut values, false);
+    run(&mut b, &about, REMOVE, &values);
+    assert_eq!((effects(&b, &third), keys(&b, &third).len()), (2, 2));
+    let (about, values) = opened(&b, REMOVE);
+    run(&mut b, &about, REMOVE, &values);
+    assert_eq!((effects(&b, &third), keys(&b, &third).len()), (0, 0));
+    b.undo();
+
+    // Only its sound, only its picture (108, 109).
+    b.click(at("V2", 1.0));
+    b.with(Modifiers::ALT, |b| b.click(at("A1", 5.0)));
+    let (about, values) = opened(&b, REMOVE);
+    assert!(about.is_off(REMOVE, "motion") && about.is_off(REMOVE, "video_effects"));
+    assert!(values["motion"] == Said::On(false) && values["volume"] == Said::On(true));
+    assert_eq!(about.rows(list), 0);
+
+    // One of two clips has them (110, 113 to 117).
+    b.click(at("V1", 5.0));
+    b.with(Modifiers::SHIFT, |b| b.click(at("V1", 7.0)));
+    let (about, mut values) = opened(&b, REMOVE);
+    assert_eq!(ticks(&about, &values), "-- 1");
+    for is in ["0- -", "-- 1", "0- -"] {
+        click(&about, &mut values, 0);
+        assert_eq!(ticks(&about, &values), is);
+    }
+    over(&about, &mut values, true);
+    assert_eq!(ticks(&about, &values), "11 1");
+    over(&about, &mut values, false);
+    assert_eq!(ticks(&about, &values), "00 0");
+
+    // Copied from the third and pasted on the fourth, both from their fourth second on.
+    b.click(at("V1", 5.0));
+    b.action("edit.copy", Value::Null);
+    b.click(at("V1", 7.0));
+    let (about, mut values) = opened(&b, PASTE);
+    assert_eq!(ticks(&about, &values), "11 1");
+    values.insert("scale_times", Said::On(true));
+    run(&mut b, &about, PASTE, &values);
+    assert_eq!(
+        (effects(&b, &fourth), keys(&b, &fourth)),
+        (2, vec![4.5, 5.5])
+    );
+    b.undo();
+    assert_eq!((effects(&b, &fourth), keys(&b, &fourth).len()), (0, 0));
+}
+
+/// A clip that was only cut is one again: of a picture and its sound at the same time, several
+/// cuts too. Where something else goes on nothing is joined.
+#[test]
+fn cuts_that_go_through_are_joined() {
+    let mut b = four();
+    for at in [2.6, 3.2] {
+        b.look_at(at);
+        b.action("edit.add_edit", Value::Null);
+    }
+    b.frame(Vec::new());
+    let there = "V1 0-2@4 2-2.6@4 2.6-3.2@4.6 3.2-4@5.2 4-6@4 6-8@4";
+    assert_eq!(b.picture()[0], there);
+    let join = |b: &mut Bench, at: f64| {
+        b.look_at(at);
+        b.action("edit.trim", Value::Null);
+        b.action("edit.join", Value::Null);
+        b.frame(Vec::new());
+        b.picture()
+    };
+    let one = "V1 0-2@4 2-3.2@4 3.2-4@5.2 4-6@4 6-8@4";
+    assert_eq!(join(&mut b, 2.6), [one, &one.replace('V', "A")]);
+    assert_eq!(join(&mut b, 3.2), four().picture());
+    let t = b.timeline();
+    assert_eq!(t.linked(&t.tracks[0].clips()[1].path).len(), 2);
+    // At two seconds another part of the film begins.
+    b.look_at(2.0);
+    b.action("edit.trim", Value::Null);
+    let own = b.session.lock().points.clone().unwrap().ends;
+    let t = b.timeline();
+    assert!(bae_edit::Draft::new(&b.stage, &t).join(&own).is_err());
+}
+
+/// The kind of trimming is switched with a key; twice on a cut it is trimmed in the monitor.
+#[test]
+fn how_a_cut_is_trimmed() {
+    use bae_edit::Trim;
+    let mut b = four();
+    b.click(at("V1", 3.98));
+    let now = |b: &Bench| {
+        let points = b.session.lock().points.clone().unwrap();
+        (points.how, points.ends.len())
+    };
+    assert_eq!(now(&b), (Trim::Regular, 2));
+    for is in [(Trim::Ripple, 2), (Trim::Roll, 4), (Trim::Regular, 2)] {
+        b.action("edit.trim_type", Value::Null);
+        assert_eq!(now(&b), is);
+    }
+    b.action("edit.trim_type", Value::Null);
+    b.action("edit.trim_by", json!({"by": -5}));
+    assert_eq!(b.picture()[0], "V1 0-2@4 2-3.8@4 3.8-5.8@4 5.8-7.8@4");
+    assert_eq!(b.session.lock().trims, None);
+    b.click(at("V1", 3.78));
+    b.click(at("V1", 3.78));
+    assert_eq!(b.session.lock().trims, Some(s(3.8)));
+}
+
+/// PR-TIMELINE-276 to 282: from the playhead on the picture stands still and its sound goes on, or
+/// it does for two seconds in between. What stands still is linked with nothing, and what was
+/// selected stays selected. The window says which frame it is (how it opens is
+/// PR-FRAME-HOLD-101; what it does was not measured).
+#[test]
+fn a_frame_is_held() {
+    let mut b = four();
+    let held = |b: &Bench, kind| -> Vec<Option<f64>> {
+        let t = b.timeline();
+        let frame = t.sequence.frame_rate.frame_duration();
+        let all = t.clips().filter(|(i, _)| t.tracks[*i].info.kind == kind);
+        let shows = all.map(|(_, c)| Some((c.held(frame)?.as_seconds() * 100.0).round() / 100.0));
+        shows.collect()
+    };
+    // How many each picture is linked with, itself too.
+    let linked = |b: &Bench| -> Vec<usize> {
+        let t = b.timeline();
+        let all = t.tracks[0].clips().iter();
+        all.map(|c| t.linked(&c.path).len().max(1)).collect()
+    };
+    // With its sound or the picture alone, in the clip or at its last frame.
+    for (alone, at_) in [(false, 2.4), (true, 2.4), (false, 3.96)] {
+        b.look_at(8.5);
+        b.session.lock().selected.clear();
+        let keys = if alone {
+            Modifiers::ALT
+        } else {
+            Modifiers::NONE
+        };
+        b.with(keys, |b| b.click(at("V1", 3.0)));
+        b.look_at(at_);
+        b.action("edit.hold_frame", Value::Null);
+        b.frame(Vec::new());
+        let there = [
+            format!("V1 0-2@4 2-{at_}@4 {at_}-4@{} 4-6@4 6-8@4", at_ + 2.0),
+            "A1 0-2@4 2-4@4 4-6@4 6-8@4".to_owned(),
+        ];
+        assert_eq!(b.picture(), there);
+        assert_eq!(held(&b, V), [None, None, Some(at_ + 2.0), None, None]);
+        assert_eq!(linked(&b), [2, 2, 1, 2, 2]);
+        assert_eq!(b.picked(), if alone { "V1 2" } else { "V1 2 A1 2" });
+        assert_eq!(b.now(), at_);
+        b.undo();
+        assert_eq!(b.picture(), four().picture());
+    }
+    // Two seconds go in, on the track of the sound as nothing, also of a picture alone.
+    for alone in [false, true] {
+        b.session.lock().selected.clear();
+        let keys = if alone {
+            Modifiers::ALT
+        } else {
+            Modifiers::NONE
+        };
+        b.with(keys, |b| b.click(at("V1", 3.0)));
+        b.look_at(2.4);
+        b.action("edit.hold_frame", json!({"insert": true}));
+        b.frame(Vec::new());
+        let there = [
+            "V1 0-2@4 2-2.4@4 2.4-4.4@4.4 4.4-6@4.4 6-8@4 8-10@4",
+            "A1 0-2@4 2-2.4@4 4.4-6@4.4 6-8@4 8-10@4",
+        ];
+        assert_eq!(b.picture(), there);
+        assert_eq!(held(&b, V)[2..4], [Some(4.4), None]);
+        assert_eq!(linked(&b), [2, 2, 1, 2, 2, 2]);
+        b.undo();
+    }
+    // At its first frame it goes in before the clip; beside what is selected nothing happens.
+    b.look_at(2.0);
+    b.action("edit.hold_frame", json!({"insert": true}));
+    b.frame(Vec::new());
+    let there = [
+        "V1 0-2@4 2-4@4 4-6@4 6-8@4 8-10@4",
+        "A1 0-2@4 4-6@4 6-8@4 8-10@4",
+    ];
+    assert_eq!(b.picture(), there);
+    assert_eq!(held(&b, V)[1..3], [Some(4.0), None]);
+    b.undo();
+    b.look_at(4.5);
+    b.action("edit.hold_frame", Value::Null);
+    b.frame(Vec::new());
+    assert_eq!(b.picture(), four().picture());
+    b.session.lock().selected.clear();
+
+    let text = |t: &str| Said::Text(t.into());
+    assert_eq!(b.dialog("pr.frame_hold", &[]), None);
+    b.click(at("V1", 2.5));
+    b.look_at(2.6);
+    for (says, is) in [
+        (vec![], Some(4.6)),
+        (vec![("where", text("in"))], Some(4.0)),
+        (vec![("where", text("out"))], Some(5.96)),
+        (vec![("where", text("playhead"))], Some(4.6)),
+        // (The film says no rate: thirty a second.)
+        (vec![("frame", text("00:00:05:06"))], Some(5.2)),
+        (
+            vec![("where", text("sequence")), ("frame", text("00:00:03:00"))],
+            Some(5.0),
+        ),
+        (vec![("on", Said::On(false))], None),
+    ] {
+        b.dialog("pr.frame_hold", &says).unwrap();
+        assert_eq!(held(&b, V), [None, is, None, None], "{says:?}");
+    }
+    assert_eq!(held(&b, A), [None; 4]);
+}

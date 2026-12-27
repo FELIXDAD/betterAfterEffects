@@ -161,6 +161,27 @@ impl Look<'_> {
             self.clip(p, clip, track, rect);
         }
         thin.into_iter().for_each(block);
+        if self.shows.through {
+            let near = clips[first.saturating_sub(1)..].windows(2);
+            for pair in near.take_while(|pair| pair[1].place.start() < until) {
+                if Timeline::goes_through(&pair[0], &pair[1]) {
+                    self.through(p, self.scale.x(pair[1].place.start()), row);
+                }
+            }
+        }
+    }
+
+    /// A cut through which the same goes on: a small triangle on each side, ten points wide and
+    /// nine high together, in the middle of the row (PR-TIMELINE-267; which way they point was
+    /// not written down).
+    fn through(&self, p: &Painter, x: f32, row: Rect) {
+        let ink = Color32::from_rgb(0xdb, 0xe7, 0xf3);
+        for side in [-1.0, 1.0] {
+            let y = row.center().y;
+            let all = [(0.5, 0.0), (5.0, -4.7), (5.0, 4.7)];
+            let all = all.map(|(dx, dy)| pos2(x + side * dx, y + dy)).to_vec();
+            p.add(Shape::convex_polygon(all, ink, Stroke::NONE));
+        }
     }
 
     fn clip(&self, p: &Painter, clip: &Clip, track: &Track, rect: Rect) {
@@ -179,11 +200,7 @@ impl Look<'_> {
             false => Stroke::new(1.0, colors::SEPARATOR),
         };
         p.rect_stroke(body, 2.0, line, StrokeKind::Inside);
-        for (t, comes) in [(&clip.transition_in, true), (&clip.transition_out, false)] {
-            if let Some(t) = t {
-                self.transition(p, clip, t, comes, rect);
-            }
-        }
+        self.transitions(p, clip, rect);
         if self.shows.clip_markers && body.width() > 12.0 {
             let p = p.with_clip_rect(body.intersect(p.clip_rect()));
             for m in markers::on_clip(self.session, self.stage, clip) {
@@ -245,6 +262,15 @@ impl Look<'_> {
             return String::new();
         };
         crate::name_of(self.stage, source)
+    }
+
+    /// Those of a clip, over its small picture too.
+    pub fn transitions(&self, p: &Painter, clip: &Clip, row: Rect) {
+        for (t, comes) in [(&clip.transition_in, true), (&clip.transition_out, false)] {
+            if let Some(t) = t {
+                self.transition(p, clip, t, comes, row);
+            }
+        }
     }
 
     fn transition(&self, p: &Painter, clip: &Clip, t: &Transition, comes: bool, row: Rect) {

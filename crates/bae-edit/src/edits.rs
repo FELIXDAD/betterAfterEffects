@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::draft::{Draft, Edge, Piece, Refused, refuse};
 use crate::place::Place;
 use crate::query::{self, TrackKind};
+use crate::timeline::Timeline;
 
 /// What happens to what is in the way.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema)]
@@ -637,6 +638,63 @@ impl Draft<'_> {
         Ok(count)
     }
 
+    /// From `at` on the pictures of clips stand still: each is cut there, and its later part shows
+    /// the frame there. With `insert` a piece so long goes in instead, and what follows moves on
+    /// as in an insert edit, on all tracks in step. What stands still now, and the time of its
+    /// source it shows. (PR-TIMELINE-276 to 282.)
+    pub fn hold_frame(
+        &mut self,
+        clips: &[PrimPath],
+        at: Time,
+        insert: Option<Time>,
+        sync_lock: bool,
+    ) -> Result<Vec<(PrimPath, Time)>, Refused> {
+        let timeline = self.timeline();
+        let (at, frame) = (self.snap(at), timeline.sequence.frame_rate.frame_duration());
+        let mut own = self.chosen(clips, false)?;
+        own.retain(|c| {
+            let picture = timeline.tracks[c.0].info.kind == TrackKind::Video;
+            picture && timeline.clip_at(*c).place.contains(at)
+        });
+        if own.is_empty() {
+            return refuse("There is no picture at the playhead to hold");
+        }
+        if own.iter().any(|c| timeline.clip_at(*c).remapped) {
+            return refuse("A clip whose time is remapped cannot hold a frame yet");
+        }
+        let long = insert.map(|long| self.snap(long).max(frame));
+        if let Some(long) = long {
+            let tracks: Vec<usize> = own.iter().map(|c| c.0).collect();
+            let along = self.in_sync(&tracks, sync_lock);
+            self.open(&along, at, long);
+        }
+        let mut held = Vec::with_capacity(own.len());
+        for clip in own {
+            let shows = timeline.clip_at(clip).shows(at, frame);
+            let (track, piece) = match long {
+                Some(long) => {
+                    let mut piece = self.copy(clip, None);
+                    piece.place = piece.place.from(at).until(at + long);
+                    (piece.has_in, piece.has_out) = (false, false);
+                    self.put(clip.0, piece.clone());
+                    (clip.0, piece)
+                }
+                None => {
+                    let (track, i) = self.find(clip).expect("a clip that was there");
+                    let cut = self.split(track, at);
+                    let piece = &mut self.pieces(track)[i + usize::from(cut)];
+                    if cut {
+                        // (It belongs to nothing; the sound stays with the first part.)
+                        piece.link = None;
+                    }
+                    (track, piece.clone())
+                }
+            };
+            held.push((self.path(track, &piece), shows));
+        }
+        Ok(held)
+    }
+
     /// Closes the gap of a track at `at`: what follows moves up, on the tracks with their sync
     /// lock on too, as far as all of them have room (PR-TIMELINE-025, 172 and 175).
     pub fn close_gap(&mut self, track: usize, at: Time, sync_lock: bool) -> Result<(), Refused> {
@@ -666,6 +724,45 @@ impl Draft<'_> {
         }
         match gaps.len() {
             0 => refuse("there is no gap that all tracks have"),
+            n => Ok(n),
+        }
+    }
+
+    /// Makes one clip again of two that were only cut, at each of these cuts where that is so: the
+    /// first of them as it is, as long as both. How many.
+    pub fn join(&mut self, ends: &[(PrimPath, Edge)]) -> Result<usize, Refused> {
+        let timeline = self.timeline();
+        let mut cuts: Vec<((usize, usize), (usize, usize))> = Vec::new();
+        for (clip, edge) in ends {
+            for at in self.chosen(std::slice::from_ref(clip), false)? {
+                self.unlocked(at.0)?;
+                let own = timeline.clip_at(at);
+                let (before, after) = timeline.tracks[at.0].neighbors(own);
+                let pair = match edge {
+                    Edge::In => before.map(|before| (before, own)),
+                    Edge::Out => after.map(|after| (own, after)),
+                };
+                let Some((a, b)) = pair.filter(|(a, b)| Timeline::goes_through(a, b)) else {
+                    continue;
+                };
+                let place = |c: &query::Clip| timeline.place_of(&c.path);
+                if let Some(cut) = place(a).zip(place(b)).filter(|c| !cuts.contains(c)) {
+                    cuts.push(cut);
+                }
+            }
+        }
+        // (From the last on, so that several in a row become one.)
+        cuts.sort_by_key(|(a, _)| std::cmp::Reverse(*a));
+        for (a, b) in &cuts {
+            let (track, i) = self.find(*b).expect("a clip that was there");
+            let gone = self.pieces(track).remove(i);
+            let (track, i) = self.find(*a).expect("a clip that was there");
+            let left = &mut self.pieces(track)[i];
+            left.place = left.place.until(gone.place.end());
+            left.has_out = false;
+        }
+        match cuts.len() {
+            0 => refuse("nothing goes on through these cuts"),
             n => Ok(n),
         }
     }

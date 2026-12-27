@@ -82,52 +82,107 @@
     {
       "label": "X 轴长度",
       "rect": [107.33, 52.0, 97.33, 21.33],
-      "value": "100 pt，全选"
+      "value": "100 pt，全选",
+      "doubleClickTest": {
+        "record": "line-tool-options.md",
+        "probes": [
+          {
+            "case": "AI-LINEFIELDS-005",
+            "input": "99999",
+            "readout": "16383 pt"
+          },
+          {
+            "case": "AI-LINEFIELDS-006",
+            "input": "-99999",
+            "readout": "1 pt"
+          }
+        ]
+      },
+      "english": "Length X-Axis"
     },
     {
       "label": "基准角",
       "rect": [214.0, 52.0, 19.33, 19.33],
-      "value": "四角，左上选中"
+      "value": "四角，左上选中",
+      "english": "Reference corner"
     },
     {
       "label": "Y 轴长度",
       "rect": [107.33, 82.67, 97.33, 21.33],
-      "value": "100 pt"
+      "value": "100 pt",
+      "doubleClickTest": {
+        "record": "line-tool-options.md",
+        "probes": [
+          {
+            "case": "AI-LINEFIELDS-007",
+            "input": "99999",
+            "readout": "16383 pt"
+          },
+          {
+            "case": "AI-LINEFIELDS-008",
+            "input": "-99999",
+            "readout": "1 pt"
+          }
+        ]
+      },
+      "english": "Length Y-Axis"
     },
     {
       "label": "类型",
       "rect": [107.33, 114.0, 97.33, 21.33],
-      "value": "开放"
+      "value": "开放",
+      "english": "Type"
     },
     {
       "label": "基线轴",
       "rect": [107.33, 144.67, 97.33, 21.33],
-      "value": "X 轴"
+      "value": "X 轴",
+      "english": "Base Along"
     },
     {
       "label": "斜率滑杆",
       "rect": [108.0, 180.0, 176.0, 12.0],
-      "value": "左凹右凸"
+      "value": "左凹右凸",
+      "english": "Slope slider"
     },
     {
       "label": "斜率",
       "rect": [290.0, 176.0, 51.33, 20.0],
-      "value": "50"
+      "value": "50",
+      "doubleClickTest": {
+        "record": "line-tool-options.md",
+        "probes": [
+          {
+            "case": "AI-LINEFIELDS-009",
+            "input": "99999",
+            "readout": "100"
+          },
+          {
+            "case": "AI-LINEFIELDS-010",
+            "input": "-99999",
+            "readout": "-100"
+          }
+        ]
+      },
+      "english": "Slope"
     },
     {
       "label": "弧线填色",
       "rect": [108.0, 216.67, 12.0, 12.0],
-      "value": "未选"
+      "value": "未选",
+      "english": "Fill Arc"
     },
     {
       "label": "确定",
       "rect": [153.33, 252.67, 92.67, 26.0],
-      "value": "粗框"
+      "value": "粗框",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [250.0, 252.67, 92.67, 26.0],
-      "value": "可用"
+      "value": "可用",
+      "english": "Cancel"
     }
   ],
   "canvasClick": [1212.67, 686.0],
@@ -153,5 +208,31 @@
       "result": "窗口关闭，未选中对象，路径数仍为 9。",
       "status": "实测"
     }
-  ]
+  ],
+  "coordinates": {
+    "systemPercent": 150,
+    "canvasPercent": 47.06,
+    "physicalClickFromApp": [1819, 1029],
+    "physicalFromArtboard": [400, 330],
+    "ui100FromArtboard": [266.67, 220],
+    "canvas100AtSameDpi": [850, 701.25],
+    "conversionFactor": 2.125
+  },
+  "entryComparison": {
+    "records": [
+      {
+        "tool": "弧形",
+        "english": "Arc Tool",
+        "clickCase": "AI-ARCDRAW-001",
+        "clickShot": "arc-size.png",
+        "doubleClickCase": "AI-DBL-020",
+        "doubleClickShot": "tool-arc.png",
+        "doubleClickResult": "弧线段工具选项。",
+        "doubleClickRecord": "line-tool-options.md",
+        "toolId": "ai:tool/Adobe Arc Tool"
+      }
+    ],
+    "finding": "两窗均为 364 × 316.67。双击工具的右上方有黑框白底方块 (243.33, 60, 98, 98)，内部白底约 95.33 × 95.33。单击画板时这块区域全为 #323232，未见白底方块。两次均为开放、X 轴、斜率 50。类型和基线轴菜单见 AI-ARCMENU-001、AI-ARCMENU-002。"
+  },
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

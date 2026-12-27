@@ -411,6 +411,14 @@ fn node(stage: &Stage, info: &PhotoInfo, layer: Layer, lacks: &mut Vec<Lack>) ->
     lacking(stage, &layer, lacks);
     let mode = Mode::parse(&layer.blend).unwrap_or_default();
     let what = match layer.kind {
+        // (A text, a shape, a smart object: as whoever wrote the file saw it, as long as nothing
+        // here can draw it anew.)
+        LayerKind::Text | LayerKind::Shape | LayerKind::Smart | LayerKind::Fill
+            if query::has_pixels(stage, &layer.path) =>
+        {
+            let format = tiles::format(info.mode, info.depth);
+            What::Pixels(placed(stage, &layer.path, format)?)
+        }
         LayerKind::Pixels => {
             let format = tiles::format(info.mode, info.depth);
             What::Pixels(placed(stage, &layer.path, format)?)
@@ -905,6 +913,31 @@ fn rgb16(pixel: &[u8; 8]) -> Pixel {
     let at = |c: usize| f32::from(u16::from_le_bytes([pixel[c * 2], pixel[c * 2 + 1]]));
     let [r, g, b, a] = [0, 1, 2, 3].map(|c| at(c) * (1.0 / 65535.0));
     [r * a, g * a, b * a, a]
+}
+
+/// Whether a layer of pixels has anything at a pixel of the document (its mask does not count).
+pub fn is_at(stage: &Stage, layer: &PrimPath, at: [i32; 2], blocks: &mut dyn Source) -> bool {
+    let Some(view) = stage.prim(layer) else {
+        return false;
+    };
+    let Some(Value::Tiles(tiles)) = view.value("pixels") else {
+        return false;
+    };
+    let begin = match view.value("position") {
+        Some(Value::Vec2(v)) => v.map(|v| v.round() as i32),
+        _ => [0; 2],
+    };
+    let side = i32::from(SIDE);
+    let own = [0, 1].map(|i| at[i] - begin[i]);
+    let tile = own.map(|v| v.div_euclid(side));
+    let Some(laid) = laid(tiles, tile, true, blocks, &mut Lacks::default()) else {
+        return false;
+    };
+    let format = tiles.format();
+    let (bytes, channels) = (usize::from(format.bytes), usize::from(format.channels));
+    let pixel = (own[1].rem_euclid(side) * side + own[0].rem_euclid(side)) as usize;
+    let alpha = &laid[((pixel + 1) * channels - 1) * bytes..][..bytes];
+    alpha.iter().any(|v| *v != 0)
 }
 
 /// How a layer is on what is below.

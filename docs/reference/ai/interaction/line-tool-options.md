@@ -2,7 +2,7 @@
 
 Illustrator 2026 30.1.0（136R） · Windows 11 专业版 26200 x64 · 简体中文 · 3840 × 2160，150% · 2026-12-27
 
-双击 5 条，数值试验 34 条，均为实测。本轮补 2 条。已展开弧线段两个下拉框。画布单击和拖动另测。
+双击 5 条，数值试验 34 条，均为实测。本轮补 2 条。已展开弧线段两个下拉框。已核对五个画板单击入口。拖动绘制尚未补齐。
 
 - 实机在单画板 RGB 文档中双击。高级工具栏双列停靠在左边。先切到目标工具，确认高亮，再在同一按钮连续单击两次，间隔约 70 ms。模态选项用 Esc 退出。
 - 以下位置和大小都是系统显示缩放 100% 的 px，用 150% 实测值除以 1.5。双击点相对应用窗口左上角。对话框内部坐标相对系统窗口外接框，含透明边缘。画布显示 47.06%，只影响画布。
@@ -120,3 +120,17 @@ tool-arc-menus-type.png。起点 (107.33, 135.33)，宽高 97.33 × 44。开放 
 tool-arc-menus-base.png。起点 (107.33, 166)，宽高 97.33 × 44.67。X 轴 / X Axis（勾选）、Y 轴 / Y Axis。
 
 - 两个下拉都与字段左边对齐，条目步距 22。底色 #323232，外框 #3E3E3E。首项为蓝字，左侧的勾是浅灰色。
+
+## 画板单击对照
+
+画布 47.06%，未选对象。在画板白色区域单击，与双击工具栏按钮分别实测。按画板左上角起算，落点 (400, 330) 物理 px。系统 150% 折算到 100% 为 (266.67, 220) px。只把画布换到 100% 而保留系统缩放时，折算为 (850, 701.25) 物理 px。两列沿用原有编号，未增加双击次数。
+
+弧形窗口在双击时右上有 98 × 98 px 白底方块，画板单击时对应区域为 #323232。两次的类型、基线轴和斜率相同。螺旋线的半径、衰减和段数在画板单击后输入。
+
+| 工具 | 工具栏双击 | 画板单击 | 画板窗口 | 工具 ID |
+|---|---|---|---|---|
+| 直线段 / Line Segment Tool | AI-DBL-019 直线段工具选项。 | [AI-LINEDRAW-001](line-segment-size.md) | 直线段工具选项 / Line Segment Tool Options | `ai:tool/Adobe Line Tool` |
+| 弧形 / Arc Tool | AI-DBL-020 弧线段工具选项。 | [AI-ARCDRAW-001](arc-size.md) | 弧线段工具选项 / Arc Segment Tool Options | `ai:tool/Adobe Arc Tool` |
+| 螺旋线 / Spiral Tool | AI-DBL-021 没看到新窗口。 | [AI-SPIRALDRAW-001](spiral-size.md) | 螺旋线 / Spiral | `ai:tool/Adobe Shape Construction Spiral Tool` |
+| 矩形网格 / Rectangular Grid Tool | AI-DBL-022 矩形网格工具选项。 | [AI-RECTGRIDDRAW-001](rectangular-grid-size.md) | 矩形网格工具选项 / Rectangular Grid Tool Options | `ai:tool/Adobe Rectangular Grid Tool` |
+| 极坐标网格 / Polar Grid Tool | AI-DBL-023 极坐标网格工具选项。 | [AI-POLARGRIDDRAW-001](polar-grid-size.md) | 极坐标网格工具选项 / Polar Grid Tool Options | `ai:tool/Adobe Polar Grid Tool` |

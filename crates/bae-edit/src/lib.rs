@@ -11,6 +11,7 @@
 //!
 //! No interface, no GPU, no platform.
 
+mod attributes;
 pub mod commands;
 mod draft;
 mod edits;

@@ -43,7 +43,7 @@ impl Shows {
         };
         Some(Shows {
             source: clip.source.clone()?,
-            at: clip.place.clip_time(at),
+            at: clip.shows(at, frame),
         })
     }
 }

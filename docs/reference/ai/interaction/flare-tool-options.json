@@ -520,5 +520,22 @@
         "预览框约 (23.33,387.33,12,12)，灰且未勾。确定、取消左上角约 (227.33,381.33)、(324.67,381.33)，各约 92 × 26，确定外框较粗。"
       ]
     }
+  ],
+  "canvasComparison": "双击和画板单击时，两张图的主体差异集中在预览框及其文字。双击时灰显未选，画板单击时亮起且已选。数值边界来自上方双击操作。",
+  "canvasEntries": [
+    {
+      "tool": "光晕",
+      "english": "Flare Tool",
+      "clickCase": "AI-FLAREDRAW-001",
+      "clickShot": "flare-size.png",
+      "doubleClickCase": "AI-DBL-029",
+      "doubleClickShot": "tool-flare.png",
+      "doubleClickResult": "光晕工具选项。",
+      "doubleClickRecord": "flare-tool-options.md",
+      "toolId": "ai:tool/Adobe Flare Tool",
+      "clickRecord": "flare-size.md",
+      "clickTitle": "光晕工具选项",
+      "clickEnglish": "Flare Tool Options"
+    }
   ]
 }

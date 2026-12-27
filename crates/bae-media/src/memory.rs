@@ -18,6 +18,7 @@
 //! A graphics card's own memory is every program's. Windows' budget for BAE does not say
 //! what the others leave of it, so the limit goes by that, too ([`room_on_card`]).
 
+use std::sync::Weak;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
@@ -635,6 +636,30 @@ fn grow() {
     }
 }
 
+/// Who holds memory of the graphics card that can be had again, and may not be asked for anything
+/// for a long time: a canvas behind another window. (Caches that are used all the time look
+/// themselves: [`epoch`], [`tight`].)
+pub trait GivesWay: Send + Sync {
+    /// Gives back what is not used just now. On the watcher's thread, twice a second for as long
+    /// as BAE is over its limit.
+    fn give_way(&self);
+}
+
+static HOLDERS: parking_lot::Mutex<Vec<Weak<dyn GivesWay>>> = parking_lot::Mutex::new(Vec::new());
+
+/// `holder` is asked to give way from now on, for as long as it is there.
+pub fn holds(holder: Weak<dyn GivesWay>) {
+    let mut all = HOLDERS.lock();
+    all.retain(|h| h.strong_count() > 0);
+    all.push(holder);
+}
+
+fn ask_holders() {
+    // (Not with the lock: they may let go of others.)
+    let all: Vec<_> = HOLDERS.lock().iter().filter_map(Weak::upgrade).collect();
+    all.iter().for_each(|holder| holder.give_way());
+}
+
 /// Starts the watcher (once per process; it runs until the process ends).
 pub fn watch() {
     if WATCHING.swap(true, Ordering::Relaxed) {
@@ -661,6 +686,9 @@ pub fn watch() {
                 if let Some(memory) = gpu_memory() {
                     let shared = memory.beside.is_some();
                     watcher.look(memory, shared && system_is_out(), Instant::now());
+                    if tight() {
+                        ask_holders();
+                    }
                     note_if_crowded(memory);
                 }
             }
@@ -742,6 +770,26 @@ impl Watcher {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn who_holds_memory_is_asked_while_it_is_there() {
+        #[derive(Default)]
+        struct Holder(AtomicU32);
+        impl GivesWay for Holder {
+            fn give_way(&self) {
+                self.0.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        let [one, other] = [0; 2].map(|_| std::sync::Arc::new(Holder::default()));
+        for holder in [&one, &other] {
+            let holder: Weak<Holder> = std::sync::Arc::downgrade(holder);
+            holds(holder);
+        }
+        ask_holders();
+        drop(other);
+        ask_holders();
+        assert_eq!(one.0.load(Ordering::Relaxed), 2);
+    }
 
     #[test]
     fn decoders_leave_the_system_its_memory() {

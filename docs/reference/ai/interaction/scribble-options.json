@@ -132,107 +132,128 @@
     {
       "label": "设置",
       "rect": [91.33, 52.0, 77.33, 21.33],
-      "value": "默认值"
+      "value": "默认值",
+      "english": "Settings"
     },
     {
       "label": "角度盘",
       "rect": [127.33, 83.33, 34.67, 34.67],
-      "value": "斜向右上"
+      "value": "斜向右上",
+      "english": "Angle dial"
     },
     {
       "label": "角度",
       "rect": [168.67, 91.33, 57.33, 20.0],
-      "value": "30°"
+      "value": "30°",
+      "english": "Angle"
     },
     {
       "label": "路径重叠滑轨",
       "rect": [128.0, 132.67, 208.67, 12.67],
-      "value": "内侧、中央、外侧，圆钮居中"
+      "value": "内侧、中央、外侧，圆钮居中",
+      "english": "Path overlap slider"
     },
     {
       "label": "路径重叠",
       "rect": [342.67, 129.33, 57.33, 20.0],
-      "value": "0 pt"
+      "value": "0 pt",
+      "english": "Path Overlap"
     },
     {
       "label": "路径变化滑轨",
       "rect": [128.0, 172.67, 208.67, 12.67],
-      "value": "无到宽"
+      "value": "无到宽",
+      "english": "Path variation slider"
     },
     {
       "label": "路径变化",
       "rect": [342.67, 169.33, 57.33, 20.0],
-      "value": "5 pt"
+      "value": "5 pt",
+      "english": "Path variation"
     },
     {
       "label": "线条选项",
       "rect": [32.67, 216.67, 367.33, 236.0],
-      "value": "分组"
+      "value": "分组",
+      "english": "Line Options"
     },
     {
       "label": "描边宽度滑轨",
       "rect": [128.0, 237.33, 198.67, 12.67],
-      "value": "靠左"
+      "value": "靠左",
+      "english": "Stroke width slider"
     },
     {
       "label": "曲度滑轨",
       "rect": [128.0, 279.33, 198.67, 12.67],
-      "value": "尖锐至平顺"
+      "value": "尖锐至平顺",
+      "english": "Curviness slider"
     },
     {
       "label": "曲度变化滑轨",
       "rect": [128.0, 319.33, 198.67, 12.67],
-      "value": "无至宽"
+      "value": "无至宽",
+      "english": "Curviness variation slider"
     },
     {
       "label": "间距滑轨",
       "rect": [128.0, 371.33, 198.67, 12.67],
-      "value": "紧密至松散"
+      "value": "紧密至松散",
+      "english": "Spacing slider"
     },
     {
       "label": "间距变化滑轨",
       "rect": [128.0, 411.33, 198.67, 12.67],
-      "value": "无至宽"
+      "value": "无至宽",
+      "english": "Spacing variation slider"
     },
     {
       "label": "描边宽度",
       "rect": [332.67, 234.0, 57.33, 20.0],
-      "value": "3 pt"
+      "value": "3 pt",
+      "english": "Stroke Width"
     },
     {
       "label": "曲度",
       "rect": [332.67, 276.0, 57.33, 20.0],
-      "value": "5%"
+      "value": "5%",
+      "english": "Curviness"
     },
     {
       "label": "曲度变化",
       "rect": [332.67, 316.0, 57.33, 20.0],
-      "value": "1%"
+      "value": "1%",
+      "english": "Curviness variation"
     },
     {
       "label": "间距",
       "rect": [332.67, 368.0, 57.33, 20.0],
-      "value": "5 pt"
+      "value": "5 pt",
+      "english": "Spacing"
     },
     {
       "label": "间距变化",
       "rect": [332.67, 408.0, 57.33, 20.0],
-      "value": "0.5 pt"
+      "value": "0.5 pt",
+      "english": "Spacing variation"
     },
     {
       "label": "预览",
       "rect": [23.33, 496.0, 12.0, 12.0],
-      "value": "开"
+      "value": "开",
+      "english": "Preview"
     },
     {
       "label": "确定",
       "rect": [221.33, 490.0, 92.0, 26.0],
-      "value": "粗描边"
+      "value": "粗描边",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [318.0, 490.0, 92.67, 26.0],
-      "value": "细描边"
+      "value": "细描边",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -263,5 +284,6 @@
       "result": "对话框关闭，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

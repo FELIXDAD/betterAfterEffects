@@ -75,8 +75,15 @@ pub(super) fn rows(list: Vec<RecentProject>) -> Vec<Row> {
 }
 
 /// Draws Home over `area` (the window below its title bar); `now` is the
-/// time in seconds since 1970 (for "2 hours ago").
-pub(super) fn show(ctx: &egui::Context, area: Rect, recent: &[Row], now: u64) -> Option<Choice> {
+/// time in seconds since 1970 (for "2 hours ago"). `documents`: the program in
+/// front makes and opens documents, not projects of compositions.
+pub(super) fn show(
+    ctx: &egui::Context,
+    area: Rect,
+    recent: &[Row],
+    now: u64,
+    documents: bool,
+) -> Option<Choice> {
     let mut choice = None;
     egui::Area::new(egui::Id::new("bae-home"))
         .order(egui::Order::Foreground)
@@ -86,7 +93,7 @@ pub(super) fn show(ctx: &egui::Context, area: Rect, recent: &[Row], now: u64) ->
             ui.set_min_size(area.size());
             // Home takes every click: nothing reaches the panels behind it.
             ui.interact(area, ui.id().with("block"), Sense::click_and_drag());
-            choice = contents(ui, area, recent, now);
+            choice = contents(ui, area, recent, now, documents);
         });
     if choice.is_none() && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         choice = Some(Choice::Close);
@@ -94,7 +101,21 @@ pub(super) fn show(ctx: &egui::Context, area: Rect, recent: &[Row], now: u64) ->
     choice
 }
 
-fn contents(ui: &egui::Ui, r: Rect, recent: &[Row], now: u64) -> Option<Choice> {
+fn contents(ui: &egui::Ui, r: Rect, recent: &[Row], now: u64, documents: bool) -> Option<Choice> {
+    let [new, open, invites, start] = match documents {
+        true => [
+            "New document",
+            "Open file",
+            "Start with a new document, or open one",
+            "New document",
+        ],
+        false => [
+            "New project",
+            "Open project",
+            "Animate your compositions",
+            "New file",
+        ],
+    };
     let mut choice = None;
     let p = ui.painter().clone();
     p.rect_filled(r, 0.0, BG);
@@ -107,11 +128,11 @@ fn contents(ui: &egui::Ui, r: Rect, recent: &[Row], now: u64) -> Option<Choice> 
 
     // Left column.
     let x0 = r.left() + 23.0;
-    let new = cta(ui, pos2(x0, r.top() + 106.0), tr("New project"));
+    let new = cta(ui, pos2(x0, r.top() + 106.0), tr(new));
     if new.clicked() {
         choice = Some(Choice::NewProject);
     }
-    if text_button(ui, pos2(x0, r.top() + 148.0), tr("Open project"), true).clicked() {
+    if text_button(ui, pos2(x0, r.top() + 148.0), tr(open), true).clicked() {
         choice = Some(Choice::OpenProject);
     }
     p.hline(x0..=x0 + 208.0, r.top() + 195.5, Stroke::new(1.0, DIVIDER));
@@ -136,7 +157,8 @@ fn contents(ui: &egui::Ui, r: Rect, recent: &[Row], now: u64) -> Option<Choice> 
         TEXT,
     );
     // AE's team projects (Creative Cloud): none in BAE yet.
-    for (label, from_bottom) in [("New Team Project", 104.0), ("Open Team Project", 62.0)] {
+    let team = [("New Team Project", 104.0), ("Open Team Project", 62.0)];
+    for (label, from_bottom) in team.into_iter().filter(|_| !documents) {
         text_button(ui, pos2(x0, r.bottom() - from_bottom), tr(label), false)
             .on_hover_text(tr("BAE has no team projects yet."));
     }
@@ -165,11 +187,11 @@ fn contents(ui: &egui::Ui, r: Rect, recent: &[Row], now: u64) -> Option<Choice> 
     p.text(
         pos2(mid, card.bottom() - 92.0),
         Align2::CENTER_CENTER,
-        tr("Animate your compositions"),
+        tr(invites),
         FontId::proportional(24.0),
         TEXT,
     );
-    let label = tr("New file");
+    let label = tr(start);
     let width = text_width(ui, label, 14.0) + 32.0;
     let at = pos2(mid - width / 2.0, card.bottom() - 58.0);
     if cta(ui, at, label).clicked() {

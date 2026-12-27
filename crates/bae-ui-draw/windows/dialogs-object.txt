@@ -119,7 +119,7 @@ dialog ai.rasterize "Rasterize" "栅格化" runs=art.rasterize
       - type "Type Optimized (Hinted)" "优化文字（提示）"
       - none "None" "无"
     check clip "Create Clipping Mask" "创建剪切蒙版"
-    number around "Add Around Object:" "添加环绕对象：" 0..1000 in=length decimals=4
+    number around "Add Around Object:" "添加环绕对象：" 0..720 in=length decimals=4
     check spot "Preserve spot colors" "保留专色" is=on
 
 dialog ai.gradient_mesh "Create Gradient Mesh" "创建渐变网格" runs=art.create_mesh preview
@@ -164,7 +164,7 @@ dialog ai.flatten_transparency "Flatten Transparency" "拼合透明度" runs=art
     - low "[Low Resolution]" "[低分辨率]"
   number balance "Raster/Vector Balance:" "栅格/矢量平衡：" 0..100 slider is=75
   number line_ppi "Line Art and Text Resolution:" "线稿图和文本分辨率：" 1..9600 in=ppi is=300
-  number gradient_ppi "Gradient and Mesh Resolution:" "渐变和网格分辨率：" 1..1200 in=ppi is=150
+  number gradient_ppi "Gradient and Mesh Resolution:" "渐变和网格分辨率：" 1..9600 in=ppi is=150
   check text_to_outlines "Convert All Text to Outlines" "将所有文本转换为轮廓"
   check strokes_to_outlines "Convert All Strokes to Outlines" "将所有描边转换为轮廓"
   check clip "Clip Complex Regions" "剪切复杂区域"
@@ -216,12 +216,12 @@ dialog ai.average "Average" "平均" runs=art.average
     - both "Both" "两者兼有"
 
 dialog ai.offset_path "Offset Path" "偏移路径" runs=art.offset_path preview
-  number offset "Offset:" "位移：" -4000..4000 in=length decimals=4 is=10
+  number offset "Offset:" "位移：" -16000..16000 in=length decimals=4 is=10
   choice joins "Joins:" "连接："
     - miter "Miter" "斜接"
     - round "Round" "圆角"
     - bevel "Bevel" "斜角"
-  number miter_limit "Miter limit:" "斜接限制：" 1..500 decimals=2 is=4 when=joins:miter
+  number miter_limit "Miter limit:" "斜接限制：" -16000..16000 decimals=2 is=4 when=joins:miter
 
 dialog ai.simplify "Simplify" "简化" runs=path.simplify preview
   number curve "Simplify Curve:" "简化曲线：" 0..100 in=percent slider is=50
@@ -237,12 +237,12 @@ dialog ai.smooth "Smooth" "平滑" runs=path.smooth preview
 dialog ai.split_grid "Split Into Grid" "分割为网格" runs=path.split_grid preview
   row
     group "Rows" "行"
-      number rows "Number:" "数量：" 1..250 is=1
+      number rows "Number:" "数量：" 1..1000 is=1
       number row_height "Height:" "高度：" 0..16383 in=length decimals=4
       number row_gutter "Gutter:" "栏间距：" 0..16383 in=length decimals=4 is=12
       number row_total "Total:" "总计：" 0..16383 in=length decimals=4
     group "Columns" "列"
-      number columns "Number:" "数量：" 1..250 is=1
+      number columns "Number:" "数量：" 1..1000 is=1
       number column_width "Width:" "宽度：" 0..16383 in=length decimals=4
       number column_gutter "Gutter:" "间距：" 0..16383 in=length decimals=4 is=12
       number column_total "Total:" "总计：" 0..16383 in=length decimals=4
@@ -267,15 +267,15 @@ dialog ai.tile_edge_color "Pattern Tile Edge Color" "图案拼贴边缘颜色" r
     color color "Edge Color" "边缘颜色" bare wide=21
   check default "Make Default" "作为默认" is=on
 
-dialog ai.repeat_options "Repeat Options" "重复选项" runs=repeat.set preview
+dialog ai.repeat_options "Repeat Options" "重复图选项" runs=repeat.set preview
   tabs kind
     tab "Radial" "径向"
-      number instances "Number of instances:" "实例数：" 2..1000 is=8
+      number instances "Number of instances:" "实例数：" 1..100 is=8
       number radius "Radius:" "半径：" 0..16383 in=length decimals=4
       check reverse_overlap "Reverse Overlap" "反向重叠"
     tab "Grid" "网格"
-      number horizontal "Horizontal spacing:" "水平间距：" -1000..16383 in=length decimals=4
-      number vertical "Vertical spacing:" "垂直间距：" -1000..16383 in=length decimals=4
+      number horizontal "Horizontal spacing:" "水平间距：" -16383..16383 in=length decimals=4 is=10
+      number vertical "Vertical spacing:" "垂直间距：" -16383..16383 in=length decimals=4 is=10
       icons type "Grid type:" "网格类型："
         - grid "Grid" "网格" icon=rearrange
         - brick_row "Brick by row" "砖形（按行）" icon=brick_row
@@ -292,7 +292,7 @@ dialog ai.repeat_options "Repeat Options" "重复选项" runs=repeat.set preview
       number axis "Angle of mirror axis:" "镜像轴的角度：" 0..360 in=angle decimals=2 is=90
 
 # Measured: docs/reference/ai/interaction/objects-on-path-options.md.
-dialog ai.objects_on_path "Objects on Path" "路径上的对象" runs=on_path.set wide=302
+dialog ai.objects_on_path "Objects on Path Tool Options" "路径上的对象工具选项" runs=on_path.set wide=302
   row "Transition Point:" "中转点："
     own pivot "Reference Point" "参考点" high=20 wide=20
     number rotation "Rotation" "旋转" -360..360 in=angle bare wide=56
@@ -366,7 +366,7 @@ dialog ai.gap_options "Gap Options" "间隙选项" runs=live_paint.gaps preview
   button defaults "Make Default" "设为默认值"
 
 dialog ai.text_wrap "Text Wrap Options" "文本绕排选项" runs=art.text_wrap preview
-  number offset "Offset:" "位移：" -1000..1000 in=length decimals=4 is=6
+  number offset "Offset:" "位移：" -100..100 in=length decimals=4 is=6
   check invert "Invert Wrap" "反向绕排"
 
 # Measured: docs/reference/ai/interaction/graph-type.md.
@@ -503,8 +503,8 @@ dialog ai.perspective_grid "Define Perspective Grid" "定义透视网格" runs=p
       - cm "Centimeters" "厘米"
       - mm "Millimeters" "毫米"
     number scale "Scale:" "缩放：" 0.01..100 decimals=2 is=1
-    number gridline "Gridline every:" "网格线间隔：" 1..1000 in=length decimals=2 is=30
-    number angle "Viewing Angle:" "视角：" 0..90 in=angle is=45
+    number gridline "Gridline every:" "网格线间隔：" 5..16383 in=length decimals=2 is=30
+    number angle "Viewing Angle:" "视角：" 1..89 in=angle is=45
     number distance "Viewing Distance:" "视距：" 1..16383 in=length is=700
     number horizon "Horizon Height:" "水平高度：" -16383..16383 in=length is=70
     number third "Third Vanishing Point X:" "第三个消失点 X：" -16383..16383 in=length when=type:3p
@@ -584,7 +584,7 @@ dialog ai.layer_options "Layer Options" "图层选项" runs=layer.set
     number dim_to "Dim Images to" "变暗图像至" 0..100 in=percent is=50 bare when=dims
 
 dialog ai.pathfinder_options "Pathfinder Options" "路径查找器选项" runs=prefs.pathfinder
-  number precision "Precision:" "精度：" 0.001..100 in=length decimals=3 is=0.028
+  number precision "Precision:" "精度：" 0.001..100 in=length decimals=4 is=0.0283
   check redundant "Remove Redundant Points" "删除冗余点"
   check unpainted "Divide and Outline Will Remove Unpainted Artwork" "分割和轮廓将删除未上色图稿"
   button defaults "Defaults" "默认值"

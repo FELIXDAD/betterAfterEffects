@@ -47,6 +47,21 @@ pub static PREMIERE: Habits = Habits {
             ]),
         ),
     ]),
+    beside: &[
+        (&["edit_source", "edit_effect_controls"], &[]),
+        (
+            &["edit_project", "edit_effects"],
+            &[
+                "edit_markers",
+                "edit_timecode",
+                "pr.media_browser",
+                "pr.events",
+                "pr.progress",
+                "pr.search",
+            ],
+        ),
+        (&["edit_timeline"], &["pr.export"]),
+    ],
     tools: &[
         (Tool::Selection, "Selection Tool"),
         (Tool::TrackForward, "Track Select Forward Tool"),
@@ -107,10 +122,14 @@ pub static PREMIERE: Habits = Habits {
         ("edit.extend_edit", "Extend Selected Edit to Playhead"),
         ("edit.match_frame", "Match Frame"),
         ("edit.trim_by", "Trim Forward"),
+        ("edit.trim_type", "Toggle Trim Type"),
+        ("timeline.show", "Timeline Display Settings"),
+        ("edit.join", "Join Through Edits"),
         ("edit.clip_set", "Clip Settings"),
         ("edit.reveal", "Reveal in Project"),
         ("edit.nudge", "Nudge Clip Selection"),
         ("edit.nest", "Nest..."),
+        ("edit.hold_frame", "Add Frame Hold"),
         ("edit.go_to_gap", "Go to Gap"),
         ("edit.close_gap", "Close Gap"),
     ],
@@ -161,6 +180,7 @@ pub static PREMIERE: Habits = Habits {
         ("clip_unlink", ("edit.link", r#"{"on":false}"#)),
         ("clip_group", ("edit.group", r#"{"on":true}"#)),
         ("sequence_trim_edit", ("edit.trim", "")),
+        ("join_through_edits", ("edit.join", "")),
         ("sequence_lift", ("edit.lift", "")),
         ("sequence_extract", ("edit.lift", r#"{"close":true}"#)),
         (
@@ -284,6 +304,11 @@ pub static PREMIERE: Habits = Habits {
                 r#"{"attr":"frame_interp","to":"optical_flow"}"#,
             ),
         ),
+        ("clip_video_options_add_frame_hold", ("edit.hold_frame", "")),
+        (
+            "clip_video_options_insert_frame_hold_segment",
+            ("edit.hold_frame", r#"{"insert":true}"#),
+        ),
         ("reveal", ("edit.reveal", "")),
         ("sequence_add_edit", ("edit.add_edit", "")),
         (
@@ -363,6 +388,10 @@ pub static PREMIERE: Habits = Habits {
             ("timeline.show", r#"{"what":"audio_names"}"#),
         ),
         (
+            "sequence_show_through_edits",
+            ("timeline.show", r#"{"what":"through"}"#),
+        ),
+        (
             "show_clip_markers",
             ("timeline.show", r#"{"what":"clip_markers"}"#),
         ),
@@ -388,6 +417,10 @@ pub static PREMIERE: Habits = Habits {
         ("tracks_largest", ("edit.track_height", r#"{"by":1}"#)),
     ],
     variants: &[
+        (
+            ("edit.hold_frame", r#"{"insert":true}"#),
+            "Insert Frame Hold Segment",
+        ),
         (("edit.paste", r#"{"insert":true}"#), "Paste Insert"),
         (("edit.go", r#"{"to":"start"}"#), "Go to Sequence Start"),
         (("edit.go", r#"{"to":"end"}"#), "Go to Sequence End"),
@@ -623,6 +656,7 @@ pub static PREMIERE: Habits = Habits {
         ("/", ("edit.mark", r#"{"what":"selection"}"#)),
         ("Cmd+G", ("edit.group", "")),
         ("Shift+T", ("edit.trim", "")),
+        ("Cmd+T", ("edit.trim_type", "")),
         (";", ("edit.lift", "")),
         ("'", ("edit.lift", r#"{"close":true}"#)),
         (
@@ -1319,6 +1353,14 @@ const ZH: &[(&str, &str)] = &[
     ("Mark Selection", "标记选择项"),
     ("Group", "编组"),
     ("Trim Edit", "修剪编辑"),
+    ("Toggle Trim Type", "切换修剪类型"),
+    ("Join Through Edits", "合并直通编辑"),
+    ("Add Frame Hold", "添加帧定格"),
+    ("Insert Frame Hold Segment", "插入帧定格分段"),
+    (
+        "There is no picture at the playhead to hold.",
+        "播放指示器处没有可以定格的画面。",
+    ),
     ("Match Frame", "匹配帧"),
     ("Reverse Match Frame", "反转匹配帧"),
     (

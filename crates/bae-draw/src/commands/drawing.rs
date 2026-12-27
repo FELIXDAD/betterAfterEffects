@@ -37,6 +37,9 @@ pub struct CreateDrawingParams {
     /// Of rulers and panels: pt (default), pc, in, mm, cm, px, q, ft, yd, m.
     #[serde(default)]
     pub units: Option<String>,
+    /// The swatches it begins with (default none): those in no group, and color groups.
+    #[serde(default)]
+    pub swatches: Vec<NewSwatches>,
     /// Its layers come next.
     #[serde(skip)]
     pub without_layer: bool,
@@ -102,7 +105,10 @@ impl Command for CreateDrawing {
         }
         let mut artboards = Vec::with_capacity(new.len());
         for new in new {
-            artboards.push(artboard::add(tx, &path, new, None)?);
+            artboards.push(artboard::add(tx, &path, new, None, None)?);
+        }
+        for all in p.swatches {
+            build::swatches(tx, &path, all.group, all.swatches)?;
         }
         let layers = child(&path, LAYERS)?;
         let layer = match p.without_layer {

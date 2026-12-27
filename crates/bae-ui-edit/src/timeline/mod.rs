@@ -36,6 +36,7 @@ use crate::session::{EditSession, Points, SharedEdit, Tool, View};
 use crate::windows::{self, State};
 use drag::{Drag, Grip, Held};
 use heads::HEADS;
+pub(crate) use heads::shown;
 pub(crate) use scale::{HIGH, LARGE, LOW, ROW};
 use scale::{Row, Rows, Scale};
 
@@ -324,7 +325,7 @@ impl TimelinePanel {
             if gives_up {
                 if let Drag::Line(_) = grip.drag {
                     session.bent = None;
-                    session.transport.let_go();
+                    session.transport.take_back();
                 }
             } else {
                 if let Some(now) = ui.input(|i| i.pointer.interact_pos()) {
@@ -373,12 +374,9 @@ impl TimelinePanel {
                 rows: drawn,
                 scale,
             };
-            thumbs::draw(
-                &mut self.pictures,
-                &ui.painter_at(rows.halves[0]),
-                of,
-                &clips,
-            );
+            let p = ui.painter_at(rows.halves[0]);
+            let fades = |clip: &Clip, rect| look.transitions(&p, clip, rect);
+            thumbs::draw(&mut self.pictures, &p, of, &clips, fades);
         }
         if shows.waves {
             let of = (cx.stage, cx.resources);
@@ -717,22 +715,6 @@ impl TimelinePanel {
         let Some(at) = at.filter(|_| on_tracks.contains_pointer()) else {
             return;
         };
-        if bae_ui::clicks::double_clicked(on_tracks)
-            && let Some(source) = &session.source
-            && let Some(row) = rows.at(at.y)
-            && let Some(track) = t.tracks.get(row.track)
-            && let time = scale.time(at.x)
-            && let Some(clip) = track.clips().iter().find(|c| c.place.contains(time))
-            && let Some(item) = &clip.source
-        {
-            // Its source, as far as the clip shows it.
-            let mut source = source.lock();
-            source.show(item);
-            let frame = t.sequence.frame_rate.frame_duration();
-            let (from, to) = clip.place.source_range(frame);
-            source.mark((Some(from), Some(to)));
-            source.look_at(clip.place.clip_time(session.playhead()).clamp(from, to));
-        }
         let middle = ui.input(|i| i.pointer.button_pressed(PointerButton::Middle));
         let keys = ui.input(|i| i.modifiers);
         let own = session.habits.held;
@@ -756,6 +738,36 @@ impl TimelinePanel {
         let fade_end = fade_end.flatten();
         let hit = hit(t, scale, rows, at.y, taking);
         let hit = hit.filter(|h| fade.is_none() && free(h.track));
+        // Twice on a cut it is trimmed in the monitor.
+        let twice = bae_ui::clicks::double_clicked(on_tracks);
+        let on_cut = hit.as_ref().is_some_and(|h| h.points.is_some());
+        if twice
+            && on_cut
+            && let Some(cut) = session
+                .points
+                .as_ref()
+                .and_then(|p| crate::monitor::cut_of(t, p))
+        {
+            session.trims = Some(cut);
+            session.go_to(cut);
+        }
+        if twice
+            && !on_cut
+            && let Some(source) = &session.source
+            && let Some(row) = rows.at(at.y)
+            && let Some(track) = t.tracks.get(row.track)
+            && let time = scale.time(at.x)
+            && let Some(clip) = track.clips().iter().find(|c| c.place.contains(time))
+            && let Some(item) = &clip.source
+        {
+            // Its source, as far as the clip shows it.
+            let mut source = source.lock();
+            source.show(item);
+            let frame = t.sequence.frame_rate.frame_duration();
+            let (from, to) = clip.place.source_range(frame);
+            source.mark((Some(from), Some(to)));
+            source.look_at(clip.place.clip_time(session.playhead()).clamp(from, to));
+        }
         // The line of a clip, where its ends are not: with the pen all of it, with the pointer its
         // keyframes, and as a whole one that has none.
         let own_line = matches!(tool, Tool::Selection | Tool::Pen)
@@ -986,6 +998,11 @@ impl TimelinePanel {
                     state.off = draft.close_gap(track, gap.start, true).is_err();
                 }
                 "edit.enable" => state.on = own.iter().all(|c| c.enabled),
+                "edit.join" => {
+                    let points = session.points.as_ref();
+                    let mut draft = bae_edit::Draft::new(stage, t);
+                    state.off = points.is_none_or(|p| draft.join(&p.ends).is_err());
+                }
                 "edit.link" => {
                     state.off = match what["on"].as_bool() {
                         Some(true) => linked || own.len() < 2,

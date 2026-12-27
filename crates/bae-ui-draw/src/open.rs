@@ -15,7 +15,7 @@ use serde_json::json;
 pub const OPEN: &str = "draw.open";
 
 /// Asks for files and opens them.
-pub fn ask(resources: &Resources) {
+fn ask(resources: &Resources) {
     let request = OpenRequest {
         title: tr("Open").to_owned(),
         filters: vec![(
@@ -25,13 +25,27 @@ pub fn ask(resources: &Resources) {
         multiple: true,
         folders: false,
     };
-    for file in SharedFilePicker::open(resources, &request) {
-        let is_art = file
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("ai"));
+    all(resources, SharedFilePicker::open(resources, &request));
+}
+
+/// [`OPEN`]: these files, or those the user chooses.
+pub fn act(resources: &Resources, params: &serde_json::Value) {
+    let files = params.get("paths").cloned();
+    match files.and_then(|files| serde_json::from_value(files).ok()) {
+        Some(files) => all(resources, files),
+        None => ask(resources),
+    }
+}
+
+pub fn is_art(file: &Path) -> bool {
+    is(file, &["ai"])
+}
+
+fn all(resources: &Resources, files: Vec<PathBuf>) {
+    for file in files {
         match resources.get::<Actions>() {
             // A project takes the place of the one that is open.
-            Some(actions) if !is_art => {
+            Some(actions) if !is_art(&file) => {
                 let open = bae_ui::action::ids::OPEN_PROJECT;
                 actions.send(Invocation::with_params(open, json!({ "path": file })));
                 return;
@@ -39,6 +53,31 @@ pub fn ask(resources: &Resources) {
             _ => open(resources, file),
         }
     }
+}
+
+fn is(file: &Path, kinds: &[&str]) -> bool {
+    let kind = file.extension().unwrap_or_default().to_string_lossy();
+    kinds.iter().any(|k| kind.eq_ignore_ascii_case(k))
+}
+
+/// Files that were let go of over the window are opened; of those that cannot be it is said.
+pub fn dropped(ui: &egui::Ui, resources: &Resources) {
+    let files = ui.input(|i| {
+        let files = i.raw.dropped_files.iter();
+        files.map(|f| f.path().to_path_buf()).collect::<Vec<_>>()
+    });
+    if files.is_empty() {
+        return;
+    }
+    let known = |f: &PathBuf| is(f, &["ai", "bai", "bae", "baez"]);
+    let (known, others): (Vec<_>, Vec<_>) = files.into_iter().partition(known);
+    if let (Some(other), Some(actions)) = (others.first(), resources.get::<Actions>()) {
+        let name = other.file_name().unwrap_or_default().to_string_lossy();
+        let text = tr("{file} cannot be opened or placed yet.").replace("{file}", &name);
+        let notice = bae_ui::action::ids::NOTICE;
+        actions.send(Invocation::with_params(notice, json!({ "text": text })));
+    }
+    all(resources, known);
 }
 
 pub fn open(resources: &Resources, file: PathBuf) {

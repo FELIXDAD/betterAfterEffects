@@ -93,57 +93,68 @@
     {
       "label": "连字",
       "rect": [33.33, 52.67, 12.0, 12.0],
-      "value": "未选"
+      "value": "未选",
+      "english": "Hyphenate"
     },
     {
       "label": "单词长度超过",
       "rect": [143.33, 76.67, 78.0, 21.33],
-      "value": "3 个字母，灰显"
+      "value": "3 个字母，灰显",
+      "english": "Words Longer Than"
     },
     {
       "label": "断开前",
       "rect": [143.33, 108.0, 78.0, 21.33],
-      "value": "1 个字母，灰显"
+      "value": "1 个字母，灰显",
+      "english": "After First"
     },
     {
       "label": "断开后",
       "rect": [143.33, 138.67, 78.0, 21.33],
-      "value": "1 个字母，灰显"
+      "value": "1 个字母，灰显",
+      "english": "Before Last"
     },
     {
       "label": "连字符限制",
       "rect": [143.33, 170.0, 78.0, 21.33],
-      "value": "0 个连字符，灰显"
+      "value": "0 个连字符，灰显",
+      "english": "Hyphen Limit"
     },
     {
       "label": "连字区",
       "rect": [143.33, 200.67, 78.0, 21.33],
-      "value": "0 pt，灰显"
+      "value": "0 pt，灰显",
+      "english": "Hyphenation Zone"
     },
     {
       "label": "间距与连字符数量滑杆",
       "rect": [60.0, 232.67, 200.0, 12.67],
-      "value": "灰显，最左"
+      "value": "灰显，最左",
+      "english": "Spacing and hyphen frequency slider"
     },
     {
       "label": "连接大写的单词",
       "rect": [33.33, 266.67, 12.0, 12.0],
-      "value": "未选，灰显"
+      "value": "未选，灰显",
+      "english": "Hyphenate Capitalized Words"
     },
     {
       "label": "预览",
       "rect": [23.33, 324.0, 12.0, 12.0],
-      "value": "未选，蓝框"
+      "value": "未选，蓝框",
+      "english": "Preview"
     },
     {
       "label": "确定",
       "rect": [109.33, 318.0, 92.67, 26.0],
-      "value": "粗框"
+      "value": "粗框",
+      "english": "OK"
     },
     {
       "label": "取消",
       "rect": [206.0, 318.0, 92.67, 26.0],
-      "value": "可用"
+      "value": "可用",
+      "english": "Cancel"
     }
   ],
   "layout": [
@@ -174,5 +185,6 @@
       "result": "对话框关闭，回到同一文档。",
       "status": "实测"
     }
-  ]
+  ],
+  "controlLocale": "英文为对照译名。截图和界面读数来自简体中文版。"
 }

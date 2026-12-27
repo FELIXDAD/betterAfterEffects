@@ -26,7 +26,7 @@
     },
     {
       "label": "当前时码",
-      "rect100": [29.33, 429.33, 76, 10]
+      "rect100": [29.33, 428.67, 76, 10]
     },
     {
       "label": "缩放选择",
@@ -38,31 +38,31 @@
     },
     {
       "label": "时间尺",
-      "rect100": [22, 456.67, 285.33, 14]
+      "rect100": [22, 456, 285.33, 14]
     },
     {
       "label": "缩放条",
-      "rect100": [22, 484.67, 285.33, 12.67]
+      "rect100": [22, 484, 285.33, 13.33]
     },
     {
       "label": "退一帧",
-      "rect100": [127.33, 511.33, 11.33, 8.67]
+      "rect100": [127.33, 510.67, 11.33, 8.67]
     },
     {
       "label": "播放",
-      "rect100": [159.33, 511.33, 9.33, 8.67]
+      "rect100": [159.33, 510.67, 9.33, 8.67]
     },
     {
       "label": "进一帧",
-      "rect100": [190, 511.33, 11.33, 9.33]
+      "rect100": [190, 510.67, 11.33, 9.33]
     },
     {
       "label": "溢出",
-      "rect100": [263.33, 512, 10, 8]
+      "rect100": [263.33, 511.33, 10, 8]
     },
     {
       "label": "加号",
-      "rect100": [282.67, 510, 11.33, 11.33]
+      "rect100": [282.67, 509.33, 11.33, 11.33]
     }
   ],
   "measurements": "左上原点。rect100 和 ink100 是 x、y、宽、高。ink100 把间距不超过 8 个物理像素的亮笔画横向合并，可能并入相邻文字或图形。分隔线为起点、粗细、RGB。只统计覆盖超过 56% 的深色直线。尺寸和坐标除 physical 外均已折算到 100%。",
@@ -129,7 +129,36 @@
           "#FFFFFF",
           "#676767"
         ]
-      }
+      },
+      "controls": [
+        {"label": "当前时码", "physical": [45, 833, 114, 15], "rect100": [30, 555.33, 76, 10]},
+        {"label": "缩放选择", "physical": [195, 822, 143, 36], "rect100": [130, 548, 95.33, 24]},
+        {"label": "分辨率可见区域", "physical": [1158, 822, 130, 36], "rect100": [772, 548, 86.67, 24]},
+        {"label": "扳手", "physical": [1308, 829, 21, 22], "rect100": [872, 552.67, 14, 14.67]},
+        {"label": "持续时间", "physical": [1348, 833, 115, 15], "rect100": [898.67, 555.33, 76.67, 10]},
+        {"label": "时间尺", "physical": [34, 874, 1461, 21], "rect100": [22.67, 582.67, 974, 14]},
+        {"label": "缩放条", "physical": [34, 916, 1461, 20], "rect100": [22.67, 610.67, 974, 13.33]},
+        {"label": "左圆环", "physical": [34, 917, 18, 19], "rect100": [22.67, 611.33, 12, 12.67]},
+        {"label": "右圆环", "physical": [1477, 917, 18, 18], "rect100": [984.67, 611.33, 12, 12]},
+        {"label": "切换到直接操控", "physical": [41, 954, 22, 18], "rect100": [27.33, 636, 14.67, 12]},
+        {"label": "选择直接操控", "physical": [81, 959, 14, 9], "rect100": [54, 639.33, 9.33, 6]},
+        {"label": "搜索类似帧", "physical": [441, 952, 23, 23], "rect100": [294, 634.67, 15.33, 15.33]},
+        {"label": "添加标记", "physical": [493, 956, 14, 15], "rect100": [328.67, 637.33, 9.33, 10]},
+        {"label": "标记入点", "physical": [547, 953, 6, 20], "rect100": [364.67, 635.33, 4, 13.33]},
+        {"label": "标记出点", "physical": [592, 953, 6, 20], "rect100": [394.67, 635.33, 4, 13.33]},
+        {"label": "转到入点", "physical": [658, 953, 23, 20], "rect100": [438.67, 635.33, 15.33, 13.33]},
+        {"label": "后退一帧", "physical": [709, 955, 17, 14], "rect100": [472.67, 636.67, 11.33, 9.33]},
+        {"label": "播放-停止切换", "physical": [757, 955, 14, 14], "rect100": [504.67, 636.67, 9.33, 9.33]},
+        {"label": "前进一帧", "physical": [803, 955, 17, 14], "rect100": [535.33, 636.67, 11.33, 9.33]},
+        {"label": "转到出点", "physical": [850, 952, 21, 20], "rect100": [566.67, 634.67, 14, 13.33]},
+        {"label": "提升", "physical": [917, 953, 29, 18], "rect100": [611.33, 635.33, 19.33, 12]},
+        {"label": "提取", "physical": [965, 953, 29, 18], "rect100": [643.33, 635.33, 19.33, 12]},
+        {"label": "导出帧", "physical": [1018, 953, 21, 17], "rect100": [678.67, 635.33, 14, 11.33]},
+        {"label": "比较视图", "physical": [1061, 951, 29, 23], "rect100": [707.33, 634, 19.33, 15.33]},
+        {"label": "切换代理", "physical": [1115, 953, 19, 19], "rect100": [743.33, 635.33, 12.67, 12.67]},
+        {"label": "按钮编辑器", "physical": [1458, 954, 17, 17], "rect100": [972, 636, 11.33, 11.33]}
+      ],
+      "boundsNotes": ["补量 101、103、104 三张图。每格按 x / y / 宽 / 高 排列，单位为 100% 像素，原点同各图左上角。时码、手柄和按钮取可见笔画，亮度按 RGB 最大分量大于 93、底排大于 88 计。下拉框取可见外框。时间尺的宽与下方导航条对齐。横线表示该图没有显示。", "窄窗原表把当前时码、时间尺和底排部分图形向下多算 1〔0.67〕像素，本次按原图修正。缩放条计入上缘混色行，高 20〔13.33〕，其中实色 #4B4B4B 高 19〔12.67〕。", "底排左侧的直接操控图形和箭头在三种宽度都保留。播放图形中心在中线右侧约 6〔4〕，加号右边缘依次余 41、40、39〔27.33、26.67、26〕。窄窗中间保留 5 个传送按钮，右侧双箭头在前，加号在后。分辨率框右边被截掉一部分，文字和箭头仍看得见。"]
     },
     {
       "id": "PR-PROGRAM-MONITOR-102",
@@ -255,7 +284,35 @@
           "#4096F3",
           "#676767"
         ]
-      }
+      },
+      "controls": [
+        {"label": "当前时码", "physical": [44, 1150, 114, 15], "rect100": [29.33, 766.67, 76, 10]},
+        {"label": "缩放选择", "physical": [194, 1139, 143, 36], "rect100": [129.33, 759.33, 95.33, 24]},
+        {"label": "分辨率可见区域", "physical": [1925, 1139, 130, 36], "rect100": [1283.33, 759.33, 86.67, 24]},
+        {"label": "扳手", "physical": [2075, 1146, 21, 22], "rect100": [1383.33, 764, 14, 14.67]},
+        {"label": "持续时间", "physical": [2115, 1150, 115, 15], "rect100": [1410, 766.67, 76.67, 10]},
+        {"label": "时间尺", "physical": [33, 1191, 2229, 21], "rect100": [22, 794, 1486, 14]},
+        {"label": "缩放条", "physical": [33, 1233, 2229, 20], "rect100": [22, 822, 1486, 13.33]},
+        {"label": "左圆环", "physical": [33, 1234, 18, 19], "rect100": [22, 822.67, 12, 12.67]},
+        {"label": "右圆环", "physical": [2244, 1234, 18, 18], "rect100": [1496, 822.67, 12, 12]},
+        {"label": "切换到直接操控", "physical": [40, 1271, 22, 18], "rect100": [26.67, 847.33, 14.67, 12]},
+        {"label": "选择直接操控", "physical": [80, 1276, 14, 9], "rect100": [53.33, 850.67, 9.33, 6]},
+        {"label": "搜索类似帧", "physical": [824, 1269, 23, 23], "rect100": [549.33, 846, 15.33, 15.33]},
+        {"label": "添加标记", "physical": [876, 1273, 14, 15], "rect100": [584, 848.67, 9.33, 10]},
+        {"label": "标记入点", "physical": [930, 1270, 6, 20], "rect100": [620, 846.67, 4, 13.33]},
+        {"label": "标记出点", "physical": [975, 1270, 6, 20], "rect100": [650, 846.67, 4, 13.33]},
+        {"label": "转到入点", "physical": [1041, 1270, 23, 20], "rect100": [694, 846.67, 15.33, 13.33]},
+        {"label": "后退一帧", "physical": [1092, 1272, 17, 14], "rect100": [728, 848, 11.33, 9.33]},
+        {"label": "播放-停止切换", "physical": [1140, 1272, 14, 14], "rect100": [760, 848, 9.33, 9.33]},
+        {"label": "前进一帧", "physical": [1186, 1272, 17, 14], "rect100": [790.67, 848, 11.33, 9.33]},
+        {"label": "转到出点", "physical": [1233, 1269, 21, 20], "rect100": [822, 846, 14, 13.33]},
+        {"label": "提升", "physical": [1300, 1270, 29, 18], "rect100": [866.67, 846.67, 19.33, 12]},
+        {"label": "提取", "physical": [1348, 1270, 29, 18], "rect100": [898.67, 846.67, 19.33, 12]},
+        {"label": "导出帧", "physical": [1401, 1270, 21, 17], "rect100": [934, 846.67, 14, 11.33]},
+        {"label": "比较视图", "physical": [1444, 1268, 29, 23], "rect100": [962.67, 845.33, 19.33, 15.33]},
+        {"label": "切换代理", "physical": [1498, 1270, 19, 19], "rect100": [998.67, 846.67, 12.67, 12.67]},
+        {"label": "按钮编辑器", "physical": [2225, 1271, 17, 17], "rect100": [1483.33, 847.33, 11.33, 11.33]}
+      ]
     },
     {
       "id": "PR-PROGRAM-MONITOR-104",
@@ -307,7 +364,25 @@
           "#676767",
           "#303030"
         ]
-      }
+      },
+      "controls": [
+        {"label": "当前时码", "physical": [44, 643, 114, 15], "rect100": [29.33, 428.67, 76, 10]},
+        {"label": "缩放选择", "physical": [194, 632, 143, 36], "rect100": [129.33, 421.33, 95.33, 24]},
+        {"label": "分辨率可见区域", "physical": [353, 632, 124, 36], "rect100": [235.33, 421.33, 82.67, 24]},
+        {"label": "时间尺", "physical": [33, 684, 428, 21], "rect100": [22, 456, 285.33, 14]},
+        {"label": "缩放条", "physical": [33, 726, 428, 20], "rect100": [22, 484, 285.33, 13.33]},
+        {"label": "左圆环", "physical": [33, 727, 18, 19], "rect100": [22, 484.67, 12, 12.67]},
+        {"label": "右圆环", "physical": [442, 727, 19, 19], "rect100": [294.67, 484.67, 12.67, 12.67]},
+        {"label": "切换到直接操控", "physical": [40, 764, 22, 18], "rect100": [26.67, 509.33, 14.67, 12]},
+        {"label": "选择直接操控", "physical": [80, 769, 14, 9], "rect100": [53.33, 512.67, 9.33, 6]},
+        {"label": "转到入点", "physical": [140, 763, 23, 20], "rect100": [93.33, 508.67, 15.33, 13.33]},
+        {"label": "后退一帧", "physical": [191, 766, 17, 13], "rect100": [127.33, 510.67, 11.33, 8.67]},
+        {"label": "播放-停止切换", "physical": [239, 766, 14, 13], "rect100": [159.33, 510.67, 9.33, 8.67]},
+        {"label": "前进一帧", "physical": [285, 766, 17, 14], "rect100": [190, 510.67, 11.33, 9.33]},
+        {"label": "转到出点", "physical": [332, 763, 21, 19], "rect100": [221.33, 508.67, 14, 12.67]},
+        {"label": "溢出", "physical": [395, 767, 15, 12], "rect100": [263.33, 511.33, 10, 8]},
+        {"label": "按钮编辑器", "physical": [424, 764, 17, 17], "rect100": [282.67, 509.33, 11.33, 11.33]}
+      ]
     },
     {
       "id": "PR-PROGRAM-MONITOR-105",
@@ -673,7 +748,15 @@
           "#8B8B8B",
           "#424242"
         ]
-      }
+      },
+      "controls": [
+        {"label": "标题", "physical": [16, 18, 88, 17], "rect100": [10.67, 12, 58.67, 11.33]},
+        {"label": "分隔线", "physical": [2, 323, 719, 2], "rect100": [1.33, 215.33, 479.33, 1.33]},
+        {"label": "重置布局", "physical": [15, 342, 110, 36], "rect100": [10, 228, 73.33, 24]},
+        {"label": "确定", "physical": [534, 342, 80, 36], "rect100": [356, 228, 53.33, 24]},
+        {"label": "取消", "physical": [628, 342, 80, 36], "rect100": [418.67, 228, 53.33, 24]}
+      ],
+      "boundsNotes": "按 RGB 最大分量大于 88 量图形的可见范围，不包含周围留白。图形框列写 x、y、宽、高，单位为 100% 像素。按钮的完整点击范围没量。第一行第 1 列和第 2 列的图形各宽 5〔3.33〕像素。第三行第 6 列的多机位录制圆点中心为 #EE4331。第四行第 9 列和第五行前 8 列为空白。空格框单独在第五行最右。确定与取消外框间距 14〔9.33〕，取消右边和窗口右边之间余 15〔10〕。重置布局的底色为 #0E0E0E。"
     },
     {
       "id": "PR-PROGRAM-MONITOR-201",
@@ -694,7 +777,9 @@
       "defaultPosition": 5,
       "files": [
         "program-monitor-button-editor-tips.png"
-      ]
+      ],
+      "inkPhysical": [49, 67, 5, 20],
+      "ink100": [32.67, 44.67, 3.33, 13.33]
     },
     {
       "id": "PR-PROGRAM-MONITOR-202",
@@ -713,7 +798,9 @@
       "column": 2,
       "defaultVisible": true,
       "defaultPosition": 6,
-      "files": []
+      "files": [],
+      "inkPhysical": [123, 67, 5, 20],
+      "ink100": [82, 44.67, 3.33, 13.33]
     },
     {
       "id": "PR-PROGRAM-MONITOR-203",
@@ -732,7 +819,9 @@
       "column": 3,
       "defaultVisible": false,
       "defaultPosition": null,
-      "files": []
+      "files": [],
+      "inkPhysical": [195, 67, 15, 20],
+      "ink100": [130, 44.67, 10, 13.33]
     },
     {
       "id": "PR-PROGRAM-MONITOR-204",
@@ -751,7 +840,9 @@
       "column": 4,
       "defaultVisible": false,
       "defaultPosition": null,
-      "files": []
+      "files": [],
+      "inkPhysical": [279, 67, 15, 20],
+      "ink100": [186, 44.67, 10, 13.33]
     },
     {
       "id": "PR-PROGRAM-MONITOR-205",
@@ -770,7 +861,9 @@
       "column": 5,
       "defaultVisible": true,
       "defaultPosition": 7,
-      "files": []
+      "files": [],
+      "inkPhysical": [352, 67, 22, 20],
+      "ink100": [234.67, 44.67, 14.67, 13.33]
     },
     {
       "id": "PR-PROGRAM-MONITOR-206",
@@ -789,7 +882,9 @@
       "column": 6,
       "defaultVisible": true,
       "defaultPosition": 11,
-      "files": []
+      "files": [],
+      "inkPhysical": [429, 67, 20, 20],
+      "ink100": [286, 44.67, 13.33, 13.33]
     },
     {
       "id": "PR-PROGRAM-MONITOR-207",
@@ -807,7 +902,9 @@
       "column": 7,
       "defaultVisible": false,
       "defaultPosition": null,
-      "files": []
+      "files": [],
+      "inkPhysical": [507, 67, 21, 20],
+      "ink100": [338, 44.67, 14, 13.33]
     },
     {
       "id": "PR-PROGRAM-MONITOR-208",
@@ -825,7 +922,9 @@
       "column": 8,
       "defaultVisible": false,
       "defaultPosition": null,
-      "files": []
+      "files": [],
+      "inkPhysical": [585, 67, 21, 20],
+      "ink100": [390, 44.67, 14, 13.33]
     },
     {
       "id": "PR-PROGRAM-MONITOR-209",
@@ -843,7 +942,9 @@
       "column": 9,
       "defaultVisible": false,
       "defaultPosition": null,
-      "files": []
+      "files": [],
+      "inkPhysical": [661, 67, 25, 20],
+      "ink100": [440.67, 44.67, 16.67, 13.33]
     },
     {
       "id": "PR-PROGRAM-MONITOR-210",
@@ -862,7 +963,9 @@
       "column": 1,
       "defaultVisible": true,
       "defaultPosition": 4,
-      "files": []
+      "files": [],
+      "inkPhysical": [42, 124, 14, 15],
+      "ink100": [28, 82.67, 9.33, 10]
     },
     {
       "id": "PR-PROGRAM-MONITOR-211",
@@ -881,7 +984,9 @@
       "column": 2,
       "defaultVisible": false,
       "defaultPosition": null,
-      "files": []
+      "files": [],
+      "inkPhysical": [114, 124, 27, 14],
+      "ink100": [76, 82.67, 18, 9.33]
     },
     {
       "id": "PR-PROGRAM-MONITOR-212",
@@ -900,7 +1005,9 @@
       "column": 3,
       "defaultVisible": false,
       "defaultPosition": null,
-      "files": []
+      "files": [],
+      "inkPhysical": [192, 124, 27, 14],
+      "ink100": [128, 82.67, 18, 9.33]
     },
     {
       "id": "PR-PROGRAM-MONITOR-213",
@@ -918,7 +1025,9 @@
       "column": 4,
       "defaultVisible": true,
       "defaultPosition": 8,
-      "files": []
+      "files": [],
+      "inkPhysical": [276, 124, 17, 14],
+      "ink100": [184, 82.67, 11.33, 9.33]
     },
     {
       "id": "PR-PROGRAM-MONITOR-214",
@@ -936,7 +1045,9 @@
       "column": 5,
       "defaultVisible": true,
       "defaultPosition": 10,
-      "files": []
+      "files": [],
+      "inkPhysical": [352, 124, 17, 14],
+      "ink100": [234.67, 82.67, 11.33, 9.33]
     },
     {
       "id": "PR-PROGRAM-MONITOR-215",
@@ -954,7 +1065,9 @@
       "column": 6,
       "defaultVisible": true,
       "defaultPosition": 9,
-      "files": []
+      "files": [],
+      "inkPhysical": [432, 124, 14, 14],
+      "ink100": [288, 82.67, 9.33, 9.33]
     },
     {
       "id": "PR-PROGRAM-MONITOR-216",
@@ -972,7 +1085,9 @@
       "column": 7,
       "defaultVisible": false,
       "defaultPosition": null,
-      "files": []
+      "files": [],
+      "inkPhysical": [504, 120, 25, 19],
+      "ink100": [336, 80, 16.67, 12.67]
     },
     {
       "id": "PR-PROGRAM-MONITOR-217",
@@ -990,7 +1105,9 @@
       "column": 8,
       "defaultVisible": false,
       "defaultPosition": null,
-      "files": []
+      "files": [],
+      "inkPhysical": [583, 121, 23, 20],
+      "ink100": [388.67, 80.67, 15.33, 13.33]
     },
     {
       "id": "PR-PROGRAM-MONITOR-218",
@@ -1009,7 +1126,9 @@
       "column": 9,
       "defaultVisible": false,
       "defaultPosition": null,
-      "files": []
+      "files": [],
+      "inkPhysical": [658, 121, 29, 19],
+      "ink100": [438.67, 80.67, 19.33, 12.67]
     },
     {
       "id": "PR-PROGRAM-MONITOR-219",
@@ -1028,7 +1147,9 @@
       "column": 1,
       "defaultVisible": false,
       "defaultPosition": null,
-      "files": []
+      "files": [],
+      "inkPhysical": [34, 175, 29, 19],
+      "ink100": [22.67, 116.67, 19.33, 12.67]
     },
     {
       "id": "PR-PROGRAM-MONITOR-220",
@@ -1047,7 +1168,9 @@
       "column": 2,
       "defaultVisible": true,
       "defaultPosition": 12,
-      "files": []
+      "files": [],
+      "inkPhysical": [112, 175, 29, 19],
+      "ink100": [74.67, 116.67, 19.33, 12.67]
     },
     {
       "id": "PR-PROGRAM-MONITOR-221",
@@ -1066,7 +1189,9 @@
       "column": 3,
       "defaultVisible": true,
       "defaultPosition": 13,
-      "files": []
+      "files": [],
+      "inkPhysical": [190, 175, 29, 19],
+      "ink100": [126.67, 116.67, 19.33, 12.67]
     },
     {
       "id": "PR-PROGRAM-MONITOR-222",
@@ -1084,7 +1209,9 @@
       "column": 4,
       "defaultVisible": false,
       "defaultPosition": null,
-      "files": []
+      "files": [],
+      "inkPhysical": [270, 175, 27, 22],
+      "ink100": [180, 116.67, 18, 14.67]
     },
     {
       "id": "PR-PROGRAM-MONITOR-223",
@@ -1102,7 +1229,9 @@
       "column": 5,
       "defaultVisible": true,
       "defaultPosition": 14,
-      "files": []
+      "files": [],
+      "inkPhysical": [351, 177, 21, 17],
+      "ink100": [234, 118, 14, 11.33]
     },
     {
       "id": "PR-PROGRAM-MONITOR-224",
@@ -1120,7 +1249,9 @@
       "column": 6,
       "defaultVisible": false,
       "defaultPosition": null,
-      "files": []
+      "files": [],
+      "inkPhysical": [432, 178, 15, 16],
+      "ink100": [288, 118.67, 10, 10.67]
     },
     {
       "id": "PR-PROGRAM-MONITOR-225",
@@ -1138,7 +1269,9 @@
       "column": 7,
       "defaultVisible": false,
       "defaultPosition": null,
-      "files": []
+      "files": [],
+      "inkPhysical": [504, 179, 27, 14],
+      "ink100": [336, 119.33, 18, 9.33]
     },
     {
       "id": "PR-PROGRAM-MONITOR-226",
@@ -1156,7 +1289,9 @@
       "column": 8,
       "defaultVisible": false,
       "defaultPosition": null,
-      "files": []
+      "files": [],
+      "inkPhysical": [585, 181, 21, 14],
+      "ink100": [390, 120.67, 14, 9.33]
     },
     {
       "id": "PR-PROGRAM-MONITOR-227",
@@ -1174,7 +1309,9 @@
       "column": 9,
       "defaultVisible": true,
       "defaultPosition": 16,
-      "files": []
+      "files": [],
+      "inkPhysical": [664, 177, 19, 18],
+      "ink100": [442.67, 118, 12.67, 12]
     },
     {
       "id": "PR-PROGRAM-MONITOR-228",
@@ -1192,7 +1329,9 @@
       "column": 1,
       "defaultVisible": false,
       "defaultPosition": null,
-      "files": []
+      "files": [],
+      "inkPhysical": [42, 232, 15, 18],
+      "ink100": [28, 154.67, 10, 12]
     },
     {
       "id": "PR-PROGRAM-MONITOR-229",
@@ -1211,7 +1350,9 @@
       "column": 2,
       "defaultVisible": false,
       "defaultPosition": null,
-      "files": []
+      "files": [],
+      "inkPhysical": [117, 229, 21, 22],
+      "ink100": [78, 152.67, 14, 14.67]
     },
     {
       "id": "PR-PROGRAM-MONITOR-230",
@@ -1230,7 +1371,9 @@
       "column": 3,
       "defaultVisible": false,
       "defaultPosition": null,
-      "files": []
+      "files": [],
+      "inkPhysical": [195, 230, 21, 20],
+      "ink100": [130, 153.33, 14, 13.33]
     },
     {
       "id": "PR-PROGRAM-MONITOR-231",
@@ -1249,7 +1392,9 @@
       "column": 4,
       "defaultVisible": false,
       "defaultPosition": null,
-      "files": []
+      "files": [],
+      "inkPhysical": [270, 229, 27, 22],
+      "ink100": [180, 152.67, 18, 14.67]
     },
     {
       "id": "PR-PROGRAM-MONITOR-232",
@@ -1267,7 +1412,9 @@
       "column": 5,
       "defaultVisible": true,
       "defaultPosition": 15,
-      "files": []
+      "files": [],
+      "inkPhysical": [346, 228, 29, 23],
+      "ink100": [230.67, 152, 19.33, 15.33]
     },
     {
       "id": "PR-PROGRAM-MONITOR-233",
@@ -1285,7 +1432,9 @@
       "column": 6,
       "defaultVisible": false,
       "defaultPosition": null,
-      "files": []
+      "files": [],
+      "inkPhysical": [423, 228, 32, 22],
+      "ink100": [282, 152, 21.33, 14.67]
     },
     {
       "id": "PR-PROGRAM-MONITOR-234",
@@ -1303,7 +1452,9 @@
       "column": 7,
       "defaultVisible": false,
       "defaultPosition": null,
-      "files": []
+      "files": [],
+      "inkPhysical": [506, 229, 23, 22],
+      "ink100": [337.33, 152.67, 15.33, 14.67]
     },
     {
       "id": "PR-PROGRAM-MONITOR-235",
@@ -1321,7 +1472,9 @@
       "column": 8,
       "defaultVisible": true,
       "defaultPosition": 3,
-      "files": []
+      "files": [],
+      "inkPhysical": [585, 229, 22, 23],
+      "ink100": [390, 152.67, 14.67, 15.33]
     },
     {
       "id": "PR-PROGRAM-MONITOR-236",
@@ -1339,7 +1492,9 @@
       "column": 9,
       "defaultVisible": true,
       "defaultPosition": null,
-      "files": []
+      "files": [],
+      "inkPhysical": [666, 276, 15, 37],
+      "ink100": [444, 184, 10, 24.67]
     },
     {
       "id": "PR-PROGRAM-MONITOR-300",

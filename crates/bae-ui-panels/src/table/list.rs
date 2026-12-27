@@ -39,6 +39,8 @@ pub enum Cell {
     Icon(Icon),
     /// A switch: the column's icon while it is on (an eye, a lock), a check without one.
     On(bool),
+    /// A switch that is on for some of what the row is about: a dash.
+    Partly,
 }
 
 impl From<&str> for Cell {
@@ -227,9 +229,13 @@ impl Draw<'_, '_> {
                     said.push(text.as_str());
                 }
                 Cell::Icon(icon) => icons::paint(&p, middle, *icon, ink),
-                Cell::On(on) => {
+                Cell::On(_) | Cell::Partly => {
+                    let on = &(*cell != Cell::On(false));
                     let column = &part.parts[n];
-                    if *on {
+                    if *cell == Cell::Partly {
+                        let dash = Rect::from_center_size(middle.center(), vec2(8.0, 1.5));
+                        p.rect_filled(dash, 0.0, ink);
+                    } else if *on {
                         match &column.icon {
                             Some(icon) => icon.paint(&p, middle, ink),
                             None => icons::paint(&p, middle, Icon::Checkmark, ink),
