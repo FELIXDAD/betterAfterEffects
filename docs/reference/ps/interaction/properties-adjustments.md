@@ -2197,3 +2197,291 @@ Photoshop 27.3.1 · Windows 11 专业版 26200 · 简体中文 · 2026-12-27。�
 | 复位 | [162.67, 347.33, 12.67, 12.0] |
 | 可见性 | [192.67, 349.33, 12.0, 8.0] |
 | 删除 | [221.33, 347.33, 12.0, 12.0] |
+
+## 初始显示与英文对照
+
+下拉框列出普通宽度下显示的内容。✓ 表示选中，□ 表示未选中。横线表示本页没有记录。英文是对照译名。下方颜色查找的三项是载入提示，未载入配置。最窄宽度下，设备链接一项在“配置”后省略“文件”，摘要一项仍完整。下拉框内容和箭头的可见边界以 #292929 为底，按任一通道相差至少 10 级量取，详见 JSON。颗粒的数量为 0，大小与粗糙度禁用，框内为空。
+
+| 调整 | 英文 | 下拉框 | 选择状态 |
+| --- | --- | --- | --- |
+| 颜色和自然饱和度 | Color and Vibrance | 白平衡 → 默认值 / Default | 使用旧版 □ |
+| 清晰度和去除薄雾 | Clarity and Dehaze | — | — |
+| 颗粒 | Grain | — | — |
+| 亮度/对比度 | Brightness/Contrast | — | 使用旧版 □ |
+| 色阶 | Levels | 预设 → 默认值 / Default、通道 → RGB / RGB | — |
+| 曲线 | Curves | 预设 → 默认值 / Default、通道 → RGB / RGB | — |
+| 曝光度 | Exposure | 预设 → 默认值 / Default | — |
+| 色相/饱和度 | Hue/Saturation | 预设 → 默认值 / Default | 着色 □ |
+| 色彩平衡 | Color Balance | 色调 → 中间调 / Midtones | 保留明度 ✓ |
+| 黑白 | Black & White | 预设 → 默认值 / Default | 色调 □ |
+| 照片滤镜 | Photo Filter | 滤镜 → Warming Filter (85) / Warming Filter (85) | 颜色 □、滤镜 ✓、保留明度 ✓ |
+| 通道混合器 | Channel Mixer | 预设 → 默认值 / Default、输出通道 → 红 / Red | 单色 □ |
+| 颜色查找 | Color Lookup | 3DLUT → 载入 3D LUT… / Load 3D LUT…、摘要 → 载入摘要配置文件… / Load Abstract Profile…、设备链接 → 载入设备链接配置文件… / Load Device Link Profile… | 仿色 ✓、设备链接 □、摘要 □、3DLUT 文件 ✓ |
+| 可选颜色 | Selective Color | 预设 → 默认值 / Default、颜色 → 红色 / Reds | 绝对 □、相对 ✓ |
+| 反相 | Invert | — | — |
+| 色调分离 | Posterize | — | — |
+| 阈值 | Threshold | — | — |
+| 渐变映射 | Gradient Map | 方法 → 平滑 / Smooth | 仿色 □、反向 □ |
+
+### 控件和标记
+
+| 面板标记或控件 | 英文对照 |
+| --- | --- |
+| 色温 | Temperature |
+| 色调 | Tint |
+| 自然饱和度 | Vibrance |
+| 饱和度 | Saturation |
+| 调整图标 | Adjustment Icon |
+| 蒙版图标 | Mask Icon |
+| 吸管 | Eyedropper |
+| 使用旧版 | Use Legacy |
+| 白平衡内容 | White Balance Value |
+| 白平衡下拉箭头 | White Balance Arrow |
+| 剪贴 | Clip to Layer |
+| 比较 | Compare |
+| 复位 | Reset |
+| 可见性 | Visibility |
+| 删除 | Delete |
+| 白平衡 | White Balance |
+| 清晰度 | Clarity |
+| 去除薄雾 | Dehaze |
+| 数量 | Amount |
+| 大小 | Size |
+| 粗糙度 | Roughness |
+| 亮度 | Brightness |
+| 对比度 | Contrast |
+| 自动 | Auto |
+| 输入黑场 | Input Black Point |
+| 输入中间调 | Input Midtone |
+| 输入白场 | Input White Point |
+| 输出黑场 | Output Black Point |
+| 输出白场 | Output White Point |
+| 直方图和手柄 | Histogram and Handles |
+| 输出渐变和手柄 | Output Gradient and Handles |
+| 黑吸管 | Black Point Eyedropper |
+| 灰吸管 | Gray Point Eyedropper |
+| 白吸管 | White Point Eyedropper |
+| 通道内容 | Channel Value |
+| 通道下拉箭头 | Channel Arrow |
+| 预设内容 | Preset Value |
+| 预设下拉箭头 | Preset Arrow |
+| 输出色阶 | Output Levels |
+| 通道 | Channel |
+| 预设 | Preset |
+| 目标调整 | Targeted Adjustment |
+| 曲线图和手柄 | Curve Graph and Handles |
+| 铅笔 | Pencil |
+| 平滑 | Smooth |
+| 输出 | Output |
+| 输入 | Input |
+| 位移 | Offset |
+| 灰度系数校正 | Gamma Correction |
+| 色相 | Hue |
+| 明度 | Lightness |
+| 着色 | Colorize |
+| 选择颜色范围 | Select Color Range |
+| 红色圆点 | Red Circle |
+| 黄色圆点 | Yellow Circle |
+| 绿色圆点 | Green Circle |
+| 青色圆点 | Cyan Circle |
+| 蓝色圆点 | Blue Circle |
+| 洋红圆点 | Magenta Circle |
+| 青红 | Cyan–Red |
+| 洋红绿 | Magenta–Green |
+| 黄蓝 | Yellow–Blue |
+| 保留明度 | Preserve Luminosity |
+| 色调内容 | Tone Value |
+| 色调下拉箭头 | Tone Arrow |
+| 蓝色 | Blue |
+| 黄色 | Yellow |
+| 绿色 | Green |
+| 洋红 | Magenta |
+| 红色 | Red |
+| 青色 | Cyan |
+| 色调 | Tone |
+| 色块 | Color Swatch |
+| 密度 | Density |
+| 滤镜内容 | Filter Value |
+| 滤镜下拉箭头 | Filter Arrow |
+| 颜色 | Color |
+| 滤镜 | Filter |
+| 常数 | Constant |
+| 单色 | Monochrome |
+| 输出通道内容 | Output Channel Value |
+| 输出通道下拉箭头 | Output Channel Arrow |
+| 总计 | Total |
+| 输出通道 | Output Channel |
+| 仿色 | Dither |
+| 设备链接内容 | Device Link Value |
+| 设备链接下拉箭头 | Device Link Arrow |
+| 摘要内容 | Abstract Value |
+| 摘要下拉箭头 | Abstract Arrow |
+| 3DLUT内容 | 3D LUT Value |
+| 3DLUT下拉箭头 | 3D LUT Arrow |
+| 设备链接 | Device Link |
+| 摘要 | Abstract |
+| 3DLUT | 3D LUT |
+| 3DLUT 文件 | 3D LUT File |
+| 黑色 | Black |
+| 颜色内容 | Colors Value |
+| 颜色下拉箭头 | Colors Arrow |
+| 绝对 | Absolute |
+| 相对 | Relative |
+| 颜色 | Colors |
+| 无参数提示 | No Parameters |
+| 阈值色阶 | Threshold Level |
+| 渐变条和下拉 | Gradient and Dropdown |
+| 反向 | Reverse |
+| 方法内容 | Method Value |
+| 方法下拉箭头 | Method Arrow |
+| 方法 | Method |
+
+## 18 个属性菜单的可见边界
+
+共 100 项命令，其中 22 项灰显，另有 43 条分隔线。没有勾选。编号取 PS-PROPADJ 的后三位。坐标相对各自菜单截图的左上角，单位为 100% px。以 #F0F0F0 为底，去除外边框，按任一通道相差至少 10 级量文字和分隔线。文字最深灰阶可用时为 #000000，灰显时为 #6D6D6D。分隔线为 #C0C0C0，厚 0.67 或 1.33 px。命令的整行点击范围没看清。JSON 的 menuItems 和 ink 同序。
+
+| 编号 | 调整 | 菜单项 | 英文对照 | 状态 | 左、上、宽、高 |
+| --- | --- | --- | --- | --- | --- |
+| 002 | 颜色和自然饱和度 | 自动选择参数 | Auto-Select Parameter | 可用 | 20.0, 6.0, 71.33, 12.0 |
+| 002 | 颜色和自然饱和度 | 分隔线 | Separator | — | 2.0, 26.0, 151.33, 1.33 |
+| 002 | 颜色和自然饱和度 | 重置颜色和自然饱和度 | Reset Color and Vibrance | 可用 | 19.33, 33.33, 120.0, 12.0 |
+| 002 | 颜色和自然饱和度 | 分隔线 | Separator | — | 2.0, 54.0, 151.33, 1.33 |
+| 002 | 颜色和自然饱和度 | 关闭 | Close | 可用 | 19.33, 62.0, 24.0, 11.33 |
+| 002 | 颜色和自然饱和度 | 关闭选项卡组 | Close Tab Group | 可用 | 19.33, 83.33, 72.67, 11.33 |
+| 006 | 清晰度和去除薄雾 | 自动选择参数 | Auto-Select Parameter | 可用 | 20.0, 6.0, 71.33, 12.0 |
+| 006 | 清晰度和去除薄雾 | 分隔线 | Separator | — | 2.0, 26.0, 171.33, 1.33 |
+| 006 | 清晰度和去除薄雾 | 重置清晰度和去除薄雾 | Reset Clarity and Dehaze | 灰 | 19.33, 34.0, 136.67, 11.33 |
+| 006 | 清晰度和去除薄雾 | 分隔线 | Separator | — | 2.0, 54.0, 171.33, 1.33 |
+| 006 | 清晰度和去除薄雾 | 关闭 | Close | 可用 | 19.33, 62.0, 24.0, 11.33 |
+| 006 | 清晰度和去除薄雾 | 关闭选项卡组 | Close Tab Group | 可用 | 19.33, 83.33, 72.67, 11.33 |
+| 010 | 颗粒 | 自动选择参数 | Auto-Select Parameter | 可用 | 20.0, 6.0, 71.33, 12.0 |
+| 010 | 颗粒 | 分隔线 | Separator | — | 2.0, 26.0, 103.33, 1.33 |
+| 010 | 颗粒 | 重置颗粒 | Reset Grain | 灰 | 19.33, 34.0, 48.0, 11.33 |
+| 010 | 颗粒 | 分隔线 | Separator | — | 2.0, 54.0, 103.33, 1.33 |
+| 010 | 颗粒 | 关闭 | Close | 可用 | 19.33, 62.0, 24.0, 11.33 |
+| 010 | 颗粒 | 关闭选项卡组 | Close Tab Group | 可用 | 19.33, 83.33, 72.67, 11.33 |
+| 014 | 亮度/对比度 | 自动选择参数 | Auto-Select Parameter | 可用 | 20.0, 6.0, 71.33, 12.0 |
+| 014 | 亮度/对比度 | 分隔线 | Separator | — | 2.0, 26.0, 120.0, 1.33 |
+| 014 | 亮度/对比度 | 复位亮度/对比度 | Reset Brightness/Contrast | 灰 | 19.33, 34.0, 88.67, 11.33 |
+| 014 | 亮度/对比度 | 分隔线 | Separator | — | 2.0, 54.0, 120.0, 1.33 |
+| 014 | 亮度/对比度 | 关闭 | Close | 可用 | 19.33, 62.0, 24.0, 11.33 |
+| 014 | 亮度/对比度 | 关闭选项卡组 | Close Tab Group | 可用 | 19.33, 83.33, 72.67, 11.33 |
+| 018 | 色阶 | 自动选择参数 | Auto-Select Parameter | 可用 | 20.0, 6.0, 71.33, 12.0 |
+| 018 | 色阶 | 分隔线 | Separator | — | 2.0, 26.0, 127.33, 1.33 |
+| 018 | 色阶 | 存储色阶预设… | Save Levels Preset… | 可用 | 19.33, 33.33, 78.67, 12.0 |
+| 018 | 色阶 | 载入色阶预设… | Load Levels Preset… | 可用 | 19.33, 54.67, 78.67, 12.0 |
+| 018 | 色阶 | 删除当前预设 | Delete Current Preset | 灰 | 18.67, 76.0, 72.67, 11.33 |
+| 018 | 色阶 | 分隔线 | Separator | — | 2.0, 95.33, 127.33, 0.67 |
+| 018 | 色阶 | 自动选项… | Auto Options… | 可用 | 20.0, 104.0, 54.0, 11.33 |
+| 018 | 色阶 | 显示黑白场的修剪 | Show Clipping for Black/White Points | 可用 | 19.33, 124.0, 96.0, 11.33 |
+| 018 | 色阶 | 分隔线 | Separator | — | 2.0, 144.0, 127.33, 1.33 |
+| 018 | 色阶 | 复位色阶 | Reset Levels | 灰 | 19.33, 151.33, 48.0, 12.0 |
+| 018 | 色阶 | 分隔线 | Separator | — | 2.0, 172.0, 127.33, 1.33 |
+| 018 | 色阶 | 关闭 | Close | 可用 | 19.33, 180.0, 24.0, 11.33 |
+| 018 | 色阶 | 关闭选项卡组 | Close Tab Group | 可用 | 19.33, 201.33, 72.67, 11.33 |
+| 022 | 曲线 | 自动选择参数 | Auto-Select Parameter | 可用 | 20.0, 6.0, 71.33, 12.0 |
+| 022 | 曲线 | 自动选择目标调整工具 | Auto-Select Targeted Adjustment Tool | 可用 | 20.0, 27.33, 119.33, 11.33 |
+| 022 | 曲线 | 分隔线 | Separator | — | 2.0, 46.0, 151.33, 1.33 |
+| 022 | 曲线 | 存储曲线预设… | Save Curves Preset… | 可用 | 19.33, 55.33, 78.67, 11.33 |
+| 022 | 曲线 | 载入曲线预设… | Load Curves Preset… | 可用 | 19.33, 76.0, 78.67, 11.33 |
+| 022 | 曲线 | 删除当前预设 | Delete Current Preset | 灰 | 18.67, 96.0, 72.67, 11.33 |
+| 022 | 曲线 | 分隔线 | Separator | — | 2.0, 116.0, 151.33, 1.33 |
+| 022 | 曲线 | 曲线显示选项… | Curves Display Options… | 可用 | 20.0, 124.0, 78.0, 11.33 |
+| 022 | 曲线 | 显示黑白场的修剪 | Show Clipping for Black/White Points | 可用 | 19.33, 145.33, 96.0, 11.33 |
+| 022 | 曲线 | 自动选项… | Auto Options… | 可用 | 20.0, 166.0, 54.0, 11.33 |
+| 022 | 曲线 | 分隔线 | Separator | — | 2.0, 185.33, 151.33, 0.67 |
+| 022 | 曲线 | 复位曲线 | Reset Curves | 灰 | 19.33, 194.0, 48.67, 11.33 |
+| 022 | 曲线 | 分隔线 | Separator | — | 2.0, 213.33, 151.33, 0.67 |
+| 022 | 曲线 | 关闭 | Close | 可用 | 19.33, 222.0, 24.0, 11.33 |
+| 022 | 曲线 | 关闭选项卡组 | Close Tab Group | 可用 | 19.33, 242.0, 72.67, 11.33 |
+| 026 | 曝光度 | 自动选择参数 | Auto-Select Parameter | 可用 | 20.0, 6.0, 71.33, 12.0 |
+| 026 | 曝光度 | 分隔线 | Separator | — | 2.0, 26.0, 124.0, 1.33 |
+| 026 | 曝光度 | 存储曝光度预设… | Save Exposure Preset… | 可用 | 19.33, 34.0, 90.67, 11.33 |
+| 026 | 曝光度 | 载入曝光度预设… | Load Exposure Preset… | 可用 | 19.33, 55.33, 90.67, 11.33 |
+| 026 | 曝光度 | 删除当前预设 | Delete Current Preset | 灰 | 18.67, 76.0, 72.67, 11.33 |
+| 026 | 曝光度 | 分隔线 | Separator | — | 2.0, 95.33, 124.0, 0.67 |
+| 026 | 曝光度 | 复位曝光度 | Reset Exposure | 灰 | 19.33, 104.0, 60.0, 11.33 |
+| 026 | 曝光度 | 分隔线 | Separator | — | 2.0, 123.33, 124.0, 0.67 |
+| 026 | 曝光度 | 关闭 | Close | 可用 | 19.33, 132.0, 24.0, 11.33 |
+| 026 | 曝光度 | 关闭选项卡组 | Close Tab Group | 可用 | 19.33, 152.0, 72.67, 11.33 |
+| 030 | 色相/饱和度 | 自动选择参数 | Auto-Select Parameter | 可用 | 20.0, 6.0, 71.33, 12.0 |
+| 030 | 色相/饱和度 | 自动选择目标调整工具 | Auto-Select Targeted Adjustment Tool | 可用 | 20.0, 27.33, 119.33, 11.33 |
+| 030 | 色相/饱和度 | 分隔线 | Separator | — | 2.0, 46.0, 153.33, 1.33 |
+| 030 | 色相/饱和度 | 存储色相/饱和度预设… | Save Hue/Saturation Preset… | 可用 | 19.33, 54.67, 119.33, 12.0 |
+| 030 | 色相/饱和度 | 载入色相/饱和度预设… | Load Hue/Saturation Preset… | 可用 | 19.33, 75.33, 119.33, 12.0 |
+| 030 | 色相/饱和度 | 删除当前预设 | Delete Current Preset | 灰 | 18.67, 96.0, 72.67, 11.33 |
+| 030 | 色相/饱和度 | 分隔线 | Separator | — | 2.0, 116.0, 153.33, 1.33 |
+| 030 | 色相/饱和度 | 刷新突出的色彩 | Refresh Prominent Colors | 可用 | 19.33, 123.33, 84.0, 12.0 |
+| 030 | 色相/饱和度 | 复位色相/饱和度 | Reset Hue/Saturation | 灰 | 19.33, 144.67, 88.67, 12.0 |
+| 030 | 色相/饱和度 | 分隔线 | Separator | — | 2.0, 164.0, 153.33, 1.33 |
+| 030 | 色相/饱和度 | 关闭 | Close | 可用 | 19.33, 173.33, 24.0, 11.33 |
+| 030 | 色相/饱和度 | 关闭选项卡组 | Close Tab Group | 可用 | 19.33, 194.0, 72.67, 11.33 |
+| 034 | 色彩平衡 | 自动选择参数 | Auto-Select Parameter | 可用 | 20.0, 6.0, 71.33, 12.0 |
+| 034 | 色彩平衡 | 分隔线 | Separator | — | 2.0, 26.0, 103.33, 1.33 |
+| 034 | 色彩平衡 | 复位色彩平衡 | Reset Color Balance | 灰 | 19.33, 33.33, 72.67, 12.0 |
+| 034 | 色彩平衡 | 分隔线 | Separator | — | 2.0, 54.0, 103.33, 1.33 |
+| 034 | 色彩平衡 | 关闭 | Close | 可用 | 19.33, 62.0, 24.0, 11.33 |
+| 034 | 色彩平衡 | 关闭选项卡组 | Close Tab Group | 可用 | 19.33, 83.33, 72.67, 11.33 |
+| 038 | 黑白 | 自动选择参数 | Auto-Select Parameter | 可用 | 20.0, 6.0, 71.33, 12.0 |
+| 038 | 黑白 | 自动选择目标调整工具 | Auto-Select Targeted Adjustment Tool | 可用 | 20.0, 27.33, 119.33, 11.33 |
+| 038 | 黑白 | 分隔线 | Separator | — | 2.0, 46.0, 151.33, 1.33 |
+| 038 | 黑白 | 存储黑白预设… | Save Black & White Preset… | 可用 | 19.33, 55.33, 78.67, 11.33 |
+| 038 | 黑白 | 载入黑白预设… | Load Black & White Preset… | 可用 | 19.33, 76.0, 78.67, 11.33 |
+| 038 | 黑白 | 删除当前预设 | Delete Current Preset | 灰 | 18.67, 96.0, 72.67, 11.33 |
+| 038 | 黑白 | 分隔线 | Separator | — | 2.0, 116.0, 151.33, 1.33 |
+| 038 | 黑白 | 复位黑白 | Reset Black & White | 灰 | 19.33, 124.0, 47.33, 11.33 |
+| 038 | 黑白 | 分隔线 | Separator | — | 2.0, 144.0, 151.33, 1.33 |
+| 038 | 黑白 | 关闭 | Close | 可用 | 19.33, 152.0, 24.0, 11.33 |
+| 038 | 黑白 | 关闭选项卡组 | Close Tab Group | 可用 | 19.33, 173.33, 72.67, 11.33 |
+| 042 | 照片滤镜 | 自动选择参数 | Auto-Select Parameter | 可用 | 20.0, 6.0, 71.33, 12.0 |
+| 042 | 照片滤镜 | 分隔线 | Separator | — | 2.0, 26.0, 103.33, 1.33 |
+| 042 | 照片滤镜 | 复位照片滤镜 | Reset Photo Filter | 灰 | 19.33, 34.0, 72.67, 11.33 |
+| 042 | 照片滤镜 | 分隔线 | Separator | — | 2.0, 54.0, 103.33, 1.33 |
+| 042 | 照片滤镜 | 关闭 | Close | 可用 | 19.33, 62.0, 24.0, 11.33 |
+| 042 | 照片滤镜 | 关闭选项卡组 | Close Tab Group | 可用 | 19.33, 83.33, 72.67, 11.33 |
+| 046 | 通道混合器 | 自动选择参数 | Auto-Select Parameter | 可用 | 20.0, 6.0, 71.33, 12.0 |
+| 046 | 通道混合器 | 分隔线 | Separator | — | 2.0, 26.0, 148.0, 1.33 |
+| 046 | 通道混合器 | 存储通道混合器预设… | Save Channel Mixer Preset… | 可用 | 19.33, 34.0, 114.67, 11.33 |
+| 046 | 通道混合器 | 载入通道混合器预设… | Load Channel Mixer Preset… | 可用 | 19.33, 55.33, 114.67, 11.33 |
+| 046 | 通道混合器 | 删除当前预设 | Delete Current Preset | 灰 | 18.67, 76.0, 72.67, 11.33 |
+| 046 | 通道混合器 | 分隔线 | Separator | — | 2.0, 95.33, 148.0, 0.67 |
+| 046 | 通道混合器 | 复位通道混合器 | Reset Channel Mixer | 灰 | 19.33, 104.0, 84.0, 11.33 |
+| 046 | 通道混合器 | 分隔线 | Separator | — | 2.0, 123.33, 148.0, 0.67 |
+| 046 | 通道混合器 | 关闭 | Close | 可用 | 19.33, 132.0, 24.0, 11.33 |
+| 046 | 通道混合器 | 关闭选项卡组 | Close Tab Group | 可用 | 19.33, 152.0, 72.67, 11.33 |
+| 050 | 颜色查找 | 自动选择参数 | Auto-Select Parameter | 可用 | 20.0, 6.0, 71.33, 12.0 |
+| 050 | 颜色查找 | 分隔线 | Separator | — | 2.0, 26.0, 103.33, 1.33 |
+| 050 | 颜色查找 | 关闭 | Close | 可用 | 19.33, 34.0, 24.0, 11.33 |
+| 050 | 颜色查找 | 关闭选项卡组 | Close Tab Group | 可用 | 19.33, 55.33, 72.67, 11.33 |
+| 054 | 可选颜色 | 自动选择参数 | Auto-Select Parameter | 可用 | 20.0, 6.0, 71.33, 12.0 |
+| 054 | 可选颜色 | 分隔线 | Separator | — | 2.0, 26.0, 136.0, 1.33 |
+| 054 | 可选颜色 | 存储可选颜色预设… | Save Selective Color Preset… | 可用 | 19.33, 33.33, 102.67, 12.0 |
+| 054 | 可选颜色 | 载入可选颜色预设… | Load Selective Color Preset… | 可用 | 19.33, 54.67, 102.67, 12.0 |
+| 054 | 可选颜色 | 删除当前预设 | Delete Current Preset | 灰 | 18.67, 76.0, 72.67, 11.33 |
+| 054 | 可选颜色 | 分隔线 | Separator | — | 2.0, 95.33, 136.0, 0.67 |
+| 054 | 可选颜色 | 复位可选颜色 | Reset Selective Color | 灰 | 19.33, 103.33, 72.0, 12.0 |
+| 054 | 可选颜色 | 分隔线 | Separator | — | 2.0, 123.33, 136.0, 0.67 |
+| 054 | 可选颜色 | 关闭 | Close | 可用 | 19.33, 132.0, 24.0, 11.33 |
+| 054 | 可选颜色 | 关闭选项卡组 | Close Tab Group | 可用 | 19.33, 152.0, 72.67, 11.33 |
+| 058 | 反相 | 自动选择参数 | Auto-Select Parameter | 可用 | 20.0, 6.0, 71.33, 12.0 |
+| 058 | 反相 | 分隔线 | Separator | — | 2.0, 26.0, 103.33, 1.33 |
+| 058 | 反相 | 关闭 | Close | 可用 | 19.33, 34.0, 24.0, 11.33 |
+| 058 | 反相 | 关闭选项卡组 | Close Tab Group | 可用 | 19.33, 55.33, 72.67, 11.33 |
+| 062 | 色调分离 | 自动选择参数 | Auto-Select Parameter | 可用 | 20.0, 6.0, 71.33, 12.0 |
+| 062 | 色调分离 | 分隔线 | Separator | — | 2.0, 26.0, 103.33, 1.33 |
+| 062 | 色调分离 | 复位色调分离 | Reset Posterize | 灰 | 19.33, 33.33, 72.0, 12.0 |
+| 062 | 色调分离 | 分隔线 | Separator | — | 2.0, 54.0, 103.33, 1.33 |
+| 062 | 色调分离 | 关闭 | Close | 可用 | 19.33, 62.0, 24.0, 11.33 |
+| 062 | 色调分离 | 关闭选项卡组 | Close Tab Group | 可用 | 19.33, 83.33, 72.67, 11.33 |
+| 066 | 阈值 | 自动选择参数 | Auto-Select Parameter | 可用 | 20.0, 6.0, 71.33, 12.0 |
+| 066 | 阈值 | 分隔线 | Separator | — | 2.0, 26.0, 103.33, 1.33 |
+| 066 | 阈值 | 复位阈值 | Reset Threshold | 灰 | 19.33, 34.0, 48.67, 11.33 |
+| 066 | 阈值 | 分隔线 | Separator | — | 2.0, 54.0, 103.33, 1.33 |
+| 066 | 阈值 | 关闭 | Close | 可用 | 19.33, 62.0, 24.0, 11.33 |
+| 066 | 阈值 | 关闭选项卡组 | Close Tab Group | 可用 | 19.33, 83.33, 72.67, 11.33 |
+| 070 | 渐变映射 | 自动选择参数 | Auto-Select Parameter | 可用 | 20.0, 6.0, 71.33, 12.0 |
+| 070 | 渐变映射 | 分隔线 | Separator | — | 2.0, 26.0, 103.33, 1.33 |
+| 070 | 渐变映射 | 复位渐变映射 | Reset Gradient Map | 灰 | 19.33, 34.0, 72.67, 11.33 |
+| 070 | 渐变映射 | 分隔线 | Separator | — | 2.0, 54.0, 103.33, 1.33 |
+| 070 | 渐变映射 | 关闭 | Close | 可用 | 19.33, 62.0, 24.0, 11.33 |
+| 070 | 渐变映射 | 关闭选项卡组 | Close Tab Group | 可用 | 19.33, 83.33, 72.67, 11.33 |

@@ -103,6 +103,18 @@ def verify(root, shots):
                 menus[view["case"]] = check_panel_menu(view, siblings, panel_shortcuts)
             if name.startswith("panel-choice-"):
                 check_dropdown(view)
+            if "menuItems" in view:
+                items = view["menuItems"]
+                if view["controls"] or len(items) != len(view["ink"]):
+                    raise ValueError(f"{name}: expected visible menu bounds only")
+                for i, (item, ink) in enumerate(zip(items, view["ink"])):
+                    if ink["index"] != i or item["kind"] not in {"Separator", "MenuItem"}:
+                        raise ValueError(f"{name}: invalid menu row {i}")
+                    if item["kind"] == "MenuItem" and not (
+                        item.get("label") and item.get("en")
+                        and type(item.get("enabled")) is bool and type(item.get("checked")) is bool
+                    ):
+                        raise ValueError(f"{name}: incomplete menu row {i}")
             raw = view["sizePx"]
             if len(raw) != 2 or any(type(v) is not int or v < 1 for v in raw):
                 raise ValueError(f"{name}: invalid physical size")
@@ -111,6 +123,10 @@ def verify(root, shots):
                 with Image.open(shots / name) as image:
                     if list(image.size) != raw:
                         raise ValueError(f"{name}: image and window sizes differ")
+                    if "menuItems" in view:
+                        from menu_ink import measure_menu_ink
+                        if measure_menu_ink(image, view["menuItems"]) != view["ink"]:
+                            raise ValueError(f"{name}: painted menu rows differ")
             if [round(v * 96 / 144, 2) for v in raw] != view["size"]:
                 raise ValueError(f"{name}: incorrect 144 DPI conversion")
             for key in ("controls", "native", "ink", "tracks", "options", "containers"):
