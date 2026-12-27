@@ -2255,6 +2255,24 @@
           "minimum": 0,
           "maximum": 100,
           "rangeCase": "PS-BLURGALLERYRANGE-037"
+        },
+        {
+          "label": "模糊类型",
+          "initialText": "基本模糊",
+          "unit": null,
+          "when": "路径模糊，杂色页展开",
+          "minimum": null,
+          "maximum": null,
+          "listCase": "PS-PATHBLUR-009"
+        },
+        {
+          "label": "杂色类型",
+          "initialText": "颗粒",
+          "unit": null,
+          "when": "路径模糊，杂色页展开",
+          "minimum": null,
+          "maximum": null,
+          "listCase": "PS-PATHBLUR-010"
         }
       ],
       "observations": [

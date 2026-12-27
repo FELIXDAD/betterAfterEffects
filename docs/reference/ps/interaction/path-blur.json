@@ -102,6 +102,42 @@
       "action": "单击初始水平路径右端的圆心，屏幕物理坐标 (1819, 1101)",
       "result": "箭头端的圆心变为 #558EF0。终点速度框原地启用并显示 51 像素，全局速度仍为 50%，锥度为 0%。",
       "screenshot": "path-blur-end.png"
+    },
+    {
+      "id": "PS-PATHBLUR-009",
+      "covers": [
+        "ps:tool/BlurGalleryTool",
+        "ps:menu/filter-2227",
+        "ps:filter/filter-2227"
+      ],
+      "start": "路径模糊，下方杂色页展开",
+      "action": "单击模糊类型 · Blur Type 的下拉箭头，屏幕物理位置 (3797, 350)，按 Esc 收起",
+      "result": "依次为基本模糊、后帘同步闪光。展开和收起后均选中基本模糊。",
+      "screenshot": "choices-path-blur-noise-1.png",
+      "filterList": {
+        "filterId": "ps:filter/filter-2227",
+        "label": "模糊类型",
+        "en": "Blur Type"
+      },
+      "index": 0
+    },
+    {
+      "id": "PS-PATHBLUR-010",
+      "covers": [
+        "ps:tool/BlurGalleryTool",
+        "ps:menu/filter-2227",
+        "ps:filter/filter-2227"
+      ],
+      "start": "路径模糊，下方杂色页展开",
+      "action": "单击杂色类型 · Noise Type 的下拉箭头，屏幕物理位置 (3768, 743)，按 Esc 收起",
+      "result": "依次为高斯分布、平均、颗粒。展开和收起后均选中颗粒。",
+      "screenshot": "choices-path-blur-noise-2.png",
+      "filterList": {
+        "filterId": "ps:filter/filter-2227",
+        "label": "杂色类型",
+        "en": "Noise Type"
+      },
+      "index": 2
     }
   ],
   "dpi": 144,
@@ -3512,6 +3548,18 @@
           "display": "100%",
           "unit": "%",
           "when": "杂色页，类型为颗粒"
+        },
+        {
+          "label": "模糊类型",
+          "display": "基本模糊",
+          "unit": null,
+          "when": "路径模糊，杂色页展开"
+        },
+        {
+          "label": "杂色类型",
+          "display": "颗粒",
+          "unit": null,
+          "when": "路径模糊，杂色页展开"
         }
       ]
     },
@@ -4171,6 +4219,161 @@
         1101
       ],
       "centerColor": "#558EF0"
+    },
+    {
+      "screenshot": "choices-path-blur-noise-1.png",
+      "sizePx": [
+        309,
+        59
+      ],
+      "size": [
+        206.0,
+        39.33
+      ],
+      "origin": [
+        2333.33,
+        242.67
+      ],
+      "case": "PS-PATHBLUR-009",
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "基本模糊",
+          "en": "Basic Blur",
+          "selected": true,
+          "rect": [
+            0.67,
+            0.67,
+            204.67,
+            17.33
+          ]
+        },
+        {
+          "kind": "ListItem",
+          "label": "后帘同步闪光",
+          "en": "Rear Sync Flash",
+          "selected": false,
+          "rect": [
+            0.67,
+            18.0,
+            204.67,
+            17.33
+          ]
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            4.67,
+            4.0,
+            47.33,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            4.67,
+            21.33,
+            72.0,
+            11.33
+          ]
+        }
+      ],
+      "font": {
+        "face": "Tahoma",
+        "lfHeight": -11,
+        "px": 7.33
+      }
+    },
+    {
+      "screenshot": "choices-path-blur-noise-2.png",
+      "sizePx": [
+        301,
+        85
+      ],
+      "size": [
+        200.67,
+        56.67
+      ],
+      "origin": [
+        2319.33,
+        504.67
+      ],
+      "case": "PS-PATHBLUR-010",
+      "controls": [
+        {
+          "kind": "ListItem",
+          "label": "高斯分布",
+          "en": "Gaussian",
+          "selected": false,
+          "rect": [
+            0.67,
+            0.67,
+            199.33,
+            17.33
+          ]
+        },
+        {
+          "kind": "ListItem",
+          "label": "平均",
+          "en": "Uniform",
+          "selected": false,
+          "rect": [
+            0.67,
+            18.0,
+            199.33,
+            17.33
+          ]
+        },
+        {
+          "kind": "ListItem",
+          "label": "颗粒",
+          "en": "Grain",
+          "selected": true,
+          "rect": [
+            0.67,
+            35.33,
+            199.33,
+            17.33
+          ]
+        }
+      ],
+      "ink": [
+        {
+          "index": 0,
+          "rect": [
+            5.33,
+            4.0,
+            46.67,
+            11.33
+          ]
+        },
+        {
+          "index": 1,
+          "rect": [
+            4.67,
+            21.33,
+            23.33,
+            11.33
+          ]
+        },
+        {
+          "index": 2,
+          "rect": [
+            4.67,
+            38.0,
+            24.0,
+            11.33
+          ]
+        }
+      ],
+      "font": {
+        "face": "Tahoma",
+        "lfHeight": -11,
+        "px": 7.33
+      }
     }
   ]
 }
