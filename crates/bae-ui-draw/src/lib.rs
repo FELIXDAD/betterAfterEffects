@@ -24,6 +24,7 @@ mod names;
 mod objects;
 mod open;
 mod paint;
+mod previews;
 mod same;
 mod save;
 mod screens;
@@ -85,6 +86,7 @@ impl AppModule for DrawUiModule {
             debug_assert!(false, "save: {error}");
         }
         app.insert_resource(screens::Screens::default());
+        app.insert_resource(previews::Previews::default());
         let exporting = export::Exporting::default();
         app.insert_resource(exporting.clone());
         let exporting = Arc::new(exporting);

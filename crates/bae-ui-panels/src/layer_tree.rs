@@ -145,6 +145,11 @@ impl LayerTree {
         self.of = None;
     }
 
+    /// The side has other rows now, although the project is as it was.
+    pub fn changed(&mut self) {
+        self.of = None;
+    }
+
     pub fn rows(&self) -> &[Row] {
         &self.rows
     }
