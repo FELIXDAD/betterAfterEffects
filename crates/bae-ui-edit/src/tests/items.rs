@@ -284,3 +284,35 @@ fn footage_is_modified() {
     finish(&mut b, &[]);
     assert!(b.said.is_empty(), "{:?}", b.said);
 }
+
+/// The window of Auto Reframe Sequence: the name follows the shape until the user writes one.
+#[test]
+fn a_sequence_in_another_shape() {
+    let mut b = Bench::new();
+    b.film(0.0, 2.0);
+    b.plain();
+    let side = dialogs::Dialogs::new(b.session.clone());
+    let window = windows::table("pr.auto_reframe");
+    let mut values = Values::new();
+    window.each(&mut |part| values.extend(part.is.clone().map(|v| (part.id, v))));
+    let text = |t: &str| Said::Text(t.to_owned());
+    let mut requests = PanelRequests::default();
+    let cx = PanelContext::new(
+        &b.id,
+        "Timeline",
+        &b.stage,
+        &b.author,
+        &b.resources,
+        &mut requests,
+    );
+    side.opens(&cx, window, &mut values);
+    assert_eq!(values["name"], text("Cut (1x1)"));
+    let ratio = window.part("ratio").unwrap();
+    values.insert("ratio", text("vertical"));
+    side.changed(&cx, window, ratio, &mut values);
+    assert_eq!(values["name"], text("Cut (9x16)"));
+    values.insert("name", text("Mine"));
+    values.insert("ratio", text("portrait"));
+    side.changed(&cx, window, ratio, &mut values);
+    assert_eq!(values["name"], text("Mine"));
+}

@@ -118,9 +118,10 @@ pub mod precompose;
 pub mod preset;
 pub mod project_settings;
 pub mod proxy;
-pub mod rendered;
 pub mod puppet;
 pub mod query;
+pub mod reframe;
+pub mod rendered;
 pub mod renumber;
 mod reparent;
 pub mod replace_source;
@@ -130,8 +131,8 @@ pub mod shape;
 pub mod shape_dash;
 pub mod shape_paint;
 pub mod shots;
-pub mod sound_parts;
 pub mod solid;
+pub mod sound_parts;
 mod source_size;
 pub mod stereo_rig;
 pub mod text;
@@ -216,6 +217,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
     let results = [
         r.register(CreateComp),
         r.register(items::DuplicateItems),
+        r.register(reframe::ReframeSequence),
         r.register(items::PasteItems),
         r.register(essential::AddProperty),
         r.register(essential::AddGroup),

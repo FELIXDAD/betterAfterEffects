@@ -25,13 +25,46 @@ use crate::loud::Loudest;
 use crate::markers;
 use crate::media;
 use crate::prefs;
-use crate::session::SharedEdit;
+use crate::session::{EditSession, SharedEdit};
 use crate::still;
 use crate::subclips;
 use crate::sync;
 use crate::timecode::{timecode, typed};
 
 pub(crate) const NEW_SEQUENCE: &str = "pr.new_sequence";
+const REFRAME: &str = "pr.auto_reframe";
+
+/// How large a sequence of `size` is in another shape, and what is written behind its name: the
+/// shorter side stays as long as it is. `None`: the user says it.
+fn reframed(ratio: &str, size: [u32; 2]) -> Option<([f64; 2], &'static str)> {
+    let short = f64::from(size[0].min(size[1]));
+    let even = |n: f64| (n / 2.0).round() * 2.0;
+    Some(match ratio {
+        "square" => ([short; 2], "1x1"),
+        "vertical" => ([short, even(short * 16.0 / 9.0)], "9x16"),
+        "portrait" => ([short, even(short * 5.0 / 4.0)], "4x5"),
+        "wide" => ([even(short * 16.0 / 9.0), short], "16x9"),
+        _ => return None,
+    })
+}
+/// What the new sequence is called follows its shape, unless the user gave it a name.
+fn name_reframed(session: &EditSession, values: &mut Values) {
+    let Some(t) = session.timeline() else { return };
+    let named = |to: &str| {
+        let (_, says) = reframed(to, t.sequence.size)?;
+        Some(format!("{} ({says})", t.sequence.name))
+    };
+    let now = values.get("name").and_then(Value::text).unwrap_or_default();
+    let all = ["square", "vertical", "portrait", "wide"];
+    if !all.iter().any(|to| named(to).as_deref() == Some(now)) {
+        return;
+    }
+    let ratio = values.get("ratio").and_then(Value::text);
+    if let Some(name) = ratio.and_then(named) {
+        values.insert("name", Value::Text(name));
+    }
+}
+
 /// The Fit Clip window, which opens by itself.
 pub(crate) const FIT: &str = "pr.fit";
 /// The Marker window, which opens where a marker is already.
@@ -42,6 +75,7 @@ pub(crate) const MARKER: &str = "pr.marker";
 // Covers in part: `pr:menu/clip.speed-duration`: no pitch, no interpolation, always linked
 // Covers in part: `pr:menu/clip.video-options.frame-hold-options`: no filters; what it says of a clip that holds a frame already was not measured
 // Covers in part: `pr:menu/clip.audio-options.audio-gain`: not tried beside Premiere yet
+// Covers in part: `pr:menu/sequence.auto-reframe-sequence`, `pr:PR-PRJ-028`: the middle of the picture, nobody follows what matters in it, nothing is nested
 // Covers in part: `pr:menu/sequence.sequence-settings`: size, rate, pixels and sample rate only
 // Covers in part: `pr:menu/sequence.add-tracks`, `pr:menu/sequence.delete-tracks`: no kinds of tracks
 // Covers in part: `pr:menu/markers.edit-marker`: no names and values of a cue point
@@ -108,6 +142,7 @@ fn missing(window: &str) -> &'static [&'static str] {
         ],
         "pr.add_guide" => &["color"],
         "pr.save_preset" => &["description"],
+        REFRAME => &["tracking", "nesting"],
         "pr.frame_hold" => &["filters"],
         "pr.mismatch" => &["*"],
         attributes::PASTE | attributes::REMOVE => {
@@ -499,6 +534,11 @@ impl DialogSide for Dialogs {
             }
             "pr.gain" => about.loudest = Loudest::of(cx, &session),
             "pr.nest" => _ = values.insert("name", numbered("Nested Sequence")),
+            REFRAME => {
+                let s = t.map(|t| &t.sequence);
+                let name = s.map_or("", |s| s.name.as_str());
+                values.insert("name", Value::Text(format!("{name} (1x1)")));
+            }
             "pr.save_preset" => {
                 let name = effects::name_now(&session, cx.stage);
                 values.insert("name", Value::Text(name.unwrap_or_default()));
@@ -581,6 +621,9 @@ impl DialogSide for Dialogs {
             hold::changed(cx.stage, &self.program.lock(), values);
             self.about().no_time = hold::has_no_time(values);
             return;
+        }
+        if (window.id, control.id) == (REFRAME, "ratio") {
+            return name_reframed(&self.program.lock(), values);
         }
         let mut about = self.about();
         if is_of_attributes(window) {
@@ -694,6 +737,15 @@ impl DialogSide for Dialogs {
             "pr.nest" if !chosen.is_empty() && !said.text("name").trim().is_empty() => {
                 let name = said.text("name").trim();
                 does(json!({"clips": chosen, "name": name, "linked": session.linked}))
+            }
+            REFRAME => {
+                let s = &session.timeline()?.sequence;
+                let own = || [said.number("width"), said.number("height")];
+                let size = reframed(said.text("ratio"), s.size).map_or_else(own, |(size, _)| size);
+                let [width, height] = size.map(|n| n.clamp(2.0, 16_384.0) as u32);
+                does(json!({
+                    "sequence": s.path, "name": said.text("name"), "width": width, "height": height,
+                }))
             }
             "pr.new_sequence" if !said.text("name").trim().is_empty() => does(json!({
                 "name": said.text("name").trim(), "width": said.0["width"], "height": said.0["height"],
@@ -883,7 +935,7 @@ impl DialogSide for Dialogs {
     }
 
     fn ran(&self, cx: &mut PanelContext<'_>, done: &Invocation) {
-        if done.id == "sequence.create" {
+        if matches!(done.id.as_str(), "sequence.create" | "sequence.reframe") {
             self.program.lock().awaits(cx.stage);
         }
         if done.id == "clip.place" {

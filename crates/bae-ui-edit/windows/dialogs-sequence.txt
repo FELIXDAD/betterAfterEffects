@@ -220,8 +220,9 @@ dialog pr.delete_tracks "Delete Tracks" "删除轨道" runs=track.remove wide=28
 dialog pr.normalize_mix "Normalize Track" "标准化轨道" wide=260
   number target "Target Volume for Mix Track:" "混合轨道的目标音量:" -96..15 is=0 decimals=1 wide=33
 
-dialog pr.auto_reframe "Auto Reframe Sequence" "自动重构序列" wide=494
-  note "Duplicates this sequence and applies the Auto Reframe effect to its clips." "复制此序列，并为其中的剪辑应用自动重构效果。"
+# (Premiere's note says it applies its effect; ours says what is done here.)
+dialog pr.auto_reframe "Auto Reframe Sequence" "自动重构序列" wide=494 runs=sequence.reframe
+  note "Duplicates this sequence in another shape. Clips fill the frame from their middle; titles stay whole." "复制此序列，改成另一种长宽比。片段从中间填满画面，标题完整保留。"
   text name "Sequence Name:" "序列名称:" wide=426
   choice ratio "Target Aspect Ratio:" "目标长宽比:" is=square wide=200
     - square "Square 1:1" "正方形 1:1"
@@ -229,6 +230,9 @@ dialog pr.auto_reframe "Auto Reframe Sequence" "自动重构序列" wide=494
     - portrait "Vertical 4:5" "垂直 4:5"
     - wide "Horizontal 16:9" "水平 16:9"
     - custom "Custom" "自定义"
+  row shown=ratio:custom
+    number width "Width:" "宽度:" 2..16384 is=1080 wide=80
+    number height "Height:" "高度:" 2..16384 is=1080 wide=80
   choice tracking "Motion Tracking:" "运动跟踪:" is=default wide=200
     - slower "Slower Motion" "减慢动作"
     - default "Default" "默认"
