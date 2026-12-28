@@ -21,7 +21,8 @@ fn new_items_of_the_project() {
     let wide = [("color", red), ("width", Said::Number(400.0))];
     b.dialog("pr.color_matte", &wide).unwrap();
     let kinds: Vec<_> = {
-        let all = b.stage.prims_of(&PrimType::ASSET).iter();
+        let all = b.stage.prims_of(&PrimType::ASSET);
+        let all = all.iter();
         let own = all.filter(|p| p.as_str().starts_with("/assets/"));
         let said = own.map(|p| {
             let view = b.stage.prim(p).unwrap();
@@ -50,7 +51,8 @@ fn new_items_of_the_project() {
 
     // The adjustment layer as a clip: five seconds, over the film, without a sound.
     let over = {
-        let all = b.stage.prims_of(&PrimType::ASSET).iter();
+        let all = b.stage.prims_of(&PrimType::ASSET);
+        let all = all.iter();
         let mut own = all.filter(|p| {
             let view = b.stage.prim(p).unwrap();
             view.value("kind").and_then(Of::as_str) == Some("adjustment")
