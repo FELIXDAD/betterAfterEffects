@@ -155,7 +155,7 @@ impl AppModule for DrawUiModule {
     }
 }
 
-/// The commands that make a document of an .ai file ([`open`]) and place pictures.
+/// The commands that make a document of a file ([`open`]) and place pictures and artwork.
 fn register_opening(app: &mut AppBuilder) {
     let blocks = match app.resource::<OpenBlocks>() {
         Some(there) => there.clone(),
@@ -177,7 +177,9 @@ fn register_opening(app: &mut AppBuilder) {
     if relink.is_err() || own.register(bae_interop_ai::place::PlaceArt).is_err() {
         return;
     }
-    if own.register(bae_interop_ai::trace::TraceArt).is_err() {
+    if own.register(bae_interop_ai::trace::TraceArt).is_err()
+        || own.register(bae_interop_ai::PlaceArtwork).is_err()
+    {
         return;
     }
     let owner = app.current_owner();
