@@ -33,6 +33,8 @@ const LEVEL: &str = "audio:level";
 const GAIN: &str = "audio:gain";
 /// What is silent, in dB, on a control that has to end somewhere.
 const SILENT: f64 = -96.0;
+/// A line this panel writes itself.
+const LINE: f32 = 20.0;
 /// The kinds, what they are called, and how loud each of them is made, in LUFS.
 const KINDS: [(&str, &str, f64); 4] = [
     ("dialogue", "Dialogue", -23.0),
@@ -514,10 +516,11 @@ impl Side for Essential {
     }
 
     fn own(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, part: &Part) -> bool {
-        let rect = ui.max_rect();
-        let write = |text: &str, ink| {
-            let at = rect.left_center();
-            let font = theme::body();
+        // (One line, as high as the table has it.)
+        let mut write = |text: &str, ink| {
+            let size = egui::vec2(ui.available_width(), LINE);
+            let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+            let (at, font) = (rect.left_center(), theme::body());
             ui.painter().text(at, Align2::LEFT_CENTER, text, font, ink);
         };
         match part.id {
