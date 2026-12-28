@@ -102,16 +102,22 @@ pub const ITEMS: &[Item] = &[
     item("draw.char_em_dash", false),
     item("draw.char_en_dash", false),
     item("draw.char_soft_hyphen", false),
+    // Covers in part: `ai:menu/~doubleLeftQuote`, `ai:menu/~doubleRightQuote`: their keys do nothing while a text is typed
     item("draw.char_quote_1", false),
     item("draw.char_quote_2", false),
+    // Covers in part: `ai:menu/~singleLeftQuote`, `ai:menu/~singleRightQuote`: their keys do nothing while a text is typed
     item("draw.char_quote_3", false),
     item("draw.char_quote_4", false),
+    // Covers in part: `ai:menu/~emSpace`, `ai:menu/~enSpace`, `ai:menu/#472`: not compared in a window yet
     item("draw.char_em_space", false),
     item("draw.char_en_space", false),
     item("draw.char_no_break", false),
+    // Covers in part: `ai:menu/~hairSpace`, `ai:menu/~thinSpace`, `ai:menu/~forcedLineBreak`: not compared in a window yet
     item("draw.char_hair_space", false),
     item("draw.char_thin_space", false),
     item("draw.char_line_break", false),
+    item("draw.convert_type", true),
+    item("draw.placeholder", true),
 ];
 
 /// The character a line of Type ▸ Insert puts where the caret is.
@@ -510,6 +516,8 @@ pub fn act(id: &str, cx: &mut PanelContext<'_>) -> bool {
                 cx.invoke_with("art.create_outlines", json!({ "objects": texts }));
             }
         }
+        "draw.convert_type" => crate::texts::convert(cx, &selection),
+        "draw.placeholder" => crate::texts::fill(cx, &selection),
         "draw.text_horizontal" | "draw.text_vertical" => {
             let to = match id {
                 "draw.text_vertical" => LineOrientation::Vertical,
@@ -542,7 +550,7 @@ fn printed(color: bae_ui_panels::colors::Mixed, cmyk: bool) -> bae_ui_panels::co
     }
 }
 
-fn text_of(stage: &Stage, art: &PrimPath) -> Option<TextDocument> {
+pub fn text_of(stage: &Stage, art: &PrimPath) -> Option<TextDocument> {
     match stage.prim(art)?.value("text:source")? {
         Value::TextDocument(text) => Some((**text).clone()),
         _ => None,

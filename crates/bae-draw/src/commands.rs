@@ -39,6 +39,7 @@ mod style;
 mod swatch;
 mod symbol;
 mod text;
+mod text_box;
 mod tidy;
 mod trace;
 
@@ -120,6 +121,8 @@ pub fn register_commands(to: &mut CommandRegistry) -> Result<(), CommandError> {
     to.register(text::SetArtText)?;
     to.register(text::SetArtTextStyle)?;
     to.register(text::TypeOnPath)?;
+    to.register(text_box::SetTextBox)?;
+    to.register(text_box::ConvertText)?;
     to.register(find::ReplaceText)?;
     to.register(find::ReplaceFont)?;
     to.register(find::SmartPunctuation)?;

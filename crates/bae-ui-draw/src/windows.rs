@@ -170,6 +170,7 @@ impl DialogSide for Dialogs {
     fn knows(&self, command: &str) -> bool {
         let known = TRANSFORMS.iter().chain(documents::COMMANDS);
         let known = known.chain(swatches::COMMANDS);
+        let known = known.chain(crate::texts::COMMANDS);
         let known = known.chain([
             &crate::symbols::RUN,
             &crate::brushes::RUN,
@@ -191,6 +192,7 @@ impl DialogSide for Dialogs {
             && !crate::effects::is_missing(window.id, control.id)
             && !crate::screens::is_missing(window.id, control.id)
             && !crate::find::is_missing(window.id, control.id)
+            && !crate::texts::is_missing(window.id, control.id)
             && !crate::tool_options::is_missing(window, control.id)
             && !LATER.contains(&(window.id, control.id))
     }
@@ -202,6 +204,7 @@ impl DialogSide for Dialogs {
     fn has_choice(&self, window: &Window, control: &Part, choice: &str) -> bool {
         crate::brushes::has_choice(window.id, control.id, choice)
             && crate::adjust::has_choice(window.id, control.id, choice)
+            && crate::texts::has_choice(window.id, control.id, choice)
     }
 
     fn opens(&self, cx: &PanelContext<'_>, window: &Window, values: &mut Values) {
@@ -215,6 +218,7 @@ impl DialogSide for Dialogs {
         crate::effects::opens(cx, window, values);
         crate::screens::opens(cx, window, values);
         crate::find::opens(cx, window, values);
+        crate::texts::opens(cx, window, values);
         crate::blends::opens(cx, window, values);
         crate::repeats::opens(cx, window, values);
         crate::envelopes::opens(cx, window, values);
@@ -326,6 +330,9 @@ impl DialogSide for Dialogs {
         }
         if window.id == crate::recolor::RECOLOR {
             return crate::recolor::runs(cx, window.id, &values, &selection);
+        }
+        if crate::texts::COMMANDS.contains(&command) {
+            return crate::texts::runs(command, &values, &selection);
         }
         if window.id == crate::blends::OPTIONS {
             return crate::blends::runs(cx, window.id, &values, &selection);

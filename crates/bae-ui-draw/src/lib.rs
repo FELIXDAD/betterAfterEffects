@@ -45,6 +45,7 @@ mod swatches;
 mod symbols;
 #[cfg(test)]
 mod testing;
+mod texts;
 mod tidy;
 mod tool_options;
 mod tools;
