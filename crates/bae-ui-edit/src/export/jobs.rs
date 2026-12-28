@@ -16,13 +16,17 @@ use bae_ui::files::{OpenRequest, SaveRequest, SharedFilePicker};
 use bae_ui::{Actions, Invocation, PanelContext, tr};
 use serde_json::{Value as Json, json};
 
-use super::{Captions, End, Exports, Film, Of, Wish, Words, file_name, is_there, usual_folder};
+use super::{
+    Captions, End, Exports, Film, Of, Wish, Words, file_name, free_of, is_there, usual_folder,
+};
 use crate::session::{Deck, SharedEdit};
 
 pub(crate) const FRAME: &str = "edit.export_frame";
 pub(crate) const PROXIES: &str = "edit.proxies";
 pub(crate) const SHOTS: &str = "edit.scene_edit";
+pub(crate) const RENDER: &str = "edit.render_replace";
 pub(crate) const PROXY_WINDOW: &str = "pr.create_proxies";
+pub(crate) const RENDER_WINDOW: &str = "pr.render_replace";
 pub(crate) const SHOTS_WINDOW: &str = "pr.scene_edit";
 
 /// Does one of these if `id` is. (Nothing is held while a window of the system waits.)
@@ -33,6 +37,7 @@ pub(crate) fn run(shared: &SharedEdit, cx: &mut PanelContext<'_>, id: &str, para
     match id {
         FRAME => frame(&exports, shared, cx),
         SHOTS => shots(&exports, shared, cx, params),
+        RENDER => render(&exports, shared, cx, params),
         _ => match params["what"].as_str().unwrap_or("create") {
             "create" => proxies(&exports, shared, cx, params),
             "attach" => attach(shared, cx),
@@ -305,6 +310,173 @@ fn are_used(stage: &Stage) -> bool {
     let all = stage.prims_of(&PrimType::ASSET);
     let all = all.iter();
     { all }.any(|i| bae_model::asset::proxy_in_use(stage, i).is_some())
+}
+
+/// A clip that is rendered, and the time of what it shows with which its film begins.
+struct Rendered {
+    clip: PrimPath,
+    from: Time,
+    film: (Of, Wish, PathBuf),
+}
+
+/// What films in the place of clips are written as: with what is transparent, or without.
+fn lasting(clear: bool, size: [u32; 2], rate: FrameRate) -> (ExportFormat, Option<u64>) {
+    let pro = cfg!(target_os = "macos");
+    match clear {
+        true if pro => (ExportFormat::ProRes4444, None),
+        false if pro => (ExportFormat::ProRes422, None),
+        false if is_there(ExportFormat::H264) => {
+            let pixels = f64::from(size[0]) * f64::from(size[1]) * rate.as_f64();
+            (ExportFormat::H264, Some((pixels * 0.4) as u64))
+        }
+        // (Without a loss, on every computer.)
+        _ => (ExportFormat::QuickTimeAnimation, None),
+    }
+}
+
+/// Makes a film of what each of the selected clips shows, which it shows from then on. Effects
+/// and where the picture is stay with the clip.
+fn render(exports: &Exports, shared: &SharedEdit, cx: &mut PanelContext<'_>, params: &Json) {
+    let folder = match params["where"] == "browse" {
+        true => {
+            let request = OpenRequest {
+                title: tr("Choose Location...").to_owned(),
+                folders: true,
+                ..OpenRequest::default()
+            };
+            let chosen = SharedFilePicker::open(cx.resources, &request);
+            let Some(folder) = chosen.into_iter().next() else {
+                return;
+            };
+            folder
+        }
+        false => usual_folder(cx.resources),
+    };
+    let handles = match params["handles"] == json!(true) {
+        true => params["handle_frames"].as_f64().unwrap_or(0.0).max(0.0) as i64,
+        false => 0,
+    };
+    let session = shared.lock();
+    let (t, chosen, habits) = (
+        session.timeline().cloned(),
+        session.chosen(),
+        session.habits,
+    );
+    drop(session);
+    let Some(t) = t else { return };
+    let mut all: Vec<Rendered> = Vec::new();
+    for path in chosen {
+        let Some((track, clip)) = t.clip(&path) else {
+            continue;
+        };
+        let still = clip.remapped || clip.hold.is_some();
+        let picture = t.tracks[track].info.kind == TrackKind::Video;
+        let Some(source) = clip.source.as_ref().filter(|_| picture && !still) else {
+            continue;
+        };
+        let Some(own) = bae_edit::Timeline::read(cx.stage, source).map(|t| t.sequence) else {
+            continue;
+        };
+        let known = query::source(cx.stage, source);
+        // (A picture that stands still has nothing to be rendered.)
+        let Some(long) = known.as_ref().and_then(|s| s.duration) else {
+            continue;
+        };
+        let rate = own.frame_rate;
+        let frame = rate.frame_duration();
+        let ends = [clip.place.start(), clip.place.end()].map(|t| clip.place.clip_time(t));
+        let more = Time(frame.0 * handles);
+        let first = rate.time_to_frame((ends[0].min(ends[1]) - more).max(Time::ZERO));
+        let from = rate.frame_to_time(first);
+        let to = (ends[0].max(ends[1]) + more).min(long);
+        if to <= from {
+            continue;
+        }
+        let of_file = cx.stage.prim(&query::whole(cx.stage, source));
+        let of_file = of_file.and_then(|v| AssetFile::from_prim(&v)).is_some();
+        // (H.264 and its like take even sides only.)
+        let size = own.size.map(|n| n.next_multiple_of(2));
+        let (format, bit_rate) = lasting(!of_file, size, rate);
+        let size = if format == ExportFormat::H264 {
+            size
+        } else {
+            own.size
+        };
+        let wish = Wish {
+            format,
+            size,
+            rate,
+            bit_rate,
+            sound: None,
+            captions: Captions::None,
+        };
+        let name = Path::new(&own.name).file_stem().unwrap_or_default();
+        let name = format!("{}_Rendered", file_name(&name.to_string_lossy()));
+        let file = free_of(&folder, &name, format.extension(), |file| {
+            all.iter().any(|r| r.film.2 == file)
+        });
+        let of = Of {
+            path: source.clone(),
+            name: own.name.clone(),
+            size: own.size,
+            rate,
+            range: TimeRange::new(from, to),
+            says: false,
+        };
+        all.push(Rendered {
+            clip: path,
+            from,
+            film: (of, wish, file),
+        });
+    }
+    if all.is_empty() {
+        return cx.notice("Nothing that is selected can be rendered.");
+    }
+    let Some(actions) = cx.resources.get::<Actions>().cloned() else {
+        return;
+    };
+    let maker = exports.maker(cx);
+    let Some(gpu) = maker.gpu else {
+        return cx.notice("There is no graphics card to export with.");
+    };
+    let defaults = crate::project::defaults(cx, habits);
+    let library = bae_ui_panels::media_library::for_reading(cx.resources);
+    let frames = all.iter().map(|r| r.film.1.times(&r.film.0).len()).sum();
+    let work = move |stop: &Arc<AtomicBool>, done: &AtomicUsize| {
+        let mut stage = match (maker.read)() {
+            Ok(stage) => stage,
+            Err(why) => return End::Failed(why.to_string()),
+        };
+        let mut notes = Vec::new();
+        let group = bae_model::UndoGroup::new();
+        for Rendered { clip, from, film } in all {
+            let (of, wish, file) = film;
+            let film = Film {
+                gpu: gpu.clone(),
+                kit: maker.kit.clone(),
+                project: maker.project.clone(),
+                of,
+                wish,
+                file: file.clone(),
+            };
+            match film.run(&mut stage, stop, done) {
+                End::Made(missing) => notes.extend(missing),
+                other => return other,
+            }
+            if let Some(read) = read(&file, &defaults, &library) {
+                let params = json!({
+                    "clip": clip, "file": read, "from": from, (UNDO_GROUP): group,
+                });
+                actions.send(Invocation::with_params("clip.render_replace", params));
+            }
+        }
+        End::Made(notes)
+    };
+    let words = Words {
+        going: "Rendering",
+        over: "Rendered and replaced",
+    };
+    exports.work(cx, words, PathBuf::new(), frames, work);
 }
 
 /// Finds where the film of each selected clip goes to another shot, and does what the window

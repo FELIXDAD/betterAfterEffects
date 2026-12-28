@@ -70,7 +70,7 @@ dialog pr.edit_offline "Edit Offline File" "编辑脱机文件" wide=384
     text end "Media End:" "媒体结束:" is=00:00:09:24 wide=96
     text duration "Media Duration:" "媒体持续时间:" is=00:00:10:00 wide=96
 
-dialog pr.render_replace "Render and Replace" "渲染和替换" wide=472
+dialog pr.render_replace "Render and Replace" "渲染和替换" wide=472 runs=edit.render_replace
   choice source "Source:" "源:" wide=389
     - sequence "Sequence" "序列"
     - individual "Individual Clips" "单独的剪辑"
@@ -82,7 +82,7 @@ dialog pr.render_replace "Render and Replace" "渲染和替换" wide=472
     - prores_422 "Apple ProRes 422"
     - prores_lt "Apple ProRes 422 LT"
   choice where "Destination:" "位置:" wide=389
-    - beside "Next to Original Media" "原始媒体旁边"
+    - beside "Next to Project" "项目旁边"
     - browse "Choose Location..." "选择位置..."
   row
     check handles "Include Handles:" "包含过渡帧:" is=on

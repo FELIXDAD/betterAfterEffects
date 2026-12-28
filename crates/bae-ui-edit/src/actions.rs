@@ -93,6 +93,8 @@ pub(crate) const AUTOMATE: &str = "edit.automate";
 /// cuts; it is one or not; it is the footage of the one it shows.
 pub(crate) const CAMERA: &str = "edit.camera";
 const CAMERAS: &str = "edit.multicam_view";
+/// What was rendered shows again what it was made of.
+const RESTORE: &str = "edit.restore_rendered";
 const RECORDS: &str = "edit.multicam_record";
 const MULTICAM: &str = "edit.multicam_on";
 const FLATTEN: &str = "edit.flatten";
@@ -221,7 +223,7 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
         media::find(&mut session, cx, &action.params);
         return true;
     }
-    if let export::FRAME | export::PROXIES | export::SHOTS = action.id.as_str() {
+    if let export::FRAME | export::PROXIES | export::SHOTS | export::RENDER = action.id.as_str() {
         drop(session);
         export::other(shared, cx, &action.id, &action.params);
         return true;
@@ -1032,6 +1034,11 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 .then(|| clip.shows(now, frame.unwrap_or_default()));
             let at = at.unwrap_or_else(|| clip.place.clip_time(clip.place.start()));
             cx.invoke_with(ids::SHOW, json!({"path": comp, "time": at}));
+        }
+        RESTORE => {
+            let own = session.timeline().map(|t| pictures(t, &chosen));
+            let own: Vec<_> = own.iter().flatten().map(|c| c.path.clone()).collect();
+            cx.invoke_with("clip.restore_rendered", json!({ "clips": own }));
         }
         CAMERAS => {
             session.cameras = !session.cameras;

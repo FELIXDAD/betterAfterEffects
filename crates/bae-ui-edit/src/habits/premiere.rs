@@ -168,6 +168,8 @@ pub static PREMIERE: Habits = Habits {
         ("edit.graphic", "New Text Layer"),
         ("edit.arrange", "Arrange"),
         ("edit.compare", "Comparison View"),
+        ("edit.render_replace", "Render and Replace..."),
+        ("edit.restore_rendered", "Restore Unrendered"),
         ("edit.volume", "Clip Volume"),
         ("edit.slip", "Slip Clip Selection"),
         ("edit.slide", "Slide Clip Selection"),
@@ -215,6 +217,7 @@ pub static PREMIERE: Habits = Habits {
     // Covers in part: `pr:menu/view.show-rulers`, `pr:menu/view.show-guides`, `pr:menu/view.lock-guides`, `pr:menu/view.clear-guides`, `pr:menu/view.snap-in-program-monitor`: not tried beside Premiere yet
     // Covers in part: `pr:menu/view.add-guide`: all guides have one color
     // Covers in part: `pr:menu/view.guide-templates.safe-margins`: how many lines there are was not measured
+    // Covers in part: `pr:menu/clip.render-and-replace`, `pr:menu/clip.restore-unrendered`, `pr:PR-EXP-006`: pictures only, effects stay with the clip, in the format this computer writes best
     // Covers in part: `pr:menu/window.properties`, `pr:menu/window.lumetri-color`, `pr:menu/window.text`: not tried beside Premiere yet
     // Covers in part: `pr:menu/window.audio-track-mixer`, `pr:menu/window.audio-clip-mixer`: not tried beside Premiere yet
     // Covers in part: `pr:menu/file.export.final-cut-pro-xml`, `pr:menu/file.export.opentimelineio`, `pr:menu/file.export.edl`, `pr:PR-XCH-001`, `pr:PR-XCH-002`, `pr:PR-XCH-004`: no effects and masks; not read by Premiere yet
@@ -290,6 +293,7 @@ pub static PREMIERE: Habits = Habits {
             ("edit.exchange", r#"{"as":"ale"}"#),
         ),
         ("clip_make_subclip", ("edit.make_subclip", "")),
+        ("clip_restore_unrendered", ("edit.restore_rendered", "")),
         ("clip_edit_subclip", ("edit.edit_subclip", "")),
         (
             "file_new_sequence_from_clip",

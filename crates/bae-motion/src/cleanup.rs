@@ -64,7 +64,11 @@ fn clip_sources(stage: &Stage, sequence: &PrimPath) -> Vec<(PrimPath, String, Pr
     let tracks = bae_edit::query::tracks(stage, sequence).into_iter();
     let clips = tracks.flat_map(|t| stage.children(&t.path));
     let shown = clips.flat_map(|clip| {
-        let of = sources(stage, &clip).into_iter();
+        // (What a rendered one can be given back is used too.)
+        let view = stage.prim(&clip);
+        let before = view.and_then(|v| v.value(crate::rendered::ORIGINAL)?.as_prim_ref().cloned());
+        let before = before.map(|item| (crate::rendered::ORIGINAL.to_owned(), item));
+        let of = sources(stage, &clip).into_iter().chain(before);
         of.map(move |(attr, item)| (clip.clone(), attr, item))
     });
     shown.collect()

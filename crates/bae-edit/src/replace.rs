@@ -41,6 +41,8 @@ const OF_ITS_SOURCE: &[&str] = &[
     "frame_hold:time",
     "time:remap_enabled",
     "time:remap",
+    "rendered:original",
+    "rendered:from",
 ];
 
 impl Command for ReplaceSource {

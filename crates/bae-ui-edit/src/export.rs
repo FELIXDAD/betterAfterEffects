@@ -29,7 +29,9 @@ mod jobs;
 mod queue;
 
 pub(crate) use exchange::{EDL_WINDOW, EXCHANGE, MARKERS_WINDOW, ZH as OTHERS_ZH, run as exchange};
-pub(crate) use jobs::{FRAME, PROXIES, PROXY_WINDOW, SHOTS, SHOTS_WINDOW, run as other};
+pub(crate) use jobs::{
+    FRAME, PROXIES, PROXY_WINDOW, RENDER, RENDER_WINDOW, SHOTS, SHOTS_WINDOW, run as other,
+};
 
 pub(crate) use queue::{PROGRESS, Progress};
 use queue::{Queue, Work};

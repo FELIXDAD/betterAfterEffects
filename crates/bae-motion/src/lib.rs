@@ -118,6 +118,7 @@ pub mod precompose;
 pub mod preset;
 pub mod project_settings;
 pub mod proxy;
+pub mod rendered;
 pub mod puppet;
 pub mod query;
 pub mod renumber;
@@ -257,6 +258,8 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(cleanup::ReduceProject),
         r.register(proxy::SetProxy),
         r.register(proxy::SetProxyEnabled),
+        r.register(rendered::ReplaceRendered),
+        r.register(rendered::RestoreRendered),
         r.register(SetWorkArea),
         r.register(SetPosterTime),
         r.register(TrimCompToWorkArea),

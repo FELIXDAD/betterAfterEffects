@@ -68,6 +68,8 @@ fn missing(window: &str) -> &'static [&'static str] {
         export::EDL_WINDOW => &["*", "+title", "+start", "+video"],
         media::NEW_OFFLINE => &["pixels", "sample_rate"],
         export::PROXY_WINDOW => &["watermark"],
+        // (A film is written as this computer does it best.)
+        export::RENDER_WINDOW => &["source", "format", "preset", "effects"],
         sync::MULTICAM_WINDOW => &[
             "single",
             "assign",
@@ -722,6 +724,7 @@ impl DialogSide for Dialogs {
             media::FIND_WINDOW => does(json!(values)),
             export::PROXY_WINDOW => does(json!(values)),
             "pr.automate" if !session.items.is_empty() => does(json!(values)),
+            export::RENDER_WINDOW if !chosen.is_empty() => does(json!(values)),
             export::SHOTS_WINDOW if !chosen.is_empty() => {
                 let some = ["cut", "bin", "markers"].iter().any(|id| said.on(id));
                 some.then(|| does(json!(values)))?

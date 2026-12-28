@@ -1552,6 +1552,8 @@ pub static SCHEMAS: &[PrimSchema] = &[
                 .doc("None: the source's."),
             pairs("source_channels").doc("Audio: which channels of the source, from 0. None: all."),
             prim_ref("shot"),
+            prim_ref("rendered:original").doc("Render and Replace: what it showed before."),
+            time("rendered:from", 0).doc("The time of that with which its film begins."),
             boolean("multicam", false).doc("Shows one video track of the sequence it is of."),
             prim_ref("multicam:angle").doc("That track; none = the lowest."),
             prim_ref("multicam:audio_angle").doc("None: the sound of the whole sequence."),

@@ -43,5 +43,6 @@ pub use nest::{Nested, Subsequence, SubsequenceParams};
 pub use parts::{EditPart, MakeParams, MakePart};
 pub use paste::{Copied, copied};
 pub use place::{Place, nearest_frame, source_frame};
+pub use replace::{ReplaceParams, ReplaceSource};
 pub use timeline::{Between, Frame, Item, Mix, Stretch, Timeline, Track};
 pub use transitions::{Align, Laid, WhenShort, Wish, grown, lay};
