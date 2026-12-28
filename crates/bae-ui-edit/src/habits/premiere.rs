@@ -137,6 +137,9 @@ pub static PREMIERE: Habits = Habits {
         ("edit.nudge", "Nudge Clip Selection"),
         ("edit.to_comp", "Replace With BAE Composition"),
         ("edit.open_original", "Edit Original"),
+        ("edit.duplicate", "Duplicate"),
+        ("edit.sequence_from_clip", "Sequence From Clip"),
+        ("edit.clean", "Remove Unused"),
         ("edit.nest", "Nest..."),
         ("edit.hold_frame", "Add Frame Hold"),
         ("edit.fit_frame", "Fit to Frame"),
@@ -160,6 +163,8 @@ pub static PREMIERE: Habits = Habits {
     // Covers in part: `pr:menu/file.new.bin-from-selection`: one step to undo where Premiere has two, on purpose
     // Covers in part: `pr:menu/file.adobe-dynamic-link.replace-with-after-effects-composition`: how Premiere treats sounds and transitions was not measured
     // Covers in part: `pr:menu/edit.edit-original`: comps only, no files
+    // Covers in part: `pr:menu/edit.duplicate`: items of the project only, with the names After Effects gives copies
+    // Covers in part: `pr:menu/edit.remove-unused`, `pr:menu/edit.consolidate-duplicates`, `pr:menu/file.new.sequence-from-clip`: not tried beside Premiere yet
     // Covers in part: `pr:menu/sequence.trim-edit`: no playing around the cut, no trimming on the pictures
     // Covers in part: `pr:menu/file.new.project`, `pr:menu/file.open-project`, `pr:menu/file.close`: not tried beside Premiere yet
     // Covers in part: `pr:menu/file.close-project`, `pr:menu/file.save`, `pr:menu/file.save-as`: not tried beside Premiere yet
@@ -196,6 +201,16 @@ pub static PREMIERE: Habits = Habits {
         ("edit_ripple_delete", ("edit.ripple_delete", "")),
         ("edit_select_all", ("edit.select_all", "")),
         ("edit_edit_original", ("edit.open_original", "")),
+        ("edit_duplicate", ("edit.duplicate", "")),
+        (
+            "file_new_sequence_from_clip",
+            ("edit.sequence_from_clip", ""),
+        ),
+        ("edit_remove_unused", ("edit.clean", "")),
+        (
+            "edit_consolidate_duplicates",
+            ("edit.clean", r#"{"what":"same"}"#),
+        ),
         (
             "file_adobe_dynamic_link_replace_with_after_effects_composition",
             ("edit.to_comp", ""),
@@ -517,6 +532,10 @@ pub static PREMIERE: Habits = Habits {
         ("tracks_largest", ("edit.track_height", r#"{"by":1}"#)),
     ],
     variants: &[
+        (
+            ("edit.clean", r#"{"what":"same"}"#),
+            "Consolidate Duplicates",
+        ),
         (("edit.volume", r#"{"by":1}"#), "Increase Clip Volume"),
         (("edit.volume", r#"{"by":-1}"#), "Decrease Clip Volume"),
         (("edit.volume", r#"{"by":6}"#), "Increase Clip Volume Many"),
@@ -777,6 +796,7 @@ pub static PREMIERE: Habits = Habits {
         ),
         ("B", ("edit.tool", r#"{"tool":"ripple"}"#)),
         ("Cmd+E", ("edit.open_original", "")),
+        ("Cmd+Shift+/", ("edit.duplicate", "")),
         ("Cmd+B", ("edit.new_bin", "")),
         ("Shift+B", ("edit.new_bin", r#"{"with":"selection"}"#)),
         ("Cmd+/", ("edit.new_bin", "")),
@@ -1612,6 +1632,9 @@ const ZH: &[(&str, &str)] = &[
     ("Captions", "字幕"),
     ("Text", "文本"),
     ("Subtitle", "字幕"),
+    ("Sequence From Clip", "来自剪辑的序列"),
+    ("Remove Unused", "移除未使用资源"),
+    ("Consolidate Duplicates", "合并重复项"),
     ("Adjustment Layer", "调整图层"),
     ("Black Video", "黑场视频"),
     ("Color Matte", "颜色遮罩"),

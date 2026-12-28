@@ -7,6 +7,7 @@ use std::sync::{Arc, PoisonError};
 use bae_edit::query;
 use bae_import::ImportDefaults;
 use bae_model::{PrimPath, PrimType, Stage, Time, UNDO_GROUP, UndoGroup};
+use bae_motion::cleanup;
 use bae_prefs::PrefsStore;
 use bae_ui::files::{OpenRequest, SharedFilePicker};
 use bae_ui::icons::{self, Icon};
@@ -215,6 +216,45 @@ pub(crate) fn new_bin(program: &SharedEdit, cx: &mut PanelContext<'_>, selected:
     }
 }
 
+/// What the menu does with the items that are selected, or with all of the project.
+pub(crate) fn run(session: &mut EditSession, cx: &mut PanelContext<'_>, id: &str, params: &Value) {
+    let items = session.items.clone();
+    match id {
+        actions::CLEAN => {
+            let (id, count, nothing) = match params["what"].as_str() {
+                Some("same") => (
+                    "item.consolidate",
+                    cleanup::duplicate_footage(cx.stage).len(),
+                    "Nothing is in the project more than once.",
+                ),
+                _ => (
+                    "item.remove_unused",
+                    cleanup::unused_footage(cx.stage).len(),
+                    "All of the project is used.",
+                ),
+            };
+            match count {
+                0 => cx.notice(nothing),
+                _ => cx.invoke(id),
+            }
+        }
+        _ if items.is_empty() => cx.notice("Nothing is selected in the project panel."),
+        actions::DUPLICATE => cx.invoke_with("item.duplicate", json!({ "items": items })),
+        actions::SEQUENCE_OF => {
+            let shows = |i: &&PrimPath| bae_edit::query::source(cx.stage, i).is_some();
+            let one = |i| json!({ "source": i });
+            let items: Vec<_> = items.iter().filter(shows).map(one).collect();
+            if items.is_empty() {
+                cx.notice("No clip is selected.");
+                return;
+            }
+            session.awaits(cx.stage);
+            cx.invoke_with("sequence.from_items", json!({ "items": items }));
+        }
+        _ => {}
+    }
+}
+
 impl EditSide {
     /// A menu, of an item or not: what its lines do that are of the project.
     fn lines(
@@ -242,7 +282,9 @@ impl EditSide {
         let own = |line: &str| {
             let there = match line {
                 "file_new_bin" | "file_new_sequence" | "file_import" => true,
-                "edit_clear" | "clip_rename" | "file_new_bin_from_selection" => item.is_some(),
+                "edit_clear" | "clip_rename" | "file_new_bin_from_selection" | "edit_duplicate" => {
+                    item.is_some()
+                }
                 "open_timeline" => sequence,
                 "open_source" => item.is_some() && !folder_is,
                 "file_new_sequence_from_clip" => item.is_some() && !folder_is,
@@ -264,6 +306,7 @@ impl EditSide {
                 self.delete(cx, items, true);
             }
             ("clip_rename", _) => return Some(Chosen::Rename),
+            ("edit_duplicate", _) => cx.invoke(actions::DUPLICATE),
             ("open_timeline", Some(item)) => _ = self.open(cx, item),
             ("open_source", Some(item)) => self.look_at(cx, item.path),
             ("file_new_sequence_from_clip", _) => {

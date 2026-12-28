@@ -29,7 +29,10 @@ pub(crate) fn items(stage: &Stage) -> Vec<PrimPath> {
             continue;
         }
         let Some(v) = stage.prim(&p) else { continue };
-        if v.is_a(&PrimType::COMP) || v.is_a(&PrimType::ASSET) {
+        if v.is_a(&PrimType::SEQUENCE) {
+            // (Its text and shapes are comps, but no items.)
+            owners.push(p);
+        } else if v.is_a(&PrimType::COMP) || v.is_a(&PrimType::ASSET) {
             owners.push(p.clone());
             out.push(p);
         } else if v.is_a(&PrimType::FOLDER) {
@@ -56,8 +59,30 @@ fn sources(stage: &Stage, layer: &PrimPath) -> Vec<(String, PrimPath)> {
         .collect()
 }
 
-/// Every layer of every comp with the items it shows.
+/// The clips of a sequence with the items they show.
+fn clip_sources(stage: &Stage, sequence: &PrimPath) -> Vec<(PrimPath, String, PrimPath)> {
+    let tracks = bae_edit::query::tracks(stage, sequence).into_iter();
+    let clips = tracks.flat_map(|t| stage.children(&t.path));
+    let shown = clips.flat_map(|clip| {
+        let of = sources(stage, &clip).into_iter();
+        of.map(move |(attr, item)| (clip.clone(), attr, item))
+    });
+    shown.collect()
+}
+
+/// The footage a part of it ([`bae_edit::query::source`]: a subclip) is of.
+fn whole_of(stage: &Stage, item: &PrimPath) -> Option<PrimPath> {
+    stage
+        .prim(item)?
+        .value("subclip:of")?
+        .as_prim_ref()
+        .cloned()
+}
+
+/// Every layer of every comp, and every clip of every sequence, with the items it shows.
 fn layer_sources(stage: &Stage) -> Vec<(PrimPath, String, PrimPath)> {
+    let sequences = stage.prims_of(&PrimType::SEQUENCE).iter();
+    let clips = sequences.flat_map(|s| clip_sources(stage, s));
     query::comps(stage)
         .into_iter()
         .flat_map(|c| query::comp_layers(stage, &c))
@@ -66,6 +91,7 @@ fn layer_sources(stage: &Stage) -> Vec<(PrimPath, String, PrimPath)> {
                 .into_iter()
                 .map(move |(attr, item)| (l.clone(), attr, item))
         })
+        .chain(clips)
         .collect()
 }
 
@@ -90,13 +116,16 @@ pub(crate) fn delete(
 
 // ---------------------------------------------------------------------------
 
-/// The footage and solid items no layer uses (Remove Unused Footage).
+/// The footage and solid items no layer and no clip uses (Remove Unused Footage).
 pub fn unused_footage(stage: &Stage) -> Vec<PrimPath> {
-    let used: HashSet<PrimPath> = layer_sources(stage)
+    let mut used: HashSet<PrimPath> = layer_sources(stage)
         .into_iter()
         .map(|(_, _, s)| s)
         .collect();
-    items(stage)
+    // (What a part is of is used as long as the part is there.)
+    let parts = items(stage);
+    used.extend(parts.iter().filter_map(|i| whole_of(stage, i)));
+    parts
         .into_iter()
         .filter(|p| is_asset(stage, p) && !used.contains(p))
         .collect()
@@ -112,7 +141,7 @@ impl Command for RemoveUnusedFootage {
     type Output = CleanUpOutput;
     const ID: &'static str = "item.remove_unused";
     const TITLE: &'static str = "Remove Unused Footage";
-    const DESCRIPTION: &'static str = "File > Dependencies > Remove Unused Footage: delete the footage and solid items no layer uses.";
+    const DESCRIPTION: &'static str = "File > Dependencies > Remove Unused Footage: delete the footage and solid items no layer and no clip of a sequence uses.";
 
     fn run(&self, tx: &mut Transaction<'_>, _: NoParams) -> Result<CleanUpOutput, CommandError> {
         let unused = unused_footage(tx.stage());
@@ -182,13 +211,17 @@ impl Command for ConsolidateFootage {
     type Output = CleanUpOutput;
     const ID: &'static str = "item.consolidate";
     const TITLE: &'static str = "Consolidate All Footage";
-    const DESCRIPTION: &'static str = "File > Dependencies > Consolidate All Footage: footage items of the same file with the same interpretation (and identical solids) become one; their layers use the first.";
+    const DESCRIPTION: &'static str = "File > Dependencies > Consolidate All Footage: footage items of the same file with the same interpretation (and identical solids) become one; their layers and clips use the first.";
 
     fn run(&self, tx: &mut Transaction<'_>, _: NoParams) -> Result<CleanUpOutput, CommandError> {
         let stage = tx.stage();
         let keeper = duplicate_footage(stage);
+        let parts = items(stage).into_iter();
+        let parts =
+            parts.filter_map(|i| Some((i.clone(), "subclip:of".to_owned(), whole_of(stage, &i)?)));
         let moves: Vec<(PrimPath, String, PrimPath)> = layer_sources(stage)
             .into_iter()
+            .chain(parts)
             .filter_map(|(layer, attr, s)| keeper.get(&s).map(|k| (layer, attr, k.clone())))
             .collect();
         tx.allow_locked(|tx| -> Result<(), CommandError> {
@@ -206,10 +239,11 @@ impl Command for ConsolidateFootage {
 // ---------------------------------------------------------------------------
 
 /// The comps and footage `keep_items` do not use, directly or through nested
-/// comps (Reduce Project; folders stay).
+/// comps (Reduce Project; folders stay). Sequences stay, and so does what they show.
 pub fn unused_by(stage: &Stage, keep_items: &[PrimPath]) -> Vec<PrimPath> {
     let mut keep: HashSet<PrimPath> = HashSet::new();
     let mut todo = keep_items.to_vec();
+    todo.extend(stage.prims_of(&PrimType::SEQUENCE).iter().cloned());
     while let Some(item) = todo.pop() {
         if !keep.insert(item.clone()) {
             continue;
@@ -222,6 +256,11 @@ pub fn unused_by(stage: &Stage, keep_items: &[PrimPath]) -> Vec<PrimPath> {
                     .map(|(_, item)| item),
             );
         }
+        if bae_edit::query::is_sequence(stage, &item) {
+            let shown = clip_sources(stage, &item).into_iter();
+            todo.extend(shown.map(|(_, _, item)| item));
+        }
+        todo.extend(whole_of(stage, &item));
         // A kept folder keeps what is in it.
         if stage.prim(&item).is_some_and(|v| v.is_a(&PrimType::FOLDER)) {
             todo.extend(

@@ -19,6 +19,11 @@ pub fn is_item(stage: &Stage, path: &PrimPath) -> bool {
     })
 }
 
+/// What can be copied: the items, and the sequences of the edit workspace.
+fn can_be_copied(stage: &Stage, path: &PrimPath) -> bool {
+    is_item(stage, path) || bae_edit::query::is_sequence(stage, path)
+}
+
 /// Every item of the project, each folder before what is in it.
 pub fn items(stage: &Stage) -> Vec<PrimPath> {
     fn add(stage: &Stage, folder: &PrimPath, out: &mut Vec<PrimPath>) {
@@ -70,7 +75,7 @@ pub fn copy_items(stage: &Stage, items: &[PrimPath]) -> Vec<CopiedItem> {
         path,
     };
     let items = outermost(items);
-    (items.into_iter().filter(|i| is_item(stage, i)))
+    (items.into_iter().filter(|i| can_be_copied(stage, i)))
         .map(copy)
         .collect()
 }
@@ -81,7 +86,8 @@ struct Names(HashSet<String>);
 
 impl Names {
     fn of(stage: &Stage) -> Self {
-        let names = items(stage).into_iter();
+        let sequences = stage.prims_of(&PrimType::SEQUENCE).iter().cloned();
+        let names = items(stage).into_iter().chain(sequences);
         Names(names.map(|i| query::display_name_of(stage, &i)).collect())
     }
 
@@ -202,9 +208,9 @@ impl Command for DuplicateItems {
         let stage = tx.stage();
         for item in &p.items {
             stage.require_prim(item)?;
-            if !is_item(stage, item) {
+            if !can_be_copied(stage, item) {
                 return Err(fail(format!(
-                    "{item} is not a comp, a footage item or a folder"
+                    "{item} is not a comp, a sequence, a footage item or a folder"
                 )));
             }
         }

@@ -18,6 +18,11 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ),
     ("No clip is selected.", "没有选中片段。"),
     ("No caption is selected.", "没有选中字幕。"),
+    ("All of the project is used.", "工程里的素材都在用。"),
+    (
+        "Nothing is in the project more than once.",
+        "工程里没有重复的素材。",
+    ),
     (
         "There is no sound among the selected clips.",
         "选中的片段里没有声音。",

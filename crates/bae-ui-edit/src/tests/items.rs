@@ -68,3 +68,45 @@ fn new_items_of_the_project() {
     let now = eval.evaluate_comp(&b.stage, &sequence, s(2.0)).unwrap();
     assert_eq!(now.layers[0].kind, bae_model::LayerKind::Adjustment);
 }
+
+/// Edit > Duplicate, Remove Unused, Consolidate Duplicates, and File > New > Sequence From Clip,
+/// of what is selected in the project.
+#[test]
+fn items_of_the_menu_bar() {
+    let mut b = Bench::new();
+    b.film(0.0, 4.0);
+    let items = |b: &Bench| b.stage.prims_of(&PrimType::ASSET).len();
+    let first = items(&b);
+    let cut = b.timeline().sequence.path.clone();
+    // Nothing is selected: nothing happens.
+    b.session.lock().items.clear();
+    for id in ["edit.duplicate", "edit.sequence_from_clip"] {
+        b.said.clear();
+        b.action(id, Value::Null);
+        assert!(b.said.is_empty(), "{:?}", b.said);
+    }
+
+    let film = PrimPath::new("/film").unwrap();
+    b.session.lock().items = vec![film.clone()];
+    b.action("edit.duplicate", Value::Null);
+    assert_eq!(items(&b), first + 1);
+    // The film is in the sequence, its copy is not; whatever else nothing shows goes, too.
+    b.action("edit.clean", Value::Null);
+    assert!(b.stage.has_prim(&film));
+    assert_eq!(b.picture(), ["V1 0-4@4", "A1 0-4@4"]);
+    let left = items(&b);
+    b.said.clear();
+    b.action("edit.clean", Value::Null);
+    b.action("edit.clean", json!({"what": "same"}));
+    assert!(b.said.is_empty() && items(&b) == left, "{:?}", b.said);
+
+    b.action("edit.sequence_from_clip", Value::Null);
+    b.session.lock().sync(&b.stage);
+    assert_eq!(b.stage.prims_of(&PrimType::SEQUENCE).len(), 2);
+    // It is the one that is open now, and can be copied itself.
+    let made = b.session.lock().active.clone().unwrap();
+    assert_ne!(made, cut);
+    b.session.lock().items = vec![made];
+    b.action("edit.duplicate", Value::Null);
+    assert_eq!(b.stage.prims_of(&PrimType::SEQUENCE).len(), 3);
+}

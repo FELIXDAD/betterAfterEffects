@@ -69,6 +69,11 @@ const TO_PLAYHEAD: &str = "edit.trim_to_playhead";
 const EXTEND: &str = "edit.extend_edit";
 const MATCH_FRAME: &str = "edit.match_frame";
 pub(crate) const NEW_BIN: &str = "edit.new_bin";
+/// What is selected in the project once more, or as a sequence.
+pub(crate) const DUPLICATE: &str = "edit.duplicate";
+pub(crate) const SEQUENCE_OF: &str = "edit.sequence_from_clip";
+/// Out of the project with what nothing uses, or with what is there more than once.
+pub(crate) const CLEAN: &str = "edit.clean";
 const LINKED: &str = "edit.linked";
 const MARKERS_ALONG: &str = "edit.markers_along";
 const FOLLOW: &str = "edit.follow";
@@ -176,6 +181,11 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
     if action.id == NEW_BIN {
         drop(session);
         project::new_bin(shared, cx, action.params["with"] == "selection");
+        return true;
+    }
+    if let DUPLICATE | SEQUENCE_OF | CLEAN = action.id.as_str() {
+        session.sync(cx.stage);
+        project::run(&mut session, cx, &action.id, &action.params);
         return true;
     }
     if action.id == captions::CAPTION {
