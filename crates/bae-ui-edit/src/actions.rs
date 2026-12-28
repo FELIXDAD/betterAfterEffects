@@ -28,6 +28,7 @@ use crate::session::{Deck, EditSession, Points, SharedEdit, Tool};
 use crate::steps;
 use crate::subclips;
 use crate::sync;
+use crate::templates;
 use crate::timeline::{HIGH, LARGE, LOW, ROW, fit, look_at};
 
 pub(crate) const TOOL: &str = "edit.tool";
@@ -231,6 +232,11 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
     {
         drop(session);
         export::other(shared, cx, &action.id, &action.params);
+        return true;
+    }
+    if action.id == templates::USE {
+        drop(session);
+        templates::run(shared, cx);
         return true;
     }
     if let prefs::OPEN | prefs::SET = action.id.as_str() {

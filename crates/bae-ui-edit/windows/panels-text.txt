@@ -33,6 +33,9 @@ panel pr.properties "Properties" "属性"
   list layers "Layers" "图层" high=80 shown=!caption
     - shown "Visible" "可见" wide=28 icon=Eye bare
     - name "Name" "名称" bare
+  # What a composition publishes that a clip shows (Essential Graphics).
+  fold "Template" "模板" shown=template
+    own template "Template" "模板" high=200
   fold "Text" "文本"
     own font "Font" "字体" high=52
     number size "Font Size" "字体大小" 1..1000 is=100 slider bare

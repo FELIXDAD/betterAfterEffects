@@ -110,6 +110,7 @@ fn import(
     into: Option<PrimPath>,
 ) {
     let files = timelines(cx, sequence, files);
+    let files = crate::templates::among(cx, files);
     bae_ui_panels::import::start(cx, files, into, defaults(cx, habits));
 }
 

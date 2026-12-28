@@ -19,6 +19,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("No clip is selected.", "没有选中片段。"),
     ("No caption is selected.", "没有选中字幕。"),
     ("Reference", "参考"),
+    ("Motion Graphics Template", "动态图形模板"),
     (
         "Select the clip that gets the mask first.",
         "先选中要加蒙版的片段。",

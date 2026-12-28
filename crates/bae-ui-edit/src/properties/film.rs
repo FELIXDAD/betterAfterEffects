@@ -11,6 +11,7 @@ use super::place::Placed;
 use super::same;
 use crate::monitor::handles::Change;
 use crate::session::EditSession;
+use crate::templates::Published;
 
 const UNIFORM: &str = "transform:uniform_scale";
 const LEVEL: &str = "audio:level";
@@ -44,6 +45,8 @@ pub(super) struct Films {
     clips: Vec<(PrimPath, String, bool)>,
     pictures: Vec<Picture>,
     sounds: Vec<Sound>,
+    /// What the only picture publishes, if it is a template.
+    pub template: Option<Published>,
 }
 
 /// The clips that are selected; captions are none of them.
@@ -104,6 +107,12 @@ impl Films {
                 uniform: uniform != Some(false),
                 crop,
             });
+        }
+        let mut all = all.iter().filter(|(_, kind)| *kind != TrackKind::Audio);
+        if let (Some((clip, _)), None) = (all.next(), all.next())
+            && let Some(own) = out.pictures.first()
+        {
+            out.template = Published::of(stage, eval, clip, own.placed.time);
         }
         out
     }

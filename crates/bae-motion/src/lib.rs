@@ -230,6 +230,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(shots::ApplyShots),
         r.register(graphics::AddText),
         r.register(graphics::AddOutline),
+        r.register(graphics::PlaceGraphic),
         r.register(paint::AddStroke),
         r.register(roto::Freeze),
         r.register(roto::EditSpan),

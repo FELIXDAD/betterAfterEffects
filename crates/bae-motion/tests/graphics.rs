@@ -272,3 +272,20 @@ fn captions_as_graphics() {
     assert_eq!(count(&cut), 2);
     assert!(cut.stage.prims_of(&PrimType::COMP).is_empty());
 }
+
+/// A comp of the project as a clip: over what is there, as long as it is, and not into the next
+/// one.
+#[test]
+fn a_comp_over_everything() {
+    let mut cut = Cut::new();
+    let size = json!({"width": 960, "height": 540, "fps": 25, "duration": s(4.0)});
+    let comp = cut.run("comp.create", size)["path"].clone();
+    let mut put = |cut: &mut Cut, at: f64| {
+        let params = json!({"sequence": cut.sequence, "source": comp, "at": s(at)});
+        let made = cut.run("graphic.place", params);
+        cut.place(&made["clip"])
+    };
+    assert_eq!(put(&mut cut, 2.0), "V2 2-6");
+    assert_eq!(put(&mut cut, 11.0), "V2 11-13.12");
+    assert_eq!(put(&mut cut, 3.0), "V3 3-7");
+}

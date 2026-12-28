@@ -256,6 +256,7 @@ impl Panel for TimelinePanel {
         let shared = self.session.clone();
         let mut session = shared.lock();
         session.tick(cx.stage, cx.resources, ui.ctx());
+        crate::templates::place(&mut session, cx);
         self.files_came(cx, &session);
         if let Some(comp) = session.made.take() {
             cx.invoke_with(bae_ui::action::ids::SHOW, json!({ "path": comp }));

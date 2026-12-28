@@ -248,6 +248,47 @@ fn put(
     clip.ok_or_else(|| fail("there is no place for it"))
 }
 
+pub struct PlaceGraphic;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct PlaceGraphicParams {
+    pub sequence: PrimPath,
+    /// What is shown: a comp, as a template has one, or anything else a clip can show.
+    pub source: PrimPath,
+    pub at: Time,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+pub struct PlaceGraphicOutput {
+    pub clip: PrimPath,
+}
+
+impl Command for PlaceGraphic {
+    type Params = PlaceGraphicParams;
+    type Output = PlaceGraphicOutput;
+    const ID: &'static str = "graphic.place";
+    const TITLE: &'static str = "Place Graphic";
+    const DESCRIPTION: &'static str = "Put a clip of a comp over everything that is at a time of a sequence: on the first video track above all that is there, as long as the comp is, never into the next clip.";
+
+    fn run(
+        &self,
+        tx: &mut Transaction<'_>,
+        p: PlaceGraphicParams,
+    ) -> Result<PlaceGraphicOutput, CommandError> {
+        let t = timeline(tx.stage(), &p.sequence)?;
+        let s = &t.sequence;
+        let source = bae_edit::query::source(tx.stage(), &p.source);
+        let source = source.ok_or_else(|| fail(format!("{} cannot be a clip", p.source)))?;
+        let at = bae_edit::nearest_frame(s.frame_rate, p.at.max(Time::ZERO));
+        let (track, room) = above(&t, at);
+        let frame = s.frame_rate.frame_duration();
+        let long = source.duration.unwrap_or(USUAL).max(frame);
+        let long = room.map_or(long, |room| long.min(room));
+        let clip = put(tx, (s, track.as_ref()), &p.source, (at, long))?;
+        Ok(PlaceGraphicOutput { clip })
+    }
+}
+
 /// What a graphic is called that says `text`.
 fn named(text: &str) -> String {
     let first = text.lines().next().unwrap_or_default().trim();

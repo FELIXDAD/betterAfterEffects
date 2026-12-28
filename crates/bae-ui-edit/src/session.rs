@@ -18,6 +18,7 @@ use crate::monitor::{self, Compare, Pair, Show};
 use crate::play::Transport;
 use crate::prefs::Prefs;
 use crate::subclips::Asked;
+use crate::templates::Awaited;
 
 /// The session, as a resource of the app.
 #[derive(Clone, Debug, Default)]
@@ -321,6 +322,8 @@ pub struct EditSession {
     pub(crate) handled: Option<PrimPath>,
     /// The effect the next mask that is drawn is for; none: it masks the clip.
     pub(crate) mask_for: Option<PrimPath>,
+    /// A template that was asked for: it is put into the sequence when it comes.
+    pub(crate) template: Option<Awaited>,
     /// The masks a clip had before another one was asked for: that is selected when it comes.
     masks: Option<(PrimPath, Vec<PrimPath>)>,
     pub(crate) layers: Vec<PrimPath>,
@@ -429,6 +432,7 @@ impl Default for EditSession {
             selected: HashSet::new(),
             handled: None,
             mask_for: None,
+            template: None,
             masks: None,
             layers: Vec::new(),
             captions: None,

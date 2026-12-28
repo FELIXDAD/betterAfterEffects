@@ -1485,6 +1485,7 @@ dependencies = [
  "bae-effects",
  "bae-gpu",
  "bae-import",
+ "bae-interop-ae",
  "bae-interop-edit",
  "bae-media",
  "bae-model",

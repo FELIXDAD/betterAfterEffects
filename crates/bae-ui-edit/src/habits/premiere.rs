@@ -172,6 +172,7 @@ pub static PREMIERE: Habits = Habits {
         ("edit.render_replace", "Render and Replace..."),
         ("edit.modify", "Modify Clip"),
         ("edit.preferences", "Preferences"),
+        ("edit.use_template", "Install Motion Graphics Template..."),
         ("edit.set_preferences", "Preferences"),
         ("edit.modified", "Modify Clip"),
         ("edit.extract_audio", "Extract Audio"),
@@ -228,6 +229,7 @@ pub static PREMIERE: Habits = Habits {
     // Covers in part: `pr:menu/clip.modify.interpret-footage`, `pr:menu/clip.modify.timecode`, `pr:PR-PRJ-016`: no fields, no color space
     // Covers in part: `pr:menu/clip.audio-options.extract-audio`: not tried beside Premiere yet
     // Covers in part: `pr:menu/edit.preferences.playback`, `pr:menu/edit.preferences.timeline`, `pr:menu/edit.preferences.trim`, `pr:menu/edit.preferences.audio`, `pr:PR-PRJ-021`: lengths, rolls, steps and scrolling only
+    // Covers in part: `pr:menu/graphics-and-titles.install-motion-graphics-template`, `pr:PR-GFX-008`: those After Effects made only; straight into the sequence, not into a library
     // Covers in part: `pr:menu/window.properties`, `pr:menu/window.lumetri-color`, `pr:menu/window.text`: not tried beside Premiere yet
     // Covers in part: `pr:menu/window.audio-track-mixer`, `pr:menu/window.audio-clip-mixer`: not tried beside Premiere yet
     // Covers in part: `pr:menu/file.export.final-cut-pro-xml`, `pr:menu/file.export.opentimelineio`, `pr:menu/file.export.edl`, `pr:PR-XCH-001`, `pr:PR-XCH-002`, `pr:PR-XCH-004`: no effects and masks; not read by Premiere yet
@@ -303,6 +305,10 @@ pub static PREMIERE: Habits = Habits {
             ("edit.exchange", r#"{"as":"ale"}"#),
         ),
         ("clip_make_subclip", ("edit.make_subclip", "")),
+        (
+            "graphics_and_titles_install_motion_graphics_template",
+            ("edit.use_template", ""),
+        ),
         (
             "edit_preferences_general",
             ("edit.preferences", r#"{"page":"general"}"#),

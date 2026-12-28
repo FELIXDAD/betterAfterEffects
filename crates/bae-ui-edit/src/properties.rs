@@ -28,6 +28,7 @@ use crate::captions::{self, CAPTION};
 use crate::monitor::handles;
 use crate::session::SharedEdit;
 use crate::still;
+use crate::templates;
 
 pub(crate) const PANEL: &str = "pr.properties";
 /// The ninths of a frame, from its upper left corner on.
@@ -57,6 +58,8 @@ pub(crate) struct Properties {
     going: Option<(&'static str, Value)>,
     /// The text while it is written, and whose it is.
     says: Option<(PrimPath, String)>,
+    /// A text of a template while it is typed.
+    typed: templates::Typed,
     /// The fonts that were chosen last.
     recent: Vec<String>,
     /// What is selected besides captions, and what that was read for: a version of the project,
@@ -105,6 +108,7 @@ impl What {
         };
         match self {
             _ if presses || id == "layers" => Is::Now(Value::On(false)),
+            What::Films(own) if id == "template" => Is::Now(Value::On(own.template.is_some())),
             What::Graphic(_) if id == "uniform" => Is::Now(Value::On(uniform)),
             What::Graphic(own) => own.now(id),
             What::Films(own) => own.now(id),
@@ -226,6 +230,7 @@ impl Properties {
             shown: RefCell::default(),
             going: None,
             says: None,
+            typed: None,
             recent: Vec::new(),
             what: RefCell::default(),
             eval: RefCell::new(Evaluator::new()),
@@ -576,6 +581,17 @@ impl Side for Properties {
             "caption" => self.caption(ui, cx, &shown),
             "font" if self.has_text(cx) => self.font(ui, cx, &shown),
             "area" => self.area(ui, cx, &shown),
+            "template" => {
+                let what = self.what(cx);
+                let Some(What::Films(films)) = what.as_deref() else {
+                    return true;
+                };
+                if let Some(own) = &films.template {
+                    let area = egui::ScrollArea::vertical().max_height(ui.available_height());
+                    let (session, typed) = (&self.session, &mut self.typed);
+                    area.show(ui, |ui| templates::rows(ui, cx, session, own, typed));
+                }
+            }
             _ => {
                 let habits = self.session.lock().habits;
                 return still::own(ui, habits, part);

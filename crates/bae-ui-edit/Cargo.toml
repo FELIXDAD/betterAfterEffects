@@ -15,6 +15,7 @@ bae-edit.workspace = true
 bae-effects.workspace = true
 bae-gpu.workspace = true
 bae-import.workspace = true
+bae-interop-ae.workspace = true
 bae-interop-edit.workspace = true
 bae-media.workspace = true
 bae-model.workspace = true

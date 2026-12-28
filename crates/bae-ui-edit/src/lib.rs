@@ -33,6 +33,7 @@ mod steps;
 mod still;
 mod subclips;
 mod sync;
+mod templates;
 #[cfg(test)]
 mod tests;
 mod text;
