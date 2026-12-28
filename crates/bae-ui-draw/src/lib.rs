@@ -31,6 +31,7 @@ mod objects;
 mod open;
 mod paint;
 mod previews;
+mod recolor;
 mod repeats;
 mod same;
 mod save;

@@ -165,10 +165,17 @@ dialog ai.package "Package" "打包" runs=file.package wide=380
     check fonts "Copy Fonts" "复制字体" is=on
     check report "Create Report" "创建报告" is=on
 
-dialog ai.recolor "Recolor Artwork" "重新着色图稿" runs=art.recolor wide=620
+dialog ai.recolor "Recolor Artwork" "重新着色图稿" runs=art.edit_colors preview wide=620
   row
     choice colors "Colors:" "颜色：" is=auto
       - auto "Auto" "自动"
+      - 1 "1" "1"
+      - 2 "2" "2"
+      - 3 "3" "3"
+      - 4 "4" "4"
+      - 5 "5" "5"
+      - 6 "6" "6"
+      - 8 "8" "8"
     choice library "Color Library" "颜色库" bare
       - document "Document Swatches" "文档色板"
     button reset "Reset" "重置"
@@ -189,7 +196,6 @@ dialog ai.recolor "Recolor Artwork" "重新着色图稿" runs=art.recolor wide=6
         button random_brightness "Randomly change saturation and brightness" "随机更改饱和度和亮度"
   group "Color Groups" "颜色组"
     own groups "Color Groups" "颜色组" high=80
-  check recolor "Recolor Art" "图稿重新着色" is=on
 
 dialog ai.overprint_black "Overprint Black" "叠印黑色" runs=art.overprint_black
   choice do "Overprint:" "叠印："

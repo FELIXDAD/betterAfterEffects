@@ -151,6 +151,7 @@ const LATER: &[(&str, &str)] = &[
     ("ai.expand", "gradient"),
     ("ai.expand", "steps"),
     ("ai.color_balance", "convert"),
+    ("ai.recolor", "library"),
     ("ai.ask.arc", "origin"),
     ("ai.ask.rectangular_grid", "origin"),
     ("ai.ask.polar_grid", "origin"),
@@ -218,16 +219,20 @@ impl DialogSide for Dialogs {
         crate::repeats::opens(cx, window, values);
         crate::envelopes::opens(cx, window, values);
         crate::adjust::opens(cx, window, values);
+        crate::recolor::opens(cx, window, values);
         crate::tool_options::opens(cx, window, values);
     }
 
     fn takes(&self, button: &Part) -> bool {
-        crate::screens::takes(button.id) || crate::find::takes(button.id)
+        crate::screens::takes(button.id)
+            || crate::find::takes(button.id)
+            || crate::recolor::takes(button.id)
     }
 
     fn press(&self, cx: &mut PanelContext<'_>, button: &Part, values: &mut Values) {
         crate::screens::press(cx, button.id, values);
         crate::find::press(cx, button.id, values);
+        crate::recolor::press(cx, button.id);
     }
 
     fn closed(&self, cx: &mut PanelContext<'_>, window: &Window, values: &Values) {
@@ -258,9 +263,11 @@ impl DialogSide for Dialogs {
             || crate::brushes::own(ui, part, values)
             || crate::screens::own(ui, cx, part, values)
             || crate::tool_options::own(ui, part, values)
+            || crate::recolor::own(ui, cx, part, values)
     }
 
-    fn changed(&self, _: &PanelContext<'_>, _: &Window, control: &Part, values: &mut Values) {
+    fn changed(&self, cx: &PanelContext<'_>, window: &Window, control: &Part, values: &mut Values) {
+        crate::recolor::changed(cx, window, control, values);
         documents::changed(control, values);
         crate::tidy::changed(control.id, values);
     }
@@ -316,6 +323,9 @@ impl DialogSide for Dialogs {
         }
         if ["ai.color_balance", "ai.saturate"].contains(&window.id) {
             return crate::adjust::runs(cx, window.id, &values, &selection);
+        }
+        if window.id == crate::recolor::RECOLOR {
+            return crate::recolor::runs(cx, window.id, &values, &selection);
         }
         if window.id == crate::blends::OPTIONS {
             return crate::blends::runs(cx, window.id, &values, &selection);
