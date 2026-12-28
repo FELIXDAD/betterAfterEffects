@@ -63,6 +63,7 @@ panel pr.progress "Progress" "进度"
     - name "Task" "任务" bare
     - state "State" "状态" wide=90 bare
   row
+    button start_queue "Start Queue" "启动队列" wide=88
     button clear_done "Clear Completed" "清除完成项" wide=111
     button cancel_all "Cancel All" "全部取消" wide=88
 

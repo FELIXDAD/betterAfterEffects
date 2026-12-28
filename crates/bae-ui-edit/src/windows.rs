@@ -246,6 +246,10 @@ pub(crate) fn register(
                 media::FACTS => {
                     Box::new(TablePanel::new(window, media::Facts::new(session.clone())))
                 }
+                // Covers in part: `pr:panel/progress`, `pr:menu/window.progress`, `pr:PR-EXP-011`: films of the queue only, one at a time
+                export::PROGRESS => {
+                    Box::new(TablePanel::new(window, export::Progress::new(&exports)))
+                }
                 export::PAGE => Box::new(TablePanel::new(
                     window,
                     export::Page::new(exports.clone(), window),

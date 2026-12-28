@@ -19,15 +19,20 @@ use bae_render::{
     AnimEvaluator, AssetFiles, RenderError, RenderPurpose, RenderRequest, Renderer, RendererConfig,
 };
 use bae_ui::files::{ProjectFile, SaveRequest, SharedFilePicker};
-use bae_ui::{PanelContext, tr};
+use bae_ui::{Actions, PanelContext, tr};
 use bae_ui_panels::table::{Is, Part, Side, Step, Value, Values, Window};
+use bae_ui_panels::{import, media_library};
 use egui::Ui;
 
 mod exchange;
 mod jobs;
+mod queue;
 
 pub(crate) use exchange::{EDL_WINDOW, EXCHANGE, MARKERS_WINDOW, ZH as OTHERS_ZH, run as exchange};
 pub(crate) use jobs::{FRAME, PROXIES, PROXY_WINDOW, SHOTS, SHOTS_WINDOW, run as other};
+
+pub(crate) use queue::{PROGRESS, Progress};
+use queue::{Queue, Work};
 
 use crate::captions;
 use crate::monitor::Kit;
@@ -261,9 +266,15 @@ pub(crate) fn file_name(name: &str) -> String {
 
 /// `folder/name.ext`, with a number behind it where there is one already.
 fn free(folder: &Path, name: &str, ext: &str) -> PathBuf {
+    free_of(folder, name, ext, |_| false)
+}
+
+/// The same where some are `taken` that are not there yet.
+fn free_of(folder: &Path, name: &str, ext: &str, taken: impl Fn(&Path) -> bool) -> PathBuf {
     let more = (2..).map(|n| folder.join(format!("{name}_{n}.{ext}")));
     let mut all = std::iter::once(folder.join(format!("{name}.{ext}"))).chain(more);
-    all.find(|p| !p.exists()).expect("there is no end of them")
+    let free = all.find(|p| !p.exists() && !taken(p));
+    free.expect("there is no end of them")
 }
 
 /// Where films go while nobody says: beside the project, else where the computer keeps them.
@@ -338,6 +349,8 @@ pub(crate) struct Exports {
     session: SharedEdit,
     kit: Kit,
     running: Arc<Mutex<Option<Running>>>,
+    /// Those that are made while the user goes on working.
+    queue: Queue,
 }
 
 /// What films are made with, on another thread.
@@ -502,6 +515,7 @@ impl Exports {
             session,
             kit,
             running: Arc::default(),
+            queue: Queue::default(),
         }
     }
 
@@ -518,10 +532,18 @@ impl Exports {
         }
     }
 
-    fn start(&self, cx: &mut PanelContext<'_>, of: Of, wish: Wish, file: PathBuf) {
+    /// What makes a film of the project as it is now, and how many pictures that has. `import`:
+    /// it comes into the project then. `None`: it cannot be made here, the user knows why.
+    fn film(
+        &self,
+        cx: &mut PanelContext<'_>,
+        (of, wish, import): (Of, Wish, bool),
+        file: PathBuf,
+    ) -> Option<(usize, Work)> {
         let maker = self.maker(cx);
         let Some(gpu) = maker.gpu else {
-            return cx.notice("There is no graphics card to export with.");
+            cx.notice("There is no graphics card to export with.");
+            return None;
         };
         let frames = wish.times(&of).len();
         let film = Film {
@@ -532,11 +554,33 @@ impl Exports {
             wish,
             file: file.clone(),
         };
-        let read = maker.read;
-        self.work(cx, EXPORTS, file, frames, move |stop, done| match read() {
-            Ok(mut stage) => film.run(&mut stage, stop, done),
-            Err(why) => End::Failed(why.to_string()),
+        let habits = self.session.lock().habits;
+        let into = cx.resources.get::<Actions>().cloned().filter(|_| import);
+        let into = into.map(|actions| {
+            let defaults = crate::project::defaults(cx, habits);
+            (actions, defaults, media_library::for_reading(cx.resources))
         });
+        let read = maker.read;
+        let work = move |stop: &Arc<AtomicBool>, done: &AtomicUsize| {
+            let mut stage = match read() {
+                Ok(stage) => stage,
+                Err(why) => return End::Failed(why.to_string()),
+            };
+            let end = film.run(&mut stage, stop, done);
+            if let (End::Made(_), Some((actions, defaults, library))) = (&end, into) {
+                for inv in import::read(&[file], None, &defaults, &library) {
+                    actions.send(inv);
+                }
+            }
+            end
+        };
+        Some((frames, Box::new(work)))
+    }
+
+    fn start(&self, cx: &mut PanelContext<'_>, of: Of, wish: Wish, file: PathBuf) {
+        if let Some((frames, work)) = self.film(cx, (of, wish, false), file.clone()) {
+            self.work(cx, EXPORTS, file, frames, work);
+        }
     }
 
     /// Does `work` on another thread while the window says how far it is.
@@ -763,7 +807,8 @@ impl Page {
         self.sure = Some(file);
     }
 
-    fn export(&mut self, cx: &mut PanelContext<'_>) {
+    /// `later`: it waits for its turn while the user goes on.
+    fn export(&mut self, cx: &mut PanelContext<'_>, later: bool) {
         let Some(of) = self.of() else {
             return cx.notice("No sequence is open.");
         };
@@ -776,12 +821,21 @@ impl Page {
         let wanted = folder.join(format!("{name}.{ext}"));
         let file = match self.sure.take() == Some(wanted.clone()) {
             true => wanted,
-            false => free(&folder, &name, ext),
+            false => free_of(&folder, &name, ext, |file| self.exports.queue.has(file)),
         };
         if is_used(cx.stage, &file) {
             return cx.notice("This file is used in the project. Choose another name.");
         }
-        self.exports.start(cx, of, wish, file);
+        let import = on(&self.values, "import");
+        let called = file.file_name().unwrap_or_default().to_string_lossy();
+        let called = format!("{} → {called}", of.name);
+        let film = self.exports.film(cx, (of, wish, import), file.clone());
+        let Some((frames, work)) = film else { return };
+        if later {
+            self.exports.queue.put(called, file, frames, work);
+            return cx.open_panel(PROGRESS);
+        }
+        self.exports.work(cx, EXPORTS, file, frames, work);
     }
 
     /// Of a control that is made: what it says. `None`: it is not.
@@ -847,9 +901,11 @@ impl Page {
             "output_picture" => {
                 says(of.map_or_else(String::new, |of| about(&of, &Wish::of(&self.values, &of))))
             }
-            "export" => {
+            "import" => own().or(Some(Is::Now(Value::On(false)))),
+            "export" | "queue" => {
                 let long = of.is_some_and(|of| of.range.end > of.range.start);
-                Some(match long && self.exports.running().is_none() {
+                let free = id == "queue" || self.exports.running().is_none();
+                Some(match long && free {
                     true => Is::Now(Value::On(false)),
                     false => Is::Idle(None),
                 })
@@ -897,7 +953,8 @@ impl Side for Page {
     fn press(&mut self, cx: &mut PanelContext<'_>, control: &Part) {
         match control.id {
             "location" => self.choose_place(cx),
-            "export" => self.export(cx),
+            "export" => self.export(cx, false),
+            "queue" => self.export(cx, true),
             _ => {}
         }
     }

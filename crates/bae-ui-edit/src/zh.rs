@@ -19,6 +19,9 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("No clip is selected.", "没有选中片段。"),
     ("No caption is selected.", "没有选中字幕。"),
     ("Reference", "参考"),
+    ("Waiting", "等待中"),
+    ("Completed", "已完成"),
+    ("Cancelled", "已取消"),
     ("No clip is selected", "未选择剪辑"),
     ("Clip", "剪辑"),
     (
