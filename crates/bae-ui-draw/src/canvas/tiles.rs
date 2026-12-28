@@ -44,6 +44,8 @@ pub struct View {
     pub size: [u32; 2],
     /// Only outlines, a pixel wide.
     pub outline: bool,
+    /// Its pixels are seen larger than those of the screen, each as a square.
+    pub squares: bool,
 }
 
 impl View {
@@ -874,10 +876,11 @@ impl Worker {
             view_formats: &[],
         });
         let id = self.registry.create("draw.canvas");
-        if let Err(e) = self
-            .registry
-            .publish(id, &texture, wgpu::FilterMode::Linear)
-        {
+        let filter = match self.view.squares {
+            true => wgpu::FilterMode::Nearest,
+            false => wgpu::FilterMode::Linear,
+        };
+        if let Err(e) = self.registry.publish(id, &texture, filter) {
             tracing::warn!("canvas: {e}");
         }
         Arc::new(Tile {

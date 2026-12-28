@@ -164,6 +164,7 @@ fn view(scale: f64) -> View {
         origin: [-10, -10],
         size: [1200, 700],
         outline: false,
+        squares: false,
     }
 }
 
@@ -179,6 +180,7 @@ fn all_of_very_many_objects_are_there() {
         origin: [0, 0],
         size: [512, 1536],
         outline: false,
+        squares: false,
     };
     let points: Vec<[f64; 2]> = (0..300)
         .map(|i| {
@@ -245,6 +247,7 @@ fn in_several_goes_it_is_as_in_one() {
         origin: [0, 0],
         size: [512, 512],
         outline: false,
+        squares: false,
     };
     let Some(mut once) = shown(art(), usize::MAX) else {
         return;
@@ -365,6 +368,7 @@ fn how_long_the_canvas_takes() {
         origin: [0, 0],
         size: [3840, 2160],
         outline: false,
+        squares: false,
     };
     let timed = |what: &str, shown: &mut Shown, view: View| {
         let started = Instant::now();

@@ -92,6 +92,7 @@ pub mod ids {
     pub const GRID_SHOW: &str = "draw.grid_show";
     pub const GRID_SNAP: &str = "draw.grid_snap";
     pub const PIXEL_SNAP: &str = "draw.pixel_snap";
+    pub const PIXEL_PREVIEW: &str = "draw.pixel_preview";
     /// How the drawing is looked at (`viewing.rs`).
     pub const VIEWING: &[&str] = &[
         OUTLINE,
@@ -105,6 +106,7 @@ pub mod ids {
         GRID_SHOW,
         GRID_SNAP,
         PIXEL_SNAP,
+        PIXEL_PREVIEW,
     ];
 }
 
@@ -295,16 +297,39 @@ impl Canvas {
             Some(_) if self.around.is_none() => self.around = tiles_of(cx),
             Some(_) => {}
         }
-        let view = |from: [f64; 2]| View {
-            scale,
-            origin: [0, 1]
-                .map(|k| ((look.middle[k] - from[k]) * scale - size[k] / 2.0).round() as i64),
-            size: size.map(|v| v as u32),
-            outline: viewing.outline,
+        // (Pixels of the drawing instead of the screen's: one a point, seen as large as that is.)
+        let larger = viewing.pixels && !viewing.outline && scale > 1.0;
+        let view = |from: [f64; 2]| {
+            let origin =
+                [0, 1].map(|k| ((look.middle[k] - from[k]) * scale - size[k] / 2.0).round());
+            match larger {
+                true => {
+                    let own = origin.map(|v| (v / scale).floor());
+                    let view = View {
+                        scale: 1.0,
+                        origin: own.map(|v| v as i64),
+                        size: size.map(|v| (v / scale).ceil() as u32 + 1),
+                        outline: false,
+                        squares: true,
+                    };
+                    (view, [0, 1].map(|k| own[k] * scale - origin[k]))
+                }
+                false => {
+                    let view = View {
+                        scale,
+                        origin: origin.map(|v| v as i64),
+                        size: size.map(|v| v as u32),
+                        outline: viewing.outline,
+                        squares: false,
+                    };
+                    (view, [0.0; 2])
+                }
+            }
         };
-        let put = |tiles: &Tiles, tint: Color32| {
+        let times = if larger { scale } else { 1.0 };
+        let put = |tiles: &Tiles, shift: [f64; 2], tint: Color32| {
             let place = |x: f64, y: f64| {
-                let at = [0, 1].map(|k| ([x, y][k] + corner[k]) / pixels);
+                let at = [0, 1].map(|k| ([x, y][k] * times + shift[k] + corner[k]) / pixels);
                 pos2(at[0] as f32, at[1] as f32)
             };
             for tile in tiles.placed() {
@@ -329,8 +354,9 @@ impl Canvas {
                 _ => Part::All,
             };
             let carried = carried.as_ref().filter(|_| isolated.is_none());
-            tiles.look_at(cx.stage, (drawing, &part), view([0.0; 2]), carried);
-            put(tiles, Color32::WHITE);
+            let (view, shift) = view([0.0; 2]);
+            tiles.look_at(cx.stage, (drawing, &part), view, carried);
+            put(tiles, shift, Color32::WHITE);
             if viewing.trim && isolated.is_none() {
                 for beside in viewing::beside(area, &pages) {
                     p.rect_filled(beside, 0.0, PASTEBOARD);
@@ -339,17 +365,19 @@ impl Canvas {
         }
         if let (Some(one), Some(inner)) = (isolated, &mut self.inner) {
             p.rect_filled(area, 0.0, VEIL);
+            let (view, shift) = view(one.at);
             if let (Some((copies, dim)), Some(around)) = (copies, &mut self.around) {
                 let part = Part::Around(one.path.clone(), copies);
-                around.look_at(cx.stage, (drawing, &part), view(one.at), None);
+                around.look_at(cx.stage, (drawing, &part), view, None);
                 put(
                     around,
+                    shift,
                     Color32::from_white_alpha((dim * 255.0).round() as u8),
                 );
             }
             let part = Part::Only(one.path.clone());
-            inner.look_at(cx.stage, (drawing, &part), view(one.at), carried.as_ref());
-            put(inner, Color32::WHITE);
+            inner.look_at(cx.stage, (drawing, &part), view, carried.as_ref());
+            put(inner, shift, Color32::WHITE);
             if let Some([w, h]) = edge {
                 let at =
                     |x: f64, y: f64| on_screen((one.at[0] + x) * scale, (one.at[1] + y) * scale);

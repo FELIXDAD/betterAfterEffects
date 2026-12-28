@@ -5,6 +5,7 @@
 // Covers in part: `ai:menu/artboard`: all of the canvas is white then, not compared with Illustrator in a window yet
 // Covers in part: `ai:menu/#396`: not compared with Illustrator in a window yet
 // Covers in part: `ai:menu/showgrid`, `ai:menu/snapgrid`: not compared with Illustrator in a window yet
+// Covers in part: `ai:menu/raster`: smoothed as the canvas is, not compared with Illustrator in a window yet
 // Covers in part: `ai:menu/#353`: what is drawn, dragged and scaled, not compared with Illustrator in a window yet
 
 use bae_draw::query;
@@ -35,6 +36,8 @@ pub struct Viewing {
     pub trim: bool,
     pub checks: bool,
     pub grid: bool,
+    /// Pixels as an exported picture would have them, one a point.
+    pub pixels: bool,
 }
 
 /// What a menu item turns on and off. `None`: it is another's.
@@ -50,6 +53,7 @@ fn switch<'s>(state: &'s mut DrawState, action: &str) -> Option<&'s mut bool> {
         ids::TRIM => &mut viewing.trim,
         ids::TRANSPARENCY_GRID => &mut viewing.checks,
         ids::GRID_SHOW => &mut viewing.grid,
+        ids::PIXEL_PREVIEW => &mut viewing.pixels,
         ids::GRID_SNAP => &mut guides.grid,
         ids::PIXEL_SNAP => &mut guides.pixels,
         _ => return None,

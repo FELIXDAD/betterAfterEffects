@@ -522,6 +522,12 @@ pub fn register(app: &mut AppBuilder) {
             debug_assert!(false, "{}: {error}", window.id);
         }
     }
+    // What the program itself does, as in BAE:
+    // Covers in part: `ai:menu/undo`, `ai:menu/redo`, `ai:menu/KBSC Menu Item`: not compared with Illustrator in a window yet
+    // Covers in part: `ai:menu/save`, `ai:menu/saveas`, `ai:menu/saveacopy`, `ai:menu/revert`: the project with all its documents; an .ai file has a line of its own
+    // Covers in part: `ai:menu/close`: the document stays in the project, nothing is asked
+    // Covers in part: `ai:menu/quit`, `ai:menu/Adobe History Panel Menu Item`: not compared with Illustrator in a window yet
+    // Covers in part: `ai:menu/Adobe Version History File Menu Item`, `ai:panel/Adobe Version History File Menu Item`, `ai:panel/Adobe History Panel Menu Item`: BAE's panels
     menus().register(app, &|id, item| {
         use crate::canvas::ids;
         // (Those that are on or off.)
@@ -540,6 +546,7 @@ pub fn register(app: &mut AppBuilder) {
             ids::TRIM => Some(|s| s.viewing.trim),
             ids::TRANSPARENCY_GRID => Some(|s| s.viewing.checks),
             ids::GRID_SHOW => Some(|s| s.viewing.grid),
+            ids::PIXEL_PREVIEW => Some(|s| s.viewing.pixels),
             ids::GRID_SNAP => Some(|s| s.guides.grid),
             ids::PIXEL_SNAP => Some(|s| s.guides.pixels),
             crate::control::TOGGLE => Some(|s| s.prefs.control),
