@@ -6,7 +6,11 @@
 //! mattes, parents and the like stay together. A layer that works on what is
 //! below it takes all of that with it.
 
+mod edit;
+
 use std::collections::HashMap;
+
+pub use edit::from_sequence;
 
 use bae_model::asset::AssetFile;
 use bae_model::schema;
@@ -28,6 +32,10 @@ pub struct Abilities {
     pub volume: bool,
     /// Blending modes (BAE's tokens).
     pub modes: &'static [&'static str],
+    pub transitions: bool,
+    /// Another speed at every moment, and one frame that is held.
+    pub remap: bool,
+    pub hold: bool,
 }
 
 /// A comp as a timeline, and what has to be rendered for it.
@@ -57,19 +65,7 @@ pub struct Render {
 
 /// `comp` of `stage` as a timeline; `None` when it is no comp.
 pub fn from_comp(stage: &Stage, comp: &PrimPath, can: Abilities) -> Option<Exported> {
-    let mut made = Maker {
-        stage,
-        can,
-        out: Exported {
-            timeline: Timeline::default(),
-            renders: Vec::new(),
-            footage: Vec::new(),
-        },
-        sequences: HashMap::new(),
-        sources: HashMap::new(),
-        open: Vec::new(),
-        links: 0,
-    };
+    let mut made = Maker::new(stage, can);
     let i = made.sequence(comp)?;
     made.out.timeline.name = made.out.timeline.sequences[i].name.clone();
     Some(made.out)
@@ -181,6 +177,22 @@ fn size_of(v: &PrimView<'_>) -> Option<(u32, u32)> {
 }
 
 impl<'s> Maker<'s> {
+    fn new(stage: &'s Stage, can: Abilities) -> Self {
+        Maker {
+            stage,
+            can,
+            out: Exported {
+                timeline: Timeline::default(),
+                renders: Vec::new(),
+                footage: Vec::new(),
+            },
+            sequences: HashMap::new(),
+            sources: HashMap::new(),
+            open: Vec::new(),
+            links: 0,
+        }
+    }
+
     fn sequence(&mut self, comp: &PrimPath) -> Option<usize> {
         if let Some(i) = self.sequences.get(comp) {
             return Some(*i);
@@ -835,29 +847,7 @@ impl<'s> Maker<'s> {
                 ..Source::default()
             }
         } else {
-            let video = on(&view, "has_video", true);
-            let duration = time(&view, "duration");
-            let alpha = view.value("alpha_mode").and_then(Of::as_str);
-            Source {
-                name: name_of(&view, p),
-                kind: if video && duration.is_none() {
-                    SourceKind::Still
-                } else {
-                    SourceKind::Media
-                },
-                path: AssetFile::from_prim(&view).map(|f| f.original),
-                size: size_of(&view).filter(|_| video),
-                pixel_aspect: view.value("pixel_aspect").and_then(Of::as_f64),
-                frame_rate: match view.value("frame_rate") {
-                    Some(Of::FrameRate(r)) => Some(*r),
-                    _ => None,
-                },
-                duration,
-                has_video: video,
-                has_audio: on(&view, "has_audio", false),
-                alpha: alpha.map(|a| a != "ignore"),
-                ..Source::default()
-            }
+            self.footage(&view, p)
         };
         let i = self.out.timeline.sources.len();
         if source.path.is_some() {
@@ -866,6 +856,33 @@ impl<'s> Maker<'s> {
         self.out.timeline.sources.push(source);
         self.sources.insert(p.clone(), i);
         Some((i, size))
+    }
+
+    /// A file as a source.
+    fn footage(&self, view: &PrimView<'_>, path: &PrimPath) -> Source {
+        let video = on(view, "has_video", true);
+        let duration = time(view, "duration");
+        let alpha = view.value("alpha_mode").and_then(Of::as_str);
+        Source {
+            name: name_of(view, path),
+            kind: if video && duration.is_none() {
+                SourceKind::Still
+            } else {
+                SourceKind::Media
+            },
+            path: AssetFile::from_prim(view).map(|f| f.original),
+            size: size_of(view).filter(|_| video),
+            pixel_aspect: view.value("pixel_aspect").and_then(Of::as_f64),
+            frame_rate: match view.value("frame_rate") {
+                Some(Of::FrameRate(r)) => Some(*r),
+                _ => None,
+            },
+            duration,
+            has_video: video,
+            has_audio: on(view, "has_audio", false),
+            alpha: alpha.map(|a| a != "ignore"),
+            ..Source::default()
+        }
     }
 
     fn clip(&self, l: &Layer<'_>, source: usize, rate: FrameRate) -> Clip {

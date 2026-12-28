@@ -3,8 +3,10 @@
 use bae_model::{FrameRate, Time};
 use serde_json::{Map, Value as Json, json};
 
-use crate::timeline::{Clip, Marker, Sequence, Source, SourceKind, Timeline, Track};
-use crate::xmeml::url_of;
+use crate::timeline::{
+    Clip, Marker, Sequence, Source, SourceKind, Timeline, Track, Transition, TransitionKind,
+};
+use crate::xmeml::{transitions, url_of};
 
 /// The timeline's last sequence, with the ones in it as stacks.
 pub fn write(t: &Timeline) -> String {
@@ -84,7 +86,12 @@ fn track(t: &Timeline, s: &Sequence, k: &Track, kind: &str, depth: usize) -> Jso
                 "enabled": true,
             }));
         }
+        // One over a cut comes between its two clips, else beside the one it has.
+        let (comes, goes) = transitions(k, c);
+        let comes = comes.filter(|x| !x.outgoing);
+        children.extend(comes.map(|x| transition(x, c.start, rate)));
         children.push(clip(t, s, c, depth));
+        children.extend(goes.map(|x| transition(x, c.end, rate)));
         at = c.end;
     }
     json!({
@@ -100,11 +107,32 @@ fn track(t: &Timeline, s: &Sequence, k: &Track, kind: &str, depth: usize) -> Jso
     })
 }
 
+fn transition(x: &Transition, cut: Time, rate: FrameRate) -> Json {
+    let dissolve = x.kind == TransitionKind::CrossDissolve;
+    json!({
+        "OTIO_SCHEMA": "Transition.1",
+        "name": x.name,
+        "metadata": {},
+        "transition_type": if dissolve { "SMPTE_Dissolve" } else { "Custom_Transition" },
+        "in_offset": rational(cut - x.start, rate),
+        "out_offset": rational(x.end - cut, rate),
+    })
+}
+
 fn clip(t: &Timeline, s: &Sequence, c: &Clip, depth: usize) -> Json {
     let source = c.source.and_then(|i| t.sources.get(i));
     let zero = source.map_or(Time::ZERO, |s| s.start_timecode);
     let mut effects = Vec::new();
-    if c.speed != 1.0 || c.reverse {
+    // (Others are not in this format: `OTIO_CAN`.)
+    if !c.remap.is_empty() {
+        effects.push(json!({
+            "OTIO_SCHEMA": "FreezeFrame.1",
+            "name": "",
+            "metadata": {},
+            "effect_name": "FreezeFrame",
+            "time_scalar": 0.0,
+        }));
+    } else if c.speed != 1.0 || c.reverse {
         effects.push(json!({
             "OTIO_SCHEMA": "LinearTimeWarp.1",
             "name": "",
@@ -162,6 +190,17 @@ fn reference(source: &Source, s: &Sequence) -> Json {
         let corner = |x: u32, y: u32| json!({ "OTIO_SCHEMA": "V2d.1", "x": x, "y": y });
         json!({ "OTIO_SCHEMA": "Box2d.1", "min": corner(0, 0), "max": corner(w, h) })
     });
+    if let SourceKind::Color([r, g, b]) = source.kind {
+        return json!({
+            "OTIO_SCHEMA": "GeneratorReference.1",
+            "name": source.name,
+            "metadata": {},
+            "generator_kind": "SolidColor",
+            "available_range": null,
+            "available_image_bounds": bounds,
+            "parameters": { "color": [r, g, b, 1.0] },
+        });
+    }
     let Some(path) = &source.path else {
         return json!({ "OTIO_SCHEMA": "MissingReference.1", "name": source.name, "metadata": {} });
     };

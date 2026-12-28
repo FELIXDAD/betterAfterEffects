@@ -717,10 +717,15 @@ fn transition(n: Node<'_, '_>, rate: FrameRate) -> Option<Over> {
     if end <= start {
         return None;
     }
+    // (Premiere says how far in the cut is.)
+    let ticks = number(n, "cutPointTicks").map(|t| t / crate::prproj::TICKS_PER_FLICK as f64);
+    let cut = ticks.map(|t| bae_edit::nearest_frame(rate, start + Time(t.round() as i64)));
     let cut = match text(n, "alignment").unwrap_or("center") {
         "start" | "start-black" => start,
         "end" | "end-black" => end,
-        _ => rate.snap(Time((start + end).0 / 2)),
+        _ => cut
+            .filter(|cut| *cut >= start && *cut <= end)
+            .unwrap_or_else(|| rate.snap(Time((start + end).0 / 2))),
     };
     let e = child(n, "effect");
     let name = e.and_then(|e| text(e, "name")).unwrap_or_default();

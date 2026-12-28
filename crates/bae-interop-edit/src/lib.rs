@@ -11,6 +11,8 @@
 //!
 //! - [`timeline`]: sequences, tracks, clips, transitions, markers, keys.
 //! - [`prproj`], [`xmeml`], [`otio`]: the readers, by content ([`read`]).
+//! - [`from_sequence`], [`from_comp`]: an edit of BAE's as a timeline, for the writers of the same
+//!   three and [`edl`].
 //! - [`to_comps`]: the sequences as the comps, footage and folders of an AE
 //!   project, in the document `bae-interop-ae` imports. So footage is found
 //!   again, effects get BAE's parameters and what did not map is reported the
@@ -23,6 +25,7 @@
 mod command;
 mod curve;
 mod decibels;
+pub mod edl;
 mod from_comp;
 mod items;
 mod linked;
@@ -38,7 +41,7 @@ pub use command::{
     ImportTimeline, ImportTimelineParams, Imported, open_into, plan, preview, read_once,
     register_commands,
 };
-pub use from_comp::{Abilities, Exported, Render, from_comp};
+pub use from_comp::{Abilities, Exported, Render, from_comp, from_sequence};
 pub use items::AS_PREMIERE;
 pub use timeline::Timeline;
 pub use to_comp::{Choice, Make, to_comps};
@@ -121,6 +124,9 @@ pub const XML_CAN: Abilities = Abilities {
     eases: false,
     volume: true,
     modes: xmeml::MODES,
+    transitions: true,
+    remap: true,
+    hold: true,
 };
 /// The same of a Premiere project.
 pub const PRPROJ_CAN: Abilities = Abilities {
@@ -128,6 +134,9 @@ pub const PRPROJ_CAN: Abilities = Abilities {
     eases: true,
     volume: true,
     modes: prproj::MODES,
+    transitions: false,
+    remap: false,
+    hold: false,
 };
 /// The same of OpenTimelineIO: only where they are and how fast.
 pub const OTIO_CAN: Abilities = Abilities {
@@ -135,9 +144,21 @@ pub const OTIO_CAN: Abilities = Abilities {
     eases: false,
     volume: false,
     modes: &[],
+    transitions: true,
+    remap: false,
+    hold: true,
+};
+
+/// The same of an edit decision list.
+pub const EDL_CAN: Abilities = Abilities {
+    transitions: true,
+    hold: true,
+    ..OTIO_CAN
 };
 
 /// The extensions of what this reads.
 pub const PRPROJ: &str = "prproj";
 pub const XML: &str = "xml";
 pub const OTIO: &str = "otio";
+/// Only written.
+pub const EDL: &str = "edl";

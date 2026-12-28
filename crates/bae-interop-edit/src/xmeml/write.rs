@@ -9,7 +9,7 @@ use bae_model::{FrameRate, Time};
 use crate::decibels::amplitudes;
 use crate::timeline::{
     Clip, FrameBlending, Interp, Key, Marker, Param, Sequence, Source, SourceKind, Timeline, Track,
-    Value,
+    Transition, TransitionKind, Value,
 };
 
 /// Premiere's ticks are 360 to a flick.
@@ -185,6 +185,11 @@ impl Writer<'_> {
         self.put("duration", rate.time_to_frame(s.duration()));
         self.rate(rate);
         self.text("name", &s.name);
+        for (name, at) in [("in", s.mark_in), ("out", s.mark_out)] {
+            if let Some(at) = at {
+                self.put(name, rate.time_to_frame(at));
+            }
+        }
         self.open("media");
         self.open("video");
         self.open("format");
@@ -229,18 +234,76 @@ impl Writer<'_> {
         self.open(tag);
         for (place, c) in track.clips.iter().enumerate() {
             let id = clip_id(self.current, number, place, channel);
-            self.clip(s, c, &id, channel);
+            let (comes, goes) = transitions(track, c);
+            // (One over a cut comes once, between the two.)
+            if let Some(t) = comes {
+                self.transition(s, t, c.start, channel.is_some());
+            }
+            self.clip(s, c, &id, channel, (comes, goes));
+            if let Some(t) = goes.filter(|t| !t.incoming) {
+                self.transition(s, t, c.end, channel.is_some());
+            }
         }
         self.flag("enabled", track.enabled);
         self.flag("locked", track.locked);
         self.close("track");
     }
 
-    fn clip(&mut self, s: &Sequence, c: &Clip, id: &str, channel: Option<usize>) {
+    fn transition(&mut self, s: &Sequence, t: &Transition, cut: Time, sound: bool) {
+        let rate = s.frame_rate;
+        self.open("transitionitem");
+        self.put("start", rate.time_to_frame(t.start));
+        self.put("end", rate.time_to_frame(t.end));
+        let alignment = match (t.outgoing, t.incoming) {
+            (true, false) => "end",
+            (false, true) => "start",
+            _ if t.start == cut => "start",
+            _ if t.end == cut => "end",
+            _ => "center",
+        };
+        self.put("alignment", alignment);
+        self.put("cutPointTicks", (cut - t.start).0 * TICKS_PER_FLICK);
+        self.rate(rate);
+        let (name, id) = match t.kind {
+            TransitionKind::CrossDissolve => ("Cross Dissolve", "Cross Dissolve"),
+            TransitionKind::DipToBlack => ("Dip to Black", "Dip to Color Dissolve"),
+            TransitionKind::DipToWhite => ("Dip to White", "Dip to White"),
+            TransitionKind::ConstantGain => ("Cross Fade ( 0dB)", "KGAudioTransCrossFade0dB"),
+            TransitionKind::ConstantPower => ("Cross Fade (+3dB)", "KGAudioTransCrossFade3dB"),
+            TransitionKind::ExponentialFade => ("Exponential Fade", "Exponential Fade"),
+            _ => (t.name.as_str(), t.name.as_str()),
+        };
+        self.open("effect");
+        self.text("name", name);
+        self.text("effectid", id);
+        if !sound {
+            let wipe = t.kind == TransitionKind::Other;
+            self.put("effectcategory", if wipe { "Wipe" } else { "Dissolve" });
+        }
+        self.put("effecttype", "transition");
+        self.put("mediatype", if sound { "audio" } else { "video" });
+        self.put("wipecode", 0);
+        self.put("wipeaccuracy", 100);
+        self.put("startratio", t.percent.0 / 100.0);
+        self.put("endratio", t.percent.1 / 100.0);
+        self.flag("reverse", t.reverse);
+        self.close("effect");
+        self.close("transitionitem");
+    }
+
+    fn clip(
+        &mut self,
+        s: &Sequence,
+        c: &Clip,
+        id: &str,
+        channel: Option<usize>,
+        (comes, goes): (Option<&Transition>, Option<&Transition>),
+    ) {
         let t = self.t;
         let Some((at, source)) = c.source.and_then(|i| Some((i, t.sources.get(i)?))) else {
             return;
         };
+        let color = matches!(source.kind, SourceKind::Color(_));
         let still = source.kind == SourceKind::Still;
         let own = source.frame_rate.filter(|_| source.has_video && !still);
         let rate = own.unwrap_or(s.frame_rate);
@@ -251,22 +314,31 @@ impl Writer<'_> {
         } else {
             ""
         };
-        self.open(&format!("clipitem id=\"{id}\"{kind}"));
+        let item = if color { "generatoritem" } else { "clipitem" };
+        self.open(&format!("{item} id=\"{id}\"{kind}"));
         self.text("name", &c.name);
         self.flag("enabled", c.enabled);
         let long = source.duration.unwrap_or(c.end - c.start);
         self.put("duration", frame(long));
         self.rate(rate);
-        self.put("start", s.frame_rate.time_to_frame(c.start));
-        self.put("end", s.frame_rate.time_to_frame(c.end));
-        let from = frame(c.source_in);
+        // An end that is in a transition only says so: what it shows goes on to where that ends.
+        let here = |t: Option<&Transition>, at: Time| match t {
+            Some(_) => -1,
+            None => s.frame_rate.time_to_frame(at),
+        };
+        self.put("start", here(comes, c.start));
+        self.put("end", here(goes, c.end));
+        let start = comes.map_or(c.start, |t| t.start);
+        let end = goes.map_or(c.end, |t| t.end);
+        let shown = |t: Time| Time((t.0 as f64 * c.speed).round() as i64);
+        let first = c.source_in - shown(c.start - start);
+        let from = frame(first);
         self.put("in", from);
-        self.put("out", from + rate.time_to_frame(c.end - c.start).max(1));
+        self.put("out", from + rate.time_to_frame(end - start).max(1));
         // (These are the media's own time, whatever the speed: Premiere 26.)
         let ticks = |t: Time| t.0 * TICKS_PER_FLICK;
-        self.put("pproTicksIn", ticks(c.source_in));
-        let long = Time(((c.end - c.start).0 as f64 * c.speed).round() as i64);
-        self.put("pproTicksOut", ticks(c.source_in + long));
+        self.put("pproTicksIn", ticks(first));
+        self.put("pproTicksOut", ticks(first + shown(end - start)));
         if still {
             self.flag("stillframe", true);
         }
@@ -281,6 +353,7 @@ impl Writer<'_> {
         }
         match source.kind {
             SourceKind::Sequence(i) => self.sequence(i),
+            SourceKind::Color(color) => self.color(color),
             _ => self.file(at, source, s),
         }
         if let Some(channel) = channel {
@@ -302,7 +375,8 @@ impl Writer<'_> {
         } else {
             self.motion(s, c, source, &frame);
         }
-        if c.speed != 1.0 || c.reverse || c.frame_blending != FrameBlending::Off {
+        let remapped = !c.remap.is_empty();
+        if c.speed != 1.0 || c.reverse || remapped || c.frame_blending != FrameBlending::Off {
             self.open("filter");
             let media = if channel.is_some() { "audio" } else { "video" };
             self.effect("Time Remap", "timeremap", "motion", media);
@@ -310,18 +384,73 @@ impl Writer<'_> {
             let of = |v: f64| Param::of(Value::Number(v));
             let on = |v: bool| Param::of(Value::Bool(v));
             let whole = Some((0.0, 1.0));
-            self.param(("variablespeed", "variablespeed"), whole, &of(0.0), &frame);
+            let varies = of(if remapped { 1.0 } else { 0.0 });
+            self.param(("variablespeed", "variablespeed"), whole, &varies, &frame);
             let range = Some((-100_000.0, 100_000.0));
             self.param(("speed", "speed"), range, &of(percent), &frame);
             self.param(("reverse", "reverse"), None, &on(c.reverse), &frame);
             let blend = c.frame_blending != FrameBlending::Off;
             self.param(("frameblending", "frameblending"), None, &on(blend), &frame);
+            if remapped {
+                let count = |t: Time| rate.time_to_frame(t);
+                self.speeds(c, &count, count(source.duration.unwrap_or(c.source_out)));
+            }
             self.close("effect");
             self.close("filter");
         }
         self.markers(&c.markers, frame);
         self.link(c);
-        self.close("clipitem");
+        self.close(item);
+    }
+
+    /// Which frame of the media (of `long`) shows at which one of the clip.
+    fn speeds(&mut self, c: &Clip, frame: &dyn Fn(Time) -> i64, long: i64) {
+        self.open("parameter authoringApp=\"PremierePro\"");
+        self.put("parameterid", "graphdict");
+        self.put("name", "graphdict");
+        self.put("valuemin", 0);
+        self.put("valuemax", long);
+        self.put("value", 0);
+        let last = c.remap.len() - 1;
+        for (i, k) in c.remap.iter().enumerate() {
+            self.open("keyframe");
+            self.put("when", frame(k.time));
+            self.put("value", frame(k.source));
+            self.flag("speedvirtualkf", true);
+            if i == 0 {
+                self.flag("speedkfstart", true);
+            }
+            if i == last {
+                self.flag("speedkfend", true);
+            }
+            self.close("keyframe");
+        }
+        self.open("interpolation");
+        self.put("name", "FCPCurve");
+        self.close("interpolation");
+        self.close("parameter");
+    }
+
+    /// One color all over, which Final Cut Pro makes itself.
+    fn color(&mut self, [r, g, b]: [f64; 3]) {
+        let of = |c: f64| (c.clamp(0.0, 1.0) * 255.0).round();
+        self.open("effect");
+        self.put("name", "Color");
+        self.put("effectid", "Color");
+        self.put("effectcategory", "Matte");
+        self.put("effecttype", "generator");
+        self.put("mediatype", "video");
+        self.open("parameter authoringApp=\"PremierePro\"");
+        self.put("parameterid", "fillcolor");
+        self.put("name", "Color");
+        self.open("value");
+        self.put("alpha", 0);
+        self.put("red", of(r));
+        self.put("green", of(g));
+        self.put("blue", of(b));
+        self.close("value");
+        self.close("parameter");
+        self.close("effect");
     }
 
     fn link(&mut self, c: &Clip) {
@@ -437,6 +566,22 @@ impl Writer<'_> {
             self.close("effect");
             self.close("filter");
         }
+        if m.crop.iter().any(|p| !p.is_default()) {
+            self.open("filter");
+            self.effect("Crop", "crop", "motion", "video");
+            let percent = Some((0.0, 100.0));
+            let [left, top, right, bottom] = &m.crop;
+            for (id, p) in [
+                ("left", left),
+                ("right", right),
+                ("top", top),
+                ("bottom", bottom),
+            ] {
+                self.param((id, id), percent, &or(p, 0.0), frame);
+            }
+            self.close("effect");
+            self.close("filter");
+        }
         if !c.opacity.is_default() {
             self.open("filter");
             self.effect("Opacity", "opacity", "motion", "video");
@@ -501,6 +646,24 @@ impl Writer<'_> {
             Value::Color(_) | Value::Path(_) | Value::Text(_) => {}
         }
     }
+}
+
+/// The transitions a clip comes in and goes out with.
+pub(crate) fn transitions<'k>(
+    track: &'k Track,
+    c: &Clip,
+) -> (Option<&'k Transition>, Option<&'k Transition>) {
+    let within = |t: &Transition, at: Time| t.start <= at && at <= t.end;
+    // (Of a clip that is as long as its part of one, both ends are in it.)
+    let comes = track.transitions.iter().find(|t| {
+        let own = t.start < c.start || !t.outgoing || c.end >= t.end;
+        t.incoming && within(t, c.start) && own
+    });
+    let goes = track.transitions.iter().find(|t| {
+        let own = t.end > c.end || !t.incoming || c.start <= t.start;
+        t.outgoing && within(t, c.end) && own
+    });
+    (comes, goes)
 }
 
 /// The id of a clip: its sequence, track (`channel`: of sound) and place.
