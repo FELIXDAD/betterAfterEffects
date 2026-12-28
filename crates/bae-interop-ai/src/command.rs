@@ -20,6 +20,7 @@ use crate::native::drawing::OpenedDrawing;
 pub fn register_commands(r: &mut CommandRegistry) -> Result<(), CommandError> {
     r.register(ImportAi)?;
     r.register(OpenDrawing::default())?;
+    r.register(crate::artwork::PlaceArtwork)?;
     r.register(crate::place::RelinkArt)?;
     #[cfg(feature = "render")]
     r.register(crate::trace::TraceArt)?;
@@ -68,6 +69,18 @@ pub fn read_ahead(opened: OpenedDrawing) -> u64 {
     number
 }
 
+/// What [`read_ahead`] kept under `number`: for one command.
+pub(crate) fn read_before(number: u64) -> Option<OpenedDrawing> {
+    READ.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&number)
+}
+
+/// Nobody will ask for it.
+pub fn forget_ahead(number: u64) {
+    drop(read_before(number));
+}
+
 /// Keeps Illustrator's own data of a file that was opened, by their fingerprint: what nobody
 /// changes is saved from there.
 pub type KeepData = std::sync::Arc<dyn Fn(&str, &[u8]) + Send + Sync>;
@@ -78,7 +91,7 @@ pub struct OpenDrawing(pub Option<KeepData>);
 
 #[derive(Deserialize, JsonSchema)]
 pub struct OpenDrawingParams {
-    /// The .ai file.
+    /// The .ai, PDF or SVG file.
     pub file: String,
     /// The number of a file that was read already, by the program itself.
     #[serde(default)]
@@ -115,18 +128,16 @@ impl Command for OpenDrawing {
     const ID: &'static str = "drawing.open";
     const FILESYSTEM: bool = true;
     const TITLE: &'static str = "Open Illustrator File";
-    const DESCRIPTION: &'static str = "Open an Illustrator (.ai) file as a drawing: artboards, layers, groups, paths, live appearance, gradients, texts, symbols and masks are objects that can be edited. Returns the drawing and what is only shown as it looks (effects, blends, meshes …).";
+    const DESCRIPTION: &'static str = "Open an Illustrator (.ai), PDF or SVG file as a drawing: artboards, layers, groups, paths, live appearance, gradients, texts, symbols and masks are objects that can be edited. Returns the drawing and what is only shown as it looks (effects, blends, meshes …).";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<OpenedOutput, CommandError> {
-        let ready = p
-            .read
-            .and_then(|n| READ.lock().unwrap_or_else(|e| e.into_inner()).remove(&n));
+        let ready = p.read.and_then(read_before);
         let path = Path::new(&p.file);
         let opened = match ready {
             Some(opened) => opened,
             None => {
                 let (opened, own) = crate::open_drawing_file(path)?;
-                if let Some(keep) = &self.0 {
+                if let (Some(keep), false) = (&self.0, own.is_empty()) {
                     keep(&opened.fingerprint, &own);
                 }
                 opened

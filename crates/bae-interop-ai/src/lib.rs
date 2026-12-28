@@ -26,12 +26,14 @@
 //!
 //! No GPU, window or platform dependencies.
 
+mod artwork;
 mod batch;
 mod bridge;
 mod clip;
 mod command;
 mod comp;
 mod doc;
+mod doc_art;
 #[cfg(feature = "render")]
 pub mod drawn;
 mod error;
@@ -57,11 +59,12 @@ mod unlike;
 
 use std::path::Path;
 
+pub use artwork::{PlaceArtwork, PlaceArtworkParams, PlacedArtworkOutput};
 pub use batch::{BatchStep, CommandBatch};
 pub use bridge::{BRIDGE_FORMAT, BridgeOptions, read_bridge, read_bridge_with};
 pub use command::{
-    ImportAi, ImportAiParams, KeepData, OpenDrawing, OpenDrawingParams, OpenedOutput, read_ahead,
-    register_commands,
+    ImportAi, ImportAiParams, KeepData, OpenDrawing, OpenDrawingParams, OpenedOutput, forget_ahead,
+    read_ahead, register_commands,
 };
 pub use comp::{
     Became, Draw, Exported, Note, Picture, Shot, copied_artwork, copied_contents, frame_artwork,
@@ -70,6 +73,7 @@ pub use doc::{
     AiDocument, AiEffect, AiGroup, AiImage, AiItem, AiLayer, AiLight, AiMask, AiPath, AiText,
     AiTextPath, AiTile, Artboard, SourceFormat,
 };
+pub use doc_art::drawing_of;
 pub use error::Error;
 pub use import::{
     ARTBOARDS_FOLDER, ATTR_ARTBOARD, COMPS_FOLDER, ImportOptions, ImportPlan, ImportReport,
@@ -100,6 +104,7 @@ pub enum FileKind {
     LegacyAi,
     /// JSON from the Illustrator bridge script.
     Bridge,
+    Svg,
     Unknown,
 }
 
@@ -117,6 +122,11 @@ pub fn sniff(bytes: &[u8]) -> FileKind {
     let trimmed = text.trim_ascii_start();
     if trimmed.starts_with(b"{") && find(b"bae-ai") {
         return FileKind::Bridge;
+    }
+    // (Comments and entities can be long before the first element of an XML.)
+    let first = &bytes[..bytes.len().min(64 * 1024)];
+    if trimmed.starts_with(b"<") && first.windows(4).any(|w| w == b"<svg") {
+        return FileKind::Svg;
     }
     FileKind::Unknown
 }
@@ -152,19 +162,36 @@ pub fn rgb_to_ink(rgb: [f64; 3]) -> [f64; 4] {
     inks::like(rgb)
 }
 
-/// [`open_drawing`] of a file, and Illustrator's own data in it: what [`save_drawing`] needs later.
+/// [`open_drawing`] of a file, and Illustrator's own data in it: what [`save_drawing`] needs later;
+/// nothing, where there are none (a PDF of another program, an SVG).
 pub fn open_drawing_file(path: &Path) -> Result<(OpenedDrawing, Vec<u8>), Error> {
     let bytes = std::fs::read(path).map_err(|source| Error::Io {
         path: path.to_owned(),
         source,
     })?;
-    let opened = open_drawing(&bytes)?;
     // (Without the rest of the file, which can be larger than that.)
     let own = match sniff(&bytes) {
         FileKind::Pdf => pdf::own_data(&bytes),
+        FileKind::LegacyAi => return Ok((open_drawing(&bytes)?, bytes)),
         _ => None,
     };
-    Ok((opened, own.unwrap_or(bytes)))
+    match own {
+        Some(own) => Ok((open_drawing(&bytes)?, own)),
+        None => Ok((as_seen(path, &bytes)?, Vec::new())),
+    }
+}
+
+/// A file without Illustrator's data, by what other programs see of it.
+fn as_seen(path: &Path, bytes: &[u8]) -> Result<OpenedDrawing, Error> {
+    let name = path.file_stem().unwrap_or_default().to_string_lossy();
+    let doc = match sniff(bytes) {
+        FileKind::Svg => svg::read(&name, bytes, path.parent())?,
+        _ => read_bytes(&name, bytes)?,
+    };
+    if doc.artboards.is_empty() {
+        return Err(Error::Unsupported("there is no page in it".into()));
+    }
+    Ok(drawing_of(&doc))
 }
 
 /// Reads an .ai file to be a drawing of BAI, by Illustrator's own data in it.
@@ -249,6 +276,7 @@ pub fn read_bytes(name: &str, bytes: &[u8]) -> Result<AiDocument, Error> {
     match sniff(bytes) {
         FileKind::Pdf => pdf::read_pdf(name, bytes),
         FileKind::Bridge => read_bridge(name, bytes),
+        FileKind::Svg => svg::read(name, bytes, None),
         FileKind::LegacyAi => Err(Error::Unsupported(
             "Illustrator files saved without PDF compatibility (re-save with \"Create PDF Compatible File\")"
                 .into(),

@@ -5,28 +5,30 @@
 //! Every object says which one of the file it is (`ai:of`): the file's data are kept beside the
 //! project, and what nobody changed is written back from there as it was ([`super::parts`]).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use bae_draw::commands::NewSwatch;
+use bae_draw::effects::GAUSSIAN_BLUR;
 use bae_draw::{
     ColorMode, DrawingOutput, NewArt, NewArtboard, NewEffect, NewKind, NewMask, build, place,
 };
 use bae_model::outline::{Anchor, Contour, Outline};
-use bae_model::{CommandError, PrimPath, TextDocument, Transaction, Value};
+use bae_model::{CommandError, PrimPath, Stage, Transaction, Value};
 use bae_vector::kurbo::{Affine, BezPath, Point, Rect, Shape as _, Vec2};
 use bae_vector::{BlendMode, Gradient, GradientKind, LineCap, LineJoin};
 
 use super::brushes;
-use super::look::{self, Ink, Look, Ramp, Setup};
+use super::look::{self, Ink, Look, Setup};
 use super::palette::{self, Palette, Swatches};
 use super::parts::{self, MaskPart, Part, PartKind, Parts};
 use super::save::symbols;
 use super::style::Styles;
 use super::text::Texts;
 use super::{bare, image, mesh, plain_name, quoted};
-use crate::doc::AiImage;
+use crate::doc::{AiImage, AiText};
 use crate::import::blend_token;
 
 /// An .ai file, read to be a drawing.
@@ -119,11 +121,11 @@ pub enum KeptKind {
 }
 
 /// Where the pictures and symbols of an [`OpenedDrawing`] are said to be before they are anywhere.
-pub(super) fn picture_path(number: usize) -> PrimPath {
+pub(crate) fn picture_path(number: usize) -> PrimPath {
     PrimPath::new(&format!("/ai_pictures/p{number}")).expect("a path")
 }
 
-fn pattern_path(number: usize) -> PrimPath {
+pub(crate) fn pattern_path(number: usize) -> PrimPath {
     PrimPath::new(&format!("/ai_patterns/p{number}")).expect("a path")
 }
 
@@ -255,11 +257,177 @@ impl OpenedDrawing {
             ..Default::default()
         };
         let made = build::drawing(tx, new)?;
-        let of = Value::String(self.fingerprint.clone());
-        bae_model::making::set(tx, &made.path, "ai:of", of)?;
+        if !self.fingerprint.is_empty() {
+            let of = Value::String(self.fingerprint.clone());
+            bae_model::making::set(tx, &made.path, "ai:of", of)?;
+        }
+        self.resources(tx, &made.path, pictures, true)?;
+        build::artwork(tx, &made.layer, self.layers)?;
+        Ok(made)
+    }
+
+    /// Makes in `drawing`, which is not that of this file, what the artwork refers to: what it can
+    /// use then is in [`Self::layers`]. `finer`: how many times the pixels an inch of its effects.
+    pub(crate) fn come_in(
+        &mut self,
+        tx: &mut Transaction<'_>,
+        drawing: &PrimPath,
+        pictures: &[PrimPath],
+        finer: f64,
+    ) -> Result<(), CommandError> {
+        if pictures.len() != self.pictures.len() {
+            return Err(CommandError::Failed(
+                "a picture has no place in the project".into(),
+            ));
+        }
+        self.each_art(&mut |art| {
+            for blur in art.effects.iter_mut().filter(|e| e.effect == GAUSSIAN_BLUR) {
+                blur.params.values_mut().for_each(|v| *v *= finer);
+            }
+        });
+        // (There they are known by where they were in the file.)
+        self.each_art(&mut |art| art.set.retain(|attr, _| !attr.starts_with("ai:")));
+        self.resources(tx, drawing, pictures, false)?;
+        self.each_art(&mut |art| art.set.retain(|attr, _| !attr.starts_with("ai:")));
+        Ok(())
+    }
+
+    /// Every object in it, those of its symbols, patterns, brushes and styles, too.
+    fn each_art(&mut self, then: &mut dyn FnMut(&mut NewArt)) {
+        fn all(art: &mut NewArt, then: &mut dyn FnMut(&mut NewArt)) {
+            then(art);
+            if let NewKind::Group { objects } | NewKind::Layer { objects } = &mut art.kind {
+                objects.iter_mut().for_each(|o| all(o, then));
+            }
+            let mask = art.mask.iter_mut().flat_map(|m| &mut m.objects);
+            mask.for_each(|o| all(o, then));
+        }
+        let symbols = self.symbols.iter_mut().flat_map(|s| &mut s.objects);
+        let patterns = self.patterns.iter_mut().flat_map(|p| &mut p.objects);
+        let brushes = self.brushes.iter_mut().flat_map(|b| &mut b.objects);
+        let styles = self.styles.iter_mut().map(|s| &mut s.look);
+        let resources = symbols.chain(patterns).chain(brushes).chain(styles);
+        for art in self.layers.iter_mut().chain(resources) {
+            all(art, then);
+        }
+    }
+
+    /// Where what the artwork refers to is said to be, with what that refers to in turn, and what
+    /// its arrowheads are called.
+    fn used(&self) -> (HashSet<PrimPath>, HashSet<String>) {
+        fn of(art: &NewArt, paths: &mut Vec<PrimPath>, arrows: &mut HashSet<String>) {
+            for (attr, value) in &art.set {
+                match value {
+                    Value::PrimRef(path) => paths.push(path.clone()),
+                    Value::String(name) if attr.contains(":arrow_") => {
+                        arrows.insert(name.clone());
+                    }
+                    _ => {}
+                }
+            }
+            match &art.kind {
+                NewKind::Image { source, .. } | NewKind::Instance { source, .. } => {
+                    paths.push(source.clone());
+                }
+                NewKind::Group { objects } | NewKind::Layer { objects } => {
+                    objects.iter().for_each(|o| of(o, paths, arrows));
+                }
+                _ => {}
+            }
+            let mask = art.mask.iter().flat_map(|m| &m.objects);
+            mask.for_each(|o| of(o, paths, arrows));
+        }
+        let said = |set: &BTreeMap<String, Value>, paths: &mut Vec<PrimPath>| {
+            let refs = set.values().filter_map(|v| match v {
+                Value::PrimRef(path) => Some(path.clone()),
+                _ => None,
+            });
+            paths.extend(refs);
+        };
+        let (mut found, mut arrows) = (HashSet::new(), HashSet::new());
+        let mut next = Vec::new();
+        for art in &self.layers {
+            of(art, &mut next, &mut arrows);
+        }
+        let mut inside: HashMap<PrimPath, Vec<PrimPath>> = HashMap::new();
+        for (i, symbol) in self.symbols.iter().enumerate() {
+            let has = inside.entry(symbol_path(i)).or_default();
+            symbol.objects.iter().for_each(|o| of(o, has, &mut arrows));
+        }
+        for (i, pattern) in self.patterns.iter().enumerate() {
+            let has = inside.entry(pattern_path(i)).or_default();
+            pattern.objects.iter().for_each(|o| of(o, has, &mut arrows));
+        }
+        for (i, brush) in self.brushes.iter().enumerate() {
+            let has = inside.entry(brushes::brush_path(i)).or_default();
+            brush.objects.iter().for_each(|o| of(o, has, &mut arrows));
+            said(&brush.set, has);
+        }
+        for (i, style) in self.styles.iter().enumerate() {
+            of(
+                &style.look,
+                inside.entry(style_path(i)).or_default(),
+                &mut arrows,
+            );
+        }
+        for (i, swatch) in self.swatches.iter().flat_map(|g| &g.all).enumerate() {
+            said(
+                &swatch.set,
+                inside.entry(palette::swatch_path(i)).or_default(),
+            );
+        }
+        while let Some(path) = next.pop() {
+            if let Some(has) = inside.get(&path) {
+                next.extend(has.iter().filter(|p| !found.contains(*p)).cloned());
+            }
+            found.insert(path);
+        }
+        (found, arrows)
+    }
+
+    /// Makes what its artwork refers to in `drawing`, and has the artwork say where that is now.
+    /// `own`: that is the drawing of the file, which has the names the file has, and all of it; else
+    /// only what is used.
+    fn resources(
+        &mut self,
+        tx: &mut Transaction<'_>,
+        drawing: &PrimPath,
+        pictures: &[PrimPath],
+        own: bool,
+    ) -> Result<(), CommandError> {
+        let called = |tx: &mut Transaction<'_>, path: &PrimPath, attr: &str, of: Value| match own {
+            true => bae_model::making::set(tx, path, attr, of),
+            false => Ok(()),
+        };
+        let (used, arrows) = if own { Default::default() } else { self.used() };
+        let is_used = |path: PrimPath| own || used.contains(&path);
+        // (Nobody refers to what is not made: something has to be in its place.)
+        let nowhere = PrimPath::root;
         // (What they refer to is said once all of that is there.)
         let mut swatches = Vec::new();
         let mut refer = Vec::new();
+        if !own {
+            let all = std::mem::take(&mut self.swatches);
+            for new in all.into_iter().flat_map(|g| g.all) {
+                let number = swatches.len();
+                if !is_used(palette::swatch_path(number)) {
+                    swatches.push(nowhere());
+                    continue;
+                }
+                swatches.push(match there(tx.stage(), drawing, &new) {
+                    Some(path) => path,
+                    None => {
+                        let mut new = new;
+                        for name in ["swatch", "pattern"] {
+                            if let Some(Value::PrimRef(of)) = new.set.remove(name) {
+                                refer.push((number, name, of));
+                            }
+                        }
+                        build::swatches(tx, drawing, None, vec![new])?.remove(0)
+                    }
+                });
+            }
+        }
         for mut group in std::mem::take(&mut self.swatches) {
             for (i, swatch) in group.all.iter_mut().enumerate() {
                 for name in ["swatch", "pattern"] {
@@ -268,53 +436,73 @@ impl OpenedDrawing {
                     }
                 }
             }
-            swatches.extend(build::swatches(tx, &made.path, group.group, group.all)?);
+            swatches.extend(build::swatches(tx, drawing, group.group, group.all)?);
         }
         for (name, objects) in std::mem::take(&mut self.arrows) {
-            build::arrow(tx, &made.path, name, objects)?;
+            let known = || bae_draw::arrow::find(tx.stage(), drawing, &name).is_some();
+            if own || arrows.contains(&name) && !known() {
+                build::arrow(tx, drawing, name, objects)?;
+            }
         }
         self.settle(pictures, [&[], &[], &[], &[], &swatches]);
         let mut brushes = Vec::with_capacity(self.brushes.len());
-        for brush in std::mem::take(&mut self.brushes) {
+        for (i, brush) in std::mem::take(&mut self.brushes).into_iter().enumerate() {
+            if !is_used(brushes::brush_path(i)) {
+                brushes.push(nowhere());
+                continue;
+            }
             let OpenedBrush { name, set, objects } = brush;
             let of = Value::String(name.clone());
-            let made = build::brush(tx, &made.path, name, set, objects)?;
-            bae_model::making::set(tx, &made, brushes::CALLED, of)?;
+            let made = build::brush(tx, drawing, name, set, objects)?;
+            called(tx, &made, brushes::CALLED, of)?;
             brushes.push(made);
         }
         self.settle(pictures, [&[], &[], &brushes, &[], &swatches]);
         let mut styles = Vec::with_capacity(self.styles.len());
-        for OpenedStyle { name, look } in std::mem::take(&mut self.styles) {
+        for (i, style) in std::mem::take(&mut self.styles).into_iter().enumerate() {
+            if !is_used(style_path(i)) {
+                styles.push(nowhere());
+                continue;
+            }
+            let OpenedStyle { name, look } = style;
             let of = Value::String(name.clone());
-            let made = build::style(tx, &made.path, name, look.set, &look.effects)?;
-            bae_model::making::set(tx, &made, STYLE_CALLED, of)?;
+            let made = build::style(tx, drawing, name, look.set, &look.effects)?;
+            called(tx, &made, STYLE_CALLED, of)?;
             styles.push(made);
         }
         let mut patterns = Vec::with_capacity(self.patterns.len());
         for i in 0..self.patterns.len() {
+            if !is_used(pattern_path(i)) {
+                patterns.push(nowhere());
+                continue;
+            }
             self.settle(pictures, [&[], &patterns, &brushes, &styles, &swatches]);
             let pattern = &mut self.patterns[i];
             let (name, size) = (pattern.name.clone(), pattern.size);
             let objects = std::mem::take(&mut pattern.objects);
-            patterns.push(build::pattern(tx, &made.path, name, size, objects)?);
+            patterns.push(build::pattern(tx, drawing, name, size, objects)?);
         }
         // (Those that others show come first.)
         let mut symbols = Vec::with_capacity(self.symbols.len());
         for i in 0..self.symbols.len() {
+            if !is_used(symbol_path(i)) {
+                symbols.push(nowhere());
+                continue;
+            }
             let there = [&symbols[..], &patterns, &brushes, &styles, &swatches];
             self.settle(pictures, there);
             let symbol = &mut self.symbols[i];
             let (name, objects) = (symbol.name.clone(), std::mem::take(&mut symbol.objects));
             let of = Value::String(name.clone());
-            let made = build::symbol(tx, &made.path, name, objects)?;
-            bae_model::making::set(tx, &made, symbols::CALLED, of)?;
+            let made = build::symbol(tx, drawing, name, objects)?;
+            called(tx, &made, symbols::CALLED, of)?;
             if self.symbols[i].dynamic {
                 bae_model::making::set(tx, &made, "dynamic", Value::Bool(true))?;
             }
             symbols.push(made);
         }
         // (As their panel has them.)
-        if !self.symbol_order.is_sorted() {
+        if own && !self.symbol_order.is_sorted() {
             for number in &self.symbol_order {
                 let path = &symbols[*number];
                 let last = symbols.len().checked_sub(1);
@@ -333,8 +521,7 @@ impl OpenedDrawing {
                 bae_model::making::set(tx, &swatches[number], name, Value::PrimRef(to))?;
             }
         }
-        build::artwork(tx, &made.layer, self.layers)?;
-        Ok(made)
+        Ok(())
     }
 
     /// Puts the pictures and symbols where they are now, and what is painted with.
@@ -359,6 +546,28 @@ impl OpenedDrawing {
             settle(art, &all);
         }
     }
+}
+
+/// The swatch of `drawing` that is as `new`: of one name and one color.
+fn there(stage: &Stage, drawing: &PrimPath, new: &NewSwatch) -> Option<PrimPath> {
+    let name = new.name.as_deref()?;
+    let (color, ink) = (new.set.get("color")?, new.set.get("ink"));
+    let kind = new.set.get("swatch_kind").and_then(Value::as_str);
+    let global = kind == Some("spot") || new.set.get("global") == Some(&Value::Bool(true));
+    let plain = matches!(kind, None | Some("process" | "spot")) && !new.set.contains_key("swatch");
+    let same = |path: &PrimPath| {
+        let view = stage.prim(path);
+        view.is_some_and(|view| {
+            view.display_name() == name
+                && bae_draw::swatches::is_global(&view) == global
+                && (view.value("color"), view.value("ink")) == (Some(color), ink)
+        })
+    };
+    if !plain {
+        return None;
+    }
+    let mut all = bae_draw::swatches::all(stage, drawing).into_iter();
+    all.find(same)
 }
 
 /// Where each was said to be, and where it is.
@@ -758,7 +967,11 @@ impl<'d> Reader<'d> {
             let pattern = patterns[usize::from(!stroke)];
             let kind = match &gradient {
                 Some(Some((gradient, ramp))) => {
-                    self.gradient(gradient, ramp, middle, &mut put);
+                    let to = Affine::translate(-middle.to_vec2()) * self.to;
+                    self::gradient(gradient, to, &mut put);
+                    for (what, value) in ramp.values(&self.setup) {
+                        put(what, value);
+                    }
                     "gradient"
                 }
                 Some(None) => {
@@ -814,55 +1027,6 @@ impl<'d> Reader<'d> {
         }
     }
 
-    fn gradient(
-        &self,
-        g: &Gradient,
-        ramp: &Ramp,
-        middle: Point,
-        put: &mut impl FnMut(&str, Value),
-    ) {
-        let to = Affine::translate(-middle.to_vec2()) * self.to * g.transform;
-        let [a, b, c, d, ..] = to.as_coeffs();
-        // (What a symbol has upside down is only somewhere else.)
-        let mirrored = (a + d).abs() < 1e-9 && (b - c).abs() < 1e-9;
-        let linear = match mirrored {
-            true => Affine::IDENTITY,
-            false => Affine::new([a, b, c, d, 0.0, 0.0]),
-        };
-        // (Its scale and rotation are about the object's own origin.)
-        let own = |p: Point| {
-            let p = linear.inverse() * (to * p);
-            Value::Vec2([p.x, p.y])
-        };
-        let wide = a.hypot(b);
-        if linear != Affine::IDENTITY && wide > 0.0 {
-            let high = (a * d - b * c) / wide;
-            put("gradient_scale", Value::Vec2([wide * 100.0, high * 100.0]));
-            put("gradient_rotation", Value::Float(b.atan2(a).to_degrees()));
-        }
-        put("start_point", own(g.start));
-        put("end_point", own(g.end));
-        if let GradientKind::Radial {
-            highlight_length,
-            highlight_angle,
-        } = g.kind
-        {
-            put("gradient_type", Value::Enum("radial".into()));
-            if highlight_length != 0.0 {
-                let highlight_angle = if mirrored {
-                    -highlight_angle
-                } else {
-                    highlight_angle
-                };
-                put("highlight_length", Value::Float(highlight_length));
-                put("highlight_angle", Value::Float(highlight_angle));
-            }
-        }
-        for (what, value) in ramp.values(&self.setup) {
-            put(what, value);
-        }
-    }
-
     fn text(&mut self, part: &Part, state: &mut State) -> Option<NewArt> {
         let lines = self.lines(part.all.start..part.about.start);
         let mut block = lines.split(|l| l == "/AI11Text :");
@@ -899,8 +1063,6 @@ impl<'d> Reader<'d> {
         if unlike.iter().any(|u| *u != crate::Difference::TextShape) {
             self.note(KeptKind::Text, name.as_ref());
         }
-        let turn = |v: f64| Affine::rotate(v.to_radians());
-        let [w, h] = text.scale.map(|v| v / 100.0);
         // (The texts of symbols and patterns are about an origin of their own, too: that of the
         // canvas, and down as here.)
         let to = match (self.apart, self.ruler) {
@@ -908,37 +1070,9 @@ impl<'d> Reader<'d> {
             (true, Some(ruler)) => self.to * Affine::translate(ruler),
             _ => self.to,
         };
-        let own = to
-            * Affine::translate((text.position[0], text.position[1]))
-            * turn(text.rotation)
-            * Affine::scale_non_uniform(w, h)
-            * Affine::new([1.0, 0.0, -text.slant.to_radians().tan(), 1.0, 0.0, 0.0]);
-        set.extend(transform(own));
-        if let Some(path) = &text.path {
-            let [from, to] = path.margins;
-            let mut put = |attr: &str, v: f64| {
-                if v != 0.0 {
-                    set.insert(attr.to_owned(), Value::Float(v));
-                }
-            };
-            put("text:path_from", from);
-            put("text:path_to", to);
-            if path.reversed {
-                set.insert("text:path_flipped".into(), Value::Bool(true));
-            }
-        }
-        let along = text.path.as_ref().map(|p| &p.path);
-        let along = along.or(text.shape.as_deref());
-        let along = along.map(|p| outline_of(&bae_vector::path::to_bez_path(p)));
-        let at = own * Point::ZERO;
-        let plain = || TextDocument::new(&*text.text, &*text.font, text.size);
-        let source = text.document.clone().unwrap_or_else(|| Box::new(plain()));
+        let kind = text_art(&text, to, &mut set);
         Some(NewArt {
-            kind: NewKind::Text {
-                at: [at.x, at.y],
-                source,
-                along,
-            },
+            kind,
             name,
             set,
             mask: None,
@@ -1846,8 +1980,78 @@ fn seen(look: &Look) -> BTreeMap<String, Value> {
     set
 }
 
+/// Where `g` runs and of what kind it is, without its colors; `to`: from its numbers to those of the
+/// object that it paints.
+pub(crate) fn gradient(g: &Gradient, to: Affine, put: &mut impl FnMut(&str, Value)) {
+    let to = to * g.transform;
+    let [a, b, c, d, ..] = to.as_coeffs();
+    // (What a symbol has upside down is only somewhere else.)
+    let mirrored = (a + d).abs() < 1e-9 && (b - c).abs() < 1e-9;
+    let linear = match mirrored {
+        true => Affine::IDENTITY,
+        false => Affine::new([a, b, c, d, 0.0, 0.0]),
+    };
+    // (Its scale and rotation are about the object's own origin.)
+    let own = |p: Point| {
+        let p = linear.inverse() * (to * p);
+        Value::Vec2([p.x, p.y])
+    };
+    let wide = a.hypot(b);
+    if linear != Affine::IDENTITY && wide > 0.0 {
+        let high = (a * d - b * c) / wide;
+        put("gradient_scale", Value::Vec2([wide * 100.0, high * 100.0]));
+        put("gradient_rotation", Value::Float(b.atan2(a).to_degrees()));
+    }
+    put("start_point", own(g.start));
+    put("end_point", own(g.end));
+    if let GradientKind::Radial {
+        highlight_length,
+        highlight_angle,
+    } = g.kind
+    {
+        put("gradient_type", Value::Enum("radial".into()));
+        if highlight_length != 0.0 {
+            let highlight_angle = if mirrored {
+                -highlight_angle
+            } else {
+                highlight_angle
+            };
+            put("highlight_length", Value::Float(highlight_length));
+            put("highlight_angle", Value::Float(highlight_angle));
+        }
+    }
+}
+
+/// `text` where `to` has it, with what of that is not in the text itself in `set`.
+pub(crate) fn text_art(text: &AiText, to: Affine, set: &mut BTreeMap<String, Value>) -> NewKind {
+    let own = to * Affine::translate((text.position[0], text.position[1])) * text.axes();
+    set.extend(transform(own));
+    if let Some(path) = &text.path {
+        let [from, to] = path.margins;
+        let mut put = |attr: &str, v: f64| {
+            if v != 0.0 {
+                set.insert(attr.to_owned(), Value::Float(v));
+            }
+        };
+        put("text:path_from", from);
+        put("text:path_to", to);
+        if path.reversed {
+            set.insert("text:path_flipped".into(), Value::Bool(true));
+        }
+    }
+    let along = text.path.as_ref().map(|p| &p.path);
+    let along = along.or(text.shape.as_deref());
+    let along = along.map(|p| outline_of(&bae_vector::path::to_bez_path(p)));
+    let at = own * Point::ZERO;
+    NewKind::Text {
+        at: [at.x, at.y],
+        source: Box::new(crate::letters::document_of(text)),
+        along,
+    }
+}
+
 /// What `to` does beside putting it somewhere.
-fn transform(to: Affine) -> BTreeMap<String, Value> {
+pub(crate) fn transform(to: Affine) -> BTreeMap<String, Value> {
     let was = place::Placed {
         position: [0.0; 2],
         anchor: [0.0; 2],
@@ -1863,7 +2067,7 @@ fn transform(to: Affine) -> BTreeMap<String, Value> {
         .collect()
 }
 
-fn stroke_style(style: &bae_vector::StrokeStyle, put: &mut impl FnMut(&str, Value)) {
+pub(crate) fn stroke_style(style: &bae_vector::StrokeStyle, put: &mut impl FnMut(&str, Value)) {
     put("width", Value::Float(style.width));
     let cap = match style.cap {
         LineCap::Butt => None,
@@ -1939,7 +2143,7 @@ fn end(contour: &mut Contour, closed: bool) {
     }
 }
 
-pub(super) fn outline_of(path: &bae_vector::kurbo::BezPath) -> Outline {
+pub(crate) fn outline_of(path: &bae_vector::kurbo::BezPath) -> Outline {
     use bae_vector::kurbo::PathEl;
     let mut contours: Vec<Contour> = Vec::new();
     for el in path.elements() {

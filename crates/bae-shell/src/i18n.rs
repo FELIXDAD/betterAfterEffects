@@ -505,6 +505,14 @@ const ZH: &[(&str, &str)] = &[
         "The pattern on the text is black.",
         "文字的图案变成了黑色。",
     ),
+    (
+        "An effect is missing or looks different.",
+        "有的效果没有带过来，或者看起来不一样。",
+    ),
+    (
+        "The gradient ends where it would begin again.",
+        "重复的渐变只有一遍。",
+    ),
     // Status bar: plugin problems (bae-plugin notices)
     (
         "Plugin {plugin} could not be loaded and is disabled: {detail}",

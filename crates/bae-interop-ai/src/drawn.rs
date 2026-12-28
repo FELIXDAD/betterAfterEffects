@@ -172,28 +172,8 @@ impl Drawn {
 /// `None`: it cannot be read.
 pub(crate) fn read(file: &Path) -> Option<Arc<Picture>> {
     let bytes = std::fs::read(file).ok()?;
-    let png = || {
-        let mut decoder = png::Decoder::new(std::io::Cursor::new(&bytes));
-        let plain = png::Transformations::EXPAND | png::Transformations::STRIP_16;
-        decoder.set_transformations(plain | png::Transformations::ALPHA);
-        let mut reader = decoder.read_info().ok()?;
-        let mut data = vec![0; reader.output_buffer_size()?];
-        let info = reader.next_frame(&mut data).ok()?;
-        data.truncate(info.buffer_size());
-        let pixels = match info.color_type {
-            png::ColorType::GrayscaleAlpha => {
-                let pairs = data.as_chunks::<2>().0.iter();
-                pairs.flat_map(|[v, a]| [*v, *v, *v, *a]).collect()
-            }
-            _ => data,
-        };
-        Some((info.width, info.height, pixels))
-    };
-    let (width, height, pixels) = match bytes.starts_with(b"\x89PNG") {
-        true => png()?,
-        false => bae_media::still::rgba8(&bytes)?.ok()?,
-    };
-    Picture::new([width, height], pixels, true).map(Arc::new)
+    let (size, pixels) = crate::place::decoded(&bytes)?;
+    Picture::new(size, pixels, true).map(Arc::new)
 }
 
 /// For a layer of a comp: the files are where the project has them.

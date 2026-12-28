@@ -749,7 +749,7 @@ fn has_mask(group: &AiGroup) -> bool {
 }
 
 /// Makes `item` white: as light as it is opaque.
-fn whiten(item: &mut AiItem) {
+pub(crate) fn whiten(item: &mut AiItem) {
     let white = |c: &mut [f32; 4]| c[..3].fill(1.0);
     match item {
         AiItem::Group(g) => g.items.iter_mut().for_each(whiten),

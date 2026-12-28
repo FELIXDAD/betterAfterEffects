@@ -358,6 +358,7 @@ fn source_token(s: crate::doc::SourceFormat) -> &'static str {
         S::Pdf => "pdf",
         S::Bridge => "bridge",
         S::Clipboard => "clipboard",
+        S::Svg => "svg",
         S::Code => "code",
     }
 }

@@ -1,5 +1,9 @@
-//! Writes an SVG of an artboard: a group for each layer, named after it, in their order; texts
-//! that are still texts, or outlines.
+//! SVG: reads one ([`read`]), and writes one of an artboard: a group for each layer, named after it,
+//! in their order; texts that are still texts, or outlines.
+
+mod css;
+mod read;
+mod texts;
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -15,6 +19,8 @@ use crate::comp::{Became, Note};
 use crate::doc::{AiDocument, AiGroup, AiImage, AiItem, AiMask, AiPath, AiText};
 use crate::flat::{self, Look};
 use crate::native::{Ids, number};
+
+pub use read::read;
 
 /// The first artboard of `doc` as an SVG.
 pub fn write_svg(doc: &AiDocument) -> String {

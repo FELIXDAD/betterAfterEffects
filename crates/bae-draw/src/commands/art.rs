@@ -722,7 +722,11 @@ fn keep_patterns(
     Ok(())
 }
 
-fn scale_strokes(tx: &mut Transaction<'_>, art: &PrimPath, by: f64) -> Result<(), CommandError> {
+pub(super) fn scale_strokes(
+    tx: &mut Transaction<'_>,
+    art: &PrimPath,
+    by: f64,
+) -> Result<(), CommandError> {
     for item in items_of(tx.stage(), art)
         .iter()
         .filter(|i| i.starts_with("stroke"))

@@ -33,6 +33,8 @@ kurbo.workspace = true
 md5 = "0.7.0"
 # The images in an SVG.
 png.workspace = true
+# SVG files; what bae-import and bae-cep read XML with.
+roxmltree = "0.21.2"
 # Illustrator's own data (`native.rs`).
 ruzstd.workspace = true
 schemars.workspace = true

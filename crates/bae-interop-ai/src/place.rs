@@ -65,20 +65,45 @@ pub fn look(file: &Path) -> Option<Found> {
                 .unwrap_or([72.0; 2]),
         });
     }
-    other(&bytes).map(|size| Found {
+    other(&bytes).map(|(size, _)| Found {
         size,
         ppi: [72.0; 2],
     })
 }
 
+/// The size of a picture and its pixels: straight, 8 bits a channel.
+pub(crate) type Decoded = ([u32; 2], Vec<u8>);
+
+/// Reads a picture. `None`: it is none that can be read.
+pub(crate) fn decoded(bytes: &[u8]) -> Option<Decoded> {
+    if !bytes.starts_with(b"\x89PNG") {
+        return other(bytes);
+    }
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+    let plain = png::Transformations::EXPAND | png::Transformations::STRIP_16;
+    decoder.set_transformations(plain | png::Transformations::ALPHA);
+    let mut reader = decoder.read_info().ok()?;
+    let mut data = vec![0; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut data).ok()?;
+    data.truncate(info.buffer_size());
+    let pixels = match info.color_type {
+        png::ColorType::GrayscaleAlpha => {
+            let pairs = data.as_chunks::<2>().0.iter();
+            pairs.flat_map(|[v, a]| [*v, *v, *v, *a]).collect()
+        }
+        _ => data,
+    };
+    Some(([info.width, info.height], pixels))
+}
+
 #[cfg(feature = "render")]
-fn other(bytes: &[u8]) -> Option<[u32; 2]> {
-    let (width, height, _) = bae_media::still::rgba8(bytes)?.ok()?;
-    Some([width, height])
+fn other(bytes: &[u8]) -> Option<Decoded> {
+    let (width, height, pixels) = bae_media::still::rgba8(bytes)?.ok()?;
+    Some(([width, height], pixels))
 }
 
 #[cfg(not(feature = "render"))]
-fn other(_: &[u8]) -> Option<[u32; 2]> {
+fn other(_: &[u8]) -> Option<Decoded> {
     None
 }
 

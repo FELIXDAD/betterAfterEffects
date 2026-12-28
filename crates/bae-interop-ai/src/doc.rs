@@ -39,6 +39,7 @@ pub enum SourceFormat {
     Bridge,
     /// Illustrator clipboard data (PDF or SVG flavor).
     Clipboard,
+    Svg,
     /// Built in code.
     #[default]
     Code,

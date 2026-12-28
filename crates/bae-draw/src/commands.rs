@@ -245,6 +245,22 @@ pub mod build {
         Ok(paths)
     }
 
+    /// Has `art` be where it is after `by`, in the drawing; its strokes are as much wider.
+    pub fn transform(
+        tx: &mut Transaction<'_>,
+        art: &PrimPath,
+        by: bae_vector::kurbo::Affine,
+    ) -> Result<(), CommandError> {
+        let within = art.parent().ok_or(ModelError::RootNotEditable)?;
+        let within = crate::place::in_drawing(tx.stage(), &within);
+        shift(tx, art, within.inverse() * by * within)?;
+        let larger = by.determinant().abs().sqrt();
+        match (larger - 1.0).abs() > 1e-9 {
+            true => art::scale_strokes(tx, art, larger),
+            false => Ok(()),
+        }
+    }
+
     pub fn symbol(
         tx: &mut Transaction<'_>,
         drawing: &PrimPath,

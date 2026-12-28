@@ -67,6 +67,8 @@ differences! {
     TextFeatures: "OpenType features (ligatures, swashes, fractions, proportional metrics) are missing.",
     TextAxes: "The variable font has its default weight and width.",
     TextPattern: "The pattern on the text is black.",
+    Effect: "An effect is missing or looks different.",
+    Gradient: "The gradient ends where it would begin again.",
 }
 
 /// The objects in groups and patterns of `layers` that blend with what is below the group: here
