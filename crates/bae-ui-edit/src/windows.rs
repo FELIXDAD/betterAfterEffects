@@ -268,9 +268,19 @@ pub(crate) fn register(
             let how = params(json);
             let of = (action == "edit.transition").then(|| how.get("of")?.as_str());
             (item.action, item.params) = (action.to_owned(), how.clone());
-            if program.lock().switched(action).is_some() {
-                let session = program.clone();
-                item = item.checked_when(move |_| session.lock().switched(action) == Some(true));
+            if program.lock().is_on(action, &how).is_some() {
+                let (session, how) = (program.clone(), how.clone());
+                item = item.checked_when(move |cx| {
+                    let program = session.lock();
+                    // (Each monitor has its own of what begins so.)
+                    let own = action.starts_with("monitor.") && cx.focused == Some("edit_source");
+                    let source = program.source.as_ref().filter(|_| own);
+                    let on = match source {
+                        Some(source) => source.lock().is_on(action, &how),
+                        None => program.is_on(action, &how),
+                    };
+                    on == Some(true)
+                });
             } else if let Some(what @ ("show_all" | "hide_all" | "show_active")) =
                 how.get("what").and_then(|w| w.as_str())
             {

@@ -19,7 +19,7 @@ use crate::export;
 use crate::habits::Habits;
 use crate::markers;
 use crate::media;
-use crate::monitor::cut_of;
+use crate::monitor::{self, COMPARE, cut_of};
 use crate::project;
 use crate::session::{Deck, EditSession, Points, SharedEdit, Tool};
 use crate::steps;
@@ -253,6 +253,16 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
     let params = &action.params;
     let word = |key: &str| params.get(key).and_then(Value::as_str);
     let number = |key: &str| params.get(key).and_then(Value::as_i64).unwrap_or(0);
+    if let Some(what) = action.id.strip_prefix("monitor.") {
+        if what == "channel" {
+            // (One picture again: these are modes of one list.)
+            (session.cameras, session.compare) = (false, None);
+        }
+        if !session.show.set(&action.id, monitor::to(params)) {
+            monitor::change_guides(&session, cx, what, params);
+        }
+        return true;
+    }
     let Some(sequence) = session.active.clone() else {
         return true;
     };
@@ -1023,7 +1033,18 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             let at = at.unwrap_or_else(|| clip.place.clip_time(clip.place.start()));
             cx.invoke_with(ids::SHOW, json!({"path": comp, "time": at}));
         }
-        CAMERAS => session.cameras = !session.cameras,
+        CAMERAS => {
+            session.cameras = !session.cameras;
+            session.compare = None;
+        }
+        COMPARE => {
+            let was = session.compare;
+            session.compare = match (was, word("what")) {
+                (Some(_), None) => None,
+                (was, what) => Some(was.unwrap_or_default().told(what.unwrap_or_default())),
+            };
+            session.cameras = false;
+        }
         RECORDS => session.records = !session.records,
         CAMERA => {
             let plays = session.plays().is_some();
@@ -1308,7 +1329,7 @@ pub(crate) fn run_in_source(
     action: &Invocation,
     cx: &mut PanelContext<'_>,
 ) -> bool {
-    let own = OWN.contains(&action.id.as_str());
+    let own = OWN.contains(&action.id.as_str()) || action.id.starts_with("monitor.");
     run(if own { source } else { program }, action, cx)
 }
 

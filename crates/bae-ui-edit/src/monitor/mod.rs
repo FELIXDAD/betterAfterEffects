@@ -5,12 +5,14 @@
 mod below;
 mod buttons;
 mod cameras;
+mod compare;
 pub(crate) mod handles;
 mod pair;
 mod screen;
+mod show;
 mod writing;
 
-use std::sync::Arc;
+use std::sync::{Arc, MutexGuard};
 
 use bae_app::Resources;
 use bae_edit::Timeline;
@@ -19,20 +21,23 @@ use bae_gpu::viewport::ViewportTextureRegistry;
 use bae_ui::drag::{self, ItemDrag};
 use bae_ui::theme::color as colors;
 use bae_ui::{Invocation, Panel, PanelContext, TabInfo, tr};
+use bae_ui_panels::guides;
 use egui::{Align2, Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use serde_json::Value;
 
 use crate::actions;
 use crate::markers;
-use crate::session::{Deck, EditSession, SharedEdit};
+use crate::session::{Deck, EditSession, SharedEdit, Tool};
 use crate::windows::{self, State};
 use below::Below;
 pub(crate) use below::PartDrag;
 use cameras::Cameras;
+pub(crate) use compare::{COMPARE, Compare};
 use handles::Handles;
 pub(crate) use pair::{Pair, cut_of};
 pub(crate) use screen::Kit;
 use screen::{Screen, Wanted};
+pub(crate) use show::{Show, to};
 
 /// Above the picture; with the rows below it what is left is the picture's.
 const ABOVE: f32 = 18.0;
@@ -47,13 +52,19 @@ pub(crate) struct MonitorPanel {
     below: Below,
     handles: Handles,
     cameras: Cameras,
+    other: compare::Other,
+    rulers: guides::Rulers,
 }
 
 impl MonitorPanel {
     /// `session`: the one it shows, that of the program or of the source.
     /// `saved`: what it was like when it was closed.
     pub fn new(session: SharedEdit, program: SharedEdit, kit: Kit, saved: Option<&Value>) -> Self {
-        let below = Below::new(&session.lock(), saved);
+        let below = {
+            let mut session = session.lock();
+            session.show.restore(saved);
+            Below::new(&session, saved)
+        };
         MonitorPanel {
             session,
             program,
@@ -63,6 +74,8 @@ impl MonitorPanel {
             below,
             handles: Handles::default(),
             cameras: Cameras::default(),
+            other: compare::Other::default(),
+            rulers: guides::Rulers::default(),
         }
     }
 
@@ -107,6 +120,18 @@ impl Panel for MonitorPanel {
             }
             Some(t) => {
                 let mut picture = picture;
+                let compare = session.compare.filter(|_| session.deck == Deck::Program);
+                if let Some(compare) = compare {
+                    let of = (&mut *session, compare);
+                    trimmed = self.other.ui(ui, cx, &self.kit, of, (t, picture));
+                    let s = &t.sequence;
+                    let shape = vec2(s.size[0] as f32 * s.pixel_aspect as f32, s.size[1] as f32);
+                    let [(place, seen), _] = compare.places(picture, shape);
+                    self.picture(ui, cx, &session, t, (seen.intersect(picture), place));
+                    self.below_and_what(ui, cx, session, (below, trimmed));
+                    return;
+                }
+                self.other = compare::Other::default();
                 if session.cameras && session.deck == Deck::Program {
                     let middle = picture.center().x;
                     let left = picture.with_max_x(middle - 3.0).shrink(4.0);
@@ -115,10 +140,19 @@ impl Panel for MonitorPanel {
                 } else {
                     self.cameras = Cameras::default();
                 }
-                let frame = self.picture(ui, cx, &session, t, picture);
-                if let Some(frame) = frame.filter(|_| session.deck == Deck::Program) {
-                    let there = (picture, frame, &back);
-                    self.handles.ui(ui, cx, &mut session, t, there);
+                let program = session.deck == Deck::Program;
+                let rulers = program && session.show.has(show::RULERS);
+                let (rulers, room) = guides::layout(picture, rulers);
+                let frame = self.place(ui, &mut session, t, room, &back);
+                if let Some(frame) = frame {
+                    self.picture(ui, cx, &session, t, (room, frame));
+                }
+                if let Some(frame) = frame.filter(|_| program) {
+                    let busy = self.guides(ui, cx, &session, t, (room, frame, rulers));
+                    if !busy {
+                        let there = (room, frame, &back);
+                        self.handles.ui(ui, cx, &mut session, t, there);
+                    }
                 }
             }
             // (Its pictures and their memory go with what was shown last.)
@@ -129,18 +163,7 @@ impl Panel for MonitorPanel {
             let label = egui::Label::new(egui::RichText::new(text).weak()).wrap();
             ui.put(picture.shrink(20.0), label);
         }
-        let late = self.screen.as_ref().map_or(0, Screen::late);
-        let pressed = self
-            .below
-            .ui(ui, cx, &mut session, shown.as_deref(), (below, late));
-        drop(session);
-        match pressed.or(trimmed) {
-            Some(own) if own.id.starts_with("monitor.") => {
-                self.below.set(&own.id, to(&own.params));
-            }
-            Some(action) => _ = self.run(&action, cx),
-            None => {}
-        }
+        self.below_and_what(ui, cx, session, (below, trimmed));
     }
 
     fn menu(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
@@ -170,7 +193,9 @@ impl Panel for MonitorPanel {
     }
 
     fn save_state(&self) -> Option<Value> {
-        Some(self.below.save())
+        let mut saved = self.below.save();
+        saved["show"] = self.session.lock().show.saved();
+        Some(saved)
     }
 }
 
@@ -222,9 +247,57 @@ fn overlays(
     }
 }
 
-/// What a line of a menu or a button of the monitor's own turns to.
-fn to(params: &Value) -> u32 {
-    params["to"].as_u64().unwrap_or(0) as u32
+/// `add_guide`, `safe_guides` and `clear_guides`, for what the monitor shows.
+pub(crate) fn change_guides(
+    session: &EditSession,
+    cx: &mut PanelContext<'_>,
+    what: &str,
+    params: &Value,
+) {
+    let Some(t) = session.timeline() else { return };
+    let size = t.sequence.size.map(f64::from);
+    let item = &t.sequence.path;
+    let mut all = guides::guides_of(cx.stage, item);
+    let before = all.clone();
+    let new = match what {
+        "clear_guides" => {
+            all.clear();
+            Vec::new()
+        }
+        "safe_guides" => {
+            // Of actions and of titles, on each side.
+            let sides = [0.05, 0.1, 0.9, 0.95];
+            let one = |vertical: bool| {
+                let long = size[usize::from(!vertical)];
+                sides.map(|part| guides::Guide {
+                    vertical,
+                    at: (long * part).round(),
+                })
+            };
+            [one(true), one(false)].concat()
+        }
+        _ => {
+            let vertical = params["orientation"] != "horizontal";
+            let long = size[usize::from(!vertical)];
+            let mut at = params["position"].as_f64().unwrap_or(0.0);
+            if params["unit"] == "percent" {
+                at *= long / 100.0;
+            }
+            if params["from"] == "right" {
+                at = long - at;
+            }
+            vec![guides::Guide { vertical, at }]
+        }
+    };
+    for guide in new {
+        if !all.contains(&guide) {
+            all.push(guide);
+        }
+    }
+    if all != before {
+        let (id, params) = guides::written(item, &all);
+        cx.invoke_with(id, params);
+    }
 }
 
 fn open(resources: &Resources, kit: &Kit) -> Option<Screen> {
@@ -233,52 +306,169 @@ fn open(resources: &Resources, kit: &Kit) -> Option<Screen> {
     Some(Screen::new(gpu, registry, kit.clone()))
 }
 
+/// What is behind a picture that lets something through. `from`: where the first square begins.
+fn squares(p: &egui::Painter, area: Rect, from: Pos2) {
+    const SIDE: f32 = 8.0;
+    p.rect_filled(area, 0.0, Color32::from_gray(0xc8));
+    let row = |y: f32| ((y - from.y) / SIDE).floor() as i32;
+    let column = |x: f32| ((x - from.x) / SIDE).floor() as i32;
+    for j in row(area.top())..=row(area.bottom()) {
+        for i in column(area.left())..=column(area.right()) {
+            if (i + j) % 2 == 0 {
+                continue;
+            }
+            let at = from + vec2(i as f32, j as f32) * SIDE;
+            let square = Rect::from_min_size(at, vec2(SIDE, SIDE)).intersect(area);
+            p.rect_filled(square, 0.0, Color32::from_gray(0x9a));
+        }
+    }
+}
+
+/// A menu of the monitor, and what its lines do.
+fn lines(cx: &mut PanelContext<'_>, session: &EditSession, name: &str, popup: egui::Popup<'_>) {
+    let empty = session.timeline().is_none();
+    let state = |id: &str, params: &Value| State {
+        off: empty,
+        on: session.is_on(id, params) == Some(true),
+    };
+    let shown = popup.show(|ui| windows::menu(ui, cx, (session.habits, name), &state));
+    if let Some(done) = shown.and_then(|r| r.inner) {
+        cx.invoke_with(&done.id, done.params);
+    }
+}
+
 impl MonitorPanel {
+    /// What is below the picture, and what was pressed there or in it (`pressed`).
+    fn below_and_what(
+        &mut self,
+        ui: &mut Ui,
+        cx: &mut PanelContext<'_>,
+        mut session: MutexGuard<'_, EditSession>,
+        (below, pressed): (Rect, Option<Invocation>),
+    ) {
+        let shown = session.timeline().cloned();
+        let late = self.screen.as_ref().map_or(0, Screen::late);
+        let own = self
+            .below
+            .ui(ui, cx, &mut session, shown.as_deref(), (below, late));
+        drop(session);
+        if let Some(action) = own.or(pressed) {
+            self.run(&action, cx);
+        }
+    }
+
     /// The menu of a right click on the picture.
     fn menu(&mut self, cx: &mut PanelContext<'_>, session: &EditSession, back: &egui::Response) {
         let name = match session.deck {
             Deck::Program => "program",
             Deck::Source => "source",
         };
-        let empty = session.timeline().is_none();
-        let below = &self.below;
-        let state = |id: &str, params: &Value| State {
-            off: empty,
-            on: id.starts_with("monitor.") && below.is(id, to(params)),
-        };
-        let shown = egui::Popup::context_menu(back)
-            .show(|ui| windows::menu(ui, cx, (session.habits, name), &state));
-        match shown.and_then(|r| r.inner) {
-            Some(done) if done.id.starts_with("monitor.") => {
-                self.below.set(&done.id, to(&done.params));
-            }
-            Some(done) => cx.invoke_with(&done.id, done.params),
-            None => {}
-        }
+        lines(cx, session, name, egui::Popup::context_menu(back));
     }
 
-    /// Draws the picture. Where the sequence's frame is on the screen.
+    /// Where the sequence's frame is on the screen, and what the Hand and the Zoom tool do to
+    /// that. The middle button is a hand too.
+    fn place(
+        &mut self,
+        ui: &Ui,
+        session: &mut EditSession,
+        t: &Timeline,
+        room: Rect,
+        back: &egui::Response,
+    ) -> Option<Rect> {
+        let s = &t.sequence;
+        let size = vec2(s.size[0] as f32 * s.pixel_aspect as f32, s.size[1] as f32);
+        let fits = (room.width() / size.x).min(room.height() / size.y);
+        // Of the screen's own pixels.
+        let one = 1.0 / (100.0 * ui.ctx().pixels_per_point());
+        let zoom = |percent: u32| match percent {
+            0 => fits,
+            percent => percent as f32 * one,
+        };
+        let mut scale = zoom(session.show.zoom);
+        if scale <= 0.0 {
+            return None;
+        }
+        let pointer = ui.input(|i| i.pointer.interact_pos());
+        let pointer = pointer.filter(|p| room.contains(*p) && back.contains_pointer());
+        let mut by = egui::Vec2::ZERO;
+        if ui.input(|i| i.pointer.middle_down()) && pointer.is_some() {
+            by = ui.input(|i| i.pointer.delta());
+        }
+        match session.tool {
+            Tool::Hand => {
+                let r = ui.interact(room, ui.id().with("hand"), Sense::drag());
+                by += r.drag_delta();
+                let icon = match r.dragged() {
+                    true => egui::CursorIcon::Grabbing,
+                    false => egui::CursorIcon::Grab,
+                };
+                r.on_hover_and_drag_cursor(icon);
+            }
+            Tool::Zoom if let Some(at) = pointer => {
+                let out = ui.input(|i| i.modifiers.alt);
+                ui.ctx().set_cursor_icon(match out {
+                    true => egui::CursorIcon::ZoomOut,
+                    false => egui::CursorIcon::ZoomIn,
+                });
+                if back.clicked() {
+                    // What is under the pointer stays there.
+                    let from = at - room.center();
+                    let there = session.show.off + from / scale;
+                    let to = session.show.next_zoom(fits / one, !out);
+                    session.show.zoom_to(to);
+                    scale = zoom(to);
+                    session.show.off = there - from / scale;
+                }
+            }
+            _ => {}
+        }
+        session.show.off -= by / scale;
+        session.show.settle(size * scale, room.size(), scale);
+        let middle = room.center() - session.show.off * scale;
+        Some(Rect::from_center_size(middle, size * scale))
+    }
+
+    /// The guides over the picture, and the rulers beside it. Whether the pointer has one.
+    fn guides(
+        &mut self,
+        ui: &Ui,
+        cx: &mut PanelContext<'_>,
+        session: &EditSession,
+        t: &Timeline,
+        (room, frame, rulers): (Rect, Rect, Option<(Rect, Rect)>),
+    ) -> bool {
+        let look = guides::Look {
+            shown: session.show.has(show::GUIDES),
+            locked: session.show.has(show::LOCKED),
+            grab: session.tool == Tool::Selection && session.plays().is_none(),
+        };
+        let place = handles::Place::new(frame, t);
+        let item = Some(&t.sequence.path);
+        let of = (&place as &dyn guides::Spot, room, rulers);
+        let done = guides::frame(&mut self.rulers, ui, cx, item, of, look);
+        if let Some(list) = done.guides {
+            let (id, params) = guides::written(&t.sequence.path, &list);
+            cx.invoke_with(id, params);
+        }
+        done.busy
+    }
+
+    /// Draws the picture in its `frame`, as far as `room` goes.
     fn picture(
         &mut self,
         ui: &Ui,
         cx: &PanelContext<'_>,
         session: &EditSession,
         t: &Timeline,
-        room: Rect,
-    ) -> Option<Rect> {
+        (room, frame): (Rect, Rect),
+    ) {
         let s = &t.sequence;
-        let size = vec2(s.size[0] as f32 * s.pixel_aspect as f32, s.size[1] as f32);
-        let zoom = match self.below.zoom() {
-            0 => (room.width() / size.x).min(room.height() / size.y),
-            // Of the screen's own pixels.
-            percent => percent as f32 / 100.0 / ui.ctx().pixels_per_point(),
-        };
-        if zoom <= 0.0 {
-            return None;
-        }
-        let frame = Rect::from_center_size(room.center(), size * zoom);
         let p = ui.painter_at(room);
-        p.rect_filled(frame, 0.0, Color32::BLACK);
+        match session.show.has(show::CLEAR) {
+            true => squares(&p, frame.intersect(room), frame.min),
+            false => _ = p.rect_filled(frame, 0.0, Color32::BLACK),
+        }
         if session.deck == Deck::Source {
             // Pulled out of the monitor it goes where it is dropped.
             let r = ui.interact(
@@ -297,14 +487,15 @@ impl MonitorPanel {
         }
         // (Without a graphics card it stays black.)
         let Some(screen) = &mut self.screen else {
-            return Some(frame);
+            return;
         };
         let project = cx.resources.get::<bae_ui::files::ProjectFile>();
         let wanted = Wanted {
             stage: cx.stage,
             project: project.and_then(|p| p.get()),
             path: &s.path,
-            step: self.below.step(),
+            step: session.show.step(session.plays().is_some()),
+            channel: session.show.channel,
             held: session.held_back(cx.stage),
             at: session.playhead(),
             frame: s.frame_rate.frame_duration(),
@@ -316,7 +507,7 @@ impl MonitorPanel {
             let all = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
             p.image(picture, frame, all, Color32::WHITE);
         }
-        if self.below.is("monitor.show", below::SAFE) {
+        if session.show.has(show::SAFE) {
             // Of actions 10 %, of titles 20 % (PR-PROGRAM-MONITOR-OVERLAYS-101): half on each side.
             let line = Stroke::new(1.0, Color32::from_white_alpha(150));
             for part in [0.05, 0.1] {
@@ -324,9 +515,8 @@ impl MonitorPanel {
                 p.rect_stroke(inside, 0.0, line, StrokeKind::Middle);
             }
         }
-        if self.below.is("monitor.show", below::OVERLAYS) {
+        if session.show.has(show::OVERLAYS) {
             overlays(&p, cx, session, t, frame);
         }
-        Some(frame)
     }
 }

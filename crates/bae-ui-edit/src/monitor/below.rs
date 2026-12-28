@@ -13,6 +13,7 @@ use egui::{Align, Align2, Color32, Rect, Sense, Stroke, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 use super::buttons::Buttons;
+use super::show::ZOOMS;
 use crate::markers;
 use crate::session::{Deck, EditSession};
 use crate::timecode::{field, timecode};
@@ -28,8 +29,6 @@ const BUTTONS: f32 = 26.0;
 const LEFT: f32 = 22.0;
 const RIGHT: f32 = 14.0;
 
-/// Of the picture, in percent; 0: as large as fits.
-const ZOOMS: [u32; 11] = [0, 10, 25, 50, 75, 100, 150, 200, 400, 800, 1600];
 /// Every how many pixels one is drawn, and what that is called.
 const STEPS: [(u32, &str); 5] = [
     (1, "Full"),
@@ -39,15 +38,7 @@ const STEPS: [(u32, &str); 5] = [
     (16, "1/16"),
 ];
 
-/// What `monitor.show` turns on and off: the safe areas, and what is written over the picture.
-pub(super) const SAFE: u32 = 1;
-pub(super) const OVERLAYS: u32 = 2;
-
 pub(super) struct Below {
-    zoom: usize,
-    step: usize,
-    /// [`SAFE`] and [`OVERLAYS`].
-    shows: u32,
     /// The part of the time that the ruler shows.
     seen: Seen,
     marks: Option<markers::Dragged>,
@@ -59,11 +50,6 @@ impl Below {
     pub fn new(session: &EditSession, saved: Option<&Value>) -> Self {
         let buttons = saved.and_then(|s| s.get("buttons"));
         Below {
-            zoom: 0,
-            step: 0,
-            shows: saved
-                .and_then(|s| s.get("shows")?.as_u64())
-                .unwrap_or_default() as u32,
             seen: (0.0, 1.0),
             marks: None,
             buttons: Buttons::new(session, buttons),
@@ -71,33 +57,7 @@ impl Below {
     }
 
     pub fn save(&self) -> Value {
-        json!({ "buttons": self.buttons.save(), "shows": self.shows })
-    }
-
-    pub fn zoom(&self) -> u32 {
-        ZOOMS[self.zoom]
-    }
-
-    pub fn step(&self) -> u32 {
-        STEPS[self.step].0
-    }
-
-    /// `monitor.zoom` and `monitor.step`: how large the picture is, how fine. How it is now where
-    /// `to` is only asked for.
-    pub fn is(&self, what: &str, to: u32) -> bool {
-        match what {
-            "monitor.zoom" => self.zoom() == to,
-            "monitor.show" => self.shows & to != 0,
-            _ => self.step() == to,
-        }
-    }
-
-    pub fn set(&mut self, what: &str, to: u32) {
-        match what {
-            "monitor.zoom" => self.zoom = ZOOMS.iter().position(|z| *z == to).unwrap_or(0),
-            "monitor.show" => self.shows ^= to,
-            _ => self.step = STEPS.iter().position(|(s, _)| *s == to).unwrap_or(0),
-        }
+        json!({ "buttons": self.buttons.save() })
     }
 
     /// The button that was pressed.
@@ -113,7 +73,7 @@ impl Below {
             let y = area.bottom() - up;
             Rect::from_x_y_ranges(area.x_range(), y - high / 2.0..=y + high / 2.0)
         };
-        self.info(ui, session, t, row(INFO, 24.0), late);
+        self.info(ui, cx, session, t, (row(INFO, 24.0), late));
         let along = |r: Rect| {
             r.with_min_x(area.left() + LEFT)
                 .with_max_x(area.right() - RIGHT)
@@ -133,10 +93,10 @@ impl Below {
     fn info(
         &mut self,
         ui: &mut Ui,
+        cx: &mut PanelContext<'_>,
         session: &mut EditSession,
         t: Option<&Timeline>,
-        row: Rect,
-        late: u32,
+        (row, late): (Rect, u32),
     ) {
         let y = row.center().y;
         let font = egui::FontId::proportional(13.0);
@@ -175,24 +135,35 @@ impl Below {
             .inner
             .unwrap_or(at)
         };
-        self.zoom = dropdown(
-            zoom,
-            "zoom",
-            &names.map(Some),
-            self.zoom,
-            "Select Zoom Level",
-        );
+        let now = ZOOMS.iter().position(|z| *z == session.show.zoom);
+        let now = now.unwrap_or(0);
+        let to = dropdown(zoom, "zoom", &names.map(Some), now, "Select Zoom Level");
         let names = STEPS.map(|(_, name)| Some(tr(name).to_owned()));
-        self.step = dropdown(step, "step", &names, self.step, "Playback Resolution");
+        let fine = STEPS.iter().position(|(s, _)| *s == session.show.played);
+        let fine = fine.unwrap_or(0);
+        let by = dropdown(step, "step", &names, fine, "Playback Resolution");
+        if to != now {
+            session.show.zoom_to(ZOOMS[to]);
+        }
+        session.show.played = STEPS[by].0;
 
         // Only where they do not lie over the others.
         let end = row.right() - 35.0;
         if end - 80.0 > step.right() + 24.0 {
             let p = ui.painter();
             let wrench = Rect::from_center_size(pos2(row.right() - 131.0, y), vec2(16.0, 16.0));
-            icons::paint(p, wrench, Icon::Settings, colors::TEXT_DISABLED);
-            let r = ui.interact(wrench, ui.id().with("settings"), Sense::hover());
-            r.on_hover_text(format!("{}: {}", tr("Settings"), tr("Not made yet")));
+            let r = ui.interact(wrench.expand(3.0), ui.id().with("settings"), Sense::click());
+            let ink = if r.hovered() {
+                colors::TEXT_STRONG
+            } else {
+                colors::ICON
+            };
+            icons::paint(p, wrench, Icon::Settings, ink);
+            let button = egui::WidgetType::Button;
+            r.widget_info(|| egui::WidgetInfo::labeled(button, true, tr("Settings")));
+            let popup = egui::Popup::menu(&r);
+            super::lines(cx, session, "monitor_settings", popup);
+            r.on_hover_text(tr("Settings"));
             let right = pos2(end, y);
             p.text(right, Align2::RIGHT_CENTER, long, font, colors::TEXT_DIM);
             // Pictures came too late and were left out.

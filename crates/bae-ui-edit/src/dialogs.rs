@@ -84,6 +84,7 @@ fn missing(window: &str) -> &'static [&'static str] {
         "pr.start_time" => &["default", "from_clip"],
         "pr.marker" => &["parameters", "add_parameter", "remove_parameter"],
         "pr.fit" => &["always"],
+        "pr.add_guide" => &["color"],
         "pr.frame_hold" => &["filters"],
         "pr.mismatch" => &["*"],
         attributes::PASTE | attributes::REMOVE => {

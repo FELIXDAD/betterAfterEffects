@@ -14,8 +14,9 @@ use bae_model::{PrimPath, Stage, StageSnapshot, Time};
 use bae_render::eval::EvaluatorFrames;
 use bae_render::footage::{Reading, with_reading};
 use bae_render::{
-    AnimEvaluator, AssetFiles, CompEvaluator, Effect, OutputAlpha, OutputTarget, RenderError,
-    RenderPurpose, RenderRequest, Renderer, RendererConfig, Resolution, SourceProvider,
+    AnimEvaluator, AssetFiles, CompEvaluator, Display, Effect, OutputAlpha, OutputTarget,
+    RenderError, RenderPurpose, RenderRequest, Renderer, RendererConfig, Resolution,
+    SourceProvider,
 };
 
 /// How many pictures wait to be shown.
@@ -41,6 +42,8 @@ struct Scene {
     path: PrimPath,
     /// Every how many pixels.
     step: u32,
+    /// Which channel is seen ([`super::Show::channel`]).
+    channel: u32,
     /// Values that are dragged and not written yet.
     held: Vec<AttrOverride>,
 }
@@ -51,6 +54,7 @@ pub(crate) struct Wanted<'a> {
     pub project: Option<PathBuf>,
     pub path: &'a PrimPath,
     pub step: u32,
+    pub channel: u32,
     pub held: Vec<AttrOverride>,
     pub at: Time,
     pub frame: Time,
@@ -129,6 +133,7 @@ impl Screen {
             s.revision == w.stage.revision()
                 && s.path == *w.path
                 && s.step == w.step
+                && s.channel == w.channel
                 && s.held == w.held
                 && s.project == w.project
         });
@@ -139,6 +144,7 @@ impl Screen {
                 project: w.project.clone(),
                 path: w.path.clone(),
                 step: w.step,
+                channel: w.channel,
                 held: w.held.clone(),
             }));
         }
@@ -408,11 +414,25 @@ impl Painter {
                 stage,
                 evaluator: &mut self.anim,
             };
+            let alpha = OutputAlpha::Premultiplied;
+            if scene.channel != 0 {
+                let display = Display {
+                    channel: scene.channel,
+                    ..Display::default()
+                };
+                let frame = self
+                    .renderer
+                    .render_frame_with(&comp, &request, Some(&mut frames))?;
+                let target = self
+                    .renderer
+                    .output_texture_display(&frame, alpha, display, spare);
+                return Ok((!frame.incomplete, target));
+            }
             let (frame, target) = self.renderer.render_frame_output(
                 &comp,
                 &request,
                 Some(&mut frames),
-                OutputAlpha::Premultiplied,
+                alpha,
                 spare,
             )?;
             Ok((!frame.incomplete, target))
@@ -490,6 +510,7 @@ mod tests {
                 project: None,
                 path: &path,
                 step: 1,
+                channel: 0,
                 held: Vec::new(),
                 at: s(at),
                 frame: s(0.04),

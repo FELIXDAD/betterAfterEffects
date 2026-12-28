@@ -12,6 +12,7 @@ use bae_model::{LayerKind, PrimPath, Stage, TextDocument, Time, Value};
 use bae_motion::graphics::{USUAL, is_graphic};
 use bae_ui::PanelContext;
 use bae_ui_panels::arrange::Bounds;
+use bae_ui_panels::guides;
 use bae_ui_panels::typing::End;
 use bae_ui_panels::values::Scrub;
 use egui::{
@@ -20,6 +21,7 @@ use egui::{
 };
 use serde_json::{Value as Json, json};
 
+use super::show;
 use super::writing::Writing;
 use crate::session::{EditSession, Tool};
 
@@ -33,6 +35,9 @@ const HANDLE: f32 = 3.5;
 /// How near a handle the pointer takes it, and how far from a corner it still turns.
 const NEAR: f32 = 7.0;
 const AROUND: f32 = 26.0;
+/// How near a line something sticks to it, and that line then.
+const STICKS: f32 = 6.0;
+const STUCK: Color32 = Color32::from_rgb(0xff, 0x4d, 0x6a);
 
 /// From one space to another, without a third dimension: x to a x + c y + e, y to b x + d y + f.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -241,6 +246,54 @@ impl Thing {
     }
 }
 
+/// What something that is moved sticks to: guides, the edges and the middle of the frame, and
+/// those of everything else in the picture. Each a height, or, with `true`, across.
+fn lines(stage: &Stage, t: &Timeline, all: &[Thing], grip: Option<&Grip>) -> Vec<(bool, f64)> {
+    let Some(grip) = grip.filter(|g| g.part == Part::All) else {
+        return Vec::new();
+    };
+    let guides = guides::guides_of(stage, &t.sequence.path);
+    let mut out: Vec<_> = guides.iter().map(|g| (g.vertical, g.at)).collect();
+    let [wide, high] = t.sequence.size.map(f64::from);
+    let frame = Bounds {
+        min: DVec2::ZERO,
+        max: DVec2::new(wide, high),
+    };
+    let moves = |t: &&Thing| grip.things.iter().any(|g| g.prim() == t.prim());
+    let others = all.iter().filter(|t| !moves(t)).map(Thing::bounds);
+    for b in std::iter::once(frame).chain(others) {
+        let middle = (b.min + b.max) / 2.0;
+        for p in [b.min, middle, b.max] {
+            out.extend([(true, p.x), (false, p.y)]);
+        }
+    }
+    out
+}
+
+/// How much further something that was moved goes to lie on the nearest of `lines`, each way for
+/// itself, where one is as `near`; and on which it lies then.
+fn stuck(b: Bounds, by: DVec2, lines: &[(bool, f64)], near: f64) -> (DVec2, Vec<(bool, f64)>) {
+    let mut on = Vec::new();
+    let mut one = |vertical: bool| {
+        let own = |p: DVec2| if vertical { p.x } else { p.y };
+        // (What does not move this way at all sticks to nothing.)
+        if own(by) == 0.0 {
+            return 0.0;
+        }
+        let ends = [b.min, (b.min + b.max) / 2.0, b.max].map(|p| own(p + by));
+        let all = lines.iter().filter(|(v, _)| *v == vertical);
+        let all = all.flat_map(|(_, at)| ends.map(|end| (*at - end, *at)));
+        let all = all.filter(|(far, _)| far.abs() <= near);
+        let best = all.min_by(|a, b| a.0.abs().total_cmp(&b.0.abs()));
+        best.map_or(0.0, |(far, at)| {
+            on.push((vertical, at));
+            far
+        })
+    };
+    let more = DVec2::new(one(true), one(false));
+    (more, on)
+}
+
 /// All that is in the picture at a time, the uppermost first.
 fn things(stage: &Stage, comp: &EvaluatedComp, t: &Timeline, now: Time) -> Vec<Thing> {
     let mut out = Vec::new();
@@ -361,7 +414,26 @@ pub(super) struct Place {
     size: [f64; 2],
 }
 
+impl guides::Spot for Place {
+    fn to_screen(&self, p: DVec2) -> Pos2 {
+        self.on_screen(p.to_array())
+    }
+
+    fn to_comp(&self, p: Pos2) -> DVec2 {
+        self.in_frame(p).into()
+    }
+
+    fn scale(&self) -> f32 {
+        self.zoom()
+    }
+}
+
 impl Place {
+    pub fn new(frame: Rect, t: &Timeline) -> Self {
+        let size = t.sequence.size.map(|n| f64::from(n.max(1)));
+        Place { frame, size }
+    }
+
     pub fn on_screen(&self, [x, y]: [f64; 2]) -> Pos2 {
         let part = vec2((x / self.size[0]) as f32, (y / self.size[1]) as f32);
         self.frame.min + part * self.frame.size()
@@ -432,10 +504,7 @@ impl Handles {
         t: &Timeline,
         (room, frame, back): (Rect, Rect, &Response),
     ) {
-        let place = Place {
-            frame,
-            size: t.sequence.size.map(|n| f64::from(n.max(1))),
-        };
+        let place = Place::new(frame, t);
         let tool = session.tool;
         let types = matches!(tool, Tool::Type | Tool::VerticalType);
         let shape = matches!(tool, Tool::Rectangle | Tool::Ellipse | Tool::Polygon);
@@ -460,7 +529,11 @@ impl Handles {
                 self.type_at(cx, session, t, (&all, place, p));
             }
         } else {
-            self.take(ui, cx, session, (&all, place), (&r, back, pointer));
+            let lines = match session.show.has(show::SNAP) {
+                true => lines(cx.stage, t, &all, self.grip.as_ref()),
+                false => Vec::new(),
+            };
+            self.take(ui, cx, session, (&all, place, &lines), (&r, back, pointer));
         }
         let end = self.writing.as_mut();
         let end = end.and_then(|w| w.frame(ui, cx, session, (place, room)));
@@ -486,7 +559,7 @@ impl Handles {
         ui: &Ui,
         cx: &mut PanelContext<'_>,
         session: &mut EditSession,
-        (all, place): (&[Thing], Place),
+        (all, place, lines): (&[Thing], Place, &[(bool, f64)]),
         (r, back, pointer): (&Response, &Response, Option<Pos2>),
     ) {
         let typed = |t: &Thing| {
@@ -546,6 +619,22 @@ impl Handles {
             grip.moved |= far;
             let ends = r.drag_stopped();
             let (part, from) = (grip.part, grip.from);
+            let mut at = at;
+            if let (Part::All, true, Some(last)) = (part, grip.moved, grip.things.last()) {
+                let by = DVec2::from_array(at) - DVec2::from_array(from);
+                let near = f64::from(STICKS / place.zoom().max(1e-6));
+                let (more, on) = stuck(last.bounds(), by, lines, near);
+                at = [at[0] + more.x, at[1] + more.y];
+                let p = ui.painter_at(r.rect);
+                let line = Stroke::new(1.0, STUCK);
+                for (vertical, on) in on {
+                    let there = place.on_screen([on; 2]);
+                    match vertical {
+                        true => p.vline(there.x, place.frame.y_range(), line),
+                        false => p.hline(place.frame.x_range(), there.y, line),
+                    };
+                }
+            }
             let changes = grip.things.iter().rev().filter(|_| grip.moved).map(|t| {
                 let (attr, value) = t.dragged(part, from, at, straight)?;
                 Some((t.prim().clone(), attr, t.time, value))
@@ -821,6 +910,26 @@ mod tests {
         near(turned, ROTATION, [180.0, 0.0]);
         let steps = t.dragged(Part::Turn, [300.0, 150.0], [300.0, 180.0], true);
         near(steps, ROTATION, [90.0, 0.0]);
+    }
+
+    #[test]
+    fn it_sticks_to_lines() {
+        // (It reaches from 150 to 250 and from 50 to 250.)
+        let b = thing().bounds();
+        let near = |p: DVec2, x: f64, y: f64| (p - DVec2::new(x, y)).length() < 1e-9;
+        assert!(
+            near(b.min, 150.0, 50.0) && near(b.max, 250.0, 250.0),
+            "{b:?}"
+        );
+        let lines = [(true, 0.0), (true, 200.0), (false, 300.0)];
+        // Its left edge is 3 from 0; its lower one is 10 from 300, too far.
+        let (more, on) = stuck(b, DVec2::new(-147.0, 40.0), &lines, 5.0);
+        assert!(near(more, -3.0, 0.0), "{more:?}");
+        assert_eq!(on, [(true, 0.0)]);
+        // Its middle is on 200 already; straight down nothing pulls it aside.
+        let (more, on) = stuck(b, DVec2::new(0.0, 48.0), &lines, 5.0);
+        assert!(near(more, 0.0, 2.0), "{more:?}");
+        assert_eq!(on, [(false, 300.0)]);
     }
 
     #[test]

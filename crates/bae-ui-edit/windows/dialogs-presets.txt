@@ -99,7 +99,7 @@ dialog pr.freeform_options "Freeform View Options" "自由视图选项" wide=274
 dialog pr.history_settings "History Settings" "历史记录设置" wide=270
   number states "History States:" "历史记录状态:" 1..100 is=32 wide=185
 
-dialog pr.add_guide "Add Guide" "添加参考线" wide=238
+dialog pr.add_guide "Add Guide" "添加参考线" wide=238 runs=monitor.add_guide
   number position "Position:" "位置:" -30000..30000 is=50 wide=75
   radio from
     - left "Left" "左侧"

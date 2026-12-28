@@ -173,6 +173,7 @@ impl Beside {
                     project: project.and_then(|p| p.get()),
                     path: &shows.source,
                     step: 1,
+                    channel: 0,
                     held: Vec::new(),
                     at: shows.at,
                     frame: rate.frame_duration(),

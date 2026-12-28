@@ -114,6 +114,7 @@ impl Cameras {
                     project: project.clone(),
                     path,
                     step: step.unwrap_or(1),
+                    channel: 0,
                     held: Vec::new(),
                     at: film.place.clip_time(at),
                     frame: rate.map_or(frame, |r| r.frame_duration()),

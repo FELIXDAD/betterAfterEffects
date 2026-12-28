@@ -165,6 +165,7 @@ pub static PREMIERE: Habits = Habits {
         ("edit.caption", "Captions"),
         ("edit.graphic", "New Text Layer"),
         ("edit.arrange", "Arrange"),
+        ("edit.compare", "Comparison View"),
         ("edit.volume", "Clip Volume"),
         ("edit.slip", "Slip Clip Selection"),
         ("edit.slide", "Slide Clip Selection"),
@@ -203,6 +204,15 @@ pub static PREMIERE: Habits = Habits {
     // Covers in part: `pr:menu/graphics-and-titles.distribute.distribute-vertically`, `pr:menu/graphics-and-titles.distribute.distribute-vertical-spacing`, `pr:menu/graphics-and-titles.distribute.distribute-horizontally`, `pr:menu/graphics-and-titles.distribute.distribute-horizontal-spacing`, `pr:menu/graphics-and-titles.arrange.bring-to-front`, `pr:menu/graphics-and-titles.arrange.bring-forward`: not tried beside Premiere yet
     // Covers in part: `pr:menu/graphics-and-titles.arrange.send-backward`, `pr:menu/graphics-and-titles.arrange.send-to-back`, `pr:menu/graphics-and-titles.select.select-next-graphic`, `pr:menu/graphics-and-titles.select.select-previous-graphic`, `pr:menu/graphics-and-titles.select.select-next-layer`, `pr:menu/graphics-and-titles.select.select-previous-layer`: not tried beside Premiere yet
     // Covers in part: `pr:menu/graphics-and-titles.upgrade-caption-to-graphic`: that the captions are gone then is what Adobe's people say, it was not measured
+    // Covers in part: `pr:menu/view.playback-resolution.full`, `pr:menu/view.playback-resolution.half`, `pr:menu/view.playback-resolution.quarter`, `pr:menu/view.playback-resolution.eighth`, `pr:menu/view.playback-resolution.sixteenth`: all of them are there whatever the size of the sequence is
+    // Covers in part: `pr:menu/view.paused-resolution.full`, `pr:menu/view.paused-resolution.half`, `pr:menu/view.paused-resolution.quarter`, `pr:menu/view.paused-resolution.eighth`, `pr:menu/view.paused-resolution.sixteenth`: all of them are there whatever the size of the sequence is
+    // Covers in part: `pr:menu/view.display-mode.composite-video`, `pr:menu/view.display-mode.alpha`, `pr:menu/view.display-mode.red`, `pr:menu/view.display-mode.green`, `pr:menu/view.display-mode.blue`, `pr:menu/view.display-mode.multi-camera`, `pr:PR-MON-017`: no waveform, no scopes
+    // Covers in part: `pr:menu/view.display-mode.comparison-view`, `pr:PR-MON-018`: what is before in the comparison of one frame was not measured
+    // Covers in part: `pr:menu/view.magnification.fit`, `pr:menu/view.magnification.10`, `pr:menu/view.magnification.25`, `pr:menu/view.magnification.50`, `pr:menu/view.magnification.75`, `pr:menu/view.magnification.100`: no scroll bars
+    // Covers in part: `pr:menu/view.magnification.150`, `pr:menu/view.magnification.200`, `pr:menu/view.magnification.400`, `pr:menu/view.magnification.800`, `pr:menu/view.magnification.1600`: no scroll bars
+    // Covers in part: `pr:menu/view.show-rulers`, `pr:menu/view.show-guides`, `pr:menu/view.lock-guides`, `pr:menu/view.clear-guides`, `pr:menu/view.snap-in-program-monitor`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/view.add-guide`: all guides have one color
+    // Covers in part: `pr:menu/view.guide-templates.safe-margins`: how many lines there are was not measured
     // Covers in part: `pr:menu/window.properties`, `pr:menu/window.lumetri-color`, `pr:menu/window.text`: not tried beside Premiere yet
     // Covers in part: `pr:menu/window.audio-track-mixer`, `pr:menu/window.audio-clip-mixer`: not tried beside Premiere yet
     // Covers in part: `pr:menu/file.export.final-cut-pro-xml`, `pr:menu/file.export.opentimelineio`, `pr:menu/file.export.edl`, `pr:PR-XCH-001`, `pr:PR-XCH-002`, `pr:PR-XCH-004`: no effects and masks; not read by Premiere yet
@@ -788,6 +798,102 @@ pub static PREMIERE: Habits = Habits {
         ("zoom_400", ("monitor.zoom", r#"{"to":400}"#)),
         ("zoom_800", ("monitor.zoom", r#"{"to":800}"#)),
         ("zoom_1600", ("monitor.zoom", r#"{"to":1600}"#)),
+        (
+            "view_playback_resolution_full",
+            ("monitor.step", r#"{"to":1}"#),
+        ),
+        (
+            "view_paused_resolution_full",
+            ("monitor.paused", r#"{"to":1}"#),
+        ),
+        (
+            "view_playback_resolution_half",
+            ("monitor.step", r#"{"to":2}"#),
+        ),
+        (
+            "view_paused_resolution_half",
+            ("monitor.paused", r#"{"to":2}"#),
+        ),
+        (
+            "view_playback_resolution_quarter",
+            ("monitor.step", r#"{"to":4}"#),
+        ),
+        (
+            "view_paused_resolution_quarter",
+            ("monitor.paused", r#"{"to":4}"#),
+        ),
+        (
+            "view_playback_resolution_eighth",
+            ("monitor.step", r#"{"to":8}"#),
+        ),
+        (
+            "view_paused_resolution_eighth",
+            ("monitor.paused", r#"{"to":8}"#),
+        ),
+        (
+            "view_playback_resolution_sixteenth",
+            ("monitor.step", r#"{"to":16}"#),
+        ),
+        (
+            "view_paused_resolution_sixteenth",
+            ("monitor.paused", r#"{"to":16}"#),
+        ),
+        ("paused_at_full", ("monitor.paused", r#"{"to":1}"#)),
+        ("paused_at_1_2", ("monitor.paused", r#"{"to":2}"#)),
+        ("paused_at_1_4", ("monitor.paused", r#"{"to":4}"#)),
+        ("paused_at_1_8", ("monitor.paused", r#"{"to":8}"#)),
+        ("paused_at_1_16", ("monitor.paused", r#"{"to":16}"#)),
+        ("mode_composite", ("monitor.channel", r#"{"to":0}"#)),
+        (
+            "view_display_mode_composite_video",
+            ("monitor.channel", r#"{"to":0}"#),
+        ),
+        ("mode_alpha", ("monitor.channel", r#"{"to":4}"#)),
+        (
+            "view_display_mode_alpha",
+            ("monitor.channel", r#"{"to":4}"#),
+        ),
+        ("mode_red", ("monitor.channel", r#"{"to":1}"#)),
+        ("view_display_mode_red", ("monitor.channel", r#"{"to":1}"#)),
+        ("mode_green", ("monitor.channel", r#"{"to":2}"#)),
+        (
+            "view_display_mode_green",
+            ("monitor.channel", r#"{"to":2}"#),
+        ),
+        ("mode_blue", ("monitor.channel", r#"{"to":3}"#)),
+        ("view_display_mode_blue", ("monitor.channel", r#"{"to":3}"#)),
+        ("view_magnification_fit", ("monitor.zoom", r#"{"to":0}"#)),
+        ("view_magnification_10", ("monitor.zoom", r#"{"to":10}"#)),
+        ("view_magnification_25", ("monitor.zoom", r#"{"to":25}"#)),
+        ("view_magnification_50", ("monitor.zoom", r#"{"to":50}"#)),
+        ("view_magnification_75", ("monitor.zoom", r#"{"to":75}"#)),
+        ("view_magnification_100", ("monitor.zoom", r#"{"to":100}"#)),
+        ("view_magnification_150", ("monitor.zoom", r#"{"to":150}"#)),
+        ("view_magnification_200", ("monitor.zoom", r#"{"to":200}"#)),
+        ("view_magnification_400", ("monitor.zoom", r#"{"to":400}"#)),
+        ("view_magnification_800", ("monitor.zoom", r#"{"to":800}"#)),
+        (
+            "view_magnification_1600",
+            ("monitor.zoom", r#"{"to":1600}"#),
+        ),
+        ("view_show_rulers", ("monitor.show", r#"{"to":4}"#)),
+        ("view_show_guides", ("monitor.show", r#"{"to":8}"#)),
+        ("view_lock_guides", ("monitor.show", r#"{"to":16}"#)),
+        (
+            "view_snap_in_program_monitor",
+            ("monitor.show", r#"{"to":32}"#),
+        ),
+        ("view_clear_guides", ("monitor.clear_guides", "")),
+        (
+            "view_guide_templates_safe_margins",
+            ("monitor.safe_guides", ""),
+        ),
+        ("mode_multicam", ("edit.multicam_view", "")),
+        ("view_display_mode_multi_camera", ("edit.multicam_view", "")),
+        ("mode_compare", ("edit.compare", "")),
+        ("view_display_mode_comparison_view", ("edit.compare", "")),
+        ("monitor_loop", ("edit.loop", "")),
+        ("transparency", ("monitor.show", r#"{"to":64}"#)),
         ("monitor_safe", ("monitor.show", r#"{"to":1}"#)),
         ("monitor_overlays", ("monitor.show", r#"{"to":2}"#)),
         ("play_at_full", ("monitor.step", r#"{"to":1}"#)),
@@ -1106,6 +1212,9 @@ pub static PREMIERE: Habits = Habits {
         ("T", ("edit.tool", r#"{"tool":"type"}"#)),
         ("Cmd+Alt+R", ("edit.graphic", r#"{"what":"rectangle"}"#)),
         ("Cmd+Alt+E", ("edit.graphic", r#"{"what":"ellipse"}"#)),
+        ("Cmd+;", ("monitor.show", r#"{"to":8}"#)),
+        ("Cmd+Shift+;", ("monitor.show", r#"{"to":32}"#)),
+        ("Cmd+Alt+Shift+R", ("monitor.show", r#"{"to":16}"#)),
         (
             "Cmd+Shift+]",
             ("edit.arrange", r#"{"what":"order","to":"front"}"#),
@@ -1513,28 +1622,28 @@ pub static PREMIERE: Habits = Habits {
             id: "rulers",
             title: "Show Rulers",
             face: Face::Text("⊢"),
-            does: None,
+            does: Some(("monitor.show", r#"{"to":4}"#)),
             of: Monitors::Program,
         },
         Button {
             id: "guides",
             title: "Show Guides",
             face: Face::Icon(Icon::Guides),
-            does: None,
+            does: Some(("monitor.show", r#"{"to":8}"#)),
             of: Monitors::Program,
         },
         Button {
             id: "snap",
             title: "Snap in Program Monitor",
             face: Face::Icon(Icon::SnapEdges),
-            does: None,
+            does: Some(("monitor.show", r#"{"to":32}"#)),
             of: Monitors::Program,
         },
         Button {
             id: "compare",
             title: "Comparison View",
             face: Face::Halves,
-            does: None,
+            does: Some(("edit.compare", "")),
             of: Monitors::Program,
         },
         Button {

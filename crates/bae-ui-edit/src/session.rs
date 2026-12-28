@@ -14,7 +14,7 @@ use bae_model::{PrimPath, PrimType, Stage, Time, TimeRange};
 use bae_ui_panels::values::Scrub;
 
 use crate::habits::{Habits, PREMIERE};
-use crate::monitor::Pair;
+use crate::monitor::{self, Compare, Pair, Show};
 use crate::play::Transport;
 use crate::subclips::Asked;
 
@@ -323,6 +323,10 @@ pub struct EditSession {
     /// All cameras of a multi-camera clip are seen beside the picture; and those that are chosen
     /// while it plays cut it.
     pub(crate) cameras: bool,
+    /// Another picture beside the one at the playhead.
+    pub(crate) compare: Option<Compare>,
+    /// How the monitor shows its picture.
+    pub(crate) show: Show,
     pub(crate) records: bool,
     /// What was looked for in the project last (Find).
     pub(crate) asked: serde_json::Value,
@@ -411,6 +415,8 @@ impl Default for EditSession {
             items: Vec::new(),
             reveal: None,
             cameras: false,
+            compare: None,
+            show: Show::default(),
             records: true,
             asked: serde_json::Value::Null,
             points: None,
@@ -871,6 +877,20 @@ impl EditSession {
             "edit.multicam_record" => self.records,
             _ => return None,
         })
+    }
+
+    /// The same for what a line of a menu or a button does, with its parameters: what turns to
+    /// one of several is on while that is the one.
+    pub(crate) fn is_on(&self, action: &str, params: &serde_json::Value) -> Option<bool> {
+        let what = params["what"].as_str();
+        match (action, what) {
+            (monitor::COMPARE, None) => Some(self.compare.is_some()),
+            ("monitor.channel", _) if self.cameras || self.compare.is_some() => Some(false),
+            _ => {
+                let own = self.show.is(action, monitor::to(params));
+                own.or_else(|| self.switched(action))
+            }
+        }
     }
 
     /// `params` of something that ripples: whether the markers go along.

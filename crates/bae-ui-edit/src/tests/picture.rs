@@ -278,3 +278,71 @@ fn layers_are_arranged() {
         assert_eq!(l.b.session.lock().layers, [now.clone()], "{to}");
     }
 }
+
+/// How large the picture is and which part of it is seen, its guides and what sticks to them.
+#[test]
+fn how_a_monitor_shows_it() {
+    use bae_ui_panels::guides::{Guide, guides_of};
+
+    let mut l = Look::new();
+    let (_, layer) = l.rectangle();
+    l.frame(Vec::new());
+    // It fits at half its size. What is under the pointer stays there.
+    l.b.session.lock().tool = Tool::Zoom;
+    l.click(at(300.0, 200.0));
+    {
+        let show = l.b.session.lock().show.clone();
+        assert_eq!(show.zoom, 75);
+        assert!((show.off.x + 220.0).abs() < 0.1, "{:?}", show.off);
+    }
+    // No further than to its edge.
+    l.b.session.lock().tool = Tool::Hand;
+    l.drag(at(600.0, 600.0), at(1000.0, 600.0));
+    let off = l.b.session.lock().show.off;
+    assert!((off.x + 320.0).abs() < 0.1, "{off:?}");
+    l.b.action("monitor.zoom", json!({"to": 0}));
+    l.b.session.lock().tool = Tool::Selection;
+
+    let new = json!({"position": 25, "unit": "percent", "from": "left"});
+    l.b.action("monitor.add_guide", new);
+    let sequence = l.b.timeline().sequence.path.clone();
+    let guide = Guide {
+        vertical: true,
+        at: 480.0,
+    };
+    assert_eq!(guides_of(&l.b.stage, &sequence), [guide]);
+    // Its right edge is 4 pixels from it: it goes there.
+    l.b.action("monitor.show", json!({"to": 32}));
+    l.wait();
+    l.drag(at(300.0, 200.0), at(284.0, 200.0));
+    let position = l.value(&layer, "transform:position");
+    assert_eq!(position, Some(Of::Vec3([280.0, 200.0, 0.0])));
+    l.b.action("monitor.clear_guides", Value::Null);
+    assert!(guides_of(&l.b.stage, &sequence).is_empty());
+}
+
+/// Another time of it beside the one at the playhead.
+#[test]
+fn two_times_beside_each_other() {
+    let mut l = Look::new();
+    let is = |l: &Look, id: &str| l.b.session.lock().is_on(id, &Value::Null);
+    assert_eq!(is(&l, "edit.compare"), Some(false));
+    l.b.action("edit.compare", Value::Null);
+    assert_eq!(is(&l, "edit.compare"), Some(true));
+    l.frame(Vec::new());
+    // The slider is under the left picture, a quarter of the way.
+    l.click(pos2(124.0, 411.7));
+    let compare = l.b.session.lock().compare.unwrap();
+    assert_eq!(compare.at, s(2.0));
+    assert_eq!(l.b.session.lock().playhead(), s(0.0));
+    // The next cut is where the film ends, and that is no picture any more.
+    l.b.action("edit.compare", json!({"what": "vertical"}));
+    l.frame(Vec::new());
+    l.b.action("monitor.channel", json!({"to": 4}));
+    assert_eq!(is(&l, "edit.compare"), Some(false));
+    let alpha =
+        l.b.session
+            .lock()
+            .is_on("monitor.channel", &json!({"to": 4}));
+    assert_eq!(alpha, Some(true));
+}
