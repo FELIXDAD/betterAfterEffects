@@ -143,7 +143,7 @@ fn a_sound_is_of_a_kind() {
     use crate::essential::{Essential, PANEL};
     use bae_motion::effect::effects_of;
 
-    let mut b = Bench::new();
+    let mut b = Bench::with_effects();
     b.film(0.0, 8.0);
     b.plain();
     let mut panel = Essential::new(b.session.clone());
