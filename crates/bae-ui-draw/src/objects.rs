@@ -314,6 +314,11 @@ pub fn act(id: &str, cx: &mut PanelContext<'_>) -> bool {
                 run(command, params);
             }
         }
+        "draw.clear" if state.tool == Tool::Curvature && state.curve_at.is_some() => {
+            if let Some((command, params)) = crate::canvas::curvature::without(stage, &mut state) {
+                run(command, params);
+            }
+        }
         _ if selection.is_empty() => {}
         "draw.clear" => {
             state.select(Vec::new());

@@ -127,6 +127,8 @@ pub struct DrawState {
     /// The place of a stroke's width that was clicked last with the width tool: whose, and which
     /// part of the length.
     pub width_at: Option<(PrimPath, f64)>,
+    /// The point that the curvature tool clicked last: of which path, its contour and anchor.
+    pub curve_at: Option<(PrimPath, [usize; 2])>,
     /// Edit ▸ Preferences.
     pub prefs: crate::prefs::Prefs,
     /// The page of its dialog a line of the menu asked for, and how often it was opened.
@@ -258,6 +260,7 @@ impl Default for DrawState {
             item: None,
             prefs: Default::default(),
             width_at: None,
+            curve_at: None,
             page: (0, 0),
             stroke_in_front: false,
             recent: Vec::new(),

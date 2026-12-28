@@ -1972,3 +1972,67 @@ fn a_stroke_is_pulled_wider() {
     assert!(hand.desk.go(act));
     assert_eq!(widths(&hand), None);
 }
+
+/// The curvature tool: four clicks and one on the first are a circle, as near as four pieces come
+/// to one. A point is dragged, two clicks make a corner of it, a click on the curve is one more.
+#[test]
+fn a_curve_goes_through_what_is_clicked() {
+    use bae_vector::kurbo::{ParamCurve as _, Point};
+    let mut hand = hand(Tool::Curvature);
+    let count = hand.count();
+    let points = [
+        [960.0, 560.0],
+        [900.0, 620.0],
+        [840.0, 560.0],
+        [900.0, 500.0],
+    ];
+    for at in points {
+        hand.click(at, NONE);
+    }
+    assert_eq!(hand.count(), count + 1);
+    let all = hand.desk.state.lock().selection(&hand.desk.stage);
+    let [path] = all.as_slice() else {
+        panic!("{all:?}")
+    };
+    let path = path.clone();
+    let outline = |hand: &Hand| shape::outline(&hand.desk.stage.prim(&path).unwrap()).unwrap();
+    assert!(!outline(&hand).contours[0].closed);
+    hand.click(points[0], NONE);
+    let now = outline(&hand);
+    assert!(now.contours[0].closed && now.contours[0].anchors.len() == 4);
+    let to = place::in_drawing(&hand.desk.stage, &path);
+    let seen = to * place::bez_path(&now);
+    for segment in seen.segments() {
+        for t in [0.25, 0.5, 0.75] {
+            let far = segment.eval(t).distance(Point::new(900.0, 560.0));
+            assert!((far - 60.0).abs() < 0.5, "{far}");
+        }
+    }
+    // One of them elsewhere: the same number of points.
+    hand.drag(points[3], [900.0, 470.0], NONE);
+    let anchors = hand.anchors(&path);
+    assert!(
+        anchors.contains(&[900.0, 470.0]) && anchors.len() == 4,
+        "{anchors:?}"
+    );
+    hand.desk.undo();
+    // One more, where the curve is.
+    let at = 60.0 * 0.5_f64.sqrt();
+    hand.click([900.0 + at, 560.0 + at], NONE);
+    assert_eq!(hand.anchors(&path).len(), 5);
+    let key = |cx: &mut bae_ui::PanelContext<'_>| crate::objects::act("draw.clear", cx);
+    assert!(hand.desk.go(key));
+    assert_eq!(hand.anchors(&path).len(), 4);
+    let smooth = |hand: &Hand| {
+        let all = outline(hand);
+        all.contours[0].anchors.iter().filter(|a| a.smooth).count()
+    };
+    assert_eq!(smooth(&hand), 4);
+    hand.twice(points[1]);
+    assert_eq!(smooth(&hand), 3);
+    hand.twice(points[1]);
+    assert_eq!(smooth(&hand), 4);
+    // What is clicked now is another one.
+    hand.click([100.0, 600.0], NONE);
+    assert_eq!(hand.count(), count + 2);
+}

@@ -16,6 +16,7 @@ pub mod blend;
 pub mod brush;
 pub mod commands;
 pub mod corners;
+pub mod curve;
 pub mod effects;
 pub mod envelope;
 pub mod find;

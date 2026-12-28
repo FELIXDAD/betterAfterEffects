@@ -25,6 +25,7 @@ pub enum Tool {
     // Covers in part: `ai:tool/Adobe Direct Lasso Tool`: a text or a picture goes by its middle, not compared with Illustrator in a window yet
     Lasso,
     Pen,
+    Curvature,
     AddAnchor,
     DeleteAnchor,
     AnchorPoint,
@@ -131,6 +132,7 @@ impl Tool {
             "magic_wand" => Tool::MagicWand,
             "lasso" => Tool::Lasso,
             "pen" => Tool::Pen,
+            "curvature" => Tool::Curvature,
             "add_anchor" => Tool::AddAnchor,
             "delete_anchor" => Tool::DeleteAnchor,
             "anchor_point" => Tool::AnchorPoint,

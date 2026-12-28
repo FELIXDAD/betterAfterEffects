@@ -294,7 +294,15 @@ impl Pen {
     }
 
     /// The path as it is, and as the next anchor will make it.
-    pub fn paint(&self, p: &egui::Painter, stage: &Stage, screen: Screen, pointer: Option<Pos2>) {
+    /// `band`: that is seen before the button is down, too.
+    pub fn paint(
+        &self,
+        p: &egui::Painter,
+        stage: &Stage,
+        screen: Screen,
+        pointer: Option<Pos2>,
+        band: bool,
+    ) {
         let color = Color32::from_rgb(79, 128, 255);
         let line = Stroke::new(1.0, color);
         let square = |at: Point, filled: bool| {
@@ -321,7 +329,7 @@ impl Pen {
             Some((from, _)) => (from, to - from),
             None => (to, Vec2::ZERO),
         };
-        if let Some(end) = &end {
+        if let Some(end) = end.as_ref().filter(|_| band || self.pressed.is_some()) {
             let piece = CubicBez::new(end.last, end.last + end.out, at - pulled, at);
             let points = (0..=24).map(|i| screen.place_of(piece.eval(f64::from(i) / 24.0)));
             p.add(egui::Shape::line(points.collect(), line));

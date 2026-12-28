@@ -1,7 +1,7 @@
 //! Edit ▸ Preferences: what is the user's and not the document's. It is kept with the program's own
 //! preferences, for this workspace alone.
 // Covers in part: `ai:menu/preference`: keyboard increment, corner radius, isolating by a double click, scaling of strokes and tiles; not compared with Illustrator in a window yet
-// Covers in part: `ai:menu/selectPref`: tolerance and Snap to Point
+// Covers in part: `ai:menu/selectPref`: tolerance, Snap to Point, and the rubber band of the two tools
 // Covers in part: `ai:menu/keyboardPref`: how many recent fonts there are
 // Covers in part: `ai:menu/unitundoPref`: the general ones, of the document that is open
 // Covers in part: `ai:menu/guidegridPref`: colors, distance and parts; no dots, always before the artwork
@@ -48,6 +48,9 @@ pub struct Prefs {
     pub measurements: bool,
     /// Points of the screen from which on something is held.
     pub snapping: f64,
+    /// With the pen and the curvature tool what the next click makes is seen before it.
+    pub rubber_pen: bool,
+    pub rubber_curvature: bool,
     /// Window ▸ Control.
     pub control: bool,
 }
@@ -70,6 +73,8 @@ impl Default for Prefs {
             anchor_labels: true,
             measurements: true,
             snapping: 4.0,
+            rubber_pen: true,
+            rubber_curvature: true,
             control: true,
         }
     }
@@ -128,6 +133,8 @@ const DONE: &[&str] = &[
     "scale_strokes",
     "tolerance",
     "snap_point",
+    "rubber_pen",
+    "rubber_curvature",
     "recent_fonts",
     "general",
     "guide_color",
@@ -193,6 +200,8 @@ fn show(prefs: &Prefs, values: &mut Values) {
         ("anchor_labels", Shown::On(prefs.anchor_labels)),
         ("measurements", Shown::On(prefs.measurements)),
         ("snapping", number(prefs.snapping)),
+        ("rubber_pen", Shown::On(prefs.rubber_pen)),
+        ("rubber_curvature", Shown::On(prefs.rubber_curvature)),
     ] {
         values.insert(id, value);
     }
@@ -264,6 +273,8 @@ pub fn set(cx: &mut PanelContext<'_>, values: &Json) {
         anchor_labels: on("anchor_labels", was.anchor_labels),
         measurements: on("measurements", was.measurements),
         snapping: number("snapping").unwrap_or(was.snapping),
+        rubber_pen: on("rubber_pen", was.rubber_pen),
+        rubber_curvature: on("rubber_curvature", was.rubber_curvature),
         control: was.control,
     };
     state.guides.points = on("snap_point", state.guides.points);

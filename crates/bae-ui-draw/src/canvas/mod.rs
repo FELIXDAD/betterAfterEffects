@@ -3,6 +3,7 @@
 mod boards;
 mod builder;
 mod corners;
+pub mod curvature;
 mod direct;
 mod distort;
 mod eyedropper;
@@ -137,6 +138,7 @@ pub struct Canvas {
     distort: distort::Distort,
     corners: corners::Corners,
     width: width::Width,
+    curvature: curvature::Curvature,
     liquify: liquify::Liquify,
     measure: measure::Measure,
     letters: Letters,
@@ -182,6 +184,7 @@ impl Canvas {
             distort: distort::Distort::default(),
             corners: corners::Corners::default(),
             width: width::Width::default(),
+            curvature: curvature::Curvature::default(),
             liquify: liquify::Liquify::default(),
             measure: measure::Measure::default(),
             letters: Letters::default(),
@@ -452,6 +455,7 @@ impl Canvas {
             self.distort.stop(cx);
             self.corners.stop(cx);
             self.width.stop(cx);
+            self.curvature.stop(cx);
             self.liquify.stop();
             self.measure.stop(state);
             self.pen.stop();
@@ -513,6 +517,7 @@ impl Canvas {
         let escapes = !self.select.is_busy()
             && ![
                 Tool::Pen,
+                Tool::Curvature,
                 Tool::Type,
                 Tool::VerticalType,
                 Tool::PathType,
@@ -599,6 +604,9 @@ impl Canvas {
                     (self.select).pointer(ui, cx, response, screen, units, state, false);
                 }
             }
+            Tool::Curvature if free || self.curvature.is_busy() => {
+                (self.curvature).pointer(ui, cx, response, screen, units, state);
+            }
             Tool::Width if free || self.width.is_busy() => {
                 (self.width).pointer(ui, cx, response, screen, units, state);
             }
@@ -661,7 +669,12 @@ impl Canvas {
                     (self.direct).paint(&painter, stage, screen, state, pointer);
                 }
                 let over = pointer.filter(|_| response.contains_pointer());
-                self.pen.paint(&painter, stage, screen, over);
+                let band = state.prefs.rubber_pen;
+                self.pen.paint(&painter, stage, screen, over, band);
+            }
+            Tool::Curvature => {
+                let over = pointer.filter(|_| response.contains_pointer());
+                (self.curvature).paint(&painter, stage, screen, state, over);
             }
             Tool::Type | Tool::VerticalType | Tool::PathType | Tool::AreaType
                 if self.letters.is_open() => {}
