@@ -6,7 +6,7 @@
 //! let go of: that is one command.
 // Covers in part: `ai:panel/AdobeTransformObjects1`: size without strokes, corners of a kind are one for all four
 // Covers in part: `ai:panel/AdobeAlignObjects2`: to the selection and to the first artboard, no key object, not by what texts cover
-// Covers in part: `ai:panel/Adobe Stroke Palette`: weight, cap, corner, limit, side and dashes; no arrowheads and profiles
+// Covers in part: `ai:panel/Adobe Stroke Palette`: weight, cap, corner, limit, side, dashes and arrowheads; no profiles, dashes are not fitted to corners
 // Covers in part: `ai:panel/AdobePathfinderPalette1`: no Outline, no compound shapes, no options and trap
 // Covers in part: `ai:panel/Adobe Transparency Palette Menu Item`: opacity, blending and isolation; no masks and knockout groups
 // Covers in part: `ai:panel/Adobe Property Palette`: place, color, weight, opacity and aligning of the selection, units and rulers of the document
@@ -39,6 +39,8 @@ const PAINT: &[(&str, &str)] = &[
     ("join", "stroke:line_join"),
     ("miter_limit", "stroke:miter_limit"),
     ("align", "stroke:align"),
+    ("arrow_start_scale", "stroke:arrow_start_scale"),
+    ("arrow_end_scale", "stroke:arrow_end_scale"),
     // Covers in part: `ai:panel/internal palettes posing as plug-in menus-attributes`: no center point, image map, web address and note, not compared with Illustrator in a window yet
     ("overprint_fill", "fill:overprint"),
     ("overprint_stroke", "stroke:overprint"),
@@ -51,6 +53,12 @@ const OBJECT: &[(&str, &str)] = &[
     ("isolate", "isolated"),
 ];
 const DASHES: &str = "stroke:dashes";
+/// The arrowheads: the control, the attribute, and what the command calls that end.
+const ARROWS: [(&str, &str, &str); 2] = [
+    ("arrow_start", "stroke:arrow_start", "start"),
+    ("arrow_end", "stroke:arrow_end", "end"),
+];
+const BEYOND: &str = "stroke:arrow_beyond";
 /// The buttons of the Align panel, as the command calls them.
 pub const ALIGN: &[(&str, &str)] = &[
     ("left", "left"),
@@ -135,6 +143,8 @@ impl Seen {
         }
         let paint = ["fill:kind", "fill:color", "stroke:kind", "stroke:color"];
         let of_paint = PAINT.iter().map(|(_, a)| *a).chain([DASHES]).chain(paint);
+        let arrows = ARROWS.iter().map(|(_, a, _)| *a).chain([BEYOND]);
+        let of_paint = of_paint.chain(arrows);
         for attr in of_paint {
             let value = same(stage, &out.painted, attr);
             out.values.insert(attr.to_owned(), value);
@@ -187,8 +197,12 @@ fn same(stage: &Stage, objects: &[PrimPath], attr: &str) -> Option<Value> {
             true => paint::of_text(&view, attr).or(value),
             false => value,
         };
-        // (No dashes at all are none of them.)
-        value.or_else(|| (attr == DASHES).then(|| Value::FloatList(Vec::new())))
+        // (No dashes at all are none of them, and no arrowhead is one without a name.)
+        value.or_else(|| match attr {
+            DASHES => Some(Value::FloatList(Vec::new())),
+            _ if ARROWS.iter().any(|(_, a, _)| *a == attr) => Some(Value::String(String::new())),
+            _ => None,
+        })
     });
     let first = all.next()?;
     all.all(|v| v == first).then_some(first)?
@@ -211,6 +225,8 @@ pub struct Selected {
     linked: bool,
     /// Align To: the artboard.
     to_artboard: bool,
+    /// Both arrowheads get one scale.
+    linked_arrows: bool,
 }
 
 impl Selected {
@@ -231,6 +247,7 @@ impl Selected {
             before: None,
             linked: false,
             to_artboard: false,
+            linked_arrows: false,
         }
     }
 
@@ -336,6 +353,25 @@ impl Selected {
             Value::FloatList(dashes) => Some(dashes),
             _ => None,
         }
+    }
+
+    /// What the arrowhead at an end is called; empty: there is none. `None`: they have several.
+    fn arrow(&self, attr: &str) -> Option<&str> {
+        self.seen.token(attr)
+    }
+
+    /// Gives the paths of the selection arrowheads: `ends` are the command's.
+    fn set_arrows(&mut self, cx: &mut PanelContext<'_>, mut ends: Json, step: Step) {
+        let is_path = |p: &&PrimPath| {
+            let view = cx.stage.prim(p);
+            view.is_some_and(|v| v.is_a(&PrimType::ART_PATH))
+        };
+        let paths: Vec<&PrimPath> = self.seen.painted.iter().filter(is_path).collect();
+        if paths.is_empty() {
+            return;
+        }
+        ends["objects"] = json!(paths);
+        self.run(cx, "art.set_arrows", ends, step);
     }
 
     fn set_dashes(&mut self, cx: &mut PanelContext<'_>, dashes: Vec<f64>, step: Step) {
@@ -536,6 +572,16 @@ impl Side for Selected {
             let value = self.seen.values.get(attr).and_then(Option::as_ref);
             return known(value.and_then(shown));
         }
+        let has_stroke = self.seen.token("stroke:kind") != Some("none");
+        let has_stroke = has_stroke && !self.seen.painted.is_empty();
+        if let Some((_, attr, _)) = ARROWS.iter().find(|(control, ..)| *control == id) {
+            return match self.arrow(attr) {
+                _ if !has_stroke => Is::Idle(None),
+                Some("") => Is::Now(Shown::Text("none".into())),
+                Some(name) => Is::Now(Shown::Text(name.to_owned())),
+                None => Is::Mixed,
+            };
+        }
         if let Some(at) = dash_of(id) {
             let dash = self.dashes().and_then(|d| d.get(at));
             return known(dash.map(|d| Shown::Number(*d)));
@@ -567,6 +613,19 @@ impl Side for Selected {
                 None => Is::Idle(None),
             },
             "dashed" => known(self.dashes().map(|d| Shown::On(!d.is_empty()))),
+            "link_scales" => Is::Now(Shown::On(self.linked_arrows)),
+            "arrow_align" if has_stroke => {
+                let beyond = self.seen.values.get(BEYOND).and_then(Option::as_ref);
+                known(beyond.map(|on| {
+                    let beyond = *on == Value::Bool(true);
+                    Shown::Text(if beyond { "extend" } else { "place" }.into())
+                }))
+            }
+            "arrow_align" => Is::Idle(None),
+            "swap_arrows" => match (self.arrow(ARROWS[0].1), self.arrow(ARROWS[1].1)) {
+                (Some(a), Some(b)) if has_stroke && a != b => Is::Now(Shown::On(false)),
+                _ => Is::Idle(None),
+            },
             "link" => Is::Now(Shown::On(self.linked)),
             "to" => Is::Now(Shown::Text(
                 if self.to_artboard {
@@ -599,13 +658,37 @@ impl Side for Selected {
                 Shown::Text(v) => json!({"type": "enum", "value": v}),
                 Shown::Color(_) => return,
             };
+            // (Both arrowheads, while they are linked.)
+            let other = match attr {
+                "stroke:arrow_start_scale" => Some("stroke:arrow_end_scale"),
+                "stroke:arrow_end_scale" => Some("stroke:arrow_start_scale"),
+                _ => None,
+            };
+            if let Some(other) = other.filter(|_| self.linked_arrows) {
+                let set = json!({attr: value, other: value});
+                return self.set_look(cx, &self.seen.painted.clone(), set, step);
+            }
             let objects = match OBJECT.iter().any(|(_, a)| *a == attr) {
                 true => self.seen.selection.clone(),
                 false => self.seen.painted.clone(),
             };
             return self.set_look(cx, &objects, json!({attr: value}), step);
         }
+        if let Some((.., end)) = ARROWS.iter().find(|(control, ..)| *control == id) {
+            if let Shown::Text(name) = value {
+                let named = match name.as_str() {
+                    "none" => json!("none"),
+                    name => json!({ "named": name }),
+                };
+                self.set_arrows(cx, json!({*end: named}), step);
+            }
+            return;
+        }
         match (id, value) {
+            ("link_scales", Shown::On(on)) => self.linked_arrows = on,
+            ("arrow_align", Shown::Text(at)) => {
+                self.set_arrows(cx, json!({"beyond": at == "extend"}), step);
+            }
             ("link", Shown::On(on)) => self.linked = on,
             ("to", Shown::Text(to)) => self.to_artboard = to == "artboard",
             ("dashed", Shown::On(on)) => {
@@ -677,8 +760,34 @@ impl Side for Selected {
                 self.set_look(cx, &self.seen.painted.clone(), set, Step::Done);
             }
             "more_appearance" => cx.open_panel("ai.appearance"),
+            "swap_arrows" => {
+                let named = |attr: &str| match self.arrow(attr) {
+                    None | Some("") => json!("none"),
+                    Some(name) => json!({ "named": name }),
+                };
+                let ends = json!({"start": named(ARROWS[1].1), "end": named(ARROWS[0].1)});
+                self.set_arrows(cx, ends, Step::Done);
+            }
             _ => {}
         }
+    }
+
+    fn choices(&self, cx: &PanelContext<'_>, control: &Part) -> Option<Vec<(String, String)>> {
+        ARROWS.iter().find(|(id, ..)| *id == control.id)?;
+        let mut out = vec![("none".to_owned(), tr("None").to_owned())];
+        let known = bae_draw::arrow::KNOWN.into_iter();
+        out.extend(known.map(|name| (name.to_owned(), tr(name).to_owned())));
+        // Those of the document it was opened from.
+        let drawing = self.state.lock().drawing(cx.stage);
+        let own = drawing.map(|d| bae_draw::arrow::all(cx.stage, &d));
+        for path in own.unwrap_or_default() {
+            let view = cx.stage.prim(&path);
+            let name = view.as_ref().and_then(|v| v.value("name")?.as_str());
+            if let Some(name) = name.filter(|name| out.iter().all(|(own, _)| own != name)) {
+                out.push((name.to_owned(), name.to_owned()));
+            }
+        }
+        Some(out)
     }
 
     fn own(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, part: &Part) -> bool {
@@ -854,6 +963,19 @@ impl Panel for SelectedPanel {
 pub const ZH: &[(&str, &str)] = &[
     ("Fill", "填色"),
     ("Stroke", "描边"),
+    ("BAI Triangle", "三角"),
+    ("BAI Long Triangle", "长三角"),
+    ("BAI Barbed", "燕尾"),
+    ("BAI Open", "开口"),
+    ("BAI Open Round", "开口（圆头）"),
+    ("BAI Half", "半边"),
+    ("BAI Double", "双三角"),
+    ("BAI Dot", "圆点"),
+    ("BAI Ring", "圆环"),
+    ("BAI Square", "方块"),
+    ("BAI Diamond", "菱形"),
+    ("BAI Bar", "竖线"),
+    ("Arrowheads", "箭头"),
     ("None", "无"),
     ("Mixed", "不一样"),
     ("Gradient", "渐变"),
@@ -997,7 +1119,7 @@ mod tests {
             desk.is(stroke, "join"),
             Is::Now(Shown::Text("miter".into()))
         );
-        assert_eq!(desk.is(stroke, "arrow_start"), Is::NotDone);
+        assert_eq!(desk.is(stroke, "profile"), Is::NotDone);
         // Without a stroke there is nothing to be wider.
         let window = crate::windows::tables().get(crate::PROPERTIES).unwrap();
         let none = window.part("stroke_none").unwrap();
@@ -1005,6 +1127,42 @@ mod tests {
         assert_eq!(desk.is(stroke, "weight"), Is::Idle(None));
         desk.side.state.lock().select(Vec::new());
         assert_eq!(desk.is(crate::PROPERTIES, "opacity"), Is::Idle(None));
+    }
+
+    #[test]
+    fn arrowheads_are_chosen_swapped_and_scaled() {
+        let mut desk = desk();
+        let stroke = "ai.stroke";
+        let text = |v: &str| Is::Now(Shown::Text(v.into()));
+        assert_eq!(desk.is(stroke, "arrow_end"), text("none"));
+        let open = Shown::Text("BAI Open".into());
+        desk.set(stroke, "arrow_end", open, Step::Done);
+        assert_eq!(desk.is(stroke, "arrow_end"), text("BAI Open"));
+        assert_eq!(desk.is(stroke, "arrow_start"), text("none"));
+        let window = crate::windows::tables().get(stroke).unwrap();
+        let swap = window.part("swap_arrows").unwrap();
+        desk.go(|side, cx| side.press(cx, swap));
+        assert_eq!(desk.is(stroke, "arrow_start"), text("BAI Open"));
+        assert_eq!(desk.is(stroke, "arrow_end"), text("none"));
+        desk.set(stroke, "link_scales", Shown::On(true), Step::Done);
+        desk.set(stroke, "arrow_start_scale", Shown::Number(50.0), Step::Done);
+        let half = Is::Now(Shown::Number(50.0));
+        assert_eq!(desk.is(stroke, "arrow_end_scale"), half);
+        assert_eq!(desk.is(stroke, "arrow_align"), text("place"));
+        desk.set(
+            stroke,
+            "arrow_align",
+            Shown::Text("extend".into()),
+            Step::Done,
+        );
+        assert_eq!(desk.is(stroke, "arrow_align"), text("extend"));
+        desk.set(
+            stroke,
+            "arrow_start",
+            Shown::Text("none".into()),
+            Step::Done,
+        );
+        assert_eq!(desk.is(stroke, "arrow_start"), text("none"));
     }
 
     #[test]
