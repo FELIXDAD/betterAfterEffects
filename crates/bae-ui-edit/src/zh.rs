@@ -18,6 +18,29 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ),
     ("No clip is selected.", "没有选中片段。"),
     ("No caption is selected.", "没有选中字幕。"),
+    ("No multi-camera clip is here.", "这里没有多机位片段。"),
+    ("No multi-camera clip is selected.", "没有选中多机位片段。"),
+    (
+        "Select the clip of each camera in the project panel first.",
+        "先在项目面板里选中每台机位的素材。",
+    ),
+    (
+        "Select the clips that belong together first.",
+        "先选中要对齐的几段。",
+    ),
+    (
+        "There is a clip without a marker among them.",
+        "其中有一段没有标记。",
+    ),
+    (
+        "There is a clip without a sound among them.",
+        "其中有一段没有声音。",
+    ),
+    (
+        "“{file}” sounds like nothing in the first one.",
+        "“{file}”和第一段的声音对不上。",
+    ),
+    ("Listening to the clips…", "正在比对声音……"),
     ("No media is missing.", "没有缺失的媒体。"),
     (
         "{found} more files were found. Still missing: {missing}.",

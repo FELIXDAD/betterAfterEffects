@@ -17,6 +17,7 @@ use crate::draft::{Draft, Edge, Refused, refuse};
 use crate::edits::{Fit, Guest, Move, Retime, STILL, Trim, Way, part_of, points_of, three_points};
 use crate::graphics;
 use crate::groups::{GroupClips, regroup};
+use crate::multicam::{CreateMulticam, Flatten, SwitchCamera};
 use crate::nest::{NestClips, Subsequence};
 use crate::parts::{EditPart, MakePart};
 use crate::paste::PasteClips;
@@ -62,6 +63,11 @@ pub fn register_commands(r: &mut CommandRegistry) -> Result<(), CommandError> {
     r.register(ReplaceSource)?;
     // Covers in part: `pr:menu/clip.make-subclip`, `pr:menu/clip.edit-subclip`, `pr:PR-PRJ-018`: what they do was not tried beside Premiere, not dragged out of the monitor
     r.register(MakePart)?;
+    // Covers in part: `pr:menu/clip.create-multi-camera-source-sequence`, `pr:PR-TL-041`: by in and out points, timecode, markers and sound; what comes of it was not tried beside Premiere
+    r.register(CreateMulticam)?;
+    // Covers in part: `pr:PR-TL-042`, `pr:PR-TL-043`, `pr:menu/clip.multi-camera.enable`, `pr:menu/clip.multi-camera.flatten`: not tried beside Premiere yet
+    r.register(SwitchCamera)?;
+    r.register(Flatten)?;
     r.register(EditPart)?;
     // Covers in part: `pr:PR-TL-026`: the command only, no tool yet
     r.register(Razor)?;

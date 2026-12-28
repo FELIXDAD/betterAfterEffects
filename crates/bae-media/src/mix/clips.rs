@@ -219,7 +219,12 @@ fn input(
         return Some(Input::File(footage));
     }
     let inner = comp_item(stage, &source)?;
-    let mix = AudioMix::nested(stage, &inner, &[], (place, solo), outer);
+    let mut mix = AudioMix::nested(stage, &inner, &[], (place, solo), outer);
+    // (Of a multi-camera clip one track is heard, where each camera has its own sound.)
+    if let Some(camera) = bae_edit::multicam::audio_angle(stage, &clip.path) {
+        let own = |t: &Track| t.whose.as_ref().is_some_and(|w| w.track == camera);
+        mix.tracks.retain(own);
+    }
     let long = duration_of(stage, &inner);
     (!mix.is_empty()).then(|| Input::Comp(Nested::new(mix, long)))
 }

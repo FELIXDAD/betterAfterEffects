@@ -44,6 +44,7 @@
 //! re-encode for movies). Reduced-resolution preview asks for downscaled
 //! frames ([`FrameRequest::downscale`]); proxies are reserved.
 
+pub mod align;
 #[cfg(target_vendor = "apple")]
 pub mod apple;
 pub mod audio;

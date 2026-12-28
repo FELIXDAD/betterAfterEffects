@@ -157,7 +157,7 @@ pub(crate) fn place(tx: &mut Transaction<'_>, clip: &PrimPath, new: &Place, old:
 }
 
 /// `None` is written as an empty one: a weaker layer may have another.
-fn link(tx: &mut Transaction<'_>, clip: &PrimPath, link: Option<&str>) -> Done {
+pub(crate) fn link(tx: &mut Transaction<'_>, clip: &PrimPath, link: Option<&str>) -> Done {
     set(
         tx,
         clip,
@@ -241,6 +241,7 @@ impl Plan {
                         if label > 0 {
                             set(tx, clip, "label", Value::Int(label as i64))?;
                         }
+                        crate::multicam::begin(tx, clip, source)?;
                     }
                     place(tx, clip, new, &usual())?;
                     if other.is_some() {

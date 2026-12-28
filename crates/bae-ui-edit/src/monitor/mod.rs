@@ -4,6 +4,7 @@
 
 mod below;
 mod buttons;
+mod cameras;
 mod handles;
 mod pair;
 mod screen;
@@ -27,6 +28,7 @@ use crate::session::{Deck, EditSession, SharedEdit};
 use crate::windows::{self, State};
 use below::Below;
 pub(crate) use below::PartDrag;
+use cameras::Cameras;
 use handles::Handles;
 pub(crate) use pair::{Pair, cut_of};
 pub(crate) use screen::Kit;
@@ -44,6 +46,7 @@ pub(crate) struct MonitorPanel {
     beside: pair::Beside,
     below: Below,
     handles: Handles,
+    cameras: Cameras,
 }
 
 impl MonitorPanel {
@@ -59,6 +62,7 @@ impl MonitorPanel {
             beside: pair::Beside::default(),
             below,
             handles: Handles::default(),
+            cameras: Cameras::default(),
         }
     }
 
@@ -102,6 +106,15 @@ impl Panel for MonitorPanel {
                 trimmed = self.beside.ui(ui, cx, &self.kit, &session, (t, room));
             }
             Some(t) => {
+                let mut picture = picture;
+                if session.cameras && session.deck == Deck::Program {
+                    let middle = picture.center().x;
+                    let left = picture.with_max_x(middle - 3.0).shrink(4.0);
+                    trimmed = self.cameras.ui(ui, cx, &self.kit, &session, (t, left));
+                    picture = picture.with_min_x(middle + 3.0);
+                } else {
+                    self.cameras = Cameras::default();
+                }
                 let frame = self.picture(ui, cx, &session, t, picture);
                 if let Some(frame) = frame.filter(|_| session.deck == Deck::Program) {
                     let there = (picture, frame, &back);

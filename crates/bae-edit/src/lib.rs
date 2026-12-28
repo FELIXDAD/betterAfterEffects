@@ -20,6 +20,7 @@ mod edits;
 pub mod graphics;
 mod groups;
 pub mod level;
+pub mod multicam;
 mod nest;
 mod parts;
 mod paste;

@@ -110,7 +110,7 @@ dialog pr.merge_clips "Merge Clips" "合并剪辑" wide=342
       - none "Audio File" "独立音频文件"
     check remove_av "Remove audio from AV clip" "移除 AV 剪辑的音频"
 
-dialog pr.synchronize "Synchronize Clips" "同步剪辑" wide=262
+dialog pr.synchronize "Synchronize Clips" "同步剪辑" runs=edit.synchronize wide=262
   radio point down
     - start "Clip Start" "剪辑开始"
     - end "Clip End" "剪辑结束"
@@ -153,7 +153,7 @@ dialog pr.automate "Automate to Sequence" "序列自动化" wide=382
     check no_audio "Ignore Audio" "忽略音频"
     check no_video "Ignore Video" "忽略视频"
 
-dialog pr.multicam "Create Multi-Camera Source Sequence" "创建多机位源序列" wide=350
+dialog pr.multicam "Create Multi-Camera Source Sequence" "创建多机位源序列" runs=edit.multicam wide=350
   row
     choice naming "Name" "名称" bare wide=169
       - video "Video Clip Name +" "视频剪辑名称 +"

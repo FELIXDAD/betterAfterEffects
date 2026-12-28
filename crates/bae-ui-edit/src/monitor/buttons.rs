@@ -135,7 +135,7 @@ impl Buttons {
         for (i, (at, b)) in shown.enumerate() {
             let cell = Rect::from_center_size(pos2(middle.x + at, middle.y), vec2(30.0, 26.0));
             let r = ui.interact(cell, ui.id().with((b.id, i)), Sense::click());
-            let on = b.id == "loop" && session.repeat;
+            let on = b.does.and_then(|(id, _)| session.switched(id)) == Some(true);
             let made = b.does.is_some();
             r.widget_info(|| {
                 let made = made && ui.is_enabled();

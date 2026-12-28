@@ -24,6 +24,7 @@ use crate::media;
 use crate::session::SharedEdit;
 use crate::still;
 use crate::subclips;
+use crate::sync;
 use crate::timecode::{timecode, typed};
 
 pub(crate) const NEW_SEQUENCE: &str = "pr.new_sequence";
@@ -65,6 +66,17 @@ fn missing(window: &str) -> &'static [&'static str] {
         captions::EXPORT => &["format", "rate", "styling"],
         export::EDL_WINDOW => &["*", "+title", "+start", "+video"],
         media::NEW_OFFLINE => &["pixels", "sample_rate"],
+        sync::MULTICAM_WINDOW => &[
+            "single",
+            "assign",
+            "marker",
+            "channel",
+            "preset",
+            "offset",
+            "move_sources",
+            "audio_channels",
+        ],
+        sync::SYNCHRONIZE_WINDOW => &["timecode", "marker", "channel"],
         // (The system's own window asks where.)
         export::MARKERS_WINDOW => &["browse"],
         "pr.start_time" => &["default", "from_clip"],
@@ -436,6 +448,9 @@ impl DialogSide for Dialogs {
                 about.no_time = hold::has_no_time(values);
             }
             "pr.nest" => _ = values.insert("name", numbered("Nested Sequence")),
+            sync::MULTICAM_WINDOW => {
+                values.insert("name", Value::Text(tr("Multicam").to_owned()));
+            }
             "pr.new_sequence" => {
                 values.insert("name", numbered("Sequence"));
                 values
@@ -696,6 +711,9 @@ impl DialogSide for Dialogs {
                 (!items.is_empty()).then(|| does(json!({ "items": items })))?
             }
             media::FIND_WINDOW => does(json!(values)),
+            id @ (sync::MULTICAM_WINDOW | sync::SYNCHRONIZE_WINDOW) => {
+                sync::can(&session, cx.stage, id).then(|| does(json!(values)))?
+            }
             "pr.caption_track" => {
                 let sequence = &session.timeline()?.sequence.path;
                 does(json!({"sequence": sequence, "kind": "caption"}))

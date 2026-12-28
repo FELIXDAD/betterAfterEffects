@@ -92,6 +92,8 @@ pub struct Clip {
     pub remapped: bool,
     /// Its picture stands still.
     pub hold: Option<Hold>,
+    /// The camera it shows of a multi-camera sequence, from 1.
+    pub camera: Option<usize>,
     /// What a caption says; it has no source.
     pub caption: Option<Arc<str>>,
     pub transition_in: Option<Transition>,
@@ -142,6 +144,7 @@ impl Clip {
             label: 0,
             remapped: false,
             hold: None,
+            camera: None,
             caption: None,
             transition_in: None,
             transition_out: None,
@@ -427,6 +430,9 @@ pub fn clip(stage: &Stage, path: &PrimPath, order: usize) -> Option<Clip> {
             Some("time") => Some(Hold::At(at("frame_hold:time"))),
             _ => None,
         },
+        camera: flag(&view, crate::multicam::MULTICAM)
+            .then(|| crate::multicam::camera(stage, path))
+            .flatten(),
         caption: view
             .value("caption:text")
             .and_then(Value::as_str)

@@ -70,6 +70,12 @@ impl Peaks {
         usize::from(self.channels)
     }
 
+    /// How long the file is.
+    pub fn duration(&self) -> Time {
+        let buckets = self.levels[0].len() / self.channels();
+        crate::audio::sample_to_time(buckets as i64 * i64::from(FINEST), self.sample_rate)
+    }
+
     /// The coarsest level of which `long` holds at least one peak.
     pub fn level(&self, long: Time) -> Level<'_> {
         let samples = long.as_seconds() * f64::from(self.sample_rate);

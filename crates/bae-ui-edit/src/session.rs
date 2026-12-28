@@ -320,6 +320,10 @@ pub struct EditSession {
     pub items: Vec<PrimPath>,
     /// An item the Project panel is to bring into view.
     pub(crate) reveal: Option<PrimPath>,
+    /// All cameras of a multi-camera clip are seen beside the picture; and those that are chosen
+    /// while it plays cut it.
+    pub(crate) cameras: bool,
+    pub(crate) records: bool,
     /// What was looked for in the project last (Find).
     pub(crate) asked: serde_json::Value,
     /// Edit points that are selected, instead of clips.
@@ -406,6 +410,8 @@ impl Default for EditSession {
             markers: Markers::default(),
             items: Vec::new(),
             reveal: None,
+            cameras: false,
+            records: true,
             asked: serde_json::Value::Null,
             points: None,
             gap: None,
@@ -860,6 +866,8 @@ impl EditSession {
             "edit.markers_along" => self.markers_along,
             "edit.loop" => self.repeat,
             "edit.follow" => self.follows,
+            "edit.multicam_view" => self.cameras,
+            "edit.multicam_record" => self.records,
             _ => return None,
         })
     }

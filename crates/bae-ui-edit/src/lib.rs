@@ -28,6 +28,7 @@ mod session;
 mod steps;
 mod still;
 mod subclips;
+mod sync;
 #[cfg(test)]
 mod tests;
 mod text;

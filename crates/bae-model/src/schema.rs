@@ -1480,6 +1480,10 @@ pub static SCHEMAS: &[PrimSchema] = &[
                 &["mono", "stereo", "5.1", "multichannel"],
             ),
             int("audio:master_channels", 2).doc("For multichannel."),
+            boolean("multicam", false)
+                .doc("Its video tracks are cameras: new clips of it show one at a time."),
+            boolean("multicam:switches_audio", false)
+                .doc("Each camera has its own sound, which changes with the picture."),
         ],
     },
     PrimSchema {

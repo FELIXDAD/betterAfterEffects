@@ -3628,6 +3628,17 @@ impl Evaluator {
                     .evaluate_nested(stage, comp, *time, stack, &[(&path, layer_time)], outer)
                     .ok()
                     .map(Box::new);
+                // (Of a multi-camera clip one track is seen.)
+                if let Some(nested) = nested
+                    && sequence::is_laid_out(stage, comp)
+                    && let Some(camera) = bae_edit::multicam::angle(stage, &path)
+                {
+                    for other in &mut nested.layers {
+                        if other.path.parent().as_ref() != Some(&camera) {
+                            (other.active, other.visible) = (false, false);
+                        }
+                    }
+                }
                 layer.pace = match (layer.pace, nested.as_ref().map(|n| n.pace)) {
                     (_, Some(Pace::Playing)) => Pace::Playing,
                     (Pace::Still, None | Some(Pace::Still)) => Pace::Still,

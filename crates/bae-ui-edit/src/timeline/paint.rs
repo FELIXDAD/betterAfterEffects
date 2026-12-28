@@ -256,6 +256,12 @@ impl Look<'_> {
 
     /// The clip's own name, else its source's.
     fn name(&self, clip: &Clip) -> String {
+        // (Which camera it shows is said first.)
+        let camera = clip.camera.map(|n| format!("[MC{n}] "));
+        camera.unwrap_or_default() + &self.bare_name(clip)
+    }
+
+    fn bare_name(&self, clip: &Clip) -> String {
         if !clip.name.is_empty() {
             return clip.name.clone();
         }

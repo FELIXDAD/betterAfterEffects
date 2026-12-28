@@ -24,6 +24,7 @@ use crate::project;
 use crate::session::{Deck, EditSession, Points, SharedEdit, Tool};
 use crate::steps;
 use crate::subclips;
+use crate::sync;
 use crate::timeline::{HIGH, LARGE, LOW, ROW, fit, look_at};
 
 pub(crate) const TOOL: &str = "edit.tool";
@@ -86,6 +87,13 @@ pub(crate) const CLIP_SET: &str = "edit.clip_set";
 const REVEAL: &str = "edit.reveal";
 const NUDGE: &str = "edit.nudge";
 const NEST: &str = "edit.nest";
+/// A multi-camera clip shows another camera; all of them are seen; what is chosen while it plays
+/// cuts; it is one or not; it is the footage of the one it shows.
+pub(crate) const CAMERA: &str = "edit.camera";
+const CAMERAS: &str = "edit.multicam_view";
+const RECORDS: &str = "edit.multicam_record";
+const MULTICAM: &str = "edit.multicam_on";
+const FLATTEN: &str = "edit.flatten";
 const HOLD: &str = "edit.hold_frame";
 /// The selected clips become a comp, shown in their place.
 pub(crate) const TO_COMP: &str = "edit.to_comp";
@@ -194,6 +202,11 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
     if let subclips::MAKE | subclips::EDIT = action.id.as_str() {
         session.sync(cx.stage);
         subclips::run(&mut session, cx, &action.id);
+        return true;
+    }
+    if let sync::MULTICAM | sync::SYNCHRONIZE = action.id.as_str() {
+        drop(session);
+        sync::run(shared, cx, &action.id, &action.params);
         return true;
     }
     if let media::LINK | media::REPLACE = action.id.as_str() {
@@ -992,6 +1005,54 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 .then(|| clip.shows(now, frame.unwrap_or_default()));
             let at = at.unwrap_or_else(|| clip.place.clip_time(clip.place.start()));
             cx.invoke_with(ids::SHOW, json!({"path": comp, "time": at}));
+        }
+        CAMERAS => session.cameras = !session.cameras,
+        RECORDS => session.records = !session.records,
+        CAMERA => {
+            let plays = session.plays().is_some();
+            let cut = params.get("cut").and_then(Value::as_bool).unwrap_or(false);
+            if plays && cut && !session.records {
+                return true;
+            }
+            let at = session.playhead();
+            // Of those at the playhead one that is selected, else the uppermost.
+            let clip = session.timeline().and_then(|t| {
+                let here = t.frame_at(at).video;
+                let all = || here.iter().rev().map(|i| i.clip);
+                let is = |c: &&Clip| c.camera.is_some();
+                let own = all().filter(is).find(|c| chosen.contains(&c.path));
+                own.or_else(|| all().find(is)).map(|c| c.path.clone())
+            });
+            let Some(clip) = clip else {
+                cx.notice("No multi-camera clip is here.");
+                return true;
+            };
+            let at = cut.then_some(at);
+            let params = json!({"clips": [clip], "camera": number("to"), "at": at});
+            cx.invoke_with("multicam.switch", params);
+        }
+        MULTICAM | FLATTEN => {
+            // Those that show one, or that could.
+            let t = session.timeline();
+            let own = chosen.iter().filter_map(|c| Some(t?.clip(c)?.1));
+            let is_one = |c: &&Clip| {
+                let source = c.source.as_ref();
+                source.is_some_and(|s| bae_edit::query::is_sequence(cx.stage, s))
+            };
+            let own: Vec<&Clip> = own.filter(is_one).collect();
+            let clips: Vec<&PrimPath> = own.iter().map(|c| &c.path).collect();
+            if clips.is_empty() {
+                cx.notice("No multi-camera clip is selected.");
+            } else if action.id == FLATTEN {
+                cx.invoke_with("multicam.flatten", json!({ "clips": clips }));
+            } else {
+                let on = own.iter().any(|c| c.camera.is_none());
+                let value = json!(bae_model::Value::Bool(on));
+                let one =
+                    |c| json!({"path": c, "attr": "multicam", "time": Time::ZERO, "value": value});
+                let edits: Vec<_> = clips.into_iter().map(one).collect();
+                cx.invoke_with("attr.set_many", json!({ "edits": edits }));
+            }
         }
         NEST if chosen.is_empty() => cx.notice("No clip is selected."),
         NEST => {
