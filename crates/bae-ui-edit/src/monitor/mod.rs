@@ -4,8 +4,10 @@
 
 mod below;
 mod buttons;
+mod handles;
 mod pair;
 mod screen;
+mod writing;
 
 use std::sync::Arc;
 
@@ -25,6 +27,7 @@ use crate::session::{Deck, EditSession, SharedEdit};
 use crate::windows::{self, State};
 use below::Below;
 pub(crate) use below::PartDrag;
+use handles::Handles;
 pub(crate) use pair::{Pair, cut_of};
 pub(crate) use screen::Kit;
 use screen::{Screen, Wanted};
@@ -40,6 +43,7 @@ pub(crate) struct MonitorPanel {
     screen: Option<Screen>,
     beside: pair::Beside,
     below: Below,
+    handles: Handles,
 }
 
 impl MonitorPanel {
@@ -54,6 +58,7 @@ impl MonitorPanel {
             screen: None,
             beside: pair::Beside::default(),
             below,
+            handles: Handles::default(),
         }
     }
 
@@ -96,7 +101,13 @@ impl Panel for MonitorPanel {
                 let room = picture.shrink2(vec2(0.0, 6.0));
                 trimmed = self.beside.ui(ui, cx, &self.kit, &session, (t, room));
             }
-            Some(t) => self.picture(ui, cx, &session, t, picture),
+            Some(t) => {
+                let frame = self.picture(ui, cx, &session, t, picture);
+                if let Some(frame) = frame.filter(|_| session.deck == Deck::Program) {
+                    let there = (picture, frame, &back);
+                    self.handles.ui(ui, cx, &mut session, t, there);
+                }
+            }
             // (Its pictures and their memory go with what was shown last.)
             None => self.screen = None,
         }
@@ -233,6 +244,7 @@ impl MonitorPanel {
         }
     }
 
+    /// Draws the picture. Where the sequence's frame is on the screen.
     fn picture(
         &mut self,
         ui: &Ui,
@@ -240,7 +252,7 @@ impl MonitorPanel {
         session: &EditSession,
         t: &Timeline,
         room: Rect,
-    ) {
+    ) -> Option<Rect> {
         let s = &t.sequence;
         let size = vec2(s.size[0] as f32 * s.pixel_aspect as f32, s.size[1] as f32);
         let zoom = match self.below.zoom() {
@@ -249,7 +261,7 @@ impl MonitorPanel {
             percent => percent as f32 / 100.0 / ui.ctx().pixels_per_point(),
         };
         if zoom <= 0.0 {
-            return;
+            return None;
         }
         let frame = Rect::from_center_size(room.center(), size * zoom);
         let p = ui.painter_at(room);
@@ -270,8 +282,9 @@ impl MonitorPanel {
         if self.screen.is_none() {
             self.screen = open(cx.resources, &self.kit);
         }
+        // (Without a graphics card it stays black.)
         let Some(screen) = &mut self.screen else {
-            return;
+            return Some(frame);
         };
         let project = cx.resources.get::<bae_ui::files::ProjectFile>();
         let wanted = Wanted {
@@ -301,5 +314,6 @@ impl MonitorPanel {
         if self.below.is("monitor.show", below::OVERLAYS) {
             overlays(&p, cx, session, t, frame);
         }
+        Some(frame)
     }
 }

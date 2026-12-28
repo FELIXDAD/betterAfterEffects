@@ -170,18 +170,19 @@ impl AppModule for EditUiModule {
                 // Covers in part: `pr:PR-FX-007`, `pr:PR-FX-010`: moved, doubled and deleted; not copied
                 // Covers in part: `pr:PR-FX-009`: one at a time, not those a clip always has
                 // Covers in part: `pr:PR-KF-001`, `pr:PR-KF-002`, `pr:PR-KF-006`: no graphs, not copied
-                // Covers in part: `pr:PR-FX-004`: not in the picture
+                // Covers in part: `pr:PR-FX-004`: its anchor point is not moved in the picture
                 // Covers in part: `pr:panel/effect-controls`: no controls of the source
                 "edit_effect_controls" => PanelKind::new(*title, move |_| {
                     let (session, lists) = (session.clone(), lists.clone());
                     Box::new(controls::ControlsPanel::new(session, lists))
                 })
                 .edits_project(),
-                // Covers in part: `pr:panel/tools`: no shapes, masks and text
+                // Covers in part: `pr:panel/tools`: no masks
                 "edit_tools" => PanelKind::new(*title, move |_| {
                     Box::new(tools::ToolsPanel::new(session.clone()))
                 }),
-                // Covers in part: `pr:PR-MON-002`: clips are not dragged in the picture
+                // Covers in part: `pr:PR-MON-002`: how the frames look in the picture was not measured, no parts of a picture are cut off there
+                // Covers in part: `pr:PR-GFX-001`, `pr:PR-GFX-002`: no boxes for paragraphs, no free shapes with the pen
                 // Covers in part: `pr:PR-MON-003`: timecode only, no typing without a click first
                 // Covers in part: `pr:PR-MON-004`: to the end, in to out and in a loop only
                 // Covers in part: `pr:PR-MON-005`: no sound but at once

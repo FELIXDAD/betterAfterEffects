@@ -192,3 +192,39 @@ fn a_copy_has_its_own() {
     cut.run("clip.razor", razor);
     assert_eq!(comps(&cut).len(), 3);
 }
+
+/// A shape where it was drawn, and one in the middle; in a graphic that is there it is a layer.
+#[test]
+fn shapes_where_they_were_drawn() {
+    let mut cut = Cut::new();
+    let place = [100.0, 50.0, 200.0, 80.0];
+    let new = json!({"sequence": cut.sequence, "at": s(2.0), "place": place, "color": [1.0, 0.0, 0.0, 1.0]});
+    let made = cut.run("graphic.add_shape", new);
+    let more = json!({
+        "sequence": cut.sequence, "at": s(2.0), "kind": "ellipse", "clip": made["clip"],
+    });
+    let other = cut.run("graphic.add_shape", more);
+    assert_eq!(other["comp"], made["comp"]);
+    let comp = PrimPath::new(made["comp"].as_str().unwrap()).unwrap();
+    assert!(is_graphic(&cut.stage, &comp));
+    let all = Evaluator::new()
+        .evaluate_comp(&cut.stage, &comp, s(1.0))
+        .unwrap();
+    // The new one is on top. Its middle is where the layer is, and the shape around that.
+    let places: Vec<_> = { all.layers.iter() }
+        .map(|l| {
+            let p = l.transform.position;
+            (l.kind, [p.x, p.y])
+        })
+        .collect();
+    let shape = bae_model::LayerKind::Shape;
+    assert_eq!(places, [(shape, [480.0, 270.0]), (shape, [200.0, 90.0])]);
+    for (of, size) in [
+        (PrimType::RECT, [200.0, 80.0]),
+        (PrimType::ELLIPSE, [180.0, 180.0]),
+    ] {
+        let path = &cut.stage.prims_of(&of)[0];
+        let own = cut.stage.prim(path).unwrap().value("size").cloned();
+        assert_eq!(own, Some(Value::Vec2(size)));
+    }
+}

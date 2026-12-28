@@ -78,6 +78,7 @@ const ZH: &[(&str, &str)] = &[
     ("Rectangle", "矩形"),
     ("Rectangle Path", "矩形路径"),
     ("Ellipse", "椭圆"),
+    ("Polygon", "多边形"),
     ("Ellipse Path", "椭圆路径"),
     ("Polystar", "多边星形"),
     ("Polystar Path", "多边星形路径"),

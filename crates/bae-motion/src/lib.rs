@@ -87,8 +87,6 @@ pub mod camera_track;
 pub mod cleanup;
 pub mod comp;
 pub mod comp_from_items;
-pub mod from_clips;
-pub mod graphics;
 pub mod content;
 pub mod data;
 pub mod dimensions;
@@ -97,6 +95,8 @@ pub mod essential;
 pub mod essential_media;
 pub mod expressions;
 pub mod fill;
+pub mod from_clips;
+pub mod graphics;
 pub mod import;
 pub mod interpret;
 pub mod items;
@@ -224,6 +224,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(from_clips::CompFromClips),
         // Covers in part: `pr:PR-GFX-003`: text only, no shapes and groups
         r.register(graphics::AddText),
+        r.register(graphics::AddOutline),
         r.register(paint::AddStroke),
         r.register(roto::Freeze),
         r.register(roto::EditSpan),

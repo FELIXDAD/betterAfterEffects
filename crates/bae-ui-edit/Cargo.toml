@@ -21,6 +21,7 @@ bae-model.workspace = true
 bae-motion.workspace = true
 bae-prefs.workspace = true
 bae-render = { workspace = true, features = ["media"] }
+bae-text = { workspace = true, features = ["render"] }
 bae-ui.workspace = true
 bae-ui-panels.workspace = true
 egui.workspace = true

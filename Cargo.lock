@@ -1491,6 +1491,7 @@ dependencies = [
  "bae-motion",
  "bae-prefs",
  "bae-render",
+ "bae-text",
  "bae-ui",
  "bae-ui-panels",
  "egui",

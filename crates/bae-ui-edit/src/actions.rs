@@ -952,13 +952,18 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             });
             let own = own.flatten();
             let at = session.playhead();
-            let params = json!({
-                "sequence": sequence, "at": at, "clip": own, "text": bae_ui::tr("New text layer"),
-                "vertical": word("what") == Some("vertical_text"),
-            });
             if own.is_none() {
                 session.pasted(at, at + bae_motion::graphics::USUAL);
             }
+            session.layer = None;
+            let mut params = json!({"sequence": sequence, "at": at, "clip": own});
+            if let Some(kind @ ("rectangle" | "ellipse" | "polygon")) = word("what") {
+                params["kind"] = json!(kind);
+                cx.invoke_with("graphic.add_shape", params);
+                return true;
+            }
+            params["text"] = json!(bae_ui::tr("New text layer"));
+            params["vertical"] = json!(word("what") == Some("vertical_text"));
             cx.invoke_with("graphic.add_text", params);
         }
         OPEN_ORIGINAL => {

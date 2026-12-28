@@ -180,7 +180,8 @@ pub static PREMIERE: Habits = Habits {
     // Covers in part: `pr:menu/sequence.captions.show-active-caption-track-only`: not tried beside Premiere yet
     // Covers in part: `pr:menu/sequence.captions.go-to-next-caption-segment`, `pr:menu/sequence.captions.go-to-previous-caption-segment`: not tried beside Premiere yet
     // Covers in part: `pr:menu/markers.add-chapter-marker`, `pr:menu/markers.add-flash-cue-marker`: not tried beside Premiere yet
-    // Covers in part: `pr:menu/graphics-and-titles.new-layer.text`, `pr:menu/graphics-and-titles.new-layer.vertical-text`: typed in the Properties panel, not in the picture
+    // Covers in part: `pr:menu/graphics-and-titles.new-layer.text`, `pr:menu/graphics-and-titles.new-layer.vertical-text`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/graphics-and-titles.new-layer.rectangle`, `pr:menu/graphics-and-titles.new-layer.ellipse`, `pr:menu/graphics-and-titles.new-layer.polygon`: how large and in which color a new one is was not measured
     // Covers in part: `pr:menu/window.properties`, `pr:menu/window.lumetri-color`, `pr:menu/window.text`: not tried beside Premiere yet
     // Covers in part: `pr:menu/window.audio-track-mixer`, `pr:menu/window.audio-clip-mixer`: not tried beside Premiere yet
     // Covers in part: `pr:menu/file.export.final-cut-pro-xml`, `pr:menu/file.export.opentimelineio`, `pr:menu/file.export.edl`, `pr:PR-XCH-001`, `pr:PR-XCH-002`, `pr:PR-XCH-004`: no effects and masks; not read by Premiere yet
@@ -514,6 +515,18 @@ pub static PREMIERE: Habits = Habits {
             "graphics_and_titles_new_layer_vertical_text",
             ("edit.graphic", r#"{"what":"vertical_text"}"#),
         ),
+        (
+            "graphics_and_titles_new_layer_rectangle",
+            ("edit.graphic", r#"{"what":"rectangle"}"#),
+        ),
+        (
+            "graphics_and_titles_new_layer_ellipse",
+            ("edit.graphic", r#"{"what":"ellipse"}"#),
+        ),
+        (
+            "graphics_and_titles_new_layer_polygon",
+            ("edit.graphic", r#"{"what":"polygon"}"#),
+        ),
         ("head_rename", ("timeline.head", r#"{"what":"rename"}"#)),
         ("head_add", ("timeline.head", r#"{"what":"add"}"#)),
         ("head_delete", ("timeline.head", r#"{"what":"delete"}"#)),
@@ -633,6 +646,9 @@ pub static PREMIERE: Habits = Habits {
             ("edit.graphic", r#"{"what":"vertical_text"}"#),
             "New Vertical Text Layer",
         ),
+        (("edit.graphic", r#"{"what":"rectangle"}"#), "New Rectangle"),
+        (("edit.graphic", r#"{"what":"ellipse"}"#), "New Ellipse"),
+        (("edit.graphic", r#"{"what":"polygon"}"#), "New Polygon"),
         (
             ("edit.caption", r#"{"what":"add"}"#),
             "Add Caption at Playhead",
@@ -856,6 +872,9 @@ pub static PREMIERE: Habits = Habits {
         ("P", ("edit.tool", r#"{"tool":"pen"}"#)),
         ("H", ("edit.tool", r#"{"tool":"hand"}"#)),
         ("Z", ("edit.tool", r#"{"tool":"zoom"}"#)),
+        ("T", ("edit.tool", r#"{"tool":"type"}"#)),
+        ("Cmd+Alt+R", ("edit.graphic", r#"{"what":"rectangle"}"#)),
+        ("Cmd+Alt+E", ("edit.graphic", r#"{"what":"ellipse"}"#)),
         ("Home", ("edit.go", r#"{"to":"start"}"#)),
         ("End", ("edit.go", r#"{"to":"end"}"#)),
         ("Up", ("edit.go", r#"{"to":"previous"}"#)),
@@ -1724,6 +1743,9 @@ const ZH: &[(&str, &str)] = &[
     ("New caption", "新建字幕"),
     ("New Text Layer", "新建文本图层"),
     ("New Vertical Text Layer", "新建直排文本图层"),
+    ("New Rectangle", "新建矩形"),
+    ("New Ellipse", "新建椭圆"),
+    ("New Polygon", "新建多边形"),
     ("New text layer", "新建文本图层"),
     ("Increase Clip Volume", "提高剪辑音量"),
     ("Decrease Clip Volume", "降低剪辑音量"),

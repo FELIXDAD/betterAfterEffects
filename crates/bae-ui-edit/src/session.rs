@@ -49,7 +49,7 @@ impl WeakEdit {
     }
 }
 
-/// What the pointer does in the timeline.
+/// What the pointer does in the timeline and in the program monitor.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Tool {
     #[default]
@@ -77,10 +77,17 @@ pub enum Tool {
     Hand,
     // Covers in part: `pr:tool/zoom`: not tried beside Premiere by hand yet
     Zoom,
+    // Covers in part: `pr:tool/type`, `pr:tool/vertical-type`: at a point only, no boxes for paragraphs
+    Type,
+    VerticalType,
+    // Covers in part: `pr:tool/rectangle`, `pr:tool/ellipse`, `pr:tool/polygon`: not tried beside Premiere by hand yet
+    Rectangle,
+    Ellipse,
+    Polygon,
 }
 
 impl Tool {
-    pub const ALL: [Tool; 12] = [
+    pub const ALL: [Tool; 17] = [
         Tool::Selection,
         Tool::TrackForward,
         Tool::TrackBackward,
@@ -93,6 +100,11 @@ impl Tool {
         Tool::Pen,
         Tool::Hand,
         Tool::Zoom,
+        Tool::Type,
+        Tool::VerticalType,
+        Tool::Rectangle,
+        Tool::Ellipse,
+        Tool::Polygon,
     ];
 
     /// What `edit.tool` calls it.
@@ -110,6 +122,11 @@ impl Tool {
             Tool::Pen => "pen",
             Tool::Hand => "hand",
             Tool::Zoom => "zoom",
+            Tool::Type => "type",
+            Tool::VerticalType => "vertical_type",
+            Tool::Rectangle => "rectangle",
+            Tool::Ellipse => "ellipse",
+            Tool::Polygon => "polygon",
         }
     }
 
@@ -288,6 +305,10 @@ pub struct EditSession {
     pub active: Option<PrimPath>,
     /// Clips of the sequence in front.
     pub selected: HashSet<PrimPath>,
+    /// The clip that has a frame around it in the program monitor, and the layer that is selected
+    /// of a graphic.
+    pub(crate) handled: Option<PrimPath>,
+    pub(crate) layer: Option<PrimPath>,
     /// The caption track that was chosen in the Text panel, and the caption that is to be written
     /// there.
     pub(crate) captions: Option<PrimPath>,
@@ -375,6 +396,8 @@ impl Default for EditSession {
             open: Vec::new(),
             active: None,
             selected: HashSet::new(),
+            handled: None,
+            layer: None,
             captions: None,
             says: None,
             marked: HashSet::new(),
@@ -626,6 +649,7 @@ impl EditSession {
         self.open.clear();
         self.active = None;
         self.selected.clear();
+        (self.handled, self.layer) = (None, None);
         self.items.clear();
         self.marked.clear();
         self.markers = Markers::default();

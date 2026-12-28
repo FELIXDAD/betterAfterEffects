@@ -87,40 +87,15 @@ impl Command for AddText {
         tx: &mut Transaction<'_>,
         p: AddTextParams,
     ) -> Result<AddTextOutput, CommandError> {
-        let t = Timeline::read(tx.stage(), &p.sequence)
-            .filter(|_| bae_edit::query::is_sequence(tx.stage(), &p.sequence))
-            .ok_or_else(|| fail(format!("{} is not a sequence", p.sequence)))?;
-        let s = &t.sequence;
-        let (comp, clip) = match &p.clip {
-            Some(clip) => {
-                let own = t.clip(clip).and_then(|(_, c)| c.source.clone());
-                let own = own.filter(|comp| is_graphic(tx.stage(), comp));
-                let comp = own.ok_or_else(|| fail(format!("{clip} shows no graphic")))?;
-                (comp, clip.clone())
-            }
-            None => {
-                let comp = new_comp(tx, s, &p.text)?;
-                let at = bae_edit::nearest_frame(s.frame_rate, p.at.max(Time::ZERO));
-                let (track, room) = above(&t, at);
-                let long = p
-                    .duration
-                    .unwrap_or(USUAL)
-                    .max(s.frame_rate.frame_duration());
-                let long = room.map_or(long, |room| long.min(room));
-                let mut there = json!({
-                    "source": comp, "at": at, "source_in": Time::ZERO, "source_out": long,
-                    "sequence": s.path, "markers": false,
-                });
-                match track {
-                    Some(track) => there["video"] = json!(track),
-                    None => there["new_tracks"] = json!(["video"]),
-                }
-                let made = PlaceClip.run(tx, params(there)?)?;
-                let clip = made.clips.into_iter().next();
-                (comp, clip.ok_or_else(|| fail("there is no place for it"))?)
-            }
+        let first = p.text.lines().next().unwrap_or_default().trim();
+        let name: String = first.chars().take(40).collect();
+        let name = match name.is_empty() {
+            true => crate::names::localized("Text").to_owned(),
+            false => name,
         };
-        let middle = [f64::from(s.size[0]) / 2.0, f64::from(s.size[1]) / 2.0];
+        let there = (&p.sequence, p.clip.as_ref(), p.at, p.duration);
+        let Home { comp, clip, size } = home(tx, there, &name)?;
+        let middle = size.map(|side| side / 2.0);
         let orientation = match p.vertical {
             true => LineOrientation::Vertical,
             false => LineOrientation::Horizontal,
@@ -135,6 +110,130 @@ impl Command for AddText {
     }
 }
 
+/// A rectangle, an ellipse or a polygon.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Outline {
+    #[default]
+    Rectangle,
+    Ellipse,
+    Polygon,
+}
+
+pub struct AddOutline;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct AddOutlineParams {
+    pub sequence: PrimPath,
+    /// When it begins.
+    pub at: Time,
+    #[serde(default)]
+    pub kind: Outline,
+    /// A clip that shows a graphic already: another layer of that.
+    pub clip: Option<PrimPath>,
+    /// Five seconds when left out, never into the next clip.
+    pub duration: Option<Time>,
+    /// Its left and upper edge, its width and its height in the frame; in the middle, a third
+    /// of the frame high, when left out.
+    pub place: Option<[f64; 4]>,
+    /// Red, green, blue and how much of them, 0 to 1; a light grey when left out.
+    pub color: Option<[f64; 4]>,
+}
+
+impl Command for AddOutline {
+    type Params = AddOutlineParams;
+    type Output = AddTextOutput;
+    const ID: &'static str = "graphic.add_shape";
+    const TITLE: &'static str = "New Shape Layer";
+    const DESCRIPTION: &'static str = "Put a rectangle, an ellipse or a polygon into a sequence as a graphic: a comp of its own that a clip shows on the first video track above all that is there. Or as another layer of the graphic that `clip` shows.";
+
+    fn run(
+        &self,
+        tx: &mut Transaction<'_>,
+        p: AddOutlineParams,
+    ) -> Result<AddTextOutput, CommandError> {
+        let name = crate::names::localized(match p.kind {
+            Outline::Rectangle => "Rectangle",
+            Outline::Ellipse => "Ellipse",
+            Outline::Polygon => "Polygon",
+        });
+        let there = (&p.sequence, p.clip.as_ref(), p.at, p.duration);
+        let Home { comp, clip, size } = home(tx, there, name)?;
+        let usual = || {
+            let side = size[1] / 3.0;
+            let wide = match p.kind {
+                Outline::Rectangle => side * 16.0 / 9.0,
+                _ => side,
+            };
+            [(size[0] - wide) / 2.0, side, wide, side]
+        };
+        let [left, top, wide, high] = p.place.unwrap_or_else(usual);
+        let (wide, high) = (wide.abs().max(1.0), high.abs().max(1.0));
+        // (From the middle of the frame.)
+        let middle = [left + (wide - size[0]) / 2.0, top + (high - size[1]) / 2.0];
+        let mut shape = json!({
+            "comp": comp, "name": name, "center_anchor": true, "position": middle,
+            "kind": "rect", "size": [wide, high],
+            "fill": { "color": p.color.unwrap_or([0.8, 0.8, 0.8, 1.0]) },
+        });
+        match p.kind {
+            Outline::Rectangle => {}
+            Outline::Ellipse => shape["kind"] = json!("ellipse"),
+            Outline::Polygon => {
+                shape["kind"] = json!("polygon");
+                shape["points"] = json!(6.0);
+                shape["outer_radius"] = json!(wide.min(high) / 2.0);
+            }
+        }
+        let layer = crate::shape::AddShape.run(tx, params(shape)?)?.layer;
+        Ok(AddTextOutput { comp, clip, layer })
+    }
+}
+
+/// The comp something new goes into, its clip, and how large the frame is.
+struct Home {
+    comp: PrimPath,
+    clip: PrimPath,
+    size: [f64; 2],
+}
+
+/// The graphic `clip` shows, or a new one called `name` at a time of the sequence.
+fn home(
+    tx: &mut Transaction<'_>,
+    (sequence, clip, at, duration): (&PrimPath, Option<&PrimPath>, Time, Option<Time>),
+    name: &str,
+) -> Result<Home, CommandError> {
+    let t = Timeline::read(tx.stage(), sequence)
+        .filter(|_| bae_edit::query::is_sequence(tx.stage(), sequence))
+        .ok_or_else(|| fail(format!("{sequence} is not a sequence")))?;
+    let s = &t.sequence;
+    let size = s.size.map(f64::from);
+    if let Some(clip) = clip {
+        let own = t.clip(clip).and_then(|(_, c)| c.source.clone());
+        let own = own.filter(|comp| is_graphic(tx.stage(), comp));
+        let comp = own.ok_or_else(|| fail(format!("{clip} shows no graphic")))?;
+        let clip = clip.clone();
+        return Ok(Home { comp, clip, size });
+    }
+    let comp = new_comp(tx, s, name)?;
+    let at = bae_edit::nearest_frame(s.frame_rate, at.max(Time::ZERO));
+    let (track, room) = above(&t, at);
+    let long = duration.unwrap_or(USUAL).max(s.frame_rate.frame_duration());
+    let long = room.map_or(long, |room| long.min(room));
+    let mut there = json!({
+        "source": comp, "at": at, "source_in": Time::ZERO, "source_out": long,
+        "sequence": s.path, "markers": false,
+    });
+    match track {
+        Some(track) => there["video"] = json!(track),
+        None => there["new_tracks"] = json!(["video"]),
+    }
+    let made = PlaceClip.run(tx, params(there)?)?;
+    let clip = made.clips.into_iter().next();
+    let clip = clip.ok_or_else(|| fail("there is no place for it"))?;
+    Ok(Home { comp, clip, size })
+}
+
 fn params<T: serde::de::DeserializeOwned>(params: serde_json::Value) -> Result<T, CommandError> {
     serde_json::from_value(params).map_err(|e| fail(e.to_string()))
 }
@@ -142,16 +241,10 @@ fn params<T: serde::de::DeserializeOwned>(params: serde_json::Value) -> Result<T
 fn new_comp(
     tx: &mut Transaction<'_>,
     s: &SequenceInfo,
-    says: &str,
+    name: &str,
 ) -> Result<PrimPath, CommandError> {
     let folder = child(&s.path, GRAPHICS)?;
     ensure_folder(tx, &folder)?;
-    let first = says.lines().next().unwrap_or_default().trim();
-    let name: String = first.chars().take(40).collect();
-    let name = match name.is_empty() {
-        true => crate::names::localized("Text").to_owned(),
-        false => name,
-    };
     let comp = json!({
         "name": name, "parent": folder, "width": s.size[0], "height": s.size[1],
         "fps": s.frame_rate.as_f64(), "duration": MOST, "pixel_aspect": s.pixel_aspect,

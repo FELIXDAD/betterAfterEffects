@@ -19,6 +19,7 @@ mod captions;
 mod items;
 mod lumetri;
 mod measured;
+mod picture;
 mod steps;
 
 const SCREEN: Rect = Rect {

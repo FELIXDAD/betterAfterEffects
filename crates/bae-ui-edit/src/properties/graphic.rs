@@ -4,7 +4,7 @@
 use bae_anim::Evaluator;
 use bae_edit::Timeline;
 use bae_edit::query::Clip;
-use bae_model::{PrimPath, Stage, TextDocument, Time, Value as Of};
+use bae_model::{PrimPath, PrimType, Stage, TextDocument, Time, Value as Of};
 use bae_motion::graphics::is_graphic;
 use bae_ui_panels::table::{Cell, Row, Value};
 use serde_json::{Value as Json, json};
@@ -25,6 +25,42 @@ pub(super) struct Layer {
     pub enabled: bool,
 }
 
+/// The fill or the stroke of a shape.
+#[derive(Clone, Debug, PartialEq)]
+struct Paint {
+    path: PrimPath,
+    on: bool,
+    color: [f64; 4],
+    /// Of a stroke.
+    width: f64,
+}
+
+/// The first fill and the first stroke in `of`.
+fn paints(stage: &Stage, of: &PrimPath, out: &mut [Option<Paint>; 2]) {
+    for path in stage.children(of) {
+        let Some(view) = stage.prim(&path) else {
+            continue;
+        };
+        let which = [PrimType::FILL, PrimType::STROKE];
+        if let Some(i) = which.iter().position(|t| view.is_a(t)) {
+            let color = match view.value("color") {
+                Some(Of::Color(c)) => *c,
+                _ => [1.0; 4],
+            };
+            let on = view.value("enabled").and_then(Of::as_bool);
+            let width = view.value("width").and_then(Of::as_f64);
+            out[i].get_or_insert(Paint {
+                on: on != Some(false),
+                color,
+                width: width.unwrap_or(2.0),
+                path,
+            });
+        } else {
+            paints(stage, &path, out);
+        }
+    }
+}
+
 /// The graphic that is selected, as it is at the playhead.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Graphic {
@@ -35,6 +71,8 @@ pub(super) struct Graphic {
     pub time: Time,
     /// Of a text layer.
     pub text: Option<TextDocument>,
+    /// Of a shape: its fill and its stroke.
+    shape: Option<[Option<Paint>; 2]>,
     position: [f64; 3],
     anchor: [f64; 3],
     scale: [f64; 3],
@@ -103,10 +141,20 @@ impl Graphic {
             Some(Of::TextDocument(doc)) => Some(*doc),
             _ => None,
         };
+        let is_shape = stage.prim(own).and_then(|v| {
+            let kind = v.value("kind")?.as_str()?;
+            (kind == "shape").then_some(())
+        });
+        let shape = is_shape.map(|()| {
+            let mut out = [None, None];
+            paints(stage, own, &mut out);
+            out
+        });
         Some(Graphic {
             at,
             time,
             text,
+            shape,
             position,
             anchor,
             scale,
@@ -143,6 +191,20 @@ impl Graphic {
             "rotation" => return number(self.rotation),
             "opacity" => return number(self.opacity),
             _ => {}
+        }
+        if let Some([fill, stroke]) = &self.shape {
+            let on = |p: &Option<Paint>| Value::On(p.as_ref().is_some_and(|p| p.on));
+            let color = |p: &Option<Paint>, usual: [f64; 4]| {
+                Value::Color(p.as_ref().map_or(usual, |p| p.color))
+            };
+            return Some(match id {
+                "fill" => on(fill),
+                "fill_color" => color(fill, [0.8, 0.8, 0.8, 1.0]),
+                "stroke" => on(stroke),
+                "stroke_color" => color(stroke, [0.0, 0.0, 0.0, 1.0]),
+                "stroke_width" => Value::Number(stroke.as_ref().map_or(4.0, |s| s.width)),
+                _ => return None,
+            });
         }
         let doc = self.text.as_ref()?;
         let style = &doc.style;
@@ -208,6 +270,9 @@ impl Graphic {
             "opacity" => return place(OPACITY, Of::Float(value.number()?)),
             _ => {}
         }
+        if let Some([fill, stroke]) = &self.shape {
+            return self.painted(id, value, (fill.as_ref(), stroke.as_ref()));
+        }
         self.text.as_ref()?;
         let own = value.json();
         let style = match id {
@@ -240,6 +305,52 @@ impl Graphic {
         };
         let params = json!({"layers": [layer], "time": self.time, "style": style});
         Some(("text.set_style", params))
+    }
+}
+
+impl Graphic {
+    /// The command for a shape's fill and stroke.
+    fn painted(
+        &self,
+        id: &str,
+        value: &Value,
+        (fill, stroke): (Option<&Paint>, Option<&Paint>),
+    ) -> Option<(&'static str, Json)> {
+        let (which, paint) = match id {
+            "fill" | "fill_color" => ("fill", fill),
+            "stroke" | "stroke_color" | "stroke_width" => ("stroke", stroke),
+            _ => return None,
+        };
+        let (attr, new) = match value {
+            Value::On(on) => ("enabled", Of::Bool(*on)),
+            Value::Color(color) => ("color", Of::Color(*color)),
+            value => ("width", Of::Float(value.number()?)),
+        };
+        if let Some(paint) = paint {
+            if attr == "enabled" {
+                let params = json!({"path": paint.path, "attr": attr, "value": new});
+                return Some(("attr.set", params));
+            }
+            let params = json!({"path": paint.path, "attr": attr, "time": self.time, "value": new});
+            return Some(("attr.set_at", params));
+        }
+        // There is none yet: it comes with what it says it is.
+        if *value == Value::On(false) {
+            return None;
+        }
+        let said = |id: &str| self.now(id).map(|v| v.json());
+        let mut params = json!({"targets": [self.layer()], "item": which});
+        params["color"] = match value {
+            Value::Color(color) => json!(color),
+            _ => json!(said(&format!("{which}_color"))),
+        };
+        if which == "stroke" {
+            params["width"] = match value {
+                Value::Number(wide) => json!(wide),
+                _ => json!(said("stroke_width")),
+            };
+        }
+        Some(("shape.add_item", params))
     }
 }
 

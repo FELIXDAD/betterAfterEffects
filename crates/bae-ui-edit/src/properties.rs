@@ -58,8 +58,6 @@ pub(crate) struct Properties {
     /// clip, the playhead and the layer.
     graphic: RefCell<(Option<Read>, Option<Arc<Graphic>>)>,
     eval: RefCell<Evaluator>,
-    /// The layer of a graphic that is selected.
-    layer: Option<PrimPath>,
     /// Both sides of it are scaled together.
     uniform: bool,
 }
@@ -176,7 +174,6 @@ impl Properties {
             recent: Vec::new(),
             graphic: RefCell::default(),
             eval: RefCell::new(Evaluator::new()),
-            layer: None,
             uniform: true,
         }
     }
@@ -190,13 +187,14 @@ impl Properties {
             cx.stage.revision(),
             clip.path.clone(),
             now,
-            self.layer.clone(),
+            session.layer.clone(),
         );
         let mut known = self.graphic.borrow_mut();
         if known.0.as_ref() != Some(&of) {
             let frame = t.sequence.frame_rate.frame_duration();
             let mut eval = self.eval.borrow_mut();
-            let own = Graphic::of(cx.stage, &mut eval, (clip, now, frame), self.layer.as_ref());
+            let layer = session.layer.as_ref();
+            let own = Graphic::of(cx.stage, &mut eval, (clip, now, frame), layer);
             *known = (Some(of), own.map(Arc::new));
         }
         known.1.clone()
@@ -484,7 +482,8 @@ impl Side for Properties {
     fn listed(&mut self, cx: &mut PanelContext<'_>, _: &Part, did: Listed) {
         match did {
             Listed::Select(own) => {
-                self.layer = own.last().and_then(|p| PrimPath::new(p).ok());
+                let layer = own.last().and_then(|p| PrimPath::new(p).ok());
+                self.session.lock().layer = layer;
             }
             Listed::Switch { row, on, .. } => {
                 let value = bae_model::Value::Bool(on);
