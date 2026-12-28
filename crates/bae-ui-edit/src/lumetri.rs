@@ -8,16 +8,19 @@ use std::time::Instant;
 
 use bae_anim::Evaluator;
 use bae_edit::query::{Clip, TrackKind};
-use bae_model::effect::param_attr;
+use bae_effects::LumetriLut;
+use bae_model::effect::{ParamKind, param_attr};
 use bae_model::{PrimPath, Stage, Time, UNDO_GROUP, UndoGroup, Value as Of};
 use bae_motion::effect::effects_of;
-use bae_ui::PanelContext;
+use bae_ui::files::{OpenRequest, SharedFilePicker};
+use bae_ui::{PanelContext, tr};
 use bae_ui_panels::effect_controls::lumetri::{AREA_INSET, area, reset_targets};
 use bae_ui_panels::table::{Is, Part, Row, Side, Step, Value};
 use bae_ui_panels::values::{Edit, Scrub};
 use egui::Ui;
 use serde_json::json;
 
+use crate::monitor::COMPARE;
 use crate::session::SharedEdit;
 use crate::still;
 
@@ -75,6 +78,22 @@ const AREAS: &[(&str, u32)] = &[
     ("color_wheels", 47),
     ("key_ranges", 73),
     ("correction_wheels", 85),
+];
+/// The tables: one before everything else, and the look.
+const TABLES: [(&str, LumetriLut); 2] =
+    [("input_lut", LumetriLut::Input), ("look", LumetriLut::Look)];
+/// What the droppers pick is for: the parameter that keeps the color, and what it is called.
+const WHITE: u32 = 94;
+const DROPPERS: [(&str, &[(u32, &str)]); 2] = [
+    ("white_balance", &[(WHITE, "WB Selector")]),
+    (
+        "key_colors",
+        &[
+            (70, "Set color"),
+            (71, "Add to color"),
+            (72, "Remove from color"),
+        ],
+    ),
 ];
 /// What is shown of the key, in the order of the effect's menu.
 const VIEWS: [&str; 3] = ["gray", "black", "white"];
@@ -182,6 +201,86 @@ impl Lumetri {
         dragged.or_else(said).or_else(|| usual(param))
     }
 
+    /// Which table of the effect's menu a clip has (1: none, 2: the file that is in the project,
+    /// more: one of Adobe's), and what the file is called.
+    fn table(&self, stage: &Stage, of: &Graded, slot: LumetriLut) -> (i64, Option<String>) {
+        let [first, second, file] = slot.parameters().map(|id| self.value(stage, of, id));
+        let name = LumetriLut::filename(file.as_ref()).map(str::to_owned);
+        let choice = slot.choice(first.as_ref(), second.as_ref(), file.as_ref());
+        (choice, name)
+    }
+
+    /// The effect has another table; `file`: that one, from now on.
+    fn set_table(
+        &mut self,
+        cx: &mut PanelContext<'_>,
+        slot: LumetriLut,
+        choice: i64,
+        file: Option<Vec<u8>>,
+    ) {
+        let [first, second, kept] = slot.parameters();
+        let mut edits = vec![(first, Of::Int(choice)), (second, Of::Int(choice))];
+        edits.extend(file.map(|bytes| (kept, Of::Bytes(bytes))));
+        self.write(cx, edits, Step::Done);
+    }
+
+    /// Asks for a file with a table.
+    fn browse(&mut self, cx: &mut PanelContext<'_>, slot: LumetriLut) {
+        let known = ["cube", "spi3d", "spi1d"].map(str::to_owned);
+        let request = OpenRequest {
+            title: tr("Browse...").to_owned(),
+            filters: vec![("LUT".to_owned(), known.into())],
+            ..OpenRequest::default()
+        };
+        let chosen = SharedFilePicker::open(cx.resources, &request);
+        let Some(path) = chosen.into_iter().next() else {
+            return;
+        };
+        match bae_effects::prepare_lumetri_lut(&path, None) {
+            Ok(bytes) => self.set_table(cx, slot, 2, Some(bytes)),
+            Err(why) => cx.notice(format!("{}: {why}", path.display())),
+        }
+    }
+
+    /// Droppers: the pixel that is clicked next is white, or what the key is of.
+    fn droppers(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, all: &[(u32, &str)]) {
+        let Some(first) = self.graded(cx.stage).into_iter().next() else {
+            ui.disable();
+            ui.label(tr(all[0].1));
+            return;
+        };
+        let mut picked = None;
+        ui.horizontal(|ui| {
+            for (param, title) in all {
+                let id = ui.id().with(("dropper", param));
+                if let Some([r, g, b]) = bae_ui::color_picker::eyedropper_button(ui, id) {
+                    picked = Some((*param, [r, g, b, 1.0]));
+                }
+                ui.label(tr(title));
+            }
+        });
+        let Some((param, color)) = picked else { return };
+        let edits = match param {
+            WHITE => {
+                let own = bae_effects::lumetri_white_balance_settings(color);
+                let own = own.map(|[temperature, tint]| {
+                    vec![
+                        (WHITE, Of::Color(color)),
+                        (7, Of::Float(temperature)),
+                        (8, Of::Float(tint)),
+                    ]
+                });
+                own.unwrap_or_default()
+            }
+            _ => {
+                bae_effects::lumetri_key_edits(param, color, |id| self.value(cx.stage, &first, id))
+            }
+        };
+        if !edits.is_empty() {
+            self.write(cx, edits, Step::Done);
+        }
+    }
+
     /// Gives parameters values, on all the clips that are selected.
     fn write(&mut self, cx: &mut PanelContext<'_>, edits: Vec<(u32, Of)>, step: Step) {
         let all = self.graded(cx.stage);
@@ -248,6 +347,25 @@ impl Side for Lumetri {
         if matches!(control.id, "reset_basic" | "clear_effect") {
             return button();
         }
+        if control.id == "comparison" {
+            let on = self.session.lock().compare.is_some();
+            return Is::Now(Value::On(on));
+        }
+        if let Some((_, slot)) = TABLES.iter().find(|(id, _)| *id == control.id) {
+            let now = |g: &Graded| self.table(cx.stage, g, *slot);
+            let Some(first) = all.first().map(now) else {
+                return Is::Idle(Some(Value::Text("none".to_owned())));
+            };
+            if all[1..].iter().any(|g| now(g) != first) {
+                return Is::Mixed;
+            }
+            let one = match first.0 {
+                1 => "none",
+                2 => "custom",
+                _ => "named",
+            };
+            return Is::Now(Value::Text(one.to_owned()));
+        }
         let Some(param) = known(PARAMS, control.id) else {
             return Is::NotDone;
         };
@@ -269,9 +387,38 @@ impl Side for Lumetri {
             cx.invoke_with("effect.remove", json!({ "effects": own }));
             return;
         }
+        if let Some((_, slot)) = TABLES.iter().find(|(id, _)| *id == control.id) {
+            return match value.text() {
+                _ if step != Step::Done => {}
+                Some("none") => self.set_table(cx, *slot, 1, None),
+                Some("custom") => self.set_table(cx, *slot, 2, None),
+                Some("browse") => self.browse(cx, *slot),
+                _ => {}
+            };
+        }
         if let Some((param, value)) = known(PARAMS, control.id).zip(meant(&value)) {
             self.write(cx, vec![(param, value)], step);
         }
+    }
+
+    fn choices(&self, cx: &PanelContext<'_>, control: &Part) -> Option<Vec<(String, String)>> {
+        let (_, slot) = TABLES.iter().find(|(id, _)| *id == control.id)?;
+        let first = self.graded(cx.stage).into_iter().next();
+        let now = first.map(|g| self.table(cx.stage, &g, *slot));
+        let (choice, file) = now.unwrap_or((1, None));
+        let line = |id: &str, name: &str| (id.to_owned(), name.to_owned());
+        let mut all = vec![line("none", tr("None"))];
+        all.extend(file.map(|name| line("custom", &name)));
+        if choice > 2 {
+            // (One of Adobe's: it is in no program but theirs.)
+            let def = bae_effects::get(EFFECT)?.def();
+            if let ParamKind::Popup { options } = &def.param(slot.parameters()[0])?.kind {
+                let name = options.get(choice as usize - 1);
+                all.extend(name.map(|name| line("named", name)));
+            }
+        }
+        all.push(line("browse", tr("Browse...")));
+        Some(all)
     }
 
     fn press(&mut self, cx: &mut PanelContext<'_>, control: &Part) {
@@ -279,10 +426,16 @@ impl Side for Lumetri {
             let all = reset_targets(RESET).iter();
             let all = all.filter_map(|id| Some((*id, usual(*id)?)));
             self.write(cx, all.collect(), Step::Done);
+        } else if control.id == "comparison" {
+            cx.invoke(COMPARE);
         }
     }
 
     fn own(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, part: &Part) -> bool {
+        if let Some((_, all)) = DROPPERS.iter().find(|(id, _)| *id == part.id) {
+            self.droppers(ui, cx, all);
+            return true;
+        }
         let Some(param) = known(AREAS, part.id) else {
             let habits = self.session.lock().habits;
             return still::own(ui, habits, part);

@@ -348,6 +348,7 @@ impl MonitorPanel {
     ) {
         let shown = session.timeline().cloned();
         let late = self.screen.as_ref().map_or(0, Screen::late);
+        session.seen = self.screen.as_ref().and_then(Screen::seen);
         let own = self
             .below
             .ui(ui, cx, &mut session, shown.as_deref(), (below, late));

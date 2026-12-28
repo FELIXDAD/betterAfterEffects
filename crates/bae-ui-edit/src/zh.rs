@@ -19,6 +19,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("No clip is selected.", "没有选中片段。"),
     ("No caption is selected.", "没有选中字幕。"),
     ("Reference", "参考"),
+    ("Add to color", "添加颜色"),
+    ("Remove from color", "移除颜色"),
     ("Current", "当前"),
     ("Before", "之前"),
     ("After", "之后"),

@@ -103,6 +103,7 @@ impl AppModule for EditUiModule {
             effects: app.registry::<dyn bae_render::Effect>(),
         };
         let exports = export::Exports::new(session.clone(), kit.clone());
+        bae_ui_panels::scopes::install(app);
         bae_ui::i18n::register(export::ZH);
         bae_ui::i18n::register(export::OTHERS_ZH);
         app.insert_resource(exports.clone());
@@ -193,9 +194,9 @@ impl AppModule for EditUiModule {
                 // Covers in part: `pr:PR-MON-005`: no sound but at once
                 // Covers in part: `pr:PR-MON-006`: no ends of clips
                 // Covers in part: `pr:PR-MON-020`: many of its buttons do nothing yet
-                // Covers in part: `pr:PR-MON-014`: one resolution, playing or not
-                // Covers in part: `pr:PR-MON-015`: no keys, a larger picture is not moved
-                // Covers in part: `pr:panel/program-monitor`: no rulers and guides, its settings only to be seen
+                // Covers in part: `pr:PR-MON-014`: all steps are there whatever the size of the sequence is
+                // Covers in part: `pr:PR-MON-015`: no keys, no scroll bars
+                // Covers in part: `pr:panel/program-monitor`: half of its settings are only to be seen
                 "edit_program" => PanelKind::new(*title, move |spawn| {
                     let program = session.clone();
                     Box::new(monitor::MonitorPanel::new(
@@ -207,13 +208,13 @@ impl AppModule for EditUiModule {
                 }),
                 // Covers in part: `pr:PR-MON-001`: no list of what was open lately, no waveform of a sound
                 // Covers in part: `pr:PR-MON-008`: a selected gap is not marked
-                // Covers in part: `pr:PR-MON-016`: the safe areas only, no guides and rulers
+                // Covers in part: `pr:PR-MON-016`: guides have one color, no templates of one's own
                 // Covers in part: `pr:PR-MON-019`: no playing around the cut, no trimming on the pictures
                 // Covers: `pr:PR-MON-009`
                 // Covers in part: `pr:PR-MON-010`: no window that asks what gives way
                 // Covers in part: `pr:PR-MON-011`: not dropped on the program monitor
                 // Covers in part: `pr:PR-MON-022`: its clips do not show
-                // Covers in part: `pr:panel/source-monitor`: no waveform of a sound, its settings only to be seen
+                // Covers in part: `pr:panel/source-monitor`: no waveform of a sound, half of its settings are only to be seen
                 "edit_source" => PanelKind::new(*title, move |spawn| {
                     let (source, program) = (source.clone(), session.clone());
                     let kit = kit.clone();
@@ -246,14 +247,23 @@ impl AppModule for EditUiModule {
                     Box::new(bae_ui_panels::table::TablePanel::new(window, side))
                 })
                 .edits_project(),
-                // Covers in part: `pr:PR-CLR-001`, `pr:PR-CLR-002`, `pr:PR-CLR-003`, `pr:PR-CLR-004`, `pr:PR-CLR-005`, `pr:PR-CLR-006`, `pr:PR-CLR-007`: no tables and looks, no eyedroppers, no matching
-                // Covers in part: `pr:panel/lumetri-color`: no tables and looks, no eyedroppers, no matching, no settings
+                // Covers in part: `pr:PR-CLR-001`, `pr:PR-CLR-002`, `pr:PR-CLR-003`, `pr:PR-CLR-004`, `pr:PR-CLR-005`, `pr:PR-CLR-006`, `pr:PR-CLR-007`: tables from files only, no automatic correction, no matching
+                // Covers in part: `pr:panel/lumetri-color`: tables from files only, no automatic correction, no matching, no settings
                 lumetri::PANEL => PanelKind::new(*title, move |_| {
                     let side = lumetri::Lumetri::new(session.clone());
                     let window = windows::table(lumetri::PANEL);
                     Box::new(bae_ui_panels::table::TablePanel::new(window, side))
                 })
                 .edits_project(),
+                // Covers in part: `pr:PR-CLR-008`, `pr:panel/lumetri-scopes`, `pr:menu/window.lumetri-scopes`: of the picture as it is on the screen, 8 bit
+                "pr.lumetri_scopes" => PanelKind::new(*title, move |spawn| {
+                    let (session, saved) = (session.clone(), spawn.state);
+                    let panel = bae_ui_panels::scopes::ScopesPanel::from_state(saved);
+                    Box::new(panel.of(move |_| bae_ui_panels::scopes::Seen {
+                        frame: session.lock().seen.clone(),
+                        source: None,
+                    }))
+                }),
                 // Covers in part: `pr:PR-GFX-004`, `pr:panel/properties`: no linked styles, no responsive design, no masks
                 properties::PANEL => PanelKind::new(*title, move |_| {
                     let side = properties::Properties::new(session.clone());

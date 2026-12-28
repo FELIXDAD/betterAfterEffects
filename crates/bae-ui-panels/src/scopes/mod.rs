@@ -1,6 +1,6 @@
-//! Window ▸ Lumetri Scopes: AE's video scopes of the frame the Composition
-//! viewer shows — Vectorscope YUV, Histogram, Parade (RGB) and Waveform (Luma),
-//! chosen from the panel menu like AE's. Computed on the GPU from the viewer's
+//! Lumetri Scopes: the video scopes After Effects and Premiere have, of the frame a viewer or a
+//! monitor shows ([`ScopesPanel::of`]) — Vectorscope YUV, Histogram, Parade (RGB) and Waveform
+//! (Luma), chosen from the panel menu like theirs. Computed on the GPU from the
 //! published frame (no read-back): one pass bins the pixels, one draws the
 //! scope image the panel shows; graticules and labels are painted on top.
 
@@ -10,11 +10,10 @@ use std::sync::Arc;
 use bae_gpu::GpuContext;
 use bae_gpu::viewport::{ViewportTextureId, ViewportTextureRegistry};
 use bae_gpu::wgpu;
+use bae_render::GpuImage;
 use bae_ui::{Panel, PanelContext, tr};
 use egui::{Align2, Color32, Rect, Sense, Stroke, Ui, pos2, vec2};
 use serde::{Deserialize, Serialize};
-
-use crate::common;
 
 /// Bins: luma waveform, RGB parade (3×), vectorscope (256 × 256 each),
 /// histogram (R, G, B, luma × 256) and the histogram peak.
@@ -115,7 +114,7 @@ use settings::{PRESETS, Signal, Space};
 // stays hidden, stop retaining the additional GPU textures.
 const WORKING_FRAME_GRACE: u64 = 8;
 
-pub(super) fn needs_working_frame(ctx: &egui::Context) -> bool {
+pub fn needs_working_frame(ctx: &egui::Context) -> bool {
     let now = ctx.cumulative_frame_nr();
     ctx.data(|data| data.get_temp::<u64>(egui::Id::new("lumetri_working_frame")))
         .is_some_and(|last| now.saturating_sub(last) <= WORKING_FRAME_GRACE)
@@ -420,24 +419,20 @@ impl Drop for Gpu {
     }
 }
 
-/// Registers the panel and its Chinese strings (`MotionUiModule::build`).
-pub(crate) fn register(app: &mut bae_app::AppBuilder) {
+/// What the panel needs to be there, once for the program: its words, and what it computes with.
+pub fn install(app: &mut bae_app::AppBuilder) {
     bae_ui::i18n::register(ZH);
+    if app.resource::<Arc<ScopesWarmUp>>().is_some() {
+        return;
+    }
     if let Some(registry) = app.resource::<Arc<ViewportTextureRegistry>>().cloned() {
         let scopes = Arc::new(ScopesWarmUp {
             registry,
             gpu: std::sync::Mutex::default(),
         });
         app.insert_resource(scopes.clone());
-        let _ = app.register_arc::<dyn bae_gpu::WarmUp>("bae.ui-motion/lumetri-scopes", scopes);
+        let _ = app.register_arc::<dyn bae_gpu::WarmUp>("bae.ui-panels/lumetri-scopes", scopes);
     }
-    crate::register_panel(
-        app,
-        "lumetri_scopes",
-        bae_ui::PanelKind::new("Lumetri Scopes", |spawn| {
-            Box::new(ScopesPanel::from_state(spawn.state))
-        }),
-    );
 }
 
 struct ScopesWarmUp {
@@ -455,6 +450,17 @@ impl bae_gpu::WarmUp for ScopesWarmUp {
     }
 }
 
+/// The frame that is looked at: the texture that is on the screen with a number that is another
+/// one for every picture, and, where it was asked for ([`needs_working_frame`]), the picture
+/// before it became one for the screen.
+#[derive(Clone, Default)]
+pub struct Seen {
+    pub frame: Option<(wgpu::Texture, u64)>,
+    pub source: Option<GpuImage>,
+}
+
+type Look = Arc<dyn Fn(&bae_app::Resources) -> Seen + Send + Sync>;
+
 /// The Lumetri Scopes panel.
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -462,6 +468,8 @@ pub struct ScopesPanel {
     #[serde(flatten)]
     state: State,
     custom: Option<State>,
+    #[serde(skip)]
+    look: Option<Look>,
 }
 
 impl ScopesPanel {
@@ -472,13 +480,21 @@ impl ScopesPanel {
     }
 }
 
+impl ScopesPanel {
+    /// Of which frames it is.
+    pub fn of(
+        mut self,
+        look: impl Fn(&bae_app::Resources) -> Seen + Send + Sync + 'static,
+    ) -> Self {
+        self.look = Some(Arc::new(look));
+        self
+    }
+}
+
 impl Panel for ScopesPanel {
     fn ui(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
-        let session = common::session(cx.resources);
-        let (frame, source) = {
-            let s = session.lock();
-            (s.scope_frame.clone(), s.scope_source.clone())
-        };
+        let seen = self.look.as_ref().map(|look| look(cx.resources));
+        let Seen { frame, source } = seen.unwrap_or_default();
         let area = ui.max_rect();
         let strip = Rect::from_min_max(
             pos2(area.left(), (area.bottom() - 24.0).max(area.top())),
@@ -795,7 +811,7 @@ fn cb_cr(rgb: [f32; 3], space: Space) -> [f32; 2] {
 }
 
 /// Chinese for the panel (AE 26's zh_CN dictionary).
-pub(crate) const ZH: &[(&str, &str)] = &[
+const ZH: &[(&str, &str)] = &[
     ("Automatic", "自动"),
     ("Clamp Signal", "固定信号"),
     ("Vectorscope YUV", "矢量示波器 YUV"),

@@ -50,6 +50,10 @@ tempfile.workspace = true
 tracing.workspace = true
 vello_cpu.workspace = true
 
+[build-dependencies]
+# build.rs deflates the shaders.
+flate2.workspace = true
+
 [dev-dependencies]
 png.workspace = true
 

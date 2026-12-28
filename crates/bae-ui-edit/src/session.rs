@@ -327,6 +327,8 @@ pub struct EditSession {
     pub(crate) compare: Option<Compare>,
     /// How the monitor shows its picture.
     pub(crate) show: Show,
+    /// The picture that is on the screen, with a number that is another for each.
+    pub(crate) seen: Option<(bae_gpu::wgpu::Texture, u64)>,
     pub(crate) records: bool,
     /// What was looked for in the project last (Find).
     pub(crate) asked: serde_json::Value,
@@ -417,6 +419,7 @@ impl Default for EditSession {
             cameras: false,
             compare: None,
             show: Show::default(),
+            seen: None,
             records: true,
             asked: serde_json::Value::Null,
             points: None,

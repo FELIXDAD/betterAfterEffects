@@ -102,6 +102,8 @@ pub(crate) struct Screen {
     registry: Arc<ViewportTextureRegistry>,
     id: ViewportTextureId,
     shown: Option<Drawn>,
+    /// Counts them.
+    count: u64,
 }
 
 impl Screen {
@@ -123,6 +125,7 @@ impl Screen {
             registry,
             id,
             shown: None,
+            count: 0,
         }
     }
 
@@ -188,6 +191,7 @@ impl Screen {
             {
                 tracing::error!("a picture of the monitor: {error}");
             }
+            self.count += 1;
             if let Some(old) = self.shown.replace(new) {
                 state.spare.push(old.target);
             }
@@ -201,6 +205,12 @@ impl Screen {
         }
         let handle = self.registry.display_handle(self.id)?;
         Some(egui::TextureId::User(handle))
+    }
+
+    /// The picture that is shown, with a number that is another for each.
+    pub fn seen(&self) -> Option<(wgpu::Texture, u64)> {
+        let shown = self.shown.as_ref()?;
+        Some((shown.target.view().texture().clone(), self.count))
     }
 
     /// Pictures left out since it plays.

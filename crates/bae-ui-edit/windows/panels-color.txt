@@ -18,7 +18,7 @@ panel pr.lumetri_color "Lumetri Color" "Lumetri 颜色"
           button reset_basic "Reset" "重置" wide=50
         number intensity "Intensity" "强度" 0..100 decimals=1 is=0 slider
         fold "Color" "颜色"
-          button white_balance "WB Selector" "白平衡选择器" icon=Eyedropper
+          own white_balance "WB Selector" "白平衡选择器" high=22
           number temperature "Temperature" "色温" -100..100 decimals=1 slider
           number tint "Tint" "色彩" -100..100 decimals=1 slider
           number basic_saturation "Saturation" "饱和度" 0..200 decimals=1 is=100 slider
@@ -64,10 +64,7 @@ panel pr.lumetri_color "Lumetri Color" "Lumetri 颜色"
       fold "HSL Secondary" "HSL 辅助" closed
         check hsl "On" "打开"
         fold "Key" "键"
-          row "Set color" "设置颜色"
-            button key_set "Set color" "设置颜色" icon=Eyedropper
-            button key_add "Add to color" "添加颜色" icon=PenAdd
-            button key_remove "Remove from color" "移除颜色" icon=PenDelete
+          own key_colors "Set color" "设置颜色" high=22
           own key_ranges "H, S, L" "H、S、L" high=110
           row
             check key_shown "Color/Gray" "彩色/灰色"
