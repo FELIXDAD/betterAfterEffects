@@ -17,6 +17,7 @@ use bae_vector::{
 };
 
 use crate::arrow::{self, Arrow};
+use crate::blend::{self, Blend};
 use crate::effects::Soft;
 use crate::place::{self, Placed};
 use crate::query::Shown;
@@ -582,7 +583,12 @@ impl<'s> Painter<'s> {
             Some(parent) if parent != *art => own * place::up_to(self.stage, &parent, art),
             _ => own,
         };
-        for object in inside.iter().rev() {
+        let blended = Blend::of(view);
+        if let Some(blend) = &blended {
+            let steps = self.blended(blend, art, &place, deep);
+            items.extend(steps.into_iter().flat_map(|step| step.items));
+        }
+        for object in inside.iter().rev().filter(|_| blended.is_none()) {
             items.extend(self.object(object, place(object), deep));
         }
         let clips = |object: &&PrimPath| {
@@ -609,6 +615,50 @@ impl<'s> Painter<'s> {
             self.outlines(object, linear(place(object)), &mut path);
         }
         self.looks(view, &path, own, Some(items))
+    }
+
+    /// The objects of a blend and all that is between them.
+    fn blended(
+        &self,
+        blend: &Blend,
+        art: &PrimPath,
+        place: &dyn Fn(&PrimPath) -> Affine,
+        deep: usize,
+    ) -> Vec<blend::Step> {
+        let (line, objects) = blend::parts(self.stage, art);
+        let line = line.map(|line| {
+            let mut out = BezPath::new();
+            self.outlines(&line, place(&line), &mut out);
+            out
+        });
+        let sources: Vec<blend::Source> = objects
+            .iter()
+            .map(|object| {
+                let items = self.object(object, place(object), deep);
+                let middle = blend::middle(&items).or_else(|| {
+                    let bounds = place::bounds(self.stage, object, place(object));
+                    Some(bounds?.center())
+                });
+                blend::Source {
+                    items,
+                    middle: middle.unwrap_or_else(|| place(object) * Point::ZERO),
+                }
+            })
+            .collect();
+        blend::steps(blend, &sources, line.filter(|l| !l.is_empty()).as_ref())
+    }
+
+    /// What is between the objects of the blend `art`, those too, the lowest first; in the
+    /// coordinates `to` brings what is in it to. Of another thing: nothing.
+    pub fn blend_steps(&self, art: &PrimPath, to: Affine) -> Vec<blend::Step> {
+        let Some(blend) = self.stage.prim(art).and_then(|view| Blend::of(&view)) else {
+            return Vec::new();
+        };
+        let place = |object: &PrimPath| match object.parent() {
+            Some(parent) => to * place::up_to(self.stage, &parent, art),
+            None => to,
+        };
+        self.blended(&blend, art, &place, 0)
     }
 
     /// The outlines of all paths in `art`; `to`: without where it is.

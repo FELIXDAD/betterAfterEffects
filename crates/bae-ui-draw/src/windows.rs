@@ -177,6 +177,10 @@ impl DialogSide for Dialogs {
             && !crate::tool_options::is_missing(window, control.id)
     }
 
+    fn shows(&self, does: &Invocation) -> bool {
+        does.id != crate::tool_options::RUN
+    }
+
     fn has_choice(&self, window: &Window, control: &Part, choice: &str) -> bool {
         crate::brushes::has_choice(window.id, control.id, choice)
     }
@@ -192,6 +196,7 @@ impl DialogSide for Dialogs {
         crate::effects::opens(cx, window, values);
         crate::screens::opens(cx, window, values);
         crate::find::opens(cx, window, values);
+        crate::blends::opens(cx, window, values);
         crate::tool_options::opens(cx, window, values);
     }
 
@@ -288,6 +293,9 @@ impl DialogSide for Dialogs {
         if command == crate::effects::COMMAND {
             return crate::effects::runs(cx, window.id, &values, &selection);
         }
+        if window.id == crate::blends::OPTIONS {
+            return crate::blends::runs(cx, window.id, &values, &selection);
+        }
         if let Some(mut does) = crate::tidy::runs(cx, command, &values) {
             if does.params.get("drawing").is_none() {
                 does.params["objects"] = json!(selection);
@@ -323,6 +331,7 @@ impl DialogSide for Dialogs {
         }
         crate::tidy::ran(cx, does);
         crate::effects::ran(cx, does);
+        crate::blends::ran(cx, does);
         crate::find::ran(cx, does);
         if does.id == "art.create" {
             let state = state::of(cx.resources);

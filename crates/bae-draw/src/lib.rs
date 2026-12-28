@@ -12,6 +12,7 @@
 //! Users see "document"; in code that word is the open project.
 
 pub mod arrow;
+pub mod blend;
 pub mod brush;
 pub mod commands;
 pub mod effects;

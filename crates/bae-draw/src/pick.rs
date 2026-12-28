@@ -4,6 +4,7 @@ use bae_model::{PrimPath, PrimType, Stage, Value};
 use bae_vector::kurbo::{Affine, ParamCurveNearest as _, Point, Rect, Shape as _};
 use bae_vector::scene::DrawItem;
 
+use crate::blend::Blend;
 use crate::units::{Unit, Units};
 use crate::{place, query, shape};
 
@@ -46,9 +47,12 @@ fn inside(stage: &Stage, art: &PrimPath, at: Point, reach: f64) -> Option<PrimPa
     if is("visible", false) || is("locked", true) || is("guide", true) {
         return None;
     }
-    if view.is_a(&PrimType::ART_GROUP) && view.value("live:kind").is_none() {
+    if view.is_a(&PrimType::ART_GROUP) && !query::is_only_shown(&view) {
         let all = query::artwork(stage, art);
-        return all.iter().find_map(|a| inside(stage, a, at, reach));
+        let found = all.iter().find_map(|a| inside(stage, a, at, reach));
+        // (A step of a blend is no object of its own: it is the blend.)
+        let is_blend = Blend::of(&view).is_some();
+        return found.or_else(|| is_blend.then(|| art.clone()));
     }
     if !view.is_a(&PrimType::ART_PATH) {
         return Some(art.clone());
@@ -109,7 +113,7 @@ fn inside_frame(stage: &Stage, art: &PrimPath, frame: Rect, out: &mut Vec<PrimPa
     if is("visible", false) || is("locked", true) || is("guide", true) {
         return;
     }
-    if view.is_a(&PrimType::ART_GROUP) && view.value("live:kind").is_none() {
+    if view.is_a(&PrimType::ART_GROUP) && !query::is_only_shown(&view) {
         for inside in query::artwork(stage, art) {
             inside_frame(stage, &inside, frame, out);
         }

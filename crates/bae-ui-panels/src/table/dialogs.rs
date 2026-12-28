@@ -26,6 +26,12 @@ pub trait DialogSide: Send + Sync + 'static {
     /// selected goes in here.
     fn opens(&self, _: &PanelContext<'_>, _: &Window, _: &mut Values) {}
 
+    /// Whether what it would do can be seen before OK (of a window with Preview). It cannot when
+    /// it is nothing of the project.
+    fn shows(&self, _: &Invocation) -> bool {
+        true
+    }
+
     /// Whether anybody does something with this control: a dialog can work while some of it is
     /// still to be made.
     fn has(&self, _: &Window, _: &Part) -> bool {
@@ -273,7 +279,10 @@ impl DialogHost for TableDialogs {
             all.extend(ended.map(|id| (id.to_owned(), json!(true))));
             side.runs(cx, window, command, all)
         };
-        let can = command(cx, values, None).is_some();
+        let does = command(cx, values, None);
+        let can = does.is_some();
+        let shows = |does: &Invocation| window.preview && side.shows(does);
+        let can_show = does.as_ref().is_some_and(shows);
         let mut preview = state.preview;
         let mut ended = None;
         let id = Id::new(("bae-ui-panels.table", window.id));
@@ -289,7 +298,7 @@ impl DialogHost for TableDialogs {
             ended = draft.ended.filter(|_| can);
             ui.add_space(12.0);
             if window.preview {
-                ui.add_enabled_ui(can, |ui| {
+                ui.add_enabled_ui(can_show, |ui| {
                     widgets::checkbox(ui, &mut preview, tr("Preview"));
                 });
                 ui.add_space(8.0);
@@ -336,7 +345,7 @@ impl DialogHost for TableDialogs {
                 return;
             }
             (Outcome::None, does) => {
-                let wanted = does.filter(|_| preview && window.preview);
+                let wanted = does.filter(|does| preview && shows(does));
                 if open.shown != wanted {
                     if open.shown.is_some() {
                         cx.invoke(REVERT_PREVIEW);

@@ -92,6 +92,13 @@ pub const ITEMS: &[Item] = &[
     item("draw.compound_make", true),
     // Covers in part: `ai:menu/noCompoundPath`: not compared in a window yet
     item("draw.compound_release", true),
+    // (What of these is not as in Illustrator yet: `blends.rs`.)
+    item("draw.blend_make", true),
+    item("draw.blend_release", true),
+    item("draw.blend_expand", true),
+    item("draw.blend_spine", true),
+    item("draw.blend_reverse_spine", true),
+    item("draw.blend_reverse_order", true),
     // Covers in part: `ai:menu/selectall`: not compared in a window yet
     item("draw.select_all", false),
     // Covers in part: `ai:menu/deselectall`: not compared in a window yet
@@ -349,6 +356,9 @@ pub fn act(id: &str, cx: &mut PanelContext<'_>) -> bool {
             let texts = same::like_text(stage, &within, &selection, id, &family, size);
             let found = texts.unwrap_or_else(|| same::like(stage, &within, &selection, id));
             state.select(found);
+        }
+        _ if id.starts_with("draw.blend_") => {
+            crate::blends::act(id, stage, &mut state, &selection, &mut run);
         }
         _ if let Some(how) = aligns(id) => {
             let mut params = json!({"objects": selection, "how": how});

@@ -3012,6 +3012,71 @@ fn arrowheads_are_saved() {
     );
 }
 
+/// Illustrator's own data of a blend are not known yet: it is saved as a group of its steps, and that
+/// is said. The project keeps the blend.
+#[test]
+fn a_blend_is_saved_as_its_steps() {
+    let mut stage = Stage::new();
+    let me = AuthorId::new("user:me").unwrap();
+    let mut commands = CommandRegistry::with_builtins();
+    bae_draw::register_commands(&mut commands).unwrap();
+    let made = commands.execute(&mut stage, &me, "drawing.create", json!({"name": "New"}));
+    let made = made.unwrap().output;
+    let drawing = PrimPath::new(made["path"].as_str().unwrap()).unwrap();
+    let mut shown = Shown(stage, drawing);
+    let color = |rgb: [f64; 3]| json!({"type": "color", "value": [rgb[0], rgb[1], rgb[2], 1.0]});
+    let shape = |name: &str, shape: &str, x: f64, rgb: [f64; 3]| {
+        let set =
+            json!({"fill:kind": {"type": "enum", "value": "color"}, "fill:color": color(rgb)});
+        json!({"kind": "shape", "shape": shape, "name": name, "at": [x, 100], "size": [40, 40], "set": set})
+    };
+    let objects = json!([
+        shape("round", "ellipse", 100.0, [1.0, 0.0, 0.0]),
+        shape("square", "rectangle", 300.0, [0.0, 0.0, 1.0]),
+    ]);
+    let within = made["layer"].clone();
+    shown.run("art.create", json!({"within": within, "objects": objects}));
+    let art = json!([shown.named("round"), shown.named("square")]);
+    shown.run(
+        "blend.make",
+        json!({"objects": art, "spacing": "steps", "steps": 4, "prim": "mix"}),
+    );
+    let blend = shown.named("round").parent().unwrap();
+    shown.run("art.update", json!({"objects": [blend], "name": "Mix"}));
+    let saved = save_drawing_file(&shown.0, &shown.1, &NoSources, None).unwrap();
+    let lost: Vec<_> = saved
+        .lost
+        .iter()
+        .map(|l| (l.what, l.object.as_deref()))
+        .collect();
+    assert_eq!(lost, [(LostKind::Blend, Some("Mix"))]);
+    if let Some(folder) = std::env::var_os("BAE_AI_WRITE_OUT") {
+        std::fs::write(
+            std::path::Path::new(&folder).join("blend-1.ai"),
+            &saved.data,
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        query::artwork(&shown.0, &blend).len(),
+        2,
+        "the project keeps it"
+    );
+    let again = Shown::new(open_drawing(&saved.data).unwrap());
+    let group = again.named("round").parent().unwrap();
+    assert_eq!(again.value(&group, "live:kind"), None);
+    let inside = query::artwork(&again.0, &group);
+    assert_eq!(inside.len(), 6);
+    let blue: Vec<i64> = inside
+        .iter()
+        .map(|art| match again.value(art, "fill:color") {
+            Some(Value::Color([.., blue, _])) => (blue * 100.0).round() as i64,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(blue, [0, 20, 40, 60, 80, 100]);
+}
+
 /// Patterns: a new one in a turned object, another one later in its place.
 #[test]
 fn patterns_are_saved() {

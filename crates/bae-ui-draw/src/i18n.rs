@@ -11,6 +11,7 @@ type Words = &'static [(&'static str, &'static str)];
 const ALL: &[Words] = &[
     crate::ZH,
     crate::appearance::ZH,
+    crate::blends::ZH,
     crate::brushes::ZH,
     crate::canvas::guides::ZH,
     crate::gradient::ZH,

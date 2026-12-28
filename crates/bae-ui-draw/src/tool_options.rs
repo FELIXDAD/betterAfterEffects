@@ -33,6 +33,10 @@ impl ToolOptions {
         known.unwrap_or(usual)
     }
 
+    pub fn get(&self, window: &str, id: &str) -> Option<Json> {
+        self.0.get(window)?.get(id).cloned()
+    }
+
     pub fn set(&mut self, window: &str, id: &str, value: Json) {
         let all = self.0.entry(window.to_owned()).or_default();
         all.insert(id.to_owned(), value);

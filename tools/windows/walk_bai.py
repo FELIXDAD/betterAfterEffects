@@ -488,6 +488,33 @@ def alone(w):
     w.step("panel_attributes", w.open_panel("Attributes") and w.rect("Overprint Fill"), "Window > Attributes")
 
 
+def blends(w):
+    """Two shapes and what is between them; nothing of it stays."""
+
+    def there():
+        return len(re.findall(r"live:kind: blend", w.tree("/drawings")))
+
+    w.drag("M", (0.04, 0.04), (0.08, 0.10))
+    w.drag("L", (0.20, 0.04), (0.24, 0.10))
+    press("W")
+    w.settle(0.8)
+    for at in ((0.06, 0.07), (0.22, 0.07)):
+        w.hand.click(w.canvas(*at))
+        w.settle(1.5)
+    w.step("blend", there() == 1, f"W and a click on each of two shapes: {there()} blend")
+    paths = w.count("ArtPath")
+    if w.menu("Object", "Blend", "Expand"):
+        w.settle(2)
+    more = w.count("ArtPath") - paths
+    w.step("blend_expanded", there() == 0 and more > 3, f"Object > Blend > Expand: {more} paths more")
+    for _ in range(4):
+        press("Ctrl+Z")
+        w.settle(0.5)
+    press("V")
+    w.settle()
+    w.step("blend_gone", w.count("ArtPath") == paths - 2, "Ctrl+Z, four times: none of it is there")
+
+
 def finds(w):
     """Edit > Find And Replace, on the one text there is."""
     asked = w.menu("Edit", "Find And Replace...")
@@ -592,6 +619,7 @@ def walk(w, saved, project):
     tools(w)
     newer(w)
     alone(w)
+    blends(w)
 
     # Kept: as a project, and as an .ai file from the menu.
     press("Ctrl+S")

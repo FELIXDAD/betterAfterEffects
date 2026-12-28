@@ -5,12 +5,14 @@ mod align;
 mod arrows;
 mod art;
 mod artboard;
+mod blend;
 mod brush;
 mod builder;
 mod by_hand;
 mod colors;
 mod cut;
 mod drawing;
+mod drawn;
 mod effect;
 mod expand;
 mod find;
@@ -48,6 +50,7 @@ use bae_model::making::{child, create, ensure_folder, fail, outermost, set};
 pub use align::AlignHow;
 pub use art::{ArtChanges, NewArt, NewKind, NewMask, TransformArtParams};
 pub use artboard::{ArtboardLayout, NewArtboard};
+pub use blend::{BlendOptions, BlendOrientation, BlendSpacing, expand_blend};
 pub use brush::{BrushOutput, BrushesOutput, Heading, NewBrush};
 pub use builder::faces;
 pub use by_hand::{knifed, loose};
@@ -125,6 +128,13 @@ pub fn register_commands(to: &mut CommandRegistry) -> Result<(), CommandError> {
     // Covers in part: `ai:menu/OffsetPath v23`: not of open paths as Illustrator, not compared with it yet
     to.register(pathfinder::OffsetPath)?;
     to.register(pathfinder::Pathfinder)?;
+    // Covers in part: `ai:menu/Path Blend Make`: outlines of unlike shapes are not compared yet
+    to.register(blend::MakeBlend)?;
+    to.register(blend::SetBlend)?;
+    to.register(blend::ReleaseBlend)?;
+    to.register(blend::ExpandBlend)?;
+    to.register(blend::ReplaceSpine)?;
+    to.register(blend::ReverseBlend)?;
     to.register(builder::BuildShape)?;
     // Covers in part: `ai:menu/sendToFront`, `ai:menu/sendForward`: the command only, no menu item
     // Covers in part: `ai:menu/sendBackward`, `ai:menu/sendToBack`: the command only, no menu item

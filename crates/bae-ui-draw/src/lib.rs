@@ -6,6 +6,7 @@
 
 mod appearance;
 mod artboards;
+mod blends;
 mod brushes;
 mod canvas;
 mod clip;

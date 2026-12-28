@@ -75,8 +75,7 @@ pub(crate) fn free(stage: &Stage, objects: &[PrimPath]) -> Vec<PrimPath> {
         if view.value("locked") == Some(&Value::Bool(true)) {
             continue;
         }
-        let live = view.value("live:kind").and_then(Value::as_str);
-        if live.is_none_or(|kind| kind == "none") {
+        if !query::is_only_shown(&view) {
             open.extend(query::artwork(stage, &art).into_iter().rev());
         }
         out.push(art);

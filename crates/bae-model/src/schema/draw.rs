@@ -235,6 +235,19 @@ pub(super) const ART_GROUP: PrimSchema = PrimSchema {
         boolean("dissolved", false).doc(
             "It was ungrouped: what somebody else put into it at the same time is beside it, not in it.",
         ),
+        choice(
+            "blend:spacing",
+            "none",
+            &["none", "smooth", "steps", "distance"],
+        )
+        .doc(
+            "Of a blend: how many steps are between what is in it. `none`: it is of an .ai file, and \
+             in it is only what it looks like.",
+        ),
+        int("blend:steps", 8),
+        float("blend:distance", 4.0).at_least(0.1).doc("Points."),
+        choice("blend:orientation", "page", &["page", "path"])
+            .doc("`path`: each step is turned as the line is that they lie on."),
     ],
 };
 
@@ -265,6 +278,7 @@ pub(super) const ART_PATH: PrimSchema = PrimSchema {
         float("shape:pie_start", 0.0).doc("Degrees, of an ellipse that is a pie."),
         float("shape:pie_end", 0.0),
         boolean("guide", false),
+        boolean("spine", false).doc("The objects of the blend it is in lie on it."),
         choice(
             "combine",
             "add",

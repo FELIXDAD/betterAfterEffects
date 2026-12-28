@@ -55,6 +55,8 @@ pub enum Tool {
     Scale,
     Shear,
     Eyedropper,
+    // (What of it is not as in Illustrator yet: `blends.rs`.)
+    Blend,
     Artboard,
     Type,
     VerticalType,
@@ -118,6 +120,7 @@ impl Tool {
             "scale" => Tool::Scale,
             "shear" => Tool::Shear,
             "eyedropper" => Tool::Eyedropper,
+            "blend" => Tool::Blend,
             "artboard" => Tool::Artboard,
             "type" => Tool::Type,
             "vertical_type" => Tool::VerticalType,
@@ -135,7 +138,12 @@ pub fn keys(window: &Window) -> Vec<Binding> {
 /// A key was pressed.
 pub fn choose(cx: &mut PanelContext<'_>, id: &str) {
     match Tool::of(id) {
-        Some(tool) => state::of(cx.resources).lock().tool = tool,
+        Some(tool) => {
+            let state = state::of(cx.resources);
+            let mut state = state.lock();
+            // (Chosen once more it begins another blend.)
+            (state.tool, state.blending) = (tool, false);
+        }
         None => cx.notice(tr("Not done yet")),
     }
 }

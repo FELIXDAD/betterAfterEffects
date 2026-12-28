@@ -3151,3 +3151,128 @@ fn a_pattern_is_made_of_objects() {
     let none = json!({"drawing": drawing, "objects": []});
     assert!(me.tries("pattern.create", none).is_err());
 }
+
+/// What the blend draws, from the lowest up: where each of its steps is, and how red it is.
+fn blend_steps(me: &Person, drawing: &Json, blend: &Json) -> Vec<([i64; 4], i64)> {
+    use bae_vector::Brush;
+    use bae_vector::scene::DrawItem;
+    let path = p(blend);
+    let within = place::in_drawing(&me.stage, &path.parent().unwrap());
+    let painter =
+        bae_draw::scene::Painter::new(&me.stage, &p(drawing), &bae_draw::scene::NoSources);
+    let one = |item: &DrawItem| {
+        let DrawItem::Fill(fill) = item else {
+            panic!("{item:?}")
+        };
+        let Brush::Solid([red, ..]) = fill.brush else {
+            panic!("{:?}", fill.brush)
+        };
+        let is = bae_draw::scene::bounds(std::slice::from_ref(item)).unwrap();
+        let is = [is.x0, is.y0, is.x1, is.y1].map(|v| (v * 10.0).round() as i64);
+        (is, (f64::from(red) * 100.0).round() as i64)
+    };
+    painter.art(&path, within).iter().map(one).collect()
+}
+
+/// Between two objects are steps; they follow what is done to these, lie on a path that is given
+/// to them, and can become objects of their own.
+#[test]
+fn a_blend_goes_from_one_object_to_another() {
+    let mut me = Person::new("me");
+    let (drawing, layer, [a, b, c]) = abc(&mut me);
+    let fill = |red: f64| json!({"fill:kind": kind("color"), "fill:color": color(red)});
+    me.run("art.set_look", json!({"objects": [a], "set": fill(1.0)}));
+    me.run("art.set_look", json!({"objects": [b], "set": fill(0.0)}));
+    let made = me.run(
+        "blend.make",
+        json!({"objects": [a, b], "spacing": "steps", "steps": 3, "prim": "mix"}),
+    );
+    let blend = made["path"].clone();
+    let [a, b] = [0, 1].map(|i| made["objects"][i].clone());
+    assert_eq!(me.names(&p(&layer)), "?(a b) c");
+    let steps = blend_steps(&me, &drawing, &blend);
+    let across = [
+        ([1800, 900, 2200, 1100], 0),
+        ([1575, 900, 1925, 1100], 25),
+        ([1350, 900, 1650, 1100], 50),
+        ([1125, 900, 1375, 1100], 75),
+        ([900, 900, 1100, 1100], 100),
+    ];
+    assert_eq!(steps, across);
+    // What is done to one of them is done to the steps, as far as they are from it.
+    me.run(
+        "art.transform",
+        json!({"objects": [b], "move": [0.0, 40.0]}),
+    );
+    assert_eq!(
+        blend_steps(&me, &drawing, &blend)[2].0,
+        [1350, 1100, 1650, 1300]
+    );
+    me.undo();
+    // As far as they are from each other, or as many as there are colors.
+    let count = |me: &Person| blend_steps(me, &drawing, &blend).len() - 2;
+    me.run(
+        "blend.set",
+        json!({"objects": [blend], "spacing": "distance", "distance": 10}),
+    );
+    assert_eq!(count(&me), 9);
+    me.run(
+        "blend.set",
+        json!({"objects": [blend], "spacing": "smooth"}),
+    );
+    assert_eq!(count(&me), 254);
+    me.undo();
+    me.undo();
+    let wrong = json!({"objects": [blend], "steps": 1001});
+    assert!(me.tries("blend.set", wrong).is_err());
+    assert!(
+        me.tries("blend.set", json!({"objects": [c], "steps": 2}))
+            .is_err()
+    );
+
+    // The other way round on its line; the lowest on top.
+    let run = |me: &mut Person, id: &str| me.run(id, json!({"objects": [blend]}));
+    run(&mut me, "blend.reverse");
+    let steps = blend_steps(&me, &drawing, &blend);
+    assert_eq!((steps[0].0, steps[0].1), ([800, 900, 1200, 1100], 0));
+    assert_eq!((steps[4].0, steps[4].1), ([1900, 900, 2100, 1100], 100));
+    me.undo();
+    me.run("blend.reverse", json!({"objects": [blend], "order": true}));
+    let mut other: Vec<_> = blend_steps(&me, &drawing, &blend);
+    other.reverse();
+    assert_eq!(other, across);
+    assert_eq!(me.names(&p(&blend)), "b a");
+    me.undo();
+
+    // On a path: the first where it begins, the last where it ends, turned with it.
+    let line = open_path("line", &[&[0.0, 0.0], &[0.0, 300.0]]);
+    let line = me.run("art.create", json!({"within": layer, "objects": [line]}));
+    me.run(
+        "blend.replace_spine",
+        json!({"objects": [line["paths"][0], blend]}),
+    );
+    assert_eq!(me.names(&p(&layer)), "?(a b line) c");
+    let steps = blend_steps(&me, &drawing, &blend);
+    assert_eq!(steps[0].0, [-200, -100, 200, 100]);
+    assert_eq!(steps[1].0, [-175, 650, 175, 850]);
+    assert_eq!(steps[4].0, [-100, 2900, 100, 3100]);
+    me.run(
+        "blend.set",
+        json!({"objects": [blend], "orientation": "path"}),
+    );
+    let turned = blend_steps(&me, &drawing, &blend);
+    assert_eq!(turned[0].0, [-100, -200, 100, 200]);
+
+    // Objects of their own look as the steps did.
+    run(&mut me, "blend.expand");
+    assert_eq!(me.names(&p(&layer)), "?(a ? ? ? b) c");
+    assert_eq!(me.value(&blend, "live:kind"), None);
+    assert_eq!(blend_steps(&me, &drawing, &blend), turned);
+    me.undo();
+    // And without the steps there is what it was made of, where it is.
+    run(&mut me, "blend.release");
+    assert_eq!(me.names(&p(&layer)), "a b line c");
+    assert_eq!(me.seen(&drawing)["a"], [-1000, 29000, 1000, 31000]);
+    assert!(me.tries("blend.make", json!({"objects": [a]})).is_err());
+    assert!(me.tries("blend.release", json!({"objects": [b]})).is_err());
+}

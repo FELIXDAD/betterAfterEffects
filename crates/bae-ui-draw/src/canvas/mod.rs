@@ -522,6 +522,9 @@ impl Canvas {
             Tool::Eyedropper if free => {
                 eyedropper::pointer(ui, cx, response, screen, units, state);
             }
+            Tool::Blend if free => {
+                crate::blends::pointer(ui, cx, response, screen, units, state);
+            }
             Tool::Artboard if free || self.boards.is_busy() => {
                 (self.boards).pointer(ui, cx, response, screen, state);
             }

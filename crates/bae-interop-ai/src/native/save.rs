@@ -77,8 +77,42 @@ pub enum LostKind {
     /// It has no effect any more: only paths can be written with one. Or what it draws could not
     /// be made.
     Effect,
+    /// A blend: all its steps are there, as objects of their own.
+    Blend,
     /// Artboards, units, bleed or resolution are as they were.
     Document,
+}
+
+/// `drawing` in a copy of `stage` where the blends BAI makes are groups of their steps, and which
+/// these were. `None`: it has none.
+pub(crate) fn without_blends(stage: &Stage, drawing: &PrimPath) -> Option<(Stage, Vec<Lost>)> {
+    let mut found = Vec::new();
+    let mut open = vec![drawing.clone()];
+    while let Some(path) = open.pop() {
+        let view = stage.prim(&path);
+        if view.is_some_and(|v| bae_draw::blend::Blend::of(&v).is_some()) {
+            found.push(path.clone());
+        }
+        open.extend(stage.children(&path));
+    }
+    if found.is_empty() {
+        return None;
+    }
+    let lost = found.iter().map(|path| Lost {
+        what: LostKind::Blend,
+        object: (stage.prim(path)).and_then(|v| name(&v).map(str::to_owned)),
+    });
+    let lost = lost.collect();
+    let mut copy = stage.reading_copy();
+    let author = AuthorId::new("user:file").ok()?;
+    // (Those in others first: of what these make they are a part.)
+    found.sort_by_key(|path| std::cmp::Reverse(path.as_str().len()));
+    let expand = |tx: &mut bae_model::Transaction<'_>| {
+        let mut all = found.iter();
+        all.try_for_each(|path| bae_draw::commands::expand_blend(tx, path))
+    };
+    copy.preview(&author, &|_| true, expand).ok()?;
+    Some((copy, lost))
 }
 
 /// `drawing` with what was not changed since it was opened from `data`, Illustrator's own,

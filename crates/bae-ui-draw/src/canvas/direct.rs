@@ -1205,8 +1205,7 @@ fn toggle(was: &mut BTreeSet<At>, new: &BTreeSet<At>) {
 /// The paths, texts and pictures in `art`, or it itself.
 fn leaves(stage: &Stage, art: &PrimPath) -> Vec<PrimPath> {
     let group = stage.prim(art).is_some_and(|v| {
-        let plain = v.value("live:kind").is_none();
-        plain && (v.is_a(&PrimType::ART_GROUP) || v.is_a(&PrimType::ART_LAYER))
+        !query::is_only_shown(&v) && (v.is_a(&PrimType::ART_GROUP) || v.is_a(&PrimType::ART_LAYER))
     });
     match group {
         true => {

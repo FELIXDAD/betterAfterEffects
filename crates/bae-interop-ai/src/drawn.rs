@@ -6,13 +6,12 @@ use std::sync::{Arc, Weak};
 use std::time::SystemTime;
 
 use bae_draw::effects::Soft;
-use bae_draw::letters::laid_out;
+use bae_draw::letters::drawn;
 use bae_draw::scene::{Along, Sources};
 use bae_model::{PrimPath, Stage, TextDocument};
-use bae_text::{FontSystem, char_outlines};
-use bae_vector::kurbo::Affine;
-use bae_vector::scene::{DrawItem, FillDraw, StrokeDraw};
-use bae_vector::{Brush, FillRule, Picture, StrokeStyle};
+use bae_text::FontSystem;
+use bae_vector::Picture;
+use bae_vector::scene::DrawItem;
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
 
@@ -155,7 +154,7 @@ impl Drawn {
     /// `text` about where its first line begins.
     pub fn text(&self, text: &TextDocument, along: Option<&Along>) -> Vec<DrawItem> {
         let mut fonts = self.fonts.lock();
-        letters(fonts.get_or_insert_with(FontSystem::new), text, along)
+        drawn(fonts.get_or_insert_with(FontSystem::new), text, along)
     }
 
     /// The picture of an effect ([`Sources::soft`]).
@@ -168,45 +167,6 @@ impl Drawn {
         let written = std::fs::metadata(file).and_then(|m| m.modified()).ok();
         self.pictures.lock().get(file, written, read)
     }
-}
-
-/// The outlines of its letters, in their colors.
-fn letters(fonts: &mut FontSystem, text: &TextDocument, along: Option<&Along>) -> Vec<DrawItem> {
-    let layout = laid_out(fonts, text, along);
-    let mut out = Vec::new();
-    for letter in char_outlines(&layout) {
-        let paint = letter.paint;
-        let fill = paint.fill.map(|color| {
-            DrawItem::Fill(FillDraw {
-                path: letter.path.clone(),
-                transform: Affine::IDENTITY,
-                rule: FillRule::NonZero,
-                brush: Brush::Solid(color),
-                opacity: 1.0,
-            })
-        });
-        let stroke = paint.stroke.map(|s| {
-            DrawItem::Stroke(StrokeDraw {
-                path: letter.path.clone(),
-                transform: Affine::IDENTITY,
-                style: StrokeStyle {
-                    width: s.width,
-                    join: s.join,
-                    miter_limit: s.miter_limit,
-                    ..StrokeStyle::default()
-                },
-                brush: Brush::Solid(s.color),
-                opacity: 1.0,
-                outline: None,
-            })
-        });
-        let from = out.len();
-        out.extend(fill.into_iter().chain(stroke));
-        if !paint.stroke_over_fill {
-            out[from..].reverse();
-        }
-    }
-    out
 }
 
 /// `None`: it cannot be read.

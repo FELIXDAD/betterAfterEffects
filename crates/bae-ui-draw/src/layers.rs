@@ -118,9 +118,8 @@ fn takes(stage: &Stage, path: &PrimPath) -> bool {
     let Some(view) = stage.prim(path) else {
         return false;
     };
-    let live = view.value("live:kind").and_then(Value::as_str);
     view.is_a(&PrimType::ART_LAYER)
-        || view.is_a(&PrimType::ART_GROUP) && live.is_none_or(|k| k == "none")
+        || view.is_a(&PrimType::ART_GROUP) && !query::is_only_shown(&view)
 }
 
 /// Whether it can be seen and changed: neither it nor what it is in is hidden or locked.
@@ -733,15 +732,12 @@ fn lacks(view: &bae_model::PrimView<'_>) -> Option<String> {
     if patterns.any(|item| view.value(&of(item, "pattern")).is_none()) {
         not_drawn.push("patterns");
     }
-    if is("text:kind", "path") {
-        not_drawn.push("type on a path");
-    }
     let only_shown = match view.value("live:kind").and_then(Value::as_str) {
+        _ if !query::is_only_shown(view) => None,
         Some("blend") => Some("blends"),
         Some("envelope") => Some("envelopes"),
         Some("live_paint") => Some("live paint groups"),
-        Some("none") | None => None,
-        Some(_) => Some("effects, brushes, styles"),
+        _ => Some("effects, brushes, styles"),
     };
     let list = |all: Vec<&'static str>| all.into_iter().map(tr).collect::<Vec<_>>().join(tr(", "));
     match (not_drawn.is_empty(), only_shown) {
@@ -829,7 +825,6 @@ pub const ZH: &[(&str, &str)] = &[
     ("Not supported yet: {list}", "还不支持：{list}"),
     ("Shown, not editable yet: {list}", "能看，还不能改：{list}"),
     ("patterns", "图案"),
-    ("type on a path", "路径文字"),
     ("blends", "混合"),
     ("envelopes", "封套"),
     ("live paint groups", "实时上色"),

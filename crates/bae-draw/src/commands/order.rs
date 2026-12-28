@@ -479,7 +479,7 @@ fn is_plain_group(stage: &Stage, path: &PrimPath) -> bool {
 
 /// Takes the objects out of `group`; `all`: those of groups in it, too. Returns how many more there
 /// are now where it is.
-fn ungroup(
+pub(super) fn ungroup(
     tx: &mut Transaction<'_>,
     group: &PrimPath,
     all: bool,

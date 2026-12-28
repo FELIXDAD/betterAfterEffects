@@ -1,13 +1,19 @@
 //! How the letters of a drawing's text are laid out: at a point, in a box, in a shape or along a
 //! line.
 
-use bae_model::TextDocument;
+use std::sync::Arc;
+
+use bae_model::{PrimPath, Stage, TextDocument};
 use bae_text::animator::CharacterStyle;
 use bae_text::path::Measured;
-use bae_text::{FontSystem, TextChar, TextLayout, layout_in_shape, layout_text};
+use bae_text::{
+    FontSystem, TextChar, TextLayout, ask_fonts, char_outlines, layout_in_shape, layout_text,
+};
 use bae_vector::kurbo::{Affine, Point, Vec2};
+use bae_vector::scene::{DrawItem, FillDraw, StrokeDraw};
+use bae_vector::{Brush, FillRule, Picture, StrokeStyle};
 
-use crate::scene::Along;
+use crate::scene::{Along, Sources};
 
 /// The line a text runs along, measured as the letters see it.
 ///
@@ -262,4 +268,68 @@ pub fn laid_out(fonts: &mut FontSystem, text: &TextDocument, along: Option<&Alon
         style.transform = place * style.transform;
     }
     on.layout
+}
+
+/// The outlines of its letters, in their colors.
+pub fn drawn(fonts: &mut FontSystem, text: &TextDocument, along: Option<&Along>) -> Vec<DrawItem> {
+    let layout = laid_out(fonts, text, along);
+    let mut out = Vec::new();
+    for letter in char_outlines(&layout) {
+        let paint = letter.paint;
+        let fill = paint.fill.map(|color| {
+            DrawItem::Fill(FillDraw {
+                path: letter.path.clone(),
+                transform: Affine::IDENTITY,
+                rule: FillRule::NonZero,
+                brush: Brush::Solid(color),
+                opacity: 1.0,
+            })
+        });
+        let stroke = paint.stroke.map(|s| {
+            DrawItem::Stroke(StrokeDraw {
+                path: letter.path.clone(),
+                transform: Affine::IDENTITY,
+                style: StrokeStyle {
+                    width: s.width,
+                    join: s.join,
+                    miter_limit: s.miter_limit,
+                    ..StrokeStyle::default()
+                },
+                brush: Brush::Solid(s.color),
+                opacity: 1.0,
+                outline: None,
+            })
+        });
+        let from = out.len();
+        out.extend(fill.into_iter().chain(stroke));
+        if !paint.stroke_over_fill {
+            out[from..].reverse();
+        }
+    }
+    out
+}
+
+/// The fonts that are installed: for commands, which nobody gives any. Pictures are not drawn.
+pub struct Installed;
+
+impl Sources for Installed {
+    fn text(
+        &self,
+        _: &PrimPath,
+        text: &TextDocument,
+        along: Option<&Along>,
+    ) -> Option<Vec<DrawItem>> {
+        ask_fonts(|fonts| {
+            let all = drawn(fonts, text, along);
+            (!all.is_empty()).then_some(all)
+        })
+    }
+
+    fn picture(&self, _: &Stage, _: &PrimPath) -> Option<Arc<Picture>> {
+        None
+    }
+
+    fn ink(&self, _: &PrimPath, _: [f64; 4]) -> Option<[f64; 3]> {
+        None
+    }
 }
