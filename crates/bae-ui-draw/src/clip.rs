@@ -18,8 +18,12 @@ pub const PASTE: &str = "edit.paste";
 const FRONT: &str = "draw.paste_front";
 const BACK: &str = "draw.paste_back";
 const IN_PLACE: &str = "draw.paste_in_place";
+// Covers in part: `ai:menu/pasteInAllArtboard`: not compared in a window yet
+const ALL_BOARDS: &str = "draw.paste_all_artboards";
+// Covers in part: `ai:menu/pasteWithoutFormatting`: objects are pasted as they are, not while a text is typed
+const PLAIN: &str = "draw.paste_plain";
 
-pub const ACTIONS: &[&str] = &[CUT, COPY, PASTE, FRONT, BACK, IN_PLACE];
+pub const ACTIONS: &[&str] = &[CUT, COPY, PASTE, FRONT, BACK, IN_PLACE, ALL_BOARDS, PLAIN];
 
 /// What was copied, topmost first, and what it covered.
 #[derive(Clone, Debug, Default)]
@@ -71,9 +75,12 @@ fn paste(id: &str, cx: &mut PanelContext<'_>, state: &mut DrawState, selection: 
         return;
     };
     let mut params = json!({"within": layer, "art": *art});
+    if id == ALL_BOARDS {
+        return on_all(cx, state, &drawing, &params, art.len());
+    }
     match id {
         // In the middle of what is seen.
-        PASTE => {
+        PASTE | PLAIN => {
             let look = state.looks.get(&drawing).map(|l| l.middle);
             if let (Some([x, y]), Some(area)) = (look, area) {
                 let from = area.center();
@@ -109,6 +116,34 @@ fn paste(id: &str, cx: &mut PanelContext<'_>, state: &mut DrawState, selection: 
     params["prims"] = json!(names);
     state.select_after(cx.stage, names);
     cx.invoke_with("art.paste", params);
+}
+
+/// Onto each artboard, where it was on the one in use.
+fn on_all(
+    cx: &mut PanelContext<'_>,
+    state: &mut DrawState,
+    drawing: &PrimPath,
+    params: &serde_json::Value,
+    count: usize,
+) {
+    let stage = cx.stage;
+    let info = |board: &PrimPath| bae_draw::query::artboard_info(stage, board);
+    let Some(from) = state.board(stage).as_ref().and_then(info) else {
+        return;
+    };
+    let boards = bae_draw::query::artboards(stage, drawing).into_iter();
+    let mut names = Vec::new();
+    let mut all = Vec::new();
+    for board in boards.filter_map(|board| info(&board)) {
+        let own: Vec<String> = (0..count).map(|_| new_name("art")).collect();
+        let mut params = params.clone();
+        params["move"] = json!([0, 1].map(|i| board.origin[i] - from.origin[i]));
+        params["prims"] = json!(own);
+        names.extend(own);
+        all.push(("art.paste", params));
+    }
+    state.select_after(stage, names);
+    crate::edits::as_one(cx, all);
 }
 
 #[cfg(test)]
@@ -189,5 +224,27 @@ mod tests {
         act(&mut desk, IN_PLACE);
         assert_eq!(names(&desk), "A B A B C");
         assert_eq!(left(&desk, &now(&desk)[0]), [100.0, 100.0]);
+        // On each artboard it is where it is on the one in use.
+        let drawing = desk.drawing.clone();
+        let one = query::artboards(&desk.stage, &drawing).remove(0);
+        let from = query::artboard_info(&desk.stage, &one).unwrap().origin;
+        let new = json!({"drawing": drawing, "name": "Two", "size": [400, 300],
+            "origin": [from[0] + 2000.0, from[1] + 30.0]});
+        desk.go(|cx| cx.invoke_with("artboard.create", new));
+        desk.state.lock().choose_board(one);
+        act(&mut desk, ALL_BOARDS);
+        let new = now(&desk);
+        assert_eq!(new.len(), 4);
+        let mut all: Vec<[f64; 2]> = new.iter().map(|p| left(&desk, p)).collect();
+        all.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        let wanted = [
+            [100.0, 100.0],
+            [200.0, 100.0],
+            [2100.0, 130.0],
+            [2200.0, 130.0],
+        ];
+        assert_eq!(all, wanted);
+        desk.undo();
+        assert_eq!(names(&desk), "A B A B C", "one step");
     }
 }

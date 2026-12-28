@@ -21,6 +21,15 @@ pub struct EditColorsParams {
     /// as there was of the swatch.
     #[serde(default)]
     pub swatches: Vec<(PrimPath, Tone)>,
+    /// Those of fills, and of strokes.
+    #[serde(default = "yes")]
+    pub fill: bool,
+    #[serde(default = "yes")]
+    pub stroke: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl Command for EditColors {
@@ -47,6 +56,10 @@ impl Command for EditColors {
             let view = tx.stage().require_prim(&art)?;
             let mut to: Vec<(String, Option<Value>)> = Vec::new();
             for item in items(&view) {
+                let is_stroke = item.starts_with("stroke");
+                if !(if is_stroke { p.stroke } else { p.fill }) {
+                    continue;
+                }
                 recolored(&view, &item, &colors, &swatches, &mut to);
             }
             if let Some(Value::TextDocument(text)) = view.value("text:source") {
@@ -62,8 +75,12 @@ impl Command for EditColors {
                 };
                 let runs = text.runs.iter_mut().map(|run| &mut run.style);
                 for style in std::iter::once(&mut text.style).chain(runs) {
-                    change(&mut style.fill_color);
-                    style.stroke_color.iter_mut().for_each(&mut change);
+                    if p.fill {
+                        change(&mut style.fill_color);
+                    }
+                    if p.stroke {
+                        style.stroke_color.iter_mut().for_each(&mut change);
+                    }
                 }
                 if other {
                     to.push(("text:source".into(), Some(Value::TextDocument(text))));

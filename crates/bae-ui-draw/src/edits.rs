@@ -322,7 +322,7 @@ fn other_layers(stage: &Stage, layers: &[PrimPath], chosen: &[PrimPath]) -> Vec<
 }
 
 /// Runs `all` as one step.
-fn as_one(cx: &mut PanelContext<'_>, all: Vec<(&str, Json)>) {
+pub fn as_one(cx: &mut PanelContext<'_>, all: Vec<(&str, Json)>) {
     let group = UndoGroup::new();
     let several = all.len() > 1;
     for (command, mut params) in all {

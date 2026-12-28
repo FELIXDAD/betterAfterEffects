@@ -203,7 +203,7 @@ dialog ai.overprint_black "Overprint Black" "叠印黑色" runs=art.overprint_bl
     check cmy "Include Blacks with CMY" "包括黑色和 CMY"
     check spot "Include Spot Blacks" "包括黑色专色"
 
-dialog ai.color_balance "Adjust Colors" "调整颜色" runs=art.color_balance preview
+dialog ai.color_balance "Adjust Colors" "调整颜色" runs=art.edit_colors preview
   choice mode "Color Mode:" "颜色模式："
     - cmyk "CMYK" "CMYK"
     - rgb "RGB" "RGB"
@@ -219,8 +219,8 @@ dialog ai.color_balance "Adjust Colors" "调整颜色" runs=art.color_balance pr
       check stroke "Stroke" "描边" is=on
       check convert "Convert" "转换"
 
-dialog ai.saturate "Saturate" "饱和度" runs=art.saturate preview
-  number intensity "Intensity:" "强度：" -100..100 in=percent slider
+dialog ai.saturate "Saturate" "饱和度" runs=art.edit_colors preview
+  number intensity "Intensity:" "强度：" -100..100 in=percent slider is=10
 
 dialog ai.new_swatch "New Swatch" "新建色板" runs=swatch.create
   text name "Swatch Name:" "色板名称："

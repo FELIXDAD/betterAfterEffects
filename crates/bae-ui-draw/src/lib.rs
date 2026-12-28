@@ -4,6 +4,7 @@
 //! Panels register themselves as `PanelKind` under the ids the layout below uses, menu items and
 //! shortcuts as in `docs/spec/ui-shell.md`. Those that are still to come are placeholders.
 
+mod adjust;
 mod appearance;
 mod artboards;
 mod blends;

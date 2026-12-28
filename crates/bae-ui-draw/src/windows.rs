@@ -150,6 +150,7 @@ const LATER: &[(&str, &str)] = &[
     ("ai.expand", "fill"),
     ("ai.expand", "gradient"),
     ("ai.expand", "steps"),
+    ("ai.color_balance", "convert"),
 ];
 
 const TRANSFORMS: &[&str] = &[
@@ -196,6 +197,7 @@ impl DialogSide for Dialogs {
 
     fn has_choice(&self, window: &Window, control: &Part, choice: &str) -> bool {
         crate::brushes::has_choice(window.id, control.id, choice)
+            && crate::adjust::has_choice(window.id, control.id, choice)
     }
 
     fn opens(&self, cx: &PanelContext<'_>, window: &Window, values: &mut Values) {
@@ -212,6 +214,7 @@ impl DialogSide for Dialogs {
         crate::blends::opens(cx, window, values);
         crate::repeats::opens(cx, window, values);
         crate::envelopes::opens(cx, window, values);
+        crate::adjust::opens(cx, window, values);
         crate::tool_options::opens(cx, window, values);
     }
 
@@ -307,6 +310,9 @@ impl DialogSide for Dialogs {
         drop(state);
         if command == crate::effects::COMMAND {
             return crate::effects::runs(cx, window.id, &values, &selection);
+        }
+        if ["ai.color_balance", "ai.saturate"].contains(&window.id) {
+            return crate::adjust::runs(cx, window.id, &values, &selection);
         }
         if window.id == crate::blends::OPTIONS {
             return crate::blends::runs(cx, window.id, &values, &selection);
