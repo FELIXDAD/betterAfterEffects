@@ -88,6 +88,14 @@ pub const ITEMS: &[Item] = &[
     item("draw.outline_stroke", true),
     // Covers in part: `ai:menu/expandStyle`: shadows, glows, feathers and blurs stay effects, not of brushes, not compared in a window yet
     item("draw.expand_look", true),
+    // Covers in part: `ai:menu/Convert to Shape`: not of rounded rectangles, stars and pies, not compared in a window yet
+    item("draw.to_shape", true),
+    // Covers in part: `ai:menu/Expand Shape`: not compared in a window yet
+    item("draw.expand_shape", true),
+    // Covers in part: `ai:menu/AI Reset Bounding Box`: not of texts, pictures and symbols, not compared in a window yet
+    item("draw.reset_box", true),
+    // Covers in part: `ai:menu/TrimMark v25`: how long and thick the marks are is not measured yet
+    item("draw.trim_marks", true),
     // Covers in part: `ai:menu/compoundPath`: not compared in a window yet
     item("draw.compound_make", true),
     // Covers in part: `ai:menu/noCompoundPath`: not compared in a window yet
@@ -353,6 +361,10 @@ pub fn act(id: &str, cx: &mut PanelContext<'_>) -> bool {
             state.select_new_after(stage);
             run("art.expand_appearance", json!({"objects": selection}));
         }
+        "draw.to_shape" => run("art.to_shape", json!({"objects": selection})),
+        "draw.expand_shape" => run("art.expand_shape", json!({"objects": selection})),
+        "draw.reset_box" => run("art.reset_box", json!({"objects": selection})),
+        "draw.trim_marks" => run("art.trim_marks", json!({"objects": selection})),
         "draw.compound_make" => run("art.make_compound", json!({"objects": selection})),
         "draw.compound_release" => {
             state.select_new_after(stage);

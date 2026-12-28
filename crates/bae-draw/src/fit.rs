@@ -52,6 +52,17 @@ pub fn along(points: &[Point], error: f64, closed: bool) -> Contour {
     anchors(&line, &pieces, closed)
 }
 
+/// Curves along `points`, which have no corner, nowhere farther from them than `error`. `begin`: the
+/// way it begins; `end`: the way back from its end.
+pub(crate) fn run(points: &[Point], begin: Vec2, end: Vec2, error: f64) -> Vec<CubicBez> {
+    if points.len() < 2 {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    fit(points, begin, end, error, 0, &mut out);
+    out.into_iter().map(|(piece, _)| piece).collect()
+}
+
 /// The numbers of the points where it turns sharply, with both ends.
 fn corners(line: &[Point], reach: f64) -> Vec<usize> {
     let count = line.len();

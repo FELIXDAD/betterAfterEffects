@@ -31,7 +31,7 @@ pub(super) fn paths_of(stage: &Stage, objects: &[PrimPath]) -> Result<Vec<PrimPa
     Ok(in_order(stage, out))
 }
 
-fn contours(stage: &Stage, path: &PrimPath) -> Result<Vec<Contour>, CommandError> {
+pub(super) fn contours(stage: &Stage, path: &PrimPath) -> Result<Vec<Contour>, CommandError> {
     let view = stage.require_prim(path)?;
     Ok(shape::outline(&view).unwrap_or_default().contours)
 }

@@ -140,6 +140,18 @@ fn transform(window: &str, v: &Map<String, Json>) -> Option<Json> {
     Some(out)
 }
 
+/// What nobody does anything with yet, of dialogs that are not worked on by a module of their own.
+// Covers in part: `ai:menu/simplify menu item`: opens the dialog and not the bar on the canvas; which anchors stay is not as in Illustrator, only about how many
+// Covers in part: `ai:menu/smooth menu item`: opens a dialog and not the bar on the canvas, not compared with Illustrator yet
+// Covers in part: `ai:menu/Expand3`: gradients stay gradients
+const LATER: &[(&str, &str)] = &[
+    ("ai.simplify", "original"),
+    ("ai.simplify", "keep"),
+    ("ai.expand", "fill"),
+    ("ai.expand", "gradient"),
+    ("ai.expand", "steps"),
+];
+
 const TRANSFORMS: &[&str] = &[
     "art.move",
     "art.rotate",
@@ -175,6 +187,7 @@ impl DialogSide for Dialogs {
             && !crate::screens::is_missing(window.id, control.id)
             && !crate::find::is_missing(window.id, control.id)
             && !crate::tool_options::is_missing(window, control.id)
+            && !LATER.contains(&(window.id, control.id))
     }
 
     fn shows(&self, does: &Invocation) -> bool {
@@ -342,6 +355,9 @@ impl DialogSide for Dialogs {
         crate::blends::ran(cx, does);
         crate::envelopes::ran(cx, does);
         crate::find::ran(cx, does);
+        if does.id == "art.expand" {
+            state::of(cx.resources).lock().select_new_after(cx.stage);
+        }
         if does.id == "art.create" {
             let state = state::of(cx.resources);
             crate::canvas::shapes::select_new(cx, &mut state.lock(), &does.params);

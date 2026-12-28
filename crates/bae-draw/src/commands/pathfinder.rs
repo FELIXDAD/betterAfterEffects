@@ -270,7 +270,7 @@ impl Look {
 
     /// For an object with these attributes whose coordinates come to the drawing by `to`: its
     /// gradients stay where they were.
-    fn at(&self, to: Affine) -> BTreeMap<String, Value> {
+    pub(super) fn at(&self, to: Affine) -> BTreeMap<String, Value> {
         let by = to.inverse() * self.to;
         let point = |attr: &str| {
             ["start_point", "end_point"]

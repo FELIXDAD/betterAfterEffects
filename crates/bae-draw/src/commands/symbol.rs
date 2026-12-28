@@ -570,7 +570,10 @@ const OF_ALL: [&str; 7] = [
 
 /// Makes `instance` what it shows: a group, or the one object that is in the symbol. (Illustrator
 /// 30.4 forgets how much of the instance was seen through; here it stays.)
-fn broken(tx: &mut Transaction<'_>, instance: &PrimPath) -> Result<PrimPath, CommandError> {
+pub(super) fn broken(
+    tx: &mut Transaction<'_>,
+    instance: &PrimPath,
+) -> Result<PrimPath, CommandError> {
     let stage = tx.stage();
     let symbol = shown_by(stage, instance);
     let symbol = symbol.ok_or_else(|| fail(format!("{instance} is no instance of a symbol")))?;

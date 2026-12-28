@@ -3405,3 +3405,66 @@ fn an_envelope_bends_what_is_in_it() {
     let alone = json!({"objects": [a], "top": true});
     assert!(me.tries("envelope.make", alone).is_err());
 }
+
+/// Live shapes become paths and are found again; what is turned gets an upright box; blends and
+/// strokes become plain paths.
+#[test]
+fn objects_become_plain_ones_and_shapes_again() {
+    let mut me = Person::new("me");
+    let (drawing, _, [a, b, c]) = abc(&mut me);
+    let before = me.seen(&drawing);
+    let one = |me: &mut Person, id: &str, object: &Json| me.run(id, json!({"objects": [object]}));
+    one(&mut me, "art.expand_shape", &b);
+    assert_eq!(me.value(&b, "shape:kind"), Some(Value::Enum("none".into())));
+    assert!(me.value(&b, "path").is_some());
+    assert_eq!(me.seen(&drawing), before);
+    assert!(
+        me.tries("art.expand_shape", json!({"objects": [b]}))
+            .is_err()
+    );
+    one(&mut me, "art.to_shape", &b);
+    assert_eq!(me.value(&b, "shape:size"), Some(Value::Vec2([40.0, 20.0])));
+    assert_eq!(me.seen(&drawing), before);
+
+    // Turned by a quarter: the box is upright again, and it looks the same.
+    me.run("art.transform", json!({"objects": [b], "rotate": 30.0}));
+    let turned = me.seen(&drawing);
+    one(&mut me, "art.reset_box", &b);
+    assert_eq!(me.value(&b, "transform:rotation"), Some(Value::Float(0.0)));
+    assert_eq!(me.seen(&drawing), turned);
+    let group = me.run("art.group", json!({"objects": [a, c]}))["path"].clone();
+    me.run("art.transform", json!({"objects": [group], "rotate": 90.0}));
+    let turned = me.seen(&drawing);
+    one(&mut me, "art.reset_box", &group);
+    assert_eq!(
+        me.value(&group, "transform:rotation"),
+        Some(Value::Float(0.0))
+    );
+    assert_eq!(me.seen(&drawing), turned);
+    let made = one(&mut me, "art.trim_marks", &b);
+    let marks = query::artwork(&me.stage, &p(&made["paths"][0]));
+    assert_eq!(marks.len(), 8);
+
+    // All of it: a blend with strokes.
+    let mut me = Person::new("me");
+    let (_, _, [a, b, _]) = abc(&mut me);
+    let set = json!({"fill:kind": kind("none"), "stroke:kind": kind("color"), "stroke:width": number(2.0)});
+    me.run("art.set_look", json!({"objects": [a, b], "set": set}));
+    let blend = json!({"objects": [a, b], "spacing": "steps", "steps": 2});
+    let blend = me.run("blend.make", blend)["path"].clone();
+    let only = json!({"objects": [blend], "stroke": false});
+    me.run("art.expand", only);
+    let inside = query::artwork(&me.stage, &p(&blend));
+    assert_eq!(inside.len(), 4);
+    let stroked = |me: &Person| {
+        let all = query::artwork(&me.stage, &p(&blend)).into_iter();
+        all.filter(|o| {
+            let kind = me.value(&json!(o), "stroke:kind");
+            kind == Some(Value::Enum("color".into()))
+        })
+        .count()
+    };
+    assert_eq!(stroked(&me), 4);
+    one(&mut me, "art.expand", &blend);
+    assert_eq!(stroked(&me), 0);
+}

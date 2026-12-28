@@ -9,7 +9,7 @@ use bae_vector::kurbo::{Affine, BezPath};
 use serde::Deserialize;
 
 use super::art::{NewArt, NewKind, delete};
-use super::cut::{STROKE_ONLY, covered_by, replace};
+use super::cut::{OutlineStroke, OutlineStrokeParams, STROKE_ONLY, covered_by, replace};
 use super::effect::NewEffect;
 use super::order::in_order;
 use super::outlines::as_letters;
@@ -18,6 +18,7 @@ use super::paths::paths_of;
 use super::points::write;
 use super::*;
 use crate::effects::{self, Set, is_soft, reshaped};
+use crate::made::Made;
 use crate::scene::{NoSources, Painter, around};
 use crate::{look, place, query, shape};
 
@@ -47,6 +48,95 @@ impl Command for ExpandAppearance {
         }
         Ok(ArtOutput { paths })
     }
+}
+
+fn yes() -> bool {
+    true
+}
+
+pub struct ExpandArt;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct ExpandArtParams {
+    /// Artwork; of groups and layers all in them, too.
+    pub objects: Vec<PrimPath>,
+    /// Blends, repeats, envelopes, instances of symbols and texts become what is seen of them.
+    #[serde(default = "yes")]
+    pub object: bool,
+    /// Strokes become outlines.
+    #[serde(default = "yes")]
+    pub stroke: bool,
+}
+
+impl Command for ExpandArt {
+    type Params = ExpandArtParams;
+    type Output = ArtOutput;
+    const ID: &'static str = "art.expand";
+    const TITLE: &'static str = "Expand";
+    const DESCRIPTION: &'static str = "Make plain paths of artwork of a drawing: of blends, repeats and envelopes all that is seen, of symbols what they show, of texts their letters, of strokes their outlines. Returns what is there now.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<ArtOutput, CommandError> {
+        let objects = outermost(&p.objects);
+        objects
+            .iter()
+            .try_for_each(|o| require_art(tx.stage(), o))?;
+        let mut paths = Vec::new();
+        for object in in_order(tx.stage(), objects) {
+            paths.extend(all(tx, &object, &p)?);
+        }
+        Ok(ArtOutput { paths })
+    }
+}
+
+/// What is there instead of `art`, or itself.
+fn all(
+    tx: &mut Transaction<'_>,
+    art: &PrimPath,
+    p: &ExpandArtParams,
+) -> Result<Vec<PrimPath>, CommandError> {
+    let same = || Ok(vec![art.clone()]);
+    let view = tx.stage().require_prim(art)?;
+    let is = |t: &PrimType| view.is_a(t);
+    if view.value("locked") == Some(&Value::Bool(true)) || query::is_only_shown(&view) {
+        return same();
+    }
+    if is(&PrimType::ART_INSTANCE) && p.object {
+        let shown = super::symbol::broken(tx, art)?;
+        return all(tx, &shown, p);
+    }
+    if is(&PrimType::ART_TEXT) && p.object {
+        let Some(group) = as_letters(tx.stage(), art)? else {
+            return same();
+        };
+        let new = replace(tx, art, vec![group])?;
+        return match (p.stroke, new.as_slice()) {
+            (true, [group]) => all(tx, group, p),
+            _ => Ok(new),
+        };
+    }
+    if is(&PrimType::ART_GROUP) || is(&PrimType::ART_LAYER) {
+        if Made::of(&view).is_some() {
+            if !p.object {
+                return same();
+            }
+            super::repeat::expand_made(tx, art)?;
+        }
+        for inside in query::artwork(tx.stage(), art) {
+            all(tx, &inside, p)?;
+        }
+        return same();
+    }
+    if !is(&PrimType::ART_PATH) || !p.stroke {
+        return same();
+    }
+    let stroked = paints(&view).iter().any(|item| item.starts_with("stroke"));
+    if !stroked {
+        return same();
+    }
+    let params = OutlineStrokeParams {
+        objects: vec![art.clone()],
+    };
+    Ok(OutlineStroke.run(tx, params)?.paths)
 }
 
 /// The effects of `art` that change its outlines, up to the first that does not, and their prims;

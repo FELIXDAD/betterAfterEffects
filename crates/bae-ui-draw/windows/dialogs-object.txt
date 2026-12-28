@@ -223,15 +223,15 @@ dialog ai.offset_path "Offset Path" "偏移路径" runs=art.offset_path preview
     - bevel "Bevel" "斜角"
   number miter_limit "Miter limit:" "斜接限制：" -16000..16000 decimals=2 is=4 when=joins:miter
 
-dialog ai.simplify "Simplify" "简化" runs=path.simplify preview
-  number curve "Simplify Curve:" "简化曲线：" 0..100 in=percent slider is=50
-  number corner "Corner Point Angle Threshold:" "角点角度阈值：" 0..180 in=angle slider is=90
+dialog ai.simplify "Simplify" "简化" runs=art.simplify preview
+  number curve "Simplify Curve:" "简化曲线：" 0..100 in=percent slider is=75
+  number corner "Corner Point Angle Threshold:" "角点角度阈值：" 0..180 in=angle slider is=150
   check straight "Convert to Straight Lines" "转换为直线"
   check original "Show Original Path" "显示原始路径" is=on
   check keep "Keep my latest settings and open this dialog directly" "保留我的最新设置并直接打开此对话框"
   note points
 
-dialog ai.smooth "Smooth" "平滑" runs=path.smooth preview
+dialog ai.smooth "Smooth" "平滑" runs=art.smooth_paths preview
   number amount "Smooth:" "平滑：" 0..100 in=percent slider is=50
 
 dialog ai.split_grid "Split Into Grid" "分割为网格" runs=art.split_grid preview
