@@ -23,6 +23,7 @@ use crate::export;
 use crate::loud::Loudest;
 use crate::markers;
 use crate::media;
+use crate::prefs;
 use crate::session::SharedEdit;
 use crate::still;
 use crate::subclips;
@@ -144,6 +145,9 @@ const NEW_ITEMS: [NewItem; 4] = [
 ];
 
 fn is_missing(window: &str, control: &str) -> bool {
+    if window == prefs::WINDOW {
+        return !prefs::Prefs::has(control);
+    }
     let all = missing(window);
     match all.first() {
         Some(&"*") => !all.iter().any(|m| m.strip_prefix('+') == Some(control)),
@@ -432,6 +436,16 @@ impl DialogSide for Dialogs {
             about.mixed.clear();
             return about.subclip.opens(cx.stage, asked, window.id, values);
         }
+        if window.id == prefs::WINDOW {
+            let mut session = self.program.lock();
+            self.about().mixed.clear();
+            if let Some(page) = session.page_of_prefs.take() {
+                values.insert("page", Value::Number(page));
+            }
+            session.prefs.follow(cx.resources);
+            let all = session.prefs.all().iter();
+            return values.extend(all.map(|(id, value)| (*id, value.clone())));
+        }
         if window.id == modify::WINDOW {
             let mut session = self.program.lock();
             let mut about = self.about();
@@ -647,6 +661,9 @@ impl DialogSide for Dialogs {
         }
         if window.id == modify::WINDOW {
             return does(about.modify.runs(&said)?);
+        }
+        if window.id == prefs::WINDOW {
+            return does(prefs::said(&values));
         }
         let time = |id: &str| typed(about.rate, said.text(id), Time::ZERO, Time::ZERO);
         let chosen = session.chosen();

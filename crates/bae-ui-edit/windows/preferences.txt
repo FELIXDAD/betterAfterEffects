@@ -2,7 +2,7 @@
 # not need its servers. What a page says was read; English names of controls were not measured. How the
 # program itself looks, its keys and its cache are in the Settings all programs share.
 
-dialog pr.preferences "Preferences" "首选项" wide=880
+dialog pr.preferences "Preferences" "首选项" wide=880 runs=edit.set_preferences
   tabs page wide=210
     tab "General" "常规"
       choice start "At Startup:" "启动时:" wide=160

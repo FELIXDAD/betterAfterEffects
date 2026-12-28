@@ -171,6 +171,8 @@ pub static PREMIERE: Habits = Habits {
         ("edit.compare", "Comparison View"),
         ("edit.render_replace", "Render and Replace..."),
         ("edit.modify", "Modify Clip"),
+        ("edit.preferences", "Preferences"),
+        ("edit.set_preferences", "Preferences"),
         ("edit.modified", "Modify Clip"),
         ("edit.extract_audio", "Extract Audio"),
         ("edit.restore_rendered", "Restore Unrendered"),
@@ -225,6 +227,7 @@ pub static PREMIERE: Habits = Habits {
     // Covers in part: `pr:menu/clip.modify.audio-channels`, `pr:PR-AUD-002`: two channels at most, one clip of each
     // Covers in part: `pr:menu/clip.modify.interpret-footage`, `pr:menu/clip.modify.timecode`, `pr:PR-PRJ-016`: no fields, no color space
     // Covers in part: `pr:menu/clip.audio-options.extract-audio`: not tried beside Premiere yet
+    // Covers in part: `pr:menu/edit.preferences.playback`, `pr:menu/edit.preferences.timeline`, `pr:menu/edit.preferences.trim`, `pr:menu/edit.preferences.audio`, `pr:PR-PRJ-021`: lengths, rolls, steps and scrolling only
     // Covers in part: `pr:menu/window.properties`, `pr:menu/window.lumetri-color`, `pr:menu/window.text`: not tried beside Premiere yet
     // Covers in part: `pr:menu/window.audio-track-mixer`, `pr:menu/window.audio-clip-mixer`: not tried beside Premiere yet
     // Covers in part: `pr:menu/file.export.final-cut-pro-xml`, `pr:menu/file.export.opentimelineio`, `pr:menu/file.export.edl`, `pr:PR-XCH-001`, `pr:PR-XCH-002`, `pr:PR-XCH-004`: no effects and masks; not read by Premiere yet
@@ -300,6 +303,77 @@ pub static PREMIERE: Habits = Habits {
             ("edit.exchange", r#"{"as":"ale"}"#),
         ),
         ("clip_make_subclip", ("edit.make_subclip", "")),
+        (
+            "edit_preferences_general",
+            ("edit.preferences", r#"{"page":"general"}"#),
+        ),
+        (
+            "edit_preferences_appearance",
+            ("edit.preferences", r#"{"page":"appearance"}"#),
+        ),
+        (
+            "edit_preferences_audio",
+            ("edit.preferences", r#"{"page":"audio"}"#),
+        ),
+        (
+            "edit_preferences_audio_hardware",
+            ("edit.preferences", r#"{"page":"audio_hardware"}"#),
+        ),
+        (
+            "edit_preferences_auto_save",
+            ("edit.preferences", r#"{"page":"auto_save"}"#),
+        ),
+        (
+            "edit_preferences_color",
+            ("edit.preferences", r#"{"page":"color"}"#),
+        ),
+        (
+            "edit_preferences_control_surface",
+            ("edit.preferences", r#"{"page":"control_surface"}"#),
+        ),
+        (
+            "edit_preferences_graphics",
+            ("edit.preferences", r#"{"page":"graphics"}"#),
+        ),
+        (
+            "edit_preferences_labels",
+            ("edit.preferences", r#"{"page":"labels"}"#),
+        ),
+        (
+            "edit_preferences_media",
+            ("edit.preferences", r#"{"page":"media"}"#),
+        ),
+        (
+            "edit_preferences_media_analysis_and_transcription",
+            (
+                "edit.preferences",
+                r#"{"page":"media_analysis_and_transcription"}"#,
+            ),
+        ),
+        (
+            "edit_preferences_media_cache",
+            ("edit.preferences", r#"{"page":"media_cache"}"#),
+        ),
+        (
+            "edit_preferences_memory",
+            ("edit.preferences", r#"{"page":"memory"}"#),
+        ),
+        (
+            "edit_preferences_playback",
+            ("edit.preferences", r#"{"page":"playback"}"#),
+        ),
+        (
+            "edit_preferences_plugins",
+            ("edit.preferences", r#"{"page":"plugins"}"#),
+        ),
+        (
+            "edit_preferences_timeline",
+            ("edit.preferences", r#"{"page":"timeline"}"#),
+        ),
+        (
+            "edit_preferences_trim",
+            ("edit.preferences", r#"{"page":"trim"}"#),
+        ),
         (
             "clip_modify_audio_channels",
             ("edit.modify", r#"{"page":0}"#),
@@ -965,8 +1039,14 @@ pub static PREMIERE: Habits = Habits {
         (("edit.camera", r#"{"to":8}"#), "Switch to Camera 8"),
         (("edit.volume", r#"{"by":1}"#), "Increase Clip Volume"),
         (("edit.volume", r#"{"by":-1}"#), "Decrease Clip Volume"),
-        (("edit.volume", r#"{"by":6}"#), "Increase Clip Volume Many"),
-        (("edit.volume", r#"{"by":-6}"#), "Decrease Clip Volume Many"),
+        (
+            ("edit.volume", r#"{"many":1}"#),
+            "Increase Clip Volume Many",
+        ),
+        (
+            ("edit.volume", r#"{"many":-1}"#),
+            "Decrease Clip Volume Many",
+        ),
         (
             ("edit.slip", r#"{"frames":-1}"#),
             "Slip Clip Selection Left One Frame",
@@ -1174,8 +1254,8 @@ pub static PREMIERE: Habits = Habits {
         ),
         (("edit.trim_by", r#"{"by":1}"#), "Trim Forward"),
         (("edit.trim_by", r#"{"by":-1}"#), "Trim Backward"),
-        (("edit.trim_by", r#"{"by":5}"#), "Trim Forward Many"),
-        (("edit.trim_by", r#"{"by":-5}"#), "Trim Backward Many"),
+        (("edit.trim_by", r#"{"many":1}"#), "Trim Forward Many"),
+        (("edit.trim_by", r#"{"many":-1}"#), "Trim Backward Many"),
         (
             ("edit.select_next", r#"{"to":"previous"}"#),
             "Select Previous Clip",
@@ -1192,8 +1272,8 @@ pub static PREMIERE: Habits = Habits {
         (("edit.clear_marks", r#"{"what":"out"}"#), "Clear Out"),
         (("edit.step", r#"{"frames":-1}"#), "Step Back 1 Frame"),
         (("edit.step", r#"{"frames":1}"#), "Step Forward 1 Frame"),
-        (("edit.step", r#"{"frames":-5}"#), "Step Back Five Frames"),
-        (("edit.step", r#"{"frames":5}"#), "Step Forward Five Frames"),
+        (("edit.step", r#"{"many":-1}"#), "Step Back Five Frames"),
+        (("edit.step", r#"{"many":1}"#), "Step Forward Five Frames"),
         (
             ("edit.add_edit", r#"{"all":true}"#),
             "Add Edit to All Tracks",
@@ -1340,8 +1420,8 @@ pub static PREMIERE: Habits = Habits {
         ("Cmd+Shift+Space", ("edit.play_in_to_out", "")),
         ("Left", ("edit.step", r#"{"frames":-1}"#)),
         ("Right", ("edit.step", r#"{"frames":1}"#)),
-        ("Shift+Left", ("edit.step", r#"{"frames":-5}"#)),
-        ("Shift+Right", ("edit.step", r#"{"frames":5}"#)),
+        ("Shift+Left", ("edit.step", r#"{"many":-1}"#)),
+        ("Shift+Right", ("edit.step", r#"{"many":1}"#)),
         (",", ("edit.insert", "")),
         (".", ("edit.overwrite", "")),
         ("=", ("edit.zoom_in", "")),
@@ -1374,8 +1454,8 @@ pub static PREMIERE: Habits = Habits {
         ("Cmd+Alt+W", ("edit.trim_to_playhead", r#"{"side":"tail"}"#)),
         ("[", ("edit.volume", r#"{"by":-1}"#)),
         ("]", ("edit.volume", r#"{"by":1}"#)),
-        ("Shift+[", ("edit.volume", r#"{"by":-6}"#)),
-        ("Shift+]", ("edit.volume", r#"{"by":6}"#)),
+        ("Shift+[", ("edit.volume", r#"{"many":-1}"#)),
+        ("Shift+]", ("edit.volume", r#"{"many":1}"#)),
         ("Cmd+Alt+Left", ("edit.slip", r#"{"frames":-1}"#)),
         ("Cmd+Alt+Right", ("edit.slip", r#"{"frames":1}"#)),
         ("Cmd+Alt+Shift+Left", ("edit.slip", r#"{"frames":-5}"#)),
@@ -1397,8 +1477,8 @@ pub static PREMIERE: Habits = Habits {
         ("Shift+R", ("edit.match_frame", r#"{"to":"sequence"}"#)),
         ("Cmd+Right", ("edit.trim_by", r#"{"by":1}"#)),
         ("Cmd+Left", ("edit.trim_by", r#"{"by":-1}"#)),
-        ("Cmd+Shift+Right", ("edit.trim_by", r#"{"by":5}"#)),
-        ("Cmd+Shift+Left", ("edit.trim_by", r#"{"by":-5}"#)),
+        ("Cmd+Shift+Right", ("edit.trim_by", r#"{"many":1}"#)),
+        ("Cmd+Shift+Left", ("edit.trim_by", r#"{"many":-1}"#)),
         ("Cmd+Shift+G", ("edit.group", r#"{"on":false}"#)),
         ("Cmd+X", ("edit.cut", "")),
         ("Cmd+C", ("edit.copy", "")),

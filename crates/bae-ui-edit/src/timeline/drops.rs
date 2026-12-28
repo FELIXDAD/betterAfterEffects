@@ -72,7 +72,7 @@ impl TimelinePanel {
                 if off[0].min(off[1]) > NEAR {
                     return;
                 }
-                let long = session.fade_long;
+                let long = session.fade_long(is_fade(name));
                 let align = match at.x - cut {
                     by if by < -OVER => Align::End,
                     by if by > OVER => Align::Start,

@@ -195,12 +195,17 @@ impl TimelinePanel {
                 (!own.is_empty()).then_some(("sequence.from_items", params))
             }
             Some(spot) => {
-                let all = items.filter_map(|i| Guest::of(stage, &spot.sequence, i, (None, None)));
                 let open = session
                     .timeline()
                     .filter(|t| t.sequence.path == spot.sequence);
                 let read = || Timeline::read(stage, &spot.sequence).map(std::sync::Arc::new);
                 let t = open.cloned().or_else(read);
+                let rate = t.as_ref().map(|t| t.sequence.frame_rate);
+                let rate = rate.unwrap_or(bae_model::FrameRate::FPS_25);
+                let all = items.filter_map(|i| {
+                    let ends = session.prefs.ends(stage, i, (None, None), rate);
+                    Guest::of(stage, &spot.sequence, i, ends)
+                });
                 t.and_then(|t| placed(&t, all.collect(), &spot))
             }
         };

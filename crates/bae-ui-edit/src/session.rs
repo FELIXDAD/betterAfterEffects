@@ -16,6 +16,7 @@ use bae_ui_panels::values::Scrub;
 use crate::habits::{Habits, PREMIERE};
 use crate::monitor::{self, Compare, Pair, Show};
 use crate::play::Transport;
+use crate::prefs::Prefs;
 use crate::subclips::Asked;
 
 /// The session, as a resource of the app.
@@ -386,7 +387,9 @@ pub struct EditSession {
     pub shows: Shows,
     /// The default transition of pictures and that of sounds, and how long one is.
     pub(crate) fades: [String; 2],
-    pub(crate) fade_long: Time,
+    pub(crate) prefs: Prefs,
+    /// The page of Preferences that is to open.
+    pub(crate) page_of_prefs: Option<f64>,
     /// Playing begins again at the end (Loop Playback).
     pub repeat: bool,
     /// Which of the shuttle's keys were down when a panel was drawn last.
@@ -452,7 +455,8 @@ impl Default for EditSession {
             followed: None,
             shows: Shows::default(),
             fades: PREMIERE.fades.map(str::to_owned),
-            fade_long: Time::from_seconds(1.0),
+            prefs: Prefs::default(),
+            page_of_prefs: None,
             repeat: false,
             held: [false; 3],
             creeps: None,
@@ -710,7 +714,7 @@ impl EditSession {
         };
         let now = self.playhead();
         let from = match speed > 0.0 {
-            true if now >= end => Time::ZERO,
+            true if now >= end && self.prefs.on("at_end") => Time::ZERO,
             false if now <= Time::ZERO => end,
             _ => now,
         };
@@ -718,6 +722,12 @@ impl EditSession {
         self.creeps = None;
         self.transport.play(from, range, speed, self.repeat);
         self.put_playhead(from);
+    }
+
+    /// How long a transition is that nobody said a length for.
+    pub(crate) fn fade_long(&self, sound: bool) -> Time {
+        let rate = self.timeline().map(|t| t.sequence.frame_rate);
+        self.prefs.fade(sound, rate.unwrap_or(FrameRate::FPS_25))
     }
 
     /// All of a range, and then it stops at its end.
@@ -779,6 +789,7 @@ impl EditSession {
             (self.bent, self.bent_sent) = (None, None);
         }
         self.sync(stage);
+        self.prefs.follow(resources);
         self.held = ctx.input(|i| self.habits.shuttle_keys.map(|key| i.key_down(key)));
         if self
             .creeps

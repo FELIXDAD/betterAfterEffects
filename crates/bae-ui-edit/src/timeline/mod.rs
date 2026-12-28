@@ -90,22 +90,27 @@ struct Settling {
 }
 
 /// The playhead that has left what is seen since it was drawn last is brought back: while it plays
-/// the page is turned (Page Scroll, as Premiere has it at first), after a jump it is in the middle
-/// (that was not measured). Who scrolls away from it is left alone.
-fn follow(view: &mut View, plays: bool) {
+/// the page is turned (Page Scroll, as Premiere has it at first), or it stays in the middle
+/// (`smooth`); after a jump it is in the middle (that was not measured). Who scrolls away from it
+/// is left alone.
+fn follow(view: &mut View, plays: Option<&str>) {
     let (now, was) = (
         view.playhead,
         std::mem::replace(&mut view.drawn, view.playhead),
     );
     let page = Time::from_seconds(f64::from(view.wide) / view.scale.max(1e-9));
     let seen = |t: Time| view.from <= t && t <= view.from + page;
-    if now == was || seen(now) || (plays && !seen(was)) {
-        return;
-    }
+    let middle = now - Time(page.0 / 2);
     let left = match plays {
-        true if now > was => now,
-        true => now - page,
-        false => now - Time(page.0 / 2),
+        _ if now == was => return,
+        Some("none") => return,
+        Some(_) if !seen(was) => return,
+        Some("smooth") if now > was && now < view.from + Time(page.0 / 2) => return,
+        Some("smooth") => middle,
+        _ if seen(now) => return,
+        Some(_) if now > was => now,
+        Some(_) => now - page,
+        None => middle,
     };
     view.from = left.max(Time::ZERO);
 }
@@ -301,7 +306,9 @@ impl TimelinePanel {
         let heads = tracks.with_min_x(whole.left()).with_max_x(from);
         let larger = session.habits.held.zoom;
         let shows = session.shows;
-        let plays = session.plays().is_some();
+        let scroll = session.prefs.text("auto_scroll").to_owned();
+        let plays = session.plays().map(|_| scroll.as_str());
+        let along = session.prefs.text("wheel") == "horizontal";
         let view = session.view().expect("there is a timeline");
         view.wide = tracks.width();
         if view.fresh {
@@ -313,7 +320,7 @@ impl TimelinePanel {
         }
         self.bars(ui, view, &t, (whole, tracks));
         let before = Rows::of(&t, view, tracks);
-        wheel(ui, view, &before, tracks, larger);
+        wheel(ui, view, &before, tracks, (larger, along));
         let rows = Rows::of(&t, view, tracks);
         let playhead = view.playhead;
         let scale = Scale {
@@ -552,6 +559,9 @@ impl TimelinePanel {
             let guest = |item: &PrimPath| {
                 let marks = source.as_ref().map(|s| s.marks_of(item));
                 let marks = marks.unwrap_or_default();
+                let marks = session
+                    .prefs
+                    .ends(cx.stage, item, marks, t.sequence.frame_rate);
                 let mut guest = Guest::of(cx.stage, &t.sequence.path, item, marks)?;
                 guest.picture &= comes.picture;
                 guest.sound &= comes.sound;
@@ -1226,7 +1236,9 @@ fn first(ui: &Ui, cx: &mut PanelContext<'_>, session: &EditSession, whole: Rect)
     let part = |item: &PrimPath| {
         query::source(cx.stage, item)?;
         let marks = source.as_ref().map(|s| s.marks_of(item));
-        let (from, to) = marks.unwrap_or_default();
+        let rate = bae_model::FrameRate::FPS_25;
+        let marks = marks.unwrap_or_default();
+        let (from, to) = session.prefs.ends(cx.stage, item, marks, rate);
         Some(json!({ "source": item, "source_in": from, "source_out": to }))
     };
     let parts: Vec<_> = coming.items.iter().filter_map(part).collect();
@@ -1357,9 +1369,9 @@ pub(crate) fn look_at(view: &mut View, scale: f64, middle: Time) {
     view.from = (middle - half).max(Time::ZERO);
 }
 
-/// The wheel scrolls the tracks of the half it is over, with Shift the time, and with
-/// `larger` held it zooms.
-fn wheel(ui: &Ui, view: &mut View, rows: &Rows, body: Rect, larger: Hold) {
+/// The wheel scrolls the tracks of the half it is over, with Shift the time (`time_first`: the
+/// other way round), and with `larger` held it zooms.
+fn wheel(ui: &Ui, view: &mut View, rows: &Rows, body: Rect, (larger, time_first): (Hold, bool)) {
     let over = rows.over();
     for half in [0, 1] {
         view.down[half] = view.down[half].clamp(0.0, over[half]);
@@ -1387,6 +1399,11 @@ fn wheel(ui: &Ui, view: &mut View, rows: &Rows, body: Rect, larger: Hold) {
         zoom(view, (f64::from(by.y) / 200.0).exp(), time);
     } else {
         let half = usize::from(at.is_some_and(|at| at.y > rows.halves[0].bottom()));
+        // (With Shift what a wheel says is across already. Two fingers say where they go.)
+        let by = match time_first && (by.x == 0.0 || by.y == 0.0 && keys.shift) {
+            true => egui::vec2(by.y, by.x),
+            false => by,
+        };
         let by_y = [by.y, -by.y][half];
         view.down[half] = (view.down[half] + by_y).clamp(0.0, over[half]);
         let along = Time((-f64::from(by.x) / view.scale * Time::FLICKS_PER_SECOND as f64) as i64);

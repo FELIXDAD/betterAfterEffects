@@ -445,7 +445,7 @@ impl CatalogSide for Side {
             }
             What::Transition(name) => {
                 let ends = meant(&session, is_fade(name), false);
-                let long = session.fade_long;
+                let long = session.fade_long(is_fade(name));
                 drop(session);
                 let how = (bae_edit::Align::Center, bae_model::UndoGroup::new());
                 put_transition(name, &ends, long, how, cx);

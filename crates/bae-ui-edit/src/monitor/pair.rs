@@ -238,7 +238,13 @@ impl Beside {
             p.text(at, Align2::CENTER_CENTER, text, font, colors::TEXT);
         }
         let mut pressed = None;
+        let large = session.prefs.number("large_frames") as i64;
         for (by, wide, off) in BUTTONS {
+            let frames = if by.abs() == 1 {
+                by
+            } else {
+                by.signum() * large
+            };
             let at = pos2(room.center().x + off, y);
             let at = Rect::from_center_size(at, vec2(wide, BUTTON));
             let r = ui.interact(
@@ -259,12 +265,15 @@ impl Beside {
             p.text(
                 at.center(),
                 Align2::CENTER_CENTER,
-                format!("{by:+}"),
+                format!("{frames:+}"),
                 font,
                 white,
             );
             if r.on_hover_text(title).clicked() {
-                pressed = Some(Invocation::with_params("edit.trim_by", json!({ "by": by })));
+                pressed = Some(Invocation::with_params(
+                    "edit.trim_by",
+                    json!({ "by": frames }),
+                ));
             }
         }
         // The default transitions, between them.

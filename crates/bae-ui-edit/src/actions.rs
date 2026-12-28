@@ -21,6 +21,7 @@ use crate::habits::Habits;
 use crate::markers;
 use crate::media;
 use crate::monitor::{self, COMPARE, cut_of};
+use crate::prefs;
 use crate::project;
 use crate::session::{Deck, EditSession, Points, SharedEdit, Tool};
 use crate::steps;
@@ -231,6 +232,13 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
         export::other(shared, cx, &action.id, &action.params);
         return true;
     }
+    if let prefs::OPEN | prefs::SET = action.id.as_str() {
+        match action.id == prefs::OPEN {
+            true => prefs::open(&mut session.page_of_prefs, cx, &action.params),
+            false => prefs::set(cx, &action.params),
+        }
+        return true;
+    }
     if let modify::MODIFY | modify::MODIFIED = action.id.as_str() {
         session.sync(cx.stage);
         match action.id == modify::MODIFY {
@@ -334,7 +342,10 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
             }
         }
         CLOSE_GAP => cx.invoke_with("gap.close", session.along(json!({ "sequence": sequence }))),
-        STEP => session.step(number("frames")),
+        STEP => {
+            let many = session.prefs.number("many") as i64;
+            session.step(number("frames") + number("many") * many);
+        }
         PLAY => match session.plays() {
             Some(_) => session.stop(),
             None => session.play(1.0),
@@ -518,7 +529,8 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 }
                 let name = &session.fades[usize::from(sound)];
                 let align = bae_edit::Align::Center;
-                effects::put_transition(name, &ends, session.fade_long, (align, group), cx);
+                let long = session.fade_long(sound);
+                effects::put_transition(name, &ends, long, (align, group), cx);
             }
         }
         MARKER => markers::run(&mut session, word("what").unwrap_or("add"), cx),
@@ -890,7 +902,9 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
                 cx.notice("No edit point is selected.");
                 return true;
             };
-            let by = Time(frame.map_or(0, |f| f.0) * number("by"));
+            let many = session.prefs.number("large_frames") as i64;
+            let by = number("by") + number("many") * many;
+            let by = Time(frame.map_or(0, |f| f.0) * by);
             if let Some(why) = blocked(&session, cx.stage, &points, by) {
                 cx.notice(why);
                 return true;
@@ -1381,6 +1395,9 @@ pub(crate) fn placing(
     }
     let (own, end) = points_of(&of, own);
     // (What has no length is as long as it is in the monitor.)
+    let rate = session.timeline().map(|t| t.sequence.frame_rate);
+    let rate = rate.unwrap_or(bae_model::FrameRate::FPS_25);
+    let end = end.or_else(|| session.prefs.ends(stage, &item, (own.0, None), rate).1);
     let long = end.or_else(|| source.timeline().map(|t| t.duration()));
     let points = three_points(own, long, there, session.playhead(), fit);
     let points = points.map_err(|why| No::Says(why.0))?;

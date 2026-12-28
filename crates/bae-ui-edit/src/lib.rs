@@ -25,6 +25,7 @@ mod mixer;
 mod monitor;
 mod pictures;
 mod play;
+mod prefs;
 mod project;
 mod properties;
 mod session;

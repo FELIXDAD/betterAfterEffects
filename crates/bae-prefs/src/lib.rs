@@ -43,6 +43,11 @@ pub const FILE_NAME: &str = "preferences.json";
 /// Where the user's skins are kept in the file (not a schema key).
 const CUSTOM_SKINS: &str = "appearance.custom_skins";
 
+/// Where the settings of a pack are in the file (not a schema key).
+fn pack_key(pack: &str) -> String {
+    format!("pack.{pack}")
+}
+
 /// Preference values.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Preferences {
@@ -328,6 +333,27 @@ impl Preferences {
             .get_mut(CUSTOM_SKINS)
             .and_then(Value::as_object_mut)
             .is_some_and(|all| all.remove(id).is_some())
+    }
+
+    /// What a pack keeps for itself (`pr`: BPR), by names only it knows.
+    pub fn pack(&self, pack: &str) -> Option<&Map<String, Value>> {
+        self.extra.get(&pack_key(pack))?.as_object()
+    }
+
+    /// Keeps something for a pack; `None`: it is as at first again, nothing is kept.
+    pub fn set_pack(&mut self, pack: &str, key: &str, value: Option<Value>) {
+        let all = self.extra.entry(pack_key(pack));
+        let all = all.or_insert_with(|| Value::Object(Map::new()));
+        if !all.is_object() {
+            *all = Value::Object(Map::new());
+        }
+        let Some(all) = all.as_object_mut() else {
+            return;
+        };
+        match value {
+            Some(value) => _ = all.insert(key.to_owned(), value),
+            None => _ = all.remove(key),
+        }
     }
 
     pub fn bool(&self, key: &str) -> bool {

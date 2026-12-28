@@ -20,11 +20,6 @@ pub(crate) const NESTED: &str = "edit.show_nested";
 const LEVEL: &str = "audio:level";
 /// No level is higher, and below the other one a clip is silent.
 const LEVELS: (f64, f64) = (-96.0, 15.0);
-/// How long before and behind something it plays (Preroll and Postroll: PR-PREFERENCES-113).
-const ROLLS: (Time, Time) = (
-    Time(3 * Time::FLICKS_PER_SECOND),
-    Time(2 * Time::FLICKS_PER_SECOND),
-);
 
 /// Does `id` if it is one of these. `false`: it is not.
 pub(crate) fn run(
@@ -50,7 +45,9 @@ pub(crate) fn run(
         VOLUME => {
             let sounds = own.iter().filter(|(kind, _)| *kind == TrackKind::Audio);
             let sounds: Vec<&Clip> = sounds.map(|(_, c)| *c).collect();
-            let edits = louder(cx.stage, &sounds, session.playhead(), number("by") as f64);
+            let many = session.prefs.number("large_step") * number("many") as f64;
+            let by = number("by") as f64 + many;
+            let edits = louder(cx.stage, &sounds, session.playhead(), by);
             match edits.is_empty() {
                 true => cx.notice("There is no sound among the selected clips."),
                 false => cx.invoke_with("attr.set_many", json!({ "edits": edits })),
@@ -84,6 +81,11 @@ pub(crate) fn run(
         PLAY_AROUND => {
             let now = session.playhead();
             let marked = session.marked();
+            // How long before and behind something it plays (Preroll and Postroll).
+            let rolls = ["preroll", "postroll"].map(|id| session.prefs.seconds(id));
+            let around = |from: Time, to: Time| {
+                TimeRange::new((from - rolls[0]).max(Time::ZERO), to + rolls[1])
+            };
             let range = match (params["what"].as_str(), marked) {
                 (Some("to_out"), Some(marked)) if now < marked.end => {
                     TimeRange::new(now, marked.end)
@@ -119,10 +121,6 @@ pub(crate) fn run(
         _ => return false,
     }
     true
-}
-
-fn around(from: Time, to: Time) -> TimeRange {
-    TimeRange::new((from - ROLLS.0).max(Time::ZERO), to + ROLLS.1)
 }
 
 /// The sequence a clip shows.
