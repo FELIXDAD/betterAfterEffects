@@ -163,7 +163,7 @@ panel pr.export "Export" "导出" wide=1500
       note source_name "Source" "源"
       note source_picture "No sequence" "没有序列"
       note "Preview" "预览"
-      own picture "Preview" "预览" high=200
+      own picture "Preview" "预览" high=0
       row
         button mark_in "Set In" "标记入点"
         button step_back "Step Back" "后退" icon=PrevFrame

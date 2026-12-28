@@ -9,11 +9,12 @@ use std::time::{Duration, Instant};
 
 use bae_app::Resources;
 use bae_edit::Timeline;
+use bae_edit::query::SequenceInfo;
 use bae_gpu::GpuContext;
 use bae_model::{AssetFile, FrameRate, PrimPath, PrimType, Stage, Time, TimeRange};
 use bae_render::export::{
-    AudioOutput, ExportFormat, ExportJob, ExportReport, ExportResize, ExportSettings,
-    ExportedFrame, export_frames,
+    AudioOutput, ExportFormat, ExportJob, ExportReport, ExportSettings, ExportedFrame,
+    export_frames,
 };
 use bae_render::{
     AnimEvaluator, AssetFiles, RenderError, RenderPurpose, RenderRequest, Renderer, RendererConfig,
@@ -23,9 +24,11 @@ use bae_ui::{Actions, PanelContext, tr};
 use bae_ui_panels::table::{Is, Part, Side, Step, Value, Values, Window};
 use bae_ui_panels::{import, media_library};
 use egui::Ui;
+use serde_json::json;
 
 mod exchange;
 mod jobs;
+mod preview;
 mod queue;
 
 pub(crate) use exchange::{EDL_WINDOW, EXCHANGE, MARKERS_WINDOW, ZH as OTHERS_ZH, run as exchange};
@@ -33,9 +36,11 @@ pub(crate) use jobs::{
     EXTRACT, FRAME, PROXIES, PROXY_WINDOW, RENDER, RENDER_WINDOW, SHOTS, SHOTS_WINDOW, run as other,
 };
 
+use preview::{Fit, Marked, Preview};
 pub(crate) use queue::{PROGRESS, Progress};
 use queue::{Queue, Work};
 
+use crate::actions;
 use crate::captions;
 use crate::monitor::Kit;
 use crate::session::{EditSession, SharedEdit};
@@ -96,7 +101,7 @@ enum Captions {
 }
 
 impl Of {
-    fn new(session: &EditSession, values: &Values) -> Option<Self> {
+    fn new(session: &EditSession, values: &Values, own: Marked) -> Option<Self> {
         let t = session.timeline()?;
         let s = &t.sequence;
         let whole = TimeRange::new(Time::ZERO, t.duration());
@@ -104,9 +109,10 @@ impl Of {
             let to = to.unwrap_or(whole.end).min(whole.end);
             TimeRange::new(from.unwrap_or(Time::ZERO), to)
         };
-        let range = match text(values, "range") {
+        let range = match range_of(values, s) {
             "marks" => some(s.mark_in, s.mark_out),
             "work_area" => some(s.work_in, s.work_out),
+            "custom" => own.range(whole.end),
             _ => whole,
         };
         Some(Of {
@@ -117,6 +123,15 @@ impl Of {
             range,
             says: captions::tracks(t).any(|t| t.info.enabled && !t.clips().is_empty()),
         })
+    }
+}
+
+/// What was chosen; while nobody did, from the in to the out point where there is one.
+fn range_of<'v>(values: &'v Values, s: &SequenceInfo) -> &'v str {
+    match text(values, "range") {
+        "" if s.mark_in.is_some() || s.mark_out.is_some() => "marks",
+        "" => "source",
+        chosen => chosen,
     }
 }
 
@@ -142,6 +157,7 @@ struct Wish {
     /// How often a second, how many bits and how many channels; `None`: no sound.
     sound: Option<(u32, u16, u16)>,
     captions: Captions,
+    fit: Fit,
 }
 
 impl Wish {
@@ -191,16 +207,14 @@ impl Wish {
                 "sidecar" => Captions::Sidecar,
                 _ => Captions::Burn,
             },
+            fit: Fit::of(values),
         }
     }
 
     fn settings(&self, of: &Of, file: &Path) -> ExportSettings {
         let mut settings = ExportSettings::new(self.format, file);
         settings.bit_rate = self.bit_rate;
-        settings.resize = (self.size != of.size).then_some(ExportResize {
-            size: self.size,
-            high_quality: true,
-        });
+        (settings.resize, settings.crop) = self.fit.settings(of.size, self.size);
         match self.sound {
             Some((rate, bits, channels)) => {
                 settings.audio.output = AudioOutput::On;
@@ -722,6 +736,9 @@ pub(crate) struct Page {
     name: Option<String>,
     folder: Option<PathBuf>,
     sure: Option<PathBuf>,
+    /// The part of the sequence that was marked here.
+    marked: Marked,
+    preview: Preview,
 }
 
 impl Page {
@@ -733,10 +750,10 @@ impl Page {
         // (What a table does not say is its first choice.)
         for (id, first) in [
             ("preset", "match_high"),
-            ("range", "source"),
             ("channels", "stereo"),
             ("captions", "burn"),
             ("caption_format", "srt"),
+            ("scale", "fit"),
         ] {
             values
                 .entry(id)
@@ -748,11 +765,13 @@ impl Page {
             name: None,
             folder: None,
             sure: None,
+            marked: Marked::default(),
+            preview: Preview::default(),
         }
     }
 
     fn of(&self) -> Option<Of> {
-        Of::new(&self.exports.session.lock(), &self.values)
+        Of::new(&self.exports.session.lock(), &self.values, self.marked)
     }
 
     fn format(&self) -> ExportFormat {
@@ -873,7 +892,12 @@ impl Page {
             "place" => says(self.folder(cx.resources).display().to_string()),
             "location" => Some(Is::Now(Value::On(false))),
             "preset" => when(coded),
-            "format" | "range" => own(),
+            "format" => own(),
+            "range" => {
+                let session = self.exports.session.lock();
+                let s = session.timeline().map(|t| &t.sequence);
+                says(s.map_or("source", |s| range_of(&self.values, s)).to_owned())
+            }
             "match_size" | "match_rate" | "width" | "height" | "rate" => when(of_picture),
             "bitrate" => {
                 let wish = of.as_ref().map(|of| Wish::of(&self.values, of));
@@ -904,6 +928,18 @@ impl Page {
                 says(of.map_or_else(String::new, |of| about(&of, &Wish::of(&self.values, &of))))
             }
             "import" => own().or(Some(Is::Now(Value::On(false)))),
+            "scale" => when(of_picture),
+            "play" => Some(match of {
+                Some(_) => {
+                    let plays = self.exports.session.lock().plays().is_some();
+                    Is::Now(Value::On(plays))
+                }
+                None => Is::Idle(None),
+            }),
+            "mark_in" | "mark_out" | "step_back" | "step_forward" => Some(match of {
+                Some(_) => Is::Now(Value::On(false)),
+                None => Is::Idle(None),
+            }),
             "export" | "queue" => {
                 let long = of.is_some_and(|of| of.range.end > of.range.start);
                 let free = id == "queue" || self.exports.running().is_none();
@@ -957,8 +993,40 @@ impl Side for Page {
             "location" => self.choose_place(cx),
             "export" => self.export(cx, false),
             "queue" => self.export(cx, true),
+            "play" => cx.invoke_with(actions::PLAY, serde_json::Value::Null),
+            "step_back" => cx.invoke_with(actions::STEP, json!({ "frames": -1 })),
+            "step_forward" => cx.invoke_with(actions::STEP, json!({ "frames": 1 })),
+            "mark_in" | "mark_out" => {
+                let Some(of) = self.of() else { return };
+                // (It begins with what was to be exported.)
+                if text(&self.values, "range") != "custom" {
+                    self.marked = Marked {
+                        from: Some(of.range.start),
+                        to: Some(of.range.end),
+                    };
+                    self.values.insert("range", Value::Text("custom".into()));
+                }
+                let now = self.exports.session.lock().playhead();
+                let frame = of.rate.frame_duration();
+                self.marked.set(now, frame, control.id == "mark_in");
+            }
             _ => {}
         }
+    }
+
+    fn own(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, part: &Part) -> bool {
+        if part.id != "picture" {
+            return false;
+        }
+        let of = self.of();
+        let film = of.map(|of| {
+            let wish = Wish::of(&self.values, &of);
+            (of, wish)
+        });
+        let film = film.as_ref().map(|(of, wish)| (of, wish));
+        let from = (&self.exports.session, &self.exports.kit);
+        self.preview.ui(ui, cx, from, film);
+        true
     }
 
     /// What this computer can write, and what the pages of settings have besides.
@@ -983,6 +1051,7 @@ impl Side for Page {
                 ("source", "Entire Source"),
                 ("marks", "Source In/Out"),
                 ("work_area", "Work Area"),
+                ("custom", "Custom"),
             ]),
             _ => None,
         }

@@ -242,6 +242,8 @@ pub static PREMIERE: Habits = Habits {
     // Covers in part: `pr:menu/file.new.offline-file`: its size, rate and length only
     // Covers in part: `pr:menu/edit.find`, `pr:menu/edit.find-next`, `pr:PR-PRJ-010`: by name, label and rate; no search bins
     // Covers in part: `pr:menu/file.get-properties-for.selection`: what the project knows of a file, no codecs
+    // Covers in part: `pr:PR-EXP-007`, `pr:PR-EXP-008`: files only, no field order, profiles and two passes; captions always show in its preview
+    // Covers in part: `pr:PR-EXP-013`: its bar shows the part, the ends are not dragged on it
     // Covers in part: `pr:menu/clip.scene-edit-detection`, `pr:PR-TL-044`, `pr:PR-EXP-012`: not tried beside Premiere yet
     // Covers in part: `pr:PR-EXP-002`, `pr:PR-EXP-003`: two sizes, no watermark, one after the other in the program itself
     // Covers in part: `pr:PR-AUD-003`: not tried beside Premiere yet

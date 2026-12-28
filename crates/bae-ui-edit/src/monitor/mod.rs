@@ -36,8 +36,7 @@ use cameras::Cameras;
 pub(crate) use compare::{COMPARE, Compare};
 use handles::Handles;
 pub(crate) use pair::{Pair, cut_of};
-pub(crate) use screen::Kit;
-use screen::{Screen, Wanted};
+pub(crate) use screen::{Kit, Screen, Wanted};
 pub(crate) use show::{Show, to};
 
 /// Above the picture; with the rows below it what is left is the picture's.
@@ -301,7 +300,8 @@ pub(crate) fn change_guides(
     }
 }
 
-fn open(resources: &Resources, kit: &Kit) -> Option<Screen> {
+/// What draws pictures, where there is a graphics card.
+pub(crate) fn open(resources: &Resources, kit: &Kit) -> Option<Screen> {
     let gpu = resources.get::<Arc<GpuContext>>()?.clone();
     let registry = resources.get::<Arc<ViewportTextureRegistry>>()?.clone();
     Some(Screen::new(gpu, registry, kit.clone()))

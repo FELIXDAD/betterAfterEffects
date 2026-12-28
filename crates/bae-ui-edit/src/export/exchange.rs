@@ -18,7 +18,7 @@ use bae_ui::files::{ProjectFile, SaveRequest, SharedFilePicker};
 use bae_ui::{PanelContext, tr};
 use serde_json::Value as Json;
 
-use super::{Captions, End, Exports, Film, Maker, Of, Wish, file_name, usual_folder};
+use super::{Captions, End, Exports, Film, Fit, Maker, Of, Wish, file_name, usual_folder};
 use crate::session::SharedEdit;
 use crate::timecode::{timecode, typed};
 
@@ -325,6 +325,7 @@ impl Order {
                 bit_rate: None,
                 sound: source.has_audio.then_some((48_000, 24, 2)),
                 captions: Captions::None,
+                fit: Fit::default(),
             };
             let film = Film {
                 gpu,

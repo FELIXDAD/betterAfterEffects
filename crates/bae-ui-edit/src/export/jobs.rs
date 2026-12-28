@@ -17,7 +17,7 @@ use bae_ui::{Actions, Invocation, PanelContext, tr};
 use serde_json::{Value as Json, json};
 
 use super::{
-    Captions, End, Exports, Film, Of, Wish, Words, file_name, free_of, is_there, usual_folder,
+    Captions, End, Exports, Film, Fit, Of, Wish, Words, file_name, free_of, is_there, usual_folder,
 };
 use crate::session::{Deck, SharedEdit};
 
@@ -107,6 +107,7 @@ fn frame(exports: &Exports, shared: &SharedEdit, cx: &mut PanelContext<'_>) {
         bit_rate: None,
         sound: None,
         captions: Captions::Burn,
+        fit: Fit::default(),
     };
     exports.start(cx, of, wish, file);
 }
@@ -201,6 +202,7 @@ fn proxies(exports: &Exports, shared: &SharedEdit, cx: &mut PanelContext<'_>, pa
             bit_rate: (format == ExportFormat::H264).then_some((pixels * 0.2) as u64),
             sound: sound.then_some((48_000, 16, 2)),
             captions: Captions::None,
+            fit: Fit::default(),
         };
         films.push((item, of, wish));
     }
@@ -333,6 +335,7 @@ fn extract(exports: &Exports, shared: &SharedEdit, cx: &mut PanelContext<'_>) {
             bit_rate: None,
             sound: Some((48_000, 16, 2)),
             captions: Captions::None,
+            fit: Fit::default(),
         };
         let name = Path::new(&own.name).file_stem().unwrap_or_default();
         let name = format!("{} Extracted", file_name(&name.to_string_lossy()));
@@ -455,6 +458,7 @@ fn render(exports: &Exports, shared: &SharedEdit, cx: &mut PanelContext<'_>, par
             bit_rate,
             sound: None,
             captions: Captions::None,
+            fit: Fit::default(),
         };
         let name = Path::new(&own.name).file_stem().unwrap_or_default();
         let name = format!("{}_Rendered", file_name(&name.to_string_lossy()));
