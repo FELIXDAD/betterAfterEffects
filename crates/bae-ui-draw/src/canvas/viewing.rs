@@ -31,6 +31,7 @@ pub struct Viewing {
     pub no_box: bool,
     pub no_boards: bool,
     pub no_annotator: bool,
+    pub no_corners: bool,
     pub checks: bool,
     pub grid: bool,
 }
@@ -44,6 +45,7 @@ fn switch<'s>(state: &'s mut DrawState, action: &str) -> Option<&'s mut bool> {
         ids::BOUNDING_BOX => &mut viewing.no_box,
         ids::SHOW_ARTBOARDS => &mut viewing.no_boards,
         ids::GRADIENT_ANNOTATOR => &mut viewing.no_annotator,
+        ids::CORNERS => &mut viewing.no_corners,
         ids::TRANSPARENCY_GRID => &mut viewing.checks,
         ids::GRID_SHOW => &mut viewing.grid,
         ids::GRID_SNAP => &mut guides.grid,

@@ -2,6 +2,7 @@
 
 mod boards;
 mod builder;
+mod corners;
 mod direct;
 mod distort;
 mod eyedropper;
@@ -82,6 +83,7 @@ pub mod ids {
     pub const BOUNDING_BOX: &str = "draw.bounding_box";
     pub const SHOW_ARTBOARDS: &str = "draw.show_artboards";
     pub const GRADIENT_ANNOTATOR: &str = "draw.gradient_annotator";
+    pub const CORNERS: &str = "draw.corner_widget";
     pub const TRANSPARENCY_GRID: &str = "draw.transparency_grid";
     pub const GRID_SHOW: &str = "draw.grid_show";
     pub const GRID_SNAP: &str = "draw.grid_snap";
@@ -93,6 +95,7 @@ pub mod ids {
         BOUNDING_BOX,
         SHOW_ARTBOARDS,
         GRADIENT_ANNOTATOR,
+        CORNERS,
         TRANSPARENCY_GRID,
         GRID_SHOW,
         GRID_SNAP,
@@ -129,6 +132,7 @@ pub struct Canvas {
     gradients: gradients::Gradients,
     repeats: repeats::Repeats,
     distort: distort::Distort,
+    corners: corners::Corners,
     liquify: liquify::Liquify,
     measure: measure::Measure,
     letters: Letters,
@@ -172,6 +176,7 @@ impl Canvas {
             gradients: gradients::Gradients::default(),
             repeats: repeats::Repeats::default(),
             distort: distort::Distort::default(),
+            corners: corners::Corners::default(),
             liquify: liquify::Liquify::default(),
             measure: measure::Measure::default(),
             letters: Letters::default(),
@@ -433,6 +438,7 @@ impl Canvas {
             self.gradients.stop(cx);
             self.repeats.stop(cx);
             self.distort.stop(cx);
+            self.corners.stop(cx);
             self.liquify.stop();
             self.measure.stop(state);
             self.pen.stop();
@@ -529,7 +535,7 @@ impl Canvas {
             | Tool::DeleteAnchor
             | Tool::AnchorPoint
             | Tool::Scissors
-                if free || self.direct.is_busy() =>
+                if free || self.direct.is_busy() || self.corners.is_busy() =>
             {
                 self.direct.mode = match tool {
                     Tool::Lasso => direct::Mode::Lasso,
@@ -539,7 +545,11 @@ impl Canvas {
                     Tool::Scissors => direct::Mode::Cut,
                     _ => direct::Mode::Select,
                 };
-                (self.direct).pointer(ui, cx, response, screen, units, state);
+                let corners = tool == Tool::DirectSelection && !self.direct.is_busy();
+                let direct = Some(&mut self.direct);
+                if !(corners && (self.corners).pointer(ui, cx, response, screen, state, direct)) {
+                    (self.direct).pointer(ui, cx, response, screen, units, state);
+                }
             }
             Tool::Pen if self.edits => {
                 (self.direct).pointer(ui, cx, response, screen, units, state);
@@ -549,10 +559,16 @@ impl Canvas {
                 (self.pen).pointer(ui, cx, response, screen, units, state);
             }
             Tool::Selection | Tool::GroupSelection
-                if free || self.select.is_busy() || self.repeats.is_busy() =>
+                if free
+                    || self.select.is_busy()
+                    || self.repeats.is_busy()
+                    || self.corners.is_busy() =>
             {
                 let handles = tool == Tool::Selection && !self.select.is_busy();
-                if !(handles && (self.repeats).pointer(ui, cx, response, screen, state)) {
+                let widgets = handles && !self.repeats.is_busy();
+                if !(widgets && (self.corners).pointer(ui, cx, response, screen, state, None))
+                    && !(handles && (self.repeats).pointer(ui, cx, response, screen, state))
+                {
                     (self.select).pointer(ui, cx, response, screen, units, state, inside);
                 }
             }
@@ -617,6 +633,10 @@ impl Canvas {
             | Tool::AnchorPoint
             | Tool::Scissors => {
                 (self.direct).paint(&painter, stage, screen, state, pointer);
+                if tool == Tool::DirectSelection && !self.direct.is_busy() {
+                    let direct = Some(&self.direct);
+                    (self.corners).paint(&painter, stage, screen, state, direct, pointer);
+                }
             }
             Tool::Pen => {
                 if !self.pen.is_drawing() {
@@ -640,6 +660,9 @@ impl Canvas {
                 }
                 if tool == Tool::Selection {
                     (self.repeats).paint(&painter, stage, screen, state);
+                    if !self.select.is_busy() {
+                        (self.corners).paint(&painter, stage, screen, state, None, pointer);
+                    }
                 }
                 if tool == Tool::Gradient && !viewing.no_annotator {
                     (self.gradients).paint(&painter, stage, screen, state);

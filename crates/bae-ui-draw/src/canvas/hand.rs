@@ -1906,3 +1906,36 @@ fn a_corner_is_dragged_alone_with_the_free_transform_tool() {
     hand.drag([left + wide, top + high], [500.0, 340.0], NONE);
     assert_eq!(hand.of("A"), box_of([left, top, 320.0, 200.0]));
 }
+
+/// The widget of a corner is 14 points away from it on the screen, on the way to the middle of its
+/// circle: dragged with the selection tool all four corners of a live rectangle get round, with the
+/// direct selection tool those of a path that are selected.
+#[test]
+fn a_corner_is_dragged_round() {
+    let mut hand = hand(Tool::Selection);
+    let art = hand.desk.objects[6].clone();
+    hand.desk.state.lock().select(vec![art.clone()]);
+    let to = place::in_drawing(&hand.desk.stage, &art);
+    let view = hand.desk.stage.prim(&art).unwrap();
+    let corner = bae_draw::corners::of_rectangle(&view).unwrap()[0];
+    let own = |far: f64| {
+        let p = to * (corner.at + corner.inward().0 * far);
+        [p.x, p.y]
+    };
+    hand.drag(own(14.0), own(24.0), NONE);
+    let radius = |hand: &Hand, n: usize| {
+        let view = hand.desk.stage.prim(&art).unwrap();
+        let attr = format!("shape:corner_{n}");
+        view.value(&attr).and_then(Value::as_f64).unwrap_or(0.0)
+    };
+    let wanted = 10.0 / 2f64.sqrt();
+    for n in 1..=4 {
+        let is = radius(&hand, n);
+        assert!(
+            (is - wanted).abs() < 0.1 * wanted,
+            "{n}: {is}, not {wanted}"
+        );
+    }
+    hand.desk.undo();
+    assert_eq!(radius(&hand, 1), 0.0);
+}

@@ -10,6 +10,7 @@ mod brush;
 mod builder;
 mod by_hand;
 mod colors;
+mod corners;
 mod cut;
 mod distort;
 mod drawing;
@@ -110,6 +111,7 @@ pub fn register_commands(to: &mut CommandRegistry) -> Result<(), CommandError> {
     to.register(effect::RemoveEffects)?;
     to.register(live::SetShape)?;
     to.register(path::SetPath)?;
+    to.register(corners::RoundCorners)?;
     to.register(points::DeletePoints)?;
     to.register(points::CutPath)?;
     to.register(guides::ClearGuides)?;

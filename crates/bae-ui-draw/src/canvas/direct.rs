@@ -1,6 +1,6 @@
 //! The direct selection tool: anchors, their handles and the pieces between them. As measured
 //! (docs/reference/ai/interaction/direct-selection.md, its lines are AI-DIRECT-…).
-// Covers in part: `ai:tool/Adobe Direct Select Tool`: no copy of a piece with Alt, no corner widgets, nothing snaps
+// Covers in part: `ai:tool/Adobe Direct Select Tool`: no copy of a piece with Alt, nothing snaps
 // Covers: `ai:tool/Adobe Direct Object Select Tool`
 
 use std::cell::RefCell;
@@ -1084,6 +1084,20 @@ impl Direct {
         let some = self.picked.iter().filter(|p| !p.is_whole());
         let all = some.flat_map(|p| p.anchors.iter().map(|(c, a)| (p.path.clone(), *c, *a)));
         all.collect()
+    }
+
+    /// The paths of which something is selected, with their anchors that are.
+    pub fn selected(&self) -> impl Iterator<Item = (&PrimPath, &BTreeSet<At>)> {
+        let some = self.picked.iter().filter(|p| !p.anchors.is_empty());
+        some.map(|p| (&p.path, &p.anchors))
+    }
+
+    /// `path` gets another outline with `count` anchors: of these `anchors` are selected.
+    pub fn take(&mut self, path: &PrimPath, anchors: BTreeSet<At>, count: usize) {
+        if let Some(picked) = self.picked.iter_mut().find(|p| p.path == *path) {
+            (picked.anchors, picked.count) = (anchors, count);
+            picked.pieces.clear();
+        }
     }
 
     /// The arrow keys: what is selected goes by `by`.

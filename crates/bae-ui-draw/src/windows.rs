@@ -490,6 +490,7 @@ pub fn register(app: &mut AppBuilder) {
             ids::BOUNDING_BOX => Some(|s| s.viewing.no_box),
             ids::SHOW_ARTBOARDS => Some(|s| s.viewing.no_boards),
             ids::GRADIENT_ANNOTATOR => Some(|s| s.viewing.no_annotator),
+            ids::CORNERS => Some(|s| s.viewing.no_corners),
             ids::TRANSPARENCY_GRID => Some(|s| s.viewing.checks),
             ids::GRID_SHOW => Some(|s| s.viewing.grid),
             ids::GRID_SNAP => Some(|s| s.guides.grid),
