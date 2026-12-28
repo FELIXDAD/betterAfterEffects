@@ -270,7 +270,8 @@ fn footage_is_replaced_and_stays_the_same_item() {
             "Unable to call “replaceWithSolid” because of parameter 3. Value 0 out of range 1 to 30000."
         ]),
     );
-    // A layer's source: it ends with a shorter one.
+    // A layer's source: it ends with a shorter one, and where it did before with the longer one
+    // again (AE 26.2.1; so it does when the comp itself is made shorter and longer).
     let got = app.run(&format!(
         r#"{names} var d = app.project.items.addComp("Short", 99, 88, 1, 1, 24), e = app.project.items.addComp("Long", 60, 88, 1, 3, 24), l = c.layers.add(e), r = [];
            function now() {{ return [l.source.name, l.name, l.width, l.startTime, l.inPoint, l.outPoint]; }}
@@ -283,7 +284,7 @@ fn footage_is_replaced_and_stays_the_same_item() {
         &got,
         &json!([
             ["Short", "Short", 99, 1, 1, 2],
-            ["Long", "Long", 60, 1, 1, 2],
+            ["Long", "Long", 60, 1, 1, 3],
             "Unable to call “replaceSource” because 2 parameters are required.",
             "Unable to call “replaceSource” because of parameter 1. null is not of the correct type.",
             "The layer has no source.",

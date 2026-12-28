@@ -33,6 +33,7 @@ use crate::common::{self, EvalCache};
 use crate::gpu_preview::{GpuPreview, PreviewImage};
 use crate::render::{self, Affine, View};
 use crate::session::SharedSession;
+use crate::tools::cursor;
 
 /// What the View popup shows (AE: None, Masks, then each effect).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1272,13 +1273,8 @@ impl LayerPanel {
             shared.lock().options.paint.foreground = [f(c[0]), f(c[1]), f(c[2])];
         }
         if tool == Tool::Brush && alt {
-            if let Some(pos) = resp.hover_pos() {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
-                ui.painter_at(area).circle_stroke(
-                    pos,
-                    4.0,
-                    Stroke::new(1.0, Color32::from_gray(220)),
-                );
+            if resp.hovered() {
+                cursor::pick_color(ui);
             }
             return true;
         }
@@ -1379,11 +1375,7 @@ impl LayerPanel {
             );
         }
         if let Some(pos) = resp.hover_pos() {
-            painter.circle_stroke(
-                pos,
-                radius.max(1.0),
-                Stroke::new(1.0, Color32::from_gray(200)),
-            );
+            cursor::brush(ui, &painter, pos, radius, Color32::WHITE, None);
         }
         if let Some(c) = self.clone_point.filter(|_| tool == Tool::CloneStamp) {
             let s = to_screen(c);

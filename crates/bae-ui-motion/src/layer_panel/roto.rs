@@ -1,7 +1,8 @@
 use super::*;
-use crate::tools::Tool;
+use crate::tools::{Tool, cursor};
 use crate::vision_bake::{self, Status};
 use bae_anim::{EvaluatedEffect, EvaluatedLayer};
+use bae_ui::cursor::Sign;
 use bae_ui::widgets::HotNumber;
 use bae_ui::{Icon, color_picker, dialog};
 use bae_vision::{FROZEN, ROTO, SPAN, STROKES};
@@ -197,13 +198,16 @@ impl Brush {
                 .request_repaint_after(std::time::Duration::from_millis(200));
         }
         if let Some((p, r, c)) = self.ring {
-            painter.circle_stroke(p, r, Stroke::new(1.5, c));
-            if c != Color32::WHITE {
-                let sign = Stroke::new(1.5, c);
-                painter.hline(p.x - 3.0..=p.x + 3.0, p.y, sign);
-                if c != Color32::RED {
-                    painter.vline(p.x, p.y - 3.0..=p.y + 3.0, sign);
-                }
+            let sign = match c {
+                Color32::WHITE => None,
+                Color32::RED => Some(Sign::Minus),
+                _ => Some(Sign::Plus),
+            };
+            if self.sizing.is_some() {
+                // (Around where the drag began, not at the pointer.)
+                painter.circle_stroke(p, r, Stroke::new(1.5, c));
+            } else {
+                cursor::brush(ui, &painter, p, r, c, sign);
             }
         }
     }

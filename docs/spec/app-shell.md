@@ -82,6 +82,7 @@ bae render | mcp …          其他工作流实现
 - 一个 winit 窗口；`GpuContext::new_with_surface` 选择能向这个窗口呈现的适配器（默认高性能优先），创建的 `Arc<GpuContext>` 作为资源放进 `App`，界面、渲染、插件共用它的 device / queue。
 - **事件驱动重绘**：`ControlFlow::Wait`。只有输入事件、egui 的重绘请求（通过 `set_request_repaint_callback` 投递到事件循环，支持延迟重绘）、窗口变化才会产生一帧。空闲时 CPU 占用接近 0。
 - 呈现：默认 `PresentModePreference::Vsync`（FifoRelaxed / Fifo），帧延迟 2；表面格式默认 8 位非 sRGB（egui 在 gamma 空间混合）。最小化时暂停呈现；`Outdated` 自动重配；`Lost` 从窗口重建表面。
+- **鼠标指针（`bae_ui::cursor`）：**工具的指针做成图交给系统，由系统移动，画面再慢也跟手。形状用 `bae_ui::cursor::set` 设，和 `set_cursor_icon` 一样，一帧里最后设的算数；`cursor::fits` 说太大的（画笔直径超过 256 像素）才在窗口里画。大小跟显示缩放和系统里设的指针大小走，不跟界面字号；画笔的圆圈和它画的范围一样大。macOS 上 winit 的指针图没有 Retina 版，由 `shell::mac_cursor` 直接交给系统。
 - DPI：由 egui-winit 跟随窗口缩放；表面按物理像素配置。
 - 窗口位置、大小、最大化、全屏保存在 `<state>/window.json`（版本化设置文件），只有仍在某个显示器上的位置才会恢复；`--smoke-test` 不写入。
 - 单实例：界面模式在 `<state>/bae-gui.lock` 上加锁，第二个实例提示后退出（以后改为把参数转给已运行的实例）。`--smoke-test` 和 `--headless` 不加锁。

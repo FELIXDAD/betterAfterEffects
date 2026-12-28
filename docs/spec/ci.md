@@ -49,7 +49,23 @@ sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libxkb
 cargo clippy --workspace --exclude bae --exclude bae-shell --exclude bae-aex-runner --all-targets --locked -- -D warnings
 ```
 
-`bae`、`bae-shell`（用到 `wry`、`rfd`）和 `bae-aex-runner` 只能在 Windows 和 macOS 上编译，它们的 clippy 仍在那边查；`#[cfg(windows)]`、`#[cfg(target_os = "macos")]` 里的代码也一样。只在这两个系统上用到的函数要加条件编译，不然 Linux 上会报没用到。
+`bae`、`bae-shell`（用到 `wry`、`rfd`）和 `bae-aex-runner` 只能在 Windows 和 macOS 上编译，上面这句查不到它们，也查不到 `#[cfg(windows)]`、`#[cfg(target_os = "macos")]` 里的代码；用下面的办法查。只在这两个系统上用到的函数要加条件编译，不然 Linux 上会报没用到。
+
+### 只给 Windows、macOS 的代码，也能在 Linux 上查
+
+clippy 只查不链接，所以换个目标就行，不需要苹果的开发包，也不需要 Windows 的。有些依赖的编译脚本要编 C 或 Objective-C，让它们用 `tools/ci/no_cc.sh`：它什么都不编，只生成空的输出文件。
+
+```
+rustup target add aarch64-apple-darwin x86_64-pc-windows-msvc
+for t in aarch64_apple_darwin x86_64_pc_windows_msvc; do for v in CC CXX AR RANLIB; do export "${v}_$t=$PWD/tools/ci/no_cc.sh"; done; done
+mkdir -p /tmp/no-sdk; export SDKROOT=/tmp/no-sdk MACOSX_DEPLOYMENT_TARGET=11.0
+cargo clippy --keep-going --locked --target aarch64-apple-darwin -p bae-shell --all-targets --no-deps -- -D warnings
+cargo clippy --keep-going --locked --target x86_64-pc-windows-msvc -p bae-shell --all-targets --no-deps -- -D warnings
+```
+
+- 能查出：类型、调用、借用、条件编译和 clippy 的全部规则，测试代码也在内。
+- 查不出：链接错误、系统里有没有那个函数、运行起来对不对。测试跑不了，画面和鼠标要在真机上看。
+- 改了好几个 crate 时把它们都写上（`-p`）。去掉 `-D warnings` 先跑一遍，能一次列出所有问题：带着它时，前一个 crate 有一句警告就停，后面的都查不到。
 
 ## 改 CI 的规矩
 

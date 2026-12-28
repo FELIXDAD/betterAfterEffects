@@ -168,20 +168,16 @@ impl LayerMasks {
             &painter,
             &mut self.eval,
         );
-        if resp.hovered()
-            && let Some(pos) = resp.hover_pos()
-        {
+        if resp.hovered() {
             let hover = cursor::Hover {
                 alt,
-                dragging: false,
+                closes: pen.as_ref().is_some_and(|p| p.close),
+                ..Default::default()
             };
             let shown = pen.as_ref().map_or(tool, |p| p.tool);
             match select {
                 Some(icon) => ui.ctx().set_cursor_icon(icon),
-                None => cursor::show(ui, &painter, pos, cursor::for_tool(shown, hover)),
-            }
-            if pen.is_some_and(|p| p.close) {
-                cursor::close_mark(&painter, pos);
+                None => cursor::show(ui, cursor::for_tool(shown, hover)),
             }
         }
     }

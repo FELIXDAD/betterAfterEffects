@@ -30,6 +30,8 @@ mod font_changes;
 #[cfg(any(target_os = "macos", windows, test))]
 mod import_options;
 #[cfg(target_os = "macos")]
+mod mac_cursor;
+#[cfg(target_os = "macos")]
 mod mac_panels;
 #[cfg(target_os = "macos")]
 mod mac_quit;
@@ -39,6 +41,7 @@ mod numpad;
 #[cfg(target_os = "macos")]
 mod open_documents;
 mod play_report;
+mod pointer_size;
 mod project_read;
 #[cfg(any(windows, test))]
 mod save_guard;
@@ -1322,6 +1325,7 @@ impl Shell {
         bae_ui::clicks::configure(&egui_ctx, double_click_distance());
         // A click shorter than a pass still is a press, then a release.
         bae_ui::clicks::split_passes(&egui_ctx);
+        pointer_size::read();
         // Floating panels: OS windows of their own (`floating`), or drawn in
         // the main window.
         let native_floating = floating::enabled() && self.smoke.is_none();
@@ -4304,11 +4308,10 @@ impl Shell {
             menu.sync_preview_visibility(&view.window, workspace.playback().full_screen);
         }
         let alone = copies(&output.platform_output).then(clipboard::alone);
-        view.egui_state.handle_platform_output_with_event_loop(
-            &view.window,
-            event_loop,
-            output.platform_output,
-        );
+        let mut platform = output.platform_output;
+        settle_cursor(&view.window, &mut platform);
+        view.egui_state
+            .handle_platform_output_with_event_loop(&view.window, event_loop, platform);
         drop(alone);
 
         // Root-viewport commands from the UI (custom title bar: drag, minimize,
@@ -4367,9 +4370,10 @@ impl Shell {
                 ..SurfaceOptions::default()
             };
             let mut floats = self.floats.borrow_mut();
-            for pass in float_passes {
+            for mut pass in float_passes {
                 if let Some(f) = floats.get_mut(pass.id) {
                     f.typing = pass.platform.ime.is_some();
+                    settle_cursor(&f.window, &mut pass.platform);
                     let _alone = copies(&pass.platform).then(clipboard::alone);
                     f.state.handle_platform_output_with_event_loop(
                         &f.window,
@@ -4795,6 +4799,23 @@ fn copies(output: &egui::PlatformOutput) -> bool {
     commands.any(|c| matches!(c, CopyText(_) | CopyImage(_)))
 }
 
+/// The pointer of a pass, for the system to show: one of BAE's own
+/// ([`bae_ui::cursor`]) or one of the system's.
+fn settle_cursor(window: &Window, output: &mut egui::PlatformOutput) {
+    bae_ui::cursor::settle(output);
+    #[cfg(target_os = "macos")]
+    {
+        let own = output.cursor_image.take();
+        if own.is_some() {
+            // (What is under it: `None` would hide the pointer.)
+            output.cursor_icon = egui::CursorIcon::Default;
+        }
+        mac_cursor::show(window, own.as_ref(), window.scale_factor() as f32);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = window;
+}
+
 /// Where the pointer is at an event that comes without its moves: while the Finder or the
 /// Explorer drags files over a window, the window hears of the files and not of the pointer,
 /// and the panel under it is the one that takes them. (Nor does macOS say where a trackpad's
@@ -5212,6 +5233,9 @@ impl ApplicationHandler<UserEvent> for Shell {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        if matches!(event, WindowEvent::Focused(true)) {
+            pointer_size::read();
+        }
         if let WindowEvent::Focused(front) = event
             && let Some(all) = self.app.get_registry::<dyn bae_ui_artwork::TakesArtwork>()
         {

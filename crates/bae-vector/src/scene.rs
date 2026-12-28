@@ -206,6 +206,7 @@ impl DrawItem {
 
     /// Whether something of it may show in `within`, `transform` later: quick, a little too large
     /// a box around it.
+    #[cfg(feature = "render")]
     pub(crate) fn may_show(&self, transform: Affine, within: Rect) -> bool {
         let around = |at: Affine, path: &BezPath, more: f64| {
             (transform * at).transform_rect_bbox(path.control_box().inflate(more, more))

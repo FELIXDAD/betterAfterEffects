@@ -216,7 +216,9 @@ fn usages(stage: &Stage, item: &PrimPath) -> Vec<PrimPath> {
 /// A layer that now shows a shorter source ends where the source ends, its
 /// start time kept: a pre-render of the work area only starts at the
 /// layer's start, not offset (AE 26.2.1). Time-remapped layers keep their
-/// out point.
+/// out point. One that shows a comp keeps its own beside that
+/// ([`query::stored_timing`]) and has it again with a longer source, as in
+/// AE. (Footage does too there, and loses it here.)
 fn end_at_source(tx: &mut Transaction<'_>, layer: &PrimPath) -> Result<(), CommandError> {
     let remapped = tx
         .stage()

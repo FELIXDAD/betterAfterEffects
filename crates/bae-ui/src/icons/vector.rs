@@ -408,6 +408,20 @@ fn rasterize(layer: &Layer, view: f32, px: usize) -> Vec<u8> {
     r.coverage(px < BOOST_BELOW_PX)
 }
 
+/// [`super::coverage`].
+pub(super) fn coverage(icon: Icon, px: usize) -> Vec<u8> {
+    let mut all = vec![0; px * px];
+    if let Some(Some(data)) = table().get(icon as usize) {
+        for layer in &data.layers {
+            let mask = rasterize(layer, data.view, px);
+            for (a, m) in all.iter_mut().zip(mask) {
+                *a = (*a).max((u16::from(m) * u16::from(layer.alpha) / 255) as u8);
+            }
+        }
+    }
+    all
+}
+
 // ------------------------------------------------------------------ atlas ----
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]

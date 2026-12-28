@@ -23,6 +23,7 @@ pub mod basics;
 pub mod clicks;
 pub mod color_picker;
 pub mod craft;
+pub mod cursor;
 pub mod dialog;
 pub mod dock;
 pub mod drag;

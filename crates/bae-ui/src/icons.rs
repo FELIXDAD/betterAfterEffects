@@ -467,6 +467,12 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
     vector::paint(painter, rect, icon, color);
 }
 
+/// How much of each pixel `icon` covers in a square of `px`, 0 to 255, whatever
+/// its colors.
+pub(crate) fn coverage(icon: Icon, px: usize) -> Vec<u8> {
+    vector::coverage(icon, px)
+}
+
 /// Stroke the contours of `icon`'s shapes in `rect` instead of filling
 /// them: the glyph as line art (the Home screen's illustration).
 pub fn outline(painter: &Painter, rect: Rect, icon: Icon, stroke: Stroke) {

@@ -1,12 +1,13 @@
-//! Pointer shapes of the tools over the Composition viewer. egui's system cursors
-//! cover the selection arrow, hand, zoom, crosshair and I-beam; the pen, rotation,
-//! anchor and camera tools draw their own glyph (the system pointer hidden), with
-//! the hot spot where AE puts it: the pen nib's tip (where a click lands), the
-//! glyph's center for the others. Hot spots are in points inside the 16-point
-//! glyph box, so they hold at every display scale.
+//! Pointer shapes of the tools over the Composition viewer. The system's own cover
+//! the selection arrow, crosshair and I-beam; the pen, rotation, anchor and camera
+//! tools have BAE's ([`bae_ui::cursor`]: the system moves those too, so they never
+//! come after the hand), with the hot spot where AE puts it: the pen nib's tip (where
+//! a click lands), the glyph's center for the others. Hot spots are in points inside
+//! the 16-point glyph box, so they hold at every display scale.
 
-use bae_ui::icons::{self, Icon};
-use egui::{Color32, CursorIcon, Painter, Pos2, Rect, Ui, Vec2, vec2};
+use bae_ui::cursor::{self, Mark, Shape, Sign};
+use bae_ui::icons::Icon;
+use egui::{Color32, CursorIcon, Painter, Pos2, Stroke, Ui, Vec2, vec2};
 
 use super::Tool;
 
@@ -14,11 +15,7 @@ use super::Tool;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Cursor {
     System(CursorIcon),
-    /// A drawn glyph; `hot` is the hot spot inside the 16×16 glyph box.
-    Glyph {
-        icon: Icon,
-        hot: Vec2,
-    },
+    Own(Shape),
 }
 
 /// What happens next with the pointer, for the cursor of tools whose look depends
@@ -29,83 +26,123 @@ pub(crate) struct Hover {
     pub alt: bool,
     /// A drag is in progress (closed hand).
     pub dragging: bool,
+    /// A click with the Pen closes the path: a small circle by it.
+    pub closes: bool,
+    /// The drag will make a shape (new shape layer or new group) rather than a mask:
+    /// AE adds a small star to the crosshair.
+    pub makes_shape: bool,
 }
+
+/// Windows has no hand, magnifier or lying I-beam of its own.
+const SYSTEM_HAS_THEM: bool = !cfg!(windows);
+
+/// The middle of the magnifier's lens.
+const LENS: Vec2 = vec2(6.67, 6.67);
 
 /// The cursor of `tool` over the viewer.
 pub(crate) fn for_tool(tool: Tool, hover: Hover) -> Cursor {
     use Tool::*;
-    let glyph = |icon: Icon, hot: (f32, f32)| Cursor::Glyph {
-        icon,
-        hot: vec2(hot.0, hot.1),
+    let icon =
+        |icon: Icon, hot: Vec2, mark: Option<Mark>| Cursor::Own(Shape::Icon { icon, hot, mark });
+    let centre = Vec2::splat(8.0);
+    let system = |own: Cursor, icon: CursorIcon| {
+        if SYSTEM_HAS_THEM {
+            Cursor::System(icon)
+        } else {
+            own
+        }
     };
     match tool {
         Selection => Cursor::System(CursorIcon::Default),
-        Hand if hover.dragging => Cursor::System(CursorIcon::Grabbing),
-        Hand => Cursor::System(CursorIcon::Grab),
-        Zoom if hover.alt => Cursor::System(CursorIcon::ZoomOut),
-        Zoom => Cursor::System(CursorIcon::ZoomIn),
-        Rotation => glyph(Icon::Rotate, (8.0, 8.0)),
-        PanBehind => glyph(Icon::PanBehind, (8.0, 8.0)),
-        Rectangle | RoundedRectangle | Ellipse | Polygon | Star => {
-            Cursor::System(CursorIcon::Crosshair)
+        Hand => system(
+            icon(Icon::Hand, centre, None),
+            if hover.dragging {
+                CursorIcon::Grabbing
+            } else {
+                CursorIcon::Grab
+            },
+        ),
+        Zoom => {
+            let (sign, named) = if hover.alt {
+                (Sign::Minus, CursorIcon::ZoomOut)
+            } else {
+                (Sign::Plus, CursorIcon::ZoomIn)
+            };
+            let mark = Mark::Sign(sign, Vec2::ZERO);
+            system(icon(Icon::Zoom, LENS, Some(mark)), named)
         }
+        Rotation => icon(Icon::Rotate, centre, None),
+        PanBehind => icon(Icon::PanBehind, centre, None),
+        Rectangle | RoundedRectangle | Ellipse | Polygon | Star => Cursor::Own(Shape::Cross {
+            mark: hover.makes_shape.then_some(Mark::Star(vec2(10.0, 10.0))),
+        }),
         // The nib points to the lower left (Spectrum VectorDraw; measured on its
         // outline). The vertex tools' pen is smaller, its tip higher.
-        Pen => glyph(Icon::Pen, (2.0, 14.8)),
-        AddVertex | DeleteVertex | ConvertVertex | MaskFeather => glyph(tool.icon(), (2.0, 11.6)),
+        Pen => icon(
+            Icon::Pen,
+            vec2(2.0, 14.8),
+            hover.closes.then_some(Mark::Circle(vec2(9.0, 12.0))),
+        ),
+        AddVertex | DeleteVertex | ConvertVertex | MaskFeather => {
+            icon(tool.icon(), vec2(2.0, 11.6), None)
+        }
         OrbitCursor | OrbitScene | OrbitPoi | PanCursor | PanPoi | DollyCursor | DollyTo
-        | DollyPoi => glyph(tool.icon(), (8.0, 8.0)),
-        TypeVertical => Cursor::System(CursorIcon::VerticalText),
+        | DollyPoi => icon(tool.icon(), centre, None),
+        TypeVertical => system(Cursor::Own(Shape::VerticalText), CursorIcon::VerticalText),
         TypeHorizontal => Cursor::System(CursorIcon::Text),
         // Not available in the Composition viewer in this version.
         _ => Cursor::System(CursorIcon::NotAllowed),
     }
 }
 
-/// Show `cursor` at `pos` (call while the pointer is over the viewer).
-pub(crate) fn show(ui: &Ui, painter: &Painter, pos: Pos2, cursor: Cursor) {
+/// Show `cursor` (call while the pointer is over the viewer).
+pub(crate) fn show(ui: &Ui, cursor: Cursor) {
     match cursor {
         Cursor::System(icon) => ui.ctx().set_cursor_icon(icon),
-        Cursor::Glyph { icon, hot } => {
-            ui.ctx().set_cursor_icon(CursorIcon::None);
-            let rect = Rect::from_min_size(pos - hot, Vec2::splat(16.0));
-            // A dark outline keeps the white glyph visible on light pixels.
-            for d in [
-                vec2(-1.0, 0.0),
-                vec2(1.0, 0.0),
-                vec2(0.0, -1.0),
-                vec2(0.0, 1.0),
-            ] {
-                icons::paint(painter, rect.translate(d), icon, Color32::BLACK);
-            }
-            icons::paint(painter, rect, icon, Color32::WHITE);
+        Cursor::Own(shape) => {
+            cursor::set(ui.ctx(), shape);
         }
     }
 }
 
-/// The small star AE adds to the shape tools' crosshair when the drag will make
-/// a shape (new shape layer or new group) rather than a mask.
-pub(crate) fn shape_star(painter: &Painter, pos: Pos2) {
-    let c = pos + vec2(10.0, 10.0);
-    let spokes: Vec<[Pos2; 2]> = (0..3)
-        .map(|i| {
-            let a = std::f32::consts::PI * (i as f32 / 3.0 + 0.5);
-            let d = vec2(a.cos(), a.sin()) * 3.5;
-            [c - d, c + d]
-        })
-        .collect();
-    for (width, color) in [(2.5, Color32::BLACK), (1.0, Color32::WHITE)] {
-        for s in &spokes {
-            painter.line_segment(*s, egui::Stroke::new(width, color));
-        }
+/// A brush of `radius` points with its middle at the pointer, `pos`. One larger than a
+/// pointer may be is drawn there, and the system moves a small cross in it.
+pub(crate) fn brush(
+    ui: &Ui,
+    painter: &Painter,
+    pos: Pos2,
+    radius: f32,
+    color: Color32,
+    sign: Option<Sign>,
+) {
+    // To the pixel: a picture for each size there is, not for each in between.
+    let ppp = ui.ctx().pixels_per_point();
+    let diameter = (2.0 * radius.max(1.0) * ppp).round() / ppp;
+    let ring = |diameter| Shape::Ring {
+        diameter,
+        color,
+        sign,
+    };
+    if cursor::set(ui.ctx(), ring(diameter)) {
+        return;
     }
+    let middle = match sign {
+        Some(_) => ring(0.0),
+        None => Shape::Cross { mark: None },
+    };
+    cursor::set(ui.ctx(), middle);
+    painter.circle_stroke(
+        pos,
+        radius,
+        Stroke::new(2.5, Color32::from_black_alpha(150)),
+    );
+    painter.circle_stroke(pos, radius, Stroke::new(1.0, color));
 }
 
-/// The small circle by the Pen when a click closes the path.
-pub(crate) fn close_mark(painter: &Painter, pos: Pos2) {
-    let c = pos + vec2(9.0, 12.0);
-    painter.circle_stroke(c, 3.0, egui::Stroke::new(2.5, Color32::BLACK));
-    painter.circle_stroke(c, 3.0, egui::Stroke::new(1.0, Color32::WHITE));
+/// The pointer of a tool that takes a colour from the picture.
+pub(crate) fn pick_color(ui: &Ui) {
+    let mark = Some(Mark::Circle(Vec2::ZERO));
+    cursor::set(ui.ctx(), Shape::Cross { mark });
 }
 
 #[cfg(test)]
@@ -121,14 +158,41 @@ mod tests {
             Tool::DeleteVertex,
             Tool::ConvertVertex,
         ] {
-            let Cursor::Glyph { hot, .. } = for_tool(tool, Hover::default()) else {
-                panic!("{tool:?} draws a glyph");
+            let Cursor::Own(Shape::Icon { hot, .. }) = for_tool(tool, Hover::default()) else {
+                panic!("{tool:?} has a pointer of its own");
             };
             assert!(hot.x < 4.0 && hot.y > 10.0, "{tool:?}: {hot:?}");
         }
-        let Cursor::Glyph { hot, .. } = for_tool(Tool::OrbitScene, Hover::default()) else {
-            panic!("camera tools draw a glyph");
+        let Cursor::Own(Shape::Icon { hot, .. }) = for_tool(Tool::OrbitScene, Hover::default())
+        else {
+            panic!("camera tools have a pointer of their own");
         };
         assert_eq!(hot, vec2(8.0, 8.0));
+    }
+
+    /// Every pointer a tool can have is small enough to be the system's, also
+    /// where it is drawn at its largest.
+    #[test]
+    fn the_system_shows_every_tools_pointer() {
+        let ctx = egui::Context::default();
+        let mut input = egui::RawInput::default();
+        let window = input.viewports.get_mut(&egui::ViewportId::ROOT);
+        window.unwrap().native_pixels_per_point = Some(3.0);
+        ctx.run_ui(input, |_| {}).textures_delta.clear();
+        assert_eq!(ctx.pixels_per_point(), 3.0);
+        let tools = crate::tools::Group::ALL.iter().flat_map(|g| g.members());
+        for tool in tools {
+            for on in [false, true] {
+                let hover = Hover {
+                    alt: on,
+                    dragging: on,
+                    closes: on,
+                    makes_shape: on,
+                };
+                if let Cursor::Own(shape) = for_tool(*tool, hover) {
+                    assert!(cursor::fits(&ctx, shape), "{tool:?}");
+                }
+            }
+        }
     }
 }

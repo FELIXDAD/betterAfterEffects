@@ -219,11 +219,15 @@ impl Editor {
         }
         if let Some(pos) = resp.hover_pos() {
             let radius = (radius as f32 * view.scale).max(1.);
-            painter.add(egui::Shape::ellipse_stroke(
-                pos,
-                egui::vec2(radius * view.aspect, radius),
-                Stroke::new(1., Color32::WHITE),
-            ));
+            if view.aspect == 1.0 {
+                crate::tools::cursor::brush(ui, &painter, pos, radius, Color32::WHITE, None);
+            } else {
+                painter.add(egui::Shape::ellipse_stroke(
+                    pos,
+                    egui::vec2(radius * view.aspect, radius),
+                    Stroke::new(1., Color32::WHITE),
+                ));
+            }
         }
         if tool == 8
             && let Some(p) = ui.input(|i| {
