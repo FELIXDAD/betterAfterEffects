@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use bae_vector::content::MergeMode;
 use bae_vector::kurbo::{self, BezPath, Shape as _};
+use bae_vector::scene::DrawItem;
 use bae_vector::{LineCap, LineJoin, StrokeStyle, operators};
 use serde::Deserialize;
 
@@ -11,6 +12,7 @@ use super::art::{NewArt, NewKind, add_as, delete};
 use super::order::{home, in_order};
 use super::pathfinder::{look_of, new_path, outline_of, parts};
 use super::*;
+use crate::scene::{NoSources, Painter};
 use crate::{look, place, query, shape};
 
 pub struct DivideBelow;
@@ -91,6 +93,35 @@ pub struct OutlineStrokeParams {
     pub objects: Vec<PrimPath>,
 }
 
+/// What a stroke has and a fill does not: names, or how they begin.
+pub(super) const STROKE_ONLY: [&str; 9] = [
+    "width",
+    "line_",
+    "miter",
+    "dash",
+    "align",
+    "profile",
+    "arrow",
+    "brush",
+    "gradient_along",
+];
+
+/// What `heads`, the arrowheads of a stroke, cover.
+pub(super) fn covered_by(heads: &[DrawItem]) -> Vec<BezPath> {
+    let options = kurbo::StrokeOpts::default();
+    let one = |item: &DrawItem| match item {
+        DrawItem::Fill(fill) => Some(fill.transform * fill.path.clone()),
+        DrawItem::Stroke(line) => {
+            let style = line.style.to_kurbo();
+            let path = kurbo::stroke(line.path.iter(), &style, &options, 0.01);
+            let path = operators::uncrossed(&path, false).unwrap_or(path);
+            Some(line.transform * path)
+        }
+        _ => None,
+    };
+    heads.iter().filter_map(one).collect()
+}
+
 /// What a stroke `item` of a path covers, in the path's own coordinates.
 fn covered(view: &bae_model::PrimView<'_>, item: &str, path: &BezPath) -> BezPath {
     let of = |what: &str| view.value(&look::attr(item, what));
@@ -161,29 +192,31 @@ impl Command for OutlineStroke {
             }
             let count = items.len();
             let mut new = Vec::with_capacity(count);
+            let drawing = query::drawing_of(tx.stage(), &path).unwrap_or_else(PrimPath::root);
+            let painter = Painter::new(tx.stage(), &drawing, &NoSources);
             for item in items {
-                let outline = match item.starts_with("stroke") {
-                    true => covered(&view, &item, &own),
-                    false => own.clone(),
+                // (What a brush draws has colors of its own.)
+                if let Some(all) = painter.brush_outlines(&view, &item, &(to * own.clone())) {
+                    new.push(super::expand::strokes(all, around, &view, &item));
+                    continue;
+                }
+                let arrows = painter.arrow_items(&view, &item, &own);
+                let outline = match (item.starts_with("stroke"), arrows) {
+                    (true, Some((line, heads))) => {
+                        let mut all = covered_by(&heads);
+                        all.push(covered(&view, &item, &line));
+                        operators::merge(&all, MergeMode::Add)
+                    }
+                    (true, None) => covered(&view, &item, &own),
+                    (false, _) => own.clone(),
                 };
                 // (Only what a fill can have, and what is said of all of it once.)
                 let mut look = look.clone();
                 let prefix = format!("{item}:");
-                let not = [
-                    "width",
-                    "line_",
-                    "miter",
-                    "dash",
-                    "align",
-                    "profile",
-                    "arrow",
-                    "brush",
-                    "gradient_along",
-                ];
                 let mut set: BTreeMap<String, Value> = BTreeMap::new();
                 for (attr, value) in &look.set {
                     if let Some(what) = attr.strip_prefix(&prefix)
-                        && !not.iter().any(|n| what.starts_with(n))
+                        && !STROKE_ONLY.iter().any(|n| what.starts_with(n))
                     {
                         set.insert(format!("fill:{what}"), value.clone());
                     } else if count == 1 && (!attr.contains(':') || attr == "transform:opacity") {

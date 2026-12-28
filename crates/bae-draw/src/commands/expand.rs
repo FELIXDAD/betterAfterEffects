@@ -9,7 +9,7 @@ use bae_vector::kurbo::{Affine, BezPath};
 use serde::Deserialize;
 
 use super::art::{NewArt, NewKind, delete};
-use super::cut::replace;
+use super::cut::{STROKE_ONLY, covered_by, replace};
 use super::effect::NewEffect;
 use super::order::in_order;
 use super::outlines::as_letters;
@@ -133,7 +133,8 @@ fn path(tx: &mut Transaction<'_>, art: &PrimPath) -> Result<Vec<PrimPath>, Comma
         .iter()
         .map(|item| painter.brush_outlines(&view, item, &none).is_some())
         .collect();
-    let has_brush = brushed.contains(&true);
+    let has_arrow = |item: &String| painter.arrow_items(&view, item, &none).is_some();
+    let has_brush = brushed.contains(&true) || paints.iter().any(has_arrow);
     // (A fill and a stroke alone are what every path has.)
     if sets.is_empty() && kinds("fill") < 2 && kinds("stroke") < 2 && !has_brush {
         return Ok(Vec::new());
@@ -160,9 +161,21 @@ fn path(tx: &mut Transaction<'_>, art: &PrimPath) -> Result<Vec<PrimPath>, Comma
     for (now, by) in shown.iter().rev() {
         for (item, brushed) in paints.iter().zip(&brushed) {
             let outlines = brushed.then(|| painter.brush_outlines(&view, item, now));
+            let look = look.moved(*by);
+            let piece = |path: &BezPath| piece(path, within, &look, item, rule.as_ref());
             objects.push(match outlines.flatten() {
                 Some(all) => strokes(all, within, &view, item),
-                None => piece(now, within, &look.moved(*by), item, rule.as_ref()),
+                None => match painter.arrow_items(&view, item, now) {
+                    // (The line, and each arrowhead above it.)
+                    Some((line, heads)) => {
+                        let heads = covered_by(&heads);
+                        let heads = heads.iter().map(|h| as_fill(piece(h)));
+                        let mut line = piece(&line);
+                        line.set.retain(|attr, _| !attr.starts_with("stroke:arrow"));
+                        grouped(heads.chain([line]).collect(), BTreeMap::new())
+                    }
+                    None => piece(now),
+                },
             });
         }
     }
@@ -177,8 +190,30 @@ fn path(tx: &mut Transaction<'_>, art: &PrimPath) -> Result<Vec<PrimPath>, Comma
     replace(tx, art, vec![new])
 }
 
+fn grouped(objects: Vec<NewArt>, set: BTreeMap<String, Value>) -> NewArt {
+    NewArt {
+        kind: NewKind::Group { objects },
+        name: None,
+        set,
+        mask: None,
+        effects: Vec::new(),
+    }
+}
+
+/// Filled with what its stroke was painted with.
+fn as_fill(mut new: NewArt) -> NewArt {
+    let set = std::mem::take(&mut new.set).into_iter();
+    let set = set.filter_map(|(attr, value)| {
+        let what = attr.strip_prefix("stroke:")?;
+        let is_paint = !STROKE_ONLY.iter().any(|n| what.starts_with(n));
+        is_paint.then(|| (format!("fill:{what}"), value))
+    });
+    new.set = set.collect();
+    new
+}
+
 /// The outlines of a stroke with a brush, each with its color, as a group.
-fn strokes(
+pub(super) fn strokes(
     all: Vec<(BezPath, [f32; 4])>,
     within: Affine,
     view: &PrimView<'_>,
@@ -197,15 +232,7 @@ fn strokes(
     for (what, attr) in [("opacity", WHOLE[0]), ("blend_mode", WHOLE[1])] {
         set.extend(of(what).map(|v| (attr.to_owned(), v)));
     }
-    NewArt {
-        kind: NewKind::Group {
-            objects: all.into_iter().rev().map(one).collect(),
-        },
-        name: None,
-        set,
-        mask: None,
-        effects: Vec::new(),
-    }
+    grouped(all.into_iter().rev().map(one).collect(), set)
 }
 
 /// `path` of the drawing, painted with nothing but `item` of `look`.

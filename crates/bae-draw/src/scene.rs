@@ -182,6 +182,22 @@ impl<'s> Painter<'s> {
         self.more_than_a_line(view, item, path, Affine::IDENTITY, &paint)
     }
 
+    /// What the stroke `item` of `view` leaves of `path` for a line, and its arrowheads, if it has
+    /// some.
+    pub fn arrow_items(
+        &self,
+        view: &PrimView<'_>,
+        item: &str,
+        path: &BezPath,
+    ) -> Option<(BezPath, Vec<DrawItem>)> {
+        let has = |what: &str| view.value(&look::attr(item, what)).is_some();
+        if !["arrow_start", "arrow_end"].into_iter().any(has) {
+            return None;
+        }
+        let paint = self.brush(view, item, Affine::IDENTITY)?;
+        self.arrowed(view, item, path, &paint)
+    }
+
     fn more_than_a_line(
         &self,
         view: &PrimView<'_>,

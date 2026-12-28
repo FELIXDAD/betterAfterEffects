@@ -3076,6 +3076,22 @@ fn lines_have_arrowheads() {
     let is = covers(&me, &drawing, &p(&line));
     assert!(near(is.0, [-1680, -1000, 20840, 1000]), "{is:?}");
     me.undo();
+    // As outlines, and expanded: what is seen stays.
+    let was = covers(&me, &drawing, &p(&line)).0;
+    for (command, objects) in [("art.outline_stroke", 1), ("art.expand_appearance", 2)] {
+        let out = me.run(command, json!({"objects": [line]}));
+        let new = p(&out["paths"][0]);
+        let now = covers(&me, &drawing, &new).0;
+        assert!(near(now, was), "{command}: {now:?} {was:?}");
+        let mut count = 0;
+        let mut open = vec![new];
+        while let Some(art) = open.pop() {
+            open.extend(query::artwork(&me.stage, &art));
+            count += usize::from(me.stage.prim(&art).unwrap().is_a(&PrimType::ART_PATH));
+        }
+        assert_eq!(count, objects, "{command}");
+        me.undo();
+    }
     me.run("art.set_arrows", json!({"objects": [line], "end": "none"}));
     assert_eq!(me.value(&line, "stroke:arrow_end"), None);
     let wrong = json!({"objects": [line], "end": {"named": "nobody's"}});
