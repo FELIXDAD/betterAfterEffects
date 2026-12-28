@@ -71,7 +71,10 @@ fn pages_and_what_is_around_the_playhead() {
 
     b.session.lock().go_to(s(10.0));
     b.action("edit.play_around", json!({"what": "playhead"}));
-    let now = |b: &Bench| (b.session.lock().plays(), b.session.lock().playhead());
+    let now = |b: &Bench| {
+        let session = b.session.lock();
+        (session.plays(), session.playhead())
+    };
     assert_eq!(now(&b), (Some(1.0), s(7.0)));
     b.session.lock().stop();
     b.session.lock().go_to(s(10.0));
