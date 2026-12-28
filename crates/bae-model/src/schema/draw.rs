@@ -270,6 +270,11 @@ pub(super) const ART_GROUP: PrimSchema = PrimSchema {
         choice("repeat:flip_row", "none", FLIPS),
         choice("repeat:flip_column", "none", FLIPS),
         float("repeat:axis", 90.0).doc("Degrees, of the mirror; 90: it stands."),
+        AttrDef::new("live_paint:gap", ValueType::Float, DefaultValue::None, false).doc(
+            "Of a live paint group: lines that end no farther than this from another one, in points, \
+             close an area, too. None: it is of an .ai file, and in it is only what it looks like. \
+             What the areas are painted with is in its folder `faces`.",
+        ),
         choice("envelope:kind", "none", &["none", "warp", "shape"]).doc(
             "Of an envelope: how what is in it is bent, as a warp or into the outline of one of \
              them. `none`: it is of an .ai file, and in it is only what it looks like.",
@@ -307,6 +312,8 @@ pub(super) const ART_PATH: PrimSchema = PrimSchema {
     doc: "A path or compound path. Its outline is `path`, about its own middle, or a live shape.",
     attrs: &[
         AttrDef::new("path", ValueType::Outline, DefaultValue::None, true),
+        AttrDef::new("face:at", ValueType::Vec2, DefaultValue::None, false)
+            .doc("In the folder `faces` of a live paint group: a point of the area it paints."),
         choice(
             "shape:kind",
             "none",

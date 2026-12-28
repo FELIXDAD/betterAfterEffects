@@ -362,7 +362,6 @@ dialog ai.gap_options "Gap Options" "间隙选项" runs=live_paint.gaps preview
   row
     color preview_color "Gap Preview Color:" "间隙预览颜色："
     button close_gaps "Close gaps with paths" "用路径封闭间隙"
-  note found "Gaps Found: 0" "找到的间隙：0"
   button defaults "Make Default" "设为默认值"
 
 dialog ai.text_wrap "Text Wrap Options" "文本绕排选项" runs=art.text_wrap preview

@@ -29,6 +29,7 @@ mod info;
 mod layers;
 mod links;
 mod live;
+mod live_paints;
 mod masks;
 mod names;
 mod objects;

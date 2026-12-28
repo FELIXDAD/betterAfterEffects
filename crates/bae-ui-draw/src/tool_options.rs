@@ -95,6 +95,13 @@ pub fn is_missing(window: &Window, control: &str) -> bool {
             "size_by",
             "size_variation",
         ],
+        "ai.tool.live_paint" => &[
+            "strokes",
+            "cursor_swatches",
+            "highlight_color",
+            "color",
+            "tips",
+        ],
         _ => return window.runs == Some(RUN),
     };
     missing.contains(&control)

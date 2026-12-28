@@ -220,7 +220,7 @@ fn title(kind: LostKind) -> &'static str {
         LostKind::Mask => "{n} masks are missing",
         LostKind::Effect => "{n} objects are saved without their effects",
         LostKind::Made => {
-            "{n} blends, repeats and envelopes are saved as groups of all that is seen of them"
+            "{n} blends, repeats, envelopes and live paint groups are saved as groups of all that is seen of them"
         }
         LostKind::Document => "Artboards, units, bleed or resolution are as they were",
     }
@@ -299,8 +299,8 @@ pub const ZH: &[(&str, &str)] = &[
         "{n} 个对象的效果存不进去",
     ),
     (
-        "{n} blends, repeats and envelopes are saved as groups of all that is seen of them",
-        "{n} 个混合、重复和封套存成了展开后的编组",
+        "{n} blends, repeats, envelopes and live paint groups are saved as groups of all that is seen of them",
+        "{n} 个混合、重复、封套和实时上色组存成了展开后的编组",
     ),
     (
         "Artboards, units, bleed or resolution are as they were",

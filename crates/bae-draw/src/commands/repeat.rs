@@ -391,6 +391,7 @@ pub fn expand_made(tx: &mut Transaction<'_>, art: &PrimPath) -> Result<(), Comma
         Some(Made::Blend(_)) => super::blend::expand_blend(tx, art),
         Some(Made::Repeat(_)) => expand_repeat(tx, art),
         Some(Made::Envelope(_)) => super::envelope::expand_envelope(tx, art),
+        Some(Made::LivePaint(_)) => super::live_paint::expand_live_paint(tx, art),
         None => Ok(()),
     }
 }

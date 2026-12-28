@@ -267,7 +267,7 @@ pub fn bounds_with(stage: &Stage, art: &PrimPath, by: Affine) -> Option<Rect> {
             outlined(&items)
         }
         // (A blend goes no farther than its objects, and the line they lie on.)
-        Some(Made::Blend(_)) | None => all(by),
+        Some(Made::Blend(_) | Made::LivePaint(_)) | None => all(by),
     }
 }
 

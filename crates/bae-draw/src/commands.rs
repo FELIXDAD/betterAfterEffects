@@ -25,6 +25,7 @@ mod join_tool;
 mod layers;
 mod liquify;
 mod live;
+mod live_paint;
 mod look;
 mod mask;
 mod order;
@@ -75,7 +76,7 @@ pub use look::NewItem;
 pub use order::{To, in_order};
 pub use paste::{Copied, copied};
 pub use path::AnchorChange;
-pub(crate) use pathfinder::{NOTHING, area, merged, pieces};
+pub(crate) use pathfinder::{NOTHING, area, merged, parts, pieces};
 pub use pathfinder::{OffsetJoins, PathfinderHow, new_outline};
 pub use paths::AverageAxis;
 pub use pattern::{PatternOutput, TileKind, plain_pattern};
@@ -177,6 +178,12 @@ pub fn register_commands(to: &mut CommandRegistry) -> Result<(), CommandError> {
     to.register(envelope::ReleaseEnvelope)?;
     to.register(envelope::ExpandEnvelope)?;
     to.register(builder::BuildShape)?;
+    to.register(live_paint::MakeLivePaint)?;
+    to.register(live_paint::PaintFaces)?;
+    to.register(live_paint::SetGaps)?;
+    to.register(live_paint::MergeLivePaint)?;
+    to.register(live_paint::ReleaseLivePaint)?;
+    to.register(live_paint::ExpandLivePaint)?;
     // Covers in part: `ai:menu/sendToFront`, `ai:menu/sendForward`: the command only, no menu item
     // Covers in part: `ai:menu/sendBackward`, `ai:menu/sendToBack`: the command only, no menu item
     to.register(order::ReorderArt)?;

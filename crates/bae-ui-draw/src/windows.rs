@@ -198,6 +198,7 @@ impl DialogSide for Dialogs {
             && !crate::prefs::is_missing(window.id, control.id)
             && !crate::raster::is_missing(window.id, control.id)
             && !crate::package::is_missing(window.id, control.id)
+            && !crate::live_paints::is_missing(window.id, control.id)
             && !crate::tool_options::is_missing(window, control.id)
             && !LATER.contains(&(window.id, control.id))
     }
@@ -237,6 +238,7 @@ impl DialogSide for Dialogs {
         crate::blends::opens(cx, window, values);
         crate::repeats::opens(cx, window, values);
         crate::envelopes::opens(cx, window, values);
+        crate::live_paints::opens(cx, window, values);
         crate::adjust::opens(cx, window, values);
         crate::recolor::opens(cx, window, values);
         crate::tool_options::opens(cx, window, values);
@@ -366,6 +368,9 @@ impl DialogSide for Dialogs {
         }
         if window.id == crate::repeats::OPTIONS {
             return crate::repeats::runs(cx, values, &selection);
+        }
+        if window.id == crate::live_paints::GAPS {
+            return crate::live_paints::runs(cx, &values, &selection);
         }
         if window.id == crate::envelopes::WARP {
             return crate::envelopes::runs(cx, values, &selection);
@@ -547,6 +552,7 @@ pub fn register(app: &mut AppBuilder) {
             ids::TRANSPARENCY_GRID => Some(|s| s.viewing.checks),
             ids::GRID_SHOW => Some(|s| s.viewing.grid),
             ids::PIXEL_PREVIEW => Some(|s| s.viewing.pixels),
+            ids::PAINT_GAPS => Some(|s| s.viewing.paint_gaps),
             ids::GRID_SNAP => Some(|s| s.guides.grid),
             ids::PIXEL_SNAP => Some(|s| s.guides.pixels),
             crate::control::TOGGLE => Some(|s| s.prefs.control),

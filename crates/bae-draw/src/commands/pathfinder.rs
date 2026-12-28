@@ -71,7 +71,7 @@ pub(crate) fn area(path: &BezPath) -> f64 {
 }
 
 /// The parts of `path` that do not touch: each outline with the holes in it.
-pub(super) fn parts(path: &BezPath) -> Vec<BezPath> {
+pub(crate) fn parts(path: &BezPath) -> Vec<BezPath> {
     let mut contours: Vec<BezPath> = Vec::new();
     for el in path.elements() {
         if matches!(el, bae_vector::kurbo::PathEl::MoveTo(_)) {
@@ -260,6 +260,11 @@ pub(super) fn look_of(stage: &Stage, art: &PrimPath) -> Result<Look, CommandErro
 }
 
 impl Look {
+    /// `to`: from the coordinates of what is painted so to the drawing.
+    pub(super) fn new(set: BTreeMap<String, Value>, to: Affine) -> Self {
+        Look { set, to }
+    }
+
     /// What it paints is elsewhere in the drawing now.
     pub(super) fn moved(&self, by: Affine) -> Self {
         Look {

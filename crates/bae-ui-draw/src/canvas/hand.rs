@@ -2063,3 +2063,49 @@ fn a_line_is_pulled_and_its_ends_stay() {
     assert_eq!(now.len(), 4);
     assert_eq!([now[1], now[2]], [[150.0, 630.0], [200.0, 620.0]]);
 }
+
+/// The live paint bucket: what is selected becomes a group with the first click and is painted
+/// there; then each area is painted by itself, several with one drag.
+#[test]
+fn areas_are_painted_with_a_bucket() {
+    use bae_draw::live_paint;
+    let mut hand = hand(Tool::LivePaint);
+    let [a, b] = ["A", "B"].map(|name| hand.named(name));
+    // B over A: two areas and what they have in common.
+    let by = json!({"objects": [b], "by": [-220.0, 40.0]});
+    hand.desk.go(|cx| cx.invoke_with("art.transform", by));
+    let green = Value::Color([0.0, 1.0, 0.0, 1.0]);
+    {
+        let mut state = hand.desk.state.lock();
+        state.select(vec![a, b]);
+        state
+            .paint
+            .insert("fill:kind".into(), Value::Enum("color".into()));
+        state.paint.insert("fill:color".into(), green.clone());
+    }
+    hand.frame(Vec::new());
+    let count = hand.count();
+    // Where only A is.
+    hand.click([200.0, 160.0], NONE);
+    hand.frame(Vec::new());
+    hand.frame(Vec::new());
+    assert_eq!(hand.count(), count - 1);
+    let all = hand.desk.state.lock().selection(&hand.desk.stage);
+    let [group] = all.as_slice() else {
+        panic!("{all:?}")
+    };
+    let group = group.clone();
+    let greens = |hand: &Hand| {
+        let stage = &hand.desk.stage;
+        let all = live_paint::painted(stage, &group).into_iter();
+        let is = |paint: &PrimPath| stage.prim(paint).unwrap().value("fill:color") == Some(&green);
+        all.filter(|(_, paint)| is(paint)).count()
+    };
+    assert_eq!(live_paint::painted(&hand.desk.stage, &group).len(), 3);
+    assert_eq!(greens(&hand), 1);
+    // Over the two others.
+    hand.drag([300.0, 200.0], [320.0, 300.0], NONE);
+    assert_eq!(greens(&hand), 3);
+    hand.desk.undo();
+    assert_eq!(greens(&hand), 1);
+}

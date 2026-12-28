@@ -38,6 +38,8 @@ pub struct Viewing {
     pub grid: bool,
     /// Pixels as an exported picture would have them, one a point.
     pub pixels: bool,
+    /// Where gaps of live paint groups are closed.
+    pub paint_gaps: bool,
 }
 
 /// What a menu item turns on and off. `None`: it is another's.
@@ -54,6 +56,7 @@ fn switch<'s>(state: &'s mut DrawState, action: &str) -> Option<&'s mut bool> {
         ids::TRANSPARENCY_GRID => &mut viewing.checks,
         ids::GRID_SHOW => &mut viewing.grid,
         ids::PIXEL_PREVIEW => &mut viewing.pixels,
+        ids::PAINT_GAPS => &mut viewing.paint_gaps,
         ids::GRID_SNAP => &mut guides.grid,
         ids::PIXEL_SNAP => &mut guides.pixels,
         _ => return None,

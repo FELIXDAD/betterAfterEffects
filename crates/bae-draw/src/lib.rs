@@ -23,6 +23,7 @@ pub mod find;
 pub mod fit;
 pub mod letters;
 pub mod liquify;
+pub mod live_paint;
 pub mod look;
 pub mod made;
 pub mod pick;

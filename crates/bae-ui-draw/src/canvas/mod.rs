@@ -1,6 +1,7 @@
 //! The canvas: artboards and artwork of the open drawing, that can be moved about and zoomed.
 
 mod boards;
+pub mod bucket;
 mod builder;
 mod corners;
 pub mod curvature;
@@ -93,6 +94,7 @@ pub mod ids {
     pub const GRID_SNAP: &str = "draw.grid_snap";
     pub const PIXEL_SNAP: &str = "draw.pixel_snap";
     pub const PIXEL_PREVIEW: &str = "draw.pixel_preview";
+    pub const PAINT_GAPS: &str = "draw.live_paint_show_gaps";
     /// How the drawing is looked at (`viewing.rs`).
     pub const VIEWING: &[&str] = &[
         OUTLINE,
@@ -107,6 +109,7 @@ pub mod ids {
         GRID_SNAP,
         PIXEL_SNAP,
         PIXEL_PREVIEW,
+        PAINT_GAPS,
     ];
 }
 
@@ -143,6 +146,7 @@ pub struct Canvas {
     width: width::Width,
     curvature: curvature::Curvature,
     pull: pull::Pull,
+    bucket: bucket::Bucket,
     liquify: liquify::Liquify,
     measure: measure::Measure,
     letters: Letters,
@@ -190,6 +194,7 @@ impl Canvas {
             width: width::Width::default(),
             curvature: curvature::Curvature::default(),
             pull: pull::Pull::default(),
+            bucket: bucket::Bucket::default(),
             liquify: liquify::Liquify::default(),
             measure: measure::Measure::default(),
             letters: Letters::default(),
@@ -488,6 +493,7 @@ impl Canvas {
             self.width.stop(cx);
             self.curvature.stop(cx);
             self.pull.stop(cx);
+            self.bucket.stop();
             self.liquify.stop();
             self.measure.stop(state);
             self.pen.stop();
@@ -638,6 +644,9 @@ impl Canvas {
             tool if tool.pushes() && (free || self.liquify.is_busy()) => {
                 (self.liquify).pointer(ui, cx, response, screen, tool, state);
             }
+            Tool::LivePaint if free || self.bucket.is_busy() => {
+                (self.bucket).pointer(ui, cx, response, screen, units, state);
+            }
             Tool::Reshape if free || self.pull.is_busy() => {
                 (self.pull).pointer(ui, cx, response, screen, units, state);
             }
@@ -706,6 +715,10 @@ impl Canvas {
                 (self.curvature).paint(&painter, stage, screen, state, over);
             }
             tool if tool.types() && self.letters.is_open() => {}
+            Tool::LivePaint => {
+                let over = pointer.filter(|_| response.contains_pointer());
+                self.bucket.paint(&painter, screen, state, over);
+            }
             Tool::Artboard => (self.boards).paint(&painter, stage, screen, state, pointer),
             _ => {
                 let bare = [
@@ -739,6 +752,11 @@ impl Canvas {
                     (self.gradients).paint(&painter, stage, screen, state);
                 }
             }
+        }
+        if state.viewing.paint_gaps
+            && let Some(drawing) = state.drawing(stage)
+        {
+            bucket::gaps(&painter, stage, &drawing, screen);
         }
         if let Some(found) = &state.finding.found {
             letters::mark(ui, stage, found, screen, self.area);

@@ -110,6 +110,10 @@ pub const ITEMS: &[Item] = &[
     item("draw.blend_reverse_spine", true),
     item("draw.blend_reverse_order", true),
     // (And of these: `repeats.rs`, `envelopes.rs`.)
+    item("draw.live_paint_make", true),
+    item("draw.live_paint_merge", true),
+    item("draw.live_paint_release", true),
+    item("draw.live_paint_expand", true),
     item("draw.envelope_top", true),
     item("draw.envelope_release", true),
     item("draw.envelope_expand", true),
@@ -422,6 +426,9 @@ pub fn act(id: &str, cx: &mut PanelContext<'_>) -> bool {
             let texts = same::like_text(stage, &within, &selection, id, &family, size);
             let found = texts.unwrap_or_else(|| same::like(stage, &within, &selection, id));
             state.select(found);
+        }
+        _ if id.starts_with("draw.live_paint_") => {
+            crate::live_paints::act(id, stage, &mut state, &selection, &mut run);
         }
         _ if id.starts_with("draw.envelope_") => {
             crate::envelopes::act(id, stage, &mut state, &selection, &mut run);

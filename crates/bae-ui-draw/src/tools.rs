@@ -26,6 +26,7 @@ pub enum Tool {
     Lasso,
     Pen,
     Curvature,
+    LivePaint,
     AddAnchor,
     DeleteAnchor,
     AnchorPoint,
@@ -200,6 +201,7 @@ impl Tool {
             "vertical_area_type" => Tool::VerticalAreaType,
             "vertical_path_type" => Tool::VerticalPathType,
             "join" => Tool::Join,
+            "live_paint" => Tool::LivePaint,
             "reshape" => Tool::Reshape,
             _ => return None,
         })

@@ -201,6 +201,7 @@ pub(super) fn end(tx: &mut Transaction<'_>, art: &PrimPath) -> Result<(), Comman
             || attr.starts_with("blend:")
             || attr.starts_with("repeat:")
             || attr.starts_with("envelope:")
+            || attr.starts_with("live_paint:")
     };
     let view = tx.stage().require_prim(art)?;
     let own = view.attr_names().into_iter().filter(is_own);

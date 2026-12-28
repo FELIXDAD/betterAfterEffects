@@ -26,7 +26,7 @@ use crate::query::Shown;
 use crate::repeat::Repeat;
 use crate::tiling::Tiling;
 use crate::widths::Widths;
-use crate::{effects, look, query, shape, swatches};
+use crate::{effects, live_paint, look, query, shape, swatches};
 
 /// What this crate cannot make itself: letters need fonts, pictures their files. Where there is
 /// `None`, nothing is drawn.
@@ -619,6 +619,9 @@ impl<'s> Painter<'s> {
                 if let Some(Made::Repeat(repeat)) = &made {
                     items = self.repeated(repeat, art, items, own);
                 }
+                if let Some(Made::LivePaint(_)) = &made {
+                    items.splice(0..0, self.faces(art, own));
+                }
             }
         }
         let clips = |object: &&PrimPath| {
@@ -645,6 +648,18 @@ impl<'s> Painter<'s> {
             self.outlines(object, linear(place(object)), &mut path);
         }
         self.looks(view, &path, own, on, Some(items))
+    }
+
+    /// The painted areas of a live paint group.
+    fn faces(&self, art: &PrimPath, own: Affine) -> Vec<DrawItem> {
+        let one = |(face, paint): (BezPath, PrimPath)| {
+            let view = self.stage.prim(&paint)?;
+            let opacity = percent(&view, "fill:opacity") as f32;
+            let look = (opacity, blend(view.value("fill:blend_mode")));
+            Some(self.one_look(&view, "fill", &(linear(own) * face), own, look))
+        };
+        let all = live_paint::painted(self.stage, art).into_iter();
+        all.filter_map(one).flatten().collect()
     }
 
     /// The objects of a blend and all that is between them.
