@@ -20,6 +20,7 @@ pub mod envelope;
 pub mod find;
 pub mod fit;
 pub mod letters;
+pub mod liquify;
 pub mod look;
 pub mod made;
 pub mod pick;

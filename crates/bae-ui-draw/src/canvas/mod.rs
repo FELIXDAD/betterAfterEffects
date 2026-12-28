@@ -11,6 +11,8 @@ pub mod guides;
 #[cfg(test)]
 mod hand;
 pub mod letters;
+pub mod liquify;
+pub mod measure;
 mod pen;
 pub mod placing;
 mod repeats;
@@ -123,6 +125,8 @@ pub struct Canvas {
     pulled: ruled::Pulled,
     gradients: gradients::Gradients,
     repeats: repeats::Repeats,
+    liquify: liquify::Liquify,
+    measure: measure::Measure,
     letters: Letters,
     placing: placing::Placing,
     checks: viewing::Checks,
@@ -162,6 +166,8 @@ impl Canvas {
             pulled: ruled::Pulled::default(),
             gradients: gradients::Gradients::default(),
             repeats: repeats::Repeats::default(),
+            liquify: liquify::Liquify::default(),
+            measure: measure::Measure::default(),
             letters: Letters::default(),
             placing: placing::Placing::default(),
             checks: viewing::Checks::default(),
@@ -394,6 +400,8 @@ impl Canvas {
             self.rub.stop();
             self.gradients.stop(cx);
             self.repeats.stop(cx);
+            self.liquify.stop();
+            self.measure.stop(state);
             self.pen.stop();
         }
         let types = matches!(
@@ -521,7 +529,14 @@ impl Canvas {
             Tool::Pencil | Tool::Paintbrush if free || self.freehand.is_busy() => {
                 (self.freehand).pointer(ui, cx, response, screen, tool, state);
             }
-            Tool::Eraser | Tool::Knife | Tool::PathEraser | Tool::Smooth
+            Tool::Measure if free || self.measure.is_busy() => {
+                let units = state.units(cx.stage);
+                self.measure.pointer(ui, response, screen, &units, state);
+            }
+            tool if tool.pushes() && (free || self.liquify.is_busy()) => {
+                (self.liquify).pointer(ui, cx, response, screen, tool, state);
+            }
+            Tool::Eraser | Tool::BlobBrush | Tool::Knife | Tool::PathEraser | Tool::Smooth
                 if free || self.rub.is_busy() =>
             {
                 (self.rub).pointer(ui, cx, response, screen, tool, state);

@@ -18,6 +18,7 @@ mod envelope;
 mod expand;
 mod find;
 mod guides;
+mod liquify;
 mod live;
 mod look;
 mod order;
@@ -66,8 +67,7 @@ pub use look::NewItem;
 pub use order::{To, in_order};
 pub use paste::{Copied, copied};
 pub use path::AnchorChange;
-pub(crate) use pathfinder::new_outline;
-pub use pathfinder::{OffsetJoins, PathfinderHow};
+pub use pathfinder::{OffsetJoins, PathfinderHow, new_outline};
 pub use paths::AverageAxis;
 pub use pattern::PatternOutput;
 pub use points::{DeletePoints, PointsOf, split};
@@ -140,6 +140,8 @@ pub fn register_commands(to: &mut CommandRegistry) -> Result<(), CommandError> {
     to.register(by_hand::KnifeArt)?;
     to.register(by_hand::ErasePath)?;
     to.register(by_hand::SmoothPath)?;
+    to.register(liquify::PushArt)?;
+    to.register(liquify::BlobArt)?;
     to.register(cut::OutlineStroke)?;
     // Covers in part: `ai:menu/OffsetPath v23`: not of open paths as Illustrator, not compared with it yet
     to.register(pathfinder::OffsetPath)?;

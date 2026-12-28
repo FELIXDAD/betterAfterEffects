@@ -1841,3 +1841,47 @@ fn a_repeat_is_made_larger_by_its_handles() {
     };
     assert_eq!((through.x, through.y), (380.0, 190.0));
 }
+
+/// The brush goes over the right side of A and takes it along; nothing else is changed.
+#[test]
+fn a_warp_pushes_the_outline_that_the_brush_goes_over() {
+    let mut hand = hand(Tool::Warp);
+    let before = hand.of("B");
+    hand.drag([330.0, 190.0], [370.0, 190.0], NONE);
+    let a = hand.named("A");
+    let to = place::in_drawing(&hand.desk.stage, &a.parent().unwrap());
+    let is = place::bounds(&hand.desk.stage, &a, to).unwrap();
+    assert!(is.x1 > 345.0 && is.x0 == 180.0, "{is:?}");
+    assert_eq!(hand.of("B"), before);
+    hand.desk.undo();
+    assert_eq!(hand.of("A"), box_of([180.0, 140.0, 160.0, 100.0]));
+    // Beside everything nothing comes of it.
+    hand.drag([60.0, 600.0], [90.0, 600.0], NONE);
+    // Alt and a drag: another size.
+    hand.drag([600.0, 600.0], [620.0, 600.0], ALT);
+    let state = hand.desk.state.lock();
+    assert_eq!(
+        state.tool_options.number("ai.tool.twirl", "width", 100.0),
+        140.0
+    );
+}
+
+/// What the blob brush draws over something of its color goes into that.
+#[test]
+fn a_blob_goes_into_what_has_its_color() {
+    let mut hand = hand(Tool::BlobBrush);
+    let red = [
+        ("fill:kind".to_owned(), Value::Enum("color".into())),
+        ("fill:color".to_owned(), Value::Color([1.0, 0.0, 0.0, 1.0])),
+    ];
+    hand.desk.state.lock().paint = red.into();
+    let count = hand.count();
+    hand.drag([60.0, 600.0], [160.0, 600.0], NONE);
+    assert_eq!(hand.count(), count + 1);
+    // From inside of A to the left.
+    hand.drag([200.0, 200.0], [120.0, 200.0], NONE);
+    assert_eq!(hand.count(), count + 1, "it is one with A");
+    // Over B, which is blue.
+    hand.drag([530.0, 200.0], [530.0, 340.0], NONE);
+    assert_eq!(hand.count(), count + 2);
+}

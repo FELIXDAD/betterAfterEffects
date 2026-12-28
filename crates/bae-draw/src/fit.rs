@@ -34,6 +34,13 @@ pub fn along_with(points: &[Point], error: f64, closed: bool, corner: f64) -> Co
         }
         line.push(first);
     }
+    // (An open one ends where the last point is, however near that is to the one before it.)
+    if let (false, Some(end), true) = (closed, points.last(), line.len() > 1)
+        && let Some(last) = line.last_mut()
+        && end.is_finite()
+    {
+        *last = *end;
+    }
     let mut pieces: Vec<(CubicBez, bool)> = Vec::new();
     let corners = corners(&line, error * 3.0, corner);
     for ends in corners.windows(2) {

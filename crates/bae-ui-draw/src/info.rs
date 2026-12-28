@@ -82,7 +82,8 @@ impl Side for Info {
                     false => tr("Mixed").to_owned(),
                 }
             }
-            "distance" | "angle" => String::new(),
+            "distance" => (state.measured).map_or(String::new(), |m| length(m.far, unit)),
+            "angle" => (state.measured).map_or(String::new(), |m| format!("{:.2}°", m.angle)),
             _ => return Is::NotDone,
         };
         Is::Now(Shown::Text(text))

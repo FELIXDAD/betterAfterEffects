@@ -17,28 +17,51 @@ pub const PENCIL: &str = "ai.tool.pencil";
 pub const PAINTBRUSH: &str = "ai.tool.paintbrush";
 pub const SMOOTH: &str = "ai.tool.smooth";
 pub const ERASER: &str = "ai.tool.eraser";
+pub const BLOB_BRUSH: &str = "ai.tool.blob_brush";
 
 /// By the dialog, then by its control. What nobody set is as in the table.
 #[derive(Clone, Debug, Default)]
 pub struct ToolOptions(BTreeMap<String, Map<String, Json>>);
 
+/// The tools that push outlines about: how large their brush is they have in common, whichever
+/// dialog says it.
+const PUSHING: [&str; 7] = [
+    "ai.tool.warp",
+    "ai.tool.twirl",
+    "ai.tool.pucker",
+    "ai.tool.bloat",
+    "ai.tool.scallop",
+    "ai.tool.crystallize",
+    "ai.tool.wrinkle",
+];
+
+/// Where an option is kept.
+fn home<'w>(window: &'w str, id: &str) -> &'w str {
+    let shared = ["width", "height", "angle", "intensity", "show_size"].contains(&id);
+    match shared && PUSHING.contains(&window) {
+        true => PUSHING[0],
+        false => window,
+    }
+}
+
 impl ToolOptions {
     pub fn number(&self, window: &str, id: &str, usual: f64) -> f64 {
-        let known = self.0.get(window).and_then(|all| all.get(id)?.as_f64());
+        let known = self.get(window, id).and_then(|v| v.as_f64());
         known.unwrap_or(usual)
     }
 
     pub fn is_on(&self, window: &str, id: &str, usual: bool) -> bool {
-        let known = self.0.get(window).and_then(|all| all.get(id)?.as_bool());
+        let known = self.get(window, id).and_then(|v| v.as_bool());
         known.unwrap_or(usual)
     }
 
     pub fn get(&self, window: &str, id: &str) -> Option<Json> {
-        self.0.get(window)?.get(id).cloned()
+        self.0.get(home(window, id))?.get(id).cloned()
     }
 
     pub fn set(&mut self, window: &str, id: &str, value: Json) {
-        let all = self.0.entry(window.to_owned()).or_default();
+        let window = home(window, id).to_owned();
+        let all = self.0.entry(window).or_default();
         all.insert(id.to_owned(), value);
     }
 }
@@ -60,7 +83,11 @@ pub fn is_missing(window: &Window, control: &str) -> bool {
         PENCIL => &["alt_smooth", "edit", "edit_within", "live", "live_curve"],
         PAINTBRUSH => &["edit", "edit_within"],
         SMOOTH => &[],
-        ERASER => &[
+        "ai.tool.warp" | "ai.tool.twirl" | "ai.tool.pucker" | "ai.tool.bloat" => &["pressure"],
+        "ai.tool.scallop" | "ai.tool.crystallize" | "ai.tool.wrinkle" => {
+            &["pressure", "anchors", "handles_in", "handles_out"]
+        }
+        ERASER | BLOB_BRUSH => &[
             "angle_by",
             "angle_variation",
             "roundness_by",
@@ -78,21 +105,20 @@ pub fn opens(cx: &PanelContext<'_>, window: &Window, values: &mut Values) {
     if window.runs != Some(RUN) {
         return;
     }
-    if [PENCIL, PAINTBRUSH, SMOOTH].contains(&window.id) {
+    if [PENCIL, PAINTBRUSH, SMOOTH, BLOB_BRUSH].contains(&window.id) {
         values.insert("fidelity", Shown::Number(MIDDLE));
     }
     let state = state::of(cx.resources);
     let state = state.lock();
-    let Some(known) = state.tool_options.0.get(window.id) else {
-        return;
-    };
-    window.each(&mut |part| match known.get(part.id) {
-        Some(Json::Bool(on)) => _ = values.insert(part.id, Shown::On(*on)),
-        Some(Json::Number(n)) => {
-            values.extend(n.as_f64().map(|n| (part.id, Shown::Number(n))));
-        }
-        _ => {}
-    });
+    window.each(
+        &mut |part| match state.tool_options.get(window.id, part.id) {
+            Some(Json::Bool(on)) => _ = values.insert(part.id, Shown::On(on)),
+            Some(Json::Number(n)) => {
+                values.extend(n.as_f64().map(|n| (part.id, Shown::Number(n))));
+            }
+            _ => {}
+        },
+    );
 }
 
 pub fn runs(window: &str, mut values: Map<String, Json>) -> Option<Invocation> {

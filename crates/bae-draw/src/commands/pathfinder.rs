@@ -288,7 +288,8 @@ impl Look {
     }
 }
 
-pub(crate) fn new_outline(path: &BezPath) -> Outline {
+/// `path` as artwork has outlines.
+pub fn new_outline(path: &BezPath) -> Outline {
     let contours = from_bez_path(path).into_iter().map(|p| Contour {
         closed: p.closed,
         anchors: p

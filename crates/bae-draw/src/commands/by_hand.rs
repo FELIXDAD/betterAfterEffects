@@ -109,17 +109,24 @@ pub struct EraseArt;
 pub struct EraseArtParams {
     /// Paths; of groups and layers those in them.
     pub objects: Vec<PrimPath>,
-    /// The way of the eraser over the drawing.
+    #[serde(flatten)]
+    pub way: SweptParams,
+}
+
+/// What a round or flat brush goes over.
+#[derive(Deserialize, JsonSchema)]
+pub struct SweptParams {
+    /// Its way over the drawing.
     #[serde(default)]
     pub points: Vec<[f64; 2]>,
     /// Instead of a way: all in this rectangle, `[left, top, right, bottom]`.
     #[serde(default)]
     pub area: Option<[f64; 4]>,
     /// How wide it is, in points.
-    #[serde(default = "EraseArtParams::ten")]
+    #[serde(default = "SweptParams::ten")]
     pub size: f64,
     /// Percent of the size it is high.
-    #[serde(default = "EraseArtParams::round")]
+    #[serde(default = "SweptParams::round")]
     pub roundness: f64,
     /// Degrees it is turned, against the clock.
     #[serde(default)]
@@ -129,7 +136,7 @@ pub struct EraseArtParams {
     pub error: f64,
 }
 
-impl EraseArtParams {
+impl SweptParams {
     fn ten() -> f64 {
         10.0
     }
@@ -138,8 +145,8 @@ impl EraseArtParams {
         100.0
     }
 
-    /// All that the eraser goes over.
-    fn covers(&self) -> Result<BezPath, CommandError> {
+    /// All that it goes over.
+    pub(super) fn covers(&self) -> Result<BezPath, CommandError> {
         if let Some([x0, y0, x1, y1]) = self.area {
             let area = Rect::new(x0, y0, x1, y1).abs();
             if !area.is_finite() || area.area() <= 0.0 {
@@ -150,7 +157,7 @@ impl EraseArtParams {
         let size = self.size;
         let fine = [size, self.roundness, self.angle];
         if !fine.iter().all(|v| v.is_finite()) || size <= 0.0 {
-            return Err(fail("an eraser has a size"));
+            return Err(fail("a brush has a size"));
         }
         let flat = (self.roundness / 100.0).clamp(0.01, 1.0);
         let nib = Affine::rotate(-self.angle.to_radians()) * Affine::scale_non_uniform(1.0, flat);
@@ -180,7 +187,7 @@ impl Command for EraseArt {
     const DESCRIPTION: &'static str = "Take away what a round or flat eraser goes over in paths of a drawing. Of closed and filled ones the area goes, the outline follows the eraser; open lines are cut. What falls apart is several paths then. Returns what is left of those it touched.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<ArtOutput, CommandError> {
-        let gone = p.covers()?;
+        let gone = p.way.covers()?;
         let around = gone.bounding_box();
         let mut paths = Vec::new();
         for path in paths_of(tx.stage(), &p.objects)? {

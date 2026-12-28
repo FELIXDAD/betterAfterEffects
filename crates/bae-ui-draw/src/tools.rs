@@ -33,6 +33,7 @@ pub enum Tool {
     Paintbrush,
     // (What of these is not as in Illustrator yet: `canvas/rub.rs`.)
     Eraser,
+    BlobBrush,
     Knife,
     PathEraser,
     Smooth,
@@ -60,6 +61,15 @@ pub enum Tool {
     Scale,
     Shear,
     Eyedropper,
+    // (And of these: `canvas/liquify.rs`, `canvas/measure.rs`.)
+    Warp,
+    Twirl,
+    Pucker,
+    Bloat,
+    Scallop,
+    Crystallize,
+    Wrinkle,
+    Measure,
     // (What of it is not as in Illustrator yet: `blends.rs`.)
     Blend,
     Artboard,
@@ -95,6 +105,20 @@ impl Tool {
         )
     }
 
+    /// It pushes outlines about.
+    pub fn pushes(self) -> bool {
+        matches!(
+            self,
+            Tool::Warp
+                | Tool::Twirl
+                | Tool::Pucker
+                | Tool::Bloat
+                | Tool::Scallop
+                | Tool::Crystallize
+                | Tool::Wrinkle
+        )
+    }
+
     /// By its name in the table. `None`: it is still to be made.
     pub fn of(id: &str) -> Option<Self> {
         Some(match id {
@@ -111,6 +135,7 @@ impl Tool {
             "pencil" => Tool::Pencil,
             "paintbrush" => Tool::Paintbrush,
             "eraser" => Tool::Eraser,
+            "blob_brush" => Tool::BlobBrush,
             "knife" => Tool::Knife,
             "path_eraser" => Tool::PathEraser,
             "smooth" => Tool::Smooth,
@@ -134,6 +159,14 @@ impl Tool {
             "shear" => Tool::Shear,
             "eyedropper" => Tool::Eyedropper,
             "blend" => Tool::Blend,
+            "warp" => Tool::Warp,
+            "twirl" => Tool::Twirl,
+            "pucker" => Tool::Pucker,
+            "bloat" => Tool::Bloat,
+            "scallop" => Tool::Scallop,
+            "crystallize" => Tool::Crystallize,
+            "wrinkle" => Tool::Wrinkle,
+            "measure" => Tool::Measure,
             "artboard" => Tool::Artboard,
             "type" => Tool::Type,
             "vertical_type" => Tool::VerticalType,

@@ -1,12 +1,15 @@
 //! The tools that change paths along a line drawn over them: the eraser, the knife, the path
-//! eraser and the smooth tool.
+//! eraser, the smooth tool; and the blob brush, which draws an area.
+// Covers in part: `ai:tool/Adobe Blob Brush Tool`: always of one size, one fill goes into another only where they are the same, not compared with Illustrator in a window yet
 // Covers in part: `ai:tool/Adobe Eraser Tool`: always of one size, not of texts and pictures, not compared with Illustrator in a window yet
 // Covers in part: `ai:tool/Adobe Knife Tool`: not of open paths, not compared with Illustrator in a window yet
 // Covers in part: `ai:tool/Adobe Freehand Erase Tool`: not compared with Illustrator in a window yet
 // Covers in part: `ai:tool/Adobe Freehand Smooth Tool`: how near to a path it works and what fidelity means is not measured in Illustrator
 
+use std::collections::BTreeMap;
+
 use bae_draw::commands;
-use bae_model::PrimPath;
+use bae_model::{PrimPath, Value};
 use bae_ui::PanelContext;
 use bae_ui_panels::view::Screen;
 use bae_vector::kurbo::{self, Affine, Point, Shape as _};
@@ -17,7 +20,7 @@ use super::select::along;
 use super::way::{Goes, Way};
 use crate::i18n::tr;
 use crate::state::DrawState;
-use crate::tool_options::{ERASER, SMOOTH, fidelity};
+use crate::tool_options::{BLOB_BRUSH, ERASER, SMOOTH, fidelity};
 use crate::tools::Tool;
 
 /// Points of the screen from the pointer that count.
@@ -41,9 +44,48 @@ struct Nib {
     angle: f64,
 }
 
+/// They have a nib, which the brackets make larger and smaller.
+fn has_nib(tool: Tool) -> bool {
+    matches!(tool, Tool::Eraser | Tool::BlobBrush)
+}
+
+/// The window that says what it is like.
+fn nib_window(tool: Tool) -> &'static str {
+    match tool {
+        Tool::BlobBrush => BLOB_BRUSH,
+        _ => ERASER,
+    }
+}
+
+/// What the blob brush fills with: the color of the stroke if there is one, as in Illustrator.
+fn blob_fill(state: &DrawState) -> BTreeMap<String, Value> {
+    let kind = |attr: &str| state.paint.get(attr).and_then(Value::as_str);
+    let item = match kind("stroke:kind") {
+        None | Some("none") => "fill:",
+        _ => "stroke:",
+    };
+    let what = ["kind", "color", "ink", "swatch", "tint"];
+    let mut set: BTreeMap<String, Value> = what
+        .iter()
+        .filter_map(|what| {
+            let value = state.paint.get(&format!("{item}{what}"))?;
+            Some((format!("fill:{what}"), value.clone()))
+        })
+        .collect();
+    // (A gradient or a pattern is not laid over a blob.)
+    let plain = set.get("fill:kind").and_then(Value::as_str);
+    if !matches!(plain, Some("color" | "swatch")) {
+        set.clear();
+        set.insert("fill:kind".into(), Value::Enum("color".into()));
+        set.insert("fill:color".into(), Value::Color([0.0, 0.0, 0.0, 1.0]));
+    }
+    set
+}
+
 impl Nib {
-    fn of(state: &DrawState) -> Self {
-        let of = |id, usual| state.tool_options.number(ERASER, id, usual);
+    fn of(state: &DrawState, tool: Tool) -> Self {
+        let window = nib_window(tool);
+        let of = |id, usual| state.tool_options.number(window, id, usual);
         Nib {
             size: of("size", 10.0),
             roundness: of("roundness", 100.0),
@@ -76,7 +118,7 @@ impl Nib {
 }
 
 /// What a tool works on: what is selected, or everything where nothing is.
-fn reached(cx: &PanelContext<'_>, state: &mut DrawState) -> Vec<PrimPath> {
+pub(super) fn reached(cx: &PanelContext<'_>, state: &mut DrawState) -> Vec<PrimPath> {
     let selection = state.selection(cx.stage);
     let drawing = state.drawing(cx.stage);
     let mut all = drawing.map_or(Vec::new(), |d| commands::loose(cx.stage, &d));
@@ -92,6 +134,41 @@ fn end(from: Point, to: Point, keys: Modifiers) -> Point {
         true => from + along(to - from, 45.0),
         false => to,
     }
+}
+
+/// An area as wide as the nib along `points`, which goes into others of its color.
+fn blob(
+    cx: &mut PanelContext<'_>,
+    screen: Screen,
+    nib: Nib,
+    points: Vec<[f64; 2]>,
+    state: &mut DrawState,
+) {
+    let Some(layer) = state.layer(cx.stage) else {
+        return;
+    };
+    let options = &state.tool_options;
+    let only = options.is_on(BLOB_BRUSH, "merge", false);
+    let keeps = options.is_on(BLOB_BRUSH, "keep_selected", false);
+    let name = commands::new_name("path");
+    let mut params = json!({
+        "within": layer,
+        "points": points,
+        "size": nib.size,
+        "roundness": nib.roundness,
+        "angle": nib.angle,
+        "error": fidelity(state, BLOB_BRUSH) / screen.zoom,
+        "set": blob_fill(state),
+        "prim": name,
+    });
+    if only {
+        params["merge"] = json!(state.selection(cx.stage));
+    }
+    match keeps {
+        true => state.select_after(cx.stage, vec![name]),
+        false => state.select(Vec::new()),
+    }
+    cx.invoke_with("art.blob", params);
 }
 
 impl Rub {
@@ -115,23 +192,24 @@ impl Rub {
     ) {
         let p = ui.painter().with_clip_rect(response.rect);
         let keys = ui.input(|i| i.modifiers);
-        let mut nib = Nib::of(state);
-        if tool == Tool::Eraser && cx.focused {
+        let mut nib = Nib::of(state, tool);
+        if has_nib(tool) && cx.focused {
             let pressed = |key| bae_ui::panel_key_pressed(ui, key);
             let by = f64::from(i8::from(pressed(Key::CloseBracket)))
                 - f64::from(i8::from(pressed(Key::OpenBracket)));
             if by != 0.0 {
                 nib.size = (nib.size + by).clamp(1.0, 1296.0);
-                state.tool_options.set(ERASER, "size", json!(nib.size));
+                let window = nib_window(tool);
+                state.tool_options.set(window, "size", json!(nib.size));
             }
         }
         if response.hovered() {
             ui.ctx().set_cursor_icon(match tool {
-                Tool::Eraser => CursorIcon::None,
+                tool if has_nib(tool) => CursorIcon::None,
                 _ => CursorIcon::Crosshair,
             });
             let at = ui.input(|i| i.pointer.hover_pos());
-            if let Some(at) = at.filter(|_| tool == Tool::Eraser) {
+            if let Some(at) = at.filter(|_| has_nib(tool)) {
                 nib.paint(&p, at, screen);
             }
         }
@@ -175,6 +253,9 @@ impl Rub {
         let selected = !state.selection(cx.stage).is_empty();
         let objects = reached(cx, state);
         let far = points.len() > 1 && points[0] != points[points.len() - 1];
+        if tool == Tool::BlobBrush {
+            return blob(cx, screen, nib, points, state);
+        }
         let (command, params) = match tool {
             Tool::Eraser if straight => {
                 let ([x0, y0], [x1, y1]) = (points[0], points[1]);
@@ -252,13 +333,16 @@ impl Rub {
             p.rect_stroke(area, 0.0, Stroke::new(1.0, BLUE), StrokeKind::Middle);
             return;
         }
-        if tool != Tool::Eraser {
+        if !has_nib(tool) {
             p.add(egui::Shape::line(line, Stroke::new(1.0, BLUE)));
             return;
         }
         // (As if it was gone already.)
         let wide = (nib.size * screen.zoom) as f32;
-        let white = Color32::from_white_alpha(200);
+        let white = match tool {
+            Tool::Eraser => Color32::from_white_alpha(200),
+            _ => Color32::from_rgba_unmultiplied(79, 128, 255, 120),
+        };
         for at in &line {
             p.circle_filled(*at, wide / 2.0, white);
         }

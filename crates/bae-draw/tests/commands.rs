@@ -3468,3 +3468,37 @@ fn objects_become_plain_ones_and_shapes_again() {
     one(&mut me, "art.expand", &blend);
     assert_eq!(stroked(&me), 0);
 }
+
+/// Outlines are pushed about by a brush; an area along a line goes into what has its color.
+#[test]
+fn paths_are_pushed_and_blobs_are_drawn() {
+    let mut me = Person::new("me");
+    let (drawing, layer, [a, b, _]) = abc(&mut me);
+    let before = me.seen(&drawing);
+    // (a is 20 × 20 about 100, 100.)
+    let way = json!([[100, 100, 0.1], [103, 100, 0.1], [106, 100, 0.1]]);
+    let brush = json!({"push": "warp", "width": 30, "height": 30});
+    let done = me.run(
+        "art.push",
+        json!({"objects": [a, b], "brush": brush, "way": way}),
+    );
+    assert_eq!(done["paths"], json!([a]), "b is far away");
+    let now = me.seen(&drawing);
+    assert!(now["a"][2] > before["a"][2] + 100, "{:?}", now["a"]);
+    assert_eq!(now["b"], before["b"]);
+    assert_eq!(me.value(&a, "shape:kind"), Some(Value::Enum("none".into())));
+    me.undo();
+
+    let fill = json!({"fill:kind": kind("color"), "fill:color": color(1.0)});
+    me.run("art.set_look", json!({"objects": [b], "set": fill}));
+    let line = json!([[150, 100], [195, 100]]);
+    let blob = json!({"within": layer, "points": line, "size": 10, "set": fill});
+    me.run("art.blob", blob.clone());
+    // (It is one with b, where that was; it has no name.)
+    assert_eq!(me.names(&p(&layer)), "a ? c");
+    me.undo();
+    let mut alone = blob;
+    alone["merge"] = json!([]);
+    me.run("art.blob", alone);
+    assert_eq!(me.names(&p(&layer)), "? a b c");
+}
