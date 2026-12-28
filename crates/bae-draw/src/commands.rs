@@ -11,6 +11,7 @@ mod builder;
 mod by_hand;
 mod colors;
 mod cut;
+mod distort;
 mod drawing;
 mod drawn;
 mod effect;
@@ -100,6 +101,7 @@ pub fn register_commands(to: &mut CommandRegistry) -> Result<(), CommandError> {
     // Covers in part: `ai:menu/transformreflect`, `ai:menu/transformscale`: the command only, no dialog
     // Covers in part: `ai:menu/transformshear`, `ai:menu/Transform3`: the command only, no dialog
     to.register(art::TransformArt)?;
+    to.register(distort::DistortArt)?;
     to.register(align::AlignArt)?;
     to.register(look::SetLook)?;
     to.register(colors::EditColors)?;

@@ -3,6 +3,7 @@
 mod boards;
 mod builder;
 mod direct;
+mod distort;
 mod eyedropper;
 pub mod figures;
 mod freehand;
@@ -125,6 +126,7 @@ pub struct Canvas {
     pulled: ruled::Pulled,
     gradients: gradients::Gradients,
     repeats: repeats::Repeats,
+    distort: distort::Distort,
     liquify: liquify::Liquify,
     measure: measure::Measure,
     letters: Letters,
@@ -166,6 +168,7 @@ impl Canvas {
             pulled: ruled::Pulled::default(),
             gradients: gradients::Gradients::default(),
             repeats: repeats::Repeats::default(),
+            distort: distort::Distort::default(),
             liquify: liquify::Liquify::default(),
             measure: measure::Measure::default(),
             letters: Letters::default(),
@@ -400,6 +403,7 @@ impl Canvas {
             self.rub.stop();
             self.gradients.stop(cx);
             self.repeats.stop(cx);
+            self.distort.stop(cx);
             self.liquify.stop();
             self.measure.stop(state);
             self.pen.stop();
@@ -529,6 +533,12 @@ impl Canvas {
             Tool::Pencil | Tool::Paintbrush if free || self.freehand.is_busy() => {
                 (self.freehand).pointer(ui, cx, response, screen, tool, state);
             }
+            Tool::FreeTransform if free || self.select.is_busy() || self.distort.is_busy() => {
+                let corners = !self.select.is_busy();
+                if !(corners && (self.distort).pointer(ui, cx, response, screen, state)) {
+                    (self.select).pointer(ui, cx, response, screen, units, state, false);
+                }
+            }
             Tool::Measure if free || self.measure.is_busy() => {
                 let units = state.units(cx.stage);
                 self.measure.pointer(ui, response, screen, &units, state);
@@ -595,6 +605,9 @@ impl Canvas {
                 (self.select).paint(&painter, stage, screen, state, pointer, boxed);
                 if tool.turns() {
                     self.turns.paint(&painter, stage, screen, state);
+                }
+                if tool == Tool::FreeTransform {
+                    self.distort.paint(&painter, screen);
                 }
                 if tool == Tool::Selection {
                     (self.repeats).paint(&painter, stage, screen, state);

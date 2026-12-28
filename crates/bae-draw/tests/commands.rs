@@ -3573,3 +3573,21 @@ fn objects_are_released_to_layers_and_these_merged() {
     let d = query::artwork(&me.stage, &p(&layer))[0].clone();
     assert_eq!(me.value(&json!(d), "visible"), Some(Value::Bool(false)));
 }
+
+/// Four corners go anywhere, and what is between them along.
+#[test]
+fn what_is_in_a_box_goes_with_its_corners() {
+    let mut me = Person::new("me");
+    let (drawing, _, [a, b, _]) = abc(&mut me);
+    // The box around both: 90 to 220, 90 to 110.
+    let from = json!([[90, 90], [220, 90], [220, 110], [90, 110]]);
+    let to = json!([[90, 90], [220, 70], [220, 130], [90, 110]]);
+    let params = json!({"objects": [a, b], "from": from, "to": to});
+    me.run("art.distort", params);
+    let seen = me.seen(&drawing);
+    assert_eq!(seen["b"], [18000, 7000, 22000, 13000]);
+    let up = 9000.0 - 2000.0 * 20.0 / 130.0;
+    assert_eq!(seen["a"][1], up.round() as i64);
+    let flat = json!({"objects": [a], "from": [[0, 0], [1, 0], [2, 0], [3, 0]], "to": to});
+    assert!(me.tries("art.distort", flat).is_err());
+}

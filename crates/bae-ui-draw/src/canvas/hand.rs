@@ -1885,3 +1885,24 @@ fn a_blob_goes_into_what_has_its_color() {
     hand.drag([530.0, 200.0], [530.0, 340.0], NONE);
     assert_eq!(hand.count(), count + 2);
 }
+
+/// With Command a corner of the box goes its own way.
+#[test]
+fn a_corner_is_dragged_alone_with_the_free_transform_tool() {
+    let mut hand = hand(Tool::FreeTransform);
+    let a = hand.named("A");
+    hand.desk.state.lock().select(vec![a]);
+    let [left, top, wide, high] = [180.0, 140.0, 160.0, 100.0];
+    hand.drag([left + wide, top], [400.0, 120.0], Modifiers::COMMAND);
+    let wanted = vec![
+        [left, top],
+        [left, top + high],
+        [left + wide, top + high],
+        [400.0, 120.0],
+    ];
+    assert_eq!(hand.of("A"), wanted);
+    hand.desk.undo();
+    // Without it all of it is scaled.
+    hand.drag([left + wide, top + high], [500.0, 340.0], NONE);
+    assert_eq!(hand.of("A"), box_of([left, top, 320.0, 200.0]));
+}
