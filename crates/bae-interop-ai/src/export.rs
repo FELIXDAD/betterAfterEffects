@@ -27,6 +27,8 @@ pub struct DrawnPage {
     pub name: String,
     pub scene: VectorScene,
     pub size: [f64; 2],
+    /// Its top left corner in the drawing.
+    pub at: [f64; 2],
 }
 
 struct Page {
@@ -153,6 +155,7 @@ pub fn drawn(
                 items: items.collect(),
             },
             size: [page.area.width(), page.area.height()],
+            at: [page.area.x0, page.area.y0],
         }
     };
     let all = pages(&painter, stage, drawing, what).into_iter();

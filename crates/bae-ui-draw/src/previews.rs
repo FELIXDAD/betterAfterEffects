@@ -104,6 +104,7 @@ impl Previews {
                         name: String::new(),
                         scene,
                         size,
+                        at: [0.0; 2],
                     })
                 } else {
                     // (A symbol is what is in it, and so is a mask.)

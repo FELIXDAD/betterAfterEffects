@@ -145,6 +145,9 @@ pub struct PlaceArtParams {
     pub within: PrimPath,
     /// Topmost first.
     pub pictures: Vec<PlacedPicture>,
+    /// Instead of these objects in `within`, where the topmost of them is: they are deleted.
+    #[serde(default)]
+    pub instead_of: Vec<PrimPath>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -237,9 +240,10 @@ impl Command for PlaceArt {
                 effects: Vec::new(),
             });
         }
-        Ok(PlacedOutput {
-            paths: build::artwork_in_drawing(tx, &p.within, new)?,
-        })
+        let gone = bae_draw::commands::in_order(tx.stage(), p.instead_of);
+        let paths = build::artwork_above(tx, &p.within, gone.first(), new)?;
+        gone.iter().try_for_each(|path| build::delete(tx, path))?;
+        Ok(PlacedOutput { paths })
     }
 }
 

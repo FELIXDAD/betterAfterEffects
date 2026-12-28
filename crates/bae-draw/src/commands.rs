@@ -247,9 +247,24 @@ pub mod build {
         within: &PrimPath,
         objects: Vec<NewArt>,
     ) -> Result<Vec<PrimPath>, CommandError> {
+        artwork_above(tx, within, None, objects)
+    }
+
+    /// The same directly above `above`, one of those that are in `within`.
+    pub fn artwork_above(
+        tx: &mut Transaction<'_>,
+        within: &PrimPath,
+        above: Option<&PrimPath>,
+        objects: Vec<NewArt>,
+    ) -> Result<Vec<PrimPath>, CommandError> {
         require_home(tx.stage(), within)?;
         let back = crate::place::in_drawing(tx.stage(), within).inverse();
-        let paths = artwork(tx, within, objects)?;
+        let index = art::index_above(tx.stage(), within, above)?;
+        let all = objects.into_iter().enumerate();
+        let paths: Result<Vec<_>, _> = all
+            .map(|(i, new)| art::add(tx, within, index + i, new))
+            .collect();
+        let paths = paths?;
         paths.iter().try_for_each(|path| shift(tx, path, back))?;
         Ok(paths)
     }

@@ -35,7 +35,7 @@ pub const ACTIONS: &[&str] = &[EXPORT_AS, EXPORT_SELECTION, RUN, crate::screens:
 const OPTIONS: &str = "ai.export_options";
 
 /// More pixels than this are not made: 1 GB of them.
-const MOST: f64 = 268_435_456.0;
+pub const MOST: f64 = 268_435_456.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Format {
@@ -466,7 +466,7 @@ fn picture(page: &DrawnPage, how: How) -> Result<Vec<u8>, String> {
     }
 }
 
-fn png(pixels: &[u8], [wide, high]: [u32; 2], ppi: f64) -> Result<Vec<u8>, png::EncodingError> {
+pub fn png(pixels: &[u8], [wide, high]: [u32; 2], ppi: f64) -> Result<Vec<u8>, png::EncodingError> {
     let mut out = Vec::new();
     let mut encoder = png::Encoder::new(&mut out, wide, high);
     encoder.set_color(png::ColorType::Rgba);

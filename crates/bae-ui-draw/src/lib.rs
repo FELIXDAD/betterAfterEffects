@@ -37,6 +37,7 @@ mod paint;
 mod pattern_options;
 mod prefs;
 mod previews;
+mod raster;
 mod recolor;
 mod repeats;
 mod same;
@@ -265,6 +266,8 @@ impl ActionHandler for Views {
                 tool_options::RUN,
                 paint::PAINT,
                 prefs::SET,
+                raster::PUT,
+                raster::RUN,
             ]);
         all.map(str::to_owned).collect()
     }
@@ -298,6 +301,10 @@ impl ActionHandler for Views {
             || tool_options::act(&action.id, &action.params, cx)
         {
             // (Done.)
+        } else if action.id == raster::RUN {
+            raster::start(cx, &action.params);
+        } else if action.id == raster::PUT {
+            raster::put(cx, &action.params);
         } else if action.id == control::TOGGLE {
             prefs::turn_control(cx);
         } else if action.id == prefs::SET {

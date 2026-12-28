@@ -171,7 +171,7 @@ impl DialogSide for Dialogs {
         let known = TRANSFORMS.iter().chain(documents::COMMANDS);
         let known = known.chain(swatches::COMMANDS);
         let known = known.chain(crate::texts::COMMANDS);
-        let known = known.chain([&crate::prefs::SET]);
+        let known = known.chain([&crate::prefs::SET, &crate::raster::ASKED]);
         let known = known.chain([
             &crate::symbols::RUN,
             &crate::brushes::RUN,
@@ -195,18 +195,25 @@ impl DialogSide for Dialogs {
             && !crate::find::is_missing(window.id, control.id)
             && !crate::texts::is_missing(window.id, control.id)
             && !crate::prefs::is_missing(window.id, control.id)
+            && !crate::raster::is_missing(window.id, control.id)
             && !crate::tool_options::is_missing(window, control.id)
             && !LATER.contains(&(window.id, control.id))
     }
 
     fn shows(&self, does: &Invocation) -> bool {
-        ![crate::tool_options::RUN, crate::prefs::SET].contains(&does.id.as_str())
+        let own = [
+            crate::tool_options::RUN,
+            crate::prefs::SET,
+            crate::raster::RUN,
+        ];
+        !own.contains(&does.id.as_str())
     }
 
     fn has_choice(&self, window: &Window, control: &Part, choice: &str) -> bool {
         crate::brushes::has_choice(window.id, control.id, choice)
             && crate::adjust::has_choice(window.id, control.id, choice)
             && crate::texts::has_choice(window.id, control.id, choice)
+            && crate::raster::has_choice(window.id, control.id, choice)
     }
 
     fn opens(&self, cx: &PanelContext<'_>, window: &Window, values: &mut Values) {
@@ -338,6 +345,9 @@ impl DialogSide for Dialogs {
         }
         if window.id == crate::recolor::RECOLOR {
             return crate::recolor::runs(cx, window.id, &values, &selection);
+        }
+        if command == crate::raster::ASKED {
+            return crate::raster::runs(values, &selection);
         }
         if crate::texts::COMMANDS.contains(&command) {
             return crate::texts::runs(command, &values, &selection);
