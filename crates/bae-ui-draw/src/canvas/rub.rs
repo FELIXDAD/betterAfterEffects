@@ -1,9 +1,10 @@
 //! The tools that change paths along a line drawn over them: the eraser, the knife, the path
-//! eraser, the smooth tool; and the blob brush, which draws an area.
+//! eraser, the smooth and the join tool; and the blob brush, which draws an area.
 // Covers in part: `ai:tool/Adobe Blob Brush Tool`: always of one size, one fill goes into another only where they are the same, not compared with Illustrator in a window yet
 // Covers in part: `ai:tool/Adobe Eraser Tool`: always of one size, not of texts and pictures, not compared with Illustrator in a window yet
 // Covers in part: `ai:tool/Adobe Knife Tool`: not of open paths, not compared with Illustrator in a window yet
 // Covers in part: `ai:tool/Adobe Freehand Erase Tool`: not compared with Illustrator in a window yet
+// Covers in part: `ai:tool/Adobe Corner Join Tool`: two ends at a time, how near the line goes to them is not measured in Illustrator
 // Covers in part: `ai:tool/Adobe Freehand Smooth Tool`: how near to a path it works and what fidelity means is not measured in Illustrator
 
 use std::collections::BTreeMap;
@@ -286,6 +287,15 @@ impl Rub {
                 state.select_new_after(cx.stage);
                 let params = json!({"objects": cut, "points": points, "error": near});
                 return cx.invoke_with("art.knife", params);
+            }
+            Tool::Join => {
+                // (Ends it goes past, as a hand does; where there are no two nothing is said.)
+                let reach = reach * 3.0;
+                if !far || !commands::joins(cx.stage, &objects, &points, reach) {
+                    return;
+                }
+                let params = json!({"objects": objects, "line": points, "reach": reach});
+                ("art.join_ends", params)
             }
             _ if !selected => return cx.notice(tr("Select a path first")),
             Tool::PathEraser => {

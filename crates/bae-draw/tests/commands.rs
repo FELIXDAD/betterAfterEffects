@@ -1426,6 +1426,60 @@ fn paths_are_joined_as_in_illustrator() {
     );
 }
 
+/// The join tool: a line over two ends. What is past where the paths cross is gone, ends that are
+/// short of each other go on, others get a straight piece.
+#[test]
+fn a_line_over_two_ends_joins_them() {
+    let line = |from: [f64; 2], to: [f64; 2]| json!([from, to]);
+    let cases = [
+        // A corner whose sides are too long.
+        (
+            [[[0.0, 0.0], [105.0, 0.0]], [[100.0, 5.0], [100.0, -100.0]]],
+            line([110.0, -4.0], [96.0, 10.0]),
+            vec![[0.0, 0.0], [100.0, 0.0], [100.0, -100.0]],
+        ),
+        // One whose sides are too short.
+        (
+            [[[0.0, 0.0], [90.0, 0.0]], [[100.0, -10.0], [100.0, -100.0]]],
+            line([88.0, 2.0], [102.0, -12.0]),
+            vec![[0.0, 0.0], [100.0, 0.0], [100.0, -100.0]],
+        ),
+        // Side by side.
+        (
+            [[[0.0, 0.0], [90.0, 0.0]], [[90.0, 8.0], [0.0, 8.0]]],
+            line([90.0, -2.0], [90.0, 10.0]),
+            vec![[0.0, 0.0], [90.0, 0.0], [90.0, 8.0], [0.0, 8.0]],
+        ),
+    ];
+    for (sides, over, wanted) in cases {
+        let mut me = Person::new("me");
+        let made = me.run("drawing.create", json!({}));
+        let [a, b] = &sides;
+        let objects = json!([
+            open_path("a", &[&a[0], &a[1]]),
+            open_path("b", &[&b[0], &b[1]]),
+        ]);
+        let within = json!({"within": made["layer"], "objects": objects});
+        let new = me.run("art.create", within);
+        let params = json!({"objects": new["paths"], "line": over, "reach": 6.0});
+        let out = me.run("art.join_ends", params);
+        let (closed, anchors) = said(&me, &p(&out["paths"][0]));
+        assert!(!closed);
+        let near = |v: f64| (v * 1e6).round() / 1e6 + 0.0;
+        let mut now: Vec<[f64; 2]> = anchors.iter().map(|a| [near(a[0]), near(a[1])]).collect();
+        if now[0] != wanted[0] {
+            now.reverse();
+        }
+        assert_eq!(now, wanted);
+        assert_eq!(me.stage.children(&p(&made["layer"])).len(), 1);
+        me.stage.undo(&me.author.clone()).unwrap();
+        assert_eq!(me.stage.children(&p(&made["layer"])).len(), 2, "one step");
+        // Nowhere near two ends.
+        let far = json!({"objects": new["paths"], "line": [[0.0, 0.0], [10.0, 0.0]], "reach": 2.0});
+        assert!(me.tries("art.join_ends", far).is_err());
+    }
+}
+
 #[test]
 fn anchors_are_added_turned_round_and_averaged() {
     let mut me = Person::new("me");

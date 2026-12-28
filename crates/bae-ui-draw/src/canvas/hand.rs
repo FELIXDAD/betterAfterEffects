@@ -2036,3 +2036,30 @@ fn a_curve_goes_through_what_is_clicked() {
     hand.click([100.0, 600.0], NONE);
     assert_eq!(hand.count(), count + 2);
 }
+
+/// The reshape tool: a line is pulled at a point of its own, its ends stay; one step to undo.
+#[test]
+fn a_line_is_pulled_and_its_ends_stay() {
+    let mut hand = hand(Tool::Reshape);
+    let line = json!({"within": query::layers(&hand.desk.stage, &hand.desk.drawing)[0],
+        "objects": [{"kind": "path", "name": "Line",
+            "outline": [{"anchors": [[100.0, 600.0], [200.0, 600.0], [300.0, 600.0]]}],
+            "set": {"stroke:kind": Value::Enum("color".into()), "stroke:width": Value::Float(1.0)}}]});
+    hand.desk.go(|cx| cx.invoke_with("art.create", line));
+    hand.frame(Vec::new());
+    let before = hand.of("Line");
+    // It is not selected: pressed on, it is.
+    hand.drag([200.0, 600.0], [200.0, 640.0], NONE);
+    assert_eq!(hand.selected(), "Line");
+    assert_eq!(
+        hand.of("Line"),
+        [[100.0, 600.0], [200.0, 640.0], [300.0, 600.0]]
+    );
+    hand.desk.undo();
+    assert_eq!(hand.of("Line"), before);
+    // Between two anchors there is one more, and the next one goes along half the way.
+    hand.drag([150.0, 600.0], [150.0, 630.0], NONE);
+    let now = hand.of("Line");
+    assert_eq!(now.len(), 4);
+    assert_eq!([now[1], now[2]], [[150.0, 630.0], [200.0, 620.0]]);
+}

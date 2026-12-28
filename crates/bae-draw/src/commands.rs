@@ -21,6 +21,7 @@ mod expand;
 mod expand_made;
 mod find;
 mod guides;
+mod join_tool;
 mod layers;
 mod liquify;
 mod live;
@@ -69,6 +70,7 @@ pub use by_hand::{knifed, loose};
 pub use drawing::{ColorMode, DrawingOutput};
 pub use effect::NewEffect;
 pub use envelope::{WarpAxis, WarpOptions, WarpStyle};
+pub use join_tool::joins;
 pub use look::NewItem;
 pub use order::{To, in_order};
 pub use paste::{Copied, copied};
@@ -140,6 +142,7 @@ pub fn register_commands(to: &mut CommandRegistry) -> Result<(), CommandError> {
     to.register(simplify::SimplifyPaths)?;
     to.register(simplify::SmoothPaths)?;
     to.register(paths::JoinPaths)?;
+    to.register(join_tool::JoinEnds)?;
     to.register(paths::AddAnchors)?;
     to.register(paths::ReversePaths)?;
     // Covers in part: `ai:menu/average`: not compared in a window yet

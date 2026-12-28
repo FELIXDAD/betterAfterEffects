@@ -27,6 +27,7 @@ pub mod look;
 pub mod made;
 pub mod pick;
 pub mod place;
+pub mod pull;
 pub mod query;
 pub mod repeat;
 pub mod scene;

@@ -145,6 +145,15 @@ fn placed<R>(
     })
 }
 
+/// The tools that type only along a path, only in one.
+fn only_path(tool: Tool) -> bool {
+    matches!(tool, Tool::PathType | Tool::VerticalPathType)
+}
+
+fn only_area(tool: Tool) -> bool {
+    matches!(tool, Tool::AreaType | Tool::VerticalAreaType)
+}
+
 impl Open {
     /// How far below the line it runs along its first line is laid out. (What is in a box has that
     /// below the top.)
@@ -195,9 +204,9 @@ impl Open {
         let layer = state.layer(stage)?;
         let mut was = state.text_style.clone();
         was.text.clear();
-        let orientation = match state.tool {
-            Tool::VerticalType => LineOrientation::Vertical,
-            _ => LineOrientation::Horizontal,
+        let orientation = match state.tool.is_vertical() {
+            true => LineOrientation::Vertical,
+            false => LineOrientation::Horizontal,
         };
         let mut typing = Typing::new(&was, orientation);
         typing.text_box = size.map(|size| ([0.0; 2], size));
@@ -464,7 +473,7 @@ impl Letters {
                         state.select(Vec::new());
                         self.open = Open::along(cx.stage, state, path, from, inside);
                     }
-                    None if matches!(state.tool, Tool::PathType | Tool::AreaType) => {
+                    None if only_path(state.tool) || only_area(state.tool) => {
                         cx.notice(tr("Click on a path"));
                     }
                     None => {
@@ -589,8 +598,8 @@ impl Letters {
                 let shown = line.to * place::bez_path(&line.outline);
                 let near = along(&shown, from).1 <= REACH / screen.zoom;
                 let closed = line.outline.contours[0].closed;
-                let inside = closed && !alt && state.tool != Tool::PathType;
-                let takes = near && (inside || state.tool != Tool::AreaType);
+                let inside = closed && !alt && !only_path(state.tool);
+                let takes = near && (inside || !only_area(state.tool));
                 if takes {
                     let p = ui.painter().with_clip_rect(area);
                     let line = Stroke::new(1.0, COLOR);

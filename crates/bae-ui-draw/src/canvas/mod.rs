@@ -18,6 +18,7 @@ pub mod liquify;
 pub mod measure;
 mod pen;
 pub mod placing;
+mod pull;
 mod repeats;
 mod rub;
 pub mod ruled;
@@ -139,6 +140,7 @@ pub struct Canvas {
     corners: corners::Corners,
     width: width::Width,
     curvature: curvature::Curvature,
+    pull: pull::Pull,
     liquify: liquify::Liquify,
     measure: measure::Measure,
     letters: Letters,
@@ -185,6 +187,7 @@ impl Canvas {
             corners: corners::Corners::default(),
             width: width::Width::default(),
             curvature: curvature::Curvature::default(),
+            pull: pull::Pull::default(),
             liquify: liquify::Liquify::default(),
             measure: measure::Measure::default(),
             letters: Letters::default(),
@@ -456,14 +459,12 @@ impl Canvas {
             self.corners.stop(cx);
             self.width.stop(cx);
             self.curvature.stop(cx);
+            self.pull.stop(cx);
             self.liquify.stop();
             self.measure.stop(state);
             self.pen.stop();
         }
-        let types = matches!(
-            tool,
-            Tool::Type | Tool::VerticalType | Tool::PathType | Tool::AreaType
-        );
+        let types = tool.types();
         if (!types || !state.placing.is_empty()) && self.letters.is_open() {
             self.letters.finish(cx, state);
         }
@@ -514,16 +515,8 @@ impl Canvas {
             }
             return;
         }
-        let escapes = !self.select.is_busy()
-            && ![
-                Tool::Pen,
-                Tool::Curvature,
-                Tool::Type,
-                Tool::VerticalType,
-                Tool::PathType,
-                Tool::AreaType,
-            ]
-            .contains(&tool);
+        let escapes =
+            !self.select.is_busy() && !types && ![Tool::Pen, Tool::Curvature].contains(&tool);
         if escapes && state.placing.is_empty() && bae_ui::panel_key_pressed(ui, egui::Key::Escape) {
             state.leave(stage, true);
         }
@@ -543,7 +536,7 @@ impl Canvas {
             (self.direct.mode, self.edits) = (mode, true);
         }
         match tool {
-            Tool::Type | Tool::VerticalType | Tool::PathType | Tool::AreaType => {
+            tool if tool.types() => {
                 (self.letters).frame(ui, cx, response, screen, units, state, free);
             }
             Tool::MagicWand if free => {
@@ -617,7 +610,15 @@ impl Canvas {
             tool if tool.pushes() && (free || self.liquify.is_busy()) => {
                 (self.liquify).pointer(ui, cx, response, screen, tool, state);
             }
-            Tool::Eraser | Tool::BlobBrush | Tool::Knife | Tool::PathEraser | Tool::Smooth
+            Tool::Reshape if free || self.pull.is_busy() => {
+                (self.pull).pointer(ui, cx, response, screen, units, state);
+            }
+            Tool::Eraser
+            | Tool::BlobBrush
+            | Tool::Knife
+            | Tool::PathEraser
+            | Tool::Smooth
+            | Tool::Join
                 if free || self.rub.is_busy() =>
             {
                 (self.rub).pointer(ui, cx, response, screen, tool, state);
@@ -676,11 +677,16 @@ impl Canvas {
                 let over = pointer.filter(|_| response.contains_pointer());
                 (self.curvature).paint(&painter, stage, screen, state, over);
             }
-            Tool::Type | Tool::VerticalType | Tool::PathType | Tool::AreaType
-                if self.letters.is_open() => {}
+            tool if tool.types() && self.letters.is_open() => {}
             Tool::Artboard => (self.boards).paint(&painter, stage, screen, state, pointer),
             _ => {
-                let boxed = ![Tool::GroupSelection, Tool::Gradient, Tool::Width].contains(&tool);
+                let bare = [
+                    Tool::GroupSelection,
+                    Tool::Gradient,
+                    Tool::Width,
+                    Tool::Reshape,
+                ];
+                let boxed = !bare.contains(&tool);
                 let boxed = boxed && !tool.turns() && !viewing.no_box;
                 (self.select).paint(&painter, stage, screen, state, pointer, boxed);
                 if tool.turns() {
@@ -688,6 +694,9 @@ impl Canvas {
                 }
                 if tool == Tool::FreeTransform {
                     self.distort.paint(&painter, screen);
+                }
+                if tool == Tool::Reshape {
+                    self.pull.paint(&painter, screen, pointer);
                 }
                 if tool == Tool::Width {
                     (self.width).paint(&painter, stage, screen, state, pointer);

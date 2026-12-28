@@ -38,6 +38,8 @@ pub enum Tool {
     Knife,
     PathEraser,
     Smooth,
+    Join,
+    Reshape,
     ShapeBuilder,
     Gradient,
     // Covers in part: `ai:tool/Adobe Scroll Tool`: not compared with Illustrator in a window yet
@@ -81,6 +83,9 @@ pub enum Tool {
     VerticalType,
     PathType,
     AreaType,
+    // Covers in part: `ai:tool/Adobe Vertical Area Type Tool`, `ai:tool/Adobe Vertical Path Type Tool`: not compared with Illustrator in a window yet
+    VerticalAreaType,
+    VerticalPathType,
 }
 
 impl Tool {
@@ -106,6 +111,19 @@ impl Tool {
         matches!(
             self,
             Tool::Rotate | Tool::Reflect | Tool::Scale | Tool::Shear
+        )
+    }
+
+    /// Something is typed with it.
+    pub fn types(self) -> bool {
+        self.is_vertical() || matches!(self, Tool::Type | Tool::PathType | Tool::AreaType)
+    }
+
+    /// Its lines go down.
+    pub fn is_vertical(self) -> bool {
+        matches!(
+            self,
+            Tool::VerticalType | Tool::VerticalAreaType | Tool::VerticalPathType
         )
     }
 
@@ -179,6 +197,10 @@ impl Tool {
             "vertical_type" => Tool::VerticalType,
             "path_type" => Tool::PathType,
             "area_type" => Tool::AreaType,
+            "vertical_area_type" => Tool::VerticalAreaType,
+            "vertical_path_type" => Tool::VerticalPathType,
+            "join" => Tool::Join,
+            "reshape" => Tool::Reshape,
             _ => return None,
         })
     }
