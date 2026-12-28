@@ -1213,7 +1213,6 @@ pub static PREMIERE: Habits = Habits {
         ("Cmd+Alt+R", ("edit.graphic", r#"{"what":"rectangle"}"#)),
         ("Cmd+Alt+E", ("edit.graphic", r#"{"what":"ellipse"}"#)),
         ("Cmd+;", ("monitor.show", r#"{"to":8}"#)),
-        ("Cmd+Shift+;", ("monitor.show", r#"{"to":32}"#)),
         ("Cmd+Alt+Shift+R", ("monitor.show", r#"{"to":16}"#)),
         (
             "Cmd+Shift+]",
