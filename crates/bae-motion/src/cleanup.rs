@@ -70,13 +70,10 @@ fn clip_sources(stage: &Stage, sequence: &PrimPath) -> Vec<(PrimPath, String, Pr
     shown.collect()
 }
 
-/// The footage a part of it ([`bae_edit::query::source`]: a subclip) is of.
+/// The footage a part of it (a subclip) is of.
 fn whole_of(stage: &Stage, item: &PrimPath) -> Option<PrimPath> {
-    stage
-        .prim(item)?
-        .value("subclip:of")?
-        .as_prim_ref()
-        .cloned()
+    let whole = bae_edit::query::whole(stage, item);
+    (whole != *item).then_some(whole)
 }
 
 /// Every layer of every comp, and every clip of every sequence, with the items it shows.
