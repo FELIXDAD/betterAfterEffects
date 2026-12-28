@@ -190,3 +190,97 @@ fn subclips_from_the_key_to_the_item() {
     b.action("edit.overwrite", Value::Null);
     assert_eq!(b.picture()[0], "V1 0-4@4 10-13@2");
 }
+
+/// Modify Clip: another rate is made of a film, its timecode begins elsewhere, and its clips play
+/// one channel; only what is another one is written, in one step.
+#[test]
+fn footage_is_modified() {
+    let mut b = Bench::new();
+    b.film(0.0, 4.0);
+    let film = PrimPath::new("/film").unwrap();
+    b.run(
+        "attr.set",
+        json!({
+            "path": "/film", "attr": "frame_rate",
+            "value": {"type": "frame_rate", "value": {"num": 50, "den": 1}},
+        }),
+    );
+    b.session.lock().sync(&b.stage);
+    b.session.lock().items = vec![film.clone()];
+    let ask = |b: &mut Bench, page: u32| {
+        b.action("edit.modify", json!({"page": page}));
+        assert!(b.session.lock().modifies.is_some());
+    };
+    let finish = |b: &mut Bench, set: &[(&'static str, Said)]| {
+        // (What the window does is an action, which makes the commands.)
+        let window = windows::tables().get("pr.modify").unwrap();
+        let side = dialogs::Dialogs::new(b.session.clone());
+        let mut requests = PanelRequests::default();
+        let cx = PanelContext::new(
+            &b.id,
+            "Timeline",
+            &b.stage,
+            &b.author,
+            &b.resources,
+            &mut requests,
+        );
+        let mut values = Values::new();
+        window.each(&mut |part| {
+            values.extend(part.is.clone().map(|v| (part.id, v)));
+        });
+        side.opens(&cx, window, &mut values);
+        let first = values.clone();
+        values.extend(set.iter().cloned());
+        let all = values.iter().map(|(id, v)| ((*id).to_owned(), v.json()));
+        let done = side.runs(&cx, window, window.runs.unwrap(), all.collect());
+        let done = done.unwrap();
+        b.said.clear();
+        b.action(&done.id, done.params);
+        first
+    };
+    let text = |t: &str| Said::Text(t.into());
+
+    ask(&mut b, 2);
+    let first = finish(
+        &mut b,
+        &[("rate_from", text("assume")), ("rate", Said::Number(25.0))],
+    );
+    assert_eq!(
+        (&first["rate"], &first["page"]),
+        (&Said::Number(50.0), &Said::Number(2.0))
+    );
+    let rate = |b: &Bench| match b.stage.prim(&film).unwrap().value("frame_rate") {
+        Some(Of::FrameRate(rate)) => rate.as_f64(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(rate(&b), 25.0);
+    // Nothing else was touched.
+    ask(&mut b, 3);
+    finish(&mut b, &[("timecode", text("01:00:00:00"))]);
+    assert_eq!(b.said, ["attr.set_many"]);
+    let start = Timeline::read(&b.stage, &film)
+        .unwrap()
+        .sequence
+        .start_timecode;
+    assert_eq!(start, s(3600.0));
+    ask(&mut b, 0);
+    let first = finish(
+        &mut b,
+        &[("format", text("mono")), ("left", Said::Number(1.0))],
+    );
+    assert_eq!(first["timecode"], text("01:00:00:00"));
+    let t = b.timeline();
+    let sound = t.tracks.iter().find(|t| t.info.kind == TrackKind::Audio);
+    let sound = &sound.unwrap().clips()[0].path;
+    let own = b
+        .stage
+        .prim(sound)
+        .unwrap()
+        .value("source_channels")
+        .cloned();
+    assert_eq!(own, Some(Of::FloatList(vec![1.0])));
+    // OK without a change writes nothing.
+    ask(&mut b, 0);
+    finish(&mut b, &[]);
+    assert!(b.said.is_empty(), "{:?}", b.said);
+}

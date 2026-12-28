@@ -79,6 +79,7 @@ impl AppModule for EditUiModule {
         let _ = app.register_arc::<dyn bae_ui::Craft>(WORKSPACE, craft);
         bae_ui_panels::import::register_text();
         bae_ui_panels::thumbnails::register(app);
+        bae_ui_panels::media_browser::install(app);
         media::register(app);
         app.insert_resource(session.clone());
         actions::register(app, habits);
@@ -256,6 +257,14 @@ impl AppModule for EditUiModule {
                     Box::new(bae_ui_panels::table::TablePanel::new(window, side))
                 })
                 .edits_project(),
+                // Covers in part: `pr:PR-PRJ-014`, `pr:panel/media-browser`, `pr:menu/window.media-browser`: looks like After Effects' does; no ingest, no favorites of one's own, no import mode
+                "pr.media_browser" => PanelKind::new(*title, move |spawn| {
+                    let (session, saved) = (session.clone(), spawn.state);
+                    let panel = bae_ui_panels::media_browser::MediaBrowserPanel::from_state(saved);
+                    Box::new(panel.importing(move |cx, file| {
+                        project::import_file(&session, cx, file);
+                    }))
+                }),
                 // Covers in part: `pr:PR-CLR-008`, `pr:panel/lumetri-scopes`, `pr:menu/window.lumetri-scopes`: of the picture as it is on the screen, 8 bit
                 "pr.lumetri_scopes" => PanelKind::new(*title, move |spawn| {
                     let (session, saved) = (session.clone(), spawn.state);

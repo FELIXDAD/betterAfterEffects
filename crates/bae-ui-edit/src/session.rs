@@ -370,6 +370,8 @@ pub struct EditSession {
     pub(crate) fits: Option<&'static str>,
     /// What a subclip is made of, or the one that is edited, until its window is open.
     pub(crate) part: Option<Asked>,
+    /// The page of Modify Clip that is to open, and the footage it is about.
+    pub(crate) modifies: Option<(f64, Vec<PrimPath>)>,
     pub tool: Tool,
     /// Dragged things stick to edges (Snap in Timeline).
     pub snap: bool,
@@ -441,6 +443,7 @@ impl Default for EditSession {
             made: None,
             fits: None,
             part: None,
+            modifies: None,
             tool: Tool::default(),
             snap: true,
             linked: true,

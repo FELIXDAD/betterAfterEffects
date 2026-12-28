@@ -3,6 +3,7 @@
 
 pub(crate) mod attributes;
 mod hold;
+pub(crate) mod modify;
 mod subclip;
 
 use std::sync::{Mutex, PoisonError};
@@ -86,6 +87,23 @@ fn missing(window: &str) -> &'static [&'static str] {
         "pr.start_time" => &["default", "from_clip"],
         "pr.marker" => &["parameters", "add_parameter", "remove_parameter"],
         "pr.fit" => &["always"],
+        // (Files here have two channels at most, square pixels or what they say, and no fields.)
+        modify::WINDOW => &[
+            "preset",
+            "save_preset",
+            "delete_preset",
+            "clips",
+            "listen",
+            "play",
+            "override",
+            "lut",
+            "pixels",
+            "fields_from",
+            "fields",
+            "display",
+            "alternate",
+            "projection",
+        ],
         "pr.add_guide" => &["color"],
         "pr.frame_hold" => &["filters"],
         "pr.mismatch" => &["*"],
@@ -150,6 +168,7 @@ struct About {
     /// What of clips is pasted or removed.
     attributes: attributes::About,
     subclip: subclip::About,
+    modify: modify::About,
     /// How loud the clips get, for Audio Gain.
     loudest: Loudest,
 }
@@ -166,6 +185,7 @@ impl Default for About {
             no_time: false,
             attributes: attributes::About::default(),
             subclip: subclip::About::default(),
+            modify: modify::About::default(),
             loudest: Loudest::default(),
         }
     }
@@ -412,6 +432,12 @@ impl DialogSide for Dialogs {
             about.mixed.clear();
             return about.subclip.opens(cx.stage, asked, window.id, values);
         }
+        if window.id == modify::WINDOW {
+            let mut session = self.program.lock();
+            let mut about = self.about();
+            about.mixed.clear();
+            return about.modify.opens(cx.stage, &mut session, values);
+        }
         let session = self.program.lock();
         let mut about = self.about();
         about.mixed.clear();
@@ -618,6 +644,9 @@ impl DialogSide for Dialogs {
         }
         if subclip::is(window) {
             return does(about.subclip.runs(window.id, &said)?);
+        }
+        if window.id == modify::WINDOW {
+            return does(about.modify.runs(&said)?);
         }
         let time = |id: &str| typed(about.rate, said.text(id), Time::ZERO, Time::ZERO);
         let chosen = session.chosen();
@@ -922,6 +951,9 @@ impl DialogSide for Dialogs {
         if is_attributes(part) {
             return self.about().attributes.rows(part.id);
         }
+        if modify::is_matrix(part) {
+            return modify::rows(values);
+        }
         match is_presets(part) {
             true => presets(values).len(),
             false => still::rows(part).len(),
@@ -932,6 +964,9 @@ impl DialogSide for Dialogs {
         if is_attributes(part) {
             return self.about().attributes.row(part.id, i, values);
         }
+        if modify::is_matrix(part) {
+            return modify::row(i, values);
+        }
         match is_presets(part) {
             true => presets(values).swap_remove(i),
             false => still::rows(part).swap_remove(i),
@@ -941,6 +976,9 @@ impl DialogSide for Dialogs {
     fn listed(&self, _: &mut PanelContext<'_>, part: &Part, did: Listed, values: &mut Values) {
         if is_attributes(part) {
             return self.about().attributes.listed(part.id, &did, values);
+        }
+        if modify::is_matrix(part) {
+            return modify::listed(&did, values);
         }
         if !is_presets(part) {
             return;
@@ -973,6 +1011,13 @@ impl DialogSide for Dialogs {
     }
 
     fn choices(&self, _: &PanelContext<'_>, control: &Part) -> Option<Vec<(String, String)>> {
+        if control.name.en == "Clip Channel Format:" {
+            let all = [("stereo", "Stereo"), ("mono", "Mono")];
+            return Some(
+                all.map(|(id, name)| (id.to_owned(), tr(name).to_owned()))
+                    .into(),
+            );
+        }
         let kind = match control.id {
             "video_at" | "video_which" | "video" => TrackKind::Video,
             "audio_at" | "audio_which" => TrackKind::Audio,

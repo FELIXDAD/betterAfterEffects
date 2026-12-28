@@ -25,6 +25,7 @@ pub(crate) const FRAME: &str = "edit.export_frame";
 pub(crate) const PROXIES: &str = "edit.proxies";
 pub(crate) const SHOTS: &str = "edit.scene_edit";
 pub(crate) const RENDER: &str = "edit.render_replace";
+pub(crate) const EXTRACT: &str = "edit.extract_audio";
 pub(crate) const PROXY_WINDOW: &str = "pr.create_proxies";
 pub(crate) const RENDER_WINDOW: &str = "pr.render_replace";
 pub(crate) const SHOTS_WINDOW: &str = "pr.scene_edit";
@@ -38,6 +39,7 @@ pub(crate) fn run(shared: &SharedEdit, cx: &mut PanelContext<'_>, id: &str, para
         FRAME => frame(&exports, shared, cx),
         SHOTS => shots(&exports, shared, cx, params),
         RENDER => render(&exports, shared, cx, params),
+        EXTRACT => extract(&exports, shared, cx),
         _ => match params["what"].as_str().unwrap_or("create") {
             "create" => proxies(&exports, shared, cx, params),
             "attach" => attach(shared, cx),
@@ -310,6 +312,50 @@ fn are_used(stage: &Stage) -> bool {
     let all = stage.prims_of(&PrimType::ASSET);
     let all = all.iter();
     { all }.any(|i| bae_model::asset::proxy_in_use(stage, i).is_some())
+}
+
+/// The sound of each selected film as a file of its own, which comes into the project.
+fn extract(exports: &Exports, shared: &SharedEdit, cx: &mut PanelContext<'_>) {
+    let in_project = cx.panel.kind() == "edit_project";
+    let items = crate::media::meant(&shared.lock(), cx.stage, in_project);
+    let folder = usual_folder(cx.resources);
+    for item in items {
+        let source = query::source(cx.stage, &item).filter(|s| s.sound);
+        let long = source.and_then(|s| s.duration);
+        let own = bae_edit::Timeline::read(cx.stage, &item).map(|t| t.sequence);
+        let Some((own, long)) = own.zip(long) else {
+            continue;
+        };
+        let wish = Wish {
+            format: ExportFormat::Wav,
+            size: own.size,
+            rate: own.frame_rate,
+            bit_rate: None,
+            sound: Some((48_000, 16, 2)),
+            captions: Captions::None,
+        };
+        let name = Path::new(&own.name).file_stem().unwrap_or_default();
+        let name = format!("{} Extracted", file_name(&name.to_string_lossy()));
+        let file = free_of(&folder, &name, "wav", |file| exports.queue.has(file));
+        let called = file.file_name().unwrap_or_default().to_string_lossy();
+        let called = called.into_owned();
+        let of = Of {
+            path: item,
+            name: own.name,
+            size: own.size,
+            rate: own.frame_rate,
+            range: TimeRange::new(Time::ZERO, long),
+            says: false,
+        };
+        let film = exports.film(cx, (of, wish, true), file.clone());
+        let Some((frames, work)) = film else { return };
+        exports.queue.put(called, file, frames, work);
+    }
+    match exports.queue.start() {
+        Ok(true) => {}
+        Ok(false) => cx.notice("No film with a sound is selected."),
+        Err(why) => cx.notice(why.to_string()),
+    }
 }
 
 /// A clip that is rendered, and the time of what it shows with which its film begins.

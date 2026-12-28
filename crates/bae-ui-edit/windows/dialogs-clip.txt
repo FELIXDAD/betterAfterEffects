@@ -216,7 +216,7 @@ dialog pr.frame_hold "Frame Hold Options" "帧定格选项" runs=attr.set_many w
     check filters "Hold Filters" "定格滤镜"
     text frame "Frame:" "帧:" is=00:00:15:20 wide=96 when=on
 
-dialog pr.modify "Modify Clip" "修改剪辑" wide=594
+dialog pr.modify "Modify Clip" "修改剪辑" wide=594 runs=edit.modified
   tabs page
     tab "Audio Channels" "音频声道"
       row "Preset:" "预设:"
@@ -255,13 +255,13 @@ dialog pr.modify "Modify Clip" "修改剪辑" wide=594
     tab "Interpret Footage" "解释素材"
       group "Frame Rate" "帧速率"
         radio rate_from down
-          - file "Use Frame Rate from File: 25.00 fps" "使用文件中的帧速率: 25.00 fps"
+          - file "Use Frame Rate from File" "使用文件中的帧速率"
           - assume "Assume this frame rate:" "采用此帧速率:"
         number rate "Frame Rate" "帧速率" 1..999 decimals=3 is=25 wide=70 bare when=rate_from:assume
       group "Pixel Aspect Ratio" "像素长宽比"
         radio pixels_from down
-          - file "Use Pixel Aspect Ratio from File: Square Pixels (1.0)" "使用文件中的像素长宽比: 方形像素 (1.0)"
-          - conform "Conform to:" "符合:"
+          - file "Square Pixels (1.0)" "方形像素 (1.0)"
+          - conform "Use Pixel Aspect Ratio from File" "使用文件中的像素长宽比"
         choice pixels "Pixel Aspect Ratio" "像素长宽比" bare wide=260 when=pixels_from:conform
           - square "Square Pixels (1.0)" "方形像素 (1.0)"
       group "Field Order" "场序"

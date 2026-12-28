@@ -22,6 +22,7 @@ pub mod guides;
 pub mod import;
 pub mod key_lanes;
 pub mod layer_tree;
+pub mod media_browser;
 pub mod media_library;
 mod packed;
 pub mod people;

@@ -30,6 +30,7 @@ pub static PREMIERE: Habits = Habits {
         ("pr.lumetri_color", "Lumetri Color"),
         ("pr.lumetri_scopes", "Lumetri Scopes"),
         ("pr.essential_sound", "Essential Sound"),
+        ("pr.media_browser", "Media Browser"),
     ],
     layout: Layout::Column(&[
         (
@@ -169,6 +170,9 @@ pub static PREMIERE: Habits = Habits {
         ("edit.arrange", "Arrange"),
         ("edit.compare", "Comparison View"),
         ("edit.render_replace", "Render and Replace..."),
+        ("edit.modify", "Modify Clip"),
+        ("edit.modified", "Modify Clip"),
+        ("edit.extract_audio", "Extract Audio"),
         ("edit.restore_rendered", "Restore Unrendered"),
         ("edit.volume", "Clip Volume"),
         ("edit.slip", "Slip Clip Selection"),
@@ -218,6 +222,9 @@ pub static PREMIERE: Habits = Habits {
     // Covers in part: `pr:menu/view.add-guide`: all guides have one color
     // Covers in part: `pr:menu/view.guide-templates.safe-margins`: how many lines there are was not measured
     // Covers in part: `pr:menu/clip.render-and-replace`, `pr:menu/clip.restore-unrendered`, `pr:PR-EXP-006`: pictures only, effects stay with the clip, in the format this computer writes best
+    // Covers in part: `pr:menu/clip.modify.audio-channels`, `pr:PR-AUD-002`: two channels at most, one clip of each
+    // Covers in part: `pr:menu/clip.modify.interpret-footage`, `pr:menu/clip.modify.timecode`, `pr:PR-PRJ-016`: no fields, no color space
+    // Covers in part: `pr:menu/clip.audio-options.extract-audio`: not tried beside Premiere yet
     // Covers in part: `pr:menu/window.properties`, `pr:menu/window.lumetri-color`, `pr:menu/window.text`: not tried beside Premiere yet
     // Covers in part: `pr:menu/window.audio-track-mixer`, `pr:menu/window.audio-clip-mixer`: not tried beside Premiere yet
     // Covers in part: `pr:menu/file.export.final-cut-pro-xml`, `pr:menu/file.export.opentimelineio`, `pr:menu/file.export.edl`, `pr:PR-XCH-001`, `pr:PR-XCH-002`, `pr:PR-XCH-004`: no effects and masks; not read by Premiere yet
@@ -293,6 +300,24 @@ pub static PREMIERE: Habits = Habits {
             ("edit.exchange", r#"{"as":"ale"}"#),
         ),
         ("clip_make_subclip", ("edit.make_subclip", "")),
+        (
+            "clip_modify_audio_channels",
+            ("edit.modify", r#"{"page":0}"#),
+        ),
+        ("clip_modify_color", ("edit.modify", r#"{"page":1}"#)),
+        (
+            "clip_modify_interpret_footage",
+            ("edit.modify", r#"{"page":2}"#),
+        ),
+        ("clip_modify_timecode", ("edit.modify", r#"{"page":3}"#)),
+        (
+            "clip_modify_vr_properties",
+            ("edit.modify", r#"{"page":4}"#),
+        ),
+        (
+            "clip_audio_options_extract_audio",
+            ("edit.extract_audio", ""),
+        ),
         ("clip_restore_unrendered", ("edit.restore_rendered", "")),
         ("clip_edit_subclip", ("edit.edit_subclip", "")),
         (

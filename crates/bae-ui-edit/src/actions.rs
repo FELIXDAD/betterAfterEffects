@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 
 use crate::captions;
 use crate::dialogs;
+use crate::dialogs::modify;
 use crate::effects;
 use crate::export;
 use crate::habits::Habits;
@@ -223,9 +224,19 @@ pub(crate) fn run(shared: &SharedEdit, action: &Invocation, cx: &mut PanelContex
         media::find(&mut session, cx, &action.params);
         return true;
     }
-    if let export::FRAME | export::PROXIES | export::SHOTS | export::RENDER = action.id.as_str() {
+    if let export::FRAME | export::PROXIES | export::SHOTS | export::RENDER | export::EXTRACT =
+        action.id.as_str()
+    {
         drop(session);
         export::other(shared, cx, &action.id, &action.params);
+        return true;
+    }
+    if let modify::MODIFY | modify::MODIFIED = action.id.as_str() {
+        session.sync(cx.stage);
+        match action.id == modify::MODIFY {
+            true => modify::open(&mut session, cx, &action.params),
+            false => modify::apply(cx, &action.params),
+        }
         return true;
     }
     if action.id == arrange::ARRANGE {

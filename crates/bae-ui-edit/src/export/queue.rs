@@ -95,11 +95,12 @@ impl Queue {
         open.any(|j| j.running.file == file)
     }
 
-    /// Goes through all that wait, on a thread of its own.
-    pub fn start(&self) -> Result<(), std::io::Error> {
+    /// Goes through all that wait, on a thread of its own. `false`: nothing waits.
+    pub fn start(&self) -> Result<bool, std::io::Error> {
         let mut state = self.lock();
-        if state.works || !state.jobs.iter().any(|j| j.work.is_some()) {
-            return Ok(());
+        let waits = state.jobs.iter().any(|j| j.work.is_some());
+        if state.works || !waits {
+            return Ok(waits);
         }
         let (own, seen) = (self.clone(), self.clone());
         let thread = || std::thread::Builder::new().name("export-queue".into());
@@ -113,7 +114,7 @@ impl Queue {
             bae_gpu::warm_up::request_redraw();
         })?;
         state.works = true;
-        Ok(())
+        Ok(true)
     }
 
     /// Makes the next one. `false`: there is none.

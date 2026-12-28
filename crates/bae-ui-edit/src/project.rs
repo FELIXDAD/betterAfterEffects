@@ -165,11 +165,26 @@ pub(crate) fn ask(program: &SharedEdit, cx: &mut PanelContext<'_>) {
         ..OpenRequest::default()
     };
     let files = SharedFilePicker::open(cx.resources, &request);
+    take(program, cx, files, into);
+}
+
+fn take(
+    program: &SharedEdit,
+    cx: &mut PanelContext<'_>,
+    files: Vec<PathBuf>,
+    into: Option<PrimPath>,
+) {
     let (habits, sequence) = {
         let session = program.lock();
         (session.habits, session.active.clone())
     };
     import(cx, (habits, sequence.as_ref()), files, into);
+}
+
+/// A file of the Media Browser comes into the folder that is selected in the project.
+pub(crate) fn import_file(program: &SharedEdit, cx: &mut PanelContext<'_>, file: PathBuf) {
+    let into = folder(program, cx);
+    take(program, cx, vec![file], into);
 }
 
 /// The folder that is selected, or that of what is.
