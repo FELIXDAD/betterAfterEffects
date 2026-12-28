@@ -41,6 +41,7 @@ use super::write::{self, Ids, number, string};
 use crate::import::blend_token;
 
 mod brushes;
+mod styles;
 pub(super) mod symbols;
 
 /// A drawing as data for an .ai file.
@@ -115,6 +116,7 @@ pub(crate) fn save(
     let (head_text, _) = image::split(&data[cut.head.clone()]);
     let mut out = Save {
         brushes: brushes::all(stage, drawing, &was),
+        styles: styles::all(stage, drawing, &was),
         painter: Painter::new(stage, drawing, sources),
         stage,
         sources,
@@ -146,6 +148,7 @@ pub(crate) fn save(
             out.art(layer, Affine::IDENTITY);
         }
     }
+    let head_long = out.write_styles(head_long);
     let head_long = out.write_brushes(head_long);
     out.symbols(drawing, head_long);
     out.out.extend_from_slice(&data[cut.tail]);
@@ -309,8 +312,13 @@ impl Lines {
             out.push(get(if stroke { STROKE } else { FILL }));
         }
         out.push("0 1 0 0 0 Xy".into());
+        // (A fill has none: what holds for the next stroke says nothing of it.)
+        let line = |slot: usize| match stroke {
+            true => get(slot),
+            false => usual(slot, cmyk).to_owned(),
+        };
         let style = STYLE..STYLE + 5;
-        out.push(style.map(get).collect::<Vec<_>>().join(" "));
+        out.push(style.map(line).collect::<Vec<_>>().join(" "));
         out.push(get(6));
         out.push(if stroke { "1 0 Xd" } else { "0 1 Xd" }.into());
         if !coat.gradients.is_empty() {
@@ -538,6 +546,7 @@ struct Save<'s, 'p> {
     ramps: Ramps,
     looks: Looks,
     brushes: Vec<brushes::Now>,
+    styles: Vec<styles::Now>,
     painter: Painter<'s>,
     /// The next one is written as if nothing was done to the whole of it.
     bare: bool,
@@ -679,6 +688,7 @@ impl<'p> Save<'_, 'p> {
         same_self(&a, &b, without)
             && self.same_swatches(&a, &b)
             && self.same_brushes(&a, &b)
+            && self.same_style(&a, &b)
             && (without.contains(&EFFECTS) || self.same_effects(now, was))
             && inside.len() == before.len()
             && inside.iter().zip(&before).all(|(a, b)| {
@@ -1438,6 +1448,7 @@ impl<'p> Save<'_, 'p> {
                 && same_self(view, was, &["name", "visible", "locked"])
                 && self.same_swatches(view, was)
                 && self.same_brushes(view, was)
+                && self.same_style(view, was)
                 && self.same_effects(art, &own.path)
         });
         if let Some((own, _)) = same_look {
@@ -1452,19 +1463,16 @@ impl<'p> Save<'_, 'p> {
         }
         let drawn = to * place::bez_path(&outline);
         let kept = own.and_then(|own| self.kept(own, before.stage.prim(&own.path)?));
-        let mut items = Item::all(view);
-        for item in &mut items {
-            let brush = view.value(&look::attr(&item.name, "brush"));
-            let brush = brush.and_then(Value::as_prim_ref).filter(|_| item.stroke);
-            item.brush = brush.and_then(|path| self.brush(path)).cloned();
-        }
+        let items = self.items_of(view);
+        // (A graphic style is said of an object with a look of its own.)
+        let styled = view.value("style").is_some();
         let plain = match guide || clips {
             // (How it is painted is said, although it is not seen.)
             true => Some((
                 [false, true].map(|stroke| items.iter().find(|i| i.stroke == stroke)),
                 whole(view),
             )),
-            false if !done.is_empty() => None,
+            false if !done.is_empty() || styled => None,
             false => Item::plain(&items, whole(view)),
         };
         let Some((found, whole)) = plain else {
@@ -1478,6 +1486,17 @@ impl<'p> Save<'_, 'p> {
         self.hold(&want, &(2..SLOTS).collect::<Vec<_>>());
         self.outlines(&contours, to, &coat, guide, clips);
         self.about_path(view, was, false);
+    }
+
+    /// The fills and strokes of `view`, with the brushes of these.
+    fn items_of(&self, view: &PrimView<'_>) -> Vec<Item> {
+        let mut items = Item::all(view);
+        for item in &mut items {
+            let brush = view.value(&look::attr(&item.name, "brush"));
+            let brush = brush.and_then(Value::as_prim_ref).filter(|_| item.stroke);
+            item.brush = brush.and_then(|path| self.brush(path)).cloned();
+        }
+        items
     }
 
     /// Draws them, painted as `coat` says and the lines before it.
@@ -1672,6 +1691,7 @@ impl<'p> Save<'_, 'p> {
             names.into_iter().filter(of_look).all(same)
                 && self.same_swatches(view, &kept.was)
                 && self.same_brushes(view, &kept.was)
+                && self.same_style(view, &kept.was)
                 && own
         });
         let own = own.filter(|own| own.part.kind == PartKind::Styled && was.is_some());
@@ -1689,8 +1709,11 @@ impl<'p> Save<'_, 'p> {
             None => {
                 lines.reverse();
                 let look = appearance::look_of(&lines, effects, whole(view), "0 0", self.cmyk);
-                let name = self.looks.name(look);
-                self.line(&format!("1 ({name}) XW"));
+                let name = match self.style_name(view, &look) {
+                    Some(style) => style,
+                    None => self.looks.name(look),
+                };
+                self.line(&format!("1 ({}) XW", string(&name)));
             }
         }
     }

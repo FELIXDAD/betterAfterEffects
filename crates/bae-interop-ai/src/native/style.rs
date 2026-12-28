@@ -30,7 +30,11 @@ use crate::doc::{AiEffect, AiLight, AiPath};
 const MAX_DEPTH: usize = 16;
 
 #[derive(Default)]
-pub(super) struct Styles(HashMap<String, Filter>);
+pub(super) struct Styles {
+    all: HashMap<String, Filter>,
+    /// Their names as they come.
+    names: Vec<String>,
+}
 
 /// A filter of a look, or one in it.
 #[derive(Debug, Default)]
@@ -71,8 +75,16 @@ impl Styles {
             }
         }
         if let Some((name, all)) = name.zip(filter(lines, setup, 0)) {
-            self.0.insert(name, all);
+            self.names.push(name.clone());
+            self.all.insert(name, all);
         }
+    }
+
+    /// The names of the Graphic Styles panel. (What objects look like has one, too.)
+    pub fn named(&self) -> Vec<String> {
+        let mut out = self.names.clone();
+        out.retain(|name| !name.starts_with("Anon"));
+        out
     }
 
     /// All of a document; `head`: its data up to the first layer.
@@ -90,7 +102,7 @@ impl Styles {
     /// The fills and strokes of the look with this name, topmost first, how the whole is seen, and
     /// its effects; `None`: it is another kind of look, or does more than that.
     pub fn painted(&self, name: &str, setup: &Setup) -> Option<LookOf<'_>> {
-        let all = self.0.get(name)?;
+        let all = self.all.get(name)?;
         let mut out = LookOf {
             items: Vec::new(),
             whole: (1.0, BlendMode::Normal),
@@ -121,7 +133,7 @@ impl Styles {
     }
 
     pub fn has(&self, name: &str) -> bool {
-        self.0.contains_key(name)
+        self.all.contains_key(name)
     }
 
     /// `object`, whose look is called `name`, with all that this does to it. `drawn` is what
@@ -134,7 +146,7 @@ impl Styles {
         setup: &Setup,
     ) -> Result<Node, String> {
         let all = self
-            .0
+            .all
             .get(name)
             .ok_or("a look that is not in the document")?;
         let mut node = object;

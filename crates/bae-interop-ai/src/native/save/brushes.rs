@@ -280,32 +280,20 @@ impl Save<'_, '_> {
     /// Takes the looks away that name a brush and that nothing has any more. (Those of the Graphic
     /// Styles panel have a name, and stay.)
     fn forget_looks(&mut self, (tool, name): &Called, layers: &[u8]) {
-        let begins = b"/KnownStyle :".as_slice();
         let mark = format!("/GObjRef : ({}) ({tool})", write::string(name));
         let mut found = Vec::new();
-        let mut at = 0;
-        while let Some(from) = parts::find(&self.out, at, begins) {
-            at = from + begins.len();
-            let ends = [begins, b"%AI9_EndArtStyles"];
-            let ends = ends
-                .iter()
-                .filter_map(|end| parts::find(&self.out, at, end));
-            let Some(to) = ends.min() else { break };
-            let look = &self.out[from..to];
+        for (all, called) in styles::looks(&self.out) {
+            let look = &self.out[all.clone()];
             if parts::find(look, 0, mark.as_bytes()).is_none() {
                 continue;
             }
-            let called = look[begins.len()..].split(|b| matches!(b, b'\r' | b'\n'));
-            let called = called
-                .filter_map(|l| l.strip_suffix(b" /Name ,"))
-                .next()
-                .unwrap_or_default();
+            let called = &self.out[called];
             let is_used = |data: &[u8]| {
                 let said = [called, b" XW"].concat();
                 parts::find(data, 0, &said).is_some()
             };
             if called.starts_with(b"(Anon") && !is_used(layers) && !is_used(&self.out) {
-                found.push(from..to);
+                found.push(all);
             }
         }
         for look in found.into_iter().rev() {

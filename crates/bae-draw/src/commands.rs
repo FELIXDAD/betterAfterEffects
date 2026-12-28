@@ -241,6 +241,24 @@ pub mod build {
         Ok(path)
     }
 
+    /// `set`: what it looks like, as on artwork.
+    pub fn style(
+        tx: &mut Transaction<'_>,
+        drawing: &PrimPath,
+        name: String,
+        attrs: BTreeMap<String, Value>,
+        effects: &[NewEffect],
+    ) -> Result<PrimPath, CommandError> {
+        let path = super::style::add(tx, drawing, None, name)?;
+        for (attr, value) in attrs {
+            set(tx, &path, &attr, value)?;
+        }
+        for new in effects {
+            effect::add(tx, &path, new)?;
+        }
+        Ok(path)
+    }
+
     /// `group`: the name of a color group they are in.
     pub fn swatches(
         tx: &mut Transaction<'_>,

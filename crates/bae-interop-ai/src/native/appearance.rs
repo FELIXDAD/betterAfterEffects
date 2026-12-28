@@ -11,7 +11,7 @@ use bae_model::{PrimView, Value};
 use super::brushes::{self, Said};
 use super::look::{BLENDS, Ink};
 use super::parts;
-use super::write::number;
+use super::write::{number, string};
 use crate::import::blend_token;
 
 /// A fill or stroke of an object, if it is painted at all.
@@ -93,6 +93,8 @@ impl Item {
 pub(super) struct Looks {
     /// Each with its name; they are called what no other is.
     all: Vec<(String, String)>,
+    /// Graphic styles: what they are called is theirs.
+    styles: Vec<(String, String)>,
     before: String,
 }
 
@@ -304,6 +306,7 @@ impl Looks {
         let names = head.split(['\r', '\n']).filter(|l| l.ends_with(" /Name ,"));
         Looks {
             all: Vec::new(),
+            styles: Vec::new(),
             before: names.collect::<Vec<_>>().join("\r"),
         }
     }
@@ -326,14 +329,20 @@ impl Looks {
         name
     }
 
+    /// Has a graphic style with this name.
+    pub fn known(&mut self, name: String, look: String) {
+        self.styles.push((name, look));
+    }
+
     /// Puts what is new into the document's list.
     pub fn write(&self, data: &mut Vec<u8>) {
-        if self.all.is_empty() {
+        if self.all.is_empty() && self.styles.is_empty() {
             return;
         }
-        let one =
-            |(name, look): &(String, String)| format!("/KnownStyle :\r({name}) /Name ,\r{look}");
-        let mut lines: String = self.all.iter().map(one).collect();
+        let one = |(name, look): &(String, String)| {
+            format!("/KnownStyle :\r({}) /Name ,\r{look}", string(name))
+        };
+        let mut lines: String = self.all.iter().chain(&self.styles).map(one).collect();
         let list = parts::find(data, 0, b"%AI9_EndArtStyles");
         let at = list.or_else(|| {
             lines = format!(

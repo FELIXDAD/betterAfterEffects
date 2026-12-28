@@ -48,6 +48,7 @@ pub struct OpenedDrawing {
     pub symbol_order: Vec<usize>,
     pub patterns: Vec<OpenedPattern>,
     pub brushes: Vec<OpenedBrush>,
+    pub styles: Vec<OpenedStyle>,
     /// Those in no group first, then each color group.
     pub swatches: Vec<Swatches>,
     pub pictures: Vec<AiImage>,
@@ -80,6 +81,14 @@ pub struct OpenedBrush {
     pub set: BTreeMap<String, Value>,
     /// From the top left corner of its box on.
     pub objects: Vec<NewArt>,
+}
+
+/// A graphic style whose look BAI can do.
+#[derive(Debug)]
+pub struct OpenedStyle {
+    pub name: String,
+    /// It looks as this does.
+    pub look: NewArt,
 }
 
 /// Something that is kept as it is in the file.
@@ -116,6 +125,13 @@ fn pattern_path(number: usize) -> PrimPath {
     PrimPath::new(&format!("/ai_patterns/p{number}")).expect("a path")
 }
 
+/// The attribute of a graphic style that says how the file calls it.
+pub(super) const STYLE_CALLED: &str = "ai:style";
+
+fn style_path(number: usize) -> PrimPath {
+    PrimPath::new(&format!("/ai_styles/s{number}")).expect("a path")
+}
+
 fn symbol_path(number: usize) -> PrimPath {
     PrimPath::new(&format!("/ai_symbols/s{number}")).expect("a path")
 }
@@ -145,6 +161,7 @@ pub(super) fn read(data: &[u8], cut: &Parts, pixels: bool) -> (OpenedDrawing, Ra
     let mut state = State::default();
     reader.palette = Palette::read(palette::text(&reader.head), &reader.setup);
     reader.read_brushes();
+    reader.read_styles();
     let layers = cut
         .layers
         .iter()
@@ -183,6 +200,10 @@ pub(super) fn read(data: &[u8], cut: &Parts, pixels: bool) -> (OpenedDrawing, Ra
     out.fingerprint = std::mem::take(&mut reader.fingerprint);
     (out.pictures, out.symbols) = (reader.pictures, reader.symbols);
     out.patterns = reader.patterns;
+    let styles = reader.graphic_styles.into_iter();
+    out.styles = styles
+        .map(|(name, look)| OpenedStyle { name, look })
+        .collect();
     let brushes = reader.brushes.into_iter();
     out.brushes = brushes
         .map(|(said, objects)| OpenedBrush {
@@ -243,7 +264,7 @@ impl OpenedDrawing {
             }
             swatches.extend(build::swatches(tx, &made.path, group.group, group.all)?);
         }
-        self.settle(pictures, [&[], &[], &[], &swatches]);
+        self.settle(pictures, [&[], &[], &[], &[], &swatches]);
         let mut brushes = Vec::with_capacity(self.brushes.len());
         for brush in std::mem::take(&mut self.brushes) {
             let OpenedBrush { name, set, objects } = brush;
@@ -252,9 +273,17 @@ impl OpenedDrawing {
             bae_model::making::set(tx, &made, brushes::CALLED, of)?;
             brushes.push(made);
         }
+        self.settle(pictures, [&[], &[], &brushes, &[], &swatches]);
+        let mut styles = Vec::with_capacity(self.styles.len());
+        for OpenedStyle { name, look } in std::mem::take(&mut self.styles) {
+            let of = Value::String(name.clone());
+            let made = build::style(tx, &made.path, name, look.set, &look.effects)?;
+            bae_model::making::set(tx, &made, STYLE_CALLED, of)?;
+            styles.push(made);
+        }
         let mut patterns = Vec::with_capacity(self.patterns.len());
         for i in 0..self.patterns.len() {
-            self.settle(pictures, [&[], &patterns, &brushes, &swatches]);
+            self.settle(pictures, [&[], &patterns, &brushes, &styles, &swatches]);
             let pattern = &mut self.patterns[i];
             let (name, size) = (pattern.name.clone(), pattern.size);
             let objects = std::mem::take(&mut pattern.objects);
@@ -263,7 +292,8 @@ impl OpenedDrawing {
         // (Those that others show come first.)
         let mut symbols = Vec::with_capacity(self.symbols.len());
         for i in 0..self.symbols.len() {
-            self.settle(pictures, [&symbols, &patterns, &brushes, &swatches]);
+            let there = [&symbols[..], &patterns, &brushes, &styles, &swatches];
+            self.settle(pictures, there);
             let symbol = &mut self.symbols[i];
             let (name, objects) = (symbol.name.clone(), std::mem::take(&mut symbol.objects));
             let of = Value::String(name.clone());
@@ -282,7 +312,8 @@ impl OpenedDrawing {
                 bae_model::commands::move_everywhere(tx, path, path, last)?;
             }
         }
-        self.settle(pictures, [&symbols, &patterns, &brushes, &swatches]);
+        let there = [&symbols[..], &patterns, &brushes, &styles, &swatches];
+        self.settle(pictures, there);
         for (number, name, of) in refer {
             let known = [
                 places(&patterns, pattern_path),
@@ -301,18 +332,20 @@ impl OpenedDrawing {
     fn settle(
         &mut self,
         pictures: &[PrimPath],
-        [symbols, patterns, brushes, swatches]: [&[PrimPath]; 4],
+        [symbols, patterns, brushes, styles, swatches]: [&[PrimPath]; 5],
     ) {
         let mut all: HashMap<PrimPath, PrimPath> = HashMap::new();
         all.extend(places(pictures, picture_path));
         all.extend(places(symbols, symbol_path));
         all.extend(places(patterns, pattern_path));
         all.extend(places(brushes, brushes::brush_path));
+        all.extend(places(styles, style_path));
         all.extend(places(swatches, palette::swatch_path));
         let symbols = self.symbols.iter_mut().flat_map(|s| &mut s.objects);
         let patterns = self.patterns.iter_mut().flat_map(|p| &mut p.objects);
         let brushes = self.brushes.iter_mut().flat_map(|b| &mut b.objects);
-        let resources = symbols.chain(patterns).chain(brushes);
+        let styles = self.styles.iter_mut().map(|s| &mut s.look);
+        let resources = symbols.chain(patterns).chain(brushes).chain(styles);
         for art in self.layers.iter_mut().chain(resources) {
             settle(art, &all);
         }
@@ -385,6 +418,8 @@ struct Reader<'d> {
     palette: Palette,
     /// With the artwork of those that have some.
     brushes: Vec<(brushes::Said, Vec<NewArt>)>,
+    /// Those of the panel that are known, and what looks so.
+    graphic_styles: Vec<(String, NewArt)>,
     /// A symbol or a pattern is being read: that is not in the drawing itself.
     apart: bool,
     /// Where the origin of the paths of a symbol is on the canvas, while one is read.
@@ -434,6 +469,7 @@ impl<'d> Reader<'d> {
             known_patterns: HashMap::new(),
             palette: Palette::default(),
             brushes: Vec::new(),
+            graphic_styles: Vec::new(),
             apart: false,
             to: Affine::IDENTITY,
             notes: Vec::new(),
@@ -1076,6 +1112,52 @@ impl<'d> Reader<'d> {
         }
     }
 
+    /// The looks of the document.
+    fn looks(&mut self) -> Rc<Styles> {
+        let styles = self.styles.take();
+        let styles = styles.unwrap_or_else(|| Rc::new(Styles::of(&self.head, &self.setup)));
+        self.styles = Some(styles.clone());
+        styles
+    }
+
+    /// The graphic styles whose look BAI can do. (Where a gradient lies that is on nothing, nobody
+    /// says.)
+    fn read_styles(&mut self) {
+        let styles = self.looks();
+        for name in styles.named() {
+            let Some(look) = styles.painted(&name, &self.setup) else {
+                continue;
+            };
+            let mut art = empty();
+            if !look.items.is_empty() {
+                let Some((set, order)) = self.look_set(&look.items, Point::ZERO, None) else {
+                    continue;
+                };
+                art.set = set;
+                art.set.extend(order_of(&order));
+            }
+            let mut whole = Look::default();
+            (whole.opacity, whole.blend) = look.whole;
+            art.set.extend(seen(&whole));
+            let [isolated, knockout] = look.apart;
+            if isolated {
+                art.set.insert("isolated".into(), Value::Bool(true));
+            }
+            if knockout {
+                art.set.insert("knockout".into(), Value::Enum("on".into()));
+            }
+            art.effects = look.effects;
+            self.graphic_styles.push((name, art));
+        }
+    }
+
+    /// The graphic style that a look with this name is.
+    fn graphic_style(&self, name: &str) -> Option<Value> {
+        let all = &self.graphic_styles;
+        let number = all.iter().position(|(own, _)| own == name)?;
+        Some(Value::PrimRef(style_path(number)))
+    }
+
     /// The number of the pattern `name`, and the corner of its piece.
     fn pattern(&mut self, name: &str) -> Option<(usize, Vec2)> {
         if let Some(known) = self.known_patterns.get(name) {
@@ -1212,10 +1294,7 @@ impl<'d> Reader<'d> {
         let about = self.lines(part.about.clone());
         let named = about.iter().rev().find_map(|l| l.strip_suffix(" XW"))?;
         let named = quoted(named.split_once(' ')?.1)?;
-        let styles = self.styles.take();
-        let styles = styles.unwrap_or_else(|| Rc::new(Styles::of(&self.head, &self.setup)));
-        self.styles = Some(styles.clone());
-        Some((styles, named))
+        Some((self.looks(), named))
     }
 
     /// `own`, which is no path, with the effects of its look, if that has nothing else.
@@ -1256,6 +1335,9 @@ impl<'d> Reader<'d> {
         if knockout {
             art.set.insert("knockout".into(), Value::Enum("on".into()));
         }
+        if let Some(style) = self.graphic_style(&named) {
+            art.set.insert("style".into(), style);
+        }
         Some(art)
     }
 
@@ -1283,6 +1365,32 @@ impl<'d> Reader<'d> {
         if !effects.is_empty() && !covers_as(own, &effects, &strokes, drawn) {
             return None;
         }
+        let middle = place::bez_path(outline).bounding_box().center();
+        let mut art = own.clone();
+        art.effects = effects;
+        let (set, order) = self.look_set(&items, middle, Some(drawn))?;
+        art.set.extend(set);
+        art.set.remove("transform:opacity");
+        art.set.remove("blend_mode");
+        let mut whole = Look::default();
+        (whole.opacity, whole.blend) = (opacity, blend);
+        art.set.extend(seen(&whole));
+        art.set.extend(order_of(&order));
+        if let Some(style) = self.graphic_style(&named) {
+            art.set.insert("style".into(), style);
+        }
+        Some(art)
+    }
+
+    /// The attributes of these fills and strokes, and their names, the topmost first. `drawn`: what
+    /// they draw, which says where gradients and patterns are; `middle`: of what they are on.
+    #[allow(clippy::type_complexity)]
+    fn look_set(
+        &mut self,
+        items: &[super::style::Painted<'_>],
+        middle: Point,
+        drawn: Option<&[NewArt]>,
+    ) -> Option<(BTreeMap<String, Value>, Vec<String>)> {
         // Those of what it draws, topmost first.
         fn placed<'n>(all: &'n [NewArt], base: &str, out: &mut Vec<&'n BTreeMap<String, Value>>) {
             for one in all {
@@ -1295,9 +1403,7 @@ impl<'d> Reader<'d> {
                 }
             }
         }
-        let middle = place::bez_path(outline).bounding_box().center();
-        let mut art = own.clone();
-        art.effects = effects;
+        let mut all = BTreeMap::new();
         let mut order: Vec<String> = Vec::new();
         for (stroke, base) in [(true, "stroke"), (false, "fill")] {
             let op = if stroke { "s" } else { "f" };
@@ -1306,7 +1412,7 @@ impl<'d> Reader<'d> {
                     || look.patterns(op).iter().any(Option::is_some)
             };
             let mut there = Vec::new();
-            placed(drawn, base, &mut there);
+            placed(drawn.unwrap_or_default(), base, &mut there);
             let own = items.iter().filter(|i| i.stroke == stroke && !i.hidden);
             if own.filter(|i| is_placed(i.look)).count() != there.len() {
                 return None;
@@ -1314,7 +1420,7 @@ impl<'d> Reader<'d> {
         }
         let mut counts = [0; 2];
         let mut taken = [0; 2];
-        for item in &items {
+        for item in items {
             let (n, base, op) = match item.stroke {
                 true => (1, "stroke", "s"),
                 false => (0, "fill", "f"),
@@ -1329,7 +1435,7 @@ impl<'d> Reader<'d> {
             let mut set = BTreeMap::new();
             if is_placed && !item.hidden {
                 let mut there = Vec::new();
-                placed(drawn, base, &mut there);
+                placed(drawn.unwrap_or_default(), base, &mut there);
                 let own = there[taken[n]].iter();
                 taken[n] += 1;
                 let own = own.filter(|(attr, _)| attr.starts_with(&format!("{base}:")));
@@ -1373,23 +1479,11 @@ impl<'d> Reader<'d> {
             }
             for (attr, value) in set {
                 let what = &attr[base.len()..];
-                art.set.insert(format!("{name}{what}"), value);
+                all.insert(format!("{name}{what}"), value);
             }
             order.push(name);
         }
-        if order.is_empty() {
-            return None;
-        }
-        art.set.remove("transform:opacity");
-        art.set.remove("blend_mode");
-        let mut whole = Look::default();
-        (whole.opacity, whole.blend) = (opacity, blend);
-        art.set.extend(seen(&whole));
-        if order != ["stroke", "fill"] && order != ["stroke"] && order != ["fill"] {
-            let order = Value::String(order.join(" "));
-            art.set.insert("look".into(), order);
-        }
-        Some(art)
+        (!order.is_empty()).then_some((all, order))
     }
 
     /// For something that cannot be shown: it is there all the same.
@@ -1483,6 +1577,12 @@ fn moved(art: &mut NewArt, by: Vec2) {
         | NewKind::Instance { at, .. } => at,
     };
     *at = [at[0] + by.x, at[1] + by.y];
+}
+
+/// What says that fills and strokes are in this order, where that is not the usual one.
+fn order_of(order: &[String]) -> Option<(String, Value)> {
+    let usual = order == ["stroke", "fill"] || order == ["stroke"] || order == ["fill"];
+    (!usual).then(|| ("look".into(), Value::String(order.join(" "))))
 }
 
 /// The box of a brush: what is lowest in its artwork, if that is not painted.

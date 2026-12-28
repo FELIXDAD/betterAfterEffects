@@ -2768,3 +2768,134 @@ fn brushes_are_saved() {
     assert_eq!(strokes(&shown).len(), 1);
     assert_eq!(shown.value(&shown.named("ring"), "stroke:brush"), None);
 }
+
+/// Graphic styles: new ones, what has one, another name and look later, one that goes.
+#[test]
+fn graphic_styles_are_saved() {
+    /// Each style: its name, what it is painted with, its effects.
+    fn styles(shown: &Shown) -> Vec<String> {
+        let all = query::styles(&shown.0, &shown.1).into_iter();
+        all.map(|s| {
+            let view = shown.0.prim(&s).unwrap();
+            let mut names = view.attr_names();
+            names.retain(|n| !n.starts_with("ai:"));
+            names.sort_unstable();
+            let of = |n: &&str| format!("{n}={:?} ", shown.value(&s, n).unwrap());
+            let sets = bae_draw::effects::sets(&shown.0, &s).into_iter();
+            let sets: Vec<_> = sets.map(|e| (e.name, e.values)).collect();
+            format!("{}{sets:?}", names.iter().map(of).collect::<String>())
+        })
+        .collect()
+    }
+    /// Which style each object has.
+    fn links(shown: &Shown) -> Vec<String> {
+        let mut out = Vec::new();
+        for art in shown.all() {
+            let style = shown.value(&art, "style");
+            let style = style.as_ref().and_then(Value::as_prim_ref);
+            let name = |p: &PrimPath| {
+                let name = shown.value(p, "name");
+                name.and_then(|n| n.as_str().map(str::to_owned))
+            };
+            if let (Some(own), style) = (name(&art), style.and_then(name)) {
+                out.push(format!("{own}: {style:?}"));
+            }
+        }
+        out.sort_unstable();
+        out
+    }
+    let style = |shown: &Shown, name: &str| -> PrimPath {
+        let all = query::styles(&shown.0, &shown.1).into_iter();
+        let is = |s: &PrimPath| shown.value(s, "name") == Some(Value::String(name.into()));
+        all.into_iter().find(is).unwrap()
+    };
+    let check = |shown: &Shown, original: Option<&[u8]>, name: &str| {
+        let saved = save_drawing_file(&shown.0, &shown.1, &NoSources, original).unwrap();
+        assert_eq!(saved.lost, [], "{name}");
+        if let Some(folder) = std::env::var_os("BAE_AI_WRITE_OUT") {
+            std::fs::write(std::path::Path::new(&folder).join(name), &saved.data).unwrap();
+        }
+        let again = Shown::new(open_drawing(&saved.data).unwrap());
+        let (mut a, mut b) = (styles(&again), styles(shown));
+        // (New ones come after those that are there.)
+        a.sort_unstable();
+        b.sort_unstable();
+        assert_eq!(a, b, "{name}");
+        assert_eq!(links(&again), links(shown), "{name}");
+        (saved.data, again)
+    };
+
+    let mut stage = Stage::new();
+    let me = AuthorId::new("user:me").unwrap();
+    let mut commands = CommandRegistry::with_builtins();
+    bae_draw::register_commands(&mut commands).unwrap();
+    let new = json!({"name": "New", "artboards": [{"name": "One", "origin": [0, 0], "size": [400, 300]}]});
+    let made = commands.execute(&mut stage, &me, "drawing.create", new);
+    let made = made.unwrap().output;
+    let drawing = PrimPath::new(made["path"].as_str().unwrap()).unwrap();
+    let mut shown = Shown(stage, drawing.clone());
+    let number = |v: f64| json!({"type": "float", "value": v});
+    let kind = json!({"type": "enum", "value": "color"});
+    let color = |rgb: [f64; 3]| json!({"type": "color", "value": [rgb[0], rgb[1], rgb[2], 1.0]});
+    let shape = |name: &str, x: f64, set: Json| {
+        json!({"kind": "shape", "shape": "rectangle", "name": name, "at": [x, 100], "size": [40, 40],
+            "set": set})
+    };
+    let card = json!({"fill:kind": kind, "fill:color": color([1.0, 0.0, 0.0]), "stroke:kind": kind,
+        "stroke:color": color([0.0, 0.0, 1.0]), "stroke:width": number(3.0)});
+    let plain = json!({"fill:kind": kind, "fill:color": color([0.0, 1.0, 0.0])});
+    let objects = json!([
+        shape("card", 60.0, card),
+        shape("soft", 160.0, plain),
+        shape(
+            "other",
+            260.0,
+            json!({"fill:kind": kind, "fill:color": color([0.0, 0.0, 0.0])})
+        ),
+    ]);
+    let within = made["layer"].clone();
+    shown.run("art.create", json!({"within": within, "objects": objects}));
+    let soft = json!({"objects": [shown.named("soft")], "effect": "Adobe Round Corners",
+        "params": {"radius": 6.0}});
+    shown.run("art.add_effect", soft);
+    for (name, from) in [("Karte (1)", "card"), ("Weich", "soft")] {
+        let from = shown.named(from);
+        shown.run(
+            "style.create",
+            json!({"drawing": drawing, "name": name, "from": from}),
+        );
+    }
+    let other = json!({"objects": [shown.named("other")], "style": style(&shown, "Karte (1)")});
+    shown.run("art.apply_style", other);
+    let (first, mut shown) = check(&shown, None, "styles-1.ai");
+    assert_eq!(
+        links(&shown),
+        [
+            "card: Some(\"Karte (1)\")",
+            "other: Some(\"Karte (1)\")",
+            "soft: Some(\"Weich\")"
+        ]
+    );
+
+    // Without a change it is what it was.
+    let same = save_drawing_file(&shown.0, &shown.1, &NoSources, Some(&first)).unwrap();
+    assert_eq!(same.lost, []);
+    assert!(same.data == first, "nothing was changed");
+    // Another look for one, for what has it, too; another name; one leaves its style.
+    let soft = shown.named("soft");
+    shown.run(
+        "art.set_look",
+        json!({"objects": [soft], "set": {"fill:color": color([0.5, 0.5, 0.0])}}),
+    );
+    let weak = style(&shown, "Weich");
+    shown.run("style.update", json!({"style": weak, "from": soft}));
+    let card = style(&shown, "Karte (1)");
+    shown.run("style.update", json!({"style": card, "name": "Tafel"}));
+    let other = shown.named("other");
+    shown.run("art.break_style", json!({"objects": [other]}));
+    let (second, mut shown) = check(&shown, Some(&first), "styles-2.ai");
+    let card = style(&shown, "Tafel");
+    shown.run("style.delete", json!({"styles": [card]}));
+    let (_, shown) = check(&shown, Some(&second), "styles-3.ai");
+    assert_eq!(styles(&shown).len(), 1);
+}
