@@ -3,6 +3,7 @@
 // Covers in part: `ai:menu/preview`: layers have no outline mode of their own yet, not compared with Illustrator in a window yet
 // Covers in part: `ai:menu/edge`, `ai:menu/AI Bounding Box Toggle`, `ai:menu/TransparencyGrid Menu Item`, `ai:menu/Gradient Feedback`: not compared with Illustrator in a window yet
 // Covers in part: `ai:menu/artboard`: all of the canvas is white then, not compared with Illustrator in a window yet
+// Covers in part: `ai:menu/#396`: not compared with Illustrator in a window yet
 // Covers in part: `ai:menu/showgrid`, `ai:menu/snapgrid`: every 72 points with 8 parts, as Illustrator begins; its colors and distances cannot be set yet
 // Covers in part: `ai:menu/#353`: what is drawn, dragged and scaled, not compared with Illustrator in a window yet
 
@@ -32,6 +33,8 @@ pub struct Viewing {
     pub no_boards: bool,
     pub no_annotator: bool,
     pub no_corners: bool,
+    /// Nothing is seen beside the artboards.
+    pub trim: bool,
     pub checks: bool,
     pub grid: bool,
 }
@@ -46,6 +49,7 @@ fn switch<'s>(state: &'s mut DrawState, action: &str) -> Option<&'s mut bool> {
         ids::SHOW_ARTBOARDS => &mut viewing.no_boards,
         ids::GRADIENT_ANNOTATOR => &mut viewing.no_annotator,
         ids::CORNERS => &mut viewing.no_corners,
+        ids::TRIM => &mut viewing.trim,
         ids::TRANSPARENCY_GRID => &mut viewing.checks,
         ids::GRID_SHOW => &mut viewing.grid,
         ids::GRID_SNAP => &mut guides.grid,
@@ -102,6 +106,42 @@ pub fn paint_grid(p: &Painter, screen: Screen, zero: [f64; 2]) {
     }
 }
 
+/// What of `area` none of `pages` covers.
+pub fn beside(area: Rect, pages: &[Rect]) -> Vec<Rect> {
+    let pages: Vec<Rect> = pages
+        .iter()
+        .map(|page| page.intersect(area))
+        .filter(|page| page.is_positive())
+        .collect();
+    let mut across: Vec<f32> = pages.iter().flat_map(|p| [p.min.y, p.max.y]).collect();
+    across.extend([area.min.y, area.max.y]);
+    across.sort_by(f32::total_cmp);
+    across.dedup();
+    let mut out = Vec::new();
+    // From one edge down to the next the pages are the same.
+    for ends in across.windows(2) {
+        let middle = (ends[0] + ends[1]) / 2.0;
+        let mut here: Vec<Rect> = pages
+            .iter()
+            .filter(|p| p.min.y < middle && middle < p.max.y)
+            .copied()
+            .collect();
+        here.sort_by(|a, b| a.min.x.total_cmp(&b.min.x));
+        let mut left = area.min.x;
+        let mut put = |from: f32, to: f32| {
+            if to > from {
+                out.push(Rect::from_min_max(pos2(from, ends[0]), pos2(to, ends[1])));
+            }
+        };
+        for page in here {
+            put(left, page.min.x);
+            left = left.max(page.max.x);
+        }
+        put(left, area.max.x);
+    }
+    out
+}
+
 /// The nearest line of the grid to `v`, along `x` (0) or `y` (1).
 pub fn nearest(v: f64, zero: f64) -> f64 {
     let part = GRID / PARTS;
@@ -156,5 +196,19 @@ mod tests {
         assert!(!act(&mut state, ids::ZOOM_IN));
         assert_eq!(nearest(13.0, 0.0), 9.0);
         assert_eq!(nearest(14.0, 1.0), 10.0);
+    }
+
+    #[test]
+    fn what_is_beside_the_pages() {
+        let area = Rect::from_min_max(pos2(0.0, 0.0), pos2(100.0, 50.0));
+        assert_eq!(beside(area, &[]), [area]);
+        let one = Rect::from_min_max(pos2(10.0, 10.0), pos2(40.0, 40.0));
+        let other = Rect::from_min_max(pos2(60.0, -10.0), pos2(90.0, 20.0));
+        let all = beside(area, &[one, other]);
+        let size = |r: &Rect| r.width() * r.height();
+        let sum: f32 = all.iter().map(size).sum();
+        assert_eq!(sum, 5000.0 - 900.0 - 600.0);
+        assert!(all.iter().all(|r| !r.intersects(one.shrink(1.0))));
+        assert!(all.iter().all(|r| !r.intersects(other.shrink(1.0))));
     }
 }

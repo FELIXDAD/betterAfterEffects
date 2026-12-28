@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use bae_app::Resources;
 use bae_draw::commands::new_name;
-use bae_draw::{pick, query};
+use bae_draw::{pick, place, query};
 use bae_model::{PrimPath, PrimType, Stage, Value};
 use bae_ui::PanelContext;
 use serde_json::{Value as Json, json};
@@ -148,6 +148,18 @@ pub const ITEMS: &[Item] = &[
     item("draw.same_text_paint", true),
     // Covers in part: `ai:menu/Find Symbol Instance menu item`: not compared in a window yet
     item("draw.same_symbol", true),
+    // Covers in part: `ai:menu/Find Style menu item`, `ai:menu/Find Live Shape menu item`: of a shape its kind counts and nothing else, not compared in a window yet
+    item("draw.same_style", true),
+    item("draw.same_shape", true),
+    // Covers in part: `ai:menu/Brush Strokes menu item`, `ai:menu/Bristle Brush Strokes menu item`: not compared in a window yet
+    item("draw.select_brush", false),
+    item("draw.select_bristle", false),
+    // Covers in part: `ai:menu/editMask`: selects what is in the group, the clipping path has no line of its own; not compared in a window yet
+    item("draw.edit_mask", true),
+    // Covers in part: `ai:menu/Make Pixel Perfect`: straight edges and boxes only, of what is not turned; not compared in a window yet
+    item("draw.pixel_perfect", true),
+    // Covers in part: `ai:menu/closeAll`: the documents stay in the project, nothing is asked
+    item("draw.close_all", false),
     // Covers in part: `ai:menu/Selection Hat 8`: not compared in a window yet
     item("draw.next_above", true),
     // Covers in part: `ai:menu/Selection Hat 9`: not compared in a window yet
@@ -252,6 +264,11 @@ pub fn act(id: &str, cx: &mut PanelContext<'_>) -> bool {
     let mut run = |command: &str, params| cx.invoke_with(command, params);
     let to = |to: &str| json!({"objects": selection, "to": to});
     match id {
+        "draw.close_all" => {
+            for open in state.tabs().to_vec() {
+                state.close(open);
+            }
+        }
         "draw.select_all" => state.select(all(stage, &within)),
         "draw.deselect" => state.select(Vec::new()),
         "draw.reselect" => {}
@@ -373,6 +390,22 @@ pub fn act(id: &str, cx: &mut PanelContext<'_>) -> bool {
             state.select_new_after(stage);
             run("art.release_compound", json!({"objects": selection}));
         }
+        "draw.edit_mask" => {
+            let groups = selection.iter().filter(|o| clips(stage, o));
+            let inside = groups.flat_map(|g| query::artwork(stage, g));
+            let is_clip = |path: &PrimPath| {
+                let view = stage.prim(path);
+                view.is_some_and(|v| v.value("clips") == Some(&Value::Bool(true)))
+            };
+            let inside: Vec<PrimPath> = inside.filter(|path| !is_clip(path)).collect();
+            if !inside.is_empty() {
+                state.select(inside);
+            }
+        }
+        "draw.pixel_perfect" => {
+            let all = selection.iter().filter_map(|o| on_pixels(stage, o));
+            crate::edits::as_one(cx, all.collect());
+        }
         "draw.same_symbol" => state.select(same::like_symbol(stage, &within, &selection)),
         id if id.starts_with("draw.same_") => {
             let size = state.text_style.style.font_size;
@@ -435,6 +468,44 @@ pub fn act(id: &str, cx: &mut PanelContext<'_>) -> bool {
         }
     }
     true
+}
+
+/// What puts the edges of an object on whole points, with a stroke of an odd width half a one
+/// beside them. `None`: it is there, or it is turned.
+fn on_pixels(stage: &Stage, object: &PrimPath) -> Option<(&'static str, Json)> {
+    let within = place::in_drawing(stage, &object.parent()?);
+    let own = place::in_drawing(stage, object).as_coeffs();
+    if own[1].abs() > 1e-9 || own[2].abs() > 1e-9 {
+        return None;
+    }
+    let area = place::bounds(stage, object, within)?;
+    let view = stage.prim(object)?;
+    let width = view.value("stroke:width").and_then(Value::as_f64);
+    let painted = view.value("stroke:kind").and_then(Value::as_str);
+    let painted = painted.is_some_and(|kind| kind != "none");
+    let odd = painted && width.unwrap_or(1.0).round() % 2.0 == 1.0;
+    let half = if odd { 0.5 } else { 0.0 };
+    let whole = |v: f64| (v - half).round() + half;
+    let size = [area.width(), area.height()];
+    let now = size.map(|v| if v < 1e-6 { v } else { v.round().max(1.0) });
+    let scale = [0, 1].map(|i| {
+        if size[i] < 1e-6 {
+            1.0
+        } else {
+            now[i] / size[i]
+        }
+    });
+    let by = [whole(area.x0) - area.x0, whole(area.y0) - area.y0];
+    let there = by.iter().all(|v| v.abs() < 1e-6) && scale.iter().all(|v| (v - 1.0).abs() < 1e-9);
+    (!there).then(|| {
+        let does = json!({
+            "objects": [object],
+            "about": [area.x0, area.y0],
+            "scale": scale.map(|v| v * 100.0),
+            "move": by,
+        });
+        ("art.transform", does)
+    })
 }
 
 /// What a line of Object ▸ Align or Distribute is to `art.align`.
@@ -539,5 +610,37 @@ mod tests {
         // New artwork goes into it.
         let into = desk.state.lock().layer(&desk.stage);
         assert_eq!(into.as_ref(), Some(&alone.path));
+    }
+
+    /// Object ▸ Make Pixel Perfect, Clipping Mask ▸ Edit Contents and Select ▸ Same ▸ Shape.
+    #[test]
+    fn edges_go_on_pixels_and_groups_open() {
+        let odd = [
+            ("stroke:kind", Value::Enum("color".into())),
+            ("stroke:width", Value::Float(1.0)),
+        ];
+        let mut desk = Desk::new(vec![
+            rectangle([10.3, 20.6, 30.2, 40.7], &[]),
+            rectangle([80.2, 20.1, 30.0, 40.0], &odd),
+        ]);
+        let area = |desk: &Desk, path: &PrimPath| {
+            let within = place::in_drawing(&desk.stage, &path.parent().unwrap());
+            let r = place::bounds(&desk.stage, path, within).unwrap();
+            [r.x0, r.y0, r.x1, r.y1].map(|v| (v * 1e6).round() / 1e6)
+        };
+        let all = desk.objects.clone();
+        desk.state.lock().select(all.clone());
+        desk.go(|cx| act("draw.pixel_perfect", cx));
+        assert_eq!(area(&desk, &all[0]), [10.0, 21.0, 40.0, 62.0]);
+        // (Its stroke is half a point beside its outline.)
+        assert_eq!(area(&desk, &all[1]), [80.5, 20.5, 110.5, 60.5]);
+        desk.state.lock().select(all[..1].to_vec());
+        desk.go(|cx| act("draw.same_shape", cx));
+        assert_eq!(desk.state.lock().selection(&desk.stage).len(), 2);
+        desk.go(|cx| act("draw.make_mask", cx));
+        desk.go(|cx| act("draw.edit_mask", cx));
+        let inside = desk.state.lock().selection(&desk.stage);
+        assert_eq!(inside.len(), 1);
+        assert!(is_group(&desk.stage, &inside[0].parent().unwrap()));
     }
 }

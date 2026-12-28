@@ -214,6 +214,50 @@ fn to_box(fonts: &mut FontSystem, text: &TextDocument) -> Option<TextDocument> {
     Some(new)
 }
 
+/// Fit Headline: lines in a box that are shorter than it get so much space between their letters
+/// that they fill it, and those that are a little longer so much less.
+pub fn fit_headline(cx: &mut PanelContext<'_>, selection: &[PrimPath]) {
+    let texts = selected(cx.stage, selection);
+    let fitted = with_fonts(|fonts| {
+        let one = |(art, text): &(PrimPath, TextDocument)| {
+            let fitted = headline(fonts, text)?;
+            Some(("art.set_text", json!({"art": art, "source": fitted})))
+        };
+        texts.iter().filter_map(one).collect::<Vec<_>>()
+    });
+    as_one(cx, fitted.unwrap_or_default());
+}
+
+/// `None`: it is in no box, or nothing changes.
+fn headline(fonts: &mut FontSystem, text: &TextDocument) -> Option<TextDocument> {
+    let wide = text.box_size?[0] - 2.0 * text.text_box.inset;
+    // (As long as each paragraph is without the box.)
+    let mut free = text.clone();
+    (free.box_size, free.box_position) = (None, None);
+    let layout = layout_text(fonts, &free);
+    let mut new = text.clone();
+    for line in &layout.lines {
+        let chars = &layout.chars[line.chars.clone()];
+        let count = chars.len();
+        let (Some(first), Some(last)) = (chars.first(), chars.last()) else {
+            continue;
+        };
+        if count < 2 || line.width <= 0.0 {
+            continue;
+        }
+        let range = first.source.start..last.source.end;
+        let size = text.style_at(range.start).font_size;
+        let more = (wide - line.width) / (count - 1) as f64 / size * 1000.0;
+        // (What would be letters on letters stays in several lines.)
+        if more > -100.0 {
+            new.edit_styles(range, |style| {
+                style.tracking = ((style.tracking + more) * 10.0).round() / 10.0;
+            });
+        }
+    }
+    (new != *text).then_some(new)
+}
+
 /// Fill With Placeholder Text: a box until it is full, another text with a sentence.
 pub fn fill(cx: &mut PanelContext<'_>, selection: &[PrimPath]) {
     let words = tr(PLACEHOLDER);
@@ -354,5 +398,19 @@ mod tests {
         let own = &now.text_box;
         assert_eq!((own.inset, own.align), (4.0, BoxAlign::Center));
         assert_eq!(own.first_baseline, FirstBaseline::CapHeight);
+    }
+
+    #[test]
+    fn a_headline_is_as_wide_as_its_box() {
+        let mut source = crate::canvas::letters::first_style();
+        source.text = "Title".into();
+        (source.box_size, source.box_position) = (Some([200.0, 100.0]), Some([0.0, 0.0]));
+        let mut desk = Desk::new(vec![text(source)]);
+        let art = desk.objects[0].clone();
+        desk.go(|cx| fit_headline(cx, std::slice::from_ref(&art)));
+        let now = text_of(&desk.stage, &art).unwrap();
+        let layout = with_fonts(|fonts| layout_text(fonts, &now)).unwrap();
+        assert_eq!(layout.lines.len(), 1);
+        assert!((layout.lines[0].width - 200.0).abs() < 1.0);
     }
 }

@@ -85,6 +85,7 @@ pub mod ids {
     pub const GRADIENT_ANNOTATOR: &str = "draw.gradient_annotator";
     pub const CORNERS: &str = "draw.corner_widget";
     pub const TRANSPARENCY_GRID: &str = "draw.transparency_grid";
+    pub const TRIM: &str = "draw.trim_view";
     pub const GRID_SHOW: &str = "draw.grid_show";
     pub const GRID_SNAP: &str = "draw.grid_snap";
     pub const PIXEL_SNAP: &str = "draw.pixel_snap";
@@ -97,6 +98,7 @@ pub mod ids {
         GRADIENT_ANNOTATOR,
         CORNERS,
         TRANSPARENCY_GRID,
+        TRIM,
         GRID_SHOW,
         GRID_SNAP,
         PIXEL_SNAP,
@@ -242,13 +244,15 @@ impl Canvas {
         if viewing::is_white(viewing) {
             p.rect_filled(area, 0.0, Color32::WHITE);
         }
-        for board in boards.iter().filter(|_| !viewing.no_boards) {
+        let mut pages = Vec::with_capacity(boards.len());
+        for board in boards.iter().filter(|_| !viewing.no_boards || viewing.trim) {
             let (x, y) = (board.origin[0] * scale, board.origin[1] * scale);
             let far = (x + board.size[0] * scale, y + board.size[1] * scale);
             let whole = Rect::from_min_max(
                 on_screen(x.round(), y.round()),
                 on_screen(far.0.round(), far.1.round()),
             );
+            pages.push(whole);
             p.rect(
                 whole,
                 0.0,
@@ -318,6 +322,11 @@ impl Canvas {
             let carried = carried.as_ref().filter(|_| isolated.is_none());
             tiles.look_at(cx.stage, (drawing, &part), view([0.0; 2]), carried);
             put(tiles, Color32::WHITE);
+            if viewing.trim && isolated.is_none() {
+                for beside in viewing::beside(area, &pages) {
+                    p.rect_filled(beside, 0.0, PASTEBOARD);
+                }
+            }
         }
         if let (Some(one), Some(inner)) = (isolated, &mut self.inner) {
             p.rect_filled(area, 0.0, VEIL);
@@ -921,10 +930,10 @@ impl Panel for Canvas {
             if let Some(screen) = screen {
                 let selection = state.selection(cx.stage);
                 let p = ui.painter().with_clip_rect(self.area);
-                if state.viewing.grid {
+                if state.viewing.grid && !state.viewing.trim {
                     viewing::paint_grid(&p, screen, viewing::zero(cx.stage, &drawing));
                 }
-                if !in_symbol {
+                if !in_symbol && !state.viewing.trim {
                     state.lines.paint(&p, screen, &selection);
                     (self.pulled).frame(ui, cx, self.area, screen, &mut state);
                 }

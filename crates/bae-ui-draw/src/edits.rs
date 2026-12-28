@@ -118,6 +118,8 @@ pub const ITEMS: &[Item] = &[
     item("draw.char_line_break", false),
     item("draw.convert_type", true),
     item("draw.placeholder", true),
+    // Covers in part: `ai:menu/fitHeadline`: by tracking alone, not compared with Illustrator in a window yet
+    item("draw.fit_headline", true),
 ];
 
 /// The character a line of Type ▸ Insert puts where the caret is.
@@ -518,6 +520,7 @@ pub fn act(id: &str, cx: &mut PanelContext<'_>) -> bool {
         }
         "draw.convert_type" => crate::texts::convert(cx, &selection),
         "draw.placeholder" => crate::texts::fill(cx, &selection),
+        "draw.fit_headline" => crate::texts::fit_headline(cx, &selection),
         "draw.text_horizontal" | "draw.text_vertical" => {
             let to = match id {
                 "draw.text_vertical" => LineOrientation::Vertical,

@@ -17,6 +17,9 @@ enum Of {
     Paint,
     Opacity,
     Blend,
+    Style,
+    /// The kind of a live shape.
+    Shape,
     /// All of it. (A text is not like a path then.)
     Look,
 }
@@ -97,6 +100,8 @@ fn says(view: &PrimView<'_>, of: Of) -> String {
         Of::Paint => [paint(view, "fill"), paint(view, "stroke"), weight(view)].join(" / "),
         Of::Opacity => whole(view, "transform:opacity"),
         Of::Blend => whole(view, "blend_mode"),
+        Of::Style => whole(view, "style"),
+        Of::Shape => whole(view, "shape:kind"),
         Of::Look => {
             let mut all: Vec<String> = Vec::new();
             for item in look::items(view) {
@@ -175,6 +180,8 @@ pub fn like(
         "draw.same_paint" => Of::Paint,
         "draw.same_opacity" => Of::Opacity,
         "draw.same_blend" => Of::Blend,
+        "draw.same_style" => Of::Style,
+        "draw.same_shape" => Of::Shape,
         _ => Of::Look,
     };
     let says = |art: &PrimPath| stage.prim(art).map(|v| says(&v, of));
@@ -348,6 +355,16 @@ pub fn of_kind(
         "draw.select_masks" => all.retain(|p| {
             let view = stage.prim(p);
             view.is_some_and(|v| v.value("clips") == Some(&Value::Bool(true)))
+        }),
+        "draw.select_brush" | "draw.select_bristle" => all.retain(|p| {
+            let brush = stage.prim(p).and_then(|view| {
+                let kind = view.value("stroke:kind").and_then(Value::as_str);
+                kind.filter(|kind| *kind != "none")?;
+                view.value("stroke:brush")?.as_prim_ref().cloned()
+            });
+            let kind = brush.and_then(|b| stage.prim(&b)?.static_value("brush_kind"));
+            let bristle = kind.as_ref().and_then(Value::as_str) == Some("bristle");
+            kind.is_some() && (action == "draw.select_brush" || bristle)
         }),
         "draw.select_stray" => all.retain(|p| {
             let outline = stage.prim(p).and_then(|v| bae_draw::shape::outline(&v));
