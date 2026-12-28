@@ -30,6 +30,7 @@ mod artwork;
 mod batch;
 mod bridge;
 mod clip;
+mod color_mode;
 mod command;
 mod comp;
 mod doc;
@@ -62,6 +63,7 @@ use std::path::Path;
 pub use artwork::{PlaceArtwork, PlaceArtworkParams, PlacedArtworkOutput, copied_drawing, copy_of};
 pub use batch::{BatchStep, CommandBatch};
 pub use bridge::{BRIDGE_FORMAT, BridgeOptions, read_bridge, read_bridge_with};
+pub use color_mode::{SetColorMode, SetColorModeParams};
 pub use command::{
     ImportAi, ImportAiParams, KeepData, OpenDrawing, OpenDrawingParams, OpenedOutput, forget_ahead,
     read_ahead, register_commands,
@@ -231,10 +233,16 @@ pub fn save_drawing(
     let expanded = native::save::without_made(stage, drawing);
     let (copy, made) = expanded.unzip();
     let stage = copy.as_ref().unwrap_or(stage);
-    let data = match bytes {
+    let blank = || native::setup::blank(stage, drawing);
+    let mut data = match bytes {
         Some(bytes) => unpacked(bytes)?,
-        None => native::setup::blank(stage, drawing),
+        None => blank(),
     };
+    // (A file has colors of one kind only: with those of the other it is another file.)
+    let cmyk = bae_draw::query::drawing_info(stage, drawing).is_some_and(|info| info.cmyk);
+    if native::setup::is_cmyk(&data) != cmyk {
+        data = blank();
+    }
     let saved = native::save::save(stage, drawing, sources, data);
     let mut saved = saved.map_err(|why| Error::Unsupported(why.into()))?;
     saved.lost.extend(made.into_iter().flatten());

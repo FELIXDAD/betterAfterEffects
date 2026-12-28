@@ -393,6 +393,13 @@ impl Board {
     }
 }
 
+/// Whether the colors of `data`, Illustrator's own, are inks.
+pub(crate) fn is_cmyk(data: &[u8]) -> bool {
+    let head = &data[..data.len().min(1 << 16)];
+    let model = b"%AI9_ColorModel: 2";
+    head.windows(model.len()).any(|w| w == model)
+}
+
 /// The data of a file with the artboards of `drawing`, and nothing on them.
 pub(crate) fn blank(stage: &Stage, drawing: &PrimPath) -> Vec<u8> {
     let boards = query::artboards(stage, drawing);

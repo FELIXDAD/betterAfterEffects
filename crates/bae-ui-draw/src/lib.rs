@@ -179,6 +179,7 @@ fn register_opening(app: &mut AppBuilder) {
     }
     if own.register(bae_interop_ai::trace::TraceArt).is_err()
         || own.register(bae_interop_ai::PlaceArtwork).is_err()
+        || own.register(bae_interop_ai::SetColorMode).is_err()
     {
         return;
     }

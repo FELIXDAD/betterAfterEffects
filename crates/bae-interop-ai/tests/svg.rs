@@ -353,3 +353,47 @@ fn a_copy_for_other_programs_is_pasted_again() {
         desk.stage.undo(&desk.me);
     }
 }
+
+/// File ▸ Document Color Mode: every color gets inks and looks as these do; in RGB they are gone,
+/// and it goes on looking so. An .ai file is what the drawing is.
+#[test]
+fn a_drawing_gets_inks_and_loses_them() {
+    let mut desk = Desk::new();
+    let file = desk.file("art.svg", ART.as_bytes());
+    let drawing = desk.open(&file);
+    let layer = bae_draw::query::layers(&desk.stage, &drawing).remove(0);
+    let all = bae_draw::query::artwork(&desk.stage, &layer);
+    let circle = bae_draw::query::artwork(&desk.stage, &all[4])
+        .pop()
+        .unwrap();
+    let of = |desk: &Desk, path: &PrimPath, attr: &str| {
+        desk.stage.prim(path).unwrap().value(attr).cloned()
+    };
+    let saved = |desk: &Desk| {
+        let sources = bae_draw::scene::NoSources;
+        let saved = bae_interop_ai::save_drawing(&desk.stage, &drawing, &sources, None);
+        bae_interop_ai::open_drawing(&saved.unwrap().data)
+            .unwrap()
+            .cmyk
+    };
+    assert!(!saved(&desk));
+    let mode = |mode: &str| json!({ "drawing": drawing, "mode": mode });
+    desk.run("drawing.set_color_mode", mode("cmyk"));
+    let Some(Value::FloatList(ink)) = of(&desk, &all[5], "fill:ink") else {
+        panic!("no inks")
+    };
+    // (Red is magenta and yellow.)
+    assert!(ink[1] > 0.8 && ink[2] > 0.8 && ink[0] < 0.2, "{ink:?}");
+    let Some(Value::FloatList(inks)) = of(&desk, &circle, "fill:color_inks") else {
+        panic!("no inks")
+    };
+    assert_eq!(inks.len(), 8);
+    let red = of(&desk, &all[5], "fill:color");
+    assert_ne!(red, Some(Value::Color([1.0, 0.0, 0.0, 1.0])));
+    assert!(saved(&desk));
+    desk.run("drawing.set_color_mode", mode("rgb"));
+    assert_eq!(of(&desk, &all[5], "fill:ink"), None);
+    assert_eq!(of(&desk, &circle, "fill:color_inks"), None);
+    assert_eq!(of(&desk, &all[5], "fill:color"), red);
+    assert!(!saved(&desk));
+}

@@ -44,6 +44,12 @@ pub const ITEMS: &[Item] = &[
     item("draw.invert_colors", true),
     // Covers in part: `ai:menu/Colors7`: a gray is a color like the others
     item("draw.to_gray", true),
+    // Covers in part: `ai:menu/Colors8`, `ai:menu/Colors9`: colors of the document's kind only, by our own profile; that of the other kind is grey
+    item("draw.to_cmyk", true),
+    item("draw.to_rgb", true),
+    // Covers in part: `ai:menu/doc-color-cmyk`, `ai:menu/doc-color-rgb`: by our own profile; what an .ai file has that only shows is not converted
+    item("draw.mode_cmyk", false),
+    item("draw.mode_rgb", false),
     // Covers in part: `ai:menu/setCropMarks`: rectangles only
     item("draw.artboard_convert", true),
     // Covers in part: `ai:menu/Fit Artboard to artwork bounds`, `ai:menu/Fit Artboard to selected Art`: not compared in a window yet
@@ -478,6 +484,20 @@ pub fn act(id: &str, cx: &mut PanelContext<'_>) -> bool {
         "draw.to_gray" => {
             let params = recolor(stage, &selection, |tone| gray(tone, cmyk), true);
             cx.invoke_with("art.edit_colors", params);
+        }
+        "draw.to_cmyk" | "draw.to_rgb" => {
+            let mode = id.trim_start_matches("draw.to_");
+            if (mode == "cmyk") == cmyk {
+                let params = json!({"drawing": drawing, "mode": mode, "objects": selection});
+                cx.invoke_with("drawing.set_color_mode", params);
+            }
+        }
+        "draw.mode_cmyk" | "draw.mode_rgb" => {
+            let mode = id.trim_start_matches("draw.mode_");
+            if (mode == "cmyk") != cmyk {
+                let params = json!({"drawing": drawing, "mode": mode});
+                cx.invoke_with("drawing.set_color_mode", params);
+            }
         }
         "draw.create_outlines" => {
             let mut texts = Vec::new();

@@ -416,6 +416,13 @@ impl bae_ui::ActionHandler for Opens {
     }
 }
 
+/// Whether the colors of the document in front are inks.
+fn is_cmyk(cx: &bae_ui::menu::MenuContext<'_>) -> Option<bool> {
+    let drawing = state::of(cx.resources).lock().drawing(cx.stage)?;
+    let info = bae_draw::query::drawing_info(cx.stage, &drawing)?;
+    Some(info.cmyk)
+}
+
 pub fn register(app: &mut AppBuilder) {
     let mut commands = CommandRegistry::new();
     let known = bae_draw::register_commands(&mut commands);
@@ -497,9 +504,11 @@ pub fn register(app: &mut AppBuilder) {
             ids::PIXEL_SNAP => Some(|s| s.guides.pixels),
             _ => None,
         };
-        let item = match on {
-            Some(on) => item.checked_when(move |cx| on(&state::of(cx.resources).lock())),
-            None => item,
+        let item = match (on, id) {
+            (Some(on), _) => item.checked_when(move |cx| on(&state::of(cx.resources).lock())),
+            (None, "draw.mode_cmyk") => item.checked_when(|cx| is_cmyk(cx) == Some(true)),
+            (None, "draw.mode_rgb") => item.checked_when(|cx| is_cmyk(cx) == Some(false)),
+            _ => item,
         };
         // (An effect nobody made: its dialog would be one to look at.)
         let of_menu = ["draw.fx_", "draw.warp_", "draw.ps_"];
