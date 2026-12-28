@@ -585,6 +585,8 @@ impl DrawState {
             paint: std::mem::take(&mut self.paint),
             text_style: self.text_style.clone(),
             recent_fonts: std::mem::take(&mut self.recent_fonts),
+            // (What was copied here is gone with the project.)
+            outside: std::mem::take(&mut self.outside).for_another_project(false),
             drawing: kept.active,
             closed: kept.closed,
             looks: kept.looks.into_iter().collect(),
