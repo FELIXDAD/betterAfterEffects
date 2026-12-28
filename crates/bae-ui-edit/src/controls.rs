@@ -27,7 +27,8 @@ use serde_json::json;
 
 use crate::actions;
 use crate::effects::{Lists, put_effect};
-use crate::session::{EditSession, SharedEdit};
+use crate::monitor::masks;
+use crate::session::{EditSession, SharedEdit, Tool};
 use crate::timecode;
 use crate::windows::{self, State};
 
@@ -47,6 +48,10 @@ const LEVEL: &str = "audio:level";
 /// Of what is fixed: the numbers of its parameters are of all of it together.
 const HEIGHT: u32 = 2;
 const WIDTH: u32 = 3;
+/// The controls of a mask, and two of its parameters.
+const MASK: &str = "mask";
+const MASK_FEATHER: u32 = 72;
+const MASK_INVERTED: u32 = 75;
 
 pub(crate) struct ControlsPanel {
     session: SharedEdit,
@@ -532,12 +537,23 @@ impl ControlsSide for Side<'_> {
         self.lanes.row(ui, rect, &self.span, keys);
     }
 
-    fn header(&mut self, ui: &mut Ui, _: &mut PanelContext<'_>, of: &Controls, beside: Rect) {
-        if of.match_name != "motion" {
-            return;
-        }
+    fn header(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, of: &Controls, beside: Rect) {
         // The masks: three ways to draw one. Below the header there is no row for them
         // (PR-EFFECT-CONTROLS-101); where they are was not measured.
+        let is_fixed = of
+            .def
+            .as_deref()
+            .is_some_and(bae_ui_panels::effect_controls::is_fixed);
+        let of_clip = matches!(of.match_name.as_str(), "motion" | "opacity");
+        let clip = clip_of(&self.timeline, &of.prim).map(|c| c.path.clone());
+        let track = clip.as_ref().and_then(|c| Some(self.timeline.clip(c)?.0));
+        let picture = track.is_some_and(|i| {
+            let info = &self.timeline.tracks[i].info;
+            info.kind == TrackKind::Video
+        });
+        let Some(clip) = clip.filter(|_| picture && (of_clip || !is_fixed)) else {
+            return;
+        };
         let left = ui.max_rect().left() + (self.look().value_x)(ui.max_rect().width());
         let row = beside.with_min_x(left);
         let all = [
@@ -548,9 +564,29 @@ impl ControlsSide for Side<'_> {
         for (i, (icon, title)) in all.into_iter().enumerate() {
             let at = pos2(row.left() + 7.0 + 14.0 * i as f32, row.center().y);
             let cell = Rect::from_center_size(at, vec2(13.0, 13.0));
-            bae_ui::icons::paint(ui.painter(), cell, icon, colors::ICON_DIM);
-            let r = ui.interact(cell, ui.id().with(("mask", i)), Sense::hover());
-            r.on_hover_text(format!("{}: {}", tr(title), tr("Not made yet")));
+            let id = ui.id().with(("mask", &of.prim, &of.match_name, i));
+            let r = ui.interact(cell, id, Sense::click());
+            r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tr(title)));
+            let ink = match r.hovered() {
+                true => colors::TEXT_STRONG,
+                false => colors::ICON,
+            };
+            bae_ui::icons::paint(ui.painter(), cell, icon, ink);
+            if !r.on_hover_text(tr(title)).clicked() {
+                continue;
+            }
+            let effect = (!is_fixed).then(|| of.prim.clone());
+            if i == 2 {
+                // (That one is drawn in the monitor.)
+                self.session.mask_for = effect;
+                self.session.tool = Tool::PenMask;
+                continue;
+            }
+            let source = clip_of(&self.timeline, &clip).and_then(|c| c.source.clone());
+            let size = source.and_then(|s| bae_edit::query::size(cx.stage, &s));
+            let size = size.map_or(self.timeline.sequence.size, |(size, _)| size);
+            let path = masks::usual(i == 0, size.map(f64::from));
+            masks::create(cx, self.session, (&clip, effect.as_ref()), &path);
         }
     }
 
@@ -561,6 +597,23 @@ impl ControlsSide for Side<'_> {
         row: OwnRow<'_>,
         value: Option<&Value>,
     ) -> Option<Edit> {
+        // A mask's feather is the same both ways.
+        if let (MASK_FEATHER, "feather", Some(Value::Vec2([both, _]))) = (
+            row.param.id,
+            row.param.match_name.as_deref().unwrap_or_default(),
+            value,
+        ) {
+            let id = ui.id().with(("feather", &row.of.prim));
+            let (name, range) = (tr(&row.param.name), Some((0.0, 32_000.0)));
+            let one = Value::Float(*both);
+            let with = |v: Value| Value::Vec2([v.as_f64().unwrap_or(*both).max(0.0); 2]);
+            let edit = values::value_editor(ui, id, "feather", &one, 1, name, false, range);
+            return Some(match edit {
+                Edit::Live(v) => Edit::Live(with(v)),
+                Edit::Commit(v) => Edit::Commit(with(v)),
+                other => other,
+            });
+        }
         // One number of the two a scale has, or both at once.
         let (HEIGHT | WIDTH, Some(Value::Vec2(both))) = (row.param.id, value) else {
             return None;
@@ -606,6 +659,78 @@ impl Side<'_> {
     }
 }
 
+/// What a mask has. (Two of a kind never lie in one prim: the numbers are only of itself.)
+fn of_mask(name: &str) -> Arc<EffectDef> {
+    let float = |v: f64| Some(Value::Float(v));
+    let mut inverted = param(
+        MASK_INVERTED,
+        "Inverted",
+        "inverted",
+        ParamKind::Checkbox,
+        Some(Value::Bool(false)),
+    );
+    inverted.flags.cannot_animate = true;
+    let feather = slider((0.0, 32_000.0), 1, "none");
+    fixed(
+        MASK,
+        name,
+        vec![
+            param(71, "Mask Path", "path", ParamKind::ArbitraryData, None),
+            param(
+                MASK_FEATHER,
+                "Mask Feather",
+                "feather",
+                feather,
+                Some(Value::Vec2([0.0; 2])),
+            ),
+            param(
+                73,
+                "Mask Opacity",
+                "opacity",
+                slider((0.0, 100.0), 1, "percent"),
+                float(100.0),
+            ),
+            param(
+                74,
+                "Mask Expansion",
+                "expansion",
+                slider((-32_000.0, 32_000.0), 1, "none"),
+                float(0.0),
+            ),
+            inverted,
+        ],
+    )
+}
+
+/// The masks of a clip go under what they are of: an effect, or its opacity.
+fn with_masks(stage: &Stage, clip: &PrimPath, all: &mut [Controls]) {
+    let Ok(folder) = clip.child("masks") else {
+        return;
+    };
+    let of = |effect: &PrimPath| {
+        let view = stage.prim(effect)?;
+        let own = view.value(bae_model::effect::MASK_ATTR)?;
+        own.as_prim_ref().cloned()
+    };
+    let limited: Vec<_> = all.iter().map(|c| of(&c.prim)).collect();
+    for mask in stage.children(&folder) {
+        let view = stage.prim(&mask);
+        let name = view.as_ref().and_then(|v| v.value("name")?.as_str());
+        let name = name.unwrap_or("Mask").to_owned();
+        let own = limited.iter().position(|m| m.as_ref() == Some(&mask));
+        let own = own.or_else(|| all.iter().position(|c| c.match_name == "opacity"));
+        if let Some(i) = own {
+            all[i].inside.push(Controls {
+                match_name: MASK.to_owned(),
+                def: Some(of_mask(&name)),
+                enabled: true,
+                inside: Vec::new(),
+                prim: mask,
+            });
+        }
+    }
+}
+
 /// What the panel shows of these clips.
 fn parts(
     stage: &Stage,
@@ -635,9 +760,11 @@ fn parts(
         });
         let effects = effects_of(stage, &clip.path).into_iter();
         let effects = effects.map(|e| Controls::effect(stage, e, known));
+        let mut all: Vec<Controls> = fixed.chain(effects).collect();
+        with_masks(stage, &clip.path, &mut all);
         Some(Part {
             title: Some(tr(["Video", "Audio"][sound]).to_owned()),
-            all: fixed.chain(effects).collect(),
+            all,
         })
     });
     all.collect()
@@ -810,6 +937,11 @@ impl Panel for ControlsPanel {
                 return true;
             }
             let effects = std::mem::take(&mut self.session.lock().effects);
+            let mask = effects.iter().rev().find(|p| {
+                let view = cx.stage.prim(p);
+                view.is_some_and(|v| v.is_a(&bae_model::PrimType::MASK))
+            });
+            let mask = mask.cloned();
             let is = |p: &PrimPath| {
                 let view = cx.stage.prim(p);
                 view.is_some_and(|v| v.is_a(&bae_model::PrimType::EFFECT))
@@ -817,6 +949,10 @@ impl Panel for ControlsPanel {
             let effects: Vec<_> = effects.into_iter().filter(is).collect();
             if !effects.is_empty() {
                 cx.invoke_with("effect.remove", json!({ "effects": effects }));
+                return true;
+            }
+            if let Some(mask) = mask {
+                cx.invoke_with("prim.delete", json!({ "path": mask }));
                 return true;
             }
         }

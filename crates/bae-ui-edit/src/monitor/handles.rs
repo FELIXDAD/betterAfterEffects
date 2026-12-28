@@ -21,6 +21,7 @@ use egui::{
 };
 use serde_json::{Value as Json, json};
 
+use super::masks::Masks;
 use super::show;
 use super::writing::Writing;
 use crate::session::{EditSession, Tool};
@@ -137,6 +138,13 @@ impl Thing {
     /// The prim whose values these are.
     fn prim(&self) -> &PrimPath {
         self.layer.as_ref().unwrap_or(&self.clip)
+    }
+
+    /// The clip, where its picture is in the frame, and the time its values are of. `None`: it is
+    /// a layer of a graphic.
+    pub(super) fn picture(&self) -> Option<(PrimPath, Lie, Time)> {
+        let own = self.layer.is_none();
+        own.then(|| (self.clip.clone(), self.lie, self.time))
     }
 
     pub fn is_selected(&self, session: &EditSession) -> bool {
@@ -405,6 +413,7 @@ pub(super) struct Handles {
     writing: Option<Writing>,
     /// Where a shape is begun.
     drawing: Option<[f64; 2]>,
+    masks: Masks,
 }
 
 /// The sequence's frame on the screen.
@@ -508,7 +517,11 @@ impl Handles {
         let tool = session.tool;
         let types = matches!(tool, Tool::Type | Tool::VerticalType);
         let shape = matches!(tool, Tool::Rectangle | Tool::Ellipse | Tool::Polygon);
-        let works = types || shape || tool == Tool::Selection;
+        let masks = matches!(
+            tool,
+            Tool::EllipseMask | Tool::RectangleMask | Tool::PenMask
+        );
+        let works = types || shape || masks || tool == Tool::Selection;
         if session.plays().is_some() || !works {
             self.finish(cx);
             (self.grip, self.drawing) = (None, None);
@@ -519,7 +532,16 @@ impl Handles {
         let pointer = ui
             .input(|i| i.pointer.interact_pos())
             .filter(|p| room.contains(*p));
-        if shape {
+        // (Masks lie on the picture: what is of them is not of what is under it.)
+        let own = (&r, back, pointer);
+        let busy = !types
+            && !shape
+            && self
+                .masks
+                .ui(ui, cx, session, &mut self.eval, (&all, place), own);
+        if busy {
+            self.grip = None;
+        } else if shape {
             self.shape(ui, cx, session, t, (place, &r, pointer));
         } else if types {
             if back.hovered() || r.hovered() {

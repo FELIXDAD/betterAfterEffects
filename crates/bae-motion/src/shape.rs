@@ -647,8 +647,11 @@ pub struct CreateMask;
 
 #[derive(Deserialize, JsonSchema)]
 pub struct CreateMaskParams {
-    /// The layer to mask.
+    /// The layer to mask, or a clip of a sequence.
     pub layer: PrimPath,
+    /// An effect of it that is limited by the mask, which masks nothing else then.
+    #[serde(default)]
+    pub effect: Option<PrimPath>,
     /// The mask path, in layer space (pixels from the layer's top-left corner).
     #[serde(flatten)]
     pub geometry: Geometry,
@@ -689,12 +692,19 @@ impl Command for CreateMask {
         tx: &mut bae_model::Transaction<'_>,
         p: Self::Params,
     ) -> Result<MaskOutput, CommandError> {
-        let kind = query::layer_kind(tx.stage(), &p.layer)
-            .ok_or_else(|| fail(format!("{} is not a layer", p.layer)))?;
-        if !takes_masks(&kind) {
-            return Err(fail(format!("{kind} layers cannot have masks")));
+        if !crate::effect::is_clip(tx.stage(), &p.layer)? {
+            let kind = query::layer_kind(tx.stage(), &p.layer)
+                .ok_or_else(|| fail(format!("{} is not a layer", p.layer)))?;
+            if !takes_masks(&kind) {
+                return Err(fail(format!("{kind} layers cannot have masks")));
+            }
+            ensure_unlocked(tx.stage(), [&p.layer])?;
         }
-        ensure_unlocked(tx.stage(), [&p.layer])?;
+        if let Some(effect) = &p.effect
+            && !crate::effect::effects_of(tx.stage(), &p.layer).contains(effect)
+        {
+            return Err(fail(format!("{effect} is not an effect of {}", p.layer)));
+        }
         let path = p.geometry.to_path(p.geometry.position)?;
         let masks = child(&p.layer, "masks")?;
         if !tx.stage().has_prim(&masks) {
@@ -724,6 +734,10 @@ impl Command for CreateMask {
             .color
             .unwrap_or_else(|| mask_color(count, p.cycle_colors.unwrap_or(true)));
         set(tx, &mask, "color", Value::Color(color))?;
+        if let Some(effect) = &p.effect {
+            let own = Value::PrimRef(mask.clone());
+            set(tx, effect, bae_model::effect::MASK_ATTR, own)?;
+        }
         Ok(MaskOutput { mask })
     }
 }

@@ -346,3 +346,62 @@ fn two_times_beside_each_other() {
             .is_on("monitor.channel", &json!({"to": 4}));
     assert_eq!(alpha, Some(true));
 }
+
+/// A mask is drawn on the clip that is selected, and then its vertices are moved, there is one
+/// more, and one less.
+#[test]
+fn masks_are_drawn_and_changed() {
+    let mut l = Look::new();
+    for (attr, n) in [("width", 1920), ("height", 1080)] {
+        let value = json!({"type": "int", "value": n});
+        l.b.run(
+            "attr.set",
+            json!({"path": "/film", "attr": attr, "value": value}),
+        );
+    }
+    let film = l.b.timeline().tracks[0].clips()[0].path.clone();
+    {
+        let mut session = l.b.session.lock();
+        session.sync(&l.b.stage);
+        session.select(&film, false, false);
+        session.tool = Tool::RectangleMask;
+    }
+    l.frame(Vec::new());
+    l.b.said.clear();
+    l.drag(at(400.0, 300.0), at(800.0, 500.0));
+    assert_eq!(l.b.said, ["mask.create"]);
+    let mask = l.b.session.lock().effects.clone();
+    let [mask] = &mask[..] else {
+        panic!("{mask:?}");
+    };
+    assert_eq!(l.b.session.lock().tool, Tool::Selection);
+    let path = |l: &Look| match l.value(mask, "path") {
+        Some(Of::Bezier(path)) => path.vertices.clone(),
+        other => panic!("{other:?}"),
+    };
+    let is = |own: [f64; 2], x: f64, y: f64| {
+        let near = (own[0] - x).abs() < 0.01 && (own[1] - y).abs() < 0.01;
+        assert!(near, "{own:?}, not {x} {y}");
+    };
+    is(path(&l)[0], 400.0, 300.0);
+    is(path(&l)[2], 800.0, 500.0);
+
+    l.wait();
+    l.drag(at(400.0, 300.0), at(300.0, 250.0));
+    is(path(&l)[0], 300.0, 250.0);
+    is(path(&l)[2], 800.0, 500.0);
+    // From the inside all of it goes along; the clip under it stays.
+    l.drag(at(600.0, 400.0), at(650.0, 420.0));
+    is(path(&l)[0], 350.0, 270.0);
+    is(path(&l)[2], 850.0, 520.0);
+    assert_eq!(l.value(&film, "transform:position"), None);
+    // On its upper edge there is another vertex, which goes again with Ctrl.
+    l.wait();
+    l.click(at(600.0, 295.0));
+    assert_eq!(path(&l).len(), 5);
+    is(path(&l)[1], 600.0, 295.0);
+    l.wait();
+    l.b.keys = Modifiers::COMMAND;
+    l.click(at(600.0, 295.0));
+    assert_eq!(path(&l).len(), 4);
+}

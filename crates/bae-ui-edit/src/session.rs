@@ -85,10 +85,14 @@ pub enum Tool {
     Rectangle,
     Ellipse,
     Polygon,
+    // Covers in part: `pr:tool/ellipse-mask`, `pr:tool/rectangle-mask`, `pr:tool/pen-mask`: on films, not on graphics; not tried beside Premiere by hand yet
+    EllipseMask,
+    RectangleMask,
+    PenMask,
 }
 
 impl Tool {
-    pub const ALL: [Tool; 17] = [
+    pub const ALL: [Tool; 20] = [
         Tool::Selection,
         Tool::TrackForward,
         Tool::TrackBackward,
@@ -106,6 +110,9 @@ impl Tool {
         Tool::Rectangle,
         Tool::Ellipse,
         Tool::Polygon,
+        Tool::EllipseMask,
+        Tool::RectangleMask,
+        Tool::PenMask,
     ];
 
     /// What `edit.tool` calls it.
@@ -128,6 +135,9 @@ impl Tool {
             Tool::Rectangle => "rectangle",
             Tool::Ellipse => "ellipse",
             Tool::Polygon => "polygon",
+            Tool::EllipseMask => "ellipse_mask",
+            Tool::RectangleMask => "rectangle_mask",
+            Tool::PenMask => "pen_mask",
         }
     }
 
@@ -309,6 +319,10 @@ pub struct EditSession {
     /// The clip that has a frame around it in the program monitor, and the layers that are
     /// selected of a graphic: what is shown is of the last one.
     pub(crate) handled: Option<PrimPath>,
+    /// The effect the next mask that is drawn is for; none: it masks the clip.
+    pub(crate) mask_for: Option<PrimPath>,
+    /// The masks a clip had before another one was asked for: that is selected when it comes.
+    masks: Option<(PrimPath, Vec<PrimPath>)>,
     pub(crate) layers: Vec<PrimPath>,
     /// The caption track that was chosen in the Text panel, and the caption that is to be written
     /// there.
@@ -414,6 +428,8 @@ impl Default for EditSession {
             active: None,
             selected: HashSet::new(),
             handled: None,
+            mask_for: None,
+            masks: None,
             layers: Vec::new(),
             captions: None,
             says: None,
@@ -485,6 +501,12 @@ impl EditSession {
             let all = stage.prims_of(&PrimType::SEQUENCE);
             if let Some(new) = all.iter().find(|p| !before.contains(*p)) {
                 self.show(new);
+            }
+        }
+        if let Some((folder, before)) = self.masks.take() {
+            let new = stage.children(&folder).into_iter().rev();
+            if let Some(new) = { new }.find(|m| !before.contains(m)) {
+                self.effects = vec![new];
             }
         }
         if let Some(before) = self.comps.take() {
@@ -722,6 +744,13 @@ impl EditSession {
         self.creeps = None;
         self.transport.play(from, range, speed, self.repeat);
         self.put_playhead(from);
+    }
+
+    /// A mask of `clip` is asked for: it is selected once it is there.
+    pub(crate) fn awaits_mask(&mut self, stage: &Stage, clip: &PrimPath) {
+        if let Ok(folder) = clip.child("masks") {
+            self.masks = Some((folder.clone(), stage.children(&folder)));
+        }
     }
 
     /// How long a transition is that nobody said a length for.

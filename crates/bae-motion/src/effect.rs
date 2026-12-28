@@ -163,7 +163,7 @@ impl bae_model::Command for ApplyEffect {
 }
 
 /// Whether `path` is a clip of a sequence; an error where its track is locked.
-fn is_clip(stage: &Stage, path: &PrimPath) -> Result<bool, CommandError> {
+pub(crate) fn is_clip(stage: &Stage, path: &PrimPath) -> Result<bool, CommandError> {
     let is = |p: &PrimPath, t: PrimType| stage.prim(p).is_some_and(|v| v.is_a(&t));
     if !is(path, PrimType::CLIP) {
         return Ok(false);

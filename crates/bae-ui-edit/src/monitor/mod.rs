@@ -7,6 +7,7 @@ mod buttons;
 mod cameras;
 mod compare;
 pub(crate) mod handles;
+pub(crate) mod masks;
 mod pair;
 mod screen;
 mod show;
